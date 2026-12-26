@@ -594,104 +594,72 @@ Any other `recovery:` line names the account, the operation and the step that st
 
 ## Run from source on your own machine
 
-These steps build the source and run a private loopback panel for development. They do not install services, create hosting accounts or configure DNS, TLS or mail. The commands below were source-reviewed, not replayed on a clean machine.
+These steps build the source and run a private loopback panel for development. They do not install services, create hosting accounts or configure DNS, TLS or mail. The panel builds and runs on Linux; [on Windows and macOS](#windows-and-macos) use a Linux machine inside the computer. Steps 1 to 4 and 8 were run on a fresh clone on 2026-12-26.
 
-### Windows (PowerShell)
+### Linux
 
-1. Install Git, Node.js **24.19.0** (including npm), and Go **1.27.1**. Obtain them from their official distributors. The repository also provides the pinned Windows tool bootstrap described below; it downloads tools only when you explicitly run it. Open PowerShell as your ordinary user.
+1. Install Git, Node.js **24.19.0** (including npm) and Go **1.27.1**, from their official distributors. Work as a normal user, not root; hosting on a server is the installer's job, described above.
 2. Clone the repository and enter its root. Every command below runs from that directory:
 
-   ```powershell
+   ```sh
    git clone https://github.com/CodeWithJuber/sifruno.git
-   Set-Location sifruno
+   cd sifruno
    ```
 
-3. Install the locked root and UI dependencies, without dependency lifecycle scripts:
+3. Install the locked dependencies, without their lifecycle scripts, and build the panel's pages and both programs. Go may download the module versions recorded in `go.mod` and `go.sum`; do not substitute a different set:
 
-   ```powershell
+   ```sh
    npm ci --ignore-scripts --no-audit --no-fund
    npm --prefix web ci --ignore-scripts --no-audit --no-fund
    npm run panel:build
+   mkdir -p bin
+   go build -buildvcs=false -o bin/sifruno ./cmd/sifruno
+   go build -buildvcs=false -o bin/panelctl ./cmd/panelctl
    ```
 
-4. Build the panel and local CLI with your installed Go toolchain:
+4. Choose a private state directory, outside the source and any folder a web server shows, and start the panel. Use the same directory for the panel and `panelctl`:
 
-   ```powershell
-   New-Item -ItemType Directory -Force bin | Out-Null
-   go build -buildvcs=false -o bin/sifruno.exe ./cmd/sifruno
-   go build -buildvcs=false -o bin/panelctl.exe ./cmd/panelctl
-   ```
-
-   The `accounts`, `websites` and `whm-token` commands of `panelctl` are in the Linux build only.
-
-   Builds may download the module versions recorded by `go.mod`/`go.sum`. Do not substitute a different dependency set. For the repository's pinned Windows Go bootstrap/wrapper, see the toolchain note below.
-
-5. Choose a dedicated private state directory, outside source assets and any web-served directory. Keep the same value for the panel and CLI:
-
-   ```powershell
-   $panelState = Join-Path $env:LOCALAPPDATA 'Sifruno/local-panel'
-   ./bin/sifruno.exe --listen 127.0.0.1:8080 --sites-listen 127.0.0.1:8082 --state "$panelState" --ui web/dist
+   ```sh
+   panel_state="$HOME/.local/share/sifruno/local-panel"
+   ./bin/sifruno --listen 127.0.0.1:8080 --sites-listen 127.0.0.1:8082 --state "$panel_state" --ui web/dist
    ```
 
    Keep this terminal open. Visit **http://127.0.0.1:8080**. The second listener is for app-owned static-site previews; it is not Apache/PHP hosting. Do not expose either listener publicly.
 
-6. Create the admin account. A new panel asks for first-run setup on its first page.
+5. Create the admin account. A new panel asks for first-run setup on its first page.
    - Open the generated access key privately on this machine using a local editor and enter it. The file is `operator/access.key` inside the chosen state directory. Do not print it to the terminal, paste it into chat, commit it, include it in screenshots, or serve the state directory.
    - Choose a username and a password of at least 12 characters.
    - Add the key the panel shows to an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), then enter the 6-digit code it shows.
 
    From then on, sign in with username, password and a fresh code. The access key still signs in on this machine, for example when the phone with the authenticator app is lost; to replace a lost password or authenticator app, see **Lost the admin password or authenticator app** under [Troubleshooting](#troubleshooting-the-local-panel). A session ends after 30 minutes without use, and after 12 hours in any case; **Keep me signed in on this device** makes that 24 hours and 7 days.
 
-7. Optional: reach the panel from another machine. Add `--https-listen 0.0.0.0:2083 --panel-host panel.example.com` (your server's name or IP; several names are comma-separated). Without `--tls-cert` and `--tls-key` the panel makes a self-signed certificate and prints its SHA-256 fingerprint; your browser warns until you use a real certificate, so compare the fingerprint before you continue. With `--acme-email` and `--accounts-socket` as well, the panel asks Let's Encrypt for a certificate for its public `--panel-host` names over HTTP-01 on port 80 (the broker started with the same `--panel-host` serves the challenge), keeps it in its state folder, renews it 30 days before it ends and serves it without a restart; an IP address keeps the self-signed one. A line in its log that starts `Panel certificate:` says what happened and, on a failure, what to do. Over HTTPS only the admin sign-in works: the access key and first-run setup stay on the server. Open the port in your firewall yourself; this guide does not change firewall rules.
+6. Optional: reach the panel from another machine. Add `--https-listen 0.0.0.0:2083 --panel-host panel.example.com` (your server's name or IP; several names are comma-separated). Without `--tls-cert` and `--tls-key` the panel makes a self-signed certificate and prints its SHA-256 fingerprint; your browser warns until you use a real certificate, so compare the fingerprint before you continue. With `--acme-email` and `--accounts-socket` as well, the panel asks Let's Encrypt for a certificate for its public `--panel-host` names over HTTP-01 on port 80 (the broker started with the same `--panel-host` serves the challenge), keeps it in its state folder, renews it 30 days before it ends and serves it without a restart; an IP address keeps the self-signed one. A line in its log that starts `Panel certificate:` says what happened and, on a failure, what to do. Over HTTPS only the admin sign-in works: the access key and first-run setup stay on the server. Open the port in your firewall yourself; this guide does not change firewall rules.
 
-8. To try static hosting without the broker, open **More > Static sites (old)**, create a website and open its files. Choose **Upload file**, select a static asset, review its relative path and confirm. Open the website preview to check the file, then use **More > Static site backups (old)** to create a native ZIP.
+7. To try static hosting without the broker, open **More > Static sites (old)**, create a website and open its files. Choose **Upload file**, select a static asset, review its relative path and confirm. Open the website preview to check the file, then use **More > Static site backups (old)** to create a native ZIP.
 
-9. Verify the panel and CLI using the commands below, from a second terminal in the repository root. Stop the panel with **Ctrl+C** in its original terminal. Preserve its state directory to retain sites, recovery history and operator state; deleting it is not an upgrade procedure.
+8. Check the panel and `panelctl` from a second terminal in the repository root, with the same state directory:
 
-#### Pinned Windows Go toolchain (alternative to installed Go)
+   ```sh
+   panel_state="$HOME/.local/share/sifruno/local-panel"
+   curl --fail http://127.0.0.1:8080/api/v1/session
+   ./bin/panelctl --state "$panel_state" --panel-url http://127.0.0.1:8080 sites list
+   ```
 
-From the repository root, explicitly run the bootstrap, without `-Analysis`:
+   The first answers `authenticated: false`: the panel runs and nobody is signed in. Every other API route, and `/openapi.json`, asks for a sign-in or an API token, on this machine too. `sites list` signs in with the local key without displaying it. `panelctl status` checks local compatibility; `status --require-ready` is expected to fail while compatibility obligations remain unqualified. There is no documented `/health` route.
+
+9. Stop the panel with **Ctrl+C** in its own terminal. Its state directory holds the sites, the recovery history and the sign-ins; deleting it is not a way to upgrade.
+
+### Windows and macOS
+
+The panel does not build on Windows or macOS, because it uses Linux's accounts and files directly. Run the steps above inside Linux: on Windows in [WSL 2](https://learn.microsoft.com/windows/wsl/install), on macOS in a Linux virtual machine. Neither has been tried with this release.
+
+`panelctl` builds on both, and CI checks that it does. Its `accounts`, `websites` and `whm-token` commands are in the Linux build only.
 
 ```powershell
-.\scripts\bootstrap-tools.ps1
-.\scripts\go.ps1 build -buildvcs=false -o bin/sifruno.exe ./cmd/sifruno
-.\scripts\go.ps1 build -buildvcs=false -o bin/panelctl.exe ./cmd/panelctl
+go build -buildvcs=false -o bin/panelctl.exe ./cmd/panelctl
 ```
 
-The bootstrap downloads Go 1.27.1 Windows amd64 and checks its pinned SHA-256. The wrapper uses repository-local tooling/cache. This is a development tool bootstrap, not a panel/service installer.
-
-#### Verify local responses
-
-While the panel is running, in a second PowerShell terminal set the same state path:
-
-```powershell
-$panelState = Join-Path $env:LOCALAPPDATA 'Sifruno/local-panel'
-Invoke-RestMethod http://127.0.0.1:8080/api/v1/session
-./bin/panelctl.exe --state "$panelState" --panel-url http://127.0.0.1:8080 sites list
-```
-
-The first answers `authenticated: false`: the panel runs and nobody is signed in. Every other API route, and `/openapi.json`, asks for a sign-in or an API token, on this machine too. `sites list` signs in with the local key without displaying it. `panelctl status` checks local compatibility; `status --require-ready` is expected to fail while compatibility obligations remain unqualified. There is no documented `/health` route.
-
-On Linux/macOS, use `curl --fail http://127.0.0.1:8080/api/v1/session` and `./bin/panelctl --state "$panel_state" --panel-url http://127.0.0.1:8080 sites list` from a second terminal, with the same state value. Keep authentication material private.
-
-### Linux and macOS
-
-Use an installed Git/Node.js/npm/Go toolchain matching the versions above. Run as a normal nonroot user; hosting on a server is the installer's job, described above.
-
-```sh
-git clone https://github.com/CodeWithJuber/sifruno.git
-cd sifruno
-npm ci --ignore-scripts --no-audit --no-fund
-npm --prefix web ci --ignore-scripts --no-audit --no-fund
-npm run panel:build
-mkdir -p bin
-go build -buildvcs=false -o bin/sifruno ./cmd/sifruno
-go build -buildvcs=false -o bin/panelctl ./cmd/panelctl
-panel_state="$HOME/.local/share/sifruno/local-panel"
-./bin/sifruno --listen 127.0.0.1:8080 --sites-listen 127.0.0.1:8082 --state "$panel_state" --ui web/dist
-```
-
-Open the same loopback URL and complete first-run setup as in step 6. Stop with Ctrl+C and retain state. Windows execution has been observed. Linux qualification covers specific isolated slices described in the evidence guides, not every distribution or a full hosting installation. macOS native execution remains unverified; successful compilation does not establish runtime qualification.
+On Windows without Go installed, `.\scripts\bootstrap-tools.ps1` downloads Go 1.27.1, checks its pinned SHA-256 and keeps it inside the repository; `.\scripts\go.ps1` then takes the place of `go` in the command above.
 
 ### Hosting accounts on a development machine
 

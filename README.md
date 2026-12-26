@@ -215,7 +215,7 @@ go build -buildvcs=false -o bin/panelctl ./cmd/panelctl
 ./bin/sifruno --listen 127.0.0.1:8080 --sites-listen 127.0.0.1:8082 --state "$HOME/.sifruno-state" --ui web/dist
 ```
 
-Then open `http://127.0.0.1:8080`. This private loopback panel installs no services and hosts nothing. The [installation guide](docs/installation.md#run-from-source-on-your-own-machine) covers sign-in, the CLI, Windows and troubleshooting. To run the hosting proofs on a real AlmaLinux 9 guest, see the [dev VM guide](scripts/devvm/README.md). The checks CI runs are listed in [`.github/workflows/source-checks.yml`](.github/workflows/source-checks.yml).
+Then open `http://127.0.0.1:8080`. This private loopback panel installs no services and hosts nothing. The [installation guide](docs/installation.md#run-from-source-on-your-own-machine) covers sign-in, the CLI, Windows, macOS and troubleshooting. To run the hosting proofs on a real AlmaLinux 9 guest, see the [dev VM guide](scripts/devvm/README.md). The checks CI runs are listed in [`.github/workflows/source-checks.yml`](.github/workflows/source-checks.yml).
 
 ### Where things are
 

@@ -262,8 +262,8 @@ const leftForSubmit = (event: FocusEvent<HTMLInputElement>) => {
 };
 
 // The name and contact email the admin keeps for a login: both optional and
-// for the admin's records. The customer never sees them, and the panel sends
-// no email. Each is checked when it is left and on submit. New customer and
+// for the admin's records. The customer never sees them, and the panel writes
+// to the address only when the admin emails a setup link. Each is checked when it is left and on submit. New customer and
 // Edit name and email share them.
 function ProfileFields({ id, profile, errors, onChange, onErrors, nameRef, emailRef }: {
   id: string; profile: Profile; errors: ProfileErrors;
@@ -320,8 +320,8 @@ function useCopy() {
 // panel by copy, or in an email the panel sends when the admin asks
 // (EmailSetupLink): the link is never put in a mailto: or any other address,
 // since it is a credential until used. job: the last step of New
-// customer.
-function SetupLinkView({ link, onDone, job = false }: { link: CustomerSetupLink; onDone: () => void; job?: boolean }) {
+// customer. emailing: such an email is on its way, so the dialog stays.
+function SetupLinkView({ link, onDone, emailing, onEmailing, job = false }: { link: CustomerSetupLink; onDone: () => void; emailing: boolean; onEmailing: (busy: boolean) => void; job?: boolean }) {
   const url = setupLinkURL(link.setup_link, window.location.origin);
   const linkCopy = useCopy();
   const messageCopy = useCopy();
@@ -369,10 +369,10 @@ function SetupLinkView({ link, onDone, job = false }: { link: CustomerSetupLink;
         </details>
       </div>
     </div>
-    <EmailSetupLink username={link.username} link={link.setup_link} email={link.email} />
+    <EmailSetupLink username={link.username} link={link.setup_link} email={link.email} off={link.disabled} onBusy={onEmailing} />
     <PanelTrustNote place="setup-link" admin testId="setup-link-trust" />
     <DialogFooter>
-      <Button type="button" autoFocus onClick={onDone} data-testid="hide-setup-link">Done</Button>
+      <Button type="button" autoFocus disabled={emailing} focusableWhenDisabled onClick={onDone} data-testid="hide-setup-link">Done</Button>
     </DialogFooter>
   </div>;
 }
@@ -838,6 +838,7 @@ export function Customers() {
   const [round, setRound] = useState(0);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const open = (next: DialogState) => { setDialog(next); setRound((value) => value + 1); setDialogOpen(true); };
+  const [emailing, setEmailing] = useState(false);
   const close = () => setDialogOpen(false);
   const showLink = (link: CustomerSetupLink, job = false) => { setDialog({ view: "link", link, job }); setRound((value) => value + 1); };
   const { viewer } = useShell();
@@ -946,7 +947,7 @@ export function Customers() {
               onProfile={canProfile ? (login) => open({ view: "profile", login }) : undefined} onPeople={canPeople ? (login) => { setPeopleOf(login.username); setPeopleOpen(true); } : undefined} jobsOf={canJob ? jobsOf : undefined} onJob={openJob} onClose={canClose ? openClose : undefined} />}
     </section>
     {/* The link view keeps the dialog open against a stray click outside. */}
-    <Dialog open={dialogOpen} disablePointerDismissal={dialog?.view === "link"} onOpenChange={(next) => { if (!next) close(); }} onOpenChangeComplete={(next) => { if (!next) setDialog(undefined); }}>
+    <Dialog open={dialogOpen} disablePointerDismissal={dialog?.view === "link"} onOpenChange={(next) => { if (!next && !emailing) close(); }} onOpenChangeComplete={(next) => { if (!next) setDialog(undefined); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="customer-dialog" finalFocus={() => dialog?.view === "link" ? listHeading.current ?? true : true}>
         {dialog?.view === "new" && <NewLoginForm key={round} sites={sites} sitesRead={sitesRead} logins={list?.items ?? []} capacity={list?.capacity} preset={dialog.preset}
           create={model.create} fresh={model.fresh} relink={model.relink} onCreated={(link) => showLink(link, true)} onCancel={close} onMakeWebsite={makeWebsite} onWebsitesChanged={model.reload} />}
@@ -954,7 +955,7 @@ export function Customers() {
           info={loginWebsites(dialog.change.login.websites, model.siteOf)} sitesRead={sitesRead} unowned={model.unownedAfter(dialog.change.login)}
           onDone={(result) => { if ("setup_link" in result) showLink(result); else close(); }} />}
         {dialog?.view === "profile" && <ProfileForm key={round} login={dialog.login} save={model.saveProfile} onDone={close} onCancel={close} />}
-        {dialog?.view === "link" && <SetupLinkView key={round} link={dialog.link} job={dialog.job} onDone={close} />}
+        {dialog?.view === "link" && <SetupLinkView key={round} link={dialog.link} job={dialog.job} onDone={close} emailing={emailing} onEmailing={setEmailing} />}
       </DialogContent>
     </Dialog>
     {canPeople && viewer.session && <CustomerPeopleDialog customer={logins?.find((login) => login.username === peopleOf)} csrf={viewer.session.csrf_token} open={peopleOpen} onOpenChange={setPeopleOpen} onChanged={model.reload} returnFocus={peopleButton} />}

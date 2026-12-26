@@ -232,6 +232,7 @@ export function CustomerPeopleDialog({ customer, csrf, open, onOpenChange, onCha
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState("");
+  const [emailing, setEmailing] = useState(false);
   const keep = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const waiting = useRef(false);
@@ -266,7 +267,8 @@ export function CustomerPeopleDialog({ customer, csrf, open, onOpenChange, onCha
   </div>;
   return <Dialog open={open} disablePointerDismissal={Boolean(view)} onOpenChange={(next) => { if (next || waiting.current || link) return; if (view) back(); else onOpenChange(false); }} onOpenChangeComplete={(next) => { if (!next) reset(); }}>
     <DialogContent showCloseButton={false} className="sm:max-w-xl" data-testid="person-dialog" initialFocus={safe(view) ? keep : true} finalFocus={() => returnFocus() ?? true}>
-      {link ? <SetupLinkOnce key={`link-${round}`} id="person" admin link={link} onDone={back} send={<EmailSetupLink username={link.username} link={link.setup_link} />} />
+      {link ? <SetupLinkOnce key={`link-${round}`} id="person" admin link={link} onDone={back} busy={emailing}
+        send={<EmailSetupLink username={link.username} link={link.setup_link} off={customer?.disabled || people.some((person) => person.username === link.username && person.disabled)} onBusy={setEmailing} />} />
         : view ? <ChangeView key={round} view={view} people={people} form={{ who, waiting: (value) => { waiting.current = value; }, onCancel: back }} keep={keep} onLink={(made, text) => { setNotice(text); setLink(made); }} onDone={(text) => { setNotice(text); back(); }} />
           : list}
     </DialogContent>

@@ -6,7 +6,7 @@ import { ProblemAlert } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { emailSetupLink, getAccount, linkOutcome, linkToken, readAccountRoute, setupLinkEmailURL, whatFailed } from "@/lib/outmail-api";
+import { emailSetupLink, getAccount, linkOutcome, linkToken, plainAddress, readAccountRoute, setupLinkEmailURL, whatFailed } from "@/lib/outmail-api";
 import type { TestResult } from "@/lib/outmail-api";
 import { useShell } from "@/shell/context";
 import { useChange } from "@/websites/state";
@@ -17,8 +17,10 @@ const sendRoute = `POST ${setupLinkEmailURL}`;
 // through the account on Settings. For an admin only. The server writes the
 // message, with the words "Copy message" copies. Nothing is offered while
 // the account cannot be read, or for a link without the panel's own address,
-// which the note about that address explains.
-export function EmailSetupLink({ username, link, email }: { username: string; link: string; email?: string }) {
+// which the note about that address explains. off: sign-in is turned off for
+// the login, or for the customer it belongs to. onBusy: an email is on its way,
+// and the dialog must stay until its result is shown.
+export function EmailSetupLink({ username, link, email, off = false, onBusy }: { username: string; link: string; email?: string; off?: boolean; onBusy: (busy: boolean) => void }) {
   const { viewer } = useShell();
   const token = linkToken(link);
   const allowed = Boolean(token) && viewer.can(readAccountRoute) && viewer.can(sendRoute);
@@ -35,14 +37,18 @@ export function EmailSetupLink({ username, link, email }: { username: string; li
     getAccount({ signal: controller.signal }).then((a) => { if (!controller.signal.aborted) setAccount(a.set ? "set" : "none"); }, () => { /* The link can still be copied. */ });
     return () => controller.abort();
   }, [allowed]);
+  const busy = change.busy === "link";
+  useEffect(() => { onBusy(busy); }, [busy, onBusy]);
+  if (off) return <div className="text-sm text-muted-foreground" data-testid="setup-link-email-off">Sign-in is turned off for them, so this link opens nothing until you turn it on.</div>;
   if (!allowed || !token || !account) return null;
   if (account === "none") return <div className="text-sm text-muted-foreground" data-testid="setup-link-email-none">The panel can also email a link itself, once you save an email account on Settings, under Alerts.</div>;
-  const busy = change.busy === "link";
   const send = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    const address = to.trim();
-    if (!/^[^\s@<>]+@[^\s@<>]+$/.test(address)) { setWrong("Enter one email address, such as customer@example.com."); field.current?.focus(); return; }
+    const typed = to.trim();
+    if (!/^[^\s@<>]+@[^\s@<>]+$/.test(typed)) { setWrong("Enter one email address, such as customer@example.com."); field.current?.focus(); return; }
+    const address = plainAddress(typed);
+    if (!address) { setWrong("The panel can only send to an address in plain letters (a to z), without accents. Copy the link and send it yourself."); field.current?.focus(); return; }
     setWrong(""); setSent(undefined);
     void change.run("link", whatFailed.link, () => emailSetupLink(username, token, address, viewer.session?.csrf_token ?? ""), (result) => { setSent({ result, to: address }); return ""; });
   };

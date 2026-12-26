@@ -137,8 +137,8 @@ case "${1:-}" in
     echo "foreign=$(find "$root" \( ! -user "$user" -o ! -group "$user" \) 2>/dev/null | wc -l)"
     echo "maintenance=$([ -e "$root/.maintenance" ] && echo yes || echo no)"
     # What an update unpacks into, and the copy WordPress keeps of a plugin
-    # while it replaces it.
-    echo "leftovers=$({ find "$root/wp-content/upgrade" -mindepth 1 2>/dev/null; find "$root/wp-content/upgrade-temp-backup" -mindepth 2 2>/dev/null; } | head -5 | paste -sd ' ')"
+    # while it replaces it. WordPress 7.2 keeps an index.php of its own there.
+    echo "leftovers=$({ find "$root/wp-content/upgrade" -mindepth 1 ! -path "$root/wp-content/upgrade/index.php" 2>/dev/null; find "$root/wp-content/upgrade-temp-backup" -mindepth 2 2>/dev/null; } | head -5 | paste -sd ' ')"
     echo "units=$(systemctl list-units --all --no-legend --plain "sifruno-site-$uid-*" 2>/dev/null | awk '{print $1}' | paste -sd ' ')"
     echo "wpcli_running=$(ps -e -o comm=,args= | awk '$1 ~ /^(php|lsphp)/ && /wp-cli\.phar/' | wc -l)"
     ;;

@@ -151,7 +151,10 @@ try {
   console.log(`  the three mailboxes took ${((Date.now() - since) / 1000).toFixed(1)} s`);
   const made = await words("mail-move-made");
   check("the card says who has which password, and that the old mail is not here", made.startsWith("3 mailboxes are here: 2 with their old passwords, 1 with a new one") && made.includes("Their old mail is not here yet"), made);
+  // The page reads its list again when the mailboxes are made.
+  await by("mailbox").nth(2).waitFor({ timeout: 60_000 }).catch(() => {});
   check("the page's list has the three", (await by("mailbox").count()) === 3);
+  check("the page no longer says to make a mailbox next", (await by("email-notice").count()) === 0);
   await shoot("made");
 
   console.log("## Who can sign in, and where nothing may be");

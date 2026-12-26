@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -49,6 +50,8 @@ type migrator struct {
 	mail        string
 	prepareMail func() error
 	inodes      func(dir string) (free, total uint64, err error)
+	// clearing is held by whoever deletes mail that was forgotten.
+	clearing sync.Mutex
 	// webUID is the web server's user (OpenLiteSpeed's), 0 while the web
 	// operation is off.
 	webUID int
@@ -1168,7 +1171,7 @@ func (m *migrator) Forget(id string) error {
 	if !idPattern.MatchString(id) {
 		return ErrInvalid
 	}
-	if errors.Join(os.RemoveAll(filepath.Join(m.dir, id)), os.RemoveAll(filepath.Join(m.mail, id))) != nil {
+	if errors.Join(os.RemoveAll(filepath.Join(m.dir, id)), m.forgetMail(id)) != nil {
 		return ErrUnavailable
 	}
 	return nil

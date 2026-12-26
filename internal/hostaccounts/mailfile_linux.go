@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -47,6 +48,9 @@ func (m *migrator) SaveMailFile(ctx context.Context, id, domain string, size int
 	if size <= 0 || size > maxArchiveBytes || m.e.prepare() != nil {
 		return mailFile{}, ErrUnavailable
 	}
+	// Who uploads the next file right after Disconnect needs the room of the
+	// one before.
+	m.clearMail()
 	d, err := m.newFolder(m.mail, m.prepareMail, id)
 	if err != nil {
 		return mailFile{}, err
@@ -408,6 +412,56 @@ func (m *migrator) newFolder(root string, prepare func() error, id string) (*os.
 		return nil, ErrUnavailable
 	}
 	return d, nil
+}
+
+// mailForgotten begins the name of a folder of m.mail that was a migration's. No
+// migration has such a name, so nothing in it is found any more.
+const mailForgotten = ".forgotten-"
+
+// forgetMail deletes what was unpacked for a migration. The hashes of the
+// passwords and the forwarders are gone when it returns. Half a million messages
+// take a minute and more, for which its callers would hold migrateMu, so the
+// rest gets another name and is deleted beside them. A try that failed can be
+// made again.
+func (m *migrator) forgetMail(id string) error {
+	forgotten := filepath.Join(m.mail, mailForgotten+id)
+	if err := os.Rename(filepath.Join(m.mail, id), forgotten); errors.Is(err, fs.ErrNotExist) {
+		if _, err = os.Lstat(forgotten); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+	} else if err != nil {
+		return err
+	}
+	if err := forgetSecrets(forgotten); err != nil {
+		return err
+	}
+	m.Clear()
+	return nil
+}
+
+func forgetSecrets(folder string) error {
+	return errors.Join(os.RemoveAll(filepath.Join(folder, mailPartShadow)), os.RemoveAll(filepath.Join(folder, mailPartForwards)))
+}
+
+func (m *migrator) Clear() { go m.clearMail() }
+
+// clearMail deletes the mail that was forgotten. Whoever comes while another
+// does waits for that, and finds nothing left.
+func (m *migrator) clearMail() {
+	m.clearing.Lock()
+	defer m.clearing.Unlock()
+	entries, err := os.ReadDir(m.mail)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	for _, e := range entries {
+		if folder := filepath.Join(m.mail, e.Name()); strings.HasPrefix(e.Name(), mailForgotten) {
+			err = errors.Join(err, forgetSecrets(folder), os.RemoveAll(folder))
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: mail out of a backup file that is not needed any more could not be deleted yet; the next sweep tries again")
+	}
 }
 
 // ReadMailFile reads what SaveMailFile noted of the mail. A migration whose

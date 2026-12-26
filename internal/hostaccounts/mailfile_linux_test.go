@@ -680,7 +680,7 @@ func TestMailFileOnTheDisk(t *testing.T) {
 	}
 	// What the copy program read of the hidden folder was a copy.
 	p.disconnect(t)
-	if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
+	if left := unpackedFolders(disk); len(left) != 0 {
 		t.Error("left behind: ", left)
 	}
 }
@@ -720,7 +720,7 @@ func TestMailFileRefused(t *testing.T) {
 		if !errors.As(err, &failed) || failed.Step != c.step || !strings.Contains(failed.Detail, c.says) {
 			t.Errorf("%s: %v %+v", name, err, failed)
 		}
-		if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
+		if left := unpackedFolders(disk); len(left) != 0 {
 			t.Fatal(name, " leaves ", left)
 		}
 	}
@@ -735,7 +735,7 @@ func TestMailFileRefused(t *testing.T) {
 	if !errors.As(err, &failed) || failed.Step != "space" || !strings.Contains(failed.Detail, "more than the 70.0 MiB that is free") {
 		t.Errorf("%v %+v", err, failed)
 	}
-	if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
+	if left := unpackedFolders(disk); len(left) != 0 {
 		t.Error("left behind: ", left)
 	}
 	if items, err := p.s.migrationRecords(); err != nil || len(items) != 0 || len(p.s.uploading) != 0 {
@@ -762,7 +762,7 @@ func TestMailFileUploadCutOff(t *testing.T) {
 		if err != errMailFileCut {
 			t.Errorf("%s: %v", name, err)
 		}
-		if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
+		if left := unpackedFolders(disk); len(left) != 0 {
 			t.Error(name, " leaves ", left)
 		}
 	}
@@ -797,7 +797,7 @@ func TestMailFileThatNobodyWaitsFor(t *testing.T) {
 	nothing := func(what string) {
 		t.Helper()
 		items, err := p.s.migrationRecords()
-		left, _ := os.ReadDir(disk.mail)
+		left := unpackedFolders(disk)
 		if err != nil || len(items) != 0 || len(left) != 0 || len(p.s.uploading) != 0 {
 			t.Errorf("%s: %d records, folders %v, %v %v", what, len(items), left, p.s.uploading, err)
 		}
@@ -1012,7 +1012,7 @@ func TestMailFileInodes(t *testing.T) {
 	if _, err := p.upload(b); !errors.As(err, &failed) || !strings.Contains(failed.Detail, "it has places for 0 more") {
 		t.Errorf("%v %+v", err, failed)
 	}
-	if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
+	if left := unpackedFolders(disk); len(left) != 0 {
 		t.Error("left behind: ", left)
 	}
 	for _, enough := range [][2]uint64{{9_096, 100_000}, {0, 0}} {
@@ -1184,14 +1184,14 @@ func TestMailFileEndsAfterADay(t *testing.T) {
 	if err := p.s.sweepMigrations(ctx, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	left, _ := os.ReadDir(disk.mail)
+	left := unpackedFolders(disk)
 	if len(left) != 1 || left[0].Name() != p.migration {
 		t.Error("before its end: ", left)
 	}
 	if err := p.s.sweepMigrations(ctx, time.Now().UTC().Add(migrationLifetime+time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if left, _ = os.ReadDir(disk.mail); len(left) != 0 {
+	if left = unpackedFolders(disk); len(left) != 0 {
 		t.Error("after it: ", left)
 	}
 	if stale, err := p.s.staleKeys(); err != nil || len(stale) != 0 {
@@ -1200,6 +1200,98 @@ func TestMailFileEndsAfterADay(t *testing.T) {
 	if _, err := p.copy(); !errors.Is(err, ErrMailMoveEnded) {
 		t.Error(err)
 	}
+}
+
+// unpackedFolders is what lies there once all that was forgotten is deleted.
+func unpackedFolders(disk *migrator) []fs.DirEntry {
+	disk.clearMail()
+	entries, _ := os.ReadDir(disk.mail)
+	return entries
+}
+
+// Deleting much mail takes minutes. Neither Disconnect nor any step of another
+// move waits for that; the hashes are gone at the answer, and all of it in the
+// end, also when the broker stopped in the middle.
+func TestMailFileIsDeletedBesideTheAnswer(t *testing.T) {
+	p, disk := filePeer(t)
+	names := func() (all []string) {
+		entries, _ := os.ReadDir(disk.mail)
+		for _, e := range entries {
+			all = append(all, e.Name())
+		}
+		return all
+	}
+	p.connectFile(t, p.backup(t))
+	id := p.migration
+	gone := filepath.Join(disk.mail, mailForgotten+id)
+	disk.clearing.Lock()
+	if said := p.disconnect(t); said != mailFileEnded {
+		t.Error(said)
+	}
+	left, err := os.ReadDir(gone)
+	if got := names(); len(got) != 1 || err != nil || len(left) != 2 || left[0].Name() != "mail" || left[1].Name() != "mail.json" {
+		t.Errorf("at the answer: %v, %v, %v", got, left, err)
+	}
+	// The lock is free, and nothing finds the migration.
+	if _, err := p.s.listStaleKeys(context.Background()); err != nil {
+		t.Error(err)
+	}
+	if items, err := p.s.migrationRecords(); err != nil || len(items) != 0 {
+		t.Error(items, err)
+	}
+	if ids, err := disk.Folders(); err != nil || len(ids) != 0 {
+		t.Error(ids, err)
+	}
+	if _, err := disk.ReadMailFile(migrationRecord{ID: id, Via: ViaMailFile, MailFile: &MigrationMailFile{}}); err != ErrMailMoveEnded {
+		t.Error(err)
+	}
+	if err := disk.Forget(id); err != nil {
+		t.Error("once more: ", err)
+	}
+
+	// The next upload begins with the room that this one had.
+	space, looked := disk.e.space, 0
+	disk.e.space = func(dir string) (uint64, uint64, uint64, error) {
+		if looked++; looked == 1 {
+			if got := names(); len(got) != 1 || !idPattern.MatchString(got[0]) {
+				t.Errorf("the room is looked at with %v there", got)
+			}
+		}
+		return space(dir)
+	}
+	done := make(chan error)
+	go func() {
+		_, err := p.upload(p.backup(t))
+		done <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	disk.clearing.Unlock()
+	if err := <-done; err != nil || looked == 0 {
+		t.Error(looked, err)
+	}
+
+	// A broker that was stopped between the two leaves the hashes too.
+	gone = filepath.Join(disk.mail, mailForgotten+strings.Repeat("e", 32))
+	if err := errors.Join(os.MkdirAll(gone+"/mail/info/cur", 0o700), os.WriteFile(gone+"/shadow", []byte("x"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.s.sweepMigrations(context.Background(), time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	only := func(n int) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); len(names()) != n; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("still there: ", names())
+			}
+		}
+	}
+	only(1)
+	// And with nobody to ask for it.
+	if err := disk.Forget(names()[0]); err != nil {
+		t.Error(err)
+	}
+	only(0)
 }
 
 // Disconnect while a copy is under way ends it with the reason, and what
@@ -1400,7 +1492,7 @@ func TestMailFileRoute(t *testing.T) {
 			t.Errorf("%s: %d %s", name, code, said)
 		}
 	}
-	if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
+	if left := unpackedFolders(disk); len(left) != 0 {
 		t.Error("left behind: ", left)
 	}
 	code, said := ask("POST", bytesOf, head(good), b)

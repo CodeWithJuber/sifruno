@@ -2322,9 +2322,10 @@ is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
   domain's mail and as many others, and 5,000 mailboxes.
 - A message that somebody copied to another folder is one file with two names on
   the old server (Dovecot's `maildir_copy_with_hardlinks`, on by default), and
-  one that two mailboxes got can be. `tar` stores the second as a hard link. It is one more message here when it leads to one of the domain's mail
-  that was unpacked before it, in the same mailbox or in another. It gets a second
-  name on the disk too (`linkat`), so many links to one large message fill no
+  one that two mailboxes got can be. `tar` stores the second as a hard link. It is
+  one more message here when it leads to one of the domain's mail that was
+  unpacked before it, in the same mailbox or in another. It gets a second name on
+  the disk too (`linkat`), so many links to one large message fill no
   disk, and a file of its own where a file can have no more names. Nothing writes
   to either name: a copy reads it and makes a file of its own for the program.
   Both have one date, as on the old server. Its size counts each time and for each
@@ -2344,6 +2345,12 @@ is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
 - An upload that is cut off, a file that is damaged, not cPanel's, of an account
   without the domain, or without mail for it leaves nothing. The answer is
   `mail_file` (or `space`) with a sentence, after all of the upload was read.
+- When the migration ends, `shadow` and `forwards.json` are gone at the answer. The
+  mail can be half a million files, which take a minute and more to delete, and
+  every step of every migration would wait for that. So the folder is renamed to
+  `.forgotten-<id>`, which no request finds, and deleted beside the answer. What a
+  broker that stopped left of it, the sweep deletes, at the next start at the
+  latest. The next upload waits for it, since it needs the room.
 - A copy lists and fetches from these folders itself, in the form rsync has, and
   a round's files are copies, since the program that reads them has no rights.
   Nothing moves there, so the first listing of which all came is the last.

@@ -349,5 +349,6 @@ func (s *store) mailFileForwards(m migrationRecord) oldForwards {
 	return oldForwards{unread: kept.Unread, forwarders: kept.Forwarders, catchAll: kept.Default, domainTo: kept.DomainTo}
 }
 
-// mailFileEnded is a finished migration of this kind, in the broker's words.
-const mailFileEnded = "What was unpacked of the backup file, its mail and the hashes of its passwords, was deleted from this server."
+// mailFileEnded is a finished migration of this kind, in the broker's words. The
+// mail goes after the answer (Forget).
+const mailFileEnded = "The hashes of the passwords out of the backup file were deleted from this server. The mail that was unpacked of it is being deleted too, which can take some minutes."

@@ -131,10 +131,15 @@ type migrateEngine interface {
 	// nothing.
 	ReadArchive(ctx context.Context, m migrationRecord) (*cpmove.Archive, error)
 	// Forget removes the migration's folder: its private key goes, or what
-	// was unpacked of a backup file.
+	// was unpacked of a backup file. The mail in that is deleted beside the
+	// caller, since it can take minutes; all else is gone when Forget returns.
 	Forget(id string) error
-	// Folders names the migration folders on disk.
+	// Folders names the migration folders on disk, without those that were
+	// forgotten.
 	Folders() ([]string, error)
+	// Clear goes on, beside the caller, with mail that was forgotten and is
+	// not deleted: the broker stopped in the middle, or the disk refused.
+	Clear()
 }
 
 // limitBuffer keeps a whole answer up to max bytes and fails the write past
@@ -388,6 +393,7 @@ func (s *store) sweepMigrations(ctx context.Context, now time.Time) error {
 		}
 		known[m.ID] = true
 	}
+	s.migrate.Clear()
 	folders, err := s.migrate.Folders()
 	if err != nil {
 		return err

@@ -175,16 +175,21 @@ func (s *store) mailMoveOf(id, domain string) (mailMoveRecord, error) {
 // so that a move at the same time loses nothing. An account without a mailbox
 // of the domain has none of its mail.
 //
+// What came from backup files alone names no server. It takes the two from any
+// that has mailboxes of the domain, where the administrator is signed in as
+// root: with the WHM login a copy goes by them (source), and a file can be
+// without the home, or of an account that has another name since. The record
+// goes on without a server, as its mailboxes came from none.
+//
 // A look into a backup file changes nothing: a file does not say which server
-// it is from, and a copy from it goes by its own account and home (source). And
-// what came from files alone has no server, so no look at one changes that.
+// it is from, and a copy from it goes by its own account and home.
 func (s *store) mailMoveAccount(id, domain string, old oldMail) error {
 	if len(old.boxes) == 0 || old.from.Via == ViaMailFile {
 		return nil
 	}
 	return s.db.Update(func(tx *bolt.Tx) error {
 		r, ok, err := mailMoveIn(tx, id)
-		if err != nil || !ok || r.Domain != domain || r.SourceHost != old.host || r.SourceUser == old.user && r.SourceHome == old.home {
+		if err != nil || !ok || r.Domain != domain || r.SourceHost != "" && r.SourceHost != old.host || r.SourceUser == old.user && r.SourceHome == old.home {
 			return err
 		}
 		if r.SourceUser, r.SourceHome = old.user, old.home; !r.valid() {

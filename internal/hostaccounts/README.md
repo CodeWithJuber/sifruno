@@ -2397,9 +2397,10 @@ account can be renamed on the old server, or moved to another home, and a record
 from before that has no home: the copy then stops with `old_mailbox`. The next
 look that gets through writes the two into the record, when it found mailboxes
 of the domain on a server of the record's `source_host`. Nothing else in the
-record changes with a look. A look into a backup file writes nothing, and what
-came from files alone (a record without `source_host`) is not changed by a look
-at a server.
+record changes with a look. What came from backup files alone has no
+`source_host`: a look at any server with mailboxes of the domain writes the two
+there, and the record goes on without a server. A look into a backup file writes
+nothing.
 
 What a later copy brought is `added`: the messages that came since the copy was
 last `done`, over as many requests as that took. One that was only moved on the

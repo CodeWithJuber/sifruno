@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -271,9 +272,8 @@ func TestMailFileBeforeAConnection(t *testing.T) {
 }
 
 // Which account and home the old mail is of is what the last look at the same
-// server said. A look into a file does not change that, a look at a server does
-// not change what a file said, nor does a look into another file. A copy from a
-// file goes by that file's own account all the same.
+// server said. A look into a file does not change that, nor what another file
+// said. A copy from a file goes by that file's own account all the same.
 func TestMailFileLookLeavesTheRecord(t *testing.T) {
 	saved := func(p *copyPeer) (out string) {
 		_ = p.s.db.View(func(tx *bolt.Tx) error { out = string(tx.Bucket(mailMoveBucket).Get([]byte(p.a.ID))); return nil })
@@ -336,11 +336,52 @@ func TestMailFileLookLeavesTheRecord(t *testing.T) {
 	p.edit(t, func(r *mailMoveRecord) { r.SourceHost = "" }) // as brought from a file alone
 	connectRenamed(p)
 	look("another file", p)
-	p.disconnect(t)
-	p.movePeer.old.removed = false
-	p.migration = p.connect(t)
-	p.renamed("newname")
-	look("a server after a file", p)
+}
+
+// What came from files alone names no server, and a copy over the WHM login
+// asks none whose the domain is. The file can be without the home, or the
+// account has another name since: a look at a server with mailboxes of the
+// domain says both, and the copy goes on by them.
+func TestMailFileThenTheWHMLogin(t *testing.T) {
+	record := func(p *copyPeer) mailMoveRecord {
+		t.Helper()
+		r, err := p.s.mailMoveOf(p.a.ID, "fixture.test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for name, home := range map[string]string{"a file without the home": "", "a file of the old name": "/home/fixtureacct"} {
+		p, _ := filePeer(t)
+		p.edit(t, func(r *mailMoveRecord) { r.SourceHost, r.SourceHome = "", home }) // as brought from a file alone
+		p.movePeer.old.removed = false
+		p.renamed("newname")
+		p.overWHM(t)
+		all := p.answers
+		if c := p.copied(t); brief(&c) != "stopped old_mailbox found 0 copied 0 not 0" {
+			t.Errorf("%s: %s", name, brief(&c))
+		}
+		want := record(p)
+		// A server without a mailbox of the domain has none of its mail.
+		p.answered(func(a *CPanelAnswers) {
+			a.Mailboxes = json.RawMessage(strings.ReplaceAll(string(a.Mailboxes), "@fixture.test", "@other.test"))
+		})
+		p.look(t)
+		if got := record(p); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: no mailbox of the domain changed the record\n%+v\n%+v", name, want, got)
+		}
+		p.answers = all
+		p.look(t)
+		want.SourceUser, want.SourceHome = "newname", "/home/newname"
+		if got := record(p); !reflect.DeepEqual(got, want) || got.SourceHost != "" {
+			t.Errorf("%s: after a look\n%+v\n%+v", name, want, got)
+		}
+		p.answers = nil
+		if c := p.copied(t); brief(&c) != "done found 7 copied 7 not 0" || c.FromFile || !slices.Equal(p.imap.has(), oldLetters) {
+			t.Errorf("%s: %s %s", name, brief(&c), p.log)
+		}
+		p.noTool(t)
+	}
 }
 
 // second is a message's other name, as tar writes the second name of a file.

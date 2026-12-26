@@ -76,6 +76,9 @@
   website that is a link out of the account's home, was left out with a note,
   so a folder it protected could arrive open. The move is refused now and says
   what to change on the old server.
+- A move from a DirectAdmin backup file names the second names (hard links) it
+  left out. The note did not say which, and said the file itself was copied even
+  when it was not.
 - Move a website from a backup file: after an upload that failed, the next step
   says to press Upload, the button that is there, not "Try again".
 - A PHP website's database that the New website form made was marked "Used by

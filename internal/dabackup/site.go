@@ -110,8 +110,8 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 	if rd.privateElsewhere {
 		s.Skip("files", "private_html is a link to another folder than public_html; the link is not carried, and https is served from public_html.", "")
 	}
-	if rd.hardLink {
-		s.Skip("files", "A second name (hard link) for another file was not copied; the file itself was.", "")
+	if rd.hardLinkCount > 0 {
+		s.Skip("files", "Second names (hard links) of other files were not copied ("+strconv.Itoa(rd.hardLinkCount)+"): "+strings.Join(rd.hardLinks, ", ")+". Copy those the website needs from the old server.", "")
 	}
 	if rd.odd {
 		s.Skip("files", "A device, pipe or other special file was not copied.", "")

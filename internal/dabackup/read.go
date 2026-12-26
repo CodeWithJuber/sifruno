@@ -159,8 +159,11 @@ type reader struct {
 	homePublic                bool
 	// beside is what the main domain's folder holds that DirectAdmin does
 	// not put there: files the website's code may open from below.
-	beside                          map[string]bool
-	privateElsewhere, hardLink, odd bool
+	beside                map[string]bool
+	privateElsewhere, odd bool
+	// hardLinks are some of the second names that were not copied.
+	hardLinks     []string
+	hardLinkCount int
 }
 
 // Read reads one DirectAdmin user backup, with cpmove.Read's guards and
@@ -509,7 +512,9 @@ func (rd *reader) place(rel string, h *tar.Header, body io.Reader) error {
 		if rd.websiteRules(rel) {
 			return &Refusal{"The backup holds " + clip(rel) + " as a second name (hard link) of another file, which Sifruno does not copy, so its rules would be lost. On the old server, replace it with a copy of the file, then make the backup again."}
 		}
-		rd.hardLink = true
+		if rd.hardLinkCount++; len(rd.hardLinks) < 5 {
+			rd.hardLinks = append(rd.hardLinks, clip(rel))
+		}
 		return nil
 	default:
 		rd.odd = true

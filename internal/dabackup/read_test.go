@@ -246,8 +246,8 @@ func TestReadDirectAdminRefusesHardLinkedRules(t *testing.T) {
 		}
 	}
 	a, _, err := open(t, backup(t, second("domains/other.example/public_html/.htaccess"), second("domains/example.com/public_html/copy.php")))
-	if err != nil || !noted(a, "files", "hard link") {
-		t.Fatalf("other hard links: %v", err)
+	if err != nil || !noted(a, "files", "Second names (hard links) of other files were not copied (2): domains/other.example/public_html/.htaccess, public_html/copy.php.") {
+		t.Fatalf("other hard links: %v %+v", err, a.Site.NotCarried)
 	}
 }
 

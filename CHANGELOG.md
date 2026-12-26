@@ -204,6 +204,22 @@
   the old server" (#159). The move itself changes no DNS record. A zone
   that the old server does not give is a note of the move and never stops
   it; a backup file that holds none says so.
+- DNSSEC for a website's DNS zone hosted here (#159), for an admin: "Sign
+  this zone" makes a key and signs every answer, and the page shows the DS
+  record and the DNSKEY for the domain's registrar. It says when to enter
+  them: two days after the last of the name servers' change and the signing,
+  since resolvers that still have the answers from before would refuse the
+  domain. "Stop signing", and "Turn off DNS hosting" for a signed zone, look
+  the DS record up first and are refused while the registrar has one, or
+  when the panel cannot tell, unless the admin types the domain. The key is
+  on this server only and in no backup. New routes: POST
+  `/api/v1/websites/sites/{account_id}/dns/sign` and `.../dns/unsign`; the
+  zone's answer has `signed` and `keys`. API tokens are refused. After going
+  back to an older release, the DNS part of a website that was signed does
+  not open, while its zone still answers.
+- "Check the name servers" looks up the domain's DS record too, for signed
+  and unsigned zones, and warns when it would stop the domain working, such
+  as one left from the DNS host before.
 - `install.sh --email --mail-host NAME` sets up the Stalwart 1.3.2 mail
   server as a service of its own, as its own user (#158): ports 25, 465, 587
   and 993 over IPv4, its management port on `127.0.0.1:18054` only for a

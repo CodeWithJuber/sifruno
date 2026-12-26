@@ -234,11 +234,26 @@ func (j *gitJob) take() error {
 	return nil
 }
 
+// read opens one of the private files. The website's user can put anything
+// under its name, also a pipe that nothing is ever written to: what is not a
+// file counts as not there.
+func (j *gitJob) read(name string) (*os.File, error) {
+	f, err := j.root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, fs.ErrNotExist
+	}
+	return f, nil
+}
+
 // settings reads what a connect and the last deploy saved. Settings that do
 // not read as such are none: connecting again writes new ones.
 func (j *gitJob) settings() (gitSaved, error) {
 	var saved gitSaved
-	f, err := j.root.Open(gitSettings)
+	f, err := j.read(gitSettings)
 	if err != nil {
 		return saved, err
 	}
@@ -268,7 +283,11 @@ func (j *gitJob) save(saved gitSaved) error {
 // write puts a private file in place whole.
 func (j *gitJob) write(name string, raw []byte) error {
 	temp := name + ".new"
-	f, err := j.root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	// What an ended job left, or the website's user put there.
+	if err := j.root.Remove(temp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := j.root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -340,7 +359,7 @@ func (j *gitJob) publicKey() (string, error) {
 	if _, err := j.root.Lstat("key"); err != nil {
 		return "", err
 	}
-	f, err := j.root.Open("key.pub")
+	f, err := j.read("key.pub")
 	if err != nil {
 		return "", err
 	}
@@ -380,7 +399,7 @@ func (j *gitJob) hostKey(url string) string {
 		}
 		return ""
 	}
-	f, err := j.root.Open("known_hosts")
+	f, err := j.read("known_hosts")
 	if err != nil {
 		return ""
 	}
@@ -689,20 +708,34 @@ func (j *gitJob) edited(ctx context.Context, into string) (changed, gone []strin
 	return changed, gone, nil
 }
 
-// unfinished answers the files that a deploy which was ended while it put
-// them in place has left as its commit has them, and the one it was writing.
-// None when the last deploy finished.
-func (j *gitJob) unfinished(ctx context.Context, into string) (map[string]gitFile, error) {
+// placing is the tree that a deploy was putting in place when it was ended,
+// or "" when the last one finished.
+func (j *gitJob) placing(ctx context.Context) (string, error) {
 	raw, err := j.run(ctx, "", "", "rev-parse", "--verify", "--quiet", gitPlacing)
 	var none *gitFail
 	if errors.As(err, &none) && none.code == ErrGitFailed {
+		return "", nil
+	}
+	return strings.TrimSpace(string(raw)), err
+}
+
+// unfinished answers the files of tree, which placing named, that are on the
+// website as that deploy left them. The one it was writing when it was ended
+// is only the beginning of its file. So is a file that the owner cut or
+// emptied since, so it counts as Git's only when it is the one such file and
+// a person asked for this deploy (byHand).
+func (j *gitJob) unfinished(ctx context.Context, into, tree string, byHand bool) (map[string]gitFile, error) {
+	if tree == "" {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	tree := strings.TrimSpace(string(raw))
+	var none *gitFail
 	files, _, err := j.tree(ctx, tree)
+	if errors.As(err, &none) && none.code == ErrGitFailed {
+		// The tree is no longer there. Without it, what the deploy left
+		// counts as the website's own, which is asked about.
+		j.forgetPlacing()
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -720,20 +753,61 @@ func (j *gitJob) unfinished(ctx context.Context, into string) (map[string]gitFil
 		}
 		return nil, err
 	}
-	changed, _, err := j.edited(ctx, into)
+	changed, gone, err := j.edited(ctx, into)
 	if err != nil {
 		return nil, err
 	}
+	for _, name := range gone {
+		delete(files, name)
+	}
+	var short []string
 	for _, name := range changed {
-		if !j.cutShort(ctx, filepath.Join(into, name), files[name]) {
+		if byHand && j.cutShort(ctx, filepath.Join(into, name), files[name]) {
+			short = append(short, name)
+		} else {
+			delete(files, name)
+		}
+	}
+	if len(short) > 1 {
+		for _, name := range short {
 			delete(files, name)
 		}
 	}
 	return files, nil
 }
 
+// removeLeft removes what an ended deploy put in place and the commit of
+// this one does not have. Git's index does not name those files, so git would
+// leave them, and visitors could open them. It answers how many there were.
+func removeLeft(into string, unfinished, before, files map[string]gitFile) (int, error) {
+	var left []string
+	for name := range unfinished {
+		_, was := before[name]
+		if _, still := files[name]; !was && !still {
+			left = append(left, name)
+		}
+	}
+	if len(left) == 0 {
+		return 0, nil
+	}
+	root, err := os.OpenRoot(into)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	for i, name := range left {
+		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return i, err
+		}
+		// The folders that are empty now, as git does.
+		for dir := path.Dir(name); dir != "." && root.Remove(dir) == nil; dir = path.Dir(dir) {
+		}
+	}
+	return len(left), nil
+}
+
 // forgetPlacing removes gitPlacing once a deploy is whole, or changed
-// nothing. Left behind it does no harm: it names files that Git put there.
+// nothing. Should that fail, the next deploy looks at every file again.
 func (j *gitJob) forgetPlacing() {
 	if _, err := j.root.Lstat("repo.git/HEAD"); err != nil {
 		return
@@ -998,11 +1072,18 @@ func (j *gitJob) deploy(s *server, replace, unless string) (*GitStatus, error) {
 	if err := j.repository(ctx); err != nil {
 		return nil, err
 	}
-	if unless != "" {
+	half, err := j.placing(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if unless != "" && half == "" {
 		// Only asks for the branch's newest commit, so a check that finds
-		// nothing new costs one small answer and no look at the files.
+		// nothing new costs one small answer and no look at the files. After
+		// a deploy that was ended, the website has files of two commits, so
+		// this one goes on also when the branch is back at unless.
 		asking, done := context.WithTimeout(ctx, gitAskTime)
-		said, err := j.run(asking, "", command, "ls-remote", "--quiet", "--", gitRemote(source.URL), "refs/heads/"+source.Branch)
+		ref := "refs/heads/" + source.Branch
+		said, err := j.run(asking, "", command, "ls-remote", "--quiet", "--", gitRemote(source.URL), ref)
 		late := asking.Err() != nil && ctx.Err() == nil
 		done()
 		if late {
@@ -1011,8 +1092,8 @@ func (j *gitJob) deploy(s *server, replace, unless string) (*GitStatus, error) {
 		if err != nil {
 			return nil, hostRefusal(err, host, port)
 		}
-		if tip, _, _ := strings.Cut(string(said), "\t"); tip == unless {
-			return j.answer(saved, &GitRun{Commit: tip, Same: true})
+		if refCommit(string(said), ref) == unless {
+			return j.answer(saved, &GitRun{Commit: unless, Same: true})
 		}
 	}
 	if err := j.fetch(ctx, command, source); err != nil {
@@ -1035,7 +1116,7 @@ func (j *gitJob) deploy(s *server, replace, unless string) (*GitStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	unfinished, err := j.unfinished(ctx, into)
+	unfinished, err := j.unfinished(ctx, into, half, unless == "")
 	if err != nil {
 		return nil, err
 	}
@@ -1100,6 +1181,13 @@ func (j *gitJob) deploy(s *server, replace, unless string) (*GitStatus, error) {
 	if code != "" {
 		return nil, gitRefuse(code)
 	}
+	// Before the record of what was being placed is replaced: ended in
+	// between, the next deploy still knows these files.
+	left, err := removeLeft(into, unfinished, before, files)
+	if err != nil {
+		return nil, &gitFail{code: ErrGitHalf, detail: errorCode(err)}
+	}
+	run.Removed += left
 	if _, err := j.run(ctx, "", "", "update-ref", gitPlacing, tree); err != nil {
 		return nil, err
 	}
@@ -1130,6 +1218,18 @@ func (j *gitJob) deploy(s *server, replace, unless string) (*GitStatus, error) {
 		return nil, &gitFail{code: ErrGitHalf, detail: errorCode(err)}
 	}
 	return j.answer(saved, run)
+}
+
+// refCommit is the commit that ls-remote names for ref, or "". Git answers
+// every ref that ends in the asked name, so a branch named a/refs/heads/main
+// is in the answer for main too, and before it.
+func refCommit(said, ref string) string {
+	for line := range strings.Lines(said) {
+		if commit, name, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && name == ref {
+			return commit
+		}
+	}
+	return ""
 }
 
 func (j *gitJob) answer(saved gitSaved, run *GitRun) (*GitStatus, error) {

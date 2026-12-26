@@ -609,6 +609,16 @@ func TestGitDeploySubmodulePaths(t *testing.T) {
 	}
 }
 
+// startPlacing leaves the website's repository as a deploy of the branch's
+// newest commit does that is ended before it writes the first file.
+func startPlacing(r *gitRepo, home string) *gitRepo {
+	r.t.Helper()
+	half := &gitRepo{t: r.t, dir: filepath.Join(home, GitFolder, "repo.git")}
+	half.git("-c", "protocol.file.allow=always", "fetch", "--quiet", "--depth=1", "file://"+r.dir, "+refs/heads/main:refs/sifruno/deploy")
+	half.git("update-ref", gitPlacing, "refs/sifruno/deploy^{tree}")
+	return half
+}
+
 // A deploy that was ended while it put files in place: the next one knows
 // them as Git's, also when the branch went on meanwhile, and asks only about
 // the website's own.
@@ -620,9 +630,7 @@ func TestGitDeployAfterHalfADeploy(t *testing.T) {
 	connectGit(t, home, source("public_html", ""))
 	deployGit(t, home, false)
 	r.commit("Second", map[string]string{"index.php": "two", "new.php": "new in two", "page.txt": "a\nb\n", "large.php": strings.Repeat("large ", 1000), ".gitattributes": "*.txt text eol=crlf\n", "own.php": "git's"})
-	half := &gitRepo{t: t, dir: filepath.Join(dir, GitFolder, "repo.git")}
-	half.git("-c", "protocol.file.allow=always", "fetch", "--quiet", "--depth=1", "file://"+r.dir, "+refs/heads/main:refs/sifruno/deploy")
-	half.git("update-ref", gitPlacing, "refs/sifruno/deploy^{tree}")
+	half := startPlacing(r, dir)
 	write(t, filepath.Join(web, ".gitattributes"), "*.txt text eol=crlf\n", 0o644)
 	write(t, filepath.Join(web, "index.php"), "two", 0o644)
 	write(t, filepath.Join(web, "page.txt"), "a\r\nb\r\n", 0o644)
@@ -649,6 +657,155 @@ func TestGitDeployAfterHalfADeploy(t *testing.T) {
 	connectGit(t, home, source("public_html/shop", ""))
 	if left := half.git("for-each-ref", gitPlacing); left != "" {
 		t.Errorf("still placing: %s", left)
+	}
+}
+
+// What an ended deploy put there and the next commit does not have goes, and
+// with it the folder that is empty then. A file the owner changed since, or
+// one behind a link of theirs, stays.
+func TestGitDeployRemovesWhatHalfADeployLeft(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "one"})
+	dir, home := newHome(t)
+	web := filepath.Join(dir, "public_html")
+	connectGit(t, home, source("public_html", ""))
+	deployGit(t, home, false)
+	r.commit("Second", map[string]string{"debug.php": "secrets", "media/big/video.mp4": strings.Repeat("v", 1000), "media/kept.txt": "kept", "notes.txt": "notes", "linked/page.php": "page", "never.php": "not written"})
+	half := startPlacing(r, dir)
+	write(t, filepath.Join(web, "debug.php"), "secrets", 0o644)
+	write(t, filepath.Join(web, "media/big/video.mp4"), strings.Repeat("v", 400), 0o644)
+	write(t, filepath.Join(web, "media/kept.txt"), "kept", 0o644)
+	write(t, filepath.Join(web, "notes.txt"), "the owner's", 0o644)
+	write(t, filepath.Join(web, "other/page.php"), "page", 0o644)
+	if err := os.Symlink("other", filepath.Join(web, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	r.git("rm", "--quiet", "debug.php", "media/big/video.mp4", "notes.txt", "linked/page.php", "never.php")
+	r.commit("Third", map[string]string{"index.php": "three"})
+	if run := deployGit(t, home, false).Run; !run.Placed || run.Removed != 2 || run.Changed != 1 {
+		t.Fatalf("the next deploy: %+v", run)
+	}
+	missing(t, filepath.Join(web, "debug.php"))
+	missing(t, filepath.Join(web, "media/big"))
+	for name, want := range map[string]string{"index.php": "three", "media/kept.txt": "kept", "notes.txt": "the owner's", "other/page.php": "page"} {
+		if got := content(t, filepath.Join(web, name)); got != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	if left := half.git("for-each-ref", gitPlacing); left != "" {
+		t.Errorf("still placing: %s", left)
+	}
+}
+
+// A deploy without a person goes on after half a deploy also when the branch
+// is back at the commit before it, and never takes a file that the owner may
+// have cut short.
+func TestGitDeployUnlessAfterHalfADeploy(t *testing.T) {
+	r := newRepo(t)
+	first := r.commit("First", map[string]string{"index.php": "one", ".htaccess": "deny", "conf.php": "configuration"})
+	dir, home := newHome(t)
+	web := filepath.Join(dir, "public_html")
+	connectGit(t, home, source("public_html", ""))
+	deployGit(t, home, false)
+	r.commit("Second", map[string]string{"index.php": "two", "new.php": "new"})
+	startPlacing(r, dir)
+	write(t, filepath.Join(web, "index.php"), "two", 0o644)
+	write(t, filepath.Join(web, "new.php"), "ne", 0o644)
+	r.git("reset", "--quiet", "--hard", first)
+	unless := func() GitRun {
+		t.Helper()
+		a, _ := call(t, home, Request{Op: OpGitDeploy, Unless: first}, nil)
+		if a.Error != "" {
+			t.Fatalf("deploy: %+v", a)
+		}
+		return *a.Git.Run
+	}
+	run := unless()
+	if run.Same || !run.Placed || run.Changed != 0 || content(t, filepath.Join(web, "index.php")) != "one" {
+		t.Fatalf("back at the first commit: %+v", run)
+	}
+	if run = unless(); !run.Same {
+		t.Fatalf("once it is whole: %+v", run)
+	}
+
+	// Half a deploy again. One file cut short is the one it was writing when
+	// a person asks, and more than one are the owner's work.
+	startPlacing(r, dir)
+	write(t, filepath.Join(web, ".htaccess"), "", 0o644)
+	if run = unless(); run.Placed || !slices.Equal(run.EditedNames, []string{".htaccess"}) {
+		t.Fatalf("an emptied file, without a person: %+v", run)
+	}
+	write(t, filepath.Join(web, "conf.php"), "conf", 0o644)
+	if run = *deployGit(t, home, false).Run; run.Placed || run.Edited != 2 {
+		t.Fatalf("two files cut short: %+v", run)
+	}
+	write(t, filepath.Join(web, "conf.php"), "configuration", 0o644)
+	if run = *deployGit(t, home, false).Run; !run.Placed || content(t, filepath.Join(web, ".htaccess")) != "deny" {
+		t.Fatalf("one file cut short: %+v", run)
+	}
+}
+
+// A record of half a deploy that names a tree which is gone is dropped.
+func TestGitDeployAfterItsRecordIsDamaged(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "one"})
+	dir, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+	deployGit(t, home, false)
+	write(t, filepath.Join(dir, GitFolder, "repo.git", gitPlacing), strings.Repeat("1", 40)+"\n", 0o644)
+	r.commit("Second", map[string]string{"index.php": "two"})
+	if run := deployGit(t, home, false).Run; !run.Placed || run.Changed != 1 {
+		t.Fatalf("with a damaged record: %+v", run)
+	}
+	missing(t, filepath.Join(dir, GitFolder, "repo.git", gitPlacing))
+}
+
+// The website's user can put a pipe where a private file belongs, which
+// answers nobody who opens it.
+func TestGitPrivateFilesThatArePipes(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "one"})
+	dir, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+	pipe := func(name string) {
+		t.Helper()
+		p := filepath.Join(dir, GitFolder, name)
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err := unix.Mkfifo(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{gitSettings, "key.pub"} {
+		pipe(name)
+		if a, _ := call(t, home, Request{Op: OpGitStatus}, nil); a.Error != "" || a.Git.Connected {
+			t.Errorf("%s is a pipe: %+v", name, a)
+		}
+		a, _ := call(t, home, Request{Op: OpGitDeploy}, nil)
+		wantError(t, a, ErrGitNotConnected)
+		pipe(name + ".new")
+		connectGit(t, home, source("public_html", ""))
+	}
+	if !deployGit(t, home, false).Run.Placed {
+		t.Error("not deployed after connecting again")
+	}
+	connectGit(t, home, &GitSource{URL: "git@git.example.com:a/b.git", Branch: "main", Into: "public_html"})
+	pipe("known_hosts")
+	if a, _ := call(t, home, Request{Op: OpGitStatus}, nil); a.Error != "" || !a.Git.Connected || a.Git.HostKey != "" {
+		t.Errorf("known_hosts is a pipe: %+v", a)
+	}
+}
+
+// Git names every ref that ends as the asked one does.
+func TestGitRefCommit(t *testing.T) {
+	old, tip := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	said := old + "\trefs/heads/a/refs/heads/main\n" + tip + "\trefs/heads/main\n"
+	if got := refCommit(said, "refs/heads/main"); got != tip {
+		t.Errorf("the branch's commit: %q", got)
+	}
+	if got := refCommit(said, "refs/heads/other"); got != "" {
+		t.Errorf("a branch that is not there: %q", got)
 	}
 }
 

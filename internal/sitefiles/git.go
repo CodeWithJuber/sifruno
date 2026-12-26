@@ -128,7 +128,7 @@ type GitStatus struct {
 const (
 	ErrGitMissing      = "git_missing"       // git or ssh is not installed
 	ErrGitNotConnected = "git_not_connected" // there are no settings
-	ErrGitBusy         = "git_busy"          // a deploy of this website runs
+	ErrGitBusy         = "git_busy"          // another Git job of this website runs
 	ErrGitAccess       = "git_access"        // the repository is not there, or private
 	ErrGitKeyRefused   = "git_key_refused"   // the server does not take the website's key
 	ErrGitNoBranch     = "git_no_branch"     // no such branch

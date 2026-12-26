@@ -1669,7 +1669,11 @@ and reads nothing that a repository holds.
   it ends within the fifteen of a transfer. One that is ended while it puts
   files in place leaves a mix of both versions (`git_half`). It noted which
   commit it was placing, so the next one knows those files as Git's and
-  finishes the work, also when the branch went on meanwhile.
+  finishes the work, also when the branch went on or back meanwhile, and
+  removes those that its own commit does not have. The file that was being
+  written is only the beginning of what the commit has, as one is that the
+  owner cut short: an automatic deploy asks about it, and one by hand does
+  when there are several.
 
 ## Backups
 

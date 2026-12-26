@@ -1,0 +1,535 @@
+package hostaccounts
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"sifruno/internal/cpmove"
+	"sifruno/internal/mailcopy"
+)
+
+// The disk's side of mailfile.go: a backup file's mail in the folder of its
+// migration, and how a copy lists and fetches it from there, as rsync does
+// from an old server (mailcopy_fetch_linux.go). It starts no program.
+//
+// The names below a mailbox are the archive's. They are clean and relative
+// (cpmove.ReadMail), and every one is opened below a folder that is held open,
+// without following a link. There is none: only files and folders are made.
+
+const (
+	mailFileFolder  = "mail"
+	mailFileSummary = "mail.json"
+	// maxMailFileSummary bounds it: cpsource.MaxMailboxes, twice.
+	maxMailFileSummary = 8 << 20
+	// maxMailFilePart bounds each of the small files, as cpmove does.
+	maxMailFilePart = 1 << 20
+	// mailRoomEvery is after how many bytes the free space is looked at.
+	mailRoomEvery = 16 << 20
+)
+
+// SaveMailFile unpacks the mail of domain out of a backup file of size bytes
+// while it arrives. Whatever goes wrong, the caller removes the folder.
+func (m *migrator) SaveMailFile(ctx context.Context, id, domain string, size int64, body io.Reader) (mailFile, error) {
+	if size <= 0 || size > maxArchiveBytes || m.e.prepare() != nil {
+		return mailFile{}, ErrUnavailable
+	}
+	d, err := m.newFolder(id)
+	if err != nil {
+		return mailFile{}, err
+	}
+	defer d.Close()
+	if unix.Mkdirat(int(d.Fd()), mailFileFolder, 0700) != nil {
+		return mailFile{}, ErrUnavailable
+	}
+	top, err := openDirectoryAt(int(d.Fd()), mailFileFolder)
+	if err != nil {
+		return mailFile{}, ErrUnavailable
+	}
+	defer top.Close()
+	avail, total, _, err := m.e.space(m.dir)
+	if err != nil {
+		return mailFile{}, ErrUnavailable
+	}
+	u := &mailUnpacker{m: m, top: top, free: roomLeft(avail, total), margin: freeMargin(total), sizes: map[string]uint64{}, since: mailRoomEvery, buf: make([]byte, 256<<10)}
+	defer u.close()
+	limits := cpmove.DefaultLimits()
+	limits.MaxArchiveBytes = size
+	limits.MaxExpandedBytes = min(limits.MaxExpandedBytes, max(minArchiveExpanded, size*archiveRatio))
+	from := &uploadReader{r: io.LimitReader(body, size)}
+	mail, err := cpmove.ReadMail(ctx, &contextReader{ctx: ctx, r: from}, limits, cpmove.MailWanted{Domain: domain, Box: validMailboxName}, u)
+	if err == nil {
+		defer clear(mail.Shadow)
+		err = u.room(mailRoomEvery)
+	}
+	switch full := (*MigrationError)(nil); {
+	case err == nil:
+	case errors.As(err, &full):
+		return mailFile{}, err
+	case ctx.Err() != nil, from.ended && from.n < size:
+		return mailFile{}, errMailFileCut
+	default:
+		return mailFile{}, mailFileFailure(err)
+	}
+	file, err := unpackedMail(mail, domain)
+	if err != nil {
+		return mailFile{}, err
+	}
+	summary, err := json.Marshal(file)
+	if err != nil || len(summary) > maxMailFileSummary {
+		return mailFile{}, ErrUnavailable
+	}
+	for name, data := range map[string][]byte{mailPartShadow: mail.Shadow, mailPartAliases: mail.Aliases, mailPartDomainAliases: mail.DomainAliases, mailFileSummary: summary} {
+		if data == nil {
+			continue
+		}
+		if err := putMailPart(d, name, data); err != nil {
+			return mailFile{}, u.failed(err)
+		}
+	}
+	// All of it, before there is a record that names it.
+	if err := unix.Syncfs(int(d.Fd())); err != nil {
+		return mailFile{}, u.failed(err)
+	}
+	return file, nil
+}
+
+// uploadReader counts what came and notes when no more does.
+type uploadReader struct {
+	r     io.Reader
+	n     int64
+	ended bool
+}
+
+func (u *uploadReader) Read(p []byte) (int, error) {
+	n, err := u.r.Read(p)
+	u.n += int64(n)
+	u.ended = u.ended || err != nil
+	return n, err
+}
+
+func putMailPart(d *os.File, name string, data []byte) error {
+	fd, err := unix.Openat(int(d.Fd()), name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
+}
+
+// mailUnpacker writes the messages (cpmove.MailSink).
+type mailUnpacker struct {
+	m            *migrator
+	top          *os.File
+	free, margin uint64 // when it began
+	at           string // the folder that a file was last put in, and its handle
+	dir          *os.File
+	sizes        map[string]uint64 // of each mailbox
+	largest      uint64
+	since        uint64 // what was written since the free space was looked at
+	buf          []byte
+}
+
+func (u *mailUnpacker) close() {
+	if u.dir != nil {
+		u.dir.Close()
+	}
+}
+
+func (u *mailUnpacker) Folder(box, name string) error { return u.enter(box + "/" + name) }
+
+// enter makes the folder and holds it open.
+func (u *mailUnpacker) enter(name string) error {
+	if name == u.at && u.dir != nil {
+		return nil
+	}
+	u.close()
+	u.dir, u.at = nil, ""
+	dir, err := makeFolders(u.top, name, 0700)
+	if err != nil {
+		return u.failed(err)
+	}
+	u.dir, u.at = dir, name
+	return nil
+}
+
+func (u *mailUnpacker) File(box, name string, size int64, date time.Time, body io.Reader) error {
+	folder, file := path.Split(box + "/" + name)
+	if err := u.enter(strings.TrimSuffix(folder, "/")); err != nil {
+		return err
+	}
+	if body != nil {
+		u.sizes[box] += uint64(size)
+		u.largest = max(u.largest, u.sizes[box])
+	}
+	if err := u.room(uint64(size) + 4096); err != nil {
+		return err
+	}
+	return u.failed(putMessage(u.dir, file, 0600, size, date, body, u.buf))
+}
+
+// room looks at the free space now and then: what is left of it has to hold
+// the largest mailbox once more, which a copy fetches a round at a time but
+// the mail server keeps.
+func (u *mailUnpacker) room(more uint64) error {
+	if u.since += more; u.since < mailRoomEvery {
+		return nil
+	}
+	u.since = 0
+	avail, total, _, err := u.m.e.space(u.m.dir)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if roomLeft(avail, total) < u.largest+mailRoomEvery {
+		return mailFileRoom(u.free, u.margin)
+	}
+	return nil
+}
+
+// failed says what a write's error means: no room, an archive that no cPanel
+// made (the same name twice, a folder in a file), or anything else.
+func (u *mailUnpacker) failed(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
+		return mailFileRoom(u.free, u.margin)
+	case errors.Is(err, unix.EEXIST), errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.EISDIR), errors.Is(err, unix.ELOOP), errors.Is(err, unix.ENAMETOOLONG):
+		return cpmove.ErrArchive
+	}
+	return ErrUnavailable
+}
+
+// makeFolders opens the folder name below top and makes what is missing of it.
+func makeFolders(top *os.File, name string, mode uint32) (*os.File, error) {
+	at := top
+	for part := range strings.SplitSeq(name, "/") {
+		made := unix.Mkdirat(int(at.Fd()), part, mode)
+		fd, err := unix.Openat(int(at.Fd()), part, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		if made == nil && err == nil {
+			err = unix.Fchmod(fd, mode) // whatever the umask is
+		} else if made != nil && !errors.Is(made, unix.EEXIST) {
+			err = made
+		}
+		if at != top {
+			at.Close()
+		}
+		if err != nil {
+			if fd >= 0 {
+				unix.Close(fd)
+			}
+			return nil, err
+		}
+		at = os.NewFile(uintptr(fd), part)
+	}
+	return at, nil
+}
+
+// putMessage writes one new file. Without a body it is empty and size long.
+func putMessage(dir *os.File, name string, mode uint32, size int64, date time.Time, body io.Reader, buf []byte) error {
+	fd, err := unix.Openat(int(dir.Fd()), name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, mode)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	if err = unix.Fchmod(fd, mode); err == nil && body == nil {
+		err = f.Truncate(size)
+	} else if err == nil {
+		_, err = io.CopyBuffer(struct{ io.Writer }{f}, body, buf)
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		// A name stands for a whole message, also after an error.
+		_ = unix.Unlinkat(int(dir.Fd()), name, 0)
+		return err
+	}
+	when, err := unix.TimeToTimespec(date)
+	if err != nil {
+		return err
+	}
+	return unix.UtimesNanoAt(int(dir.Fd()), name, []unix.Timespec{when, when}, unix.AT_SYMLINK_NOFOLLOW)
+}
+
+// newFolder makes the migration's folder, root's and 0700.
+func (m *migrator) newFolder(id string) (*os.File, error) {
+	if !idPattern.MatchString(id) || m.prepareDir() != nil {
+		return nil, ErrUnavailable
+	}
+	parent, err := openRootDir(m.dir)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	defer parent.Close()
+	if unix.Mkdirat(int(parent.Fd()), id, 0700) != nil {
+		return nil, ErrUnavailable
+	}
+	d, err := openDirectoryAt(int(parent.Fd()), id)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if m.e.chown(d, m.e.owner, m.e.owner) != nil || d.Chmod(0700) != nil {
+		d.Close()
+		return nil, ErrUnavailable
+	}
+	return d, nil
+}
+
+// ReadMailFile reads what SaveMailFile noted of the mail.
+func (m *migrator) ReadMailFile(rec migrationRecord) (file mailFile, err error) {
+	raw, err := m.mailPart(rec, mailFileSummary, maxMailFileSummary)
+	if err != nil || json.Unmarshal(raw, &file) != nil || file.User != rec.MailFile.User {
+		return mailFile{}, ErrUnavailable
+	}
+	return file, nil
+}
+
+// MailFilePart reads one of the small files, nil when the backup had none.
+func (m *migrator) MailFilePart(rec migrationRecord, part string) ([]byte, error) {
+	raw, err := m.mailPart(rec, part, maxMailFilePart)
+	if errors.Is(err, unix.ENOENT) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	return raw, nil
+}
+
+func (m *migrator) mailPart(rec migrationRecord, name string, most int64) ([]byte, error) {
+	if rec.Via != ViaMailFile {
+		return nil, ErrInvalid
+	}
+	d, err := m.folder(rec.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	f, info, err := openBelow(d, name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if info.Size() > most {
+		return nil, ErrUnavailable
+	}
+	raw := make([]byte, info.Size())
+	if _, err = io.ReadFull(f, raw); err != nil {
+		return nil, ErrUnavailable
+	}
+	return raw, nil
+}
+
+// openBelow opens a regular file below dir, by a path that leads through
+// folders alone.
+func openBelow(dir *os.File, name string) (*os.File, fs.FileInfo, error) {
+	fd, err := unix.Openat2(int(dir.Fd()), name, &unix.OpenHow{Flags: unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NONBLOCK, Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_MAGICLINKS})
+	if err != nil {
+		return nil, nil, err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = ErrUnavailable
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, info, nil
+}
+
+// unpackedBox opens a mailbox's folder.
+func (m *migrator) unpackedBox(rec migrationRecord, o oldMailbox) (*os.File, error) {
+	if !validMailboxName(o.name) || o.domain != rec.MailFile.Domain {
+		return nil, ErrInvalid
+	}
+	d, err := m.folder(rec.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	top, err := openDirectoryAt(int(d.Fd()), mailFileFolder)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	defer top.Close()
+	box, err := openDirectoryAt(int(top.Fd()), o.name)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	return box, nil
+}
+
+// listUnpacked is ListMail for a backup file: the same lines, from the disk.
+// One with fewer messages than were unpacked is none: the migration is ending.
+func (m *migrator) listUnpacked(ctx context.Context, rec migrationRecord, o oldMailbox, list io.Writer, limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	box, err := m.unpackedBox(rec, o)
+	if err != nil {
+		return err
+	}
+	defer box.Close()
+	file, err := m.ReadMailFile(rec)
+	if err != nil {
+		return err
+	}
+	capped := &cappedWriter{w: list, max: mailcopy.MaxListBytes}
+	w := bufio.NewWriterSize(capped, 64<<10)
+	err = mailcopy.WriteListed(w, true, 0, time.Unix(0, 0), ".")
+	messages := 0
+	if err == nil {
+		messages, err = listBelow(ctx, box, "", w)
+	}
+	if err == nil {
+		err = w.Flush()
+	}
+	if err == nil && messages != min(file.box(o.name).Messages, mailcopy.MaxMessages+1) {
+		err = ErrUnavailable
+	}
+	switch {
+	case capped.over:
+		return errMailTooLong
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return errMailTime
+	case err != nil:
+		return ErrUnavailable
+	}
+	return nil
+}
+
+// listBelow lists what is in dir, and says how many messages.
+func listBelow(ctx context.Context, dir *os.File, below string, w io.Writer) (messages int, err error) {
+	for {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		names, err := dir.Readdirnames(1024)
+		if err == io.EOF {
+			return messages, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		for _, name := range names {
+			var st unix.Stat_t
+			if err := unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				return 0, err
+			}
+			folder := st.Mode&unix.S_IFMT == unix.S_IFDIR
+			if err := mailcopy.WriteListed(w, folder, st.Size, time.Unix(st.Mtim.Unix()), below+name); err != nil {
+				return 0, err
+			}
+			if !folder {
+				if kind := mailcopy.KindOf(below + name); kind == mailcopy.KindMessage || kind == mailcopy.KindOdd {
+					messages++
+				}
+				continue
+			}
+			sub, err := openDirectoryAt(int(dir.Fd()), name)
+			if err != nil {
+				return 0, err
+			}
+			n, err := listBelow(ctx, sub, below+name+"/", w)
+			sub.Close()
+			if err != nil {
+				return 0, err
+			}
+			messages += n
+		}
+	}
+}
+
+// fetchUnpacked is FetchMail for a backup file. The files are copies, since
+// the program that reads them has no rights: what it gets is readable for all
+// in the round's folder, and stays root's alone where it was unpacked.
+func (m *migrator) fetchUnpacked(ctx context.Context, rec migrationRecord, o oldMailbox, round, dest string, limit time.Duration) error {
+	if !mailCopyStagePattern.MatchString(round) || !mailCopyStagePattern.MatchString(dest) {
+		return ErrInvalid
+	}
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	box, err := m.unpackedBox(rec, o)
+	if err != nil {
+		return err
+	}
+	defer box.Close()
+	files, err := openRootDir(dest)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer files.Close()
+	names, err := openRound(round)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer names.Close()
+	r, buf := bufio.NewReaderSize(names, mailcopy.MaxPathBytes+1), make([]byte, 256<<10)
+	for {
+		name, err := r.ReadSlice(0)
+		if err == io.EOF && len(name) == 0 {
+			return nil
+		}
+		if err != nil {
+			return ErrUnavailable
+		}
+		if ctx.Err() != nil {
+			return ErrUnavailable
+		}
+		if limited.Err() != nil {
+			return errMailTime
+		}
+		if err = fetchOne(box, files, string(name[:len(name)-1]), buf); errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
+			return errMailRoom
+		} else if err != nil {
+			return ErrUnavailable
+		}
+	}
+}
+
+func openRound(round string) (*os.File, error) {
+	dir, err := openRootDir(filepath.Dir(round))
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	f, _, err := openBelow(dir, filepath.Base(round))
+	return f, err
+}
+
+// fetchOne copies one file of the round. One that is not there, or larger than
+// the mail server takes, brings nothing, as with rsync.
+func fetchOne(box, files *os.File, name string, buf []byte) error {
+	if !mailcopy.RoundName(name) {
+		return ErrInvalid
+	}
+	f, info, err := openBelow(box, name)
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if info.Size() > mailcopy.MaxMessageBytes {
+		return nil
+	}
+	folder, file := path.Split(name)
+	at := files
+	if folder != "" {
+		if at, err = makeFolders(files, strings.TrimSuffix(folder, "/"), 0755); err != nil {
+			return err
+		}
+		defer at.Close()
+	}
+	return putMessage(at, file, 0644, info.Size(), info.ModTime(), f, buf)
+}

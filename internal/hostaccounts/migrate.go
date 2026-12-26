@@ -77,8 +77,9 @@ func (e *MigrationError) Is(target error) bool { return target == ErrMigrationFa
 // tables and rows leaves out (database_objects). A move of mailboxes
 // (mailmove.go) can end at mail_domain, when the old server does not have the
 // domain, at mail_list, when cPanel does not list its mailboxes, and at
-// no_answer, when a command there did not end in time.
-var migrationSteps = []string{"unreachable", "key_refused", "host_key_changed", "connect", "host_key", "cpanel_tool", "cpanel_output", "whm_output", "account_missing", "source", "tier", "space", "fetch", "copy", "reload", "database", "database_objects", "dump", "import", "compare", "remove_key", "archive", "mail_domain", "mail_list", "no_answer"}
+// no_answer, when a command there did not end in time; one from a backup file
+// at mail_file, when nothing can be brought from it (mailfile.go).
+var migrationSteps = []string{"unreachable", "key_refused", "host_key_changed", "connect", "host_key", "cpanel_tool", "cpanel_output", "whm_output", "account_missing", "source", "tier", "space", "fetch", "copy", "reload", "database", "database_objects", "dump", "import", "compare", "remove_key", "archive", "mail_domain", "mail_list", "no_answer", "mail_file"}
 
 func migrationFailed(step string, out []byte) error {
 	return &MigrationError{Step: step, Output: installDetail(out)}
@@ -223,9 +224,12 @@ type Migration struct {
 	Via            string             `json:"via"`
 	// Archive is the uploaded backup file's contents for a migration from
 	// one; Host, Port, the keys and the command are empty then.
-	Archive   *MigrationArchive `json:"archive,omitempty"`
-	CreatedAt time.Time         `json:"created_at"`
-	ExpiresAt time.Time         `json:"expires_at"`
+	Archive *MigrationArchive `json:"archive,omitempty"`
+	// MailFile is the same for one that is a domain's mail out of a backup
+	// file (mailfile.go).
+	MailFile  *MigrationMailFile `json:"mail_file,omitempty"`
+	CreatedAt time.Time          `json:"created_at"`
+	ExpiresAt time.Time          `json:"expires_at"`
 }
 
 // MigrationPinInput confirms one of the offered host keys.
@@ -475,13 +479,25 @@ type migrationRecord struct {
 	CreatedAt time.Time `json:"created_at"`
 	// Archive is set for a migration from an uploaded backup file only.
 	Archive *MigrationArchive `json:"archive,omitempty"`
+	// MailFile is set for the mail out of a backup file only (ViaMailFile).
+	MailFile *MigrationMailFile `json:"mail_file,omitempty"`
 }
 
+// ofFile is whether the migration came from an uploaded file, of either kind:
+// there is no server behind it, and no key to remove from one.
+func (m migrationRecord) ofFile() bool { return m.Via == ViaArchive || m.Via == ViaMailFile }
+
 func (m migrationRecord) valid() bool {
-	if m.Via == ViaArchive {
-		return idPattern.MatchString(m.ID) && m.Host == "" && m.Port == 0 && len(m.HostKeys) == 0 && m.PublicKey == "" && m.Pinned == "" && !m.CreatedAt.IsZero() && validArchive(m.Archive)
+	if m.ofFile() {
+		if !idPattern.MatchString(m.ID) || m.Host != "" || m.Port != 0 || len(m.HostKeys) != 0 || m.PublicKey != "" || m.Pinned != "" || m.CreatedAt.IsZero() {
+			return false
+		}
+		if m.Via == ViaMailFile {
+			return m.Archive == nil && m.MailFile.valid()
+		}
+		return m.MailFile == nil && validArchive(m.Archive)
 	}
-	if !idPattern.MatchString(m.ID) || !validMigrationHost(m.Host) || m.Port < 1 || m.Port > 65535 || len(m.HostKeys) == 0 || len(m.HostKeys) > maxHostKeys || m.CreatedAt.IsZero() || !validServerVia(m.Via) || m.Archive != nil {
+	if !idPattern.MatchString(m.ID) || !validMigrationHost(m.Host) || m.Port < 1 || m.Port > 65535 || len(m.HostKeys) == 0 || len(m.HostKeys) > maxHostKeys || m.CreatedAt.IsZero() || !validServerVia(m.Via) || m.Archive != nil || m.MailFile != nil {
 		return false
 	}
 	if _, _, ok := normalizeSSHKey(m.PublicKey); !ok {
@@ -512,6 +528,10 @@ func fingerprint(line string) (MigrationHostKey, bool) {
 }
 
 func (m migrationRecord) view() Migration {
+	if m.Via == ViaMailFile {
+		f := *m.MailFile
+		return Migration{ID: m.ID, HostKeys: []MigrationHostKey{}, Via: ViaMailFile, MailFile: &f, CreatedAt: m.CreatedAt, ExpiresAt: m.CreatedAt.Add(migrationLifetime)}
+	}
 	if m.Via == ViaArchive {
 		a := *m.Archive
 		a.Databases = slices.Clone(a.Databases)

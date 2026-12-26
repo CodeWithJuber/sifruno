@@ -1,0 +1,289 @@
+package hostaccounts
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"time"
+
+	"sifruno/internal/cpmove"
+	"sifruno/internal/cpsource"
+)
+
+// Moving an account's mailboxes from a cPanel backup file, for whoever has
+// only that of the old server. The file replaces the server: once it is here,
+// a look, bringing the mailboxes, copying their mail and ending the move are
+// those of mailmove.go, mailcopy.go and mailfinish.go.
+//
+// The file itself is not kept. While the panel sends it, the broker unpacks
+// what belongs to the website's own domain into the folder of a migration of a
+// kind of its own, and reads past the rest (cpmove.ReadMail says what is where
+// in the file, and which of that cPanel documents):
+//
+//	mail/BOX/...    the messages, root's, 0600 in folders of 0700
+//	shadow          the hashes of the mailboxes' passwords
+//	aliases         where the domain's other addresses lead
+//	domain_aliases  the domain that its unknown addresses go to
+//	mail.json       mailFile, the mailboxes and their sizes
+//
+// shadow is a credential, and here one that is kept: over SSH it is read again
+// for each request, and nobody can ask the person for the file each time. It
+// lies there, 0600 and root's, until the migration ends: with Finish or
+// Disconnect, or after migrationLifetime. It is never in a record, a log, an
+// error or an answer.
+//
+// The file says what was there when it was made. Mail that came to the old
+// server afterwards is in no copy from it, so a copy has no UpTo; it says the
+// date of the newest message in the file instead (MailCopy.Newest).
+
+// ViaMailFile is a migration that is the mail of one domain, unpacked from a
+// cPanel backup file. No step of a website's move takes it, and the steps for
+// mailboxes take no website's backup file (ViaArchive).
+const ViaMailFile = "mail_file"
+
+// MailFileInput comes with the backup file of Size bytes.
+type MailFileInput struct {
+	Size             int64  `json:"size"`
+	ExpectedRevision uint64 `json:"expected_revision"`
+}
+
+// MigrationMailFile is what the file had for the domain. Newest is the date
+// of its newest message, absent when it has none. LeftOut is how many links
+// and other things that are no files and no folders were left out of the
+// domain's mail.
+type MigrationMailFile struct {
+	User    string     `json:"user"`
+	Domain  string     `json:"domain"`
+	Bytes   int64      `json:"bytes"`
+	Newest  *time.Time `json:"newest,omitempty"`
+	LeftOut int        `json:"left_out,omitempty"`
+}
+
+func (f *MigrationMailFile) valid() bool {
+	return f != nil && cpsource.UserPattern.MatchString(f.User) && validDomain(f.Domain) && f.Bytes > 0 && f.Bytes <= maxArchiveBytes && (f.Newest == nil || !f.Newest.IsZero()) && f.LeftOut >= 0
+}
+
+// mailFile is the summary in the migration's folder.
+type mailFile struct {
+	User         string           `json:"user"`
+	Home         string           `json:"home,omitempty"` // when the file says it
+	Boxes        []cpmove.MailBox `json:"boxes"`
+	Others       map[string]int   `json:"others"`
+	AccountBytes int64            `json:"account_bytes"`
+	LeftOut      int              `json:"left_out"`
+}
+
+func (f mailFile) box(name string) cpmove.MailBox {
+	if i := slices.IndexFunc(f.Boxes, func(b cpmove.MailBox) bool { return b.Name == name }); i >= 0 {
+		return f.Boxes[i]
+	}
+	return cpmove.MailBox{Name: name}
+}
+
+// newest is the date of the newest message in boxes, nil without one.
+func newest(boxes ...cpmove.MailBox) *time.Time {
+	var at time.Time
+	for _, b := range boxes {
+		if b.Newest.After(at) {
+			at = b.Newest
+		}
+	}
+	if at.IsZero() {
+		return nil
+	}
+	at = at.UTC()
+	return &at
+}
+
+// The small files beside the mail, by their names in the migration's folder.
+const (
+	mailPartShadow        = "shadow"
+	mailPartAliases       = "aliases"
+	mailPartDomainAliases = "domain_aliases"
+)
+
+// unpackedMail is what a file had, and whether it is of any use for domain:
+// a mailbox, or at the least a forwarder.
+func unpackedMail(mail *cpmove.Mail, domain string) (mailFile, error) {
+	boxes, err := cpsource.ShadowMailboxes(mail.Shadow)
+	switch {
+	case errors.Is(err, cpsource.ErrTooManyMailboxes):
+		return mailFile{}, mailFileFailure(err)
+	case !mail.Owned:
+		return mailFile{}, &MigrationError{Step: "mail_file", Detail: "The account " + mail.User + " in the backup file does not have the domain " + domain + ". What is needed is a backup of the account that has it."}
+	}
+	forwards, _, _, _ := cpsource.ParseAliases(mail.Aliases, domain)
+	if len(mail.Boxes) == 0 && len(boxes) == 0 && len(forwards) == 0 {
+		return mailFile{}, &MigrationError{Step: "mail_file", Detail: "The backup file has no mailbox of " + domain + ": the account " + mail.User + " has none there, or the backup was made without its mail. What is needed is a full account backup (in cPanel: Files, Backup)."}
+	}
+	home := mail.Home
+	// What a later copy over a connection is to find the mail by.
+	if _, err := cpsource.MailFormsCommand(mail.User, home, domain); err != nil {
+		home = ""
+	}
+	return mailFile{User: mail.User, Home: home, Boxes: mail.Boxes, Others: mail.Others, AccountBytes: mail.AccountBytes, LeftOut: mail.LeftOut}, nil
+}
+
+// mailFileFailure is what a person reads of a file that cpmove refused. What
+// it says of a file is not in it: that can hold names and addresses.
+func mailFileFailure(err error) error {
+	switch {
+	case errors.Is(err, cpsource.ErrTooManyMailboxes):
+		return &MigrationError{Step: "mail_file", Detail: "The account in the backup file has more than 5,000 mailboxes, which is more than this server takes in one move."}
+	case errors.Is(err, cpmove.ErrNotCPMove):
+		return &MigrationError{Step: "mail_file", Detail: "The file is not a cPanel account backup: it has no cp/USER file for the account its top folder names. What is needed is the file that cPanel's full account backup made, cpmove-USER.tar.gz or backup-..._USER.tar.gz."}
+	case errors.Is(err, cpmove.ErrLimit):
+		return &MigrationError{Step: "mail_file", Detail: "The backup file holds more than this server takes: 2,000,000 entries of the domain's mail and 2,000,000 others, 32 GiB in one file, 4,096 bytes in one name, and 128 GiB or 64 times its own size once unpacked."}
+	case errors.Is(err, cpmove.ErrArchive), errors.Is(err, cpmove.ErrUnsupported):
+		return &MigrationError{Step: "mail_file", Detail: "The backup file is damaged, cut off, or in a form Sifruno does not read. It has to be the one whole .tar.gz (or .tar) that cPanel's full account backup makes. If its size differs from that of the file on the old server, it has to be downloaded again."}
+	}
+	return ErrUnavailable
+}
+
+// errMailFileCut is an upload that ended early.
+var errMailFileCut = &MigrationError{Step: "mail_file", Detail: "The upload of the backup file stopped before its end (the connection ended, or it took longer than two hours)."}
+
+// mailFileRoom is a file with more mail than there is room for, of which free
+// was there when it began.
+func mailFileRoom(free, margin uint64) error {
+	return &MigrationError{Step: "space", Detail: "The mail in the backup file needs more than the " + byteSize(free) + " that is free on this server beyond the " + byteSize(margin) + " it always keeps free. The largest mailbox counts twice, since a copy needs its size again."}
+}
+
+func validMailFile(in MailFileInput, actor string) bool {
+	return in.Size > 0 && in.Size <= maxArchiveBytes && in.ExpectedRevision > 0 && validText(actor, 120)
+}
+
+// openMailFile takes the mail of the account's domain out of a backup file, as
+// a migration. As with a website's file (openArchiveMigration) the upload runs
+// outside migrateMu, with its id reserved.
+func (s *store) openMailFile(ctx context.Context, id string, in MailFileInput, body io.Reader, actor string) (Migration, error) {
+	if ctx == nil || body == nil || !validMailFile(in, actor) {
+		return Migration{}, ErrInvalid
+	}
+	if s.migrate == nil {
+		return Migration{}, ErrUnavailable
+	}
+	ready, cancel := backupContext(ctx, mailMoveTimeout)
+	r, _, err := s.mailMoveReady(ready, id, in.ExpectedRevision)
+	cancel()
+	if err != nil {
+		return Migration{}, err
+	}
+	domain := r.Account.Domain
+	migration, err := s.reserveArchive(ctx)
+	if err != nil {
+		return Migration{}, err
+	}
+	defer func() {
+		s.migrateMu.Lock()
+		delete(s.uploading, migration)
+		s.migrateMu.Unlock()
+	}()
+	work, cancel := backupContext(ctx, archiveUploadTimeout)
+	defer cancel()
+	file, err := s.migrate.SaveMailFile(work, migration, domain, in.Size, body)
+	if err != nil {
+		_ = s.migrate.Forget(migration)
+		return Migration{}, err
+	}
+	m := migrationRecord{ID: migration, Via: ViaMailFile, Actor: actor, Reason: "bring the mailboxes of a website from a backup file", CreatedAt: time.Now().UTC(),
+		MailFile: &MigrationMailFile{User: file.User, Domain: domain, Bytes: in.Size, Newest: newest(file.Boxes...), LeftOut: file.LeftOut}}
+	s.migrateMu.Lock()
+	defer s.migrateMu.Unlock()
+	if err := s.putMigration(m); err != nil {
+		_ = s.migrate.Forget(migration)
+		return Migration{}, err
+	}
+	return m.view(), nil
+}
+
+// mailMigration reads a live migration that has the mail of domain: one to a
+// cPanel server, or a backup file that was unpacked for this domain.
+func (s *store) mailMigration(id, domain string) (migrationRecord, error) {
+	m, err := s.migration(id, false)
+	if err == nil && m.Via != ViaMailFile {
+		if m, err = s.migration(id, true); err == nil && !m.cPanelServer() {
+			err = ErrInvalid
+		}
+	} else if err == nil && m.MailFile.Domain != domain {
+		err = ErrInvalid
+	}
+	if errors.Is(err, ErrNotFound) {
+		err = ErrMailMoveEnded
+	}
+	if err != nil {
+		return migrationRecord{}, err
+	}
+	return m, nil
+}
+
+// readMailFile is readOldMail for a backup file. It has no list of the
+// mailboxes: they are those that have a folder and those that have a password.
+func (s *store) readMailFile(m migrationRecord) (oldMail, error) {
+	file, err := s.migrate.ReadMailFile(m)
+	if err != nil {
+		return oldMail{}, err
+	}
+	shadow, err := s.migrate.MailFilePart(m, mailPartShadow)
+	if err != nil {
+		return oldMail{}, err
+	}
+	defer clear(shadow)
+	domain := m.MailFile.Domain
+	out := oldMail{from: m, user: file.User, home: file.Home, others: []OldMailDomain{}, account: file.AccountBytes, maildir: map[string]bool{}, mdbox: map[string]bool{}}
+	out.hashes, err = cpsource.ParseMailShadow(shadow)
+	out.unread = err != nil || shadow == nil
+	locked, err := cpsource.ShadowMailboxes(shadow)
+	if err != nil {
+		return oldMail{}, mailFileFailure(err)
+	}
+	for _, b := range file.Boxes {
+		out.boxes = append(out.boxes, cpsource.Mailbox{Name: b.Name, Domain: domain, UsedBytes: b.Bytes, Suspended: locked[b.Name]})
+		out.maildir[b.Name], out.mdbox[b.Name] = b.Maildir, b.Mdbox
+		delete(locked, b.Name)
+	}
+	for name, suspended := range locked {
+		out.boxes = append(out.boxes, cpsource.Mailbox{Name: name, Domain: domain, Suspended: suspended})
+	}
+	slices.SortFunc(out.boxes, func(a, b cpsource.Mailbox) int { return strings.Compare(a.Name, b.Name) })
+	for name, n := range file.Others {
+		if validDomain(name) && name != domain {
+			out.others = append(out.others, OldMailDomain{name, n})
+		}
+	}
+	slices.SortFunc(out.others, func(a, b OldMailDomain) int { return strings.Compare(a.Domain, b.Domain) })
+	return out, nil
+}
+
+// mailFileForwards is readOldForwards for a backup file. What answers by
+// itself stands among the forwarders there, as a program, and mailing lists are
+// not read, so both parts are unread.
+func (s *store) mailFileForwards(m migrationRecord) oldForwards {
+	out := oldForwards{unread: []string{}}
+	domain := m.MailFile.Domain
+	aliases, err := s.migrate.MailFilePart(m, mailPartAliases)
+	fallback := false
+	if err == nil && aliases != nil {
+		out.forwarders, out.catchAll, fallback, err = cpsource.ParseAliases(aliases, domain)
+	}
+	if err != nil || aliases == nil {
+		out.unread = append(out.unread, OldPartForwarders)
+	}
+	if !fallback {
+		out.unread = append(out.unread, OldPartDefault)
+	}
+	other, err := s.migrate.MailFilePart(m, mailPartDomainAliases)
+	if err == nil && other != nil {
+		out.domainTo, err = cpsource.ParseDomainAlias(other, domain)
+	}
+	if err != nil || other == nil {
+		out.unread = append(out.unread, OldPartDomain)
+	}
+	out.unread = append(out.unread, OldPartAutoresponders, OldPartLists)
+	return out
+}
+
+// mailFileEnded is a finished migration of this kind, in the broker's words.
+const mailFileEnded = "What was unpacked of the backup file, its mail and the hashes of its passwords, was deleted from this server."

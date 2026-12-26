@@ -47,6 +47,9 @@ type fakeMigrate struct {
 	copied func()
 	// archives are the uploaded backup files, by migration.
 	archives map[string][]byte
+	// disk is the real engine, for the mail out of a backup file
+	// (mailfile_linux_test.go).
+	disk migrateEngine
 	// links is the old server's home as HomeLinks lists it, or a
 	// website's folder as ServerLinks does (nil: no links), listErr its
 	// failure.
@@ -245,6 +248,15 @@ func (f *fakeMigrate) SaveArchive(ctx context.Context, id string, size int64, bo
 	f.mu.Unlock()
 	return f.ReadArchive(ctx, migrationRecord{ID: id, Via: ViaArchive})
 }
+func (f *fakeMigrate) SaveMailFile(ctx context.Context, id, domain string, size int64, body io.Reader) (mailFile, error) {
+	return f.disk.SaveMailFile(ctx, id, domain, size, body)
+}
+func (f *fakeMigrate) ReadMailFile(m migrationRecord) (mailFile, error) {
+	return f.disk.ReadMailFile(m)
+}
+func (f *fakeMigrate) MailFilePart(m migrationRecord, part string) ([]byte, error) {
+	return f.disk.MailFilePart(m, part)
+}
 func (f *fakeMigrate) ReadArchive(ctx context.Context, m migrationRecord) (*cpmove.Archive, error) {
 	f.mu.Lock()
 	data, ok := f.archives[m.ID]
@@ -276,12 +288,18 @@ func (f *fakeMigrate) Forget(id string) error {
 	defer f.mu.Unlock()
 	delete(f.folders, id)
 	delete(f.archives, id)
+	if f.disk != nil {
+		return f.disk.Forget(id)
+	}
 	return nil
 }
 func (f *fakeMigrate) Folders() ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []string
+	if f.disk != nil {
+		out, _ = f.disk.Folders()
+	}
 	for id := range f.folders {
 		out = append(out, id)
 	}

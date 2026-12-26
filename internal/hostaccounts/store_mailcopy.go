@@ -495,17 +495,19 @@ func (s *store) copyOf(live *liveCopy, in MailCopyInput) (*copying, mailMoveReco
 	if i < 0 || move.Mailboxes[i].State != MovedReady || move.Mailboxes[i].Finish != "" {
 		return nil, none, ErrMailCopyNotReady
 	}
-	old, err := s.migration(in.Migration, true)
-	if errors.Is(err, ErrNotFound) {
-		return nil, none, ErrMailMoveEnded
-	}
+	old, err := s.mailMigration(in.Migration, r.Account.Domain)
 	if err != nil {
 		return nil, none, err
 	}
-	if !old.cPanelServer() {
-		return nil, none, ErrInvalid
+	var file *mailFile
+	if old.Via == ViaMailFile {
+		read, err := s.migrate.ReadMailFile(old)
+		if err != nil {
+			return nil, none, err
+		}
+		file = &read
 	}
-	return &copying{store: s, live: live, domain: r.Account.Domain, box: move.Mailboxes[i], migration: old, user: move.SourceUser, home: move.SourceHome}, move, nil
+	return &copying{store: s, live: live, domain: r.Account.Domain, box: move.Mailboxes[i], migration: old, file: file, user: move.SourceUser, home: move.SourceHome}, move, nil
 }
 
 // copyEnded gives the place free, and wakes the follower when it left
@@ -525,7 +527,8 @@ type copying struct {
 	box       mailMoveEntry
 	actor     string
 	migration migrationRecord
-	user      string // the old account and its home as the mailbox came along
+	file      *mailFile // of a backup file, nil for a server
+	user      string    // the old account and its home as the mailbox came along
 	home      string
 	old       oldMailbox
 	folder    *mailCopyFolder
@@ -557,8 +560,11 @@ func (c *copying) run() {
 			// What the old server lists and twice did not hand over.
 			b.Unfetched = b.Copy.Left()
 			b.Copy.NotCopied += b.Unfetched
-			// passes ends with two listings at the least.
-			b.Copy.UpTo = new(c.before)
+			if c.file == nil {
+				// passes ends with two listings at the least. A backup file says
+				// nothing of the mail that came after it was made.
+				b.Copy.UpTo = new(c.before)
+			}
 		}
 	}
 	saved, left := false, false
@@ -616,7 +622,7 @@ func (c *copying) how(err error) (state, problem string) {
 			problem = string(stop)
 		}
 		return CopyStopped, problem
-	case errors.As(err, &old), errors.Is(err, errMailTime):
+	case c.file == nil && (errors.As(err, &old) || errors.Is(err, errMailTime)):
 		return CopyStopped, c.lostOld()
 	case errors.Is(err, errMailTooLong):
 		return CopyStopped, CopyTooMany
@@ -634,7 +640,13 @@ func (c *copying) how(err error) (state, problem string) {
 }
 
 func (c *copying) migrationEnded() bool {
-	_, err := c.store.migration(c.migration.ID, true)
+	if c.file != nil {
+		// What was unpacked goes before the record of it does, with
+		// migrateMu held for so long.
+		c.store.migrateMu.Lock()
+		defer c.store.migrateMu.Unlock()
+	}
+	_, err := c.store.migration(c.migration.ID, false)
 	return errors.Is(err, ErrNotFound)
 }
 
@@ -754,6 +766,9 @@ func (c *copying) open() (err error) {
 	}
 	if err = c.save(func(b *mailCopyBooks) {
 		b.KeptBytes, b.Copy.State, b.Copy.Problem = size, CopyRunning, ""
+		if b.Copy.FromFile, b.Copy.Newest = c.file != nil, nil; c.file != nil {
+			b.Copy.Newest = newest(c.file.box(c.box.Name))
+		}
 	}); err != nil {
 		return c.kept("write the books", err)
 	}
@@ -808,6 +823,10 @@ func (c *copying) still() error {
 // asked: what WHM said when the mailbox was brought, or at the last look since,
 // has to do, and leads to this domain's mail or to none.
 func (c *copying) source() error {
+	if c.file != nil {
+		box := c.file.box(c.box.Name)
+		return c.found(oldMailbox{user: c.file.User, home: c.file.Home, domain: c.domain, name: box.Name}, box.Maildir, box.Mdbox)
+	}
 	ctx, cancel := c.until()
 	defer cancel()
 	ctx, stop := context.WithTimeout(ctx, mailMoveSourceTimeout)
@@ -835,15 +854,19 @@ func (c *copying) source() error {
 		return oldTrouble(err)
 	}
 	maildir, mdbox := cpsource.ParseMailForms(raw, home, c.domain)
-	switch name := c.box.Name; {
-	case maildir[name] && mdbox[name]:
+	return c.found(oldMailbox{user: user, home: home, domain: c.domain, name: c.box.Name}, maildir[c.box.Name], mdbox[c.box.Name])
+}
+
+func (c *copying) found(old oldMailbox, maildir, mdbox bool) error {
+	switch {
+	case maildir && mdbox:
 		return copyStop(CopyBothForms)
-	case mdbox[name]:
+	case mdbox:
 		return copyStop(CopyMdbox)
-	case !maildir[name]:
+	case !maildir:
 		return copyStop(CopyOldMailbox)
 	}
-	c.old = oldMailbox{user: user, home: home, domain: c.domain, name: c.box.Name}
+	c.old = old
 	return nil
 }
 
@@ -886,12 +909,13 @@ func (c *copying) server() (mailcopy.Server, error) {
 
 // passes copies until a listing brings nothing new. It is never the first
 // one: a message that is opened or gets a flag while rsync reads the folders
-// moves, and can be missed without a word. The next listing has it.
+// moves, and can be missed without a word. The next listing has it. In a backup
+// file nothing moves: one listing is enough when all that it names came.
 func (c *copying) passes() error {
 	idle := 0
 	for n := range maxCopyPasses {
 		took, missing, err := c.pass()
-		if err != nil {
+		if err != nil || c.file != nil && missing == 0 {
 			return err
 		}
 		if took > 0 {

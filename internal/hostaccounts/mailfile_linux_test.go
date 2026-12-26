@@ -1,0 +1,847 @@
+package hostaccounts
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"testing/iotest"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+
+	"sifruno/internal/cpmove"
+	"sifruno/internal/cpsource"
+	"sifruno/internal/mailcopy"
+)
+
+const (
+	fileTop  = "cpmove-fixtureacct/"
+	fileMail = fileTop + "homedir/mail/fixture.test/"
+)
+
+// mailEntry is one entry of a backup file; a nil h is a file of body.
+type mailEntry struct {
+	name, body string
+	at         time.Time
+	h          *tar.Header
+}
+
+func mailBackup(t testing.TB, entries ...mailEntry) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	w := tar.NewWriter(z)
+	for _, e := range entries {
+		h := e.h
+		if h == nil {
+			h = &tar.Header{Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(e.body)), ModTime: e.at}
+		}
+		h.Name = e.name
+		if err := w.WriteHeader(h); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, e.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(w.Close(), z.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// accountEntries are what every backup file of the old account has.
+func (p *movePeer) accountEntries() []mailEntry {
+	return []mailEntry{
+		{name: fileTop + "cp/fixtureacct", body: "DNS=fixture.test\nDNS1=shop2.test\nUSER=fixtureacct\n"},
+		{name: fileTop + "homedir_paths", body: "/home/fixtureacct\n"},
+		{name: fileTop + "homedir/public_html/index.php", body: "<?php"},
+		{name: fileTop + "homedir/etc/fixture.test/shadow", body: p.old.answers[oldShadow]},
+		{name: fileTop + "va/fixture.test", body: "*: :fail: No such person at this address\nteam@fixture.test: info@fixture.test, someone@example.org\nhelp@fixture.test: \"|/usr/local/bin/answer secret\"\n"},
+		{name: fileTop + "vad/fixture.test", body: ""},
+	}
+}
+
+// backup is a backup file of the old server as it is now, with extra.
+func (p *copyPeer) backup(t *testing.T, extra ...mailEntry) []byte {
+	t.Helper()
+	entries := p.accountEntries()
+	if err := filepath.WalkDir(p.old.dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name, _ := filepath.Rel(p.old.dir, path)
+		info, err := d.Info()
+		if err != nil || name == "." {
+			return err
+		}
+		if d.IsDir() {
+			entries = append(entries, mailEntry{name: fileMail + "info/" + name + "/", h: &tar.Header{Typeflag: tar.TypeDir, Mode: 0o751}})
+			return nil
+		}
+		body, err := os.ReadFile(path)
+		entries = append(entries, mailEntry{name: fileMail + "info/" + name, body: string(body), at: info.ModTime()})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return mailBackup(t, append(entries, extra...)...)
+}
+
+// filePeer is a copyPeer without a connection to its old server, and with the
+// real engine for backup files.
+func filePeer(t *testing.T) (*copyPeer, *migrator) {
+	t.Helper()
+	p := copyFixture(t)
+	m, _, _ := testMigrator(t)
+	p.movePeer.old.disk = m
+	p.disconnect(t)
+	p.movePeer.old.removed = false // a new connection adds a key of its own
+	return p, m
+}
+
+// calls are the listings and fetches since the last call.
+func (p *copyPeer) calls() string {
+	said := strings.Join(p.old.calls, " ")
+	p.old.calls = nil
+	return said
+}
+
+// copyOf is copied for any mailbox.
+func (p *copyPeer) copyOf(t *testing.T, name string) MailCopy {
+	t.Helper()
+	m, err := p.s.copyMail(context.Background(), p.a.ID, MailCopyInput{p.migration, p.a.Revision, name}, "test operator")
+	i := slices.IndexFunc(m.Mailboxes, func(b MovedMailbox) bool { return b.Name == name })
+	if err != nil || !m.valid() || i < 0 || m.Mailboxes[i].Copy == nil {
+		t.Fatalf("%+v %v %s", m, err, p.log)
+	}
+	return *m.Mailboxes[i].Copy
+}
+
+func (p *movePeer) upload(b []byte) (Migration, error) {
+	return p.routes().OpenMailFile(context.Background(), p.a.ID, MailFileInput{int64(len(b)), p.a.Revision}, bytes.NewReader(b), "test operator")
+}
+
+func (p *movePeer) connectFile(t *testing.T, b []byte) {
+	t.Helper()
+	m, err := p.upload(b)
+	if err != nil || m.Via != ViaMailFile || m.MailFile == nil || m.MailFile.User != "fixtureacct" || m.MailFile.Domain != "fixture.test" || m.MailFile.Bytes != int64(len(b)) {
+		t.Fatalf("%+v %v", m, err)
+	}
+	p.migration = m.ID
+}
+
+func (p *movePeer) disconnect(t *testing.T) string {
+	t.Helper()
+	r, err := p.s.finishMigration(context.Background(), p.migration, MigrationFinishInput{Reason: "Disconnect"}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.Detail
+}
+
+// Who has only a backup file brings the mailboxes with their old passwords and
+// their mail from it, and with a later file what came meanwhile. No old server
+// is asked for anything.
+func TestMailFile(t *testing.T) {
+	p, disk := filePeer(t)
+	p.movePeer.old.commands = nil
+	p.connectFile(t, p.backup(t, mailEntry{name: fileMail + "sales/cur/1700000100.M1P1.old:2,S", body: letter("sales"), at: time.Unix(1_700_009_000, 0)}))
+
+	l, err := p.routes().LookMailMove(context.Background(), p.a.ID, MailMoveLookInput{p.migration, p.a.Revision, nil}, "test operator")
+	if err != nil || l.SourceHost != "" || l.SourceUser != "fixtureacct" || l.PasswordsUnread || l.File == nil || l.File.Newest == nil || l.File.Newest.Unix() != 1_700_009_000 {
+		t.Fatalf("%+v %+v %v", l, l.File, err)
+	}
+	if want := "desk free old, info moved old, locked free new, sales free old"; statusOf(l) != want {
+		t.Errorf("listed %q", statusOf(l))
+	}
+	if _, err := p.bring(keep("sales")); err != nil || !p.opens("sales", oldPasswordOf("sales")) {
+		t.Fatal(err)
+	}
+
+	c := p.copyOf(t, "info")
+	if brief(&c) != "done found 7 copied 7 not 0" || c.Added != 7 || c.Later || !c.FromFile || c.Newest == nil || c.Newest.Unix() != 1_700_000_420 || c.UpTo != nil {
+		t.Errorf("%s %+v %s", brief(&c), c, p.log)
+	}
+	if got := p.imap.has(); !slices.Equal(got, oldLetters) {
+		t.Errorf("%q", got)
+	}
+	// Nothing moves in a file, so one listing proves that all of it is here.
+	if said := p.calls(); said != "list fetch" {
+		t.Error(said)
+	}
+
+	first := p.migration
+	if said := p.disconnect(t); said != mailFileEnded {
+		t.Error(said)
+	}
+	if _, err := os.Lstat(filepath.Join(disk.dir, first)); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("the mail stays on the disk: ", err)
+	}
+	if _, err := p.copy(); !errors.Is(err, ErrMailMoveEnded) {
+		t.Error("a copy from a file that is gone: ", err)
+	}
+	p.old.put(t, "new/1700000008.M1P1.old", letter("eight"))
+	p.old.put(t, "new/1700000009.M1P1.old", letter("nine"))
+	p.connectFile(t, p.backup(t))
+	c = p.copyOf(t, "info")
+	if brief(&c) != "done found 9 copied 9 not 0" || c.Added != 2 || !c.Later || c.UpTo != nil || c.Newest.Unix() != 1_700_000_540 || len(p.imap.has()) != 9 {
+		t.Errorf("a later file: %s %+v", brief(&c), c)
+	}
+	p.restart()
+	m, err := p.routes().MailMove(context.Background(), p.a.ID)
+	if err != nil || len(m.Mailboxes) != 2 || brief(m.Mailboxes[0].Copy) != "done found 9 copied 9 not 0" || !m.Mailboxes[0].Copy.FromFile || m.Mailboxes[0].Copy.Newest == nil {
+		t.Errorf("after a restart: %+v %v", m, err)
+	}
+	if c = p.copyOf(t, "info"); brief(&c) != "done found 9 copied 9 not 0" || c.Added != 0 || len(p.imap.has()) != 9 {
+		t.Errorf("the same file again: %+v", c)
+	}
+	// A mailbox that this file has no folder of.
+	if c = p.copyOf(t, "sales"); brief(&c) != "stopped old_mailbox found 0 copied 0 not 0" || !c.FromFile || c.Newest != nil {
+		t.Errorf("%s %+v", brief(&c), c)
+	}
+	if len(p.movePeer.old.commands) != 0 {
+		t.Errorf("an old server was asked: %q", p.movePeer.old.commands)
+	}
+}
+
+// What came over a connection is not doubled by a backup file, and the other
+// way round. Up to when the old mail is here is what a connection said.
+func TestMailFileAfterAConnection(t *testing.T) {
+	p := copyFixture(t)
+	disk, _, _ := testMigrator(t)
+	p.movePeer.old.disk = disk
+	c := p.copied(t)
+	upTo := c.UpTo
+	if brief(&c) != "done found 7 copied 7 not 0" || upTo == nil || c.FromFile || c.Newest != nil {
+		t.Fatalf("%+v", c)
+	}
+	host, connection := "source.example.test", p.migration
+
+	p.old.put(t, "new/1700000008.M1P1.old", letter("eight"))
+	p.connectFile(t, p.backup(t))
+	c = p.copied(t)
+	if brief(&c) != "done found 8 copied 8 not 0" || c.Added != 1 || !c.Later || !c.FromFile || c.UpTo == nil || !c.UpTo.Equal(*upTo) || len(p.imap.has()) != 8 {
+		t.Errorf("a file after a connection: %+v", c)
+	}
+	// Bringing from a file does not forget which server the others came from.
+	if _, err := p.bring(keep("sales")); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := p.s.mailMove(context.Background(), p.a.ID); err != nil || m.SourceHost != host {
+		t.Error(m.SourceHost, err)
+	}
+
+	p.old.put(t, "new/1700000009.M1P1.old", letter("nine"))
+	p.migration = connection
+	c = p.copyOf(t, "info")
+	if brief(&c) != "done found 9 copied 9 not 0" || c.Added != 1 || c.FromFile || c.Newest != nil || c.UpTo == nil || !c.UpTo.After(*upTo) || len(p.imap.has()) != 9 {
+		t.Errorf("a connection after a file: %+v", c)
+	}
+}
+
+// The file's mail alone, before any connection, and then the same mail over
+// one: nothing twice.
+func TestMailFileBeforeAConnection(t *testing.T) {
+	p, _ := filePeer(t)
+	p.connectFile(t, p.backup(t))
+	if c := p.copied(t); brief(&c) != "done found 7 copied 7 not 0" {
+		t.Fatalf("%+v", c)
+	}
+	p.disconnect(t)
+	p.migration = p.connect(t)
+	if c := p.copied(t); brief(&c) != "done found 7 copied 7 not 0" || c.Added != 0 || !c.Later || c.FromFile || c.UpTo == nil || !slices.Equal(p.imap.has(), oldLetters) {
+		t.Errorf("%+v %q", c, p.imap.has())
+	}
+}
+
+// Which account and home the old mail is of is what the last look at the same
+// server said. A look into a file does not change that, a look at a server does
+// not change what a file said, nor does a look into another file. A copy from a
+// file goes by that file's own account all the same.
+func TestMailFileLookLeavesTheRecord(t *testing.T) {
+	saved := func(p *copyPeer) (out string) {
+		_ = p.s.db.View(func(tx *bolt.Tx) error { out = string(tx.Bucket(mailMoveBucket).Get([]byte(p.a.ID))); return nil })
+		return out
+	}
+	// The same backup, of the account as it is named now.
+	renamed := func(p *copyPeer) []byte {
+		z, err := gzip.NewReader(bytes.NewReader(p.backup(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		to := strings.NewReplacer("fixtureacct", "newname")
+		var entries []mailEntry
+		for r := tar.NewReader(z); ; {
+			h, err := r.Next()
+			if err == io.EOF {
+				return mailBackup(t, entries...)
+			}
+			body, readErr := io.ReadAll(r)
+			if err = errors.Join(err, readErr); err != nil {
+				t.Fatal(err)
+			}
+			h.Size = int64(len(to.Replace(string(body))))
+			entries = append(entries, mailEntry{name: to.Replace(h.Name), body: to.Replace(string(body)), h: h})
+		}
+	}
+	connectRenamed := func(p *copyPeer) {
+		t.Helper()
+		m, err := p.upload(renamed(p))
+		if err != nil || m.MailFile == nil || m.MailFile.User != "newname" {
+			t.Fatalf("%+v %v", m, err)
+		}
+		p.migration = m.ID
+	}
+	look := func(what string, p *copyPeer) {
+		t.Helper()
+		before := saved(p)
+		if l := p.look(t); l.SourceUser != "newname" {
+			t.Fatalf("%s: %+v", what, l)
+		}
+		if got := saved(p); got != before || !strings.Contains(got, `"source_user":"fixtureacct"`) {
+			t.Errorf("%s changed the record\n%s\n%s", what, before, got)
+		}
+	}
+
+	p := copyFixture(t)
+	disk, _, _ := testMigrator(t)
+	p.movePeer.old.disk = disk
+	connectRenamed(p)
+	look("a file after a server", p)
+	if c := p.copied(t); brief(&c) != "done found 7 copied 7 not 0" || !c.FromFile {
+		t.Errorf("%+v", c)
+	}
+	if got := saved(p); !strings.Contains(got, `"source_host":"source.example.test","source_user":"fixtureacct"`) {
+		t.Errorf("a copy from the file changed whose mail it is: %s", got)
+	}
+
+	p, _ = filePeer(t)
+	p.connectFile(t, p.backup(t))
+	p.edit(t, func(r *mailMoveRecord) { r.SourceHost = "" }) // as brought from a file alone
+	connectRenamed(p)
+	look("another file", p)
+	p.disconnect(t)
+	p.movePeer.old.removed = false
+	p.migration = p.connect(t)
+	p.renamed("newname")
+	look("a server after a file", p)
+}
+
+// What is on the disk of a file: the domain's mail with its dates, root's
+// alone, a large message as an empty file of its size, and the hashes in one
+// file, which goes with the rest. No other place of the broker has a hash.
+func TestMailFileOnTheDisk(t *testing.T) {
+	p, disk := filePeer(t)
+	large := int64(mailcopy.MaxMessageBytes + 1)
+	big := mailEntry{name: fileMail + "info/cur/1700000090.M1P1.old:2,", body: strings.Repeat("x", int(large)), at: time.Unix(1_700_000_900, 0)}
+	b := p.backup(t, big,
+		mailEntry{name: fileMail + "info/cur/link", h: &tar.Header{Typeflag: tar.TypeSymlink, Linkname: "/etc/shadow"}},
+		mailEntry{name: fileMail + "info/cur/pipe", h: &tar.Header{Typeflag: tar.TypeFifo}},
+		mailEntry{name: fileTop + "homedir/mail/shop2.test/x/cur/1:2,S", body: letter("another domain's")},
+		mailEntry{name: fileTop + "homedir/mail/cur/1:2,S", body: letter("the account's own")})
+	log := captureRecoveryLog(t)
+	p.connectFile(t, b)
+	l := p.look(t)
+	if l.File.LeftOut != 2 || l.AccountBytes != uint64(len(letter("the account's own"))) || !slices.Equal(l.Others, []OldMailDomain{{"shop2.test", 1}}) {
+		t.Errorf("%+v %+v", l, l.File)
+	}
+	folder := filepath.Join(disk.dir, p.migration)
+	var files []string
+	hashes := map[string]bool{}
+	search := func(root string) {
+		if err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if strings.HasPrefix(path, folder) {
+				if mode := map[bool]fs.FileMode{true: fs.ModeDir | 0o700, false: 0o600}[d.IsDir()]; info.Mode() != mode {
+					t.Errorf("%s is %v", path, info.Mode())
+				}
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if name, ok := strings.CutPrefix(path, folder+"/"); ok {
+				files = append(files, name)
+			}
+			if info.Size() < large {
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				hashes[path] = strings.Contains(string(raw), "SaltOfInfo")
+			} else if st := info.Sys().(*syscall.Stat_t); st.Blocks != 0 || info.Size() != large || info.ModTime().Unix() != 1_700_000_900 {
+				t.Errorf("the large message: %d blocks, %d bytes, %v", st.Blocks, info.Size(), info.ModTime())
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	search(filepath.Dir(disk.dir))
+	search(p.root)
+	for path, has := range hashes {
+		if has != (path == folder+"/shadow") {
+			t.Errorf("%s has a hash: %v", path, has)
+		}
+	}
+	if len(files) != 12 || !slices.Contains(files, "mail/info/.Projekte.B&APw-ro/cur/1700000005.M1P1.old:2,S") {
+		t.Errorf("%d %q", len(files), files)
+	}
+	if strings.Contains(log.String(), "SaltOf") {
+		t.Error("the log has a hash")
+	}
+	c := p.copied(t)
+	if brief(&c) != "done found 8 copied 7 not 1" || !slices.Equal(p.imap.has(), oldLetters) {
+		t.Errorf("%+v", c)
+	}
+	r, err := p.routes().MailCopyReport(context.Background(), p.a.ID, "info")
+	if err != nil || len(r.NotCopied) != 1 || r.NotCopied[0].Bytes != uint64(large) {
+		t.Errorf("%+v %v", r, err)
+	}
+	// What the copy program read of the hidden folder was a copy.
+	p.disconnect(t)
+	if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+		t.Error("left behind: ", left)
+	}
+}
+
+// Each file that cannot be used says why and what to do, and leaves nothing.
+func TestMailFileRefused(t *testing.T) {
+	p, disk := filePeer(t)
+	good := p.backup(t)
+	without := func(names ...string) []mailEntry {
+		return slices.DeleteFunc(p.accountEntries(), func(e mailEntry) bool { return slices.Contains(names, strings.TrimPrefix(e.name, fileTop)) })
+	}
+	many := make([]mailEntry, 0, cpsource.MaxMailboxes+1)
+	for n := range cpsource.MaxMailboxes + 1 {
+		many = append(many, mailEntry{name: fmt.Sprintf("%sbox%d/cur/1:2,S", fileMail, n), body: "x"})
+	}
+	var plain bytes.Buffer
+	z := gzip.NewWriter(&plain)
+	z.Write([]byte(strings.Repeat("this is no tar file ", 100)))
+	z.Close()
+	broken := slices.Clone(good)
+	broken[len(broken)/2] ^= 0xff
+	for name, c := range map[string]struct {
+		file       []byte
+		step, says string
+	}{
+		"not cPanel's":       {mailBackup(t, mailEntry{name: "site/index.php", body: "<?php"}), "mail_file", "not a cPanel account backup"},
+		"no archive":         {plain.Bytes(), "mail_file", "damaged, cut off"},
+		"damaged":            {broken, "mail_file", "damaged, cut off"},
+		"the first half":     {good[:len(good)/2], "mail_file", "damaged, cut off"},
+		"a message twice":    {p.backup(t, mailEntry{name: fileMail + "info/cur/1700000001.M1P1.old:2,S", body: "again"}), "mail_file", "damaged, cut off"},
+		"another account":    {mailBackup(t, append(without("cp/fixtureacct", "homedir/etc/fixture.test/shadow", "va/fixture.test", "vad/fixture.test"), mailEntry{name: fileTop + "cp/fixtureacct", body: "DNS=other.test\n"})...), "mail_file", "The account fixtureacct in the backup file does not have the domain fixture.test."},
+		"no mail":            {mailBackup(t, without("homedir/etc/fixture.test/shadow", "va/fixture.test")...), "mail_file", "The backup file has no mailbox of fixture.test"},
+		"too many mailboxes": {mailBackup(t, append(p.accountEntries(), many...)...), "mail_file", "more than 5,000 mailboxes"},
+	} {
+		_, err := p.upload(c.file)
+		var failed *MigrationError
+		if !errors.As(err, &failed) || failed.Step != c.step || !strings.Contains(failed.Detail, c.says) {
+			t.Errorf("%s: %v %+v", name, err, failed)
+		}
+		if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+			t.Fatal(name, " leaves ", left)
+		}
+	}
+	// A disk that fills up while the mail arrives.
+	free := freeMargin(1<<40) + 100<<20
+	disk.e.space = func(string) (uint64, uint64, uint64, error) {
+		free -= 30 << 20
+		return free, 1 << 40, 4096, nil
+	}
+	_, err := p.upload(p.backup(t, mailEntry{name: fileMail + "info/cur/1700000090.M1P1.old:2,", body: strings.Repeat("x", 40<<20)}))
+	var failed *MigrationError
+	if !errors.As(err, &failed) || failed.Step != "space" || !strings.Contains(failed.Detail, "more than the 70.0 MiB that is free") {
+		t.Errorf("%v %+v", err, failed)
+	}
+	if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+		t.Error("left behind: ", left)
+	}
+	if items, err := p.s.migrationRecords(); err != nil || len(items) != 0 || len(p.s.uploading) != 0 {
+		t.Error(items, p.s.uploading, err)
+	}
+	// Only an address that forwards is worth a file too.
+	disk.e.space = func(string) (uint64, uint64, uint64, error) { return 500 << 30, 1 << 40, 4096, nil }
+	if _, err := p.upload(mailBackup(t, without("homedir/etc/fixture.test/shadow")...)); err != nil {
+		t.Error(err)
+	}
+}
+
+// An upload that ends early leaves nothing, whether the connection broke or
+// its time was over.
+func TestMailFileUploadCutOff(t *testing.T) {
+	p, disk := filePeer(t)
+	b := p.backup(t)
+	for name, body := range map[string]io.Reader{
+		"at half":      bytes.NewReader(b[:len(b)/2]),
+		"before all":   bytes.NewReader(nil),
+		"by the other": io.MultiReader(bytes.NewReader(b[:len(b)-1]), iotest.ErrReader(io.ErrUnexpectedEOF)),
+	} {
+		_, err := p.s.openMailFile(context.Background(), p.a.ID, MailFileInput{int64(len(b)), p.a.Revision}, body, "test operator")
+		if err != errMailFileCut {
+			t.Errorf("%s: %v", name, err)
+		}
+		if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+			t.Error(name, " leaves ", left)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := disk.SaveMailFile(ctx, strings.Repeat("d", 32), "fixture.test", int64(len(b)), bytes.NewReader(b)); err != errMailFileCut {
+		t.Error(err)
+	}
+}
+
+// The mail of one domain serves nothing else: not the steps of a website's
+// move, not another website, and the mailboxes' steps take no website's file.
+func TestMailFileIsForItsDomainAlone(t *testing.T) {
+	ctx := context.Background()
+	p, _ := filePeer(t)
+	p.connectFile(t, p.backup(t))
+	s, id := p.s, p.migration
+	for name, call := range map[string]func() error{
+		"accounts":    func() error { _, err := s.migrationAccounts(ctx, id); return err },
+		"sites":       func() error { _, err := s.migrationSites(ctx, id); return err },
+		"every other": func() error { _, err := s.migration(id, true); return err },
+	} {
+		if err := call(); err == nil || !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrConflict) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := s.mailMigration(id, "shop2.test"); !errors.Is(err, ErrInvalid) {
+		t.Error("another website: ", err)
+	}
+	// WHM's answers belong to a WHM login.
+	if _, err := s.lookMailMove(ctx, p.a.ID, MailMoveLookInput{id, p.a.Revision, &CPanelAnswers{}}, "test operator"); !errors.Is(err, ErrInvalid) {
+		t.Error("with WHM's answers: ", err)
+	}
+	archive, err := openArchive(t, s, fixtureArchive(t, "cpmove-fixtureacct", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.mailMigration(archive.ID, "fixture.test"); !errors.Is(err, ErrInvalid) {
+		t.Error("a website's file: ", err)
+	}
+	stale := p.a.Revision + 1
+	b := p.backup(t)
+	if _, err := p.routes().OpenMailFile(ctx, p.a.ID, MailFileInput{int64(len(b)), stale}, bytes.NewReader(b), "test operator"); !errors.Is(err, ErrConflict) {
+		t.Error("another revision: ", err)
+	}
+}
+
+// The forwarders of a file, and which parts it does not have.
+func TestMailFileForwarding(t *testing.T) {
+	p, _ := filePeer(t)
+	p.connectFile(t, p.backup(t))
+	f := p.look(t).Forwarding
+	if f == nil || !slices.Equal(f.Unread, []string{OldPartAutoresponders, OldPartLists}) || len(f.Forwarders) != 2 || f.DomainTo != "" {
+		t.Fatalf("%+v", f)
+	}
+	names := []string{f.Forwarders[0].Name, f.Forwarders[1].Name}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"help", "team"}) {
+		t.Errorf("%+v", f.Forwarders)
+	}
+	p.disconnect(t)
+	p.connectFile(t, mailBackup(t, slices.DeleteFunc(p.accountEntries(), func(e mailEntry) bool { return strings.Contains(e.name, "/va") })...))
+	if f = p.look(t).Forwarding; f == nil || !slices.Equal(f.Unread, []string{OldPartForwarders, OldPartDefault, OldPartDomain, OldPartAutoresponders, OldPartLists}) || len(f.Forwarders) != 0 {
+		t.Fatalf("%+v", f)
+	}
+}
+
+// A file without the passwords says so, and its mailboxes come with new ones.
+func TestMailFileWithoutPasswords(t *testing.T) {
+	p, _ := filePeer(t)
+	entries := slices.DeleteFunc(p.accountEntries(), func(e mailEntry) bool { return strings.HasSuffix(e.name, "/shadow") })
+	p.connectFile(t, mailBackup(t, append(entries, mailEntry{name: fileMail + "sales/new/1", body: letter("x"), at: time.Unix(1, 0)})...))
+	if l := p.look(t); !l.PasswordsUnread || statusOf(l) != "sales free new" {
+		t.Errorf("%+v", l)
+	}
+}
+
+// Its day is that of every migration: what was unpacked goes with it, also
+// what a stopped broker left of an upload.
+func TestMailFileEndsAfterADay(t *testing.T) {
+	ctx := context.Background()
+	p, disk := filePeer(t)
+	p.connectFile(t, p.backup(t))
+	if err := os.Mkdir(filepath.Join(disk.dir, strings.Repeat("f", 32)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.s.sweepMigrations(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := os.ReadDir(disk.dir)
+	if len(left) != 1 || left[0].Name() != p.migration {
+		t.Error("before its end: ", left)
+	}
+	if err := p.s.sweepMigrations(ctx, time.Now().UTC().Add(migrationLifetime+time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ = os.ReadDir(disk.dir); len(left) != 0 {
+		t.Error("after it: ", left)
+	}
+	if stale, err := p.s.staleKeys(); err != nil || len(stale) != 0 {
+		t.Error("a key line on an old server: ", stale, err)
+	}
+	if _, err := p.copy(); !errors.Is(err, ErrMailMoveEnded) {
+		t.Error(err)
+	}
+}
+
+// Disconnect while a copy is under way ends it with the reason, and what
+// came before is kept: a later file brings the rest.
+func TestMailFileEndsDuringACopy(t *testing.T) {
+	p, _ := filePeer(t)
+	p.connectFile(t, p.backup(t))
+	p.old.fetched = func() error {
+		// The folder has gone and the record has not, yet.
+		s, id := p.s, p.migration
+		s.migrateMu.Lock()
+		if err := s.migrate.Forget(id); err != nil {
+			t.Error(err)
+		}
+		go func() {
+			defer s.migrateMu.Unlock()
+			time.Sleep(50 * time.Millisecond)
+			if err := s.dropMigration(id); err != nil {
+				t.Error(err)
+			}
+		}()
+		return nil
+	}
+	if c := p.copied(t); c.State != CopyStopped || c.Problem != CopyConnectionEnded {
+		t.Errorf("%+v", c)
+	}
+	p.old.fetched = nil
+	p.connectFile(t, p.backup(t))
+	if c := p.copied(t); brief(&c) != "done found 7 copied 7 not 0" || !slices.Equal(p.imap.has(), oldLetters) {
+		t.Errorf("%+v", c)
+	}
+}
+
+// The walk of what was unpacked writes what rsync would have.
+func TestMailFileListsLikeRsync(t *testing.T) {
+	m, rec, box := unpackedFixture(t)
+	for i, name := range []string{"cur/1:2,S", "cur/a b", "new/tab\tand\\#134", ".B&APw-ro/cur/2:2,", ".Sent/cur/caf\xe9", ".Sent/cur/caf\u00e9", "dovecot-keywords"} {
+		path := filepath.Join(box, name)
+		at := time.Unix(1_600_000_000+int64(i)*86_401, 0)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, bytes.Repeat([]byte("x"), 1<<(3*i)), 0o600), os.Chtimes(path, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary := func(messages int) {
+		raw, err := json.Marshal(mailFile{User: "fixtureacct", Boxes: []cpmove.MailBox{{Name: "info", Messages: messages}}})
+		if err := errors.Join(err, os.WriteFile(filepath.Join(m.dir, rec.ID, "mail.json"), raw, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summary(6)
+	var ours, theirs bytes.Buffer
+	if whole, err := m.ListMail(context.Background(), rec, testOld, &ours, "", time.Minute); err != nil || !whole {
+		t.Fatal(whole, err)
+	}
+	c := exec.Command("/usr/bin/rsync", "--list-only", "-r", "-8", box+"/")
+	c.Env, c.Stdout = []string{"TZ=UTC", "LANG=C.UTF-8"}, &theirs
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	// Of a folder nobody reads more than its name, and columns are for people.
+	line, folder := regexp.MustCompile(`^(\S+) +([0-9,]+) (\S+ \S+) `), regexp.MustCompile(`^d\S+ \S+ \S+ \S+ `)
+	lines := func(b bytes.Buffer) []string {
+		var out []string
+		for said := range strings.SplitSeq(strings.TrimSuffix(b.String(), "\n"), "\n") {
+			parts := line.FindStringSubmatch(said)
+			if parts == nil {
+				t.Fatalf("%q", said)
+			}
+			said = parts[1] + " " + strings.ReplaceAll(parts[2], ",", "") + " " + parts[3] + " " + said[len(parts[0]):]
+			out = append(out, folder.ReplaceAllString(said, "d "))
+		}
+		slices.Sort(out)
+		return out
+	}
+	if a, b := lines(ours), lines(theirs); !slices.Equal(a, b) {
+		t.Errorf("ours\n%s\nrsync's\n%s", strings.Join(a, "\n"), strings.Join(b, "\n"))
+	}
+
+	if err := m.listUnpacked(context.Background(), rec, testOld, io.Discard, 0); err != errMailTime {
+		t.Error("no time: ", err)
+	}
+	summary(7)
+	if err := m.listUnpacked(context.Background(), rec, testOld, io.Discard, time.Minute); err != ErrUnavailable {
+		t.Error("a message is gone from the disk: ", err)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := m.listUnpacked(gone, rec, testOld, io.Discard, time.Minute); err != ErrUnavailable {
+		t.Error("ended from outside: ", err)
+	}
+}
+
+// unpackedFixture is the migrator with the folder of testOld's mailbox out of a
+// backup file, empty.
+func unpackedFixture(t *testing.T) (*migrator, migrationRecord, string) {
+	t.Helper()
+	m, _, _ := testMigrator(t)
+	id := strings.Repeat("c", 32)
+	d, err := m.newFolder(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	box := filepath.Join(m.dir, id, "mail/info")
+	if err := os.MkdirAll(box, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return m, migrationRecord{ID: id, Via: ViaMailFile, MailFile: &MigrationMailFile{User: "fixtureacct", Domain: "fixture.test", Bytes: 1}}, box
+}
+
+// A round brings regular files alone, by the names in it and from below the
+// mailbox, whatever stands in its place on the disk. What came is whole.
+func TestMailFileFetch(t *testing.T) {
+	m, rec, box := unpackedFixture(t)
+	outside := filepath.Join(filepath.Dir(box), "outside")
+	at := time.Unix(1_600_000_000, 0)
+	for _, dir := range []string{box + "/cur", box + "/.Sent/cur", outside} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{box + "/cur/1:2,S", box + "/.Sent/cur/2:2,", box + "/cur/large", outside + "/3"} {
+		if err := errors.Join(os.WriteFile(path, []byte("Subject: x\n\ny\n"), 0o600), os.Chtimes(path, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Truncate(box+"/cur/large", mailcopy.MaxMessageBytes+1), os.Symlink(outside+"/3", box+"/cur/link"), os.Symlink(outside, box+"/new"), syscall.Mkfifo(box+"/cur/pipe", 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	fetch := func(names ...string) ([]string, error) {
+		stage := t.TempDir()
+		round, files := filepath.Join(stage, "round"), filepath.Join(stage, "files")
+		if err := errors.Join(os.WriteFile(round, []byte(strings.Join(names, "\x00")+"\x00"), 0o600), os.Mkdir(files, 0o755)); err != nil {
+			t.Fatal(err)
+		}
+		err := m.FetchMail(context.Background(), rec, testOld, round, files, 100, time.Minute)
+		var came []string
+		if e := filepath.WalkDir(files, func(path string, d fs.DirEntry, err error) error {
+			info, e := d.Info()
+			if err = errors.Join(err, e); err != nil || path == files {
+				return err
+			}
+			name, _ := filepath.Rel(files, path)
+			came = append(came, fmt.Sprintf("%s %v", name, info.Mode()))
+			if !d.IsDir() && (info.Size() != 14 || !info.ModTime().Equal(at)) {
+				t.Errorf("%s: %d bytes of %v", name, info.Size(), info.ModTime())
+			}
+			return nil
+		}); e != nil {
+			t.Fatal(e)
+		}
+		return came, err
+	}
+	came, err := fetch("cur/1:2,S", ".Sent/cur/2:2,", "cur/large", "cur/gone")
+	if want := []string{".Sent drwxr-xr-x", ".Sent/cur drwxr-xr-x", ".Sent/cur/2:2, -rw-r--r--", "cur drwxr-xr-x", "cur/1:2,S -rw-r--r--"}; err != nil || !slices.Equal(came, want) {
+		t.Errorf("%q %v", came, err)
+	}
+	for _, name := range []string{"cur/link", "new/3", "cur/pipe", "../outside/3", "/etc/hostname", "cur/../cur/1:2,S", ""} {
+		if came, err := fetch(name); err == nil || len(came) != 0 {
+			t.Errorf("%q brings %q %v", name, came, err)
+		}
+	}
+	free := uint64(1 << 40)
+	m.e.space = func(string) (uint64, uint64, uint64, error) { return free, 1 << 40, 4096, nil }
+	free = freeMargin(1<<40) + 2*100 + 64<<20 - 1
+	if _, err := fetch("cur/1:2,S"); err != errMailRoom {
+		t.Error("a byte short: ", err)
+	}
+}
+
+// What the panel may ask, exactly.
+func TestMailFileRoute(t *testing.T) {
+	p, disk := filePeer(t)
+	b := p.backup(t)
+	h := handler(p.s)
+	head := func(input string) string { return `{"input":` + input + `,"actor":"test operator"}` + "\n" }
+	good := fmt.Sprintf(`{"size":%d,"expected_revision":%d}`, len(b), p.a.Revision)
+	ask := func(method, kind, head string, body []byte) (int, string) {
+		r := httptest.NewRequest(method, "http://unix/v1/accounts/"+p.a.ID+"/mail-move/file", bytes.NewReader(append([]byte(head), body...)))
+		r.Header.Set("Content-Type", kind)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	const bytesOf = "application/octet-stream"
+	for name, c := range map[string]struct {
+		method, kind, head string
+		body               []byte
+	}{
+		"a GET":          {"GET", bytesOf, head(good), b},
+		"JSON":           {"POST", "application/json", head(good), b},
+		"no revision":    {"POST", bytesOf, head(fmt.Sprintf(`{"size":%d}`, len(b))), b},
+		"another field":  {"POST", bytesOf, head(fmt.Sprintf(`{"size":%d,"expected_revision":%d,"domain":"other.test"}`, len(b), p.a.Revision)), b},
+		"another length": {"POST", bytesOf, head(good), b[1:]},
+		"nothing":        {"POST", bytesOf, head(fmt.Sprintf(`{"size":0,"expected_revision":%d}`, p.a.Revision)), nil},
+	} {
+		if code, said := ask(c.method, c.kind, c.head, c.body); code < 400 || code >= 500 {
+			t.Errorf("%s: %d %s", name, code, said)
+		}
+	}
+	if left, _ := os.ReadDir(disk.dir); len(left) != 0 {
+		t.Error("left behind: ", left)
+	}
+	code, said := ask("POST", bytesOf, head(good), b)
+	var m Migration
+	if code != 200 || json.Unmarshal([]byte(said), &m) != nil || m.Via != ViaMailFile || m.Host != "" || m.PublicKey != "" || m.InstallCommand != "" || strings.Contains(said, "SaltOf") {
+		t.Errorf("%d %s", code, said)
+	}
+	// With the file still on its way, whoever sends it hears the answer after
+	// all of it is read.
+	b = make([]byte, 1<<20)
+	rest := bytes.NewReader(append([]byte(head(fmt.Sprintf(`{"size":%d,"expected_revision":%d}`, len(b), p.a.Revision+1))), b...))
+	r := httptest.NewRequest("POST", "http://unix/v1/accounts/"+p.a.ID+"/mail-move/file", rest)
+	r.Header.Set("Content-Type", bytesOf)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 409 || rest.Len() != 0 {
+		t.Errorf("%d, %d bytes unread", w.Code, rest.Len())
+	}
+}
+
+// What a write that failed left of a message is not taken for one.
+func TestMailFileKeepsNoHalfMessage(t *testing.T) {
+	dir, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	half := io.MultiReader(strings.NewReader("Subject: x"), iotest.ErrReader(syscall.ENOSPC))
+	if err = putMessage(dir, "1:2,S", 0o644, 20, time.Unix(1, 0), half, make([]byte, 8)); !errors.Is(err, syscall.ENOSPC) {
+		t.Error(err)
+	}
+	if left, _ := dir.Readdirnames(-1); len(left) != 0 {
+		t.Error("left behind: ", left)
+	}
+}

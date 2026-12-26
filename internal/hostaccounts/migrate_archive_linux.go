@@ -25,29 +25,18 @@ const archiveName = "archive"
 // root's and 0700, as the file root's 0600, then reads it once. The bytes
 // come from the panel; nothing in them runs, and the read is cpmove's.
 func (m *migrator) SaveArchive(ctx context.Context, id string, size int64, body io.Reader) (*cpmove.Archive, error) {
-	if !idPattern.MatchString(id) || size <= 0 || size > maxArchiveBytes || m.prepareDir() != nil || m.e.prepare() != nil {
+	if size <= 0 || size > maxArchiveBytes || m.e.prepare() != nil {
 		return nil, ErrUnavailable
 	}
 	// The file and what the copy stages from it later.
 	if err := m.room(uint64(size) + 64<<20); err != nil {
 		return nil, err
 	}
-	parent, err := openRootDir(m.dir)
+	d, err := m.newFolder(id)
 	if err != nil {
-		return nil, ErrUnavailable
-	}
-	defer parent.Close()
-	if unix.Mkdirat(int(parent.Fd()), id, 0700) != nil {
-		return nil, ErrUnavailable
-	}
-	d, err := openDirectoryAt(int(parent.Fd()), id)
-	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
 	defer d.Close()
-	if m.e.chown(d, m.e.owner, m.e.owner) != nil || d.Chmod(0700) != nil {
-		return nil, ErrUnavailable
-	}
 	fd, err := unix.Openat(int(d.Fd()), archiveName, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return nil, ErrUnavailable

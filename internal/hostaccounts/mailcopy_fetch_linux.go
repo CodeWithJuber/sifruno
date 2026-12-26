@@ -17,7 +17,8 @@ import (
 
 // How the mail of an old mailbox comes here: rsync as root on this side, over
 // the migration's SSH connection, and as the old account on the other, as for
-// a website's files (migrate.go). The old server is only read.
+// a website's files (migrate.go). The old server is only read. The mail out of
+// a backup file is on this server's disk already (mailfile_linux.go).
 
 // oldMailbox is one mailbox on the old server: the account that has it, by
 // its name there, and that account's home.
@@ -78,6 +79,9 @@ func mailFetchArgs(rsh, host string, o oldMailbox, round, dest string) ([]string
 // message moved or went while rsync listed (exit 24): one that only moved is
 // in the next listing. One that is short for another reason is none.
 func (m *migrator) ListMail(ctx context.Context, rec migrationRecord, o oldMailbox, list io.Writer, dir string, limit time.Duration) (whole bool, err error) {
+	if rec.Via == ViaMailFile {
+		return true, m.listUnpacked(ctx, rec, o, list, limit)
+	}
 	capped := &cappedWriter{w: list, max: mailcopy.MaxListBytes}
 	out, code, err := m.mailRsync(ctx, rec, dir, 0, limit, capped, func(rsh string) ([]string, bool) { return mailListArgs(rsh, rec.Host, o) })
 	switch {
@@ -101,6 +105,9 @@ func (m *migrator) FetchMail(ctx context.Context, rec migrationRecord, o oldMail
 	}
 	if roomLeft(avail, total) < 2*bytes+64<<20 {
 		return errMailRoom
+	}
+	if rec.Via == ViaMailFile {
+		return m.fetchUnpacked(ctx, rec, o, round, dest, limit)
 	}
 	out, code, err := m.mailRsync(ctx, rec, dest, bytes+bytes/4+128<<20, limit, nil, func(rsh string) ([]string, bool) { return mailFetchArgs(rsh, rec.Host, o, round, dest) })
 	switch {

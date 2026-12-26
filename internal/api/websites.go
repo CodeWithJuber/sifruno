@@ -51,6 +51,8 @@ type Website struct {
 	// Plan comes from the panel's own list of plans (internal/plans) and
 	// the account's Plan text.
 	Plan *WebsitePlan `json:"plan,omitempty" doc:"The plan the website is on. Left out when it is on none (Custom), or for a partly deleted website."`
+	// PlanUnknown keeps an unread list of plans from reading as Custom.
+	PlanUnknown bool `json:"plan_unknown,omitempty" doc:"True when the panel could not read its plans and the website may be on one. Left out otherwise, and for a customer's session."`
 	// CertificatesSetUp is the server's, not the website's: whether the
 	// panel runs with a certificate manager (Options.Certificates, set when
 	// the installer was given --acme-email). A customer may know it.
@@ -418,7 +420,8 @@ func registerWebsites(a huma.API, o Options) {
 		}
 		site.Revision = res.Account.Revision
 		account.Web.QuotaMiB = res.Web.QuotaMiB
-		site.Plan = websitePlanOf(ctx, savedPlans(o), account)
+		planList, _ := savedPlans(o)
+		site.Plan = websitePlanOf(ctx, planList, account)
 		return detail(ctx, site, res.Web.QuotaMiB), nil
 	})
 	huma.Register(a, change("set-website-state", "state"), func(ctx context.Context, in *websiteStateInput) (*websiteOutput, error) {
@@ -725,10 +728,11 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 			log.Printf("suspension reasons: %v", err)
 		}
 	}
-	planList := savedPlans(o)
+	planList, unread := savedPlans(o)
 	for i := range sites {
 		if sites[i].State != partlyDeleted {
-			sites[i].Plan = websitePlanOf(ctx, planList, byID[sites[i].AccountID])
+			account := byID[sites[i].AccountID]
+			sites[i].Plan, sites[i].PlanUnknown = websitePlanOf(ctx, planList, account), planUnknown(ctx, unread, account)
 		}
 		if n, ok := notes[sites[i].AccountID]; ok {
 			sites[i].Suspension = suspensionFrom(ctx, o, sites[i], n)
@@ -775,7 +779,8 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 			if a.ID == id {
 				site := website(a, j, o.Certificates)
 				site.Suspension = websiteSuspension(ctx, o, site)
-				site.Plan = websitePlanOf(ctx, savedPlans(o), a)
+				planList, unread := savedPlans(o)
+				site.Plan, site.PlanUnknown = websitePlanOf(ctx, planList, a), planUnknown(ctx, unread, a)
 				// A change to this website is recorded with its domain as it
 				// is now, so the Activity page still names it after the
 				// website is deleted (activity.go).

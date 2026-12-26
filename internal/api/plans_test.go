@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -261,6 +262,42 @@ func TestPlanIsFinishedForABrowserThatLeft(t *testing.T) {
 	p.handler.ServeHTTP(httptest.NewRecorder(), r)
 	if a := p.account(t, id); ctx.Err() == nil || a.Web.QuotaMiB != 2048 || a.Plan != "Starter" {
 		t.Fatalf("account %+v", a)
+	}
+}
+
+// With a damaged plans.json the panel does not know a website's plan, and
+// must not read as if it were on none.
+func TestDamagedPlansDoNotReadAsCustom(t *testing.T) {
+	p := newPlansTest(t)
+	on, off := p.site(t, "on.example"), p.site(t, "off.example")
+	if w := p.put(t, on, p.plan(t, "Starter", 1024, 1024)); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	unknown := func(id string) (one, listed bool) {
+		t.Helper()
+		var site Website
+		w := websiteRequest(p.handler, "GET", "/api/v1/websites/sites/"+id, nil, p.cookie, "")
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &site) != nil || site.PlanUnknown && site.Plan != nil {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		var all struct{ Sites []Website }
+		w = websiteRequest(p.handler, "GET", "/api/v1/websites/sites", nil, p.cookie, "")
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &all) != nil || len(all.Sites) != 2 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return site.PlanUnknown, all.Sites[slices.IndexFunc(all.Sites, func(s Website) bool { return s.AccountID == id })].PlanUnknown
+	}
+	if one, listed := unknown(on); one || listed {
+		t.Fatal("unknown while the plans can be read")
+	}
+	if err := os.WriteFile(p.store.Path(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if one, listed := unknown(on); !one || !listed {
+		t.Fatalf("on a plan: %v %v", one, listed)
+	}
+	if one, listed := unknown(off); one || listed {
+		t.Fatalf("on no plan: %v %v", one, listed)
 	}
 }
 

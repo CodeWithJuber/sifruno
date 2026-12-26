@@ -70,6 +70,8 @@ export interface Website {
   limits?: WebsiteLimits;
   // The plan the website is on; left out when it is on none ("Custom").
   plan?: WebsitePlan;
+  // The server could not read its plans, and the website may be on one.
+  plan_unknown?: true;
   // In the list only, and only when the account service answered in time.
   usage?: WebsiteUsage;
   // The site's other domains, which serve the same site, and how many
@@ -230,6 +232,7 @@ export function parseWebsite(v: unknown): Website | undefined {
     ...(typeof v.certificates_set_up === "boolean" ? { certificates_set_up: v.certificates_set_up } : {}),
     ...(limits ? { limits } : {}),
     ...(plan ? { plan } : {}),
+    ...(v.plan_unknown === true ? { plan_unknown: true as const } : {}),
     ...(usage ? { usage } : {}),
     aliases, redirect_count: redirectCount as number,
     ...(suspension ? { suspension } : {}),

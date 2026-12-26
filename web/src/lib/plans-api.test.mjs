@@ -69,4 +69,6 @@ test("a website's plan is read, and one the page cannot read is left out", () =>
   assert.deepEqual(websites.parseWebsite(site({ id, name: "Starter", standing: "own" })).plan, { id, name: "Starter", standing: "own" });
   assert.deepEqual(websites.parseWebsite(site({ name: "Starter" })).plan, { name: "Starter" });
   assert.equal(websites.parseWebsite(site({ name: "" })).plan, undefined);
+  assert.equal(websites.parseWebsite({ ...site(undefined), plan_unknown: true }).plan_unknown, true);
+  assert.equal("plan_unknown" in websites.parseWebsite(site(undefined)), false);
 });

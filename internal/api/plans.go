@@ -202,18 +202,25 @@ func websitePlanOf(ctx context.Context, list []plans.Plan, a hostaccounts.Accoun
 	return &WebsitePlan{ID: p.ID, Name: p.Name, Standing: string(p.Compare(accountPlanLimits(a))), FormerNames: p.FormerNames}
 }
 
-// savedPlans is the list for showing beside websites: a list that cannot be
-// read is logged and names nothing; the Plans page says what is wrong.
-func savedPlans(o Options) []plans.Plan {
+// savedPlans is the list for showing beside websites. A list that cannot be
+// read is logged and names nothing, and unread is true; the Plans page says
+// what is wrong.
+func savedPlans(o Options) (list []plans.Plan, unread bool) {
 	if o.Plans == nil {
-		return nil
+		return nil, false
 	}
 	saved, err := o.Plans.Read()
 	if err != nil {
 		log.Printf("plans: %v", err)
-		return nil
+		return nil, true
 	}
-	return saved.Plans
+	return saved.Plans, false
+}
+
+// planUnknown reports whether a website may be on a plan the unread list
+// would name: its account carries a name other than the one of no plan.
+func planUnknown(ctx context.Context, unread bool, a hostaccounts.Account) bool {
+	return unread && a.Plan != "" && a.Plan != "default" && mayNameOthers(ctx)
 }
 
 // planAccounts is what is on each plan now: the panel's websites, and any

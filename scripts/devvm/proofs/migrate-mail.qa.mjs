@@ -299,8 +299,12 @@ try {
   });
   check("the page says that new mail arrives at the old server", await arrives(new RegExp(`^New mail arrives at mail\\.${domain.replaceAll(".", "\\.")}, not here\\.`)) && !await step("mx"), await words("mail-step-mx"));
   check("that a day before the MX record should live 5 minutes, and which button changes it", (await words("mail-ttl")).includes("5 minutes") && (await by("mail-mx-fix").getAttribute("data-fix")) === "write" && (await words("mail-mx-fix")).includes("Press Write these records"));
+  // The old server is looked through again after the reload.
+  await by("old-forwards-rows").waitFor({ timeout: 180_000 });
   const refused = await words("mail-refused").catch(() => "");
-  check("and before that, that this server will refuse mail to addresses it does not have", refused.includes("this server refuses mail to every address that it does not have") && /mailboxes that were not brought.*, forwarders, and the default address/.test(refused), refused);
+  check("and before that, that this server will refuse mail to addresses it does not have", refused.includes("this server refuses mail to every address that it does not have") && !refused.includes("may have"), refused);
+  const missing = `3 forwarders of the old server are not here: all@${domain}, robot@${domain} and team@${domain}. Mail to them will be refused once new mail arrives here. Mail to addresses that do not exist goes to info@${domain} on the old server, and will be refused here.`;
+  check("it names the old server's forwarders that are not here, and its default address", (await words("mail-forwarders-missing").catch(() => "")) === missing, await words("mail-forwarders-missing").catch(() => "nothing"));
   await shoot("mail-elsewhere");
   // Finishing now would leave mail behind, and the dialog says so.
   const finishDialog = async () => {
@@ -311,6 +315,7 @@ try {
   const aDay = "Other mail servers may go on delivering to the old server for up to a day after the MX record changed. Copy new mail once more after that day, and finish the move after that.";
   const early = await finishDialog();
   check("Finish says that new mail still goes to the old server and stays there", early.includes("not here. What arrives there after the last copy stays there") && early.includes(aDay), early);
+  check("and which forwarders are not here", early.includes(missing), early);
   await by("mail-finish-dialog").getByRole("button", { name: "Not yet", exact: true }).click();
   await by("mail-finish-dialog").waitFor({ state: "detached" });
   check("and nothing is finished by looking at it", (await kept()).mailboxes.every((m) => !m.finish));
@@ -323,6 +328,7 @@ try {
   const email = await wanted("reading the website's email", await call("GET", `/api/v1/websites/sites/${id}/email`));
   check("each leads to the mailboxes that its mail came to in the end, all by way of team", JSON.stringify(email.forwarders.map((f) => [f.name, [...f.to].sort()]).sort()) === JSON.stringify(["all", "team"].map((name) => [name, [`info@${domain}`, `sales@${domain}`]])) && email.catch_all === `info@${domain}`, JSON.stringify([email.forwarders, email.catch_all]));
   check("the page's own list has them too", (await by("forwarder").count()) === 2 && (await words("catch-all-now")).includes(`info@${domain}`), await words("catch-all-now"));
+  check("what is missing now is the one that runs a program, whose mail the catch-all will get", (await words("mail-forwarders-missing")) === `1 forwarder of the old server is not here: robot@${domain}. Mail to it will go to the catch-all info@${domain} once new mail arrives here.`, await words("mail-forwarders-missing"));
   await shoot("forwarders");
 
   await by("mail-to-records").click();
@@ -341,6 +347,7 @@ try {
   console.log("## Finish");
   const ends = await finishDialog();
   check("the dialog says before what ends", ends.includes("mail that is still on the old server can no longer be copied") && ends.includes("The mailboxes here, their mail and their passwords stay as they are") && ends.includes(aDay), ends);
+  check("and what became of the forwarder that is not here", ends.includes(`robot@${domain}. Mail to it goes to the catch-all info@${domain}.`), ends);
   const last = (await kept()).mailboxes, box = (name) => page.locator(`[data-testid="mail-finish-box"][data-name="${name}"]`);
   for (const { name, copy } of last) {
     const text = (await box(name).innerText()).replace(/\s+/g, " ");

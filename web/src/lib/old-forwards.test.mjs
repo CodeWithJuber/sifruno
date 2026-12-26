@@ -265,9 +265,44 @@ test("before the switch: which forwarders are not here, and what becomes of thei
   assert.match(o.notHereWords(there(forwarding([f("a", ["x@b.test"], "fail"), f("b", [], "fail")])), here()), /^1 forwarder of the old server is not here: a@shop\.test\./);
   // Not known is not none.
   assert.match(o.notHereWords(there(forwarding([], { unread: ["forwarders"] })), here()), /did not show its forwarders, so nobody can tell from here whether some are missing/);
-  assert.match(o.notHereWords(undefined, here()), /is not known/);
+  assert.match(o.notHereWords(undefined, here()), /was not looked up since this page was opened\. .*cPanel there has them under Forwarders\.$/);
   const many = o.notHereWords(there(forwarding([...Array(14)].map((_, i) => f(`n${i}`, ["a@b.test"])))), here());
   assert.match(many, /^14 forwarders of the old server are not here: n0@shop\.test, .*n9@shop\.test and 4 more\./);
+});
+
+test("before the switch: where mail to addresses that do not exist goes there, unless something takes it in here", () => {
+  const goes = (of, change = {}, now = {}) => o.notHereWords(there(forwarding([], { default: of, ...change })), here(now)).match(/^Mail to addresses that do not exist goes to (.*) on the old server, and will be refused here\.$/)?.[1];
+  const stays = (why, ...to) => ({ status: "stays", to, why });
+  assert.equal(goes({ status: "needs_mailbox", name: "info", to: [] }), "info@shop.test");
+  assert.equal(goes(stays("user")), "a hosting account");
+  assert.equal(goes(stays("address", "a@b.test", "c@d.test")), "a@b.test and c@d.test");
+  assert.equal(goes(stays("program")), "a program");
+  assert.equal(goes(none, { domain_to: "new.test" }), "the same names at new.test");
+  assert.equal(goes(stays("fail", "a@b.test")), "a@b.test", "it reaches somebody there");
+  for (const nobody of [none, stays("blackhole"), stays("defer")]) assert.equal(o.notHereWords(there(forwarding([], { default: nobody })), here()), "");
+  assert.equal(goes(stays("user"), {}, { catch_all: "info@shop.test" }), undefined);
+  // Not known is not none, here too.
+  for (const part of ["default", "domain"]) {
+    const look = there(forwarding([], { unread: [part], ...(part === "default" && { default: undefined }) }));
+    assert.equal(o.notHereWords(look, here()), "The old server did not show where mail to addresses that do not exist goes. Look in cPanel there, under Default Address.", part);
+    assert.equal(o.notHereWords(look, here({ catch_all: "info@shop.test" })), "", part);
+  }
+});
+
+test("what nobody has read is named as a kind, and nothing else is", () => {
+  const both = ["forwarders", "the default address"];
+  assert.deepEqual([o.notRead(undefined), o.notRead(there(undefined)), o.notRead(there(forwarding()))], [both, both, []]);
+  const kinds = (...unread) => o.notRead(there(forwarding([], { unread, ...(unread.includes("default") && { default: undefined }) })));
+  assert.deepEqual([kinds("forwarders"), kinds("default"), kinds("domain"), kinds("autoresponders", "lists")], [["forwarders"], ["the default address"], ["the default address"], []]);
+});
+
+test("the step about the MX record and the Finish dialog say it, the dialog without a look too", () => {
+  const part = read("../email/MailFinishPart.tsx"), [dialog] = part.match(/function FinishDialog[\s\S]*?\n}\n/), [step] = part.match(/function PointHere[\s\S]*?\n}\n/);
+  assert.match(step, /= seen \? notHereWords\(seen, email, known !== undefined && found\?\.where === "here"\) : "";/);
+  assert.match(step, /\{forwarders && <p [^>]*>\{forwarders\}<\/p>\}/);
+  assert.match(dialog, /= notHereWords\(look, email, known !== undefined && lands\(known\) === "here"\);/);
+  assert.match(dialog, /\{forwarders && <p [^>]*>\{forwarders\}<\/p>\}/);
+  assert.match(part, /<FinishDialog [^>]* look=\{look\}/);
 });
 
 test("with no mailbox left the card says that forwarders are, and does not send anyone away", () => {

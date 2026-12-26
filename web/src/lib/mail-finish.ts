@@ -13,6 +13,7 @@ import { formatDateTime, formatNumber } from "./format";
 import { and, boxesCopiedAgain, cameWords, cannotGoOn, change, messages, named, openBoxes, readyBoxes, sentence, staysThere } from "./mail-copy";
 import { list, moveRoute, object, text, unexpected, whole } from "./mail-move";
 import type { MailMove, MailMoveLook, MovedMailbox } from "./mail-move";
+import { notRead } from "./old-forwards";
 import { address, recordHost } from "./website-email-api";
 import type { WebsiteEmail } from "./website-email-api";
 import { request, WordPressApiError } from "./wordpress-api";
@@ -201,13 +202,15 @@ export const ttlWords = "A day before the change, set the time to live (TTL) of 
 
 // Said before the change: what still arrives on the old server and will not
 // arrive here. look is the last one through the old server's mailboxes, if
-// there was one.
-export function refusedWords(email: Pick<WebsiteEmail, "catch_all">, look: Pick<MailMoveLook, "mailboxes"> | undefined): string {
-  const left = look?.mailboxes.filter((box) => box.status === "free" || box.status === "name").length;
-  const kinds = `mailboxes that were not brought${left === undefined ? "" : ` (${left === 0 ? "none" : formatNumber(left)} in the last look)`}, forwarders, and the default address`;
+// there was one. The forwarders that it read are named apart (notHereWords in
+// old-forwards.ts).
+export function refusedWords(email: Pick<WebsiteEmail, "catch_all">, look: Pick<MailMoveLook, "domain" | "mailboxes" | "forwarding"> | undefined): string {
+  const left = look?.mailboxes.filter((box) => box.status === "free" || box.status === "name").length, others = notRead(look);
+  const kinds = [...(left === 0 && others.length === 0 ? [] : [`mailboxes that were not brought${left === undefined ? "" : ` (${left === 0 ? "none" : formatNumber(left)} in the last look)`}`]), ...others];
+  const may = kinds.length === 0 ? "" : ` The old server may have addresses that are not here: ${kinds.length < 3 ? kinds.join(" and ") : `${kinds.slice(0, -1).join(", ")}, and ${kinds[kinds.length - 1]}`}.`;
   return email.catch_all === ""
-    ? `Once new mail arrives here, this server refuses mail to every address that it does not have. The old server may have addresses that are not here: ${kinds}. Before that, make here what people still write to.`
-    : `Once new mail arrives here, mail to every address that this server does not have goes to ${email.catch_all}, the catch-all here. The old server may have addresses that are not here: ${kinds}. Before that, make here what needs an address of its own.`;
+    ? `Once new mail arrives here, this server refuses mail to every address that it does not have.${may} Before that, make here what people still write to.`
+    : `Once new mail arrives here, mail to every address that this server does not have goes to ${email.catch_all}, the catch-all here.${may} Before that, make here what needs an address of its own.`;
 }
 
 // ---- The steps ------------------------------------------------------------------

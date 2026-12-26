@@ -236,22 +236,43 @@ export const nothingThere = (there: There): boolean => {
 
 // ---- When the domain's mail is switched ---------------------------------------
 
+// What nobody has read of the old server, so that some of it may be missing
+// here: without a look in this visit, from a server whose Sifruno is older
+// than all this, or because the old server did not show it.
+export const notRead = (there: There | undefined): string[] => {
+  const unread = there?.forwarding?.unread ?? ["forwarders", "default"];
+  return [unread.includes("forwarders") ? "forwarders" : "", unread.includes("default") || unread.includes("domain") ? "the default address" : ""].filter(Boolean);
+};
+
+// The kinds whose mail reaches nobody there either.
+const silent: readonly OldWhy[] = ["fail", "blackhole", "defer"];
+
+// Where mail to addresses that do not exist goes there, when nothing takes it
+// in here. "" when it reaches nobody there.
+function fallbackThere(there: There, here: Here): string {
+  const f = there.forwarding, d = f?.default;
+  if (here.catch_all !== "") return "";
+  if (f?.domain_to) return `the same names at ${f.domain_to}`;
+  if (!d || d.none || d.to.length === 0 && silent.includes(d.why)) return "";
+  return d.name ? address(d.name, there.domain) : d.to.length > 0 ? some(d.to) : kindWords(there, "").toLowerCase();
+}
+
 // What a person should know of the old server's forwarders before new mail
 // arrives here, or once it does (arrives), "" when all is here. there is the
 // last look of this visit. Without one nobody here knows, and a server whose
 // Sifruno is older than all this says nothing.
 export function notHereWords(there: There | undefined, here: Here, arrives = false): string {
-  if (!there) return "Whether the old server has forwarders that are not here is not known: this card shows them while it is connected. Mail to an address that is not here is refused once new mail arrives here.";
+  if (!there) return "Whether the old server has forwarders that are not here was not looked up since this page was opened. The card shows them once it is connected, and cPanel there has them under Forwarders.";
   if (!there.forwarding) return "";
-  const rows = oldRows(there, here), silent: readonly OldWhy[] = ["fail", "blackhole", "defer"];
-  const dead = new Set(there.forwarding.forwarders.filter((f) => f.to.length === 0 && silent.includes(f.why)).map((f) => f.name));
-  const left = rows.filter((row) => row.name !== "" && ["free", "needs", "stays"].includes(row.status) && !dead.has(row.name)).map((row) => address(row.name, here.domain));
-  const fallback = rows.find((row) => row.name === "" && (row.status === "free" || row.status === "needs"));
+  const { unread, forwarders } = there.forwarding, fallback = fallbackThere(there, here);
+  const dead = new Set(forwarders.filter((f) => f.to.length === 0 && silent.includes(f.why)).map((f) => f.name));
+  const left = oldRows(there, here).filter((row) => row.name !== "" && ["free", "needs", "stays"].includes(row.status) && !dead.has(row.name)).map((row) => address(row.name, here.domain));
   const one = left.length === 1, once = arrives ? "" : " once new mail arrives here";
   const fate = here.catch_all ? `${arrives ? "goes" : "will go"} to the catch-all ${here.catch_all}` : arrives ? "is refused" : "will be refused";
   return say(
-    there.forwarding.unread.includes("forwarders") ? "The old server did not show its forwarders, so nobody can tell from here whether some are missing. Look in cPanel there, under Forwarders." : "",
+    unread.includes("forwarders") ? "The old server did not show its forwarders, so nobody can tell from here whether some are missing. Look in cPanel there, under Forwarders." : "",
     left.length > 0 ? `${forwardersWord(left.length)} of the old server ${one ? "is" : "are"} not here: ${some(left)}. Mail to ${one ? "it" : "them"} ${fate}${once}.` : "",
-    fallback ? `Mail to addresses that do not exist goes to ${fallback.to[0]} on the old server, and ${arrives ? "is" : "will be"} refused here.` : "",
+    fallback ? `Mail to addresses that do not exist goes to ${fallback} on the old server, and ${arrives ? "is" : "will be"} refused here.` : "",
+    here.catch_all === "" && (unread.includes("default") || unread.includes("domain")) ? "The old server did not show where mail to addresses that do not exist goes. Look in cPanel there, under Default Address." : "",
   );
 }

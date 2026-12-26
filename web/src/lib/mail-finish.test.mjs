@@ -180,6 +180,12 @@ test("what this server will refuse is said before the MX record is changed", () 
   assert.match(f.refusedWords(none, look("moved")), /: mailboxes that were not brought \(none in the last look\), /);
   const kept = f.refusedWords({ catch_all: "info@shop.test" }, look("free"));
   assert.ok(/ goes to info@shop\.test, the catch-all here\. .* \(1 in the last look\), forwarders, and the default address\. /.test(kept) && !/refuses/.test(kept), kept);
+  // What the look read of the forwarders and the default address is named
+  // apart (old-forwards.ts), and no kind that may be missing.
+  const looked = (unread, ...statuses) => ({ ...look(...statuses), domain, forwarding: { unread, forwarders: [], domain_to: "", autoresponders: [], lists: [] } });
+  assert.match(f.refusedWords(none, looked([], "free")), / are not here: mailboxes that were not brought \(1 in the last look\)\. Before that, /);
+  assert.match(f.refusedWords(none, looked(["forwarders"], "moved")), / are not here: mailboxes that were not brought \(none in the last look\) and forwarders\. /);
+  assert.equal(f.refusedWords(none, looked([], "moved")), "Once new mail arrives here, this server refuses mail to every address that it does not have. Before that, make here what people still write to.");
   // It stands before the record to change, and until mail is known to come.
   const part = read("../email/MailFinishPart.tsx"), state = read("../email/mail-move-state.ts");
   assert.ok(part.indexOf("{refusedWords(") > 0 && part.indexOf("{refusedWords(") < part.indexOf("{mxFixWords[fix]}"));

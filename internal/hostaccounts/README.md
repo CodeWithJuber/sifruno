@@ -2856,16 +2856,20 @@ Known gaps, found in review and not fixed in v1:
 (`cpmove-USER.tar.gz`, `USER.tar.gz`, `backup-…_USER.tar.gz`): one framing
 line with its exact `size` (at most 32 GiB) and the reason, then the bytes
 (`decodeFramed`, as a file upload). The broker writes it as
-`<state>/migrate/<id>/archive`, root 0600, in a folder of its own (root
-0700), after a room check, and reads it with `cpmove.Read`
-(docs/migration-design.md): one TAR stream, every size, count and path
+`/var/lib/sifruno-mailfile/<id>/archive`, root 0600, in a folder of its own
+(root 0700), after a room check. That is beside the state, which an update and a
+rollback copy whole; a file that an older broker put in
+`<state>/migrate/<id>/` serves there until its migration ends. The broker reads
+it with `cpmove.Read` (docs/migration-design.md): one TAR stream, every size, count and path
 bounded (100,000 files and folders, and two million more of mail, logs and
 the other parts that do not move, one per message in a mailbox), names
 outside the archive's one top folder refused, links out of the home, hard links and special files left out with a reason, setuid,
 setgid and sticky bits dropped. The record has `via: "archive"`, no host,
 port or keys, and what the file holds (account, domain, databases, the
 old home's path, what does not move); it lives 24 hours like any
-migration, and finishing or expiring it deletes the folder. The upload runs
+migration, and finishing or expiring it deletes the file before the answer. The
+record goes too when the file is not there: a state that was put back can name
+one, and no copy of the state has it. The upload runs
 outside `migrateMu`; its id is reserved meanwhile so the sweep does not
 take its folder for a stray one.
 

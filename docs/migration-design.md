@@ -58,8 +58,10 @@ fixed, typed operations; adapters that run in the panel only read.
 2. **cPanel backup file (this design, first).** The person uploads a
    `cpmove-USER.tar.gz` (or `USER.tar.gz`, `backup-…_USER.tar.gz`). The
    panel streams it to the broker (`POST /v1/migrations/archive`), which
-   keeps it root-only in the migration's own folder for 24 hours, the same
-   folder and lifetime an SSH migration has. `cpmove.Read` reads it once:
+   keeps it root-only in the migration's own folder for 24 hours, the
+   lifetime an SSH migration has. That folder is in
+   `/var/lib/sifruno-mailfile`, beside the broker's state, so that no update
+   and no rollback keeps a copy of it. `cpmove.Read` reads it once:
    - the same framing guards as `cpmove.Inspect`: one TAR stream, gzip
      checked, total, per-member and expanded sizes bounded, entry count and
      path length bounded, a context deadline;

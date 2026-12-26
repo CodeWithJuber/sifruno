@@ -368,7 +368,7 @@ func (s *store) forgetMigration(id string) error {
 
 // sweepMigrations ends every expired migration (expireMigration), and
 // removes every folder no record names (a broker stopped between the two),
-// and the record of a backup file's mail that is not there any more.
+// and the record of a backup file that is not there any more.
 // Callers hold migrateMu.
 func (s *store) sweepMigrations(ctx context.Context, now time.Time) error {
 	items, err := s.migrationRecords()
@@ -400,8 +400,9 @@ func (s *store) sweepMigrations(ctx context.Context, now time.Time) error {
 	}
 	for _, m := range items {
 		// The broker's state can be put back to a day when this one was open
-		// (sifruno-rollback), and what was unpacked is in no copy of it.
-		if m.Via == ViaMailFile && known[m.ID] && !slices.Contains(folders, m.ID) && s.dropMigration(m.ID) != nil {
+		// (sifruno-rollback), and no copy of it has the file, or what was
+		// unpacked of it.
+		if (m.Via == ViaMailFile || m.Via == ViaArchive) && known[m.ID] && !slices.Contains(folders, m.ID) && s.dropMigration(m.ID) != nil {
 			failed = true
 		}
 	}

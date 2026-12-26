@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
@@ -86,6 +87,30 @@ func fixtureArchiveLinks(t *testing.T, top string, extra, links map[string]strin
 func openArchive(t *testing.T, s *store, data []byte) (Migration, error) {
 	t.Helper()
 	return s.openArchiveMigration(context.Background(), MigrationArchiveInput{Size: int64(len(data)), Reason: "Move a website here"}, bytes.NewReader(data), "test operator")
+}
+
+// A state of the broker that was put back (sifruno-rollback) can name a backup
+// file that no copy of the state has. That migration has ended.
+func TestArchiveRecordWithoutItsFile(t *testing.T) {
+	s, f, _ := migrateStore(t)
+	data := fixtureArchive(t, "cpmove-fixtureacct", nil)
+	gone, err := openArchive(t, s, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, err := openArchive(t, s, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	delete(f.folders, gone.ID)
+	f.mu.Unlock()
+	if err := s.sweepMigrations(context.Background(), time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := s.migrationRecords(); err != nil || len(items) != 1 || items[0].ID != here.ID {
+		t.Fatalf("%+v %v", items, err)
+	}
 }
 
 func TestArchiveMigrationMovesTheBackupsAccount(t *testing.T) {

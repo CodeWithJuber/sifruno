@@ -57,6 +57,7 @@ export interface PaletteCustomer {
   name?: string;
   email?: string;
   websites: readonly string[];
+  people?: readonly { username: string; name: string }[];
 }
 
 // For a restricted session (a customer, or an admin viewing as one): how a
@@ -113,11 +114,14 @@ export function customerCommandLabel(username: string, domains: readonly string[
   return `${who} · ${domains[0]} and ${domains.length - 1} more`;
 }
 
+// Who else signs in for a customer, by username and name.
+const peopleTexts = (login: PaletteCustomer) => (login.people ?? []).flatMap((person) => [person.username, person.name]);
+
 // The texts a customer login is found by, in lower case: its username, the
-// admin's name and email for it, and the names of its websites (domains,
+// admin's name and email for it, its people, and the names of its websites (domains,
 // and in Ctrl+K their aliases). Customers' own filter and Ctrl+K share it.
 export function customerSearchFields(login: PaletteCustomer, websiteNames: readonly string[]): string[] {
-  return [login.username, login.name ?? "", login.email ?? "", ...websiteNames].filter(Boolean).map((value) => value.toLowerCase());
+  return [login.username, login.name ?? "", login.email ?? "", ...peopleTexts(login), ...websiteNames].filter(Boolean).map((value) => value.toLowerCase());
 }
 
 // The rule both use: every typed word is in one of those texts.
@@ -156,14 +160,14 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
       hint: "Customer",
       // The list filters again on these words (paletteMatch), so they hold
       // everything the login was found by.
-      search: [login.username, login.name ?? "", login.email ?? "", ...namesOf(login), "customer login"].filter(Boolean).join(" "),
+      search: [login.username, login.name ?? "", login.email ?? "", ...peopleTexts(login), ...namesOf(login), "customer login"].filter(Boolean).join(" "),
       to: "/customers",
       toSearch: { q: login.username },
     }, ...(viewAs ? [{
       id: `view-as-${login.username}`,
       label: `View as ${login.username}`,
       hint: "Action",
-      search: ["view as", login.username, login.name ?? "", login.email ?? "", ...namesOf(login), "customer login"].filter(Boolean).join(" "),
+      search: ["view as", login.username, login.name ?? "", login.email ?? "", ...peopleTexts(login), ...namesOf(login), "customer login"].filter(Boolean).join(" "),
       act: { verb: "view-as" as const, username: login.username },
     }] : [])]);
 }

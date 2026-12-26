@@ -11,7 +11,7 @@ import (
 )
 
 // An admin's routes for customer logins, under /api/v1/session/customers:
-// list, create (with a setup link), change websites, change the name and
+// list, create (with a setup link), add a person, change websites, change the name and
 // email, turn off and on, make a new setup link (which also resets the
 // password and authenticator), and remove. Each needs an admin's own session
 // (managementAuthorization), not a token, a customer, or an admin viewing as
@@ -52,6 +52,11 @@ type CustomerLogin struct {
 	Setup          string     `json:"setup"`
 	SetupExpiresAt *time.Time `json:"setup_expires_at"`
 	CreatedAt      time.Time  `json:"created_at"`
+	// People are who else signs in for this customer (customer_people.go),
+	// by username. Of is set when this login is such a person: the username
+	// of the customer it belongs to.
+	People []CustomerPerson `json:"people"`
+	Of     string           `json:"of"`
 }
 
 type CustomerLoginList struct {
@@ -66,16 +71,10 @@ type CustomerSetupLink struct {
 	SetupLink string `json:"setup_link"`
 }
 
-func (c customerRecord) public(now time.Time) CustomerLogin {
-	out := CustomerLogin{Username: c.Username, Name: c.Name, Email: c.Email, Websites: slices.Clone(c.Websites), Disabled: c.Disabled, Setup: "done", CreatedAt: c.CreatedAt}
-	if c.Setup != nil {
-		expires := c.Setup.ExpiresAt
-		out.SetupExpiresAt, out.Setup = &expires, "pending"
-		if !now.Before(expires) {
-			out.Setup = "expired"
-		}
-	}
-	return out
+func (f *customerFile) public(c customerRecord, now time.Time) CustomerLogin {
+	p := c.person(now)
+	return CustomerLogin{Username: c.Username, Name: c.Name, Email: c.Email, Websites: slices.Clone(c.Websites), Disabled: c.Disabled,
+		Setup: p.Setup, SetupExpiresAt: p.SetupExpiresAt, CreatedAt: c.CreatedAt, People: f.people(c.Username, now), Of: c.Of}
 }
 
 // newSetupLink makes a link's secret and the half the server keeps.
@@ -196,7 +195,9 @@ func (m *Manager) listCustomers(w http.ResponseWriter, r *http.Request) {
 	customers := m.customers.Load()
 	out := CustomerLoginList{Items: make([]CustomerLogin, 0, len(customers.Customers)), Capacity: maxCustomers}
 	for _, c := range customers.Customers {
-		out.Items = append(out.Items, c.public(now))
+		if c.Of == "" {
+			out.Items = append(out.Items, customers.public(c, now))
+		}
 	}
 	sort.Slice(out.Items, func(i, j int) bool { return out.Items[i].Username < out.Items[j].Username })
 	writeJSON(w, out)
@@ -256,7 +257,7 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request) {
 	if !m.commitCustomersLocked(w, id, a, next) {
 		return
 	}
-	writeJSON(w, CustomerSetupLink{CustomerLogin: record.public(m.now()), SetupLink: m.setupLinkURL(token)})
+	writeJSON(w, CustomerSetupLink{CustomerLogin: next.public(record, m.now()), SetupLink: m.setupLinkURL(token)})
 }
 
 // setCustomerWebsites replaces a login's websites. One the login already had
@@ -285,6 +286,10 @@ func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if next.Customers[i].Of != "" {
+		WriteError(w, 409, "customers_person", "This person reaches the websites of the customer they belong to. Change that customer's websites instead.")
+		return
+	}
 	for _, gone := range missing {
 		if !slices.Contains(next.Customers[i].Websites, gone) {
 			WriteError(w, 422, "unknown_website", unknownWebsite)
@@ -300,7 +305,7 @@ func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 	if !m.commitCustomersLocked(w, id, a, next) {
 		return
 	}
-	writeJSON(w, next.Customers[i].public(m.now()))
+	writeJSON(w, next.public(next.Customers[i], m.now()))
 }
 
 // setCustomerProfile changes the admin's record of who a customer is: its
@@ -337,11 +342,12 @@ func (m *Manager) setCustomerProfile(w http.ResponseWriter, r *http.Request) {
 	if !m.commitCustomersLocked(w, id, a, next) {
 		return
 	}
-	writeJSON(w, next.Customers[i].public(m.now()))
+	writeJSON(w, next.public(next.Customers[i], m.now()))
 }
 
 // setCustomerState turns a login off or on. Turning it off ends the
-// customer's sessions at once; an admin can still view the panel as it.
+// customer's sessions at once, and its people's, who cannot sign in while it
+// is off; an admin can still view the panel as it.
 func (m *Manager) setCustomerState(w http.ResponseWriter, r *http.Request) {
 	id, a, ok := m.managementAuthorization(w, r, true)
 	if !ok {
@@ -368,17 +374,14 @@ func (m *Manager) setCustomerState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if *input.Disabled {
-		m.dropPendingLocked(next.Customers[i].Username)
-		m.mu.Lock()
-		m.endCustomerSessionsLocked(next.Customers[i].Username, false)
-		m.mu.Unlock()
+		m.endLoginsLocked(next.with(next.Customers[i].Username), false)
 	}
-	writeJSON(w, next.Customers[i].public(m.now()))
+	writeJSON(w, next.public(next.Customers[i], m.now()))
 }
 
 // newCustomerSetupLink resets a login: the password, authenticator and
 // passkeys are cleared, the customer's sessions end, and a new link replaces
-// any old one.
+// any old one. The people the customer added keep their logins.
 // It is how a customer who lost the authenticator app gets back in.
 func (m *Manager) newCustomerSetupLink(w http.ResponseWriter, r *http.Request) {
 	id, a, ok := m.managementAuthorization(w, r, true)
@@ -409,15 +412,13 @@ func (m *Manager) newCustomerSetupLink(w http.ResponseWriter, r *http.Request) {
 	if !m.commitCustomersLocked(w, id, a, next) {
 		return
 	}
-	m.dropPendingLocked(c.Username)
-	m.mu.Lock()
-	m.endCustomerSessionsLocked(c.Username, false)
-	m.mu.Unlock()
-	writeJSON(w, CustomerSetupLink{CustomerLogin: c.public(m.now()), SetupLink: m.setupLinkURL(token)})
+	m.endLoginsLocked([]string{c.Username}, false)
+	writeJSON(w, CustomerSetupLink{CustomerLogin: next.public(*c, m.now()), SetupLink: m.setupLinkURL(token)})
 }
 
-// deleteCustomer removes a login. The customer's sessions end, and admins
-// viewing the panel as it go back to their own view. Its websites stay.
+// deleteCustomer removes a login, and with a customer's own login those of the
+// people it added. Their sessions end, and admins viewing the panel as the
+// customer go back to their own view. Its websites stay.
 func (m *Manager) deleteCustomer(w http.ResponseWriter, r *http.Request) {
 	id, a, ok := m.managementAuthorization(w, r, true)
 	if !ok {
@@ -433,16 +434,14 @@ func (m *Manager) deleteCustomer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	removed := next.Customers[i]
-	next.Customers = slices.Delete(next.Customers, i, i+1)
+	removed := next.public(next.Customers[i], m.now())
+	gone := next.with(removed.Username)
+	next.Customers = slices.DeleteFunc(next.Customers, func(c customerRecord) bool { return slices.Contains(gone, c.Username) })
 	if !m.commitCustomersLocked(w, id, a, next) {
 		return
 	}
-	m.dropPendingLocked(removed.Username)
-	m.mu.Lock()
-	m.endCustomerSessionsLocked(removed.Username, true)
-	m.mu.Unlock()
-	writeJSON(w, removed.public(m.now()))
+	m.endLoginsLocked(gone, true)
+	writeJSON(w, removed)
 }
 
 // ForgetWebsite takes a removed website off every customer's list. The API

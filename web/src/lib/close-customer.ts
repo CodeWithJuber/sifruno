@@ -149,7 +149,7 @@ export function orderLine(backups: number, deletes: number): string {
 }
 
 // The login's own words (Customers.tsx, Remove login).
-export const loginGoesLine = (username: string) => `Then the login ${username} is removed: the customer is signed out and cannot sign in again.`;
+export const loginGoesLine = (username: string, people = 0) => `Then the login ${username} is removed: the customer is signed out and cannot sign in again.${people === 0 ? "" : people === 1 ? " So is the 1 person who signs in for them too." : ` So are the ${people} people who sign in for them too.`}`;
 
 export const leaveLine = "Stop, or leaving the page, ends the run after the step being sent. Steps already sent cannot be undone; the rest are not sent. Nothing is kept on the server to finish later.";
 

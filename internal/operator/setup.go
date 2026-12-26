@@ -135,7 +135,7 @@ func (m *Manager) passwordLogin(w http.ResponseWriter, r *http.Request, username
 func (m *Manager) loginCustomerLocked(username string) (customerRecord, bool) {
 	customers := m.customers.Load()
 	i, found := customers.find(username)
-	if !found || !customers.Customers[i].ready() {
+	if !found || !customers.canSignIn(customers.Customers[i]) {
 		return customerRecord{}, false
 	}
 	return customers.Customers[i], true

@@ -64,7 +64,7 @@ func (m *Manager) EnsureWebsiteLogin(tokenID, accountID, username, name, email s
 	for j, c := range next.Customers {
 		switch {
 		case c.Username == username && slices.Contains(c.Websites, accountID):
-			return c.public(m.now()), nil
+			return next.public(c, m.now()), nil
 		case slices.Contains(c.Websites, accountID) && c.Token != tokenID:
 			return CustomerLogin{}, ErrWebsiteOtherLogin
 		case slices.Contains(c.Websites, accountID):
@@ -108,5 +108,5 @@ func (m *Manager) EnsureWebsiteLogin(tokenID, accountID, username, name, email s
 		return CustomerLogin{}, err
 	}
 	m.customers.Store(&next)
-	return next.Customers[i].public(m.now()), nil
+	return next.public(next.Customers[i], m.now()), nil
 }

@@ -6,6 +6,17 @@
 // here mirror the server's so the form can say what is wrong first; the
 // server decides.
 
+// Someone who signs in for a customer beside its own login: bakery.ali for
+// bakery (customer-people.ts).
+export interface CustomerPerson {
+  username: string;
+  name: string;
+  disabled: boolean;
+  setup: "done" | "pending" | "expired";
+  setup_expires_at: string | null;
+  created_at: string;
+}
+
 export interface CustomerLogin {
   username: string;
   // The admin's record of who the login is for: a person or a business,
@@ -20,6 +31,11 @@ export interface CustomerLogin {
   setup: "done" | "pending" | "expired";
   setup_expires_at: string | null;
   created_at: string;
+  // Who else signs in for this customer, by username.
+  people: CustomerPerson[];
+  // For the login of one of those people, the customer's username; "" for a
+  // customer's own login, the only kind the list holds.
+  of: string;
 }
 export interface CustomerList { items: CustomerLogin[]; capacity: number }
 export interface CustomerSetupLink extends CustomerLogin { setup_link: string }
@@ -109,7 +125,7 @@ export type LoginTone = "ready" | "waiting" | "attention" | "off";
 // The login's sign-in state in words that stand on their own, since a phone
 // shows them without the column's heading. "Turned off" alone reads like a
 // suspended website; turning sign-in off leaves the websites running.
-export function loginState(login: CustomerLogin): { label: string; tone: LoginTone } {
+export function loginState(login: Pick<CustomerLogin, "disabled" | "setup">): { label: string; tone: LoginTone } {
   if (login.disabled) return { label: "Sign-in turned off", tone: "off" };
   if (login.setup === "done") return { label: "Can sign in", tone: "ready" };
   if (login.setup === "pending") return { label: "Waiting for setup", tone: "waiting" };
@@ -119,21 +135,29 @@ export function loginState(login: CustomerLogin): { label: string; tone: LoginTo
 // ---- Reading the server's answers -------------------------------------------
 
 const loginFields = ["username", "websites", "disabled", "setup", "setup_expires_at", "created_at"] as const;
-// A server from before names and emails answers without both; one after,
-// with both.
+// A server from before names and emails answers without both, and one from
+// before people without both of those; one after, with them.
 const profileFields = ["name", "email"] as const;
-const fieldsOf = (v: ObjectValue, extra: readonly string[] = []) => exact(v, [...loginFields, ...extra]) || exact(v, [...loginFields, ...profileFields, ...extra]);
+const peopleFields = ["people", "of"] as const;
+const fieldsOf = (v: ObjectValue, extra: readonly string[] = []) => [[], profileFields, [...profileFields, ...peopleFields]].some((more) => exact(v, [...loginFields, ...more, ...extra]));
 const profileText = (v: unknown, max: number) => v === undefined || (text(v) && characters(v) <= max && !control.test(v));
+
+const personFields = ["username", "name", "disabled", "setup", "setup_expires_at", "created_at"] as const;
+export function validPerson(v: unknown, extra: readonly string[] = []): v is CustomerPerson {
+  return object(v) && exact(v, [...personFields, ...extra]) && validUsername(v.username) && v.username.includes(".") && text(v.name) && profileText(v.name, maxName) && typeof v.disabled === "boolean"
+    && (v.setup === "done" ? v.setup_expires_at === null : (v.setup === "pending" || v.setup === "expired") && timestamp(v.setup_expires_at)) && timestamp(v.created_at);
+}
 
 function loginShape(v: ObjectValue): boolean {
   return validUsername(v.username) && Array.isArray(v.websites) && v.websites.length <= maxWebsites && v.websites.every(validAccountId)
     && new Set(v.websites).size === v.websites.length && typeof v.disabled === "boolean" && (v.setup === "done" || v.setup === "pending" || v.setup === "expired")
     && (v.setup === "done" ? v.setup_expires_at === null : timestamp(v.setup_expires_at)) && timestamp(v.created_at)
-    && profileText(v.name, maxName) && profileText(v.email, maxEmail);
+    && profileText(v.name, maxName) && profileText(v.email, maxEmail)
+    && (v.people === undefined || (Array.isArray(v.people) && v.people.every((person) => validPerson(person)))) && (v.of === undefined || v.of === "" || validUsername(v.of));
 }
 
 function login(v: ObjectValue): CustomerLogin {
-  return { username: v.username as string, name: (v.name as string | undefined) ?? "", email: (v.email as string | undefined) ?? "", websites: [...(v.websites as string[])], disabled: v.disabled as boolean, setup: v.setup as CustomerLogin["setup"], setup_expires_at: v.setup_expires_at as string | null, created_at: v.created_at as string };
+  return { username: v.username as string, name: (v.name as string | undefined) ?? "", email: (v.email as string | undefined) ?? "", websites: [...(v.websites as string[])], disabled: v.disabled as boolean, setup: v.setup as CustomerLogin["setup"], setup_expires_at: v.setup_expires_at as string | null, created_at: v.created_at as string, people: [...((v.people as CustomerPerson[] | undefined) ?? [])], of: (v.of as string | undefined) ?? "" };
 }
 
 export function parseCustomer(v: unknown): CustomerLogin | undefined {

@@ -84,6 +84,11 @@ type customerRecord struct {
 	// is left out of the file then, so such a file is one an earlier panel
 	// reads.
 	Token string `json:"token,omitempty"`
+	// Of is set for a person a customer added (customer_people.go): the
+	// username of that customer's own login, whose websites the person
+	// reaches. It has none of its own then. Left out of the file otherwise,
+	// for the same reason.
+	Of string `json:"of,omitempty"`
 	// Passkeys come after setup; a new setup link removes them.
 	loginPasskeys
 }
@@ -94,7 +99,32 @@ type customerFile struct {
 }
 
 // ready reports whether the customer can sign in: set up and not disabled.
+// For a person a customer added that is half the answer: canSignIn has the
+// whole one.
 func (c customerRecord) ready() bool { return c.Password != nil && c.TOTP != nil && !c.Disabled }
+
+// owner is the login whose websites c reaches: its own, or for a person a
+// customer added, that customer's. Nothing else says what a login reaches.
+func (f *customerFile) owner(c customerRecord) (customerRecord, bool) {
+	if c.Of == "" {
+		return c, true
+	}
+	i, found := f.find(c.Of)
+	if !found {
+		return customerRecord{}, false
+	}
+	return f.Customers[i], true
+}
+
+// turnedOn reports whether nobody turned the login off, nor, for a person a
+// customer added, that customer's own login.
+func (f *customerFile) turnedOn(c customerRecord) bool {
+	owner, found := f.owner(c)
+	return found && !c.Disabled && !owner.Disabled
+}
+
+// canSignIn reports whether the login is set up and turned on.
+func (f *customerFile) canSignIn(c customerRecord) bool { return c.ready() && f.turnedOn(c) }
 
 func (f *customerFile) find(username string) (int, bool) {
 	if f == nil {
@@ -215,7 +245,7 @@ func (f customerFile) validate(admins adminFile) error {
 		default:
 			return errors.New("invalid customer record")
 		}
-		if c.loginPasskeys.validate(passkeys) != nil {
+		if c.loginPasskeys.validate(passkeys) != nil || c.Of != "" && !f.validPerson(c) {
 			return errors.New("invalid customer record")
 		}
 		seen[c.Username] = true

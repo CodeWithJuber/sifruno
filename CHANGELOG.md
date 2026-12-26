@@ -419,6 +419,19 @@
   going back. (Needs human review: sign-in, permissions.)
 - Security shows whose session each one is, and an admin can end another
   admin's.
+- Several logins for one customer. On Account, under "People who can sign
+  in", a customer adds up to 10 people, such as a web designer, sends each a
+  setup link, resets a sign-in or removes someone; each change asks for the
+  customer's password and code, or its passkey. An admin does the same from
+  the customer's menu on Customers, and can turn one off. A person signs in
+  as `bakery.ali` with their own password and authenticator app, reaches the
+  customer's websites and no others, and is named in Activity. Turning the
+  customer off stops its people too. New routes: `/api/v1/session/people` and
+  its `/{username}/add`, `/setup-link` and `/remove`, and POST
+  `/api/v1/session/customers/{username}/people`; a customer login gains
+  `people` and `of`, a person's session `person`. While a person exists, an
+  older release does not start: `docs/installation.md` says what to do before
+  going back. (Needs human review: sign-in, permissions.)
 
 ### Changed
 

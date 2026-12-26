@@ -89,8 +89,9 @@ func (m *Manager) listAdmins(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// adminProof is how the acting admin shows it is there: its password and a
-// current code, or a passkey's answer to POST /session/passkey-login/begin.
+// adminProof is how the acting admin, or the customer who changes its people
+// (customer_people.go), shows it is there: its password and a current code, or
+// a passkey's answer to POST /session/passkey-login/begin.
 type adminProof struct {
 	CurrentPassword string          `json:"current_password"`
 	TOTPCode        string          `json:"totp_code"`
@@ -100,6 +101,24 @@ type adminProof struct {
 
 func (p adminProof) code() bool    { return p.CurrentPassword != "" && p.TOTPCode != "" }
 func (p adminProof) passkey() bool { return p.Ceremony != "" && len(p.Credential) != 0 }
+
+// one makes sure that exactly one of the two was sent.
+func (p adminProof) one(w http.ResponseWriter) bool {
+	if p.code() == p.passkey() {
+		WriteError(w, 400, "invalid_request", "Confirm with your password and a current code, or with your passkey.")
+		return false
+	}
+	return true
+}
+
+// checkProof checks the password or the passkey. The code is checked with the
+// change, in one write (confirmCodeLocked).
+func (m *Manager) checkProof(w http.ResponseWriter, r *http.Request, a activeSession, proof adminProof) (passwordHash, bool) {
+	if proof.passkey() {
+		return passwordHash{}, m.checkOwnPasskey(w, r, a, proof)
+	}
+	return m.checkOwnPassword(w, r, a, proof.CurrentPassword)
+}
 
 // adminChange edits a copy of the admins, or answers the request and returns
 // false. It is called with adminMu held, and more than once.
@@ -126,8 +145,7 @@ func (m *Manager) changeAdmins(w http.ResponseWriter, r *http.Request, change ad
 	if !decodeJSONWithin(w, r, &proof, false, passkeyBodyBytes) {
 		return adminFile{}, false
 	}
-	if proof.code() == proof.passkey() {
-		WriteError(w, 400, "invalid_request", "Confirm with your password and a current code, or with your passkey.")
+	if !proof.one(w) {
 		return adminFile{}, false
 	}
 	// Try the change on a copy that is thrown away: what would be refused
@@ -139,12 +157,7 @@ func (m *Manager) changeAdmins(w http.ResponseWriter, r *http.Request, change ad
 	if !ok {
 		return adminFile{}, false
 	}
-	var checked passwordHash
-	if proof.passkey() {
-		ok = m.checkOwnPasskey(w, r, a, proof)
-	} else {
-		checked, ok = m.checkOwnPassword(w, r, a, proof.CurrentPassword)
-	}
+	checked, ok := m.checkProof(w, r, a, proof)
 	if !ok {
 		return adminFile{}, false
 	}

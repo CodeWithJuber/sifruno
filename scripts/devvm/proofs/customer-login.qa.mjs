@@ -358,7 +358,8 @@ try {
     await cust.screenshot({ path: join(outDir, "1440-customer-browse-backup.png") });
     await row.getByTestId("backup-file-choose").click();
     await cust.locator('[data-testid="restore-item-now"][data-state="there"]').waitFor({ timeout: 60_000 });
-    const both = `${await cust.getByTestId("restore-item-then").innerText()} | ${await cust.getByTestId("restore-item-now").innerText()}`;
+    // The panel keeps a size on one line with a no-break space.
+    const both = `${await cust.getByTestId("restore-item-then").innerText()} | ${await cust.getByTestId("restore-item-now").innerText()}`.replaceAll("\u00a0", " ");
     check("the preview shows the backup's file beside the website's", both.startsWith("14 B, changed ") && both.includes("| 8 B, changed "), both);
     await cust.getByTestId("restore-copy").click();
     const proposed = await cust.getByTestId("restore-copy-name").inputValue();

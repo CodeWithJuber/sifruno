@@ -230,6 +230,22 @@ def bring(jmap, kind, have, want):
     return bool(fields)
 
 
+# A new Stalwart takes 25 messages an hour from one sender's domain to one
+# address, on every port and over all sending servers together. That is
+# ordinary mail: Gmail's to a busy mailbox, a contact form's to the website's
+# owner. All bounces count as one domain, and an address that is only named
+# counts too, so anyone could keep a provider's mail from a mailbox.
+PER_SENDER = "Sender address to recipient throttle"
+
+
+def own_limits(jmap):
+    """Changes the limits a new Stalwart starts with where they would hold up
+    ordinary mail."""
+    for throttle in jmap.all("MtaInboundThrottle"):
+        if throttle.get("description") == PER_SENDER:
+            bring(jmap, "MtaInboundThrottle", throttle, {"enable": False})
+
+
 def converge(jmap, options):
     """One round. Answers what is still missing: things Stalwart makes at a
     normal start."""
@@ -237,6 +253,7 @@ def converge(jmap, options):
 
     for kind, want in singletons(options).items():
         bring(jmap, kind, jmap.one(kind), want)
+    own_limits(jmap)
 
     # The service's own log goes to the journal, not to a folder of files.
     tracers = jmap.all("Tracer")

@@ -413,6 +413,19 @@ print(json.dumps({"first": first, "second": second[0], "third": third, "early": 
   for (const line of out.sets) assert.doesNotMatch(line, /^x:(Domain|Account|Certificate|DkimSignature)\/set .*"destroy"/);
 });
 
+test("setup turns off Stalwart's limit by sender and recipient, also on a server that is set up", () => {
+  const { out } = python(String.raw`
+rounds(); fake.start(); rounds()
+stock = {
+    "s1": {"id": "s1", "enable": True, "description": "Sender IP throttle", "key": {"remoteIp": True}, "rate": {"count": 5, "period": 1000}},
+    "s2": {"id": "s2", "enable": True, "description": "Sender address to recipient throttle", "key": {"senderDomain": True, "rcpt": True}, "rate": {"count": 25, "period": 3600000}},
+}
+fake.kinds.setdefault("MtaInboundThrottle", {}).update(stock)
+first = rounds()
+print(json.dumps({"first": first[0], "again": rounds(), "on": [fake.kinds["MtaInboundThrottle"][k]["enable"] for k in ("s1", "s2")]}))`);
+  assert.deepEqual(out, { first: [], again: [[], 0], on: [true, false] });
+});
+
 test("setup keeps the key unless it is gone or refused, and follows a new mail host and new spam rules", () => {
   const { out, key } = python(String.raw`
 rounds(); fake.start(); rounds()

@@ -31,6 +31,10 @@ const usage = `panelctl [--state .state/sifruno] [--panel-url http://127.0.0.1:8
  websites job --id ID [--wait] [--json]
  websites backup --domain DOMAIN [--wait]
  websites backups --domain DOMAIN [--json]
+ websites restore --domain DOMAIN --backup ID --what files|database|both --confirm DOMAIN
+   [--no-backup-first] [--wait]
+ websites suspend --domain DOMAIN [--reason TEXT] | resume --domain DOMAIN
+ websites delete --domain DOMAIN --confirm DOMAIN
  platform                                 current/legacy target profiles
  evidence compare REFERENCE CANDIDATE      sealed bundle comparison
  trail list | verify
@@ -74,7 +78,9 @@ A password is never an option. Put it on the first line of a file only you can r
 included. --database-password-file makes a PHP website a database.
 --wait prints each step as it starts and as it ends, and exits 1 when the job fails;
 websites job exits 1 for a failed job without --wait too. --wait gives up after 30 minutes
-for a website and 2 hours 10 minutes for a backup; Ctrl+C stops the waiting only.
+for a website, 2 hours 10 minutes for a backup and twice that for a restore; Ctrl+C stops
+the waiting only. A restore backs the website up as it is first, and restores nothing if
+that fails; --no-backup-first leaves that out. --reason is shown to the website's customer.
 A password is 12 to 128 characters, in a file that belongs to the user running panelctl.
 Accounts require the local panel, its access.key and a separately installed Linux broker.
 Set all three plan limits together or omit them to keep the current limits:

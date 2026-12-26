@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -26,7 +27,7 @@ import (
 // The websites commands do what the panel's Websites page does, over the
 // same routes: the panel checks every value and does every change.
 
-const websitesUse = "usage: panelctl websites list|create|job|backup|backups; run panelctl help"
+const websitesUse = "usage: panelctl websites list|create|job|backup|backups|restore|suspend|resume|delete; run panelctl help"
 
 // Variables so that a test need not wait, press Ctrl+C or own a terminal.
 var (
@@ -34,6 +35,8 @@ var (
 	backupPoll       = 5 * time.Second // as the Backups tab
 	websiteWaitLimit = 30 * time.Minute
 	backupWaitLimit  = sitebackups.SiteLimit + 5*time.Minute
+	// A restore makes a backup first.
+	restoreWaitLimit = 2 * backupWaitLimit
 	waitContext      = func() (context.Context, context.CancelFunc) {
 		return signal.NotifyContext(context.Background(), os.Interrupt)
 	}
@@ -47,6 +50,9 @@ const (
 	websiteStartWait = 70 * time.Second
 	// The panel waits up to three minutes for the storage's list of backups.
 	backupReadWait = 3*time.Minute + 10*time.Second
+	// A change applies the web server's settings and a delete removes a
+	// database too: as long as the panel's own page waits for them.
+	websiteChangeWait = 11*time.Minute + 30*time.Second
 )
 
 // websiteRow is what a command reads of api.Website.
@@ -55,6 +61,7 @@ type websiteRow struct {
 	Domain     string                    `json:"domain"`
 	Kind       string                    `json:"kind"`
 	State      string                    `json:"state"`
+	Revision   uint64                    `json:"revision"`
 	PHPVersion string                    `json:"php_version"`
 	URL        string                    `json:"url"`
 	LastBackup *sitebackups.BackupResult `json:"last_backup"`
@@ -71,11 +78,12 @@ type websiteAlias struct {
 
 // siteBackups is what a command reads of api.SiteBackups.
 type siteBackups struct {
-	Domain     string                    `json:"domain"`
-	Configured bool                      `json:"configured"`
-	Running    *sitebackups.BackupJob    `json:"running"`
-	LastBackup *sitebackups.BackupResult `json:"last_backup"`
-	Snapshots  []struct {
+	Domain      string                    `json:"domain"`
+	Configured  bool                      `json:"configured"`
+	Running     *sitebackups.BackupJob    `json:"running"`
+	LastBackup  *sitebackups.BackupResult `json:"last_backup"`
+	LastRestore *sitebackups.BackupResult `json:"last_restore"`
+	Snapshots   []struct {
 		ID        string    `json:"id"`
 		Time      time.Time `json:"time"`
 		Bytes     uint64    `json:"bytes"`
@@ -121,8 +129,8 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 			return errors.New("A password is never an option, because other users on this server can read a command's arguments. Nothing was done. Use --password-file or --database-password-file with a file only you can read, or - for standard input.")
 		}
 	}
-	var domain, kind, php, plan, disk, title, adminUser, adminEmail, passwordFile, databaseFile, id string
-	var wait, asJSON bool
+	var domain, kind, php, plan, disk, title, adminUser, adminEmail, passwordFile, databaseFile, id, confirm, what, reason string
+	var wait, asJSON, asIs bool
 	f := flag.NewFlagSet("websites "+sub, flag.ContinueOnError)
 	// The flag package would repeat a value it cannot read.
 	f.SetOutput(io.Discard)
@@ -157,6 +165,21 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 	case "backups":
 		text(&domain, "domain")
 		f.BoolVar(&asJSON, "json", false, "")
+	case "restore":
+		text(&domain, "domain")
+		text(&id, "backup")
+		text(&what, "what")
+		text(&confirm, "confirm")
+		f.BoolVar(&asIs, "no-backup-first", false, "")
+		f.BoolVar(&wait, "wait", false, "")
+	case "suspend":
+		text(&domain, "domain")
+		text(&reason, "reason")
+	case "resume":
+		text(&domain, "domain")
+	case "delete":
+		text(&domain, "domain")
+		text(&confirm, "confirm")
 	default:
 		return errors.New(websitesUse)
 	}
@@ -211,9 +234,15 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 		if !wizard.ValidID(id) {
 			return errors.New("job requires --id with the job ID that websites create printed: 32 letters a to f and digits")
 		}
-	case "backup", "backups":
+	case "backup", "backups", "restore", "suspend", "resume", "delete":
 		if domain == "" {
 			return fmt.Errorf("%s requires --domain with a website's domain as websites list shows it", sub)
+		}
+		if sub == "restore" && (!backupID.MatchString(id) || (what != "files" && what != "database" && what != "both")) {
+			return errors.New("restore requires --backup with an ID as websites backups lists it, and --what files, database or both")
+		}
+		if (sub == "restore" || sub == "delete") && confirm != domain {
+			return errors.New(confirmFirst[sub])
 		}
 	}
 	client, err := newSiteClient(base)
@@ -243,10 +272,33 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if sub == "backups" {
+	switch sub {
+	case "backups":
 		return c.backups(site, asJSON, out)
+	case "restore":
+		return c.restore(site, id, what, !asIs, wait, out, errs)
+	case "suspend":
+		given := false
+		f.Visit(func(set *flag.Flag) { given = given || set.Name == "reason" })
+		if !given {
+			return c.setState(site, "suspended", nil, out, errs)
+		}
+		return c.setState(site, "suspended", &reason, out, errs)
+	case "resume":
+		return c.setState(site, "active", nil, out, errs)
+	case "delete":
+		return c.remove(site, out)
 	}
 	return c.backup(site, wait, out, errs)
+}
+
+var backupID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// confirmFirst is what a command that loses something says until the domain
+// is given twice, as the panel's own dialogs ask.
+var confirmFirst = map[string]string{
+	"restore": "A restore replaces what the website has now by the backup's copies: files that changed since, and in the database everything since, such as new posts and orders. Nothing was done. Give --confirm with the website's domain again to do it.",
+	"delete":  "Deleting a website removes its files, database, certificate, scheduled jobs and hosting account from this server, and it cannot be undone. Backups on the backup storage stay. Nothing was done. Give --confirm with the website's domain again to do it.",
 }
 
 // readPassword takes a password from a file only its owner can read, or from
@@ -705,6 +757,9 @@ func (c *websitesClient) backups(site websiteRow, asJSON bool, out io.Writer) er
 	if b := read.LastBackup; b != nil {
 		fmt.Fprintf(out, "Last backup %s at %s: %s\n", c.plain(b.Status), b.FinishedAt.UTC().Format("2006-01-02 15:04 UTC"), c.backupFailure(*b))
 	}
+	if r := read.LastRestore; r != nil {
+		fmt.Fprintf(out, "Last restore %s at %s: %s\n", c.plain(r.Status), r.FinishedAt.UTC().Format("2006-01-02 15:04 UTC"), c.backupFailure(*r))
+	}
 	switch {
 	case unread != nil:
 		return unread
@@ -734,32 +789,121 @@ func (c *websitesClient) backup(site websiteRow, wait bool, out, errs io.Writer)
 	look := "panelctl websites backups --domain " + c.plain(site.Domain)
 	err := c.call(context.Background(), websiteStartWait, http.MethodPost, "/api/v1/websites/sites/"+site.AccountID+"/backups", map[string]any{}, &answer)
 	if err != nil {
-		var refusal *panelRefusal
-		if errors.As(err, &refusal) {
-			return err
-		}
-		return fmt.Errorf("The backup may or may not have started. Look before you ask again, with %s. What went wrong: %w", look, err)
+		return unanswered(err, "The backup may or may not have started. Look before you ask again, with "+look+".")
 	}
-	started := answer.Running.StartedAt
-	if started.IsZero() {
-		return fmt.Errorf("The panel's answer did not say which backup it started. Look with: %s", look)
+	return c.started(site, answer.Running, wait, look, out, errs, func(read siteBackups) *sitebackups.BackupResult { return read.LastBackup })
+}
+
+// restore puts one of the website's backups back, after a backup of the
+// website as it is unless first is false.
+func (c *websitesClient) restore(site websiteRow, id, what string, first, wait bool, out, errs io.Writer) error {
+	var answer struct {
+		Running sitebackups.BackupJob `json:"running"`
 	}
-	fmt.Fprintf(out, "Backup of %s started.\n", c.plain(site.Domain))
-	if !wait {
-		_, err = fmt.Fprintf(out, "It runs in the background. See how it ends with: %s\n", look)
+	look := "panelctl websites backups --domain " + c.plain(site.Domain)
+	err := c.call(context.Background(), backupReadWait+websiteStartWait, http.MethodPost, "/api/v1/websites/sites/"+site.AccountID+"/backups/restore",
+		map[string]any{"snapshot": id, "what": what, "confirm_domain": site.Domain, "expected_revision": site.Revision, "backup_first": first}, &answer)
+	if err != nil {
+		return unanswered(err, "The restore may or may not have started. Look before you ask again, with "+look+".")
+	}
+	return c.started(site, answer.Running, wait, look, out, errs, func(read siteBackups) *sitebackups.BackupResult { return read.LastRestore })
+}
+
+// unanswered is err, with maybe in front when the panel gave no answer that
+// says whether it did what was asked.
+func unanswered(err error, maybe string) error {
+	var refusal *panelRefusal
+	if errors.As(err, &refusal) {
 		return err
 	}
-	return c.follow(backupPoll, backupWaitLimit, look, errs, func(ctx context.Context) (bool, error) {
+	return fmt.Errorf("%s What went wrong: %w", maybe, err)
+}
+
+// setState suspends a website, or lets it answer again.
+func (c *websitesClient) setState(site websiteRow, state string, reason *string, out, errs io.Writer) error {
+	domain := c.plain(site.Domain)
+	if state == "active" && site.State == "active" {
+		_, err := fmt.Fprintf(out, "%s is not suspended. Nothing was changed.\n", domain)
+		return err
+	}
+	body := map[string]any{"state": state, "expected_revision": site.Revision}
+	if reason != nil {
+		body["reason"] = *reason
+	}
+	var changed struct {
+		State   string `json:"state"`
+		Warning string `json:"suspension_warning"`
+	}
+	if err := c.call(context.Background(), websiteChangeWait, http.MethodPost, "/api/v1/websites/sites/"+site.AccountID+"/state", body, &changed); err != nil {
+		return unanswered(err, "The website may or may not have changed. Look at its state with panelctl websites list before you ask again.")
+	}
+	if changed.State != state {
+		return fmt.Errorf("The panel's answer says %s is %q. Look at its state with panelctl websites list.", domain, c.plain(changed.State))
+	}
+	if changed.Warning != "" {
+		fmt.Fprintln(errs, c.plain(changed.Warning))
+	}
+	text := "%s is suspended: visitors get an error page. Its files, database and backups stay. Undo it with panelctl websites resume --domain %[1]s.\n"
+	if state == "active" {
+		text = "%s is active again.\n"
+	}
+	_, err := fmt.Fprintf(out, text, domain)
+	return err
+}
+
+// remove deletes a website, or goes on with a delete that ended half way.
+func (c *websitesClient) remove(site websiteRow, out io.Writer) error {
+	var done struct {
+		Domain         string   `json:"domain"`
+		Removed        []string `json:"removed"`
+		Kept           []string `json:"kept"`
+		SuspendedFirst bool     `json:"suspended_first"`
+	}
+	err := c.call(context.Background(), websiteChangeWait, http.MethodPost, "/api/v1/websites/sites/"+site.AccountID+"/delete",
+		map[string]any{"confirm_domain": site.Domain, "expected_revision": site.Revision}, &done)
+	if err != nil {
+		return unanswered(err, "The website may or may not be deleted, or only in part. Look with panelctl websites list; if it is still there, run the same command again and it goes on from there.")
+	}
+	if done.Domain != site.Domain {
+		return errors.New("The panel's answer about the delete could not be read. Look with panelctl websites list.")
+	}
+	if done.SuspendedFirst {
+		fmt.Fprintln(out, "Some of its processes kept running, so the panel suspended it first to stop them.")
+	}
+	fmt.Fprintf(out, "%s is deleted. Removed: %s.\n", c.plain(done.Domain), c.plain(strings.Join(done.Removed, ", ")))
+	if len(done.Kept) > 0 {
+		fmt.Fprintf(out, "Left alone, because they are not registered to this website: %s.\n", c.plain(strings.Join(done.Kept, ", ")))
+	}
+	return nil
+}
+
+// started says which job began, and with wait follows it to its result,
+// which ended reads.
+func (c *websitesClient) started(site websiteRow, job sitebackups.BackupJob, wait bool, look string, out, errs io.Writer, ended func(siteBackups) *sitebackups.BackupResult) error {
+	kind, limit := "backup", backupWaitLimit
+	if job.Kind == "restore" {
+		kind, limit = "restore", restoreWaitLimit
+	}
+	started := job.StartedAt
+	if started.IsZero() {
+		return fmt.Errorf("The panel's answer did not say which job it started. Look with: %s", look)
+	}
+	fmt.Fprintf(out, "%s of %s started.\n", strings.ToUpper(kind[:1])+kind[1:], c.plain(site.Domain))
+	if !wait {
+		_, err := fmt.Fprintf(out, "It runs in the background. See how it ends with: %s\n", look)
+		return err
+	}
+	return c.follow(backupPoll, limit, look, errs, func(ctx context.Context) (bool, error) {
 		_, read, err := c.readBackups(ctx, site)
 		if err != nil {
 			return false, err
 		}
-		switch last := read.LastBackup; {
+		switch last := ended(read); {
 		case read.Running != nil && read.Running.StartedAt.Equal(started):
 			return false, nil
 		case last == nil || !last.StartedAt.Equal(started):
 			// The panel keeps a running job in memory only.
-			return true, fmt.Errorf("The panel no longer says this backup runs and has no record of how it ended, which happens when the panel restarts during one. Look with %s, and make the backup again if it is not listed.", look)
+			return true, fmt.Errorf("The panel no longer says this %s runs and has no record of how it ended, which happens when the panel restarts during one. Look with %s before you ask for it again.", kind, look)
 		case last.Status != "succeeded":
 			return true, errors.New(c.backupFailure(*last))
 		default:

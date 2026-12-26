@@ -4,6 +4,11 @@
 
 ### Added
 
+- `panelctl websites restore`, `suspend`, `resume` and `delete`. A restore and
+  a delete need the domain a second time with `--confirm`, as the panel's own
+  dialogs do, and a restore backs the website up as it is first unless
+  `--no-backup-first` is given. `websites backups` also says how the last
+  restore ended.
 - `panelctl websites`: on the server, list the websites, create a WordPress or
   PHP website and follow its job with `--wait`, back a website up and list its
   backups. It uses the panel's own routes and access key. A password comes

@@ -135,7 +135,7 @@ func TestWebsiteMailFileRefused(t *testing.T) {
 		"a conflict":      {hostaccounts.ErrConflict, 409, "", "The website was changed during the upload, or 16 connections", "press Disconnect where a connection is not needed any more. One whose page is gone ends by itself after 24 hours."},
 		"email is off":    {hostaccounts.ErrEmailNotHosted, 409, "", "Email is not on for this website.", "turn email on"},
 		"an old service":  {hostaccounts.ErrNotFound, 503, "", "The account service on this server is older than this panel", "Restart it as root"},
-		"no answer":       {hostaccounts.ErrUnavailable, 503, "stopped", "The account service on this server did not answer, so the panel cannot tell whether it took the file.", "press Upload again. What it unpacked all the same is deleted after 24 hours."},
+		"no answer":       {hostaccounts.ErrUnavailable, 503, "stopped", "The account service on this server did not answer, so the panel cannot tell whether it took the file. One that is older than this panel can look like this too: restart it as root then (systemctl restart sifruno-broker).", "press Upload again. What it unpacked all the same is deleted after 24 hours."},
 		"another error":   {errors.New("x"), 503, "stopped", "The account service on this server did not answer", "Upload again."},
 	} {
 		f.b.fileErr = c.err

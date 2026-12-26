@@ -28,7 +28,8 @@ type emailFileService interface {
 const emailFileAgain = "Choose the file again, then press Upload."
 
 // emailFileError is emailMoveError for an upload, of which nothing is kept
-// unless its code is stopped: then the broker's word on it is missing.
+// unless its code is stopped: then the broker's word on it is missing. A broker
+// without the call hangs up on the body, and its 404 is often lost with it.
 func emailFileError(err error, domain string) error {
 	var failed *hostaccounts.MigrationError
 	switch {
@@ -41,7 +42,7 @@ func emailFileError(err error, domain string) error {
 	case errors.As(err, &failed), errors.Is(err, hostaccounts.ErrNotFound), errors.Is(err, hostaccounts.ErrRecovery), errors.Is(err, hostaccounts.ErrEmailOff), errors.Is(err, hostaccounts.ErrEmailNotHosted):
 		return emailMoveError(err, domain, false)
 	}
-	return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The account service on this server did not answer, so the panel cannot tell whether it took the file.", "Check the sifruno-broker service on this server, then press Upload again. What it unpacked all the same is deleted after 24 hours.", err)
+	return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The account service on this server did not answer, so the panel cannot tell whether it took the file. One that is older than this panel can look like this too: restart it as root then (systemctl restart sifruno-broker).", "Check the sifruno-broker service on this server, then press Upload again. What it unpacked all the same is deleted after 24 hours.", err)
 }
 
 // registerWebsiteMailFile takes what the other routes of the move use.

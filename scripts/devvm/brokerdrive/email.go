@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 
 	"sifruno/internal/hostaccounts"
 )
@@ -39,12 +40,17 @@ type emailService interface {
 var errNoEmail = errors.New("this client has no email surface")
 
 // email runs one of the email commands, as the panel would, and names the
-// address a forwarder was refused for.
+// address a forwarder was refused for or the websites whose forwarders are in
+// its way.
 func email(ctx context.Context, service hostaccounts.Service, command string, o emailOptions) (any, error) {
 	result, err := emailCommand(ctx, service, command, o)
 	var refused *hostaccounts.ForwardAddressError
 	if errors.As(err, &refused) && refused.Address != "" {
 		err = fmt.Errorf("%w (%s)", err, refused.Address)
+	}
+	var named *hostaccounts.ForwarderNamedError
+	if errors.As(err, &named) && named.By != nil {
+		err = fmt.Errorf("%w (%s)", err, strings.Join(named.By.Domains, ", "))
 	}
 	return result, err
 }

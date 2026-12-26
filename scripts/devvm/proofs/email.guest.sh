@@ -259,6 +259,11 @@ shown="$(mail_a forwarder-create --mailbox team --forward-to "info@$A" --forward
 echo "  $(python3 -c 'import json,sys; print("; ".join(f["name"] + " to " + ", ".join(f["to"]) for f in json.load(sys.stdin)["forwarders"]))' <<<"$shown")"
 check "the website has the forwarder with both addresses" python3 -c 'import json,sys
 assert [(f["name"], sorted(f["to"])) for f in json.loads(sys.argv[1])["forwarders"]] == [("team", sorted(sys.argv[2:]))]' "$shown" "info@$A" "box@$B"
+# named_by ID MAILBOX: the websites whose forwarders lead to the mailbox.
+named_by() { drive email-show --id "$1" | python3 -c 'import json,sys
+print(", ".join(next(m for m in json.load(sys.stdin)["mailboxes"] if m["name"] == sys.argv[1]).get("named_by", {}).get("domains", [])))' "$2"; }
+check "the other website's mailbox says whose forwarder leads to it" test "$(named_by "$b_id" box)" = "$A"
+check "the website's own does not" test -z "$(named_by "$a_id" info)"
 check "mail to it from outside is accepted" client deliver "$OUTSIDE" "team@$A" --subject "for the team"
 check "and is in the website's mailbox" arrives "info@$A" "$WORK/new" "for the team"
 check "and in the other website's" arrives "box@$B" "$WORK/box" "for the team"
@@ -305,21 +310,22 @@ refused "after which they take no mail" "550" client deliver "$OUTSIDE" "extra@$
 resumed="$(drive state --id "$a_id" --revision "$a_rev" --state active --reason 'Email proof')" || fail "account A is resumed"
 a_rev="$(revision "$a_id")"
 # told LOST MISSING: the addresses website A's forwarder team loses mail to,
-# and those that website B's email names as missing.
+# and those that website B's email names as missing, with whose forwarders
+# lead to them.
 told() {
   local lost missing
   lost="$(drive email-show --id "$a_id" | python3 -c 'import json,sys; print(" ".join(next(f for f in json.load(sys.stdin)["forwarders"] if f["name"] == "team").get("lost", [])))')"
-  missing="$(drive email-show --id "$b_id" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin).get("missing", [])))')"
+  missing="$(drive email-show --id "$b_id" | python3 -c 'import json,sys; print(" ".join(m["address"] + " from " + ",".join(m["named_by"]["domains"]) for m in json.load(sys.stdin).get("missing", [])))')"
   [ "$lost|$missing" = "$1|$2" ]
 }
 check "neither website is told of a lost address while all exist" told "" ""
 mail_b mailbox-delete --mailbox box >/dev/null || fail "mailbox box is deleted"
-check "after B deletes its mailbox, A is told which mail is lost and B which address is missing" told "box@$B" "box@$B"
-refused "a forwarder of B under that name" "another forwarder leads to the address" mail_b forwarder-create --mailbox box --forward-to "$OUTSIDE"
+check "after B deletes its mailbox, A is told which mail is lost and B which address is missing" told "box@$B" "box@$B from $A"
+refused "a forwarder of B under that name" "($A)" mail_b forwarder-create --mailbox box --forward-to "$OUTSIDE"
 mail_b email-disable --domain "$B" >/dev/null || fail "email is turned off for B"
-check "with B's email off its mail goes elsewhere, and B is still told" told "" "box@$B"
+check "with B's email off its mail goes elsewhere, and B is still told" told "" "box@$B from $A"
 mail_b email-enable --allowance-mib 50 >/dev/null || fail "email is on for B again"
-check "from the moment it is on that mail is lost, and both are told" told "box@$B" "box@$B"
+check "from the moment it is on that mail is lost, and both are told" told "box@$B" "box@$B from $A"
 mail_b mailbox-create --mailbox box --password-file "$WORK/box" --mailbox-mib 50 >/dev/null || fail "mailbox box is made again"
 check "until B makes the mailbox" told "" ""
 check "which then gets the forwarder's mail" client deliver "$OUTSIDE" "team@$A" --subject "box again"
@@ -331,6 +337,26 @@ mail_b mailbox-delete --mailbox box >/dev/null || fail "mailbox box is deleted"
 refused "an account with only a forwarder left is not deleted" "still hosted" drive delete --id "$b_id" --revision "$b_rev" --reason 'Email proof'
 shown="$(mail_b email-disable --domain "$B")" || fail "email is turned off for B"
 check "turning email off takes the forwarder along" test "$(field '["hosted"]' <<<"$shown") $(field '["forwarders"]' <<<"$shown")" = "False []"
+# A new Stalwart takes 25 messages an hour from one sender's domain to one
+# address, over all sending servers. The installer turns that off.
+password busy
+mail_a mailbox-create --mailbox busy --password-file "$WORK/busy" --mailbox-mib 50 >/dev/null || fail "mailbox busy is made"
+# all_there SUBJECT: its 30 messages are in the mailbox within four minutes.
+all_there() {
+  local _
+  for _ in $(seq 80); do
+    [ "$(client read "busy@$A" "$WORK/busy" 2>/dev/null | grep -cF -- "$1")" = 30 ] && return 0
+    sleep 3
+  done
+  return 1
+}
+check "30 messages of one provider, from three of its servers, are taken in" client deliver anna@provider.example.org "busy@$A" --servers 3 --count 10 --subject "by a provider"
+check "30 of the website's contact form too" client submit "sales@$A" "$WORK/sales" "busy@$A" --count 30 --subject "by the form"
+check "30 bounces from six servers too" client deliver "" "busy@$A" --servers 6 --count 5 --first 11 --subject "a bounce"
+check "a stranger names the address 200 times as another provider" client deliver x@other.example.org "busy@$A" --servers 1 --count 200 --first 21 --name-only
+refused "his server is then told to wait" "452" client deliver x@other.example.org "busy@$A" --servers 1 --first 21 --name-only
+check "and 30 messages of that provider are taken in" client deliver bob@other.example.org "busy@$A" --servers 3 --count 10 --first 31 --subject "by the other one"
+for subject in "by a provider" "by the form" "a bounce" "by the other one"; do check "all 30 are in the mailbox: $subject" all_there "$subject"; done
 
 echo
 echo "## 6. What a website's own processes can reach"

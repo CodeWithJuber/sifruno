@@ -27,6 +27,10 @@ p.add_argument("sender")
 p.add_argument("to")
 p.add_argument("--subject", default="hello")
 p.add_argument("--mib", type=int, default=0, help="size of the message")
+p.add_argument("--servers", type=int, default=0, help="from this many mail servers, each with an address of its own")
+p.add_argument("--first", type=int, default=1, help="the number of the first of them")
+p.add_argument("--count", type=int, default=1, help="messages from each server")
+p.add_argument("--name-only", action="store_true", help="names the address and sends nothing")
 p = sub.add_parser("submit", help="as a mail program, signed in")
 p.add_argument("user")
 p.add_argument("password_file")
@@ -34,6 +38,7 @@ p.add_argument("to")
 p.add_argument("--sender")
 p.add_argument("--port", type=int, default=465)
 p.add_argument("--subject", default="submitted")
+p.add_argument("--count", type=int, default=1)
 p = sub.add_parser("read", help="sign in over IMAP and list the subjects")
 p.add_argument("user")
 p.add_argument("password_file")
@@ -63,6 +68,8 @@ def secret(path):
 
 
 def message(sender, to, subject, mib=0):
+    # A bounce has no sender, but its letter does.
+    sender = sender or "mailer-daemon@mx.outside.example.org"
     domain = sender.split("@")[1]
     head = (f"From: {sender}\r\nTo: {to}\r\nSubject: {subject}\r\nMessage-ID: <{time.time_ns()}@{domain}>\r\n"
             f"Date: {email.utils.formatdate()}\r\n\r\n")
@@ -70,10 +77,21 @@ def message(sender, to, subject, mib=0):
 
 
 def deliver():
-    with smtplib.SMTP(args.host, 25, timeout=120, local_hostname="mx.outside.example.org") as s:
-        s.starttls(context=tls)
-        s.ehlo()
-        s.sendmail(args.sender, [args.to], message(args.sender, args.to, args.subject, args.mib))
+    # All of 127.0.0.0/8 is this machine; the mail server sees a sender each.
+    servers = [(f"127.0.9.{args.first + n}", 0) for n in range(args.servers)] or [None]
+    for server in servers:
+        with smtplib.SMTP(args.host, 25, timeout=120, local_hostname="mx.outside.example.org", source_address=server) as s:
+            s.starttls(context=tls)
+            s.ehlo()
+            for _ in range(args.count):
+                if args.name_only:
+                    s.mail(args.sender)
+                    code, answer = s.rcpt(args.to)
+                    if code != 250:
+                        raise smtplib.SMTPResponseException(code, answer)
+                    s.rset()
+                else:
+                    s.sendmail(args.sender, [args.to], message(args.sender, args.to, args.subject, args.mib))
     return "accepted"
 
 
@@ -86,7 +104,8 @@ def submit():
         s.starttls(context=tls)
     with s:
         s.login(args.user, secret(args.password_file))
-        s.sendmail(sender, [args.to], message(sender, args.to, args.subject))
+        for _ in range(args.count):
+            s.sendmail(sender, [args.to], message(sender, args.to, args.subject))
     return "accepted"
 
 

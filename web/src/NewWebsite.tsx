@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, C
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Badge } from "@/components/ui/badge";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -448,6 +449,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
               </NativeSelect>
               <FieldProblem name="customer" message={errors.customer} />
             </Field>}
+            {maker?.unread && <ProblemAlert problem={maker.unread.problem} onRetry={maker.unread.retry} retrying={maker.unread.retrying} testId="for-customer-unread" />}
             {!maker && !values.plan && <Field data-invalid={errors.quota_mib ? true : undefined}>
               <FieldLabel htmlFor={fieldId("quota_mib")}>{labels.quota_mib}</FieldLabel>
               <Hint name="quota_mib">{defaultQuotaMiB} to {maxQuotaMiB} MiB. Leave blank for {defaultQuotaMiB} MiB (1 GiB).</Hint>

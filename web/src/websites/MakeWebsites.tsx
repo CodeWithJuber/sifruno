@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowRight, CircleX, Globe, LoaderCircle, Plus } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
+import type { Problem } from "@/components/problem-alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -92,8 +93,9 @@ function NoForm({ title, children, testId }: { title: string; children: ReactNod
 }
 
 // What a reseller's form is made of. customers is undefined when they could
-// not be read: the website can be given to one afterwards.
-export interface Maker { plans: readonly Plan[]; customers?: readonly CustomerLogin[]; line: string }
+// not be read: unread then says so where they would be chosen, and the website
+// can be given to one afterwards.
+export interface Maker { plans: readonly Plan[]; customers?: readonly CustomerLogin[]; unread?: { problem: Problem; retry: () => void; retrying: boolean }; line: string }
 
 // The form, once there was room and a plan; from then on it stays.
 function Settled({ room, maker, children }: { room: boolean; maker: Maker; children: (maker: Maker) => ReactNode }) {
@@ -122,7 +124,7 @@ export function MakerGate({ children }: { children: (maker: Maker) => ReactNode 
   if (!makes) return <NoForm title="Your login does not make websites" testId="new-website-not-yours">{onlyYourHostCan("make a website for you", hostName)} {contactHost(hostName)}</NoForm>;
   // The website may still be given afterwards, so the customers do not hold
   // the form back when they cannot be read.
-  if (allowance.data && plans.data && (customers.data || customers.problem)) return <Settled room={hasRoom(allowance.data)} maker={{ line: allowanceLine(allowance.data, hostName), plans: plans.data.plans, customers: customers.data?.items }}>{children}</Settled>;
+  if (allowance.data && plans.data && (customers.data || customers.problem)) return <Settled room={hasRoom(allowance.data)} maker={{ line: allowanceLine(allowance.data, hostName), plans: plans.data.plans, customers: customers.data?.items, unread: !customers.data && customers.problem ? { problem: { ...customers.problem, next: "Try again, or make the website now and give it to a customer when it is ready." }, retry: customers.retry, retrying: customers.loading } : undefined }}>{children}</Settled>;
   const failed = allowance.problem ?? plans.problem;
   if (failed) return <div className="w-full max-w-4xl"><ProblemAlert problem={failed} onRetry={() => { allowance.retry(); plans.retry(); }} testId="new-website-read-problem" /></div>;
   return <div className="flex w-full max-w-4xl flex-col gap-4" role="status" aria-label="Loading the form">

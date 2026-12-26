@@ -994,7 +994,9 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			if !backupDeadline(w, backupListTimeout) {
 				return
 			}
-			list, err := s.listBackupFiles(ctx, id, in.Input)
+			// On the request's own time, not ctx's 45 seconds: a large
+			// backup takes longer, and a reader who leaves ends it.
+			list, err := s.listBackupFiles(r.Context(), id, in.Input)
 			answerBackup(w, list, err)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/restore-file"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/restore-file")
@@ -1216,6 +1218,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "dns_set_too_large", 422
 	case errors.Is(err, ErrInvalid):
 		code, status = "invalid", 400
+	case errors.Is(err, ErrBackupListBusy):
+		code, status = "backup_list_busy", 429
 	case errors.Is(err, ErrDeleteBusy):
 		code, status = "delete_busy", 409
 	case errors.Is(err, ErrDomainTaken):

@@ -1804,6 +1804,29 @@ busy meanwhile, so a delete, suspend, web change or install gets 409):
    as described above. Each replaces the one of the same name; one added
    since the backup stays.
 
+One file or folder (`backup_files.go`, `store_backup_files.go`):
+`POST /v1/accounts/{id}/backup-files` lists a folder of the account's own
+snapshot, and `POST /v1/accounts/{id}/restore-file` restores one name of it
+through steps 1 to 4 for that name alone. public_html and the home come back
+with a whole restore only.
+
+- A listing runs restic twice as root. Three run at once on the server, one
+  for each account; the next waits up to 10 seconds for its turn and is then
+  refused (429 `backup_list_busy`). It ends with the request: when the reader
+  leaves, restic is killed. It takes no lock in the storage, as the list of
+  backups does not, so a killed one leaves none there.
+- The site's own file helper, as the site user, first looks at the folder it
+  goes into. A name in the way is refused before the website changes.
+- Where it was, it is copied over what is there, file by file. A copy that
+  stops part way, when the disk is full, leaves the file it was at
+  incomplete. The panel made a backup of the website just before.
+- As a copy, it goes in under `.sifruno-<the restore's ID>.tmp`, which the
+  helper makes first, and gets its name when it is whole, by a rename that
+  never replaces a name (`RENAME_NOREPLACE`). When it stops part way or the
+  name was taken meanwhile, that hidden name alone is removed. If it cannot
+  be removed, the answer names it. A broker stopped in the middle leaves it too; the file
+  manager lists it, and delete removes it.
+
 Backups of websites that are not here (`backup_old.go`): a rebuilt server
 opens its old storage with the saved password, and the websites get new
 accounts, so the account's own list stays empty for them.

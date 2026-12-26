@@ -760,6 +760,8 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrConflict
 		case "delete_busy":
 			return ErrDeleteBusy
+		case "backup_list_busy":
+			return ErrBackupListBusy
 		case "domain_taken":
 			return ErrDomainTaken
 		case "dns_zone_hosted":

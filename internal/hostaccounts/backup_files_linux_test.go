@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"sifruno/internal/sitefiles"
 )
@@ -45,7 +46,7 @@ func TestListFilesShowsOneFolderOfTheBackup(t *testing.T) {
 		t.Fatalf("list: %+v", got)
 	}
 	last := tools.ran[len(tools.ran)-1]
-	if last.uid != 0 || !slices.Equal(last.args[8:], []string{"ls", "--json", in.Snapshot, web}) {
+	if last.uid != 0 || !slices.Equal(last.args[8:], []string{"ls", "--json", "--no-lock", in.Snapshot, web}) {
 		t.Fatalf("restic ran as %d with %q", last.uid, last.args)
 	}
 
@@ -113,13 +114,13 @@ func TestRestoreFilePutsOneItemBack(t *testing.T) {
 		l, placed := engineLeftover(), ""
 		in := in
 		in.Path = "public_html/wp-config.php"
-		got, err := e.RestoreFile(ctx, engineTarget(t), r, in, func(kind string) error {
+		got, err := e.RestoreFile(ctx, engineTarget(t), r, in, itemPlace{take: func(kind string) error {
 			if read(t, web+"/wp-config.php") != "new" {
 				t.Error("the site changed before the place was checked")
 			}
 			placed = kind
 			return nil
-		}, l)
+		}}, l)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +151,7 @@ func TestRestoreFilePutsOneItemBack(t *testing.T) {
 		tools.restoredModes = map[string]os.FileMode{"shop/page.php": 0604, "shop": 0711}
 		in := in
 		in.Path = "public_html/shop"
-		got, err := e.RestoreFile(ctx, engineTarget(t), r, in, func(string) error { return nil }, engineLeftover())
+		got, err := e.RestoreFile(ctx, engineTarget(t), r, in, itemPlace{take: func(string) error { return nil }}, engineLeftover())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,6 +168,58 @@ func TestRestoreFilePutsOneItemBack(t *testing.T) {
 		}
 	})
 
+	// The site's side of a copy is the store's own, with the real file
+	// helper; the fake engine's tests have the rest of it.
+	copyOf := func(t *testing.T, r record, in RestoreFileInput) itemPlace {
+		s, _ := backupStore(t)
+		return s.placeFor(ctx, r, in, strings.Repeat("5", 32))
+	}
+	hidden := ".sifruno-" + strings.Repeat("5", 32) + ".tmp"
+	// stopped is cp ending part way for want of room.
+	stopped := func(tools *fakeTools) {
+		tools.failCopy = true
+		tools.duringRun = func(c backupCommand) {
+			if c.path != cpPath {
+				return
+			}
+			from, to := c.args[len(c.args)-2], c.args[len(c.args)-1]
+			info, err := os.Stat(from)
+			if err == nil && info.IsDir() {
+				if err = os.MkdirAll(to, 0700); err == nil {
+					to += "/page.php"
+				}
+			}
+			os.Remove(to)
+			if err != nil || os.WriteFile(to, []byte("ol"), 0600) != nil {
+				t.Error("the fixture could not stop a copy part way")
+			}
+		}
+	}
+	before := []string{"other.php", "shop", "wp-config.php"}
+
+	// What the site's own permissions or quota refuse, the helper refuses
+	// before cp runs, with its own reason.
+	t.Run("a copy that gets no place does not start", func(t *testing.T) {
+		e, tools, r, web := setup(t)
+		tools.lsNodes = []map[string]any{node("file", web+"/wp-config.php", 3)}
+		tools.restored = map[string]string{"wp-config.php": "old"}
+		in := in
+		in.Path, in.CopyAs = "public_html/wp-config.php", "back.php"
+		place := copyOf(t, r, in)
+		// The tests may run as root, which may write anywhere, so the
+		// refusal is one root gets too.
+		if err := os.WriteFile(web+"/"+hidden, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		var refused *BackupError
+		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, place, engineLeftover()); !errors.As(err, &refused) || refused.Step != "place" {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(tools.ran, func(c ranCommand) bool { return c.path == cpPath }) {
+			t.Fatal("cp ran without a place to copy to")
+		}
+	})
+
 	t.Run("a copy beside it", func(t *testing.T) {
 		e, tools, r, web := setup(t)
 		tools.lsNodes = []map[string]any{node("file", web+"/wp-config.php", 3)}
@@ -174,14 +227,124 @@ func TestRestoreFilePutsOneItemBack(t *testing.T) {
 		tools.restoredModes = map[string]os.FileMode{"wp-config.php": 0600}
 		in := in
 		in.Path, in.CopyAs = "public_html/wp-config.php", "wp-config (24 Dec).php"
-		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, func(string) error { return nil }, engineLeftover()); err != nil {
+		tools.duringRun = func(c backupCommand) {
+			if _, err := os.Lstat(web + "/" + in.CopyAs); err == nil {
+				t.Errorf("the copy had its name while %s ran", c.path)
+			}
+		}
+		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, copyOf(t, r, in), engineLeftover()); err != nil {
 			t.Fatal(err)
 		}
-		if read(t, web+"/wp-config.php") != "new" || read(t, web+"/wp-config (24 Dec).php") != "old" {
+		if read(t, web+"/wp-config.php") != "new" || read(t, web+"/"+in.CopyAs) != "old" {
 			t.Fatal("the copy went to the wrong place")
 		}
-		if info, _ := os.Lstat(web + "/wp-config (24 Dec).php"); info.Mode().Perm() != 0600 {
+		if info, _ := os.Lstat(web + "/" + in.CopyAs); info.Mode().Perm() != 0600 {
 			t.Fatalf("the copy's mode %o", info.Mode().Perm())
+		}
+		if names := namesIn(t, web); !slices.Equal(names, []string{"other.php", "shop", in.CopyAs, "wp-config.php"}) {
+			t.Fatalf("public_html holds %q", names)
+		}
+	})
+
+	t.Run("a folder's copy", func(t *testing.T) {
+		e, tools, r, web := setup(t)
+		tools.lsNodes = []map[string]any{node("dir", web+"/shop", 0), node("file", web+"/shop/page.php", 8)}
+		tools.restored = map[string]string{"shop/page.php": "old page"}
+		tools.restoredModes = map[string]os.FileMode{"shop/page.php": 0604, "shop": 0711}
+		in := in
+		in.Path, in.CopyAs = "public_html/shop", "shop-old"
+		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, copyOf(t, r, in), engineLeftover()); err != nil {
+			t.Fatal(err)
+		}
+		if read(t, web+"/shop/page.php") != "new page" || read(t, web+"/shop-old/page.php") != "old page" {
+			t.Fatal("the copy went to the wrong place")
+		}
+		for name, mode := range map[string]os.FileMode{"/shop-old": 0711, "/shop-old/page.php": 0604} {
+			if info, _ := os.Lstat(web + name); info.Mode().Perm() != mode {
+				t.Fatalf("%s has mode %o, want %o", name, info.Mode().Perm(), mode)
+			}
+		}
+	})
+
+	t.Run("a copy that stops part way leaves nothing", func(t *testing.T) {
+		for name, nodes := range map[string][]map[string]any{"wp-config.php": {node("file", "", 3)}, "shop": {node("dir", "", 0), node("file", "", 8)}} {
+			e, tools, r, web := setup(t)
+			nodes[0]["path"] = web + "/" + name
+			if len(nodes) > 1 {
+				nodes[1]["path"] = web + "/shop/page.php"
+			}
+			tools.lsNodes, tools.restored = nodes, map[string]string{"wp-config.php": "old", "shop/page.php": "old page"}
+			stopped(tools)
+			in := in
+			in.Path, in.CopyAs = "public_html/"+name, "back"
+			var failed *BackupError
+			if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, copyOf(t, r, in), engineLeftover()); !errors.As(err, &failed) || failed.Step != "copy" || strings.Contains(failed.Detail, CopyLeft) {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if names := namesIn(t, web); !slices.Equal(names, before) {
+				t.Fatalf("%s: public_html holds %q", name, names)
+			}
+		}
+	})
+
+	t.Run("a copy never writes over a name taken meanwhile", func(t *testing.T) {
+		e, tools, r, web := setup(t)
+		tools.lsNodes = []map[string]any{node("file", web+"/wp-config.php", 3)}
+		tools.restored = map[string]string{"wp-config.php": "old"}
+		tools.duringRun = func(c backupCommand) {
+			if c.path == cpPath && os.WriteFile(web+"/back.php", []byte("the site's own"), 0600) != nil {
+				t.Error("fixture")
+			}
+		}
+		in := in
+		in.Path, in.CopyAs = "public_html/wp-config.php", "back.php"
+		var failed *BackupError
+		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, copyOf(t, r, in), engineLeftover()); !errors.As(err, &failed) || failed.Step != "place" || failed.Detail != copyNameTaken {
+			t.Fatal(err)
+		}
+		if read(t, web+"/back.php") != "the site's own" {
+			t.Fatal("the site's own file was written over")
+		}
+		if names := namesIn(t, web); !slices.Equal(names, []string{"back.php", "other.php", "shop", "wp-config.php"}) {
+			t.Fatalf("public_html holds %q", names)
+		}
+	})
+
+	t.Run("a copy that cannot be removed is named", func(t *testing.T) {
+		for _, step := range []string{"copy", "place"} {
+			e, tools, r, web := setup(t)
+			tools.lsNodes = []map[string]any{node("file", web+"/wp-config.php", 3)}
+			tools.restored = map[string]string{"wp-config.php": "old"}
+			in := in
+			in.Path, in.CopyAs = "public_html/wp-config.php", "back.php"
+			place := copyOf(t, r, in)
+			place.drop = func() error { return &FileError{Code: sitefiles.ErrPermission} }
+			if step == "copy" {
+				stopped(tools)
+			} else {
+				place.name = func() error { return ErrUnavailable }
+			}
+			var failed *BackupError
+			_, err := e.RestoreFile(ctx, engineTarget(t), r, in, place, engineLeftover())
+			if !errors.As(err, &failed) || failed.Step != step || !strings.HasSuffix(failed.Detail, CopyLeft+hidden+" in the same folder. Delete it under Files.") {
+				t.Fatalf("%s: %v", step, err)
+			}
+		}
+	})
+
+	t.Run("in its old place, a copy that stops part way is not undone", func(t *testing.T) {
+		e, tools, r, web := setup(t)
+		tools.lsNodes = []map[string]any{node("file", web+"/wp-config.php", 3)}
+		tools.restored = map[string]string{"wp-config.php": "old"}
+		stopped(tools)
+		in := in
+		in.Path = "public_html/wp-config.php"
+		var failed *BackupError
+		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, copyOf(t, r, in), engineLeftover()); !errors.As(err, &failed) || failed.Step != "copy" || strings.Contains(failed.Detail, CopyLeft) {
+			t.Fatal(err)
+		}
+		if names := namesIn(t, web); !slices.Equal(names, before) || read(t, web+"/wp-config.php") != "ol" {
+			t.Fatalf("public_html holds %q", names)
 		}
 	})
 
@@ -192,7 +355,7 @@ func TestRestoreFilePutsOneItemBack(t *testing.T) {
 		in := in
 		in.Path = "public_html/wp-config.php"
 		stop := &BackupError{Step: "place", Detail: "taken"}
-		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, func(string) error { return stop }, engineLeftover()); err != stop {
+		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, itemPlace{take: func(string) error { return stop }}, engineLeftover()); err != stop {
 			t.Fatalf("error %v", err)
 		}
 		if read(t, web+"/wp-config.php") != "new" {
@@ -210,14 +373,14 @@ func TestRestoreFilePutsOneItemBack(t *testing.T) {
 		} {
 			tools.lsNodes = nodes
 			var refused *BackupError
-			if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, nil, engineLeftover()); !errors.As(err, &refused) || refused.Step != "snapshot" {
+			if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, itemPlace{}, engineLeftover()); !errors.As(err, &refused) || refused.Step != "snapshot" {
 				t.Fatalf("%s: %v", name, err)
 			}
 		}
 		// The size is this file's or folder's own, not the whole backup's.
 		tools.lsNodes = []map[string]any{node("file", web+"/wp-config.php", 600<<30)}
 		var refused *BackupError
-		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, nil, engineLeftover()); !errors.As(err, &refused) || refused.Step != "space" {
+		if _, err := e.RestoreFile(ctx, engineTarget(t), r, in, itemPlace{}, engineLeftover()); !errors.As(err, &refused) || refused.Step != "space" {
 			t.Fatalf("too large: %v", err)
 		}
 		if restic(tools) != nil {
@@ -261,5 +424,44 @@ func TestRestoreFileValidation(t *testing.T) {
 		if validRestoreFile(in, "admin") {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+}
+
+// A closed page ends the listing, over the real client and a real
+// connection, and frees its place.
+func TestABackupFileListEndsWithItsReader(t *testing.T) {
+	s, f := backupStore(t)
+	configureTarget(t, s)
+	a := createFixture(t, s)
+	began, ended := make(chan struct{}), make(chan struct{})
+	f.listing = func(ctx context.Context, _ record) error {
+		if until, ok := ctx.Deadline(); !ok || time.Until(until) < backupListTimeout-10*time.Second {
+			t.Errorf("a listing may run until %v, %v", until, ok)
+		}
+		close(began)
+		<-ctx.Done()
+		close(ended)
+		return ErrUnavailable
+	}
+	c := brokerClient(t, s)
+	list := BackupFilesInput{Snapshot: strings.Repeat("d", 64), Path: "public_html"}
+	ctx, leave := context.WithCancel(context.Background())
+	go func() { <-began; leave() }()
+	if _, err := c.ListBackupFiles(ctx, a.ID, list); err == nil {
+		t.Fatal("a listing nobody waited for was answered")
+	}
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the listing went on without its reader")
+	}
+	f.listing = nil
+	if got, err := c.ListBackupFiles(context.Background(), a.ID, list); err != nil || len(got.Entries) != 1 {
+		t.Fatalf("the next listing: %+v %v", got, err)
+	}
+	// Busy reaches the panel as itself.
+	f.listing = func(context.Context, record) error { return ErrBackupListBusy }
+	if _, err := c.ListBackupFiles(context.Background(), a.ID, list); !errors.Is(err, ErrBackupListBusy) {
+		t.Fatalf("busy: %v", err)
 	}
 }

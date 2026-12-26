@@ -7,8 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func restoreFileInput(a Account, p, copyAs string) RestoreFileInput {
@@ -45,6 +48,11 @@ func TestRestoreFileLooksAtThePlaceFirst(t *testing.T) {
 		{"a folder that is gone", "file", "public_html/old/page.php", "", "not on the website any more"},
 		{"a copy as a taken name", "file", "public_html/gone.php", "index.php", "already has"},
 		{"a folder copied as a taken name", "folder", "public_html/gone", "folder", "already has"},
+		{"a copy as a link's name", "file", "public_html/index.php", "link", "already has"},
+		{"a copy as a folder's name", "file", "public_html/index.php", "folder", "already has"},
+		{"a folder copied as a file's name", "folder", "public_html/folder", "index.php", "already has"},
+		{"a folder copied as a link's name", "folder", "public_html/folder", "link", "already has"},
+		{"a copy whose name for now is too long", "file", strings.Repeat("deep-folder-/", 60) + strings.Repeat("d", 220) + "/a", "b", "too long a path"},
 		{"a copy beside a gone folder", "file", "public_html/old/page.php", "page-copy.php", "not on the website any more"},
 		{"a copy", "file", "public_html/index.php", "index-old.php", ""},
 		{"a folder's copy", "folder", "public_html/folder", "folder-old", ""},
@@ -64,12 +72,15 @@ func TestRestoreFileLooksAtThePlaceFirst(t *testing.T) {
 			}
 		})
 	}
-	// A copy's name is taken by an empty file or folder of its own.
-	if info, err := os.Lstat(web + "/index-old.php"); err != nil || info.Size() != 0 {
-		t.Fatalf("the copy's name: %v %v", info, err)
+	// Both copies are there under the names asked for, and nothing else is.
+	if b, err := os.ReadFile(web + "/index-old.php"); err != nil || string(b) != "restored" {
+		t.Fatalf("the copy: %q %v", b, err)
 	}
 	if info, err := os.Lstat(web + "/folder-old"); err != nil || !info.IsDir() {
-		t.Fatalf("the folder copy's name: %v %v", info, err)
+		t.Fatalf("the folder's copy: %v %v", info, err)
+	}
+	if names := namesIn(t, web); !slices.Equal(names, []string{"folder", "folder-old", "index-old.php", "index.php", "link"}) {
+		t.Fatalf("public_html holds %q", names)
 	}
 	if b, _ := os.ReadFile(web + "/index.php"); string(b) != "now" {
 		t.Fatalf("the site's file is %q", b)
@@ -82,6 +93,69 @@ func TestRestoreFileLooksAtThePlaceFirst(t *testing.T) {
 	if _, err := s.restoreBackupFile(context.Background(), a.ID, stale, "test operator"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("another revision: %v", err)
 	}
+}
+
+func namesIn(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// One website lists one folder at a time, the server a few, and the rest
+// wait a while and are then told that it is busy.
+func TestBackupFileListsTakeTurns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &store{fileLists: make(chan struct{}, maxBackupFileLists), fileListOf: map[string]chan struct{}{}}
+		ctx := context.Background()
+		turn := func(id string) func() {
+			t.Helper()
+			release, err := s.fileListTurn(ctx, id)
+			if err != nil {
+				t.Fatalf("%s: %v", id, err)
+			}
+			return release
+		}
+		first := turn("a")
+		start := time.Now()
+		if _, err := s.fileListTurn(ctx, "a"); !errors.Is(err, ErrBackupListBusy) || time.Since(start) != backupFileListWait {
+			t.Fatalf("a second list of one website: %v after %v", err, time.Since(start))
+		}
+		// The next folder of the same website goes on as soon as the one
+		// before it ends, and takes no other website's place meanwhile.
+		time.AfterFunc(time.Second, first)
+		start = time.Now()
+		held := []func(){turn("a")}
+		if time.Since(start) != time.Second {
+			t.Fatalf("waited %v", time.Since(start))
+		}
+		for i := 1; i < maxBackupFileLists; i++ {
+			held = append(held, turn(strings.Repeat("b", i)))
+		}
+		start = time.Now()
+		if _, err := s.fileListTurn(ctx, "c"); !errors.Is(err, ErrBackupListBusy) || time.Since(start) != backupFileListWait {
+			t.Fatalf("one more than the server runs: %v after %v", err, time.Since(start))
+		}
+		// A reader who leaves while waiting holds nothing.
+		gone, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		if _, err := s.fileListTurn(gone, "c"); err == nil || errors.Is(err, ErrBackupListBusy) {
+			t.Fatalf("a reader who left: %v", err)
+		}
+		for _, release := range held {
+			release()
+		}
+		if len(s.fileLists) != 0 || len(s.fileListOf) != 0 {
+			t.Fatalf("held after all ended: %d, %v", len(s.fileLists), s.fileListOf)
+		}
+		turn("c")()
+	})
 }
 
 func TestBackupFilesHTTPContract(t *testing.T) {

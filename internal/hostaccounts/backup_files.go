@@ -75,6 +75,10 @@ type BackupFilesService interface {
 	RestoreBackupFile(ctx context.Context, id string, in RestoreFileInput, actor string) (RestoreFileResult, error)
 }
 
+// CopyLeft is in what a restore of one file or folder says when the copy it
+// did not finish could not be removed again; the copy's hidden name follows.
+const CopyLeft = "The unfinished copy could not be removed and is still there as "
+
 // maxBackupFilesAnswer bounds a folder's list: sitefiles.MaxEntries names
 // of at most 255 bytes, each byte six in JSON at most ("\u003c").
 const maxBackupFilesAnswer = 9 << 20

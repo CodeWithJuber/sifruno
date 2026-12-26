@@ -4,6 +4,7 @@ package hostaccounts
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -21,7 +22,9 @@ func (e *resticEngine) ListFiles(ctx context.Context, t BackupTarget, r record, 
 		return BackupFiles{}, err
 	}
 	folder := folderNodes{dir: path.Join(r.Account.Home, in.Path), out: BackupFiles{Path: in.Path, Entries: []BackupFile{}}}
-	if err := e.nodes(ctx, t, folder.add, "ls", "--json", in.Snapshot, folder.dir); err != nil {
+	// Without a lock, as listing the backups is: a reader who leaves ends
+	// restic where it is, and it would leave its lock in the storage.
+	if err := e.nodes(ctx, t, folder.add, "ls", "--json", "--no-lock", in.Snapshot, folder.dir); err != nil {
 		return BackupFiles{}, err
 	}
 	if folder.kind != "folder" {
@@ -53,8 +56,10 @@ func notInBackup(what string) error {
 // home: restic writes it into a fresh root-owned staging folder outside
 // every home, the folder is then opened to the site's group only, and the
 // copy into the site runs as the site user. Root opens nothing in the
-// home.
-func (e *resticEngine) RestoreFile(ctx context.Context, t BackupTarget, r record, in RestoreFileInput, place func(kind string) error, l backupLeftover) (RestoreFileResult, error) {
+// home. What goes back where it was is copied over what is there, file by
+// file, so a copy that stops part way leaves the file it was at incomplete.
+// A copy beside it goes in under a hidden name first (itemPlace).
+func (e *resticEngine) RestoreFile(ctx context.Context, t BackupTarget, r record, in RestoreFileInput, place itemPlace, l backupLeftover) (RestoreFileResult, error) {
 	none := RestoreFileResult{}
 	if e.prepare() != nil || e.tools() != nil || r.Account.UID <= 0 || r.Account.GID <= 0 {
 		return none, ErrUnavailable
@@ -90,26 +95,48 @@ func (e *resticEngine) RestoreFile(ctx context.Context, t BackupTarget, r record
 	}
 	to := name
 	if in.CopyAs != "" {
-		to = in.CopyAs
+		to = place.hidden
 	}
 	if err := e.shareStaged(stage, staged, name, to, tree.kind, r.Account.GID); err != nil {
 		return none, err
 	}
-	if err := place(tree.kind); err != nil {
+	if err := place.take(tree.kind); err != nil {
 		return none, err
 	}
 	out, code, err = e.run(ctx, backupCommand{path: cpPath, args: copyArgs(staged+"/"+to, folder+"/"+to), env: siteEnv(r), dir: r.Account.Home, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
 	if err != nil || code != 0 {
-		return none, backupFailed("copy", out)
+		return none, undoCopy(in, place, backupFailed("copy", out))
 	}
-	if out, err := e.stagedModes(ctx, stage, r, folder); err != nil {
+	out, modes := e.stagedModes(ctx, stage, r, folder)
+	if in.CopyAs != "" {
+		if err := place.name(); err != nil {
+			return none, undoCopy(in, place, err)
+		}
+	}
+	if modes != nil {
 		return none, &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
 	}
 	return RestoreFileResult{Snapshot: in.Snapshot, Path: in.Path, CopyAs: in.CopyAs, Type: tree.kind, Files: tree.count, Bytes: tree.size}, nil
 }
 
+// undoCopy removes a copy that did not get its name, and only that: it is
+// under the hidden name of this restore. When it cannot be removed, the error
+// ends with where it is (the panel keeps the end of a long one). What went
+// back where it was is left as it is; the backup the panel made just before
+// has it whole.
+func undoCopy(in RestoreFileInput, place itemPlace, why error) error {
+	if in.CopyAs == "" || place.drop() == nil {
+		return why
+	}
+	var failed *BackupError
+	if !errors.As(why, &failed) {
+		failed = &BackupError{Step: "place", Detail: "The copy could not be given its name, so nothing was restored. Try again."}
+	}
+	return &BackupError{Step: failed.Step, Detail: failed.Detail + " " + CopyLeft + place.hidden + " in the same folder. Delete it under Files."}
+}
+
 // shareStaged checks that restic staged what its list said, gives it the
-// name it gets in the site, and opens the staging folder to the site's
+// name it goes into the site with, and opens the staging folder to the site's
 // group, as Restore does (groupStaged). Only a folder of the site named
 // public_html has its mode set by the broker, and none is restored here.
 func (e *resticEngine) shareStaged(stage *os.File, staged, name, to, kind string, gid int) error {

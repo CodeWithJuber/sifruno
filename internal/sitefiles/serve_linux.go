@@ -370,9 +370,11 @@ var errInput = errors.New("the request's bytes did not match its size")
 
 // put writes a file whole or not at all: the bytes go to a new temporary
 // file beside the target, which is synced and given its mode, then renamed
-// over the target (write, or an upload that may overwrite) or linked to a
-// name that must be free (an upload that may not). A link, a folder or
-// anything but a regular file at the target is refused and left alone.
+// over the target (a write of the version it opened, or an upload that may
+// overwrite) or linked to a name that must be free (a write of a new file, or
+// an upload that may not), which fails when the name was taken meanwhile. A
+// link, a folder or anything but a regular file at the target is refused and
+// left alone.
 func (s *server) put(r Request, names []string) error {
 	dir, name, code := s.parent(names)
 	if code != "" {
@@ -450,7 +452,7 @@ func (s *server) put(r Request, names []string) error {
 		discard()
 		return s.fail(errorCode(err))
 	}
-	if r.Op == OpWrite || r.Overwrite {
+	if r.ExpectedVersion != "" || r.Overwrite {
 		err = unix.Renameat(dir, tmp, dir, name)
 	} else if err = unix.Linkat(dir, tmp, dir, name, 0); err == nil {
 		unix.Unlinkat(dir, tmp, 0)

@@ -32,6 +32,11 @@ const DeleteAttempts = 3
 // ErrConflict) holds.
 var ErrDeleteBusy = fmt.Errorf("%w: account processes still running", ErrConflict)
 
+// ErrBackupListBusy is a listing of a backup's folder refused because others
+// were still running: another of the same account, or as many as the whole
+// server runs at once.
+var ErrBackupListBusy = errors.New("too many listings of backups' files are running")
+
 // ErrDeleteStopped is a delete the broker stopped before anything was
 // removed for another reason than a busy user: ending the account's
 // processes failed or ran out of time. The account is as it was. It is an

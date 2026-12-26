@@ -928,4 +928,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh fossbilling-module` on the same VM: 
 
 Not run: FOSSBilling itself. Its classes are the stand-ins that the module's tests use, so a real order, its cron job and its pages are not shown.
 
+## Alerts and setup links by email, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh outgoing-email` on the same VM, light and dark, both directions, at 1440, 1280 and 390 px. The panel sent through a mailbox on Stalwart, with STARTTLS on port 587 and a throwaway certificate authority. With a wrong password the test message and a real alert (MariaDB was stopped) were refused, and the page said why; with the right one [both were sent](outgoing-email-vm/alerts-by-email-desktop.webp) and were in the admin's mailbox. A save made from older settings did not replace another admin's. An admin made a customer and [emailed the setup link](outgoing-email-vm/setup-link-desktop.webp) from the page that shows it; the link that arrived was the same one and opened the setup, and the page works [right to left on a phone](outgoing-email-vm/setup-link-right-to-left-phone.webp). The mail password was in the account's own file and nowhere else: no log, answer, page or process argument. The setup link was in no log and no file of the panel. 58 checks passed: [transcript](outgoing-email-vm/transcript.txt). The pink box in the pictures covers the setup link.
+
+Not run: a mail service on the internet, such as Gmail or Amazon SES, and its spam filter.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

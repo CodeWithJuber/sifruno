@@ -1,0 +1,87 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), SELinux Enforcing, openlitespeed-1.9.6-2.el9.x86_64 podman-5.8.5-6.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+PASS  the stand-in's base image is the pinned digest
+PASS  the stand-in has its account, website, mailboxes and sshd
+PASS  the old website answers
+PASS  the broker runs
+PASS  the panel answers, with the mail host mail.proof.test
+## The admin signs in
+PASS  the admin is signed in
+## mm54150.proof.test moves here from the stand-in, without its mail
+PASS  the website is here
+## Its Email page
+PASS  while email is off, the page says that the old mailboxes can come
+PASS  the card says that the old mail does not come yet
+PASS  start fits at 390 px
+PASS  start fits at 1280 px
+PASS  the old server is filled in
+PASS  the key it shows is the old server's
+PASS  confirm fits at 390 px
+PASS  confirm fits at 1280 px
+PASS  the card lists the domain's three mailboxes
+PASS  info and sales are ticked, former is not: it needs a new password
+PASS  the second domain's mailbox and the account's own stay, and it says so
+PASS  choose fits at 390 px
+PASS  choose fits at 1280 px
+PASS  with a password, former is ticked too
+  the three mailboxes took 25.0 s
+PASS  the card says who has which password, and that the old mail is not here
+PASS  the page's list has the three
+PASS  the page no longer says to make a mailbox next
+PASS  made fits at 390 px
+PASS  made fits at 1280 px
+## Who can sign in, and where nothing may be
+PASS  a mail program signs in as info@mm54150.proof.test with the old password
+PASS  the text of its hash is refused
+PASS  and a wrong password
+PASS  a mail program signs in as sales@mm54150.proof.test with the old password
+PASS  the text of its hash is refused
+PASS  and a wrong password
+PASS  the old mail is not here yet
+PASS  and is still on the old server
+PASS  former@mm54150.proof.test, suspended there, refuses its old password
+PASS  and the text the old server keeps for it
+PASS  and the hash in that text
+PASS  it opens with the password given on the page
+PASS  info writes to sales with its old password
+PASS  and sales reads it with its own
+  the old server was asked, among 73802 lines of processes and control groups:
+    /usr/local/cpanel/bin/uapi --output=json --user=mm54150 Email list_pops_with_disk
+    /usr/sbin/runuser -u mm54150 -- /usr/bin/find /home/mm54150/mail/mm54150.proof.test -mindepth 2 -maxdepth 2 -type d '(' -name cur -o -name storage ')' -print0
+    /usr/sbin/runuser -u mm54150 -- /usr/bin/find /home/mm54150/mail/mm54150.proof.test -mindepth 2 -maxdepth 2 -type d ( -name cur -o -name storage ) -print0
+    /usr/sbin/runuser -u mm54150 -- /usr/bin/head -c 1048577 /home/mm54150/etc/mm54150.proof.test/shadow
+PASS  no password and no hash was in a process's arguments or in systemd-cgls
+PASS  the search finds the hashes where they are, on the old server
+PASS  no password and no hash is in the broker's state
+PASS  nor in the panel's state and log
+PASS  nor in the journal and the logs, the mail server's too
+PASS  nor in a temporary file
+PASS  nor in what the old server logged
+PASS  each mailbox has a key for its old mail, root's alone
+  with that key: add OK, read refused, delete refused
+PASS  the key can add a message, and neither read nor delete one
+PASS  it cannot send mail
+PASS  the person sees the added message
+PASS  with the person's own password the same three work
+PASS  the key is in no process's arguments and in no log
+PASS  SELinux denied nothing to the mail server or the broker
+PASS  no answer of the panel holds a hash or the new password
+PASS  Activity names the look and the mailboxes made
+## Disconnected
+PASS  disconnected fits at 390 px
+PASS  disconnected fits at 1280 px
+PASS  the old server's root has none of Sifruno's keys
+PASS  and this server keeps nothing of that connection
+PASS  the mailboxes still open with the old passwords
+## Tidy up
+PASS  email is turned off
+PASS  the website is deleted
+PASS  the keys for the old mail went with the website
+PASS  and nobody signs in any more
+PASS  the search finds the hashes where they are, on the old server
+PASS  no password and no hash is in the broker's state
+PASS  nor in the panel's state and log
+PASS  nor in the journal and the logs, the mail server's too
+PASS  nor in a temporary file
+PASS  nor in what the old server logged
+PASS  no unexpected browser errors
+67 passed, 0 failed

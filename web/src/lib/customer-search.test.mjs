@@ -110,3 +110,14 @@ test("a customer's own search never lists logins, names or emails", () => {
   assert.ok(!JSON.stringify(customerGroups).includes("Alice Baker"));
   assert.ok(!JSON.stringify(customerGroups).includes("owner@bakery.example.com"));
 });
+
+test("a reseller's username finds its customers too, in both searches", () => {
+  const some = [{ username: "agency", websites: [id("a")], reseller: { customers: 3 } }, { username: "cafe", websites: [id("a")], reseller: null, under: "agency" }, { username: "dana", websites: [], reseller: null, under: "" }];
+  const by = (query) => names(palette.filterCustomers(some, query, domainOf));
+  assert.deepEqual(by("agency"), ["agency", "cafe"]);
+  assert.deepEqual(by("reseller"), ["agency"]);
+  assert.deepEqual(by("under agency"), ["cafe"]);
+  assert.deepEqual(customersOf(groups("agency", some)).map((c) => c.id), ["customer-agency", "customer-cafe"]);
+  // The list filters what it is given once more, on the same words.
+  for (const c of customersOf(groups("agency", some))) assert.ok(palette.paletteMatch(c.search, "agency"), c.id);
+});

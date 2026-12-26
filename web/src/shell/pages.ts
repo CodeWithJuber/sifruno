@@ -4,7 +4,7 @@ import type { LucideIcon } from "lucide-react";
 // One list drives the sidebar, the command palette, the breadcrumb and the
 // page heading, so a page cannot appear in one place and be missing elsewhere.
 // The sidebar names jobs: an admin's under three headings (sidebarSections),
-// a customer's as a short list, the older screens folded under More, and the
+// a customer's as a short list (a reseller's with Customers in it), the older screens folded under More, and the
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
 
@@ -86,7 +86,7 @@ export const pages: readonly Page[] = [
   { id: "site-cron", path: "/websites/sites/$accountId/cron", label: "Cron jobs", title: "", subtitle: "", icon: Clock, testId: "nav-site-cron", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/cron$/ },
   { id: "site-logs", path: "/websites/sites/$accountId/logs", label: "Logs", title: "", subtitle: "", icon: ScrollText, testId: "nav-site-logs", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/logs$/ },
   { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
-  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "The customers you host, and the websites each one can manage.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", group: "hosting", keywords: "customer login logins clients setup link" },
+  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "The customers you host, and the websites each one can manage.", customerSubtitle: "The customers you gave a login, and which of your websites each one can manage.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
   // The host's named plans, under Customers (Plans.tsx): admins only.
   { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "The limits you give websites under one name, such as Starter.", icon: Package, testId: "nav-plans", audience: "private", parent: "customers", keywords: "hosting package packages starter" },
   // Email: a website's mailboxes where the server hosts email, and where it
@@ -139,23 +139,30 @@ export function pageById(id: PageId): Page {
 // A customer (a site owner) sees Home, Websites with each website's tabs,
 // Email, and Account (plan, "Panel ka dhancha"); so does an admin viewing
 // the panel as a customer. The server decides what a customer may do; this only shapes
-// the menu and keeps admin pages out of the way. Admins see Account too.
-export type MenuRole = "admin" | "customer";
+// the menu and keeps admin pages out of the way. Admins see Account too. A
+// reseller is a customer with customers of its own (the session says so), and
+// has Customers as well.
+export type MenuRole = "admin" | "customer" | "reseller";
 
 export function customerPage(p: Page): boolean {
   return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || p.id === "setup" || p.id === "sign-in" || p.path.startsWith("/websites/sites/");
 }
 
+// Whether this role has the page at all.
+export function opensFor(p: Page, role: MenuRole): boolean {
+  return role === "admin" || customerPage(p) || (role === "reseller" && p.id === "customers");
+}
+
 export function visiblePages(publicPreview: boolean, role: MenuRole = "admin"): Page[] {
   return pages.filter((p) => !p.pattern && (p.audience === "both" || (publicPreview ? p.audience === "preview" : p.audience === "private"))
-    && (role !== "customer" || customerPage(p)));
+    && opensFor(p, role));
 }
 
 // The sidebar: the jobs, the older screens folded under More, and the
 // Account entry for the foot.
 export interface Menu { main: Page[]; more: Page[]; account?: Page }
 export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin"): Menu {
-  const shown = visiblePages(publicPreview, role).filter((p) => !p.menuFor || p.menuFor === role);
+  const shown = visiblePages(publicPreview, role).filter((p) => !p.menuFor || p.menuFor === (role === "admin" ? "admin" : "customer"));
   return { main: shown.filter((p) => p.menu === "main"), more: shown.filter((p) => p.menu === "more"), account: shown.find((p) => p.menu === "account") };
 }
 
@@ -165,7 +172,7 @@ export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin"): M
 export interface MenuSection { id: MenuGroupId | "top"; label: string; pages: Page[] }
 export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin"): MenuSection[] {
   const main = sidebarMenu(publicPreview, role).main;
-  if (role === "customer") return [{ id: "top", label: "", pages: main }];
+  if (role !== "admin") return [{ id: "top", label: "", pages: main }];
   const top: MenuSection = { id: "top", label: "", pages: main.filter((p) => !p.group) };
   const grouped = menuGroups.map((g) => ({ id: g.id, label: g.label, pages: main.filter((p) => p.group === g.id) }));
   return [top, ...grouped].filter((section) => section.pages.length > 0);
@@ -201,7 +208,7 @@ export function litEntry(page: Page | undefined): PageId | undefined {
 // The line under a page's heading for this reader: a customer's own where
 // the page has one, the page's line otherwise.
 export function pageSubtitle(page: Page, role: MenuRole = "admin"): string {
-  return role === "customer" && page.customerSubtitle !== undefined ? page.customerSubtitle : page.subtitle;
+  return role !== "admin" && page.customerSubtitle !== undefined ? page.customerSubtitle : page.subtitle;
 }
 
 // Where a page sits in the sidebar, as search shows it ("Server › Backups",
@@ -212,7 +219,7 @@ export function pageSubtitle(page: Page, role: MenuRole = "admin"): string {
 export function pagePlace(page: Page, role: MenuRole = "admin"): string | undefined {
   const entry = menuEntry(page);
   const top = entry ? pageById(entry) : undefined;
-  const heading = role === "customer" ? undefined
+  const heading = role !== "admin" ? undefined
     : top?.menu === "more" ? "More"
     : top?.group ? menuGroups.find((g) => g.id === top.group)?.label
     : undefined;

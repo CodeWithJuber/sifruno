@@ -26,7 +26,7 @@ import { CommandPalette } from "@/shell/CommandPalette";
 import type { Command, CommandGroup } from "@/shell/CommandPalette";
 import { ShellContext } from "@/shell/context";
 import type { Crumb, Shell, SiteHandoff } from "@/shell/context";
-import { customerPage, pageById, pagePlace, pageSubtitle, pages, visiblePages } from "@/shell/pages";
+import { opensFor, pageById, pagePlace, pageSubtitle, pages, visiblePages } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups, toolCommands } from "@/shell/palette";
 import type { PaletteCustomer, ToolAccess } from "@/shell/palette";
@@ -124,7 +124,7 @@ export function AppShell() {
   // admin is signed in. A customer's session never reads the server.
   const limited = restricted(auth.session);
   // Someone opening a setup link is about to be a customer: it sees that menu.
-  const menuRole: MenuRole = limited || (!auth.session && (page?.id === "setup" || page?.id === "sign-in")) ? "customer" : "admin";
+  const menuRole: MenuRole = limited && auth.session?.reseller ? "reseller" : limited || (!auth.session && (page?.id === "setup" || page?.id === "sign-in")) ? "customer" : "admin";
   // The readings wait for the sign-in check: until it answers, nobody knows
   // whether a customer is reading, and a customer's page load would send
   // the server requests it refuses. The page itself waits for the check
@@ -221,7 +221,7 @@ export function AppShell() {
   // a page waits for it rather than flash the panel.
   const gated = !publicPreview && pageId !== "setup" && pageId !== "sign-in" && !signedIn;
   // A page a customer has no use for; the server refuses its data anyway.
-  const adminPage = Boolean(signedIn && limited && page && !customerPage(page));
+  const adminPage = Boolean(signedIn && limited && page && !opensFor(page, menuRole));
   useEffect(() => {
     if (!pageId) return;
     if (signedIn && (keptAlive as readonly string[]).includes(pageId)) setVisited((current) => current.has(pageId) ? current : new Set(current).add(pageId));

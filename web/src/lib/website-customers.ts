@@ -3,7 +3,8 @@
 // one login, and on none. Pure pieces, so node tests check them without a
 // browser.
 
-interface LoginLike { username: string; websites: readonly string[] }
+// under: the login's reseller, for a customer of one (customers-api.ts).
+interface LoginLike { username: string; websites: readonly string[]; under?: string }
 
 // The usernames of the logins that can open the website, in name order.
 export function loginsOfWebsite(logins: readonly LoginLike[], websiteId: string): string[] {
@@ -47,7 +48,8 @@ export interface CustomerChange { username: string; websites: string[]; gets: bo
 // dialog opened; picked: ticked now), made on the logins as they are now, so
 // that a website given or taken elsewhere meanwhile stays so. Logins that
 // get the website come first: if a later save fails, it is not left with no
-// customer.
+// customer. A reseller has every website its customers have, so it gets one
+// before they do and loses it after them.
 export function customerChanges(logins: readonly LoginLike[], websiteId: string, had: ReadonlySet<string>, picked: ReadonlySet<string>): CustomerChange[] {
   const changes: CustomerChange[] = [];
   for (const login of [...logins].sort((a, b) => a.username.localeCompare(b.username))) {
@@ -55,5 +57,7 @@ export function customerChanges(logins: readonly LoginLike[], websiteId: string,
     if (gets === had.has(login.username) || gets === login.websites.includes(websiteId)) continue;
     changes.push({ username: login.username, gets, websites: gets ? [...login.websites, websiteId] : login.websites.filter((id) => id !== websiteId) });
   }
-  return changes.sort((a, b) => Number(b.gets) - Number(a.gets));
+  const under = new Set(logins.filter((login) => login.under).map((login) => login.username));
+  const turn = (change: CustomerChange) => (change.gets ? 0 : 2) + Number(under.has(change.username) === change.gets);
+  return changes.sort((a, b) => turn(a) - turn(b));
 }

@@ -108,7 +108,7 @@ export const copyIsOn = (move: MailMove) => move.copy !== undefined || move.mail
 export const copyable = (move: MailMove) => readyBoxes(move).filter((m) => !move.copy?.mailboxes.includes(m.name) && m.copy?.state !== "running");
 
 // Asking for these again leads nowhere.
-const final = ["no_key", "both_forms", "too_many"];
+const final = ["no_key", "both_forms", "too_many", "mailbox_gone"];
 
 // Whether a mailbox has old mail that can still be copied, as far as the
 // record says.
@@ -163,7 +163,7 @@ export function copyCause(problem: string): { why: string; next: string } {
     case "mail_refused": return { why: "The mail server here takes no message at all.", next: "Its log on this server says why (journalctl -u stalwart)." };
     case "certificate": return { why: "The mail server's certificate has run out, or is not the one Sifruno knows.", next: "Check the certificate of this server's mail name. Once it is renewed the copy can go on." };
     case "mailbox_full": return { why: "This mailbox is full.", next: "Give it more room in the list above (Change size)." };
-    case "no_key": return { why: "Sifruno can add old mail to a mailbox for 30 days after it was made here. That time is over, or the mail server no longer takes the key for it.", next: "Copy the rest with a mail program that has both accounts." };
+    case "no_key": return { why: "Sifruno has no working key any more to add old mail to this mailbox. The key ends 30 days after the mailbox was brought here, and the mail server can refuse it before that.", next: "Copy the rest with a mail program that has both accounts." };
     case "mdbox": return { why: "The old server keeps its mail in a form Sifruno cannot read (mdbox).", next: "In WHM, open Mailbox Conversion and convert the account to maildir." };
     case "both_forms": return { why: "The old server has its mail both as maildir and as mdbox. One of the two is out of date, and nothing says which.", next: "Read its old mail on the old server." };
     case "too_many": return { why: `The old server has more than ${formatNumber(500000)} messages of it, more than Sifruno copies.`, next: "Copy it with a mail program that has both accounts." };
@@ -174,6 +174,8 @@ export function copyCause(problem: string): { why: string; next: string } {
     case "changing": return { why: "The website is busy with another change.", next: accountLog };
     case "no_answer": return { why: "The account service on this server does not answer.", next: "Check it (systemctl status sifruno-broker)." };
     case "old_service": return { why: "The account service on this server is older than this panel and cannot copy mail yet.", next: "Restart it as root (systemctl restart sifruno-broker). If that does not help, update Sifruno." };
+    case "mailbox_gone": return { why: "The mailbox was deleted here in the middle.", next: "Reload the page to see which mailboxes are still here." };
+    case "failed": return { why: "The copy broke off on this server.", next: accountLog };
     case "recovery": return { why: "A change to this website was cut off, and its account has to be repaired first.", next: accountLog };
   }
   return { why: "Something went wrong for which this page has no words.", next: accountLog };

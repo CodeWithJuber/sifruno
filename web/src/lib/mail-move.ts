@@ -95,8 +95,9 @@ function parseMailCopy(v: unknown): MailCopy | undefined {
     ? { state, problem, found, copied, not_copied, doubled, changed_at } : undefined;
 }
 
+// A Stop for a copy that the panel does not know of names no mailbox.
 function parseCopyJob(v: unknown): CopyJob | undefined {
-  if (!object(v) || !Array.isArray(v.mailboxes) || v.mailboxes.length === 0 || v.mailboxes.length > 1000 || !v.mailboxes.every((name) => text(name, 64) && name !== "")) return undefined;
+  if (!object(v) || !Array.isArray(v.mailboxes) || v.mailboxes.length === 0 && v.stopping !== true || v.mailboxes.length > 1000 || !v.mailboxes.every((name) => text(name, 64) && name !== "")) return undefined;
   const waiting = v.waiting ?? "", problem = v.problem ?? "", retry_at = v.retry_at ?? "", stopping = v.stopping ?? false;
   return one(waiting, ["", "turn", "connection", "suspended", "retry"]) && reason(problem) && text(retry_at, 40) && typeof stopping === "boolean"
     ? { mailboxes: v.mailboxes as string[], waiting, problem, retry_at, stopping } : undefined;
@@ -111,8 +112,11 @@ export function parseMailMove(v: unknown): MailMove | undefined {
     return text(m.name, 64) && m.name !== "" && one(m.state, ["making", "ready", "needs_password"]) && one(m.password, ["old", "new"]) && one(problem, ["", "interrupted", "hash_refused"]) && typeof again === "boolean"
       ? { name: m.name, state: m.state, password: m.password, problem, again, ...(copy && { copy }) } : undefined;
   });
-  const copy = parseCopyJob(v.copy);
+  let copy = parseCopyJob(v.copy);
   if (v.copy !== undefined && !copy) return undefined;
+  // After its restart the panel finds the account service busy with the very
+  // copy it asks for, and waits: for the page that copy just goes on.
+  if (copy?.waiting === "retry" && copy.problem === "busy" && !copy.stopping && mailboxes?.some((m) => m.copy?.state === "running")) copy = { ...copy, waiting: "", problem: "", retry_at: "" };
   return text(host) && mailboxes ? { account_id: v.account_id, revision: v.revision, domain: v.domain, offered: v.offered, source_host: host, mailboxes, ...(copy && { copy }) } : undefined;
 }
 

@@ -46,6 +46,8 @@ test("the record's copies are read strictly", () => {
   assert.deepEqual(got.mailboxes, [box("info", copy("stopped", { problem: "mailbox_full", doubled: 2 })), box("sales")]);
   assert.deepEqual(got.copy, job(["info"], { waiting: "retry", problem: "old_server", retry_at: at }));
   assert.deepEqual(m.parseMailMove(move([], { mailboxes: ["info"], stopping: true })).copy, job(["info"], { stopping: true }));
+  // A Stop for a copy that the panel does not know of: it has no names.
+  assert.deepEqual(m.parseMailMove(move([box("info", wire("running"))], { mailboxes: [], stopping: true })).copy, job([], { stopping: true }));
   assert.ok(!("copy" in m.parseMailMove(move([]))));
   // Numbers that do not add up take neither the card nor its Stop away.
   const late = m.parseMailMove(move([box("info", wire("running", { copied: 11 }))], { mailboxes: ["info"] }));
@@ -54,8 +56,18 @@ test("the record's copies are read strictly", () => {
   assert.deepEqual(c.copyLine(late.mailboxes[0], late.copy).bar, { value: 10, max: 10 });
   for (const wrong of [wire("copying"), wire("running", { copied: "4" }), wire("running", { found: -1 }), wire("running", { doubled: 0.5 }), wire("stopped", { problem: "<b>" }), wire("done", { changed_at: 5 }), null, []])
     assert.equal(m.parseMailMove(move([box("info", undefined, { copy: wrong })])), undefined, JSON.stringify(wrong));
-  for (const wrong of [{ mailboxes: [] }, { mailboxes: [1] }, { mailboxes: ["a"], waiting: "someone" }, { mailboxes: ["a"], stopping: "yes" }, null, []])
+  for (const wrong of [{ mailboxes: [] }, { mailboxes: [], stopping: false }, { mailboxes: [1] }, { mailboxes: ["a"], waiting: "someone" }, { mailboxes: ["a"], stopping: "yes" }, null, []])
     assert.equal(m.parseMailMove({ ...move([]), copy: wrong }), undefined, JSON.stringify(wrong));
+});
+
+test("a copy that outlived the panel's restart goes on, and does not wait for itself", () => {
+  const on = (state, change) => m.parseMailMove(move([box("info", wire(state)), box("sales")], { mailboxes: ["info", "sales"], waiting: "retry", problem: "busy", retry_at: at, ...change })).copy;
+  assert.deepEqual(on("running"), job(["info", "sales"]));
+  assert.deepEqual(c.jobWords(on("running")).wait, "");
+  // Another website's copy, another cause, and a Stop are told as they are.
+  assert.deepEqual(on("stopped", {}), job(["info", "sales"], { waiting: "retry", problem: "busy", retry_at: at }));
+  assert.equal(on("running", { problem: "old_server" }).waiting, "retry");
+  assert.equal(on("running", { waiting: "", stopping: true }).problem, "busy");
 });
 
 test("copy and stop send what was chosen, and no answer is not a no", async () => {
@@ -173,8 +185,8 @@ test("every cause has words of its own, and what to do next where a person has t
   assert.match(general.why, /no words/);
   for (const problem of [...goProblems, ...runnerProblems]) {
     const { why, next } = c.copyCause(problem);
-    if (!["failed", "mailbox_gone"].includes(problem)) assert.notEqual(why, general.why, problem);
-    if (!["failed", "mailbox_gone"].includes(problem)) assert.ok(!seen.has(why), problem);
+    assert.notEqual(why, general.why, problem);
+    assert.ok(!seen.has(why), problem);
     seen.add(why);
     assert.match(why, /\.$/, problem);
     if (!["asked", "interrupted", "connection_ended", "email_off"].includes(problem)) assert.match(next, /\.$/, problem);

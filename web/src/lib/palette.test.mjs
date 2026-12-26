@@ -102,7 +102,7 @@ test("what people type for the panel's own pages still opens them first", () => 
   for (const [query, to] of [
     ["backup", "/server/backups"], ["backups", "/server/backups"], ["back", "/server/backups"], ["restore", "/server/backups"],
     ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["status", "/server"], ["memory", "/server"], ["cpu", "/server"],
-    ["password", "/account"], ["api token", "/security/api-tokens"], ["token", "/security/api-tokens"], ["settings", "/settings#your-business"],
+    ["password", "/account"], ["admins", "/security/admins"], ["add an admin", "/security/admins"], ["api token", "/security/api-tokens"], ["token", "/security/api-tokens"], ["settings", "/settings#your-business"],
     ["new website", "/websites/new"], ["website", "/websites/new"], ["wordpress", "/websites/new"], ["move", "/websites/move"], ["cpanel", "/websites/move"],
     ["suspend", "/customers"], ["customer login", "/customers"], ["files", "/websites/files"], ["webhook", "/settings#alerts"], ["customers may change", "/settings#customers-php"],
     ["bakery", tab(bakery, "")], ["bakery files", tab(bakery, "files")], ["bakery backups", tab(bakery, "backups")],

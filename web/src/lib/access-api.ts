@@ -6,7 +6,9 @@ import { SiteApiError, siteRequest, validSession } from "./sites-api";
 // Account page, account/own-sessions.tsx). expires_at is the hard limit: 12
 // hours, or 7 days for "Keep me signed in on this device". A session ends
 // sooner after idle_seconds (kept: kept_idle_seconds) unused.
-export interface AccessSession { id: string; created_at: string; expires_at: string; current: boolean; kept_signed_in: boolean }
+// username: in an admin's list, the admin whose session it is; absent for a
+// session begun with the access key.
+export interface AccessSession { id: string; created_at: string; expires_at: string; current: boolean; kept_signed_in: boolean; username?: string }
 export interface AccessInventory { items: AccessSession[]; capacity: 128; idle_seconds: 1800; kept_idle_seconds: 86400 }
 export interface OwnInventory { items: AccessSession[]; capacity: 4; idle_seconds: 1800; kept_idle_seconds: 86400 }
 const hardLimit = { normal: 12 * 3600_000, kept: 7 * 24 * 3600_000 };
@@ -18,7 +20,8 @@ const handle = (value: unknown): value is string => typeof value === "string" &&
 const isoDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value.replace(/Z$/, ".000Z");
 
 export function validAccessSession(value: unknown): value is AccessSession {
-  return object(value) && exact(value, ["id", "created_at", "expires_at", "current", "kept_signed_in"]) && handle(value.id) && isoDate(value.created_at) && isoDate(value.expires_at) && typeof value.kept_signed_in === "boolean" && Date.parse(value.expires_at) - Date.parse(value.created_at) === (value.kept_signed_in ? hardLimit.kept : hardLimit.normal) && typeof value.current === "boolean";
+  const fields = ["id", "created_at", "expires_at", "current", "kept_signed_in"];
+  return object(value) && (exact(value, fields) || (exact(value, [...fields, "username"]) && typeof value.username === "string" && /^[a-z][a-z0-9._-]{2,31}$/.test(value.username))) && handle(value.id) && isoDate(value.created_at) && isoDate(value.expires_at) && typeof value.kept_signed_in === "boolean" && Date.parse(value.expires_at) - Date.parse(value.created_at) === (value.kept_signed_in ? hardLimit.kept : hardLimit.normal) && typeof value.current === "boolean";
 }
 // One list with its capacity: 1 to capacity sessions, unique handles, and
 // exactly one is this browser's.

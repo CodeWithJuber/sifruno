@@ -135,7 +135,7 @@ These are new features, not fixes to what Phase 1 already promises. Per `AGENTS.
    Built: an SMTP account under Settings, Alerts, a test message, and alerts by email to up to five addresses. The welcome email is not built.
 2. A real Activity: an audit log of admin, customer and API-token actions.
 3. The panel address and certificates in Settings, in place of running the installer again.
-4. A second Admin, and Admin recovery without moving files on the server.
+4. A second Admin, and Admin recovery without moving files on the server. Built: Security › Admins, and `panelctl admin reset`.
 5. WHMCS: create the Customer with the website, map a product to limits, single sign-on.
 6. Customer self-restore of a file, a folder or a database; extract and compress in Files; PHP settings per website. (Built since: a customer restores its website's files, databases or both; extract and compress; PHP settings, for the admin and, up to the limits the admin sets, the customer.)
 7. Named Plans, several logins per Customer, Resellers (the operator's README places plans and resellers in Phase 2). (Built since: named plans.)

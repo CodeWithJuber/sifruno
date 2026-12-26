@@ -407,6 +407,18 @@
   plan's id. The panel keeps them in `plans/` in its state. (Needs human
   review: root broker, for the soft disk limit's rule and for waiting for a
   plan change to end.)
+- More than one admin. Security › Admins adds another admin with a setup link
+  that works once and for 24 hours, sends a new link, resets another admin's
+  sign-in, or removes an admin. Each change asks for your own password and
+  code, or your passkey, and Activity names who did it to whom. Removing or
+  resetting an admin also ends the setup links of admins who are still
+  waiting, because whoever is removed may have made or seen one; the dialog
+  names them. The last admin cannot be removed. `panelctl admin reset` takes
+  the username when there are several. While an admin waits to set up, an
+  older release does not start: `docs/installation.md` says what to do before
+  going back. (Needs human review: sign-in, permissions.)
+- Security shows whose session each one is, and an admin can end another
+  admin's.
 
 ### Changed
 

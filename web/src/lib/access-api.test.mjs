@@ -22,6 +22,10 @@ test("strict bounded inventory requires unique public handles and one current se
     (v) => { v.items = Array.from({ length: 129 }, (_, i) => ({ ...item(i === 0), id: i.toString(16).padStart(32, "0") })); },
   ]) { const value = inventory(); change(value); assert.equal(api.validAccessInventory(value), false); }
 });
+test("a session may name its admin, in a username's form only", () => {
+  assert(api.validAccessSession({ ...item(), username: "ravi" }));
+  for (const username of ["", "Ravi", "a b", 7, null, "x".repeat(33)]) assert.equal(api.validAccessSession({ ...item(), username }), false, String(username));
+});
 test("session timestamps and flag fail closed", () => {
   for (const change of [
     (v) => { v.created_at = "yesterday"; }, (v) => { v.expires_at = v.created_at; },

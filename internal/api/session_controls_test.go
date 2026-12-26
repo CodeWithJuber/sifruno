@@ -79,7 +79,7 @@ func TestSessionManagementOpenAPIContract(t *testing.T) {
 		})
 	}
 	item := spec.Components.Schemas["OperatorManagedSession"]
-	if item.AdditionalProperties || len(item.Required) != 5 || len(item.Properties) != 5 || item.Properties["kept_signed_in"]["type"] != "boolean" {
+	if item.AdditionalProperties || len(item.Required) != 5 || len(item.Properties) != 6 || item.Properties["kept_signed_in"]["type"] != "boolean" {
 		t.Fatal("session metadata fields not exact")
 	}
 	id := item.Properties["id"]

@@ -33,7 +33,7 @@ func allowedSessionMutation(r *http.Request) bool {
 	}
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/session/admins/"); ok {
 		parts := strings.Split(rest, "/")
-		return len(parts) == 2 && parts[0] != "" && parts[1] == "reset"
+		return len(parts) == 2 && parts[0] != "" && slices.Contains([]string{"reset", "add", "setup-link", "reset-sign-in", "remove"}, parts[1])
 	}
 	if rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/session/customers/"); ok {
 		parts := strings.Split(rest, "/")

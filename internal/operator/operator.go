@@ -658,7 +658,7 @@ func DecodeObject(b []byte, target any) error {
 
 // Register serves the /api/v1/session routes. Every one refuses a request
 // that carries an Authorization header (sessionOnly): sign-in, sessions,
-// first-run setup, API tokens, customer logins and their setup links,
+// first-run setup, API tokens, the admins, customer logins and setup links,
 // viewing as a customer, and passkeys are for a person with a session. Credential
 // management added later belongs under this prefix too.
 func (m *Manager) Register(mux interface {
@@ -693,6 +693,11 @@ func (m *Manager) Register(mux interface {
 		{"POST /api/v1/session/view-as", m.beginViewAs},
 		{"POST /api/v1/session/view-as/end", m.endViewAs},
 		{"POST /api/v1/session/admins/{username}/reset", m.resetAdminSignIn},
+		{"GET /api/v1/session/admins", m.listAdmins},
+		{"POST /api/v1/session/admins/{username}/add", m.addAdmin},
+		{"POST /api/v1/session/admins/{username}/setup-link", m.newAdminSetupLink},
+		{"POST /api/v1/session/admins/{username}/reset-sign-in", m.resetOtherAdmin},
+		{"POST /api/v1/session/admins/{username}/remove", m.removeAdmin},
 		{"POST /api/v1/session/password", m.changePassword},
 		{"POST /api/v1/session/authenticator/begin", m.beginAuthenticatorChange},
 		{"POST /api/v1/session/authenticator/finish", m.finishAuthenticatorChange},

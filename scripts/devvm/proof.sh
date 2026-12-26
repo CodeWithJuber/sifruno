@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | plans | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | plans | admins | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -341,6 +341,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
   plans         Named plans in a browser against the real panel, broker and
                 OpenLiteSpeed: a website made with one, moved and applied,
                 its systemd slice read after each. Needs PowerDNS (run dns first).
+  admins        Several admins, in two browsers at once: one adds another with
+                a setup link, both remove each other at the same moment and
+                exactly one stays, a sign-in is reset, a passkey confirms, an
+                answer is lost, panelctl admin reset brings one back, and
+                Activity names who did it to whom. The panel has state and a
+                certificate of its own; the installed one is not touched.
 USAGE
 }
 
@@ -858,6 +864,84 @@ GUEST
     "$HERE/vm.sh" ssh 'bash /opt/sifruno-proof/admin-reset.guest.sh' | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
+    ;;
+  admins)
+    stage="$(mktemp -d)"
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/admins-$stamp"
+    guest_made=""
+    tunnel_web=""
+    tunnel_tls=""
+    # shellcheck disable=SC2317 # called by the EXIT trap below
+    stop_admins() {
+      # The guest's folder holds this run's access key and logins.
+      if [ -n "$guest_made" ]; then
+        "$HERE/vm.sh" ssh "/opt/sifruno-proof/admins.guest.sh stop $guest" >/dev/null 2>&1 ||
+          echo "proof.sh: this run's panel and its folder may still be in the guest. End them there: /opt/sifruno-proof/admins.guest.sh stop $guest" >&2
+      fi
+      if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi
+      if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi
+      rm -rf -- "$stage"
+    }
+    trap stop_admins EXIT
+    free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+    port="$(free_port)"
+    tls_port="$(free_port)"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/panelctl" ./cmd/panelctl
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser script can read its access key from
+    # a file; a few seconds is enough to create it.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    # A certificate for the panel's name from an authority made for this run.
+    # The panel's process trusts it (SSL_CERT_FILE) and Chromium accepts its
+    # key, so passkeys work as with a public certificate.
+    (cd "$stage" && umask 077
+      openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key -out ca.crt -days 2 -subj "/CN=Proof throwaway authority" \
+        -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+      openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout panel.key -out panel.csr -subj "/CN=panel.sifruno.test"
+      printf 'subjectAltName=DNS:panel.sifruno.test\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > leaf.ext
+      openssl x509 -req -in panel.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -extfile leaf.ext -out leaf.crt
+      cat leaf.crt ca.crt > panel.crt) 2>/dev/null
+    spki="$(openssl x509 -in "$stage/leaf.crt" -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64)"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    # The script that cleans up is there before the folder is.
+    "$HERE/vm.sh" ssh 'install -d -m 0755 /opt/sifruno-proof'
+    "$HERE/vm.sh" put "$HERE/proofs/admins.guest.sh" /opt/sifruno-proof/admins.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/admins.guest.sh; restorecon -R /opt/sifruno-proof'
+    guest_made=1
+    "$HERE/vm.sh" ssh "install -d -o sifpanel -g sifpanel -m 0700 $guest"
+    for file in sifruno panelctl dist.tgz state.tgz ca.crt panel.crt panel.key; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    # The browser script runs this for `panelctl admin reset` in the VM.
+    cat > "$stage/reset" <<RESET
+#!/usr/bin/env bash
+exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/admins.guest.sh reset $guest $port \$1"
+RESET
+    chmod 0755 "$stage/reset"
+    mkdir -p "$OUT"
+    run="$OUT/admins-$stamp"
+    # The panel listens on the guest's loopback; both listeners are reached
+    # through SSH on the same port numbers, so Origins and links match.
+    "$HERE/vm.sh" forward "$port" &
+    tunnel_web=$!
+    "$HERE/vm.sh" forward "$tls_port" &
+    tunnel_tls=$!
+    {
+      if "$HERE/vm.sh" ssh "/opt/sifruno-proof/admins.guest.sh start $guest $port $tls_port"; then
+        for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+        (cd "$REPO" && node scripts/devvm/proofs/admins.qa.mjs "http://127.0.0.1:$port" "https://panel.sifruno.test:$tls_port" "$spki" "$stage/state/operator/access.key" "$run" "$stage/reset" "$stage/never-stored" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+        "$HERE/vm.sh" put "$stage/never-stored" "$guest/never-stored" || touch "$stage/failed"
+        "$HERE/vm.sh" ssh "/opt/sifruno-proof/admins.guest.sh check $guest $port $tls_port" || touch "$stage/failed"
+      else
+        touch "$stage/failed"
+      fi
+    } 2>&1 | tee "$run.txt"
+    echo "Transcript: $run.txt (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
     ;;
   update-rollback)
     # The release to update to: this checkout's, or SIFRUNO_RELEASE. It must

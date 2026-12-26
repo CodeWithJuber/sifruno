@@ -30,7 +30,7 @@ function validSecret(v: unknown): v is SetupSecret {
   return object(v) && text(v.secret) && /^[A-Z2-7]{32}$/.test(v.secret) && text(v.otpauth_uri) && v.otpauth_uri.startsWith("otpauth://totp/") && text(v.expires_at);
 }
 
-async function request<T>(path: string, validate: (v: unknown) => v is T, options: { method?: "GET" | "POST"; body?: unknown; csrf?: string } = {}): Promise<T> {
+export async function request<T>(path: string, validate: (v: unknown) => v is T, options: { method?: "GET" | "POST"; body?: unknown; csrf?: string } = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {

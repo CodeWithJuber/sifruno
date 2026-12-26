@@ -10,7 +10,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { formatDateTime, formatDuration, formatRelative } from "@/lib/format";
 import type { Resource } from "@/lib/api";
-import { sessionNames } from "@/lib/people";
+import { otherAdmins, sessionNames } from "@/lib/people";
 import { SiteApiError } from "@/lib/sites-api";
 import type { OperatorSession } from "@/lib/sites-api";
 import { getAccessInventory, getAccessSession, loginAccessSession, logoutAccessSession, revokeAccessSession, revokeOtherAccessSessions } from "@/lib/access-api";
@@ -216,6 +216,7 @@ function SessionTable({ inventory, names, canChange, busy, onSignOut, onEnd }: {
             <th scope="row" className="px-3 py-2 text-start font-medium @max-lg:p-0">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="text-foreground tabular-nums">{name}</span>
+                {item.username ? <bdi className="text-muted-foreground wrap-anywhere" translate="no" data-testid="access-username">{item.username}</bdi> : <span className="text-muted-foreground">access key</span>}
                 {item.kept_signed_in && <Badge variant="outline">Kept signed in</Badge>}
               </span>
             </th>
@@ -245,6 +246,7 @@ export default function Access({ revision, onStatus }: { revision: number; onSta
   const afterEnd = useRef<HTMLElement | null>(null);
   const others = inventory?.items.filter((item) => !item.current) ?? [];
   const canChange = authenticated && fresh && !busy;
+  const alsoOut = otherAdmins(inventory?.items ?? []);
   const names = inventory ? sessionNames(inventory.items, (iso) => formatDateTime(iso)) : new Map<string, string>();
   const idle = inventory ? formatDuration(inventory.idle_seconds) : "";
   const keptIdle = inventory ? formatDuration(inventory.kept_idle_seconds) : "";
@@ -289,7 +291,7 @@ export default function Access({ revision, onStatus }: { revision: number; onSta
         {pending && <>
           <DialogHeader>
             <DialogTitle>{pending.kind === "one" ? "Sign out this session?" : `Sign out ${pending.count === 1 ? "1 other session" : `${pending.count} other sessions`}?`}</DialogTitle>
-            <DialogDescription className="text-foreground">{pending.kind === "one" ? <><strong className="font-semibold tabular-nums">{pending.name}</strong> must sign in again. This browser stays signed in.</> : "Whoever uses them must sign in again. This browser stays signed in."}</DialogDescription>
+            <DialogDescription className="text-foreground">{pending.kind === "one" ? <><strong className="font-semibold tabular-nums">{pending.name}</strong>{pending.session.username && <> (<bdi translate="no">{pending.session.username}</bdi>)</>} must sign in again. This browser stays signed in.</> : <>Whoever uses them must sign in again{alsoOut.length > 0 && <>, also the other admins: <bdi className="wrap-anywhere" translate="no">{alsoOut.join(", ")}</bdi></>}. This browser stays signed in.</>}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button ref={keepButton} variant="outline" disabled={Boolean(busy)} onClick={() => setPending(undefined)}>Keep {pending.kind === "one" ? "it" : "them"} signed in</Button>

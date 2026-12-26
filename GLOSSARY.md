@@ -5,7 +5,7 @@ Sifruno is a hosting control panel for one server: the websites it hosts, the ad
 ## People
 
 **Admin**:
-A person who runs the **Server** and signs in to the **Panel** with full rights over every **Website** and **Customer**.
+A person who runs the **Server** and signs in to the **Panel** with full rights over every **Website** and **Customer**. A panel can have up to 16; all are equal, and each can add, reset or remove the others.
 _Avoid_: owner, operator, local operator, root
 
 **Customer**:
@@ -135,7 +135,7 @@ The key on the **Server** that lets the first **Admin** set up their sign-in.
 _Avoid_: operator key, setup token
 
 **Setup link**:
-A link an **Admin** makes for a **Customer login**, where the **Customer** chooses a password and an **Authenticator app**. It works once, for 24 hours. A new one ends the old password, code and **Sessions**.
+A link an **Admin** makes for a **Customer login**, or for another Admin, where that person chooses a password and an **Authenticator app**. It works once, for 24 hours. A new one ends the old password, code and **Sessions**.
 _Avoid_: invite link, reset link, setup token
 
 **Authenticator app**:

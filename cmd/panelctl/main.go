@@ -35,6 +35,14 @@ const usage = `panelctl [--state .state/sifruno] [--panel-url http://127.0.0.1:8
    [--no-backup-first] [--wait]
  websites suspend --domain DOMAIN [--reason TEXT] | resume --domain DOMAIN
  websites delete --domain DOMAIN --confirm DOMAIN
+ customers list [--json]                  who signs in, and to which websites
+ customers add --username NAME --website DOMAIN[,DOMAIN]... [--name NAME] [--email EMAIL]
+   [--json]                               prints a setup link to send to them
+ customers websites --username NAME [--add DOMAIN[,DOMAIN]...] [--remove DOMAIN[,DOMAIN]...]
+ customers edit --username NAME [--name NAME] [--email EMAIL]
+ customers link --username NAME [--confirm NAME] [--json]
+ customers off | on --username NAME
+ customers delete --username NAME --confirm NAME
  platform                                 current/legacy target profiles
  evidence compare REFERENCE CANDIDATE      sealed bundle comparison
  trail list | verify
@@ -71,8 +79,10 @@ const usage = `panelctl [--state .state/sifruno] [--panel-url http://127.0.0.1:8
    [--probe auth:P|deny:P]... [--probes-file FILE] [--insecure-new-tls] [--accept-warnings]
    [--json] [--out NEW.json]              compare old and new site; exit 3 = cutover locked
 Local operator commands; sites require the running panel and its private access.key.
-Websites are the ones on the panel's Websites page; run them as root or the panel's user,
-with --state naming the panel's state folder.
+Websites are the ones on the panel's Websites page and customers the ones on its Customers
+page; run both as root or the panel's user, with --state naming the panel's state folder.
+A setup link is as good as a password until it is used: --json prints it too. A new one for
+a customer who signs in already resets that sign-in, so it needs --confirm.
 A password is never an option. Put it on the first line of a file only you can read
 (chmod 600), or give - and pipe it to standard input. It is never printed, --json
 included. --database-password-file makes a PHP website a database.
@@ -128,6 +138,8 @@ func run(args []string, out, errs io.Writer) error {
 	switch args[0] {
 	case "websites":
 		return runWebsites(args[1:], *state, *panelURL, out, errs)
+	case "customers":
+		return runCustomers(args[1:], *state, *panelURL, out, errs)
 	case "sites":
 		return runSites(args[1:], *state, *panelURL, out, errs)
 	case "admin":

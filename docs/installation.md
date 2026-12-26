@@ -692,6 +692,24 @@ Without `--wait`, `create` prints a job ID for `websites job --id ID --wait`. `-
 
 `restore` takes an ID that `backups` lists and `--what files`, `database` or `both`. It replaces what the website has now, so it asks for the domain again with `--confirm`. The website is backed up as it is first, and nothing is restored when that fails; `--no-backup-first` leaves that backup out. `suspend` takes a website off until `resume`: visitors get an error page, and `--reason` is what its customer reads. `delete` removes the website's files, database, certificate, scheduled jobs and hosting account and cannot be undone, so it needs `--confirm` too; its backups on the backup storage stay, and a website with email is refused until its email is turned off in the panel. One that stopped half way goes on when you run it again.
 
+### Customers from the command line
+
+`panelctl customers` does the same for the Customers page: who signs in, and to which websites.
+
+```bash
+$ctl customers list
+$ctl customers add --username anna --website blog.example.com \
+  --name "Anna Example" --email anna@example.com
+$ctl customers websites --username anna --add app.example.com --remove blog.example.com
+$ctl customers edit --username anna --email office@example.com
+$ctl customers link --username anna
+$ctl customers off --username anna
+$ctl customers on --username anna
+$ctl customers delete --username anna --confirm anna
+```
+
+`add` prints a setup link. Send it to the customer in a private message: whoever opens it first gets the login. It works once and for 24 hours, and there they choose a password and connect an authenticator app. `link` makes a new one. For a customer who signs in already that resets the sign-in: the old password, authenticator app and passkeys stop working at once, so it asks for the username again with `--confirm`. `off` signs the customer out and keeps them out until `on`; their websites go on. `delete` removes the login, and those of the people the customer added; the websites stay. `list`, `add` and `link` take `--json`, and for the last two that holds the link too. Adding a person to a customer and making a customer a reseller are done in the panel.
+
 ### Troubleshooting the local panel
 
 - **UI or modules missing:** run both `npm ci` commands, then `npm run panel:build`. `--ui web/dist` is relative to the process working directory; start from the repository root.

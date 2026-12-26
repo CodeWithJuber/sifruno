@@ -143,7 +143,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 Websites from the command line: with a new panel and the real
                 broker, panelctl makes a PHP website with a database from a
                 password file and waits for it, the site answers, it is listed
-                and backed up, and what the panel refuses is refused. Run
+                and backed up, restored, suspended and deleted, and what the
+                panel refuses is refused. A customer gets a login for it the
+                same way, sets it up and signs in, and loses it again. Run
                 backups first where the VM has no restic.
   backups       Website backups with restic, off the server: an SFTP user
                 on the VM stands in for the storage server (a wrong host

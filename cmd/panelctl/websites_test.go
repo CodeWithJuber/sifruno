@@ -518,7 +518,7 @@ func TestWebsitesDomainIsExact(t *testing.T) {
 	for domain, want := range map[string]string{
 		"Shop.example.com":     "No website has the domain",
 		"example.com":          "No website has the domain",
-		"www.shop.example.com": "--domain shop.example.com",
+		"www.shop.example.com": "own domain, shop.example.com",
 	} {
 		if _, _, err := p.run("backup", "--domain", domain); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatal(domain, err)

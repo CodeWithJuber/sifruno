@@ -245,21 +245,11 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 			return errors.New(confirmFirst[sub])
 		}
 	}
-	client, err := newSiteClient(base)
+	c, done, err := openPanel(state, base, secret)
 	if err != nil {
 		return err
 	}
-	c := &websitesClient{siteClient: client, state: state, secret: secret}
-	if err = c.signIn(context.Background()); err != nil {
-		return err
-	}
-	// Bounded by itself: after a long wait was stopped, a stuck panel must
-	// not hold the command for as long as a read may take.
-	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), logoutWait)
-		defer cancel()
-		_, _, _ = c.send(ctx, http.MethodPost, "/api/v1/session/logout", map[string]any{})
-	}()
+	defer done()
 	switch sub {
 	case "list":
 		return c.list(asJSON, out)
@@ -290,6 +280,25 @@ func runWebsites(args []string, state, base string, out, errs io.Writer) error {
 		return c.remove(site, out)
 	}
 	return c.backup(site, wait, out, errs)
+}
+
+// openPanel signs in to the panel with its access key. done signs out again.
+func openPanel(state, base, secret string) (c *websitesClient, done func(), err error) {
+	client, err := newSiteClient(base)
+	if err != nil {
+		return nil, nil, err
+	}
+	c = &websitesClient{siteClient: client, state: state, secret: secret}
+	if err = c.signIn(context.Background()); err != nil {
+		return nil, nil, err
+	}
+	// Bounded by itself: after a long wait was stopped, a stuck panel must
+	// not hold the command for as long as a read may take.
+	return c, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), logoutWait)
+		defer cancel()
+		_, _, _ = c.send(ctx, http.MethodPost, "/api/v1/session/logout", map[string]any{})
+	}, nil
 }
 
 var backupID = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -545,6 +554,10 @@ func (c *websitesClient) find(domain string) (websiteRow, error) {
 	if err != nil {
 		return websiteRow{}, err
 	}
+	return c.pick(sites, domain)
+}
+
+func (c *websitesClient) pick(sites []websiteRow, domain string) (websiteRow, error) {
 	for _, s := range sites {
 		if s.Domain == domain {
 			return s, nil
@@ -552,7 +565,7 @@ func (c *websitesClient) find(domain string) (websiteRow, error) {
 	}
 	for _, s := range sites {
 		if slices.Contains(s.Aliases, websiteAlias{domain}) {
-			return websiteRow{}, fmt.Errorf("%s is another domain of the website %s. Nothing was done. Run the command with --domain %s.", c.plain(domain), c.plain(s.Domain), c.plain(s.Domain))
+			return websiteRow{}, fmt.Errorf("%s is another domain of the website %s. Nothing was done. Give the website's own domain, %s.", c.plain(domain), c.plain(s.Domain), c.plain(s.Domain))
 		}
 	}
 	return websiteRow{}, fmt.Errorf("No website has the domain %s. Nothing was done. Run panelctl websites list and give a domain exactly as it is shown.", c.plain(domain))

@@ -31,8 +31,9 @@ type peer struct {
 	mu        sync.Mutex
 	accounts  map[string]*hostaccounts.Account
 	boxes     map[string]map[string]*hostaccounts.MailCopy
-	found     map[string]int // what the old server has, by name
-	open      string         // the connection that is open
+	finished  map[string]bool // names whose move has ended
+	found     map[string]int  // what the old server has, by name
+	open      string          // the connection that is open
 	perSecond int
 	running   string // "website name" of the copy that runs
 	stop      bool
@@ -122,6 +123,8 @@ func (p *peer) CopyMail(ctx context.Context, id string, in hostaccounts.MailCopy
 		return hostaccounts.MailMove{}, hostaccounts.ErrMailCopyBusy
 	case p.open != in.Migration:
 		return hostaccounts.MailMove{}, hostaccounts.ErrMailMoveEnded
+	case p.finished[in.Name]:
+		return hostaccounts.MailMove{}, hostaccounts.ErrMailCopyNotReady
 	}
 	p.running, p.stop = id+" "+in.Name, false
 	done := make(chan struct{})
@@ -699,6 +702,27 @@ func TestSuspendedWebsite(t *testing.T) {
 		r.want(shop, State{Names: []string{"info"}})
 		wait(time.Hour)
 		r.over(shop)
+	})
+}
+
+// A mailbox whose move was finished while its copy waited is left at the first
+// answer, and the others are copied.
+func TestAFinishedMailboxIsLeft(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newPeer()
+		p.found = map[string]int{"info": 60, "sales": 60}
+		r := start(t, t.TempDir(), p)
+		defer r.quit()
+		r.begin(shop, second, "info", "sales")
+		r.want(shop, State{Names: []string{"info", "sales"}, Waiting: WaitConnection})
+		p.do(func() { p.finished = map[string]bool{"info": true}; p.asked = nil })
+		r.begin(shop, first, "sales")
+		r.want(shop, State{Names: []string{"sales"}})
+		wait(2 * time.Hour)
+		r.over(shop)
+		if asked := p.names(); !slices.Equal(asked, []string{"info", "sales"}) || p.copied(shop, "info") != "none" || p.copied(shop, "sales") != "60 of 60 done" {
+			t.Fatalf("%q, info %s, sales %s", asked, p.copied(shop, "info"), p.copied(shop, "sales"))
+		}
 	})
 }
 

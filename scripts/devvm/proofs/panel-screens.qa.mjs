@@ -142,6 +142,7 @@ try {
   await by("record-dialog").waitFor({ state: "detached" });
   await shoot("dns-zone");
 
+  const other = await make(`other-${domain}`);
   const mailHost = guest("mail-host");
   if (mailHost) {
     console.log(`## Its email, on the real mail server ${mailHost}`);
@@ -229,13 +230,33 @@ try {
     const resumed = await state("active");
     check("the website is resumed", resumed.status === 200, `HTTP ${resumed.status} ${resumed.text.slice(0, 200)}`);
     await page.reload();
+    await by("open-delete-mailbox").waitFor();
+    // Once this page is open, another website makes a forwarder to the mailbox.
+    const theirs = `/api/v1/websites/sites/${other.account_id}/email`, seen = { expected_revision: (await siteOf(other.account_id)).revision };
+    const theirOn = await call("POST", `${theirs}/enable`, { ...seen, allowance_mb: 100 });
+    const theirForwarder = await call("POST", `${theirs}/forwarders`, { ...seen, name: "orders", to: [`info@${domain}`] });
+    check("another website passes mail on to the mailbox", theirOn.status === 200 && theirForwarder.status === 200, `HTTP ${theirOn.status} ${theirForwarder.status} ${theirForwarder.text.slice(0, 200)}`);
     await by("open-delete-mailbox").click();
     const goesToo = await by("goes-too").innerText();
     check("deleting the mailbox names the catch-all and the forwarder that go with it", goesToo.includes("catch-all is turned off") && goesToo.includes(`sales@${domain}`), goesToo);
+    const alsoLost = await by("named-elsewhere").innerText();
+    check("and says that the other website's mail is lost with it", alsoLost.includes(`passes mail on to this mailbox: ${other.domain}.`) && /cannot become a forwarder/.test(alsoLost), alsoLost);
     await shoot("email-delete-mailbox");
     await by("delete-mailbox-dialog-confirm").click();
     await by("no-mailboxes").waitFor();
     check("and that is what happens", (await by("no-forwarders").count()) === 1 && (await by("email-catch-all").getAttribute("data-on")) === "false");
+    const missing = await by("missing-addresses").innerText();
+    check("then the page names the address and whose forwarder leads to it", missing.includes(`info@${domain}`) && missing.includes(`From a forwarder of ${other.domain}`), missing);
+    await by("open-new-forwarder").click();
+    await by("forwarder-name").fill("info");
+    await by("forwarder-to").fill("someone@outside.example.org");
+    await by("forwarder-dialog-confirm").click();
+    const taken = await by("forwarder-dialog-problem").innerText();
+    check("and the name cannot become a forwarder", taken.includes(`A forwarder of ${other.domain} already passes mail on to this address`), taken);
+    await shoot("email-forwarder-elsewhere");
+    await by("forwarder-dialog").getByRole("button", { name: "Cancel" }).click();
+    const theirOff = await call("POST", `${theirs}/disable`, { ...seen, domain: other.domain });
+    check("the other website's email is off again", theirOff.status === 200, `HTTP ${theirOff.status} ${theirOff.text.slice(0, 200)}`);
     await by("open-disable-email").click();
     await by("disable-domain").fill(domain);
     await shoot("email-turn-off");
@@ -248,7 +269,6 @@ try {
 
   console.log("## Its customers, from the website's own page");
   const customer = `qacust${run}`;
-  const other = await make(`other-${domain}`);
   const login = await call("POST", "/api/v1/session/customers", { username: customer, websites: [other.account_id] });
   check("a customer login for another website is made", login.status < 300, `HTTP ${login.status} ${login.status < 300 ? "" : login.text.slice(0, 200)}`);
   await page.goto(`${origin}/websites/sites/${id}`);

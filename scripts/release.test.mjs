@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -275,4 +275,16 @@ test("the release is built with the Go and Node versions the source checks use",
     assert.ok(checked.length >= 1, `${key} in source-checks.yml`);
     assert.deepEqual([...new Set(checked)], built, `${key}: release.yml builds with ${built}, source-checks.yml tests ${checked}`);
   }
+});
+
+test("the release holds every program the installer installs", () => {
+  const install = readFileSync(new URL("install/install.sh", import.meta.url), "utf8");
+  const build = readFileSync(new URL("install/build-release.sh", import.meta.url), "utf8");
+  const programs = install.match(/^readonly PROGRAMS=\(([^)]+)\)$/m)[1].split(" ");
+  const built = build.match(/^for program in (.+); do$/m)[1].split(" ");
+  const copied = [...build.match(/^cp -- (.+) "\$root\/bin\/"$/m)[1].matchAll(/"\$HERE\/([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([...built, ...copied].sort(), [...programs].sort());
+  for (const name of built) assert.ok(existsSync(new URL(`../cmd/${name}/main.go`, import.meta.url)), name);
+  // The programs that the broker looks for in the installed folder.
+  for (const name of ["sifruno-files", "sifruno-mailcopy", "sifruno-update"]) assert.ok(programs.includes(name), name);
 });

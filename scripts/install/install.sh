@@ -20,11 +20,13 @@ readonly BIN_DIR="$PREFIX/bin"
 readonly UI_DIR="$PREFIX/ui"
 # sifruno-files is the file manager's helper: the broker runs it as a site's
 # own user and checks it before each run (root's, 0755, one link, in these
-# root-owned folders). sifruno-update and get.sh update the server from the
-# panel: the broker's update operation starts sifruno-update, which runs this
-# release's get.sh for the release the panel's admin chose; the broker
-# checks both the same way before it starts them.
-readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-update sifruno-rollback get.sh)
+# root-owned folders). sifruno-mailcopy adds the old mail of a mailbox that
+# was moved here: the broker starts it in a unit of its own, as a user that
+# exists only while it runs. sifruno-update and get.sh update the server from
+# the panel: the broker's update operation starts sifruno-update, which runs
+# this release's get.sh for the release the panel's admin chose. The broker
+# checks each of these the same way before it starts it.
+readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-mailcopy sifruno-update sifruno-rollback get.sh)
 readonly BROKER_STATE=/var/lib/sifruno-broker
 # The options this run was given, which an update from the panel passes to
 # the next release's install.sh, and sifruno-update's status and log.

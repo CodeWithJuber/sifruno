@@ -6,8 +6,8 @@
 #   artifacts/release/sifruno-linux-amd64.tar.gz.sha256
 #
 # The tarball unpacks to sifruno-linux-amd64/ with bin/ (sifruno, hostbroker,
-# hostsetup, panelctl, sifruno-files, sifruno-rollback and sifruno-update with the
-# get.sh it runs), ui/ (the built panel), phpmyadmin/
+# hostsetup, panelctl, sifruno-files, sifruno-mailcopy, sifruno-rollback and
+# sifruno-update with the get.sh it runs), ui/ (the built panel), phpmyadmin/
 # (phpMyAdmin's configuration and sign-in script), email/ (the mail
 # server's setup and its nightly copies), install.sh and a
 # SHA256SUMS of those files. Set SIFRUNO_RELEASE_OUT to write somewhere else.
@@ -77,8 +77,9 @@ mkdir -p "$root/bin"
 
 echo "Building the programs (linux/amd64, CGO off, -trimpath)"
 # sifruno-files is the file manager's helper, which the broker runs as a
-# site's user (internal/sitefiles).
-for program in sifruno hostbroker hostsetup panelctl sifruno-files; do
+# site's user (internal/sitefiles), and sifruno-mailcopy the program that adds
+# old mail to a mailbox that was moved here (internal/mailcopy).
+for program in sifruno hostbroker hostsetup panelctl sifruno-files sifruno-mailcopy; do
   (cd "$REPO" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags "$stamp" -o "$root/bin/$program" "./cmd/$program")
 done

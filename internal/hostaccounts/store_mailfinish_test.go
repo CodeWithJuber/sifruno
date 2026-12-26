@@ -297,7 +297,7 @@ func TestMailFinishEndsACopyThatSlippedIn(t *testing.T) {
 	}
 	stuck := p.s.copies.begin(context.Background(), p.a.ID, "info")
 	if state, err := finish(); err != ErrMailFinishKey || state != "info begun" || p.keys("info") != 1 || p.kept("info") != "key" || context.Cause(stuck.ctx) == nil {
-		t.Error("one that cannot be ended: ", err, state, p.kept("info"))
+		t.Fatal("one that cannot be ended: ", err, state, p.kept("info"))
 	}
 	p.s.copies.finish(stuck)
 	p.edit(t, func(r *mailMoveRecord) { r.Mailboxes[0].Finish = "" })
@@ -317,7 +317,7 @@ func TestMailFinishEndsACopyThatSlippedIn(t *testing.T) {
 	}
 	m, err := p.copy()
 	if err != nil || m.Mailboxes[0].Copy.Problem != CopyAsked || m.Mailboxes[0].Finish == "" {
-		t.Errorf("the copy: %+v %v", m, err)
+		t.Fatalf("the copy: %+v %v", m, err) // without its second batch nobody finishes
 	}
 	if err = <-done; err != nil || state != "info done" || p.keys("info") != 0 || p.kept("info") != "copy" || p.imap.appends != 2 {
 		t.Errorf("%v; %s, %d keys, kept %s, %d batches", err, state, p.keys("info"), p.kept("info"), p.imap.appends)

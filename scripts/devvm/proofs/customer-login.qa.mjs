@@ -85,10 +85,10 @@ async function controlsOn(page, base, accountId) {
   const counts = {};
   const count = async (...ids) => { for (const id of ids) counts[id] = await page.getByTestId(id).count(); };
   await page.goto(base + "/websites");
-  await page.getByTestId("websites-count").filter({ hasText: "website" }).waitFor();
+  await shows(page, page.getByTestId("websites-count").filter({ hasText: "website" }));
   await count("new-website-link", "move-website-link", "static-sites-link");
   await page.goto(base + `/websites/sites/${accountId}/settings`);
-  await page.getByTestId("site-settings").waitFor();
+  await shows(page, "site-settings");
   await count("site-action-php", "use-current-folder", "change-state", "delete-website");
   await page.goto(base + `/websites/sites/${accountId}/backups`);
   // The backups, or the problem that says why they could not be read.
@@ -114,7 +114,7 @@ async function context(viewport = { width: 1440, height: 900 }) {
 // for a busy server; the page then says so and offers "Try again", which this
 // presses as a person would.
 async function shows(page, ready) {
-  const part = page.getByTestId(ready).first();
+  const part = (typeof ready === "string" ? page.getByTestId(ready) : ready).first();
   const again = page.getByRole("button", { name: "Try again", exact: true }).first();
   for (let tries = 0; tries < 5; tries++) {
     await part.or(again).first().waitFor({ timeout: 120_000 });
@@ -175,9 +175,9 @@ try {
   // the sites existed; opening Websites first, as an admin would, makes
   // Customers read it again.
   await admin.getByTestId("nav-websites").click();
-  await admin.getByTestId("websites-count").filter({ hasText: "website" }).waitFor();
+  await shows(admin, admin.getByTestId("websites-count").filter({ hasText: "website" }));
   await admin.getByTestId("nav-customers").click();
-  await admin.getByTestId("customers").waitFor();
+  await shows(admin, "customers");
   check("Customers opens the customer logins page at /customers", path(admin) === "/customers");
   // The menu folds the older screens under More since e3c28a4.
   const accountsHidden = !(await admin.getByTestId("nav-accounts").isVisible());
@@ -242,7 +242,7 @@ try {
   check("setup signs the customer in and ends on the welcome", path(cust) === "/setup");
   await cust.getByTestId("setup-welcome-websites").click();
   await cust.waitForURL((url) => url.pathname === "/websites", { timeout: 60_000 });
-  await cust.getByTestId("websites-count").filter({ hasText: "website" }).waitFor();
+  await shows(cust, cust.getByTestId("websites-count").filter({ hasText: "website" }));
   check("the welcome's first button opens Websites", path(cust) === "/websites");
   const again = await call(cust, "POST", "/api/v1/session/customer-setup/begin", { token: linkPath.split("#")[1] });
   check("the setup link works only once", again.status === 404, `HTTP ${again.status}`);
@@ -257,7 +257,7 @@ try {
   check(`the customer's list shows ${siteA.domain} and not ${siteB.domain}`, (await cust.getByText(siteA.domain).count()) > 0 && (await cust.getByText(siteB.domain).count()) === 0);
   await cust.screenshot({ path: join(outDir, "1440-customer-websites.png") });
   await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}`);
-  await cust.getByText(siteA.domain).first().waitFor();
+  await shows(cust, cust.getByText(siteA.domain));
   check("the customer opens its own website's page", true);
 
   console.log("## Customer: only what it can use");
@@ -568,7 +568,7 @@ try {
   const phone = await context({ width: 390, height: 844 });
   await phone.ctx.addCookies(await cust.context().cookies());
   await phone.page.goto(customerOrigin + "/websites", { waitUntil: "domcontentloaded", timeout: 60_000 });
-  await phone.page.getByTestId("websites-count").filter({ hasText: "website" }).waitFor();
+  await shows(phone.page, phone.page.getByTestId("websites-count").filter({ hasText: "website" }));
   check("the customer's Websites has no horizontal overflow at 390", await noOverflow(phone.page));
   await phone.page.screenshot({ path: join(outDir, "390-customer-websites.png") });
 
@@ -616,7 +616,7 @@ try {
   await admin.getByTestId("view-as-banner").waitFor();
   const banner = await admin.getByTestId("view-as-banner").innerText();
   check("viewing as the customer shows a banner naming whose account it is", banner.includes(customer) && banner.includes("recorded as yours"), banner);
-  await admin.getByTestId("websites-count").filter({ hasText: "website" }).waitFor();
+  await shows(admin, admin.getByTestId("websites-count").filter({ hasText: "website" }));
   check("while viewing, the admin sees only the customer's website", (await admin.getByTestId("websites-count").innerText()).trim() === "1 website");
   check("while viewing, New website is not offered", (await admin.getByTestId("new-website-link").count()) === 0);
   const adminMenu = await admin.locator('[data-slot="sidebar-menu-button"]').evaluateAll((items) => items.map((i) => i.textContent.trim()));
@@ -631,7 +631,7 @@ try {
   check("the banner fits at 390 with no horizontal overflow", await noOverflow(phoneAdmin.page));
   await phoneAdmin.page.screenshot({ path: join(outDir, "390-admin-view-as.png") });
   await admin.getByTestId("end-view-as").click();
-  await admin.getByTestId("customers").waitFor();
+  await shows(admin, "customers");
   check("Back to admin view ends viewing and returns to Customers", (await admin.getByTestId("view-as-banner").count()) === 0 && path(admin) === "/customers");
   const both = JSON.parse((await call(admin, "GET", "/api/v1/websites/sites")).text).sites.length;
   check("the admin sees every website again", both >= 2, String(both));
@@ -645,7 +645,7 @@ try {
   await admin.getByTestId("open-change-password").waitFor();
   check("the admin's menu has Account, with the same password change", (await admin.getByTestId("nav-account").count()) === 1 && (await admin.getByTestId("account-websites-list").count()) === 0);
   await admin.goto(origin + "/customers");
-  await admin.getByTestId("customers").waitFor();
+  await shows(admin, "customers");
 
   // Turning a login off is in the row's menu and asks first since 5bdd20d.
   console.log("## Admin: turn the login off");

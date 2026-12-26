@@ -170,6 +170,14 @@ func TestCPanelSource(t *testing.T) {
 			t.Errorf("%q: %q %v", via, host, moved)
 		}
 	}
+	// A DirectAdmin backup file is no cPanel.
+	f.runner.store.mu.Lock()
+	m := f.runner.store.jobs[len(f.runner.store.jobs)-1].Migration
+	m.Via, m.SourceHost = hostaccounts.ViaArchive, sourceName(hostaccounts.Migration{Via: hostaccounts.ViaArchive, Archive: &hostaccounts.MigrationArchive{Panel: hostaccounts.PanelDirectAdmin}})
+	f.runner.store.mu.Unlock()
+	if host, moved := f.runner.CPanelSource(account, job.Domain); moved || host != "" {
+		t.Errorf("DirectAdmin file: %q %v", host, moved)
+	}
 	// Under another domain it has none of the old server's addresses.
 	for _, c := range [][2]string{{"other", job.Domain}, {account, "other.example.test"}} {
 		if host, moved := f.runner.CPanelSource(c[0], c[1]); moved || host != "" {

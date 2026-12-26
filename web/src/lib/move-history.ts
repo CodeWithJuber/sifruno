@@ -80,7 +80,7 @@ export interface MoveLine {
   domain: string;
   // The hosting account's name here: the move makes it, with the old account's name.
   account: string;
-  // The old server's name, or "a cPanel backup file", in the server's words.
+  // The old server's name, or "a cPanel (or DirectAdmin) backup file", in the server's words.
   from: string;
   title: string;
   origin: string;
@@ -107,7 +107,8 @@ export interface MoveLine {
   stale?: boolean;
 }
 
-const archive = "a cPanel backup file";
+// The server's two names for a move from an uploaded file.
+export const fromBackupFile = (sourceHost: string) => sourceHost === "a cPanel backup file" || sourceHost === "a DirectAdmin backup file";
 // The server says the same restart words for every website job (job.go
 // restartWhat, restartWhy, restartNext: "being created", "the job", "create
 // it again"); a move's line says them for a move. The server's own words
@@ -153,7 +154,7 @@ export function moveLine(job: ListedJob): MoveLine | undefined {
   if (job.state === "failed") {
     const stopped = job.error?.what === restartWhat;
     return { ...base, state: stopped ? "stopped" : "failed", label: stopped ? "Stopped" : "Failed", tone: stopped ? "warning" : "danger", open: "See what happened", problem: failure(job),
-      detail: !holdsSlot(job) ? "" : from === archive ? "The server is still deleting the uploaded backup file." : "The server is still removing its key from the old server." };
+      detail: !holdsSlot(job) ? "" : fromBackupFile(from) ? "The server is still deleting the uploaded backup file." : "The server is still removing its key from the old server." };
   }
   // The website was deleted from its page since: the server refuses the
   // move's last steps now (migrate.go migrationJob answers 409).
@@ -161,7 +162,7 @@ export function moveLine(job: ListedJob): MoveLine | undefined {
     detail: "The website was deleted from this server after the move, so its last steps no longer apply." };
   if (comparingNow(job)) return { ...base, state: "comparing", label: "Comparing", tone: "info", open: "Open the move", detail: comparingText };
   if (holdsSlot(job)) return { ...base, state: "finishing", label: "Finishing", tone: "info", open: "Open the move",
-    detail: from === archive ? "Copied. Its last step deletes the uploaded backup file." : "Copied. Its last step removes the move's key from the old server." };
+    detail: fromBackupFile(from) ? "Copied. Its last step deletes the uploaded backup file." : "Copied. Its last step removes the move's key from the old server." };
   if (m.gate === "ready") return { ...base, state: "ready", label: "Ready for Cutover", tone: "success", open: "Open the move", detail: moveStatus(job, m.gate) };
   return { ...base, state: "copied", label: "Copied", tone: "success", open: "Its last steps", detail: moveStatus(job, m.gate) };
 }

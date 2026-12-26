@@ -11,8 +11,9 @@ import (
 	"sifruno/internal/hostaccounts"
 )
 
-// "Move a website here" from a cPanel backup file (docs/migration-design.md):
-// the admin uploads the cpmove-USER.tar.gz the old host made, and the panel
+// "Move a website here" from a cPanel or DirectAdmin backup file
+// (docs/migration-design.md): the admin uploads the file the old host made,
+// and the panel
 // streams it to the broker (OpenArchiveMigration), which keeps it root-only
 // for the move and answers what it holds and what will not move. From
 // there the move is a migration like one from a server: the source is the
@@ -64,8 +65,8 @@ func registerMigrationArchive(mux *routeMux, a huma.API, o Options) {
 		_ = json.NewEncoder(w).Encode(out.Body)
 	})
 	problem := map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{Type: "object"}}}
-	upload := &huma.Operation{OperationID: "upload-migration-archive", Method: http.MethodPost, Path: migrationArchivePath, Summary: "Upload a cPanel backup file to move its website here",
-		Description: "The body is the backup file's own bytes (application/octet-stream: cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz) with a Content-Length of at most 32 GiB. The account service keeps it, root's only, for 24 hours and reads it; the answer is a migration source whose archive says what it holds and what will not move. Admin session with Origin and CSRF; not an API token.",
+	upload := &huma.Operation{OperationID: "upload-migration-archive", Method: http.MethodPost, Path: migrationArchivePath, Summary: "Upload a cPanel or DirectAdmin backup file to move its website here",
+		Description: "The body is the backup file's own bytes (application/octet-stream: a cPanel cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz, or a DirectAdmin user.ADMIN.NAME.tar.gz; which it is, the account service reads from the file) with a Content-Length of at most 32 GiB. The account service keeps it, root's only, for 24 hours and reads it; the answer is a migration source whose archive says what it holds and what will not move. Admin session with Origin and CSRF; not an API token.",
 		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}},
 		Responses: map[string]*huma.Response{
 			"200": {Description: "The backup file as a migration source.", Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Type: "object"}}}},

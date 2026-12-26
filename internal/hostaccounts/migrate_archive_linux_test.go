@@ -283,3 +283,79 @@ func TestArchiveWaitsForTheRoomOfTheOneBefore(t *testing.T) {
 	}
 	archiveRecord(t, m, fixtureArchive(t, "cpmove-fixtureacct", nil))
 }
+
+// A DirectAdmin backup's website is staged as the home's public_html, with
+// the old path a link to it, and its dump is the one the database step loads.
+func TestArchiveFilesStageADirectAdminBackup(t *testing.T) {
+	m, f, _ := testMigrator(t)
+	rec := archiveRecord(t, m, directAdminArchive(t, nil))
+	l := backupLeftover{Op: strings.Repeat("6", 32)}
+	if _, err := m.Files(context.Background(), rec, "/home/fixtureacct", engineRecord(filepath.Dir(m.e.dir)), 1, l, noProtection(t)); err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	staged := filepath.Join(m.e.stage, l.Op, "files")
+	if b, err := os.ReadFile(filepath.Join(staged, "public_html", "index.php")); err != nil || string(b) != "<?php echo 1;\n" {
+		t.Fatalf("index.php: %q %v", b, err)
+	}
+	if target, err := os.Readlink(filepath.Join(staged, "domains/fixture.test/public_html")); err != nil || target != "../../public_html" {
+		t.Fatalf("the old path: %q %v", target, err)
+	}
+	if !slices.ContainsFunc(f.ran, func(c ranCommand) bool { return c.path == cpPath }) {
+		t.Fatal("cp did not run")
+	}
+	stage := t.TempDir()
+	if err := os.Mkdir(filepath.Join(stage, "db"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.archiveDump(context.Background(), rec, stage, "fixtureacct_wp"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(stage, "db", "fixtureacct_wp.sql")); err != nil || string(b) != "CREATE TABLE t (id int);\n" {
+		t.Fatalf("dump: %q %v", b, err)
+	}
+}
+
+// An .htaccess above where a DirectAdmin website was is not lost without a
+// word: the plan's check and the files step refuse it, as one in a cPanel
+// home.
+func TestDirectAdminHtaccessAboveTheWebsiteIsSeen(t *testing.T) {
+	for _, name := range []string{"domains/fixture.test/.htaccess", "domains/.htaccess"} {
+		m, _, _ := testMigrator(t)
+		rec := archiveRecord(t, m, directAdminArchive(t, map[string]string{name: "Require ip 192.0.2.1\n"}))
+		rec.Archive.Panel = PanelDirectAdmin
+		_, above, err := m.Preflight(context.Background(), rec, "/home/fixtureacct", backupLeftover{Op: strings.Repeat("7", 32)})
+		if err != nil || !above {
+			t.Fatalf("%s: the plan's check: %v %v", name, above, err)
+		}
+		_, err = m.Files(context.Background(), rec, "/home/fixtureacct", engineRecord(filepath.Dir(m.e.dir)), 1, backupLeftover{Op: strings.Repeat("8", 32)}, noProtection(t))
+		var failed *MigrationError
+		if !errors.As(err, &failed) || failed.Step != "tier" {
+			t.Fatalf("%s: the files step: %v", name, err)
+		}
+	}
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, directAdminArchive(t, nil))
+	rec.Archive.Panel = PanelDirectAdmin
+	if _, above, err := m.Preflight(context.Background(), rec, "/home/fixtureacct", backupLeftover{Op: strings.Repeat("9", 32)}); err != nil || above {
+		t.Fatalf("a backup with none: %v %v", above, err)
+	}
+}
+
+// AuthUserFile names the website by its old path, which is a link here.
+func TestDirectAdminPasswordFileUnderTheOldPath(t *testing.T) {
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, directAdminArchive(t, map[string]string{
+		"domains/fixture.test/public_html/private/.htaccess": "AuthType Basic\nAuthName \"Staff\"\nAuthUserFile /home/fixtureacct/domains/fixture.test/public_html/private/.htpasswd\nRequire valid-user\n",
+		"domains/fixture.test/public_html/private/.htpasswd": "u:$apr1$abcdefgh$0123456789012345678901\n",
+		"domains/fixture.test/public_html/a/.htaccess":       "",
+	}))
+	rec.Archive.Panel = PanelDirectAdmin
+	var got SiteProtection
+	_, err := m.Files(context.Background(), rec, "/home/fixtureacct", engineRecord(filepath.Dir(m.e.dir)), 1, backupLeftover{Op: strings.Repeat("a", 32)}, func(p SiteProtection) error { got = p; return nil })
+	if err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	if len(got.Users) != 1 {
+		t.Fatalf("protection: %+v", got)
+	}
+}

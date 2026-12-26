@@ -605,9 +605,12 @@ func run() error {
 	// itself. Its history is not worth stopping the panel for.
 	var resourceUse *siteuse.Monitor
 	if *accountsSocket != "" {
-		resourceUse, err = siteuse.New(siteuse.Config{Dir: filepath.Join(dir, "resource-use"), Accounts: hostaccounts.NewClient(*accountsSocket), Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "CPU and memory record: the history cannot be kept, so only current use is shown:", err)
+		// An error of its own: this one must not become the panel's on the way
+		// out.
+		var recordErr error
+		resourceUse, recordErr = siteuse.New(siteuse.Config{Dir: filepath.Join(dir, "resource-use"), Accounts: hostaccounts.NewClient(*accountsSocket), Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
+		if recordErr != nil {
+			fmt.Fprintln(os.Stderr, "CPU and memory record: the history cannot be kept, so only current use is shown:", recordErr)
 		}
 	}
 	server.Handler = api.New(api.Options{ResourceUse: resourceUse, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})

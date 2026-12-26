@@ -108,7 +108,7 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
   const connect = async (source: GitSource) => {
     const ok = await change.run("connect", "The Git settings were not saved.", () => reading(connectGit(site.account_id, source)), (next) => {
       read.replace(next); setRun(undefined);
-      return needsKey(next.source) ? "Saved. For a private repository, add the key below to it. Then deploy." : "Saved. Deploy to put the files on the website.";
+      return needsKey(next.source) ? "Saved. For a private repository, add this website's key to it first. Then deploy." : "Saved. Deploy to put the files on the website.";
     });
     if (ok) setDialog(undefined);
   };

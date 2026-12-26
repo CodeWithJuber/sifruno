@@ -946,4 +946,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh customer-resellers` on the same VM, 
 
 Not run: a reseller who makes websites (that is `proof.sh reseller-websites`), and an update back to a release without resellers.
 
+## A reseller makes websites, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh reseller-websites` on the same VM, light and dark, both directions, at 1440 and 390 px. An admin [let a reseller have two websites, on one of two plans](reseller-websites-vm/1440-light-ltr-make-reseller.webp). The reseller made [a PHP website for its customer](reseller-websites-vm/1440-light-ltr-job-ready.webp), who made a file on it that the website served. The plan's limits were read from the website's systemd slice and its disk quota, not from the panel. At its number the reseller was told to ask the host, and the server refused a third website. It also refused the other plan, no plan, a disk limit of its own, a customer that is not the reseller's, and [a name under or above another customer's domain](reseller-websites-vm/390-light-ltr-new-website-refused.webp), without saying whose it is. The panel was stopped and started while a second website was being made, and that website was made all the same. The reseller then gave it to its customer. 80 checks passed, none failed: [transcript](reseller-websites-vm/transcript.txt).
+
+Not run: a WordPress website or one with a database made by a reseller, and two resellers at once.
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

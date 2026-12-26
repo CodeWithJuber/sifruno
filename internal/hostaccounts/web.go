@@ -86,8 +86,9 @@ const sitePHPChildren = 4
 // OpenLiteSpeed's name rules (usernames may hold underscores; names may not).
 func siteName(id string) string { return "u" + id[:31] }
 
-// softQuotaMiB leaves a warning margin under the hard limit.
-func softQuotaMiB(hard int) int { return hard - hard/10 }
+// SoftQuotaMiB leaves a warning margin under the hard limit. The panel reads
+// it to tell whether a website fits a disk limit.
+func SoftQuotaMiB(hard int) int { return hard - hard/10 }
 
 // servedWeb is the web state webSites renders for a record, and whether it
 // lists the site at all: live, and not being deleted. A web change in

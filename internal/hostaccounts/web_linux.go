@@ -373,7 +373,7 @@ func (n *linuxSystem) GrantWebAccess(_ context.Context, r record) error {
 
 // setQuota sets the hard limit and a soft limit 10% lower; 0 removes both.
 func (n *linuxSystem) setQuota(ctx context.Context, uid, hardMiB int) error {
-	limit := fmt.Sprintf("limit -u bsoft=%dm bhard=%dm %d", softQuotaMiB(hardMiB), hardMiB, uid)
+	limit := fmt.Sprintf("limit -u bsoft=%dm bhard=%dm %d", SoftQuotaMiB(hardMiB), hardMiB, uid)
 	_, e := n.command(ctx, xfsQuota, "-x", "-c", limit, n.opts.HomesDir)
 	return e
 }

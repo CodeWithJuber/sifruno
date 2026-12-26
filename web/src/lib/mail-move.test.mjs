@@ -175,6 +175,9 @@ test("without the WHM login the card asks for it again, and mail goes on over th
   assert.equal(at({ looked: true, looking: true }), "choose");
   assert.equal(at({ signedOut: true }), "sign_in");
   assert.equal(at({ signedOut: true, looked: true }), "sign_in");
+  // The login is back, and the look that shows it is on its way.
+  assert.equal(at({ signedOut: true, looking: true }), "looking");
+  assert.equal(at({ signedOut: true, looked: true, looking: true }), "choose");
   assert.equal(m.copyOver("one", { looked: false, signedOut: false }), undefined, "nobody knows yet whether its key works");
   assert.equal(m.copyOver("one", { looked: true, signedOut: false }), "one");
   assert.equal(m.copyOver("one", { looked: false, signedOut: true }), "one");
@@ -203,10 +206,18 @@ test("the card offers both ways to connect as the page that moves a website does
   assert.doesNotMatch(card + state + read("../MoveParts.tsx"), /(local|session)Storage/);
 });
 
-test("without the WHM login the connection stays, and a copy keeps it when someone signs in again", () => {
-  const state = read("../email/mail-move-state.ts");
-  assert.match(state, /if \(problem\.code === "signed_out"\) setSignedOut\(true\);/);
-  assert.match(state, /if \(!migration \|\| !all && isCopying\.current\) return "";/);
+test("signing in again gives the open connection its login, and makes and closes none", () => {
+  const state = read("../email/mail-move-state.ts"), card = read("../email/MailMoveCard.tsx");
+  assert.match(state, /if \(problem\.code === "signed_out" \|\| step === "look"\) setSignedOut\(problem\.code === "signed_out"\);/);
+  const signIn = state.match(/\n    signIn: async [\s\S]*?\n    \},/)[0];
+  assert.match(signIn, /await signInWHM\(source\.id, login, kind\);/);
+  assert.doesNotMatch(signIn, /connectWHM\(|openSource|cancelSource|closeSource|take\(|setSourceId/);
+  // Only Disconnect and Finish close a connection, and only the one shown.
+  assert.deepEqual(state.match(/(cancelSource|closeSource)\([^)]*\)/g), ["cancelSource(migration)", "closeSource(source.id)", "closeSource(source.id)"]);
+  // There, nothing on the card makes another connection.
+  const form = card.match(/stage === "sign_in" && source && <>[\s\S]*?\n    <\/>\}/)[0];
+  assert.match(form, /<WHMLoginForm form=\{whm\} server=\{source\.host\}[^\n]*move\.signIn\(login, whm\.secret, whm\.empty\)[^\n]*>\{disconnect\}<\/WHMLoginForm>/);
+  assert.doesNotMatch(form, /connectForm|switchWay|move\.connect/);
   assert.match(state, /if \(opened\.via === "server"\) \{ leave\(\); return; \}/, "that is no cPanel server");
 });
 

@@ -219,19 +219,18 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   const problem = failure && failure.step !== "finish" && <ProblemAlert problem={{ ...failure.problem, why: problemBody(failure.problem.what, failure.problem.why) }} testId="mail-move-problem" {...goOn()} />;
   const disconnect = source && <StopConfirm label="Disconnect" title="Disconnect from the old server?" busy={Boolean(busy)} onStop={() => void move.disconnect()} testId="mail-move-disconnect"
     what={`Sifruno's key is deleted, here and on ${source.host}. The mailboxes and the mail that are here stay. ${move.copying.on ? "The copy that is on then waits until someone connects again." : "To bring or copy more later, connect again."}`} />;
-  // The same two ways as for a website. One that was signed out is left with
-  // Disconnect, and otherwise the form is closed.
+  // The same two ways as for a website.
   const switchWay = () => { setWay(way === "whm" ? "ssh" : "whm"); setTouched(false); whm.setTouched(false); whm.empty(); move.switchWay(); };
-  const label = busy === "connect" ? "Connecting…" : failure?.step === "connect" ? "Try again" : "Connect", formProblem = (stage !== "sign_in" || failure?.step === "connect") && problem;
+  const label = busy === "connect" ? "Connecting…" : failure?.step === "connect" ? "Try again" : "Connect", again = failure?.step === "sign_in";
   const buttons = <>
     <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={switchWay} data-testid={way === "whm" ? "move-use-ssh" : "move-use-whm"}>{way === "whm" ? "No WHM login? Use SSH" : "Use the WHM login instead"}</Button>
-    {stage === "sign_in" ? disconnect : <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={move.dismiss} data-testid="mail-move-back">Cancel</Button>}
+    <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={move.dismiss} data-testid="mail-move-back">Cancel</Button>
   </>;
   const connectForm = way === "whm"
-    ? <WHMLoginForm form={whm} certificate={move.certificate} busy={Boolean(busy)} label={label} problem={formProblem} onConnect={(login) => void move.connectWHM(login, whm.secret, whm.empty)} onDismiss={move.dismissCertificate}>{buttons}</WHMLoginForm>
+    ? <WHMLoginForm form={whm} certificate={move.certificate} busy={Boolean(busy)} label={label} problem={problem} onConnect={(login) => void move.connectWHM(login, whm.secret, whm.empty)} onDismiss={move.dismissCertificate}>{buttons}</WHMLoginForm>
     : <form noValidate onSubmit={connect} className="flex flex-col gap-6" data-testid="mail-move-connect-form">
       <SSHAddressFields id="mail-move" host={host} port={port} onHost={setTyped} onPort={setPort} touched={touched} />
-      {formProblem}
+      {problem}
       <div className="flex flex-wrap gap-2">
         <BusyButton type="submit" busy={busy === "connect"} busyLabel="Connecting…" data-testid="move-connect">{label}</BusyButton>
         {buttons}
@@ -276,9 +275,9 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     </>)}
 
     {usable && stage === "sign_in" && source && <>
-      {failure?.step !== "connect" && problem}
-      <p className="text-sm wrap-anywhere" data-testid="mail-move-signed-out">To look at the mailboxes on <bdi translate="no">{source.host}</bdi> or to bring more, connect again.{ready && ` Mail can be copied without that until ${dateLabel(source.expires_at)}.`}</p>
-      {connectForm}
+      {!again && problem}
+      <p className="text-sm wrap-anywhere" data-testid="mail-move-signed-out">To look at the mailboxes on <bdi translate="no">{source.host}</bdi> or to bring more, sign in to WHM again.{ready && ` Mail can be copied without that until ${dateLabel(source.expires_at)}.`} If you have no WHM login any more, press Disconnect, then connect over SSH.</p>
+      <WHMLoginForm form={whm} server={source.host} certificate={move.certificate} busy={Boolean(busy)} label={busy === "sign_in" ? "Signing in…" : again ? "Try again" : "Sign in"} problem={again && problem} onConnect={(login) => void move.signIn(login, whm.secret, whm.empty)} onDismiss={move.dismissCertificate}>{disconnect}</WHMLoginForm>
     </>}
 
     {usable && stage === "confirm" && source?.via === "whm" && hostKey && <>

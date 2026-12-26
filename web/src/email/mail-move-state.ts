@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { batches, bringMailboxes, broughtWords, choicesOf, copyOver, disconnectedWords, getMailMove, keyToConfirm, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade, stageOf } from "@/lib/mail-move";
 import type { Choice, Choices, MailMove, MailMoveProblem, Seen } from "@/lib/mail-move";
-import { cancelSource, certificateToConfirm, confirmFingerprint, connectWHM, getSource, openSource } from "@/lib/migration-api";
+import { cancelSource, certificateToConfirm, confirmFingerprint, connectWHM, getSource, openSource, signInWHM } from "@/lib/migration-api";
 import type { MigrationSource, WHMCertificate, WHMLogin } from "@/lib/migration-api";
 import { getWebsiteEmail } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
@@ -32,10 +32,11 @@ function useSourceInAddress(): [string | undefined, (id: string | undefined) => 
   return [typeof raw === "string" && /^[a-f0-9]{32}$/.test(raw) ? raw : undefined, set];
 }
 
-export type MailMoveStep = "open" | "connect" | "confirm" | "look" | "bring" | "forward" | "disconnect" | "finish";
+export type MailMoveStep = "open" | "connect" | "sign_in" | "confirm" | "look" | "bring" | "forward" | "disconnect" | "finish";
 const failed: Record<MailMoveStep, string> = {
   open: "The connection to the old server could not be opened again.",
   connect: "Sifruno could not connect to the old server.",
+  sign_in: "Sifruno could not sign in to WHM on the old server.",
   confirm: "The fingerprint was not confirmed.",
   look: mailMoveFailed.look,
   bring: mailMoveFailed.bring,
@@ -56,10 +57,8 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   // The person asked for the form.
   const [asked, setAsked] = useState(false);
   // The panel no longer has this connection's WHM login: it restarted, or WHM
-  // refused the login. Mail is still copied over the connection. earlier is
-  // the one that a new sign-in took the place of.
+  // refused the login. Mail is still copied over the connection.
   const [signedOut, setSignedOut] = useState(false);
-  const earlier = useRef<string>(undefined);
   const [certificate, setCertificate] = useState<WHMCertificate>();
   const [fingerprint, setFingerprint] = useState("");
   const [seen, setSeen] = useState<Seen>();
@@ -100,9 +99,8 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const choices = look ? choicesOf(look, own) : {};
 
   // The connection is over, or was never one for this card.
-  const leave = () => { setSource(undefined); setSourceId(undefined); setFingerprint(""); setSeen(undefined); setSignedOut(false); };
+  const leave = () => { setSource(undefined); setSourceId(undefined); setFingerprint(""); setSeen(undefined); setSignedOut(false); setCertificate(undefined); };
   const take = (opened: MigrationSource) => {
-    if (source) earlier.current = source.id;
     setSource(opened); setSourceId(opened.id); setFingerprint(keyToConfirm(opened)); setSeen(undefined); setSignedOut(false);
   };
 
@@ -118,7 +116,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       const problem = words(mailMoveProblem(error, failed[step]));
       // The choices stay for the next connection.
       if (problem.code === "ended" || (problem.status === 404 && step !== "connect" && step !== "finish")) { leave(); setAsked(true); }
-      if (problem.code === "signed_out") setSignedOut(true);
+      if (problem.code === "signed_out" || step === "look") setSignedOut(problem.code === "signed_out");
       setFailure({ step, problem });
       return false;
     } finally {
@@ -132,8 +130,22 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     const next = await lookMailMove(id, email.revision, migration);
     // What it found may have been made or deleted since the page was read.
     if (mounted.current) await refresh();
-    if (mounted.current) { const now = { look: next, email, record: record.data }; setSeen(now); setLast(now); }
+    if (mounted.current) { const now = { look: next, email, record: record.data }; setSeen(now); setLast(now); setSignedOut(false); }
   });
+  // Sends a WHM login once. A certificate this server does not trust is no
+  // failure: it is shown to compare and trust, and the login was not sent.
+  const withLogin = (step: "connect" | "sign_in", send: () => Promise<void>) => {
+    setCertificate(undefined);
+    return run(step, async () => {
+      try {
+        await send();
+      } catch (error) {
+        const unconfirmed = certificateToConfirm(error);
+        if (!unconfirmed) throw error;
+        if (mounted.current) setCertificate(unconfirmed);
+      }
+    });
+  };
   const open = async (migration: string) => {
     let pinned = false;
     const ok = await run("open", async () => {
@@ -172,20 +184,6 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     take: (next) => { shown.current = next; replace(next); },
   });
 
-  // Closes the connection that a new sign-in took the place of. A copy that is
-  // on goes on over it, unless all is to be closed; what is left of it ends
-  // after its 24 hours. There is something to say only when its key is still
-  // on the old server.
-  const isCopying = useRef(false);
-  isCopying.current = record.data !== undefined && copyIsOn(record.data);
-  const closeEarlier = async (all: boolean): Promise<string> => {
-    const migration = earlier.current;
-    if (!migration || !all && isCopying.current) return "";
-    earlier.current = undefined;
-    const closed = await cancelSource(migration).catch(() => undefined);
-    return closed && !closed.removed_from_source ? `The earlier connection is closed. ${closed.detail}`.trim() : "";
-  };
-
   // Closes the connection to the old server, and says what became of the key.
   const closeSource = async (migration: string): Promise<string> => {
     const words = await cancelSource(migration).then(disconnectedWords, (error: unknown) => {
@@ -193,7 +191,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       throw error;
     });
     if (mounted.current) { leave(); setOwn({}); setAsked(false); }
-    return `${words} ${await closeEarlier(true)}`.trim();
+    return words;
   };
 
   return {
@@ -211,29 +209,27 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       const opened = await openSource(host, port);
       if (mounted.current) take(opened);
     }),
-    // Sends the WHM login once. A certificate this server does not trust is no
-    // failure: it is shown to compare and trust, and the login was not sent.
-    connectWHM: (login: WHMLogin, kind: Parameters<typeof connectWHM>[1], sent: () => void) => {
-      setCertificate(undefined);
-      return run("connect", async () => {
-        try {
-          const opened = (await connectWHM(login, kind)).source;
-          if (!mounted.current) return;
-          sent(); take(opened);
-        } catch (error) {
-          const unconfirmed = certificateToConfirm(error);
-          if (!unconfirmed) throw error;
-          if (mounted.current) setCertificate(unconfirmed);
-        }
+    connectWHM: (login: WHMLogin, kind: Parameters<typeof connectWHM>[1], sent: () => void) => withLogin("connect", async () => {
+      const opened = (await connectWHM(login, kind)).source;
+      if (!mounted.current) return;
+      sent(); take(opened);
+    }),
+    // Gives the login back to the connection that is open: its key stays, and
+    // so does every copy over it.
+    signIn: async (login: WHMLogin, kind: Parameters<typeof connectWHM>[1], sent: () => void) => {
+      if (!source) return;
+      let back = false;
+      await withLogin("sign_in", async () => {
+        const next = await signInWHM(source.id, login, kind);
+        if (!mounted.current) return;
+        sent(); setSource(next); back = true;
       });
+      if (back) await lookThrough(source.id);
     },
     confirm: async () => {
       if (!source || !fingerprint) return;
       const pinned = source.pinned_fingerprint === fingerprint || await run("confirm", async () => { const next = await confirmFingerprint(source.id, fingerprint); if (mounted.current) setSource(next); });
-      if (!pinned) return;
-      await lookThrough(source.id);
-      const left = await closeEarlier(false);
-      if (mounted.current && left) setNotice(left);
+      if (pinned) await lookThrough(source.id);
     },
     lookAgain: () => source ? lookThrough(source.id) : Promise.resolve(false),
     // Ten mailboxes at a time: those made stay when a later batch fails.

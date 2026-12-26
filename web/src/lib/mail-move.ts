@@ -269,12 +269,14 @@ export function notMade(problem: MailMoveProblem, done: number, total: number): 
 // ---- The connection to the old server ------------------------------------------
 
 // Where the card is. signedOut: the panel has the WHM login of this connection
-// no longer. The line to run on the old server stays in sight until a look got
-// through: that is what a first one most often fails for.
+// no longer, until a look shows that it is back. The line to run on the old
+// server stays in sight until a look got through: that is what a first one most
+// often fails for.
 export type MailMoveStage = "closed" | "connect" | "sign_in" | "confirm" | "looking" | "choose";
 export function stageOf({ source, asked, signedOut, looked, looking }: { source: boolean; asked: boolean; signedOut: boolean; looked: boolean; looking: boolean }): MailMoveStage {
   if (!source) return asked ? "connect" : "closed";
-  return signedOut ? "sign_in" : looked ? "choose" : looking ? "looking" : "confirm";
+  if (looking) return looked ? "choose" : "looking";
+  return signedOut ? "sign_in" : looked ? "choose" : "confirm";
 }
 
 // The connection that old mail can come over: one that a look got through.

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ProblemAlert } from "@/components/problem-alert";
 import { dateLabel } from "@/lib/api";
-import { checkOptionalSSHPort, checkSourceHost, checkSourcePort, checkWHMAddress, checkWHMSecret } from "@/lib/migration-api";
+import { checkOptionalSSHPort, checkSourceHost, checkSourcePort, checkWHMAddress, checkWHMPort, checkWHMSecret } from "@/lib/migration-api";
 import type { HostKey, MigrationSource, WHMCertificate, WHMLogin } from "@/lib/migration-api";
 import type { MovePhp, PhpChoice } from "@/lib/migration-php";
 import { problemBody } from "@/lib/move-page";
@@ -225,9 +225,10 @@ export function useWHMForm(address = "") {
 // trust is shown in it, to compare and trust, before the login is sent. The
 // one that was trusted stays pinned for this address: Try again and Connect
 // reuse it, and changing the address forgets it. children are the buttons
-// after its own.
-export function WHMLoginForm({ form, certificate, busy, label, problem, onConnect, onDismiss, children }: {
-  form: ReturnType<typeof useWHMForm>; certificate: WHMCertificate | undefined; busy: boolean; label: string; problem?: ReactNode; onConnect: (login: WHMLogin) => void; onDismiss: () => void; children?: ReactNode;
+// after its own. server: signing in again for the open connection to it, which
+// asks for no address and no SSH port.
+export function WHMLoginForm({ form, server, certificate, busy, label, problem, onConnect, onDismiss, children }: {
+  form: ReturnType<typeof useWHMForm>; server?: string; certificate: WHMCertificate | undefined; busy: boolean; label: string; problem?: ReactNode; onConnect: (login: WHMLogin) => void; onDismiss: () => void; children?: ReactNode;
 }) {
   const { login, secret, shown, touched, setSecret, setShown, setTouched, change } = form;
   // The certificate check replaces the Connect button that had focus, so
@@ -235,11 +236,12 @@ export function WHMLoginForm({ form, certificate, busy, label, problem, onConnec
   const certificateRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (certificate) certificateRef.current?.focus(); }, [certificate]);
   const secretId = secret === "token" ? "move-whm-token" : "move-whm-password";
-  const addressProblem = checkWHMAddress(login.address), secretProblem = checkWHMSecret(secret, secret === "token" ? login.token : login.password), sshPortProblem = checkOptionalSSHPort(login.ssh_port);
+  const addressProblem = server ? undefined : checkWHMAddress(login.address), secretProblem = checkWHMSecret(secret, secret === "token" ? login.token : login.password), sshPortProblem = server ? undefined : checkOptionalSSHPort(login.ssh_port);
+  const port = login.whm_port ?? "2087", portProblem = server ? checkWHMPort(port) : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTouched(true);
-    if (addressProblem || secretProblem || sshPortProblem) { focusFirst(Boolean(addressProblem) && "move-whm-address", Boolean(secretProblem) && secretId, Boolean(sshPortProblem) && "move-whm-ssh-port"); return; }
+    if (addressProblem || secretProblem || sshPortProblem || portProblem) { focusFirst(Boolean(addressProblem) && "move-whm-address", Boolean(secretProblem) && secretId, Boolean(sshPortProblem) && "move-whm-ssh-port", Boolean(portProblem) && "move-whm-port"); return; }
     onConnect(login);
   };
   const trust = (tls_fingerprint: string) => { change({ tls_fingerprint }); onConnect({ ...login, tls_fingerprint }); };
@@ -263,15 +265,15 @@ export function WHMLoginForm({ form, certificate, busy, label, problem, onConnec
       </AlertDescription>
     </Alert>}
     <FieldGroup>
-      <Field data-invalid={touched && Boolean(addressProblem)}>
+      {!server && <Field data-invalid={touched && Boolean(addressProblem)}>
         <FieldLabel htmlFor="move-whm-address">WHM address</FieldLabel>
         <FieldDescription id="move-whm-address-help">Such as server1.example.com:2087</FieldDescription>
         <Input id="move-whm-address" name="whm-address" value={login.address} onChange={(e) => change({ address: e.target.value, tls_fingerprint: "" })} inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" required
           aria-invalid={touched && Boolean(addressProblem)} aria-describedby={touched && addressProblem ? "move-whm-address-help move-whm-address-error" : "move-whm-address-help"} data-testid="move-whm-address" />
         {touched && addressProblem && <FieldError id="move-whm-address-error">{addressProblem}</FieldError>}
-      </Field>
+      </Field>}
       <FieldSet>
-        <FieldLegend variant="label">Sign in to WHM as root with</FieldLegend>
+        <FieldLegend variant="label">{server ? <>Sign in to WHM on <bdi translate="no" className="wrap-anywhere">{server}</bdi> as root with</> : "Sign in to WHM as root with"}</FieldLegend>
         <RadioGroup value={secret} onValueChange={(value) => { setSecret(value === "password" ? "password" : "token"); setShown(false); }} className="flex flex-col gap-2 sm:flex-row sm:gap-6">
           <Field orientation="horizontal"><RadioGroupItem value="token" id="move-whm-kind-token" data-testid="move-whm-kind-token" /><FieldLabel htmlFor="move-whm-kind-token" className="font-normal">An API token (recommended)</FieldLabel></Field>
           <Field orientation="horizontal"><RadioGroupItem value="password" id="move-whm-kind-password" data-testid="move-whm-kind-password" /><FieldLabel htmlFor="move-whm-kind-password" className="font-normal">Root's password</FieldLabel></Field>
@@ -291,7 +293,12 @@ export function WHMLoginForm({ form, certificate, busy, label, problem, onConnec
         </div>
         {touched && secretProblem && <FieldError id="move-whm-secret-error">{secretProblem}</FieldError>}
       </Field>
-      <details className="text-sm" open={Boolean(sshPortProblem && touched)}>
+      {server ? <Field data-invalid={touched && Boolean(portProblem)} className="max-w-40">
+        <FieldLabel htmlFor="move-whm-port">WHM's port</FieldLabel>
+        <Input id="move-whm-port" value={port} onChange={(e) => change({ whm_port: e.target.value.trim(), tls_fingerprint: "" })} inputMode="numeric" autoComplete="off"
+          aria-invalid={touched && Boolean(portProblem)} aria-describedby={touched && portProblem ? "move-whm-port-error" : undefined} data-testid="move-whm-port" />
+        {touched && portProblem && <FieldError id="move-whm-port-error">{portProblem}</FieldError>}
+      </Field> : <details className="text-sm" open={Boolean(sshPortProblem && touched)}>
         <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">SSH port, if it is not 22</summary>
         <Field data-invalid={touched && Boolean(sshPortProblem)} className="mt-3 max-w-40">
           <FieldLabel htmlFor="move-whm-ssh-port">SSH port</FieldLabel>
@@ -299,7 +306,7 @@ export function WHMLoginForm({ form, certificate, busy, label, problem, onConnec
             aria-invalid={touched && Boolean(sshPortProblem)} aria-describedby={touched && sshPortProblem ? "move-whm-ssh-port-error" : undefined} />
           {touched && sshPortProblem && <FieldError id="move-whm-ssh-port-error">{sshPortProblem}</FieldError>}
         </Field>
-      </details>
+      </details>}
     </FieldGroup>
     {problem}
     <div className="flex flex-wrap gap-2">

@@ -47,7 +47,7 @@ All four are plain variables in `wrangler.toml`. None of them is a secret.
 
 ## Before you deploy
 
-1. **Have a release.** The tag in `GET_SH_REF` must exist, and so must a published release for get.sh to install. A release is made by pushing a version tag, never by hand: see [CONTRIBUTING.md](../../../CONTRIBUTING.md#releases). get.sh asks GitHub for the latest one, so the one-liner installs whatever is published as latest.
+1. **Have a release.** The tag in `GET_SH_REF` must exist, and so must a published release for get.sh to install. A release is made by merging a "Release X.Y.Z" pull request, never by hand: see [CONTRIBUTING.md](../../../CONTRIBUTING.md#releases). get.sh asks GitHub for the latest one, so the one-liner installs whatever is published as latest.
 2. **Check the zone.** The Cloudflare account must hold the `hostlelo.com` zone. `get.hostlelo.com` must have no DNS record yet: Cloudflare cannot put a Custom Domain on a name that has a CNAME record.
 3. **Pin the script (recommended).** Set `GET_SH_REF` to the release tag, or to its full commit SHA. Set `GET_SH_SHA256` to the output of this command, run at that commit:
 

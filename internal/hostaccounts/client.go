@@ -785,11 +785,13 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 		case "mail_move_changed":
 			return mailboxError(ErrMailMoveChanged, failure.Mailbox)
 		case "mail_copy_busy":
-			return ErrMailCopyBusy
+			return mailboxError(ErrMailCopyBusy, failure.Mailbox)
 		case "mail_copy_not_ready":
 			return ErrMailCopyNotReady
 		case "mail_finish_key":
 			return mailboxError(ErrMailFinishKey, failure.Mailbox)
+		case "mail_finish_state":
+			return mailboxError(ErrMailFinishState, failure.Mailbox)
 		case "mail_move_not_started":
 			return ErrMailMoveNotStarted
 		case "mail_move_unsaved":

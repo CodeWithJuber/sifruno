@@ -2339,15 +2339,24 @@ suspended website, whose keys cannot remove themselves. Then each in turn:
 4. The key removes itself. Neither the broker's API key nor anyone else but the
    mailbox may do it. The broker then signs in with it: only when Stalwart
    answers 401 is it gone. An error, no answer, and the 403 of a mailbox that is
-   shut leave it open, with 503 `mail_finish_key` and the `mailbox`.
+   shut leave it open, with 503 `mail_finish_key` and the `mailbox`. So does
+   step 3 when Stalwart does not do it.
 5. Its file and what is kept for copying go. `copy` stays, which is the report.
 6. The record says `done`.
 
 A broker that is stopped anywhere in between leaves `begun`, and asking again
 does the steps once more. The key's file is there for as long as the key may
 open something. `TestMailFinishCutOffAnywhere` cuts before each write and each
-change at Stalwart, also with the change made and its answer lost. When this
-server's disk fails, the answer is 503 `mail_move_unsaved`.
+change at Stalwart, also with the change made and its answer lost.
+
+Other causes have their own answers. 503 `mail_move_unsaved`: this server's disk
+does not take a write. 503 `mail_finish_state`: the record or a file cannot be
+read; the log says which. For the file of a key, nobody here can then ask whether
+the key is gone. It ends 30 days after it was made, and Finish goes on once that
+file is right or was removed by hand. 409 `mail_copy_busy` with a `mailbox`: a
+copy began just before its `begun` and did not end when it was asked to. With a
+`mailbox` in the answer, that one is at `begun` and those before it are finished.
+Without one, nothing was begun.
 
 A key also counts as gone when it was refused from the start: it ended, or its
 mailbox is gone. What is kept for a mailbox that was deleted, or made anew under

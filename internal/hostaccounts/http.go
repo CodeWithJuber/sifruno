@@ -1136,6 +1136,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "mail_copy_not_ready", 409
 	case errors.Is(err, ErrMailFinishKey):
 		code, status = "mail_finish_key", 503
+	case errors.Is(err, ErrMailFinishState):
+		code, status = "mail_finish_state", 503
 	case errors.Is(err, ErrMailMoveNotStarted):
 		code, status = "mail_move_not_started", 503
 	case errors.Is(err, ErrMailMoveUnsaved):

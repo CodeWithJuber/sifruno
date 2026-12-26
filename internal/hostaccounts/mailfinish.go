@@ -41,9 +41,21 @@ type MailFinishInput struct {
 	Names            []string `json:"names"`
 }
 
-// ErrMailFinishKey: the mail server did not say that a mailbox's key is gone.
-// Those before it are finished, and this one is at FinishBegun.
-var ErrMailFinishKey = fmt.Errorf("%w: a copy key was not removed", ErrUnavailable)
+// The errors of a Finish name the mailbox (MailboxError) once one was begun:
+// it is at FinishBegun, and those before it are finished. Without a name
+// nothing was begun. That goes for ErrMailCopyBusy too, which names a mailbox
+// whose copy began just before and did not end when it was asked to.
+var (
+	// ErrMailFinishKey: the mail server did not say that a mailbox's key is
+	// gone, or did not take back what the copy taught the spam filter, which
+	// needs the key.
+	ErrMailFinishKey = fmt.Errorf("%w: a copy key was not removed", ErrUnavailable)
+	// ErrMailFinishState: this server cannot read what it keeps for the move,
+	// the record of the website's mailboxes or a mailbox's files. Without the
+	// file of a key nobody here can ask whether the key is gone. It ends 30
+	// days after it was made.
+	ErrMailFinishState = fmt.Errorf("%w: what is kept of a mailbox move cannot be read", ErrUnavailable)
+)
 
 func validMailFinish(in MailFinishInput) bool {
 	if in.ExpectedRevision == 0 || len(in.Names) == 0 || len(in.Names) > maxFinish {

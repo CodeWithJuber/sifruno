@@ -1,8 +1,10 @@
 package hostaccounts
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"time"
@@ -56,7 +58,8 @@ func (s *store) finishMailMove(ctx context.Context, id string, in MailFinishInpu
 	}
 	move, err := s.mailMoveOf(id, r.Account.Domain)
 	if err != nil {
-		return MailMove{}, ErrUnavailable
+		logCopy(id, "read the record of the moved mailboxes", err)
+		return MailMove{}, ErrMailFinishState
 	}
 	known := move
 	known.Mailboxes = slices.Clone(move.Mailboxes)
@@ -99,22 +102,23 @@ func (s *store) finishMailbox(ctx context.Context, move *mailMoveRecord, e *mail
 	// From here on no copy begins (copyOf). One that began since this request
 	// looked is ended, as in mailMoveForget.
 	if !s.copies.end(move.AccountID, e.Name, CopyAsked) {
-		return ErrMailFinishKey
+		return ErrMailCopyBusy
 	}
 	folder, err := s.copies.files.FindCopy(move.AccountID, e.Name)
 	if err != nil {
-		return ErrMailMoveUnsaved
+		logCopy(move.AccountID, "open a mailbox's folder", err)
+		return ErrMailFinishState
 	}
 	if folder != nil {
 		defer folder.dir.Close()
 		folder.step = s.copies.step
 		if err = s.removeCopyKey(ctx, *move, *e, folder); err != nil {
 			logCopy(move.AccountID, "remove a copy key", err)
-			return ErrMailFinishKey
+			return err
 		}
 		if err = s.forgetCopy(move.AccountID, *e, folder); err != nil {
 			logCopy(move.AccountID, "remove what was kept for copying", err)
-			return ErrMailMoveUnsaved
+			return err
 		}
 	}
 	e.Finish = FinishDone
@@ -124,13 +128,26 @@ func (s *store) finishMailbox(ctx context.Context, move *mailMoveRecord, e *mail
 	return nil
 }
 
+// finishDisk is the answer to an error of this server's disk.
+func finishDisk(err error) error {
+	if errors.Is(err, errKeptUnread) {
+		return fmt.Errorf("%w: %w", ErrMailFinishState, err)
+	}
+	return fmt.Errorf("%w: %w", ErrMailMoveUnsaved, err)
+}
+
 // removeCopyKey does what still needs the key, and then has it removed.
 // Without its file there is nothing to do: either an earlier try removed the
-// key, and the file after it, or the key was never kept, and nobody has it.
+// key, and the file after it, or the key was never kept, and nobody has it. A
+// file without a key in it is none of these.
 func (s *store) removeCopyKey(ctx context.Context, move mailMoveRecord, e mailMoveEntry, folder *mailCopyFolder) error {
-	key, err := folder.key()
-	if err != nil || key.Secret == "" {
-		return err
+	var key copyKey
+	there, err := folder.load("key", &key)
+	if err != nil || there && key.Secret == "" {
+		return fmt.Errorf("%w: its key: %w", ErrMailFinishState, cmp.Or(err, errKeptUnread))
+	}
+	if !there {
+		return nil
 	}
 	if err = s.lastBatch(ctx, move, e, folder); err != nil {
 		// The mailbox is finished all the same. The messages of the batch
@@ -138,12 +155,18 @@ func (s *store) removeCopyKey(ctx context.Context, move mailMoveRecord, e mailMo
 		logCopy(move.AccountID, "ask what became of the last messages", err)
 	}
 	address := e.Name + "@" + move.Domain
-	// A key that is refused here may be gone or only shut out for now.
-	// RemoveCopyKey tells the two apart.
-	if err = s.unlearn(ctx, folder, address); err != nil && err != errKeyRefused {
-		return err
+	switch err = s.unlearn(ctx, folder, address); {
+	case err == nil, err == errKeyRefused:
+		// A key that is refused here may be gone or only shut out for now.
+		// RemoveCopyKey tells the two apart.
+		err = s.mail.RemoveCopyKey(ctx, address, key)
+	case !errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrEmailOff): // not the mail server's
+		return finishDisk(err)
 	}
-	return s.mail.RemoveCopyKey(ctx, address, key)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMailFinishKey, err)
+	}
+	return nil
 }
 
 // lastBatch asks whether the messages arrived that a copy which was cut off
@@ -192,11 +215,17 @@ func (s *store) lastBatch(ctx context.Context, move mailMoveRecord, e mailMoveEn
 // and removes everything else.
 func (s *store) forgetCopy(id string, e mailMoveEntry, folder *mailCopyFolder) error {
 	books, err := s.mailCopyBooksOf(id, e)
-	if err == nil && books != nil {
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMailFinishState, err)
+	}
+	if books != nil {
 		err = folder.save(copyBooks, books)
 	}
-	if err != nil {
-		return err
+	if err == nil {
+		err = folder.keepReport()
 	}
-	return folder.keepReport()
+	if err != nil {
+		return finishDisk(err)
+	}
+	return nil
 }

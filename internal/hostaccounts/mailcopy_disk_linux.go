@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -137,20 +138,25 @@ func (f *mailCopyFolder) save(name string, v any) error {
 	return saveIn(f.dir, name, append(raw, '\n'))
 }
 
-// load reads what save wrote. There is none is no error.
+// errKeptUnread is a file, or the folder, that is there and that this server's
+// disk does not hand over, apart from one that it could not write.
+var errKeptUnread = errors.New("what is kept for a mailbox cannot be read")
+
+// load reads what save wrote. There is none is no error. What nobody wrote so
+// is ErrUnavailable.
 func (f *mailCopyFolder) load(name string, out any) (bool, error) {
 	fd, err := unix.Openat(int(f.dir.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if errors.Is(err, unix.ENOENT) {
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %s: %w", errKeptUnread, name, err)
 	}
 	file := os.NewFile(uintptr(fd), name)
 	defer file.Close()
 	raw, err := io.ReadAll(io.LimitReader(file, maxCopyFile+1))
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %w", errKeptUnread, err)
 	}
 	if len(raw) > maxCopyFile || json.Unmarshal(raw, out) != nil {
 		return false, ErrUnavailable
@@ -360,7 +366,7 @@ func (f *mailCopyFolder) forget() error {
 func (f *mailCopyFolder) keepReport() error {
 	all, err := os.ReadDir(f.path)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errKeptUnread, err)
 	}
 	for _, one := range all {
 		if one.Name() == copyBooks {

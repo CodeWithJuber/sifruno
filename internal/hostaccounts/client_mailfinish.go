@@ -3,10 +3,10 @@ package hostaccounts
 import "context"
 
 // FinishMailMove ends the move of some of the account's mailboxes
-// (mailfinish.go) and answers as MailMove does. ErrMailCopyBusy means that
-// one of them is being copied: nothing was begun. After another error those
-// before the one it names (MailboxError) are finished, and MailMove says how
-// far each is.
+// (mailfinish.go) and answers as MailMove does. After an error that names a
+// mailbox (MailboxError) those before it are finished and it is begun, and
+// MailMove says how far each is. ErrMailCopyBusy, that one of them is being
+// copied, most often names none: nothing was begun.
 func (c *client) FinishMailMove(ctx context.Context, id string, in MailFinishInput, actor string) (MailMove, error) {
 	if !idPattern.MatchString(id) || !validMailFinish(in) || !validText(actor, 120) {
 		return MailMove{}, ErrInvalid

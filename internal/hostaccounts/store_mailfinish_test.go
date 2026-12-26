@@ -296,7 +296,7 @@ func TestMailFinishEndsACopyThatSlippedIn(t *testing.T) {
 		return p.ends(t), err
 	}
 	stuck := p.s.copies.begin(context.Background(), p.a.ID, "info")
-	if state, err := finish(); err != ErrMailFinishKey || state != "info begun" || p.keys("info") != 1 || p.kept("info") != "key" || context.Cause(stuck.ctx) == nil {
+	if state, err := finish(); !errors.Is(err, ErrMailCopyBusy) || errors.Is(err, ErrMailFinishKey) || state != "info begun" || p.keys("info") != 1 || p.kept("info") != "key" || context.Cause(stuck.ctx) == nil {
 		t.Fatal("one that cannot be ended: ", err, state, p.kept("info"))
 	}
 	p.s.copies.finish(stuck)
@@ -395,7 +395,8 @@ func TestMailFinishWithoutAKey(t *testing.T) {
 		}, nil},
 		{"none was kept", func(p *copyPeer) error { return os.Remove(p.keyFile("info")) }, nil},
 		{"nor a folder", func(p *copyPeer) error { return os.RemoveAll(filepath.Dir(p.keyFile("info"))) }, nil},
-		{"it cannot be read", func(p *copyPeer) error { return os.WriteFile(p.keyFile("info"), []byte("{"), 0o600) }, ErrMailFinishKey},
+		{"it cannot be read", func(p *copyPeer) error { return os.WriteFile(p.keyFile("info"), []byte("{"), 0o600) }, ErrMailFinishState},
+		{"its file has none", func(p *copyPeer) error { return os.WriteFile(p.keyFile("info"), []byte("{}"), 0o600) }, ErrMailFinishState},
 	} {
 		p := copyFixture(t)
 		if err := one.change(p); err != nil {
@@ -406,6 +407,60 @@ func TestMailFinishWithoutAKey(t *testing.T) {
 			t.Errorf("%s: %v, %s", one.name, err, p.ends(t))
 		}
 	}
+}
+
+// What this server cannot read is no word of the mail server, nor of a disk
+// that is full: the answer says which it is, and the key stays as it was.
+func TestMailFinishCannotReadWhatIsKept(t *testing.T) {
+	// A folder in a file's place opens and cannot be read, for root too.
+	folder := func(p *copyPeer, name string) error {
+		return errors.Join(os.Remove(p.folder(name)), os.Mkdir(p.folder(name), 0o700))
+	}
+	for _, one := range []struct {
+		name   string
+		change func(p *copyPeer) error
+		keys   int
+	}{
+		{"the key", func(p *copyPeer) error { return folder(p, "key") }, 1},
+		{"what the spam filter knew", func(p *copyPeer) error { return folder(p, "samples") }, 1},
+		{"the books", func(p *copyPeer) error { return folder(p, "copy") }, 0},
+		{"the mailbox's folder", func(p *copyPeer) error { return os.Chmod(p.folder(""), 0o755) }, 1},
+	} {
+		p := copyFixture(t)
+		p.cutOff(t)
+		if err := one.change(p); err != nil {
+			t.Fatal(err)
+		}
+		_, err := p.routes().FinishMailMove(context.Background(), p.a.ID, MailFinishInput{p.a.Revision, []string{"info"}}, "test operator")
+		var which *MailboxError
+		if !errors.Is(err, ErrMailFinishState) || errors.Is(err, ErrMailFinishKey) || errors.Is(err, ErrMailMoveUnsaved) || !errors.As(err, &which) || which.Name != "info" {
+			t.Errorf("%s: %v", one.name, err)
+		}
+		r, err := p.s.mailMoveOf(p.a.ID, "fixture.test")
+		if err != nil || r.Mailboxes[0].Finish != FinishBegun || p.keys("info") != one.keys {
+			t.Errorf("%s: %+v %v, %d keys", one.name, r, err, p.keys("info"))
+		}
+		if log := p.log.String(); !strings.Contains(log, "cannot be read") && one.name != "the mailbox's folder" || strings.Contains(log, "app_") {
+			t.Errorf("%s: the log says %q", one.name, log)
+		}
+	}
+
+	// Without the record nobody knows which mailboxes there are.
+	p := copyFixture(t)
+	if err := p.s.db.Update(func(tx *bolt.Tx) error { return tx.Bucket(mailMoveBucket).Put([]byte(p.a.ID), []byte("{")) }); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.routes().FinishMailMove(context.Background(), p.a.ID, MailFinishInput{p.a.Revision, []string{"info"}}, "test operator")
+	if !errors.Is(err, ErrMailFinishState) || errors.As(err, new(*MailboxError)) || p.keys("info") != 1 || p.kept("info") != "key" {
+		t.Error("the record: ", err, p.keys("info"), p.kept("info"))
+	}
+}
+
+// switchedOff is a mail server whose API key goes while a mailbox is finished.
+type switchedOff struct{ mailSystem }
+
+func (switchedOff) TrainingSamples(context.Context, string, copyKey) ([]string, error) {
+	return nil, ErrEmailOff
 }
 
 // The key is the only way to take back what the old mail taught the spam
@@ -420,6 +475,12 @@ func TestMailFinishWaitsForTheSpamFilter(t *testing.T) {
 		t.Error(err, p.ends(t), p.keys("info"), p.samples())
 	}
 	p.mail.hook = nil
+	mail := p.s.mail
+	p.s.mail = switchedOff{mail}
+	if _, err := p.finish("info"); !errors.Is(err, ErrMailFinishKey) || p.keys("info") != 1 {
+		t.Error("the mail server is switched off just then: ", err, p.keys("info"))
+	}
+	p.s.mail = mail
 	if _, err := p.finish("info"); err != nil || p.ends(t) != "info done" || p.keys("info") != 0 || p.samples() != "s1 s2 s3 s4" {
 		t.Error(err, p.ends(t), p.keys("info"), p.samples())
 	}

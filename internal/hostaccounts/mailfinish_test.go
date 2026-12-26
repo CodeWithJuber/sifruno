@@ -86,11 +86,25 @@ func TestMailFinishRequest(t *testing.T) {
 		t.Error(err)
 	}
 
-	// The refusal keeps its meaning and the mailbox on the way to the panel.
-	w := httptest.NewRecorder()
-	writeError(w, &MailboxError{ErrMailFinishKey, "info"})
-	var body struct{ Error, Mailbox string }
-	if json.Unmarshal(w.Body.Bytes(), &body) != nil || w.Code != 503 || body.Error != "mail_finish_key" || body.Mailbox != "info" {
-		t.Errorf("%d %s", w.Code, w.Body)
+	// A refusal keeps its meaning and the mailbox on the way to the panel,
+	// whatever was behind it here.
+	for _, one := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{ErrMailFinishKey, 503, "mail_finish_key"}, {ErrMailFinishState, 503, "mail_finish_state"}, {ErrMailMoveUnsaved, 503, "mail_move_unsaved"}, {ErrMailCopyBusy, 409, "mail_copy_busy"},
+	} {
+		w := httptest.NewRecorder()
+		writeError(w, &MailboxError{fmt.Errorf("%w: %w", one.err, ErrEmailOff), "info"})
+		var body struct{ Error, Mailbox string }
+		if json.Unmarshal(w.Body.Bytes(), &body) != nil || w.Code != one.status || body.Error != one.code || body.Mailbox != "info" {
+			t.Errorf("%d %s", w.Code, w.Body)
+		}
+		c := &client{configured: true, long: &http.Client{Transport: previewRoundTrip(func(*http.Request) (*http.Response, error) { return w.Result(), nil })}}
+		_, err := c.FinishMailMove(context.Background(), id, MailFinishInput{1, []string{"info"}}, "test")
+		if which := new(MailboxError); !errors.Is(err, one.err) || !errors.As(err, &which) || which.Name != "info" {
+			t.Errorf("%s in the panel: %v", one.code, err)
+		}
 	}
 }

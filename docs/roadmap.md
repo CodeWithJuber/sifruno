@@ -1,0 +1,98 @@
+# Roadmap
+
+What is planned and how far it is. Three words are used in one way here:
+
+- **Done:** built, and a saved run on the AlmaLinux 9 dev VM or a real AlmaLinux 9 server shows it working. The link goes to that run.
+- **Built:** in the code, with tests, and not yet run on the dev VM, or run without a saved transcript.
+- **Now, waiting, later, not planned:** not built.
+
+The latest release is v0.4.0, of 2026-12-13. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
+
+## Before the first paying customer
+
+Sifruno is in Phase 1 and not yet for paying customers. Two things come first, and no code of ours can stand in for them:
+
+1. **A person reviews the root broker, sign-in, permissions, credentials and the switch of a moved website:** the commits marked "needs human review". [Architecture](architecture.md#for-a-reviewer) says where to start.
+2. **Moves are proven on HostLelo's own cPanel servers.** Every saved move from cPanel so far was from a stand-in that answers as cPanel's public documentation says.
+
+## Phase 0: prove the ground
+
+| Part | State |
+| --- | --- |
+| A WordPress website on OpenLiteSpeed, its PHP running as its own user | Done: [run](proofs/phase0-proof1-wordpress-ols.txt) |
+| The root broker makes a Linux user that signs in over SFTP and has no shell | Done: [run](proofs/phase0-proof2-broker-sftp.txt) |
+| A moved website compared with the original | Rehearsed: [run](proofs/phase0-proof3-rehearsal-migrate-verify.txt). Open: the same with a website on a real cPanel server |
+
+## Phase 1: host WordPress and PHP websites
+
+| Part | State |
+| --- | --- |
+| New website wizard, WordPress and PHP | Done: [dev VM](proofs/phase1-wordpress-wizard.txt), [a real server](proofs/README.md#phase-1-on-a-real-server-2026-11-25) |
+| Domains, redirects, certificates, "Always use HTTPS" | Done: [domains](proofs/real-server-2026-11-25/site-domains.txt), [certificates](proofs/real-server-2026-11-25/auto-certificates.txt), [HTTPS](proofs/real-server-2026-11-25/always-https.txt) |
+| Files, cron jobs, logs, disk and traffic | Done: [files](proofs/real-server-2026-11-25/files.txt), [the rest](proofs/real-server-2026-11-25/site-tools.txt) |
+| Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
+| Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |
+| Backups off the server, restore, restore test | Done: [run](proofs/README.md#website-backups-and-restore-on-the-dev-vm) |
+| A lost server's websites and settings on a new one | Done: [websites](proofs/README.md#a-lost-servers-website-on-a-new-one-on-the-dev-vm), [settings](proofs/README.md#the-panels-newer-screens-against-the-real-broker-on-the-dev-vm) |
+| Updates from the panel, and going back | Done: [run](proofs/README.md#going-back-after-an-update-on-the-dev-vm) |
+| An admin who lost the sign-in | Done: [run](proofs/README.md#an-admin-who-lost-the-sign-in-on-the-dev-vm) |
+| Moving a website from another Linux server | Done: [run](proofs/README.md#phase-1-on-a-real-server-2026-11-25), against stand-ins |
+| Moving a website from a cPanel server, over SSH, with its WHM login or from a backup file | Done against a stand-in: [runs](proofs/README.md#phase-1-on-a-real-server-2026-11-25). See above for real cPanel servers |
+| DNS zones, zone file import, DNSSEC ([#159](https://github.com/CodeWithJuber/sifruno/issues/159)) | Done, all of it: [zones](proofs/README.md#dns-zones-with-powerdns-on-the-dev-vm), [import](proofs/README.md#importing-a-zone-file-on-the-dev-vm), [DNSSEC](proofs/README.md#dnssec-for-a-dns-zone-on-the-dev-vm). Not shown: a real registrar and a public domain |
+| Email: mailboxes, forwarders, catch-all, records ([#158](https://github.com/CodeWithJuber/sifruno/issues/158)) | Done: [run](proofs/README.md#email-with-the-stalwart-mail-server-on-the-dev-vm). Not shown: mail to and from the internet. Webmail is missing, see [Waiting for a decision](#waiting-for-a-decision) |
+| Old mailboxes, their passwords, mail and forwarders come along | Done against a stand-in: [SSH](proofs/README.md#a-moved-websites-old-mailboxes-on-the-dev-vm), [WHM login](proofs/README.md#mailboxes-that-come-with-the-old-servers-whm-login-on-the-dev-vm), [backup file](proofs/README.md#mailboxes-out-of-a-cpanel-backup-file-on-the-dev-vm) |
+| FOSSBilling server manager | Done against stand-ins of FOSSBilling's classes: [run](proofs/README.md#the-fossbilling-server-manager-on-the-dev-vm) |
+| WHMCS module: create, suspend, unsuspend, terminate | Done: [run](proofs/real-server-2026-11-25/whmcs-module.txt), driven without a WHMCS installation |
+| WHMCS module: change package, client sign-in, usage | Built |
+| A customer restores its own website, a file or a folder | Built |
+| A customer changes PHP settings, as far as the admin allows | Built |
+| One-click phpMyAdmin | Done for an admin: [run](proofs/real-server-2026-11-25/phpmyadmin.txt). Built for customers |
+| WordPress "Check for updates" and "Update all" | Built |
+| Webmail | Waiting for a decision |
+
+## Phase 2: run a hosting business
+
+| Part | State |
+| --- | --- |
+| Named plans | Done: [run](proofs/README.md#plans-for-websites-on-the-dev-vm) |
+| Several admins, and a record of sign-ins | Done: [run](proofs/README.md#several-admins-and-the-record-of-sign-ins-on-the-dev-vm) |
+| Several people for one customer | Done: [run](proofs/README.md#several-people-for-one-customer-on-the-dev-vm) |
+| Resellers: a customer with customers of its own | Built. `proof.sh customer-resellers`; no run is saved |
+| Alerts by email and setup links by email, through your SMTP account | Built. `proof.sh outgoing-email`; no run is saved |
+| A reseller makes websites for its customers | **Now** |
+
+## Phase 3: tools for developers
+
+| Part | State |
+| --- | --- |
+| Deploy from Git, by hand and automatically | Built. `proof.sh git-deploy`; no run is saved |
+| CPU and memory use of each website | Built. `proof.sh website-use`; no run is saved |
+
+## Waiting for a decision
+
+Each of these needs the maintainer's yes before work starts, because it adds a program to every server, widens what may be done as root, or makes a promise that is hard to take back:
+
+- **Webmail:** a new program on the server.
+- **A second name server**, so that a zone does not hang on one machine.
+- **Containers for each customer**, for apps in other languages.
+- **An app store.**
+- **Several servers in one panel.**
+- **AI that acts on the server.**
+- **A terminal in the browser.**
+
+## Later
+
+Nothing to decide yet, and nobody works on them:
+
+- moving in from Plesk, DirectAdmin and CyberPanel backup files (a website on such a server can already move over SSH, as from any other Linux server);
+- more commands in `panelctl`;
+- AI help that only reads.
+
+## Not planned
+
+- **S3 as backup storage.** Backups go to an SFTP storage.
+- **Replacing cPanel without changing a line** of what talks to it. The WHM-compatible API stays as it is and gets fixes only.
+
+## How this page stays true
+
+It changes in the pull request that changes the thing: the one that builds a part moves its line to "Built", and the one that saves a run in [docs/proofs](proofs/README.md) moves it to "Done" with the link. A line without a link is not "Done". A new idea starts as an [issue](https://github.com/CodeWithJuber/sifruno/issues), not as a line here.

@@ -31,7 +31,7 @@ Leave at least one stem width around the logo (10 units for a 64-unit mark). Min
 
 ## Typography and interface icons
 
-Use Inter Regular for body copy, Medium for controls, and Semibold for titles. Default body size is 16px with 1.6 line height. Use system sans-serif fallbacks. The preview includes local Latin WOFF2 files and the Inter SIL Open Font License. When multilingual UI ships, add the corresponding scripts/fonts; these Latin assets alone do not provide Arabic or Hebrew typography. [Inter source and licensing](https://github.com/rsms/inter).
+Use Inter Regular for body copy, Medium for controls, and Semibold for titles. On brand and public pages the default body size is 16px with 1.6 line height; the panel has a denser scale of its own, in [design-system.md](design-system.md#type). Use system sans-serif fallbacks. The preview includes local Latin WOFF2 files and the Inter SIL Open Font License. When multilingual UI ships, add the corresponding scripts/fonts; these Latin assets alone do not provide Arabic or Hebrew typography. [Inter source and licensing](https://github.com/rsms/inter).
 
 Use the reused Lucide family for interface actions, on a 24px grid with its standard 2px stroke. Twelve exported icons cover dashboard, domains, servers, databases, mail, backups, security, plugins, workflows, terminal, settings and users. They are interface symbols, separate from the original Sifruno logo. Keep labels for ambiguous actions. [Lucide source and license](https://github.com/lucide-icons/lucide).
 

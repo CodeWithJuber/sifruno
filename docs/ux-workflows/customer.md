@@ -1,5 +1,29 @@
 # Sifruno customer role (the cPanel-user equivalent): workflows, gaps, naming, proposed structure
 
+## What became of it
+
+The audit below is of 2026-12-08 and is kept as written; "today" in it means that day. This table is of 2026-12-26 and was checked in the code. The gaps' numbers are those of section 2.
+
+| Gap | Now |
+| --- | --- |
+| 1 Home, 12 several websites | Built: a Home of its own, and a switcher between websites |
+| 2 Who the host is | Built: name and contact, set by the admin under Settings › Your business |
+| 3 Links that lead nowhere, 13 admin advice | Built: a page shows only what this login may do, and names the host for the rest |
+| 4 Restore | Built: a whole website, its files, its databases, or one file or folder |
+| 5 Pointing a domain | Built: the address to point at, a check of where the domain points, and the DNS records when the zone is on this server |
+| 6 PHP settings | Built, as far as the admin allows. The PHP version stays the admin's |
+| 7 File manager | Built: extract, compress, copy, move and find. No trash |
+| 8 SFTP | A guide for each app is built. Keys only, by design |
+| 9 Sessions and recovery | Sessions are built. There is no "forgot password": the host makes a new setup link |
+| 10 First sign-in | Built: a welcome that names the panel's address, and the link by email |
+| 11 Usage and limits | Built: use beside each limit with a warning from 80%, and CPU and memory over time |
+| 14 Email | Built: mailboxes, forwarders and a catch-all on a server that hosts email. No webmail |
+| 15 WordPress tools | Partly: updates, for the admin only |
+| 16 Another website by itself | Open: only an admin makes websites |
+| 17 Cron output, log statistics | Open |
+
+Several people for one customer, which the audit did not ask for, are on Account. What is still open for both roles is in [ux-workflows.md](../ux-workflows.md#still-open).
+
 ## Summary (15 lines)
 
 1. I audited commit 195ae50, from a read-only extract. A customer is a "customer login" for 1 to 64 websites. Its menu is Home, Websites, Files, and Account at the foot.

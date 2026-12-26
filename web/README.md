@@ -1,55 +1,61 @@
-# Sifruno server panel UI
+# The panel's pages
 
-For prerequisites and a complete source build, use the [installation guide](../docs/installation.md).
-No live preview is certified here.
+The web interface of Sifruno: React 19, TypeScript and Vite, with shadcn/ui on Base UI, Tailwind 4 and TanStack Router. The Go panel serves the built files and the API at the same address. [docs/design-system.md](../docs/design-system.md) has the rules for a screen, [GLOSSARY.md](../GLOSSARY.md) the words, and [NOTICE.md](NOTICE.md) where reused source came from.
 
-React 19, TypeScript, Vite and Tailwind render the approved V3 Sifruno identity with local Inter fonts. Colours come from `assets/design-tokens.css`. The panel shell (sidebar, top bar, Ctrl+K search and page URLs) is shadcn/ui on Base UI with TanStack Router. So is every screen inside it: the Astryx components were removed in November 2026. See NOTICE.md for source and license attribution.
+## Run it
 
-Every page has its own URL: `/` Home, `/websites`, `/websites/files`, `/websites/backups`, `/activity`, `/customers`, `/server` (with `/server/storage` and `/server/network`), `/security` and `/settings`. The Go service answers these paths with `index.html`. Websites, Files, Backups and Customers stay mounted once opened, so unsaved drafts survive navigation.
+The Node version is pinned in [source-checks.yml](../.github/workflows/source-checks.yml). From the repository's root:
 
-```powershell
-cd web
-npm ci --ignore-scripts --no-audit --no-fund
-npm run dev
+```bash
+npm --prefix web ci --ignore-scripts --no-audit --no-fund
+npm run panel:dev         # http://127.0.0.1:5173, /api goes to a panel on 127.0.0.1:8080
+npm run panel:typecheck
+npm run panel:build       # web/dist, which the panel serves with --ui
+node --test web/src/lib/*.test.mjs
 ```
 
-Vite binds to `127.0.0.1:5173` and proxies `/api` to the local Go service at `127.0.0.1:8080`. `npm run build` produces `web/dist`, served by that Go service at the same origin. Canonical `assets/brand` assets are copied by `npm run sync:brand` before builds. No deployment occurs in this build command.
+[Run from source on your own machine](../docs/installation.md#run-from-source-on-your-own-machine) starts a panel to go with it. Sign in through the panel's own address, `http://127.0.0.1:8080`: it accepts a change only from its own pages, so signing in and saving do not work from the dev server's address.
 
-| Read-only route | View |
+`npm run dev` and `npm run build` first copy the approved logos, icons and fonts from `assets/brand` into `web/public`, which Git ignores.
+
+## Where things are
+
+| Path | What it holds |
 | --- | --- |
-| `GET /api/v1/server?range_seconds=60` | Real CPU, memory, storage, uptime and network readings; actual 5-second history, maximum 10 minutes |
-| `GET /api/v1/services` | Native service inventory, search, state filter, facts and pagination |
-| `GET /api/v1/trail` | Experimental scoped-file recovery summaries |
-| `GET /api/v1/budget` | Monthly USD-micro ledger and operator approval policy |
-| `GET /api/v1/platform` | Actual control-plane target and modern/legacy feasibility profiles |
+| `src/router.tsx` | Every page's address |
+| `src/shell/pages.ts` | Every page's name, menu place, search words and who gets it |
+| `src/shell/` | The menu, top bar, search, sign-in gate, Home, Activity and Settings |
+| `src/*.tsx`, `src/websites/`, `src/customers/`, `src/email/`, `src/move/`, `src/account/` | The screens |
+| `src/components/ui/` | The design system's components |
+| `src/components/` | Pieces several screens share |
+| `src/lib/` | What a screen sends, checks and says, without layout, each with a `.test.mjs` beside it |
+| `src/lib/customer-routes.json` | The API's table of what a customer's login may call. A Go test keeps it the same as the server's |
+| `src/index.css` | The design tokens |
 
-Private pages show the shell's sign-in until someone is signed in. `GET /api/v1/session/setup` says whether first-run admin setup is needed; `POST /api/v1/session/setup/totp` and `/setup/admin` create the first admin; `GET /api/v1/session` checks the session; `POST /api/v1/session/login` signs in with a username, password and code (or the local access key) and `POST /api/v1/session/logout` signs out. Over the optional HTTPS listener every page, Home included, asks for admin sign-in first, and the access key and first-run setup are not offered. See [internal/operator](../internal/operator/README.md). The access key stays in a password input and is cleared after submission; the UI never stores it, cookies or CSRF tokens in localStorage. Authenticated requests use same-origin cookies; writes send JSON and the session's CSRF token. Use the Go-served same-origin panel for these operator flows.
+## Pages
 
-| Authenticated site route | Actual operation |
+| Address | Page |
 | --- | --- |
-| `GET/POST /api/v1/sites`, `GET /api/v1/sites/{id}` | List, create and inspect persisted app-owned static websites |
-| `GET /api/v1/sites/{id}/files`, `GET/PUT /api/v1/sites/{id}/file` | Read actual files and explicitly save UTF-8 text using the expected revision and SHA-256 |
-| `POST /api/v1/sites/{id}/state` | Suspend or resume this slice's local serving |
-| `GET/POST /api/v1/sites/{id}/backups` | List or create actual ZIP backups of this site's files |
-| `POST /api/v1/sites/{id}/restore` | Confirm replacement of site files from a recorded ZIP with an expected revision |
+| `/` | Home: an admin's or a customer's |
+| `/websites`, `/websites/new`, `/websites/jobs/ID` | Websites, New website and its progress |
+| `/websites/move`, `/websites/move/ID` | Move a website here, and one move |
+| `/websites/sites/ID` | One website: Overview, and the tabs `domains`, `files`, `databases`, `backups`, `cron`, `logs` and `settings` |
+| `/websites/files` | Files, for the last website used |
+| `/customers`, `/customers/plans` | Customers, a reseller's own customers, and plans |
+| `/email` | Email |
+| `/server`, `/server/storage`, `/server/network`, `/server/backups` | Server health and Backups |
+| `/security`, `/security/admins`, `/security/api-tokens` | Sessions, admins and API tokens |
+| `/settings`, `/updates`, `/activity`, `/account` | Settings, Updates, Activity and your own account |
+| `/setup`, `/sign-in` | Where a setup link and a billing system's sign-in link open |
+| `/customers/accounts`, `/websites/static`, `/websites/static/files`, `/websites/backups` | Older screens, under More |
+| `/tour` | Sample content, in the public preview only |
 
-Each site's preview links to its registered `site-<id>.localhost:8082` host using local HTTP. A save conflict keeps the draft, fetches actual server metadata/content, and requires an explicit revision update followed by Save. Refresh and panel navigation preserve unsaved editor drafts. Site changes, state controls, restore and sign-out require a saved or discarded draft. Restore needs a separate confirmation checkbox; recovery-required sites block managed writes. This slice does not provision Linux users, DNS, TLS, PHP, mail or databases, and its ZIP backups do not cover a host or database.
+## Rules a change keeps
 
-Each response is validated against its typed contract, with a ten-second timeout, retry states and explicit missing measurements. Server readings poll every five seconds; services poll every thirty seconds and honor the native collector's cache. Chart controls request 60/300/600-second ranges. History starts with this server process; unavailable values create chart gaps. No estimated history or hosted-account statistics are seeded. Service rows use opaque process-lifetime IDs because privacy-normalized names can repeat.
+- **The server decides.** A page hides what a login may not do, and the API refuses it anyway.
+- **Nothing secret stays in the browser.** Passwords, codes, setup links, cookies and CSRF tokens never go into `localStorage`; the theme, the open menu and the last website do.
+- **Answers are checked.** A screen reads a response through a typed check in `src/lib/`, and an answer it does not know is an error, not a blank page.
+- **An error says what happened, why, and what to do next**, through `ProblemAlert`.
+- **No invented figures.** A reading that is missing says so.
 
-Home is a real monitoring screen. Services are inspected read-only; this UI does not expose placeholder provisioning/restart actions. Compatibility evidence and platform profiles are no longer panel screens; `GET /api/v1/status` and `GET /api/v1/platform` still answer for developers. Scoped-file recovery (Activity) is experimental and does not certify server/database backups or migration. No paid-model calls occur from these screens.
-
-The slim white/slate interface follows the approved dashboard concept at `../assets/design/sifruno-dashboard-concept.png`, replacing all illustration values with API data. Local CSS stays unlayered above Tailwind's layers and overrides only product tokens and layout; a small base layer keeps the colour scheme, font smoothing and text line height the screens were built with. The optional `sifruno-public-preview` meta marker visibly identifies a public preview and excludes private workspaces and their requests; backend authorization remains responsible for route access. Its explicitly labelled sample tour (`/tour`, public preview only) is separate from private Websites, Files, Backups, Customers and Security workflows.
-
-The private UI also includes session controls, File Manager, Backups,
-backup schedules and restore preview for app-owned static sites.
-The Accounts workspace requires a separately
-admitted broker. Its web-configuration preview
-shows metadata only; it neither applies configuration nor proves serving health.
-
-```powershell
-npm run typecheck
-npm run build
-```
-
-Build success is separate from browser verification. Validate real collectors, missing/error states, filters/details, each available workspace, time ranges, theme persistence and 390/768/1440-pixel layouts. Test operator and website mutations against isolated fixture state, including actual preview, stale-draft preservation, ZIP restore confirmation and zero private requests in public preview. Recorded UI evidence belongs to its original source and fixtures; no new browser run was made for this documentation update. The package lock pins dependencies. The Astryx package's optional postinstall CLI nudge is not required for its precompiled exports.
+A build that passes is not a page that works. Look at it at 390 and 1440 px, in light and dark, with the keyboard, and with an error from the server.

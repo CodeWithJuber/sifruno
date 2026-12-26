@@ -62,9 +62,14 @@ reviewed; there is no blanket plugin or SDK license exception here.
 The inspected Go dependency license texts use MIT, BSD or Apache-2.0 terms.
 The installed direct UI dependencies mainly use MIT/ISC, with
 class-variance-authority under Apache-2.0. Component and asset notices remain
-in [NOTICE](NOTICE), `web/NOTICE.md`, `web/licenses/` and
-`assets/brand/licenses/` in the source tree. Runtime archives place their notice index at `NOTICE.md` and component
-texts under `licenses/`; retain that complete notice inventory.
+in [NOTICE](NOTICE), [web/NOTICE.md](web/NOTICE.md) and
+`assets/brand/licenses/` in the source tree. The archives that
+`npm run runtime:build` makes place their notice index at `NOTICE.md` and
+component texts under `licenses/`; retain that complete notice inventory.
+
+The installer downloads the services Sifruno runs beside it, such as
+OpenLiteSpeed, MariaDB, restic, PowerDNS and Stalwart, from their own
+projects. They are separate programs under their own licenses.
 
 Separate terms include Inter fonts (OFL-1.1), Lightning CSS build tooling
 (MPL-2.0), caniuse-lite data (CC-BY-4.0), and Sharp's libvips tooling packages

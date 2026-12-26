@@ -1,13 +1,13 @@
 # Panel design system
 
-The panel has one design system: shadcn/ui on Base UI with Tailwind 4, themed from the brand tokens. This page is the scale, each component's variants and when to use them, and the checklist for moving a screen onto it. [DESIGN.md](../DESIGN.md) holds the visual direction and the approved identity; [brand-guidelines.md](brand-guidelines.md) the brand colours and voice.
+The panel has one design system: shadcn/ui on Base UI with Tailwind 4, themed from the brand tokens. Every screen uses it. This page is the scale, each component's variants and when to use them, and the checklist a new or changed screen goes through. [DESIGN.md](../DESIGN.md) holds the visual direction and the approved identity; [brand-guidelines.md](brand-guidelines.md) the brand colours and voice.
 
 Where things live:
 
 - `assets/design-tokens.json` (and the generated `assets/design-tokens.css`): the brand colours, Inter and the 4px spacing steps.
 - `web/src/index.css`: every panel token, as Tailwind 4 `@theme` keys and light and dark colour values.
 - `web/src/components/ui/`: the primitives. A screen styles itself with these and with the tokens below, nothing else.
-- `web/src/components/`: the four shared pieces (problem alert, trust note, QR code, DNS help).
+- `web/src/components/`: the pieces several screens share, listed under [Shared components](#shared-components-websrccomponents).
 
 ## The scale
 
@@ -50,7 +50,7 @@ Charts use `--chart-primary` (teal lifted with mint) and `--chart-memory` (ink o
 | 8px | `rounded-lg` | Every control and surface: buttons, inputs, selects, cards, alerts, dialogs, tooltips, menus, skeletons |
 | full | `rounded-full` | Pills and circles: badges, switches, radio buttons, progress bars, avatars, status dots |
 
-`rounded-sm` (4px), `rounded-md` (6px), `rounded-xl` (10px), bare `rounded` and `rounded-[…]` are legacy. They still render as before so unmigrated screens look the same, and the design gate counts them as extra levels. Replace each with `rounded-lg` or `rounded-none`.
+`rounded-sm` (4px), `rounded-md` (6px), `rounded-xl` (10px), bare `rounded` and `rounded-[…]` are off the scale. They still render, so nothing breaks, and the design gate counts them as extra levels. Replace each with `rounded-lg` or `rounded-none`.
 
 ### Elevation: none, raised, overlay
 
@@ -166,7 +166,10 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 - `ProblemAlert`: every API error. Title = what happened, then why, then "Next step:", then "Technical details" closed, and "Try again" when it can help. `onRetry` adds the outline "Try again" button; `retryLabel` names it when the way back is something else ("Reload this website"). Further actions go in as children ("Go to the home folder", "Dismiss"), as `sm` outline buttons in the same row after it. While a retry runs (`onRetry` returned a promise that has not settled, or `retrying` is true) the button shows a spinner and is disabled but keeps focus. Technical details carry `translate="no"`. It sets `role="alert"`. A screen never keeps its own copy of the alert.
 - `PanelTrustNote`: a `warning` alert beside a link that opens at the panel's name while browsers do not trust its certificate yet.
 - `AuthenticatorQr`: black on white with a quiet zone in both themes, in an 8px bordered frame; the key stays beside it as text.
-- `DnsHelp`: the record to add, on the `muted` surface like an `info` alert.
+- `DnsHelp`: how to point a domain at this server: the records to add with this server's address and a Copy button on each value, and "Check now" where the panel can look the domain up.
+- `CommandLine`: a command to run on the server, in a block of its own with a Copy button. It reads left to right in any page direction and never breaks inside an option.
+- `confirm-identity`: the form that asks for the signed-in person's own password and code, or a passkey, before a change to who can sign in, and the one-time setup link such a change makes.
+- `EmailSetupLink` and `EmailOutcome`: sending a new setup link by email, and what came of a message the panel sent.
 
 ### Status light (`ui/status-light.tsx`)
 
@@ -177,7 +180,7 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 - **Figures: `lib/format.ts`.** Every figure goes through it, never a local formatter: `formatBytes` (binary units, "1.5 KiB", "64 MiB"), `formatNumber`, `formatPercent(fraction, digits?)`, `formatDateTime(value, style?)` ("date", "time", "datetime", or "auto", which drops the date for today; on the reader's clock: the browser's zone and locale, its own 12- or 24-hour clock), `formatRelative` ("5 minutes ago") and `formatDuration` ("1 h 5 min"). A non-breaking space joins a number and its unit. A value that is not a number or a date reads "Unknown…" rather than NaN. `formatDateTime`'s optional third argument is the server's zone, for the backup schedule: the time stays on the reader's clock, and the reader's zone is named after it ("22:31 UTC") only when the server's clock shows another time. The old names (`formatBytes` and `formatWhen` in `site-backups-api`, `sizeLabel`, `bytesLabel`, `sizeText`) are the same functions under their old names.
 - **Leaving with unsaved work: `lib/leave-guard.ts`.** `useLeaveGuard(when, message)`: while `when` is true, a panel link, Back or Forward asks with `message` and stays on Cancel, and closing or reloading the tab shows the browser's own question. Use it for an unsaved draft, an upload in progress and a one-time token on screen, never a local `beforeunload`.
 
-## Writing and behaviour rules (root's rulings)
+## Writing and behaviour rules
 
 - **Sentence case** for titles, menus, buttons and headings ("New website", "Backup storage"). It is a project decision, so a Title Case rule does not apply.
 - **Submit buttons stay enabled.** Validate on submit and when a field is left, show the error at the field (`aria-invalid` and `aria-describedby` to its `FieldError`), move focus to the first error, and disable the button only while it is busy, with a spinner.
@@ -310,7 +313,7 @@ forge uicheck fingerprint web/src/components/ui/*.tsx web/src/index.css --mint
 
 Forge keeps the fingerprint in `.forge/ledger`, which Git ignores, so each checkout mints its own from these committed files and gets the same vector. Re-mint after a change to the components only when the owner has approved the new look, and record it in DESIGN.md.
 
-## Migrating a screen
+## Checking a screen
 
 Work through this list for each screen file, then run the gate on it and look at it at 390px and 1440px, light and dark.
 

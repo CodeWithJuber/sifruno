@@ -1,0 +1,180 @@
+# Architecture
+
+How Sifruno is put together: the programs and what each may do, the way a change takes, who reaches what, and where everything is kept. For a new contributor, and for the person who reviews the root broker.
+
+Two rules shape the rest:
+
+- **One program runs the changes that need root, from a fixed list.** Everything else asks it.
+- **The server decides.** The pages hide what a login may not do; the panel's API and the broker refuse it, whatever a page sends.
+
+## The parts
+
+![The panel runs without root and asks the root broker for one of a fixed list of actions; the broker sets up the web server, the websites, DNS, email and backups](diagrams/architecture.svg)
+
+| Program | Runs as | What it may do |
+| --- | --- | --- |
+| `sifruno`, the panel | `sifpanel`, no root, no capabilities | Serves the pages and the API, signs people in, decides who may do what, makes databases as a MariaDB admin, plans the nightly backups, asks Let's Encrypt for certificates. It can write only its own state and the folder for certificate checks |
+| `hostbroker`, the root broker | root | Runs one of its fixed operations when the panel asks. It has no network port and no shell |
+| `sifruno-files` | the website's own user | Started by the broker for the file manager, deploy from Git and reading `.htaccess`. Root opens no path inside a website for it |
+| `sifruno-mailcopy` | a user that exists only while it runs | Started by the broker to add a mailbox's old mail. It reaches `127.0.0.1` only |
+| `hostsetup` | root, by hand or from the installer | Prepares the folders the broker insists on, and checks them |
+| `panelctl` | whoever runs it | The command line. It talks to the panel on the server itself, or works on files |
+| `sifruno-update`, `sifruno-rollback` | root | Install a release, and put the one before back |
+
+The services beside them come from their own projects: OpenLiteSpeed with LSPHP, MariaDB, and restic, which is a program the broker starts, not a service. PowerDNS and Stalwart are there only on a server installed with `--dns` or `--email`.
+
+Without `--panel-host` the panel answers on `127.0.0.1:8080` only. With it, it also answers over HTTPS on port 8443, and phpMyAdmin on 8444, as an address of its own that shares nothing with the panel's. PowerDNS's API (`127.0.0.1:18053`) and Stalwart's (`127.0.0.1:18054`) are not reachable from outside, and only the broker holds their keys.
+
+## The way of a change
+
+![A change passes three checks in the panel and a fourth in the root broker before one fixed action runs, and Activity records it](diagrams/change-request.svg)
+
+Say a customer changes the PHP settings of a website.
+
+1. **Is this request ours?** It must name the panel's own host and come from the panel's own pages (`Origin`). Anything else is refused before a session is looked at.
+2. **Signed in?** The session is read, and a change also carries the session's CSRF token. Without one: 401, or 403 for a wrong origin or token.
+3. **Allowed?** Every route is in one table that says who may use it: admins only, any customer, or a customer for a website of its own. A route the table does not name is closed to customers. The answer is 403 for the route, and 404 for a website that is somebody else's, which is the same answer as for one that does not exist. This is checked twice, on arrival and again after the body is read, because a login can be turned off in between.
+4. **Unchanged since the page loaded?** The page sends the website's revision, a number that every change raises. If it is not the current one, the answer is 409 and the page asks for a reload, so two people never overwrite each other unseen. A DNS change does the same with the zone's serial number.
+5. **The broker checks again.** It answers one Linux user on its socket, the panel's, as the kernel names it. It reads strict JSON, checks every value and the revision itself, and refuses what does not fit. It does not trust the panel to have done any of this.
+6. **Written down, then run.** A change to a hosting account goes into the broker's journal before it starts and again when it ends. The operation runs fixed programs by absolute path, with its own time limit, so a browser that gives up does not leave half a change.
+7. **Recorded.** Activity gets one line: who, what, which website, and how it ended. A refused change is recorded too, as long as the panel knows who asked.
+
+If the broker is stopped halfway, the journal says so at the next start. It then finishes the change, puts the old state back, or marks the account as needing recovery. Until that is settled the broker refuses further changes, to every account.
+
+The code: [`internal/api/api.go`](../internal/api/api.go) is the gate, [`customer_routes.go`](../internal/api/customer_routes.go) the table, [`activity.go`](../internal/api/activity.go) the record, and [`internal/hostaccounts/http.go`](../internal/hostaccounts/http.go) the broker's list of operations.
+
+### What the broker can be asked
+
+Read from its routes. Each takes typed values, never a command:
+
+- **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
+- **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, cron jobs, logs, use.
+- **Files:** the file manager, deploy from Git, both as the website's own user.
+- **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
+- **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
+- **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
+- **The server:** install a PHP version, start an update.
+
+[`internal/hostaccounts/README.md`](../internal/hostaccounts/README.md) describes each one, with its limits and what happens when it fails.
+
+## Who reaches what
+
+![An admin runs the whole server; a reseller, a customer and a customer's people reach only the websites they were given; a billing system's token makes, suspends and deletes websites](diagrams/people.svg)
+
+| Who | Reaches | Made by |
+| --- | --- | --- |
+| Admin, up to 16, all equal | Everything | The first one with the server's access key, the others by an admin |
+| Customer | Its own websites, 1 to 64 of them. Not: making, suspending or deleting them, plans, or turning DNS or email on | An admin, or the billing system on a client's first sign-in |
+| Reseller | As a customer, and it gives logins to customers of its own, for some of its websites | An admin, from a customer |
+| Person | The websites of the customer it belongs to. It adds nobody | The customer or an admin, up to 10 for each customer |
+| API token "Websites only" | The calls a billing module makes: list, make, suspend, resume, resize and delete websites | An admin |
+| API token "Websites and client sign-in" | The same, and a sign-in link for a website's customer | An admin |
+| API token "Full admin access" | The hosting parts of the API. Not: sessions, logins, settings, backup storage, restores, moves, Git, or changing a website's files | An admin |
+
+The access key opens the panel on the server itself only: for the first admin, and to get back in. An admin can view the panel as a customer; it then has that customer's rights, and Activity names both.
+
+[`internal/operator/README.md`](../internal/operator/README.md) has the rules: passwords, codes, passkeys, how long a session lasts, and what ends one.
+
+## How a website is laid out
+
+A website is one hosting account:
+
+- **A Linux user** with a number from 20000 to 60000, no password and no shell. Its home is `/home/USER`, mode 0750, and its files are in `public_html`. The web server gets read access to that folder by an ACL.
+- **A systemd slice**, `user-NUMBER.slice`, that limits all its processes together: 100 processes, 1 GiB of memory, one CPU, and 50 MiB and 2,000 operations a second on the disk, unless a plan says otherwise. PHP, cron jobs and SFTP sessions count; the web server, MariaDB and email do not.
+- **A disk limit**, an XFS quota for the user, 1 GiB unless chosen otherwise.
+- **An OpenLiteSpeed virtual host** in `/usr/local/lsws/conf/vhosts/sifruno-uNUMBER`, with PHP of its own that runs as the user. The broker writes it from its records, tests it, and puts the old one back when the test fails. It never edits the main `httpd_config.conf`.
+- **Databases** named `USER_…`, each database user limited to 25 connections. The databases are the panel's work, not the broker's.
+- **A certificate** in `/etc/sifruno/tls`, logs outside the home, and a page cache in `/var/lib/sifruno-lscache`.
+
+SFTP keys lie in `/etc/sifruno/ssh/authorized_keys`, where the website's own user cannot change them.
+
+### Making one
+
+![The New website wizard's steps: a missing certificate leaves the site on http and is asked for again later; any other failed step removes what the job made](diagrams/new-website.svg)
+
+The New website wizard is a job of the panel's, outside the request that asked for it. It makes the hosting account, puts the site live, asks for a certificate, makes the database, and installs WordPress or adds a first page.
+
+A certificate that cannot be had does not stop it. The website is made on http, the step says why and what to do (most often: the domain does not point here yet), and the panel asks again by itself, at most every 6 hours. Any other failed step undoes the job: the panel removes the database, its user and the hosting account that this job made, and nothing else. What it could not remove, it names.
+
+The jobs a website goes through after that have pictures of their own: [moving one here](diagrams/move-website.svg), [backing up and restoring](diagrams/backup-restore.svg) and [deploying from Git](diagrams/git-deploy.svg).
+
+## Where state is kept
+
+| Where | What | Who can read it |
+| --- | --- | --- |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `php-limits/`, `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
+| `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
+| `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), and `backup/`: the storage's SSH key and the backup password | root |
+| `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart, phpMyAdmin's settings | root, or the one service that needs a file |
+| `/home/USER` | A website's files | the website's user |
+| `/var/lib/mysql` | Databases | MariaDB |
+| `/var/lib/pdns`, `/var/lib/stalwart` | DNS zones; mail | PowerDNS; Stalwart |
+| `/var/lib/sifruno-rollback` | The releases kept to go back to, with the panel's and the broker's state | root |
+| The backup storage, on another server | Websites and their databases, and a nightly copy of the panel's and the broker's state, encrypted | whoever has the backup password |
+
+There is no database server for Sifruno's own records: the panel keeps small files, each replaced whole, and the broker one [bbolt](https://github.com/etcd-io/bbolt) file. Website IDs and revisions come from the broker; who owns a website, what each plan holds, and Activity are the panel's.
+
+[Rebuild on a new server](installation.md#rebuild-on-a-new-server) says which of these come back from the backup storage and which do not.
+
+## What runs by itself
+
+All of these are part of the panel, so they stop with it. The ones that need root ask the broker, as a person's click does.
+
+| Job | How often |
+| --- | --- |
+| Backups: the server's own settings, then every live website | 02:30 server time, every night |
+| Remove old backups, and restore one website as a test | Once a week, after a complete night |
+| Certificates of websites, the panel and the mail server | Looked at twice a day, renewed 30 days before they end |
+| Deploy new Git commits, where a website has that on | Every 5 minutes, less often after a failure |
+| CPU and memory of each website | Every minute |
+| Alerts | Every 5 minutes |
+| Copy the old mail of moved mailboxes | Until nothing is left |
+| Remove temporary phpMyAdmin logins | Every minute |
+
+The broker has two of its own: it applies the rules of changed `.htaccess` files, and asks the mail server again when it could not turn a suspended website's mailboxes off or on. Stalwart's nightly copy is a systemd timer.
+
+## What is frozen or being replaced
+
+Some code is older than the plan above. It gets bug fixes only:
+
+| Code | State |
+| --- | --- |
+| `internal/whmapi`, with `hostpkgs` and `compat` | A WHM-compatible API. Frozen: bug and security fixes only. It answers on the server itself only, and nobody without a token of its own, made with `panelctl whm-token` |
+| `internal/mailhost`, `dnshost`, `tlshost`, `backuphost` | Behind that API. Replaced by Stalwart, PowerDNS, lego and restic |
+| `internal/hostweb`, `hostwebgeneration`, `hostwebpreview`, `hostwebruntime` | Apache with PHP-FPM, the "Compat" tier. Previews and checks, no live website |
+| `internal/sites`, `trail`, `budget` | The first model: static sites with their own backups, still under **More** in the menu; file checkpoints; an AI spending limit that nothing spends from |
+
+## Which folder holds what
+
+| Folder | What is in it |
+| --- | --- |
+| [`cmd/`](../cmd) | One folder for each program |
+| `internal/api` | The panel's API: routes, the gate, the customer table |
+| [`internal/operator`](../internal/operator/README.md) | Sign-in, admins, customers, people, resellers, API tokens, sessions |
+| [`internal/hostaccounts`](../internal/hostaccounts/README.md) | The root broker and the panel's client for it |
+| `internal/olsweb`, `htaccess` | OpenLiteSpeed's configuration from typed values; `.htaccess` turned into it |
+| `internal/wizard`, `acme`, `panelcert` | The New website and move jobs; websites' certificates; the panel's own |
+| `internal/dbhost`, `phpmyadmin` | Databases; one-click sign-in to phpMyAdmin |
+| `internal/sitefiles`, `gitauto` | The file helper, with Git; automatic deploys |
+| `internal/sitebackups`, `panelstate` | When backups run; the copy of the panel's state |
+| `internal/cpsource`, `whmsource`, `cpmove`, `sitesource`, `sitemodel`, `migrateverify`, `keyinstall` | Moves: reading a cPanel server, its WHM, a backup file, another Linux server; the model they share; the comparison before the switch; the move's key |
+| `internal/mailmove`, `mailcopy`, `rsynclist` | Moving old mail |
+| `internal/zonefile` | Reading a DNS zone file |
+| `internal/alerts`, `outmail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the rule for which addresses the panel may connect to; the activity record |
+| `internal/plans`, `phplimits`, `hostcontact`, `suspendnote`, `siteuse`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; suspend reasons; CPU and memory; the server's readings |
+| `internal/updates`, `version`, `securestate` | Releases on GitHub; which version this is; private files on disk |
+| [`web/`](../web/README.md) | The panel's pages |
+| [`integrations/`](../integrations) | The WHMCS module and the FOSSBilling server manager |
+| `scripts/install`, [`scripts/devvm`](../scripts/devvm/README.md), `scripts/ci` | The installer and release build; the dev VM and its proofs; the checks and the release |
+
+## For a reviewer
+
+These parts are read line by line by a person before a merge, and their commits say "needs human review":
+
+- **the root broker:** `cmd/hostbroker` and `internal/hostaccounts`. Start at `http.go`, then follow one operation to its `store_….go` file and from there to the program it runs;
+- **sign-in:** `internal/operator`;
+- **permissions:** `internal/api/customer_routes.go`, and the token rules in `internal/api/sites.go`;
+- **credentials:** the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`;
+- **the switch of a moved website:** `internal/migrateverify` and `internal/wizard/migrate.go`.
+
+Questions worth asking of a new broker operation: can a website's own user change what root is about to open? Is every value checked before the journal? What is left when it is stopped in the middle? Does the refusal say what to do?

@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 904 496" width="904" height="496" role="img" aria-labelledby="t">
+<title id="t">An admin runs the whole server; a reseller, a customer and a customer's people reach only the websites they were given; a billing system's token makes, suspends and deletes websites</title>
+<style>text{font-family:Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif}
+.s0{fill:#f4f8f7}
+.s1{fill:#52666b}
+.s2{fill:#087f6f}
+.s3{fill:url("#grid")}
+.s4{fill:none;stroke:#ffffff;stroke-width:5.8;stroke-linecap:round;stroke-linejoin:round}
+.s5{fill:none;stroke:#087f6f;stroke-width:1.8}
+.s6{fill:none;stroke:#ffffff;stroke-width:5.5;stroke-linecap:round;stroke-linejoin:round}
+.s7{fill:none;stroke:#52666b;stroke-width:1.5}
+.s8{fill:#ffffff}
+.s9{fill:#eff0f1;stroke:#142f35;stroke-width:1.25}
+.sa{fill:#e5e8e9}
+.sb{fill:none;stroke:#142f35;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sc{fill:#142f35}
+.sd{fill:#142f35;font-size:14px;font-weight:600}
+.se{fill:#52666b;font-size:10.5px;font-weight:400}
+.sf{fill:#f7f4ee;stroke:#8a6212;stroke-width:1.25}
+.sg{fill:#f2eee5}
+.sh{fill:none;stroke:#7c5c16;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.si{fill:#142f35;font-size:12.2px;font-weight:600}
+.sj{fill:#f3f4f5;stroke:#52666b;stroke-width:1.25}
+.sk{fill:#eceeef}
+.sl{fill:none;stroke:#4b5f65;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sm{fill:#f9f2f0;stroke:#a3402b;stroke-width:1.25}
+.sn{fill:#f5eae8}
+.so{fill:none;stroke:#923e2c;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sp{fill:#142f35;font-size:13.2px;font-weight:600}
+.sq{fill:#142f35;font-size:10.7px;font-weight:600}
+.sr{fill:#ffffff;stroke:#087f6f;stroke-width:0.75;stroke-opacity:0.4}
+.ss{fill:#087f6f;font-size:10px;font-weight:500}
+.st{fill:#ffffff;stroke:#52666b;stroke-width:0.75;stroke-opacity:0.3}
+.su{fill:#40555a;font-size:10px;font-weight:500}
+.sv{fill:#142f35;font-size:12px;font-weight:650}
+.sw{fill:#eff0f1;stroke:#142f35;stroke-width:1}
+.sx{fill:#52666b;font-size:10px;font-weight:500}
+.sy{fill:#f7f4ee;stroke:#8a6212;stroke-width:1}
+.sz{fill:#f9f2f0;stroke:#a3402b;stroke-width:1}
+.s10{fill:#f3f4f5;stroke:#52666b;stroke-width:1}
+@media (prefers-color-scheme:dark){.s0{fill:#142f35}
+.s1{fill:#bdd0cd}
+.s2{fill:#7fd3bc}
+.s4{stroke:#1d3b41}
+.s5{stroke:#7fd3bc}
+.s6{stroke:#1d3b41}
+.s7{stroke:#bdd0cd}
+.s8{fill:#1d3b41}
+.s9{fill:#2d494e;stroke:#ffffff}
+.sa{fill:#556c71}
+.sb{stroke:#ffffff}
+.sc{fill:#ffffff}
+.sd{fill:#ffffff}
+.se{fill:#bdd0cd}
+.sf{fill:#2b4544;stroke:#e9c46a}
+.sg{fill:#505d4b}
+.sh{stroke:#eac771}
+.si{fill:#ffffff}
+.sj{fill:#28454b;stroke:#bdd0cd}
+.sk{fill:#456064}
+.sl{stroke:#c0d2d0}
+.sm{fill:#2c4246;stroke:#f0a48f}
+.sn{fill:#525555}
+.so{stroke:#f1a995}
+.sp{fill:#ffffff}
+.sq{fill:#ffffff}
+.sr{fill:#1d3b41;stroke:#7fd3bc}
+.ss{fill:#7fd3bc}
+.st{fill:#1d3b41;stroke:#bdd0cd}
+.su{fill:#d8e5e2}
+.sv{fill:#ffffff}
+.sw{fill:#2d494e;stroke:#ffffff}
+.sx{fill:#bdd0cd}
+.sy{fill:#2b4544;stroke:#e9c46a}
+.sz{fill:#2c4246;stroke:#f0a48f}
+.s10{fill:#28454b;stroke:#bdd0cd}}</style>
+<rect class="s0" x="0" y="0" width="904" height="496"/><defs><marker id="arrowhead" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s1" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-emphasis" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s2" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="edge-port-default" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s1" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-emphasis" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s2" cx="3" cy="3" r="2.4"/></marker></defs>
+<rect class="s3" width="100%" height="100%"/><path class="s4" d="M 180 110 L 268 110"/><path class="s5" d="M 180 110 L 268 110" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s4" d="M 408 101.95 L 496 101.95"/><path class="s5" d="M 408 101.95 L 496 101.95" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s4" d="M 636 101.95 L 724 101.95"/><path class="s5" d="M 636 101.95 L 724 101.95" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s4" d="M 110 80 L 110 67.52 Q 110 56 121.52 56 L 560 56 Q 566 56 566 62 L 566 80"/><path class="s5" d="M 110 80 L 110 67.52 Q 110 56 121.52 56 L 560 56 Q 566 56 566 62 L 566 80" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s6" d="M 110 140 L 110 224"/><path class="s7" d="M 110 140 L 110 224" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s6" d="M 392 140 L 392 228 Q 392 240 404 240 L 496 240"/><path class="s7" d="M 392 140 L 392 228 Q 392 240 404 240 L 496 240" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s6" d="M 566 140 L 566 224"/><path class="s7" d="M 566 140 L 566 224" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s6" d="M 740 140 L 740 228 Q 740 240 728 240 L 636 240"/><path class="s7" d="M 740 140 L 740 228 Q 740 240 728 240 L 636 240" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s6" d="M 180 398 L 268 398"/><path class="s7" d="M 180 398 L 268 398" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s6" d="M 408 398 L 496 398"/><path class="s7" d="M 408 398 L 496 398" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><rect class="s8" x="40" y="80" width="140" height="60" rx="10"/><rect class="s9" x="40" y="80" width="140" height="60" rx="10"/><g transform="translate(49 95.5) scale(0.75)"><rect class="sa" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="sb" x="2" y="3" width="12" height="10" rx="2"/><path class="sb" d="M2 6.5h12"/><circle class="sc" cx="4.1" cy="4.8" r=".7"/><circle class="sc" cx="6.3" cy="4.8" r=".7"/></g>
+<text class="sd" x="69" y="105.5">Admin</text>
+<text class="se" x="46" y="122">up to 16, all equal</text>
+<rect class="s8" x="268" y="80" width="140" height="60" rx="10"/><rect class="s9" x="268" y="80" width="140" height="60" rx="10"/><g transform="translate(277 89) scale(0.75)"><rect class="sa" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="sb" x="2" y="3" width="12" height="10" rx="2"/><path class="sb" d="M2 6.5h12"/><circle class="sc" cx="4.1" cy="4.8" r=".7"/><circle class="sc" cx="6.3" cy="4.8" r=".7"/></g>
+<text class="sd" x="297" y="99">Reseller</text>
+<text class="se" x="274" y="122"><tspan class="se" x="274" dy="-6.5">has its own </tspan><tspan class="se" x="274" dy="13">customers</tspan></text>
+<rect class="s8" x="496" y="80" width="140" height="60" rx="10"/><rect class="s9" x="496" y="80" width="140" height="60" rx="10"/><g transform="translate(505 104) scale(0.75)"><rect class="sa" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="sb" x="2" y="3" width="12" height="10" rx="2"/><path class="sb" d="M2 6.5h12"/><circle class="sc" cx="4.1" cy="4.8" r=".7"/><circle class="sc" cx="6.3" cy="4.8" r=".7"/></g>
+<text class="sd" x="525" y="105.5">Customer</text>
+<text class="se" x="525" y="122">owns websites</text>
+<rect class="s8" x="724" y="80" width="140" height="60" rx="10"/><rect class="s9" x="724" y="80" width="140" height="60" rx="10"/><g transform="translate(733 104) scale(0.75)"><rect class="sa" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="sb" x="2" y="3" width="12" height="10" rx="2"/><path class="sb" d="M2 6.5h12"/><circle class="sc" cx="4.1" cy="4.8" r=".7"/><circle class="sc" cx="6.3" cy="4.8" r=".7"/></g>
+<text class="sd" x="753" y="105.5">Person</text>
+<text class="se" x="753" y="122">helps a customer</text>
+<rect class="s8" x="40" y="224" width="140" height="60" rx="10"/><rect class="sf" x="40" y="224" width="140" height="60" rx="10"/><g transform="translate(49 239.5) scale(0.75)"><rect class="sg" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sh" d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/></g>
+<text class="sd" x="69" y="249.5">Whole server</text>
+<text class="se" x="46" y="266">and every website</text>
+<rect class="s8" x="496" y="224" width="140" height="60" rx="10"/><rect class="sf" x="496" y="224" width="140" height="60" rx="10"/><g transform="translate(505 248) scale(0.75)"><rect class="sg" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sh" d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/></g>
+<text class="si" x="525" y="249.5">Given websites</text>
+<text class="se" x="525" y="266">no others</text>
+<rect class="s8" x="40" y="368" width="140" height="60" rx="10"/><rect class="sj" x="40" y="368" width="140" height="60" rx="10"/><g transform="translate(49 383.5) scale(0.75)"><rect class="sk" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="sl" x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path class="sl" d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/></g>
+<text class="si" x="69" y="393.5">Billing system</text>
+<text class="se" x="46" y="410">WHMCS, FOSSBilling</text>
+<rect class="s8" x="268" y="368" width="140" height="60" rx="10"/><rect class="sm" x="268" y="368" width="140" height="60" rx="10"/><g transform="translate(277 377) scale(0.75)"><rect class="sn" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="so" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="so" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sp" x="297" y="387">Token's scope</text>
+<text class="se" x="274" y="410"><tspan class="se" x="274" dy="-6.5">only the </tspan><tspan class="se" x="274" dy="13">billing calls</tspan></text>
+<rect class="s8" x="496" y="368" width="140" height="60" rx="10"/><rect class="sf" x="496" y="368" width="140" height="60" rx="10"/><g transform="translate(505 377) scale(0.75)"><rect class="sg" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sh" d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/></g>
+<text class="sq" x="525" y="387">A website's life</text>
+<text class="se" x="502" y="410"><tspan class="se" x="502" dy="-6.5">make, suspend, </tspan><tspan class="se" x="502" dy="13">delete</tspan></text>
+<rect class="sr" x="192.6" y="90" width="62.8" height="14" rx="7"/><text class="ss" x="224" y="100" text-anchor="middle">gives login</text>
+<rect class="sr" x="420.6" y="81.95" width="62.8" height="14" rx="7"/><text class="ss" x="452" y="91.95" text-anchor="middle">gives login</text>
+<rect class="sr" x="648.6" y="81.95" width="62.8" height="14" rx="7"/><text class="ss" x="680" y="91.95" text-anchor="middle">gives login</text>
+<rect class="sr" x="306.6" y="36" width="62.8" height="14" rx="7"/><text class="ss" x="338" y="46" text-anchor="middle">gives login</text>
+<rect class="st" x="74" y="175" width="30" height="14" rx="7"/><text class="su" x="89" y="185" text-anchor="middle">runs</text>
+<rect class="st" x="419.8" y="220" width="48.4" height="14" rx="7"/><text class="su" x="444" y="230" text-anchor="middle">works on</text>
+<rect class="st" x="511.59999999999997" y="175" width="48.4" height="14" rx="7"/><text class="su" x="535.8" y="185" text-anchor="middle">works on</text>
+<rect class="st" x="663.8" y="220" width="48.4" height="14" rx="7"/><text class="su" x="688" y="230" text-anchor="middle">works on</text>
+<rect class="st" x="197.4" y="378" width="53.199999999999996" height="14" rx="7"/><text class="su" x="224" y="388" text-anchor="middle">API token</text>
+<rect class="st" x="437" y="378" width="30" height="14" rx="7"/><text class="su" x="452" y="388" text-anchor="middle">runs</text>
+<text class="sv" x="40" y="460">Legend</text>
+<rect class="sw" x="40" y="471" width="16" height="10" rx="2.5"/><text class="sx" x="62" y="480">A person</text>
+<rect class="sy" x="155" y="471" width="16" height="10" rx="2.5"/><text class="sx" x="177" y="480">On the server</text>
+<rect class="sz" x="301" y="471" width="16" height="10" rx="2.5"/><text class="sx" x="323" y="480">Decides what may happen</text>
+<rect class="s10" x="509" y="471" width="16" height="10" rx="2.5"/><text class="sx" x="531" y="480">Not on this server</text>
+</svg>

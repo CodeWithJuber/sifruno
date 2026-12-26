@@ -1,0 +1,263 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "How Sifruno works on a server",
+    "locale": "en",
+    "output": "architecture.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "A person or browser"
+        },
+        "backend": {
+          "label": "Sifruno, without root"
+        },
+        "security": {
+          "label": "Runs as root"
+        },
+        "cloud": {
+          "label": "A service on the server"
+        },
+        "database": {
+          "label": "What is kept"
+        },
+        "external": {
+          "label": "Not on this server"
+        }
+      }
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 5,
+    "gapX": 92,
+    "gapY": 80,
+    "cellW": 136,
+    "cellH": 60
+  },
+  "components": [
+    {
+      "id": "browser",
+      "type": "frontend",
+      "label": "Browser",
+      "sublabel": "admin or customer",
+      "row": 0,
+      "col": 0,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "billing",
+      "type": "external",
+      "label": "Billing system",
+      "sublabel": "WHMCS, FOSSBilling",
+      "row": 1,
+      "col": 0,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "visitor",
+      "type": "frontend",
+      "label": "Visitor",
+      "sublabel": "of a website",
+      "row": 2,
+      "col": 0,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "panel",
+      "type": "backend",
+      "label": "The panel",
+      "sublabel": "pages and API",
+      "row": 0,
+      "col": 1,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "broker",
+      "type": "security",
+      "label": "Root broker",
+      "sublabel": "a fixed list of actions",
+      "row": 0,
+      "col": 2,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "mariadb",
+      "type": "cloud",
+      "label": "MariaDB",
+      "sublabel": "databases",
+      "row": 1,
+      "col": 1,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "ols",
+      "type": "cloud",
+      "label": "OpenLiteSpeed",
+      "sublabel": "web server and PHP",
+      "row": 2,
+      "col": 1,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "sites",
+      "type": "database",
+      "label": "Websites",
+      "sublabel": "one Linux user each",
+      "row": 2,
+      "col": 2,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "dns",
+      "type": "cloud",
+      "label": "PowerDNS",
+      "sublabel": "DNS, if turned on",
+      "row": 1,
+      "col": 3,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "mail",
+      "type": "cloud",
+      "label": "Stalwart",
+      "sublabel": "email, if turned on",
+      "row": 2,
+      "col": 3,
+      "size": [
+        136,
+        60
+      ]
+    },
+    {
+      "id": "storage",
+      "type": "external",
+      "label": "Backup storage",
+      "sublabel": "encrypted, over SFTP",
+      "row": 0,
+      "col": 4,
+      "size": [
+        136,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "This server",
+      "wraps": [
+        "panel",
+        "broker",
+        "mariadb",
+        "ols",
+        "sites",
+        "dns",
+        "mail"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "sign-in",
+      "from": "browser",
+      "to": "panel",
+      "label": "signs in",
+      "variant": "emphasis"
+    },
+    {
+      "id": "token",
+      "from": "billing",
+      "to": "panel",
+      "label": "API token"
+    },
+    {
+      "id": "ask",
+      "from": "panel",
+      "to": "broker",
+      "label": "asks for",
+      "variant": "emphasis"
+    },
+    {
+      "id": "db",
+      "from": "panel",
+      "to": "mariadb",
+      "label": "makes databases",
+      "labelAt": [
+        392,
+        188
+      ]
+    },
+    {
+      "id": "zones",
+      "from": "broker",
+      "to": "dns",
+      "label": "sets records"
+    },
+    {
+      "id": "boxes",
+      "from": "broker",
+      "to": "mail",
+      "label": "sets mailboxes"
+    },
+    {
+      "id": "conf",
+      "from": "broker",
+      "to": "ols",
+      "label": "writes settings"
+    },
+    {
+      "id": "user",
+      "from": "broker",
+      "to": "sites",
+      "label": "creates"
+    },
+    {
+      "id": "visit",
+      "from": "visitor",
+      "to": "ols",
+      "label": "visits"
+    },
+    {
+      "id": "php",
+      "from": "ols",
+      "to": "sites",
+      "label": "runs their PHP"
+    },
+    {
+      "id": "restic",
+      "from": "broker",
+      "to": "storage",
+      "label": "backs up nightly"
+    }
+  ]
+}

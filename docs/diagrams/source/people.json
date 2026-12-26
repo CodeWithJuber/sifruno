@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Who reaches what",
+    "locale": "en",
+    "output": "people.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "A person" },
+        "security": { "label": "Decides what may happen" },
+        "cloud": { "label": "On the server" },
+        "external": { "label": "Not on this server" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 4, "gapX": 88, "gapY": 84, "cellW": 140, "cellH": 60 },
+  "components": [
+    { "id": "admin", "type": "frontend", "label": "Admin", "sublabel": "up to 16, all equal", "row": 0, "col": 0, "size": [140, 60] },
+    { "id": "reseller", "type": "frontend", "label": "Reseller", "sublabel": "has its own customers", "row": 0, "col": 1, "size": [140, 60] },
+    { "id": "customer", "type": "frontend", "label": "Customer", "sublabel": "owns websites", "row": 0, "col": 2, "size": [140, 60] },
+    { "id": "person", "type": "frontend", "label": "Person", "sublabel": "helps a customer", "row": 0, "col": 3, "size": [140, 60] },
+    { "id": "server", "type": "cloud", "label": "Whole server", "sublabel": "and every website", "row": 1, "col": 0, "size": [140, 60] },
+    { "id": "sites", "type": "cloud", "label": "Given websites", "sublabel": "no others", "row": 1, "col": 2, "size": [140, 60] },
+    { "id": "billing", "type": "external", "label": "Billing system", "sublabel": "WHMCS, FOSSBilling", "row": 2, "col": 0, "size": [140, 60] },
+    { "id": "token", "type": "security", "label": "Token's scope", "sublabel": "only the billing calls", "row": 2, "col": 1, "size": [140, 60] },
+    { "id": "life", "type": "cloud", "label": "A website's life", "sublabel": "make, suspend, delete", "row": 2, "col": 2, "size": [140, 60] }
+  ],
+  "connections": [
+    { "id": "g1", "from": "admin", "to": "reseller", "label": "gives login", "variant": "emphasis" },
+    { "id": "g2", "from": "reseller", "to": "customer", "label": "gives login", "variant": "emphasis" },
+    { "id": "g3", "from": "customer", "to": "person", "label": "gives login", "variant": "emphasis" },
+    { "id": "g4", "from": "admin", "to": "customer", "label": "gives login", "variant": "emphasis", "fromSide": "top", "toSide": "top" },
+    { "id": "u1", "from": "admin", "to": "server", "label": "runs" },
+    { "id": "u2", "from": "reseller", "to": "sites", "label": "works on" },
+    { "id": "u3", "from": "customer", "to": "sites", "label": "works on" },
+    { "id": "u4", "from": "person", "to": "sites", "label": "works on" },
+    { "id": "b1", "from": "billing", "to": "token", "label": "API token" },
+    { "id": "b2", "from": "token", "to": "life", "label": "runs" }
+  ]
+}

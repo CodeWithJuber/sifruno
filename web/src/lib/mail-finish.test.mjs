@@ -350,12 +350,22 @@ test("the dialog says before what ends, and where new mail goes if not here", ()
   const to = (...of) => f.finishArrival(arrival(...of), domain);
   assert.deepEqual(f.finishArrival(undefined, domain), { words: "Where new mail arrives now is not known: it could not be looked up.", alarm: true });
   const here = to("here", [mx(host, 10, "points_here")]);
-  assert.ok(!here.alarm && /If you have not copied new mail since the change, do that first/.test(here.words));
+  assert.ok(!here.alarm && !/copied/.test(here.words));
   for (const of of [["elsewhere", [mx("old.test", 10)]], ["partly_here", [mx(host, 10, "points_here"), mx("old.test", 20, "points_elsewhere")]], ["here", [mx(host, 10, "points_elsewhere")]]]) {
     const { words, alarm } = to(...of);
     assert.ok(alarm && /What arrives there after the last copy stays there/.test(words), words);
   }
   for (const of of [["here", [mx(host, 10)]], ["no_mail"], ["not_checked", [], { problem: "failed" }]]) assert.ok(to(...of).alarm, of[0]);
+});
+
+test("step 5 and the dialog say that mail may still go to the old server for a day", () => {
+  assert.equal(f.dayWords(true), "Other mail servers may go on delivering to the old server for up to a day after the MX record changed. Copy new mail once more after that day, and finish the move after that.");
+  assert.match(f.dayWords(false), /^Other mail servers may go on delivering to the old server for up to a day after the MX record changed\. Sifruno can no longer copy what arrives there: /);
+  const part = read("../email/MailFinishPart.tsx"), [dialog] = part.match(/function FinishDialog[\s\S]*?\n\}\n/), steps = part.slice(part.indexOf(dialog) + dialog.length);
+  // Of its own, under no condition: a look that says "here" does not take it away.
+  assert.match(dialog, /\n {4}<p className="text-foreground" data-testid="mail-finish-day">\{dayWords\(again\)\}<\/p>\n/);
+  assert.match(steps, /\{going && <>\n {6}<p className="text-foreground" data-testid="mail-step-day">\{dayWords\(/);
+  assert.ok(steps.indexOf('data-testid="mail-step-day"') < steps.indexOf('data-testid="mail-finish"'));
 });
 
 test("Finish sends the names, and a lost answer is not a no", async () => {

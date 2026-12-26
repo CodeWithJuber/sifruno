@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDateTime } from "@/lib/format";
 import { toCopyAgain } from "@/lib/mail-copy";
-import { arrivalTechnical, arrivalWords, cameAt, finishArrival, finishBoxes, finishEnds, hereWords, lands, lookedUpLongAgo, mxFix, mxFixWords, mxToCopy, notAllNew, notFollowed, nothingLeft, refusedWords, ttlWords } from "@/lib/mail-finish";
+import { arrivalTechnical, arrivalWords, cameAt, dayWords, finishArrival, finishBoxes, finishEnds, hereWords, lands, lookedUpLongAgo, mxFix, mxFixWords, mxToCopy, notAllNew, notFollowed, nothingLeft, refusedWords, ttlWords } from "@/lib/mail-finish";
 import type { Boxes } from "@/lib/mail-finish";
 import type { MailMove, MailMoveLook } from "@/lib/mail-move";
 import { address } from "@/lib/website-email-api";
@@ -89,7 +89,7 @@ function FinishDialog({ email, move, arriving, copyOn, connected, busy, problem,
   const boxes = finishBoxes(move), chosen = boxes.filter((box) => own[box.name] ?? (box.ticked || boxes.length === 1));
   const names = chosen.map((box) => box.name), disconnect = connected && (close ?? nothingLeft(move, names));
   const { known, at, looking } = arriving, mail = finishArrival(known, email.domain), loses = mail.alarm && !looking || chosen.some((box) => box.loses);
-  const lookedUp = known && at ? ` Looked up at ${formatDateTime(at, "auto")}.` : "";
+  const again = copyOn || toCopyAgain(move).length > 0, lookedUp = known && at ? ` Looked up at ${formatDateTime(at, "auto")}.` : "";
   return <Shell title="Finish the move?" description={finishEnds} busy={busy} problem={problem} onClose={onClose} onSubmit={() => onFinish({ names, disconnect })}
     confirm={loses ? "Finish anyway" : "Finish"} busyLabel="Finishing…" cancel="Not yet" danger={loses} disabled={names.length === 0 || looking} testId="mail-finish-dialog">
     <ul role="list" className="flex max-h-72 flex-col divide-y divide-border overflow-y-auto rounded-lg border border-border" data-testid="mail-finish-boxes">{boxes.map((box, i) => {
@@ -108,6 +108,7 @@ function FinishDialog({ email, move, arriving, copyOn, connected, busy, problem,
       : mail.alarm ? <Alert variant="warning" data-testid="mail-finish-arrival"><AlertDescription className="text-foreground wrap-anywhere">{mail.words}{lookedUp}</AlertDescription></Alert>
       : <p className="wrap-anywhere" data-testid="mail-finish-arrival">{mail.words}{lookedUp}</p>}
     {arriving.problem && <div><BusyButton type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" busy={looking} busyLabel="Looking…" disabled={busy} onClick={() => void arriving.look(true)} data-testid="mail-finish-look">Look again</BusyButton></div>}
+    <p className="text-foreground" data-testid="mail-finish-day">{dayWords(again)}</p>
     {connected && <label className="flex items-start gap-3"><Checkbox className="mt-0.5" checked={disconnect} disabled={busy} onCheckedChange={setClose} data-testid="mail-finish-disconnect" />
       <span>Also close the connection to the old server. Sifruno's key is then taken away there.</span></label>}
   </Shell>;
@@ -133,7 +134,10 @@ export function MailFinishPart({ email, move, look, boxes, arriving, copying, co
   }));
   const going = here.length + rest.length + stuck.length > 0;
   const finish = <>
-    {going && <p>When a copy finds nothing new any more, finish the move. Sifruno then removes its keys for copying. Mail that is still on the old server after that can no longer be copied.</p>}
+    {going && <>
+      <p className="text-foreground" data-testid="mail-step-day">{dayWords(copying.on || names.length > 0)}</p>
+      <p>Finishing removes Sifruno's keys for copying. Mail that is still on the old server after that can no longer be copied.</p>
+    </>}
     {begun.length > 0 && <Alert variant="warning" data-testid="mail-finish-begun"><AlertDescription className="text-foreground">Finishing the move did not get to the end for {begun.length === 1 ? <bdi translate="no" className="wrap-anywhere">{address(begun[0].name, move.domain)}</bdi> : `${begun.length} mailboxes`}. Press Finish again.</AlertDescription></Alert>}
     <div><BusyButton type="button" variant={begun.length > 0 ? "default" : "outline"} busy={finishing} busyLabel="Finishing…" disabled={busy} onClick={ask} data-testid="mail-finish">Finish</BusyButton></div>
   </>;
@@ -147,7 +151,7 @@ export function MailFinishPart({ email, move, look, boxes, arriving, copying, co
         <p>Once new mail arrives here, open cPanel there, then Email Routing, and set <bdi translate="no" className="wrap-anywhere">{move.domain}</bdi> to Remote Mail Exchanger. Otherwise the websites on the old server go on delivering its mail there. Sifruno cannot see whether this was done.</p>
       </Step>
       <Step n={4} title="Copy new mail" testId="mail-step-new">
-        <p>Once new mail arrives here, copy what came to the old server until then. Do it once more the day after: other mail servers may use the old answer for up to a day.</p>
+        <p>Once new mail arrives here, copy what came to the old server until then. Do it once more after a day, before you finish.</p>
         {came && !copying.on && <p className="text-foreground" data-testid="mail-came">{came}</p>}
         {cut && !copying.on && <p className="text-foreground wrap-anywhere" data-testid="mail-new-cut">{cut}</p>}
         {copying.on ? <p data-testid="mail-new-on">Mail is being copied, or waits to be. The list above says how far it is.</p>

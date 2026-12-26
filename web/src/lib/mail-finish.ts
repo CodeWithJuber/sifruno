@@ -259,6 +259,12 @@ export function notAllNew(move: MailMove): string {
     open.length === 0 ? "" : `Nothing is copied for ${named(open, move.domain)}: ${open.length === 1 ? "that mailbox is" : "those mailboxes are"} not finished here.`);
 }
 
+// Said where a person decides to finish, whatever DNS says at that moment: it
+// says it to this server, and others may still hold the old answer. again: new
+// mail can still be copied.
+export const dayWords = (again: boolean): string =>
+  `Other mail servers may go on delivering to the old server for up to a day after the MX record changed. ${again ? "Copy new mail once more after that day, and finish the move after that." : "Sifruno can no longer copy what arrives there: read it there before you close the old account."}`;
+
 // Said once, where new mail is copied.
 export const notFollowed = "What someone deletes, moves or reads on the old server after the first copy stays as it is here. What someone deleted here does not come back.";
 
@@ -307,8 +313,7 @@ export function finishBoxes(move: MailMove): FinishBox[] {
 export function finishArrival(arrival: MailArrival | undefined, domain: string): { words: string; alarm: boolean } {
   if (!arrival) return { words: "Where new mail arrives now is not known: it could not be looked up.", alarm: true };
   const { where, words } = arrivalWords(arrival, domain);
-  return { words: sentence(words, where === "here" ? "If you have not copied new mail since the change, do that first: what came to the old server until then stays there."
-    : where === "partly" || where === "elsewhere" ? "What arrives there after the last copy stays there: Sifruno cannot fetch it once the move is finished." : ""), alarm: where !== "here" };
+  return { words: sentence(words, where === "partly" || where === "elsewhere" ? "What arrives there after the last copy stays there: Sifruno cannot fetch it once the move is finished." : ""), alarm: where !== "here" };
 }
 
 export const finishEnds = "Sifruno then removes its keys for copying old mail, and its lists of what was copied. After that, mail that is still on the old server can no longer be copied. The mailboxes here, their mail and their passwords stay as they are.";

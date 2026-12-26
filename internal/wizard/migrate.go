@@ -732,7 +732,7 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	php, exact := cpsource.PHPVersion(plan.PHPSource)
 	// A DirectAdmin backup names no version at all, which its plan says.
 	if !exact && !(m.Via == hostaccounts.ViaArchive && plan.PHPSource == "") {
-		j.note(fmt.Sprintf("The old server runs PHP %q; this server offers 7.4 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(plan.PHPSource), php))
+		j.note(fmt.Sprintf("The old server runs PHP %q; this server offers 7.4 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(strings.TrimPrefix(plan.PHPSource, "PHP ")), php))
 	}
 	if failure := j.decidePHP(ctx, php); failure != nil {
 		return "", failure
@@ -771,10 +771,15 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 // installed one, or the list's for a version off it) never reads as the
 // old site's.
 func phpOfMove(source, want string, exact bool, use string) string {
-	if exact && use == want {
-		return "PHP " + use + " (" + source + ")"
+	// A CyberPanel backup's source already reads "PHP 8.1".
+	named := "PHP " + want
+	if source != named {
+		named += " (" + source + ")"
 	}
-	old := "PHP " + want + " (" + source + ")"
+	if exact && use == want {
+		return named
+	}
+	old := named
 	switch {
 	case source == "":
 		old = "an unnamed PHP version"

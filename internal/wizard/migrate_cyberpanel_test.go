@@ -52,3 +52,16 @@ func TestRenamedDatabase(t *testing.T) {
 		t.Fatalf("%+v %+v", job.State, job.Error)
 	}
 }
+
+// A CyberPanel backup names the version as "PHP 8.1", which is not said twice.
+func TestPHPOfMoveFromCyberPanel(t *testing.T) {
+	for _, c := range []struct{ source, want, use, said string }{
+		{"PHP 8.1", "8.1", "8.1", "PHP 8.1"},
+		{"PHP 8.1", "8.1", "8.3", "PHP 8.1 on the old site and PHP 8.3 on the copy"},
+		{"ea-php81", "8.1", "8.1", "PHP 8.1 (ea-php81)"},
+	} {
+		if got := phpOfMove(c.source, c.want, true, c.use); got != c.said {
+			t.Errorf("%s on %s: %q, want %q", c.source, c.use, got, c.said)
+		}
+	}
+}

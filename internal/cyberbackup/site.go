@@ -358,8 +358,9 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site, listed []datab
 
 func (rd *reader) php(s *sitemodel.Site, selection string) {
 	if m := phpSelection.FindStringSubmatch(selection); m != nil {
-		s.PHP.Source = selection
-		s.PHP.Version, s.PHP.Exact = cpsource.OnList(m[1] + "." + m[2])
+		// One spelling, which cpsource.PHPVersion reads again for the move.
+		s.PHP.Source = "PHP " + m[1] + "." + m[2]
+		s.PHP.Version, s.PHP.Exact = cpsource.PHPVersion(s.PHP.Source)
 		return
 	}
 	s.PHP.Version = cpsource.DefaultPHP

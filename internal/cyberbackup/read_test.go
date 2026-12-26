@@ -268,7 +268,12 @@ func TestAccountAndPHP(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if s := a.Site; s.Account != c.account || s.PHP.Version != c.php || s.PHP.Exact != c.exact {
+			s := a.Site
+			// The move works the version out again from Source.
+			if v, _ := cpsource.PHPVersion(s.PHP.Source); v != c.php {
+				t.Fatalf("source %q gives %s", s.PHP.Source, v)
+			}
+			if s.Account != c.account || s.PHP.Version != c.php || s.PHP.Exact != c.exact {
 				t.Fatalf("%s %s %v", s.Account, s.PHP.Version, s.PHP.Exact)
 			}
 		})

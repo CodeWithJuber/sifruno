@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"sifruno/internal/cpsource"
 	"sifruno/internal/cyberbackup"
 )
 
@@ -20,7 +21,7 @@ func cyberArchive(t *testing.T, extra map[string]string) []byte {
 	t.Helper()
 	files := map[string]string{
 		"meta.xml": `<?xml version="1.0" ?><metaFile><BackupWholeDir>1</BackupWholeDir><masterDomain>fixture.test</masterDomain>` +
-			`<phpSelection>PHP 8.3</phpSelection><externalApp>fixtureacct</externalApp><Databases><database><dbName>` + cyberDatabase + `</dbName>` +
+			`<phpSelection>PHP 8.1</phpSelection><externalApp>fixtureacct</externalApp><Databases><database><dbName>` + cyberDatabase + `</dbName>` +
 			`<databaseUsers><dbUser>` + cyberDatabase + `</dbUser><dbHost>localhost</dbHost><password>*` + strings.Repeat("AB", 20) + `</password></databaseUsers></database></Databases></metaFile>`,
 		cyberDatabase + ".sql":                  "CREATE TABLE t (id int);\n",
 		"public_html/":                          "",
@@ -50,6 +51,9 @@ func TestCyberPanelArchiveMigration(t *testing.T) {
 	plan, err := s.planMigration(ctx, m.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "x"}, "test operator")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if v, exact := cpsource.PHPVersion(plan.PHPSource); v != "8.1" || !exact {
+		t.Fatalf("PHP source %q gives %s %v", plan.PHPSource, v, exact)
 	}
 	if plan.Tier != "native" || len(plan.Users) != 1 || plan.Users[0].Name != name || !slices.Equal(plan.Databases[0].Users, []string{name}) {
 		t.Fatalf("plan = %+v", plan)

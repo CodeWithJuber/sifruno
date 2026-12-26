@@ -32,10 +32,15 @@ export function CustomersPhp() {
   // The form takes what is saved when it loads, after a save, and when the
   // admin asks for it after a stale save; a refresh keeps what is typed.
   const adopt = useRef(true);
+  // The revision those values had. A save names it, not the newest one read:
+  // another admin's save, seen by a refresh while this form was changed, is
+  // then refused as changed meanwhile instead of being written over.
+  const from = useRef(0);
   const dirty = !sameLimits(normalizeLimits(values), data?.values ?? emptyLimits);
   useEffect(() => {
     if (!data || (!adopt.current && dirty)) return;
     adopt.current = false;
+    from.current = data.revision;
     setValues(data.values);
     setShown({});
     // Only a new answer decides; typing does not.
@@ -59,7 +64,7 @@ export function CustomersPhp() {
     let field: PhpSettingName | undefined;
     const ok = await change.run("save", whatFailed.save, async () => {
       try {
-        return await savePhpLimits(next, data.revision, viewer.session?.csrf_token ?? "");
+        return await savePhpLimits(next, from.current, viewer.session?.csrf_token ?? "");
       } catch (error) {
         if (error instanceof PhpLimitsError) {
           if (error.field) { field = error.field; setRefused({ field: error.field, why: error.why, value: next[error.field] }); }

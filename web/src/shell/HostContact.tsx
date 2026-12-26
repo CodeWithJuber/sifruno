@@ -92,11 +92,16 @@ export function YourBusiness() {
   // The form takes what is saved when it loads, after a save, and when the
   // admin asks for it after a stale save; a refresh keeps what is typed.
   const adopt = useRef(true);
+  // The revision those values had. A save names it, not the newest one read:
+  // another admin's save, seen by a refresh while this form was changed, is
+  // then refused as changed meanwhile instead of being written over.
+  const from = useRef(0);
   const saved = data ? valuesOf(data) : emptyValues;
   const dirty = !sameValues(values, saved);
   useEffect(() => {
     if (!data || (!adopt.current && dirty)) return;
     adopt.current = false;
+    from.current = data.revision;
     setValues(valuesOf(data));
     setShown({});
     // Only a new answer decides; typing does not.
@@ -120,7 +125,7 @@ export function YourBusiness() {
     let refused: ContactField | undefined;
     const ok = await change.run("save", whatFailed.save, async () => {
       try {
-        return await saveHostContact(trimmed, data.revision, viewer.session?.csrf_token ?? "");
+        return await saveHostContact(trimmed, from.current, viewer.session?.csrf_token ?? "");
       } catch (error) {
         if (error instanceof HostContactError) {
           if (error.field) { refused = error.field; setServerWhy({ field: error.field, why: error.why, value: trimmed[error.field] }); }

@@ -84,15 +84,22 @@ func (m *Manager) saveAdminReset(w http.ResponseWriter, username string, link se
 		WriteError(w, 404, "admin_not_found", "No admin has that username, so nothing changed. The admins on this panel: "+strings.Join(names, ", ")+".")
 		return false
 	}
-	next := m.admins
-	next.Admins = slices.Clone(m.admins.Admins)
+	next := m.admins.clone()
 	next.Admins[i] = adminRecord{Username: username, CreatedAt: next.Admins[i].CreatedAt, Setup: &link}
 	if err := saveAdmins(m.dir, next); err != nil {
 		WriteError(w, 503, "operator_unavailable", "The reset could not be saved on the server, so nothing changed. Check the panel's disk, then try again.")
 		return false
 	}
 	m.admins = next
-	// An authenticator secret issued for an earlier link is for that link.
+	m.endAdminLocked(username)
+	return true
+}
+
+// endAdminLocked ends everything a reset or removed admin has open: a setup
+// half done from an earlier link, whose authenticator secret is for that link
+// only, its sessions, and what it began in them. Called with adminMu held,
+// after the admins without that login are saved.
+func (m *Manager) endAdminLocked(username string) {
 	m.dropPendingLocked(username)
 	m.mu.Lock()
 	for id, s := range m.active {
@@ -104,7 +111,6 @@ func (m *Manager) saveAdminReset(w http.ResponseWriter, username string, link se
 	}
 	m.mu.Unlock()
 	m.saveSoon()
-	return true
 }
 
 // finishAdminReset gives a reset admin its new login and retires the link.
@@ -119,8 +125,7 @@ func (m *Manager) finishAdminReset(w http.ResponseWriter, username, hash string,
 		WriteError(w, 404, "setup_link_invalid", setupLinkWrong)
 		return false
 	}
-	next := m.admins
-	next.Admins = slices.Clone(m.admins.Admins)
+	next := m.admins.clone()
 	record := &next.Admins[i]
 	record.Password, record.TOTP, record.Setup = password, totp, nil
 	if err := saveAdmins(m.dir, next); err != nil {

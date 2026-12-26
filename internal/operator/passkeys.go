@@ -694,12 +694,14 @@ func (m *Manager) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, passkeyCeremony{Ceremony: token, Options: assertion.Response, ExpiresAt: expires})
 }
 
-const wrongPasskey = "The passkey could not be checked, so you are not signed in. Try again, or sign in with your password and code."
+const (
+	wrongPasskey    = "The passkey could not be checked, so you are not signed in. Try again, or sign in with your password and code."
+	wrongOwnPasskey = "The passkey could not be checked, so nothing changed. Try again with a passkey of your own login, or use your password and code."
+)
 
-// finishPasskeyLogin checks the browser's passkey answer against the
-// ceremony the token names and starts the login's session: an admin's or a
-// customer's, kept signed in when asked. Every try takes one from the
-// sign-in limits, as a password does.
+// finishPasskeyLogin checks the browser's passkey answer (checkPasskey) and
+// starts the login's session: an admin's or a customer's, kept signed in when
+// asked.
 func (m *Manager) finishPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	if !admitted(r) {
 		WriteError(w, 403, "local_access_required", "Local operator access required")
@@ -733,24 +735,63 @@ func (m *Manager) finishPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "invalid_request", "Send the ceremony token and the browser's passkey answer.")
 		return
 	}
-	key := sha256.Sum256([]byte(input.Ceremony))
+	login, ok := m.checkPasskey(w, r, place, input.Ceremony, input.Credential, "")
+	if !ok {
+		return
+	}
+	m.startSession(w, r, login.username, login.customer, input.Remember)
+}
+
+// checkOwnPasskey confirms a change by a signed-in admin with a passkey of its
+// own login, where changePassword asks for the password and a code.
+func (m *Manager) checkOwnPasskey(w http.ResponseWriter, r *http.Request, a activeSession, proof adminProof) bool {
+	place, status := m.passkeyPlaceFor(r)
+	if !status.Available {
+		writePasskeysUnavailable(w, status)
+		return false
+	}
+	if !validToken(proof.Ceremony) {
+		WriteError(w, 400, "invalid_request", "Send the ceremony token and the browser's passkey answer.")
+		return false
+	}
+	_, ok := m.checkPasskey(w, r, place, proof.Ceremony, proof.Credential, a.username)
+	return ok
+}
+
+// checkPasskey checks the browser's passkey answer against the ceremony the
+// token names, uses both up, and returns whose passkey it is. Every try takes
+// one from the sign-in limits, as a password does. It answers the request
+// when the check fails.
+//
+// admin is "" at sign-in. Otherwise it is the signed-in admin who confirms a
+// change: only its own passkeys count, and any other gets the one answer of a
+// wrong one. That is a 422, as for a wrong password in credentials.go, because
+// the panel reads a 401 as a session that ended.
+func (m *Manager) checkPasskey(w http.ResponseWriter, r *http.Request, place passkeyPlace, ceremony string, credential json.RawMessage, admin string) (passkeyLogin, bool) {
+	refused, wrong := 401, wrongPasskey
+	if admin != "" {
+		refused, wrong = 422, wrongOwnPasskey
+	}
+	key := sha256.Sum256([]byte(ceremony))
 	m.adminMu.Lock()
 	pending, found := m.passkeyLogins[string(key[:])]
 	delete(m.passkeyLogins, string(key[:]))
 	m.adminMu.Unlock()
 	if !found || !m.now().Before(pending.expires) || pending.origin != place.origin {
 		WriteError(w, 409, "passkey_expired", "The passkey request expired or was already used. Choose your passkey again.")
-		return
+		return passkeyLogin{}, false
 	}
-	parsed, err := protocol.ParseCredentialRequestResponseBytes(input.Credential)
+	parsed, err := protocol.ParseCredentialRequestResponseBytes(credential)
 	if err != nil {
-		WriteError(w, 401, "invalid_credentials", wrongPasskey)
-		return
+		WriteError(w, refused, "invalid_credentials", wrong)
+		return passkeyLogin{}, false
 	}
 	m.adminMu.Lock()
 	login, found := m.passkeyLoginLocked(parsed.Response.UserHandle)
 	bucketName := "passkey:" + base64.RawURLEncoding.EncodeToString(parsed.Response.UserHandle)
-	if found {
+	if admin != "" {
+		bucketName = admin
+	} else if found {
 		bucketName = login.username
 	}
 	allowed := m.loginBucket(bucketName, r).Allow()
@@ -758,39 +799,42 @@ func (m *Manager) finishPasskeyLogin(w http.ResponseWriter, r *http.Request) {
 	if !allowed {
 		w.Header().Set("Retry-After", "60")
 		WriteError(w, 429, "rate_limited", "Too many sign-in attempts for this login. Wait a minute and try again.")
-		return
+		return passkeyLogin{}, false
 	}
 	credentialID := base64.RawURLEncoding.EncodeToString(parsed.RawID)
-	if !found || !slices.ContainsFunc(login.passkeys.Passkeys, func(p passkeyRecord) bool { return p.ID == credentialID }) {
+	found = found && slices.ContainsFunc(login.passkeys.Passkeys, func(p passkeyRecord) bool { return p.ID == credentialID })
+	if admin != "" && (!found || login.customer || login.username != admin) {
+		WriteError(w, refused, "invalid_credentials", wrong)
+		return passkeyLogin{}, false
+	}
+	if !found {
 		// 404 lets the browser's passkey manager drop a passkey the panel
 		// no longer has (signalUnknownCredential).
 		WriteError(w, 404, "passkey_unknown", "This passkey is not on any login of this panel; it may have been removed. Sign in with your password and code.")
-		return
+		return passkeyLogin{}, false
 	}
 	rp, err := place.relyingParty()
 	if err != nil {
 		WriteError(w, 503, "operator_unavailable", "Passkey sign-in is unavailable right now. Sign in with your password and code.")
-		return
+		return passkeyLogin{}, false
 	}
 	user := login.user()
 	if _, _, err := rp.ValidatePasskeyLogin(func(_, _ []byte) (webauthn.User, error) { return user, nil }, pending.session, parsed); err != nil {
-		WriteError(w, 401, "invalid_credentials", wrongPasskey)
-		return
+		WriteError(w, refused, "invalid_credentials", wrong)
+		return passkeyLogin{}, false
 	}
-	if !m.recordPasskeyUse(w, login, credentialID, parsed) {
-		return
-	}
-	m.startSession(w, r, login.username, login.customer, input.Remember)
+	return login, m.recordPasskeyUse(w, login, credentialID, parsed, refused, wrong)
 }
 
 // recordPasskeyUse saves the passkey's new use count and last use
-// against the login as it is now, and refuses the sign-in when the login or
-// passkey went meanwhile, or the count went back. go-webauthn leaves a
-// count that does not grow to the relying party (CloneWarning): the panel
-// refuses it and marks the passkey, which then signs in no more, because a
-// count going back can mean the passkey was copied. A passkey that always
-// reports 0, as synced ones do, is fine. It takes adminMu.
-func (m *Manager) recordPasskeyUse(w http.ResponseWriter, login passkeyLogin, credentialID string, parsed *protocol.ParsedCredentialAssertionData) bool {
+// against the login as it is now, and refuses the passkey (with checkPasskey's
+// status and words) when the login or passkey went meanwhile, or the count
+// went back. go-webauthn leaves a count that does not grow to the relying
+// party (CloneWarning): the panel refuses it and marks the passkey, which then
+// signs in no more, because a count going back can mean the passkey was
+// copied. A passkey that always reports 0, as synced ones do, is fine. It
+// takes adminMu.
+func (m *Manager) recordPasskeyUse(w http.ResponseWriter, login passkeyLogin, credentialID string, parsed *protocol.ParsedCredentialAssertionData, refused int, wrong string) bool {
 	m.adminMu.Lock()
 	defer m.adminMu.Unlock()
 	keys, save, found := m.ownPasskeysLocked(login.username, login.customer)
@@ -799,7 +843,7 @@ func (m *Manager) recordPasskeyUse(w http.ResponseWriter, login passkeyLogin, cr
 		i = slices.IndexFunc(keys.Passkeys, func(p passkeyRecord) bool { return p.ID == credentialID })
 	}
 	if i < 0 {
-		WriteError(w, 401, "invalid_credentials", wrongPasskey)
+		WriteError(w, refused, "invalid_credentials", wrong)
 		return false
 	}
 	p := &keys.Passkeys[i]
@@ -808,16 +852,16 @@ func (m *Manager) recordPasskeyUse(w http.ResponseWriter, login passkeyLogin, cr
 	if counter.CloneWarning {
 		if !p.CloneWarning {
 			p.CloneWarning = true
-			_ = save() // A failed save only leaves the passkey unmarked; this sign-in is refused either way.
+			_ = save() // A failed save only leaves the passkey unmarked; it is refused either way.
 		}
-		WriteError(w, 401, "passkey_blocked", "This passkey reported fewer uses than before, which can mean it was copied, so the panel no longer accepts it. Sign in with your password and code, then remove it on Account and add it again.")
+		WriteError(w, refused, "passkey_blocked", "This passkey reported fewer uses than before, which can mean it was copied, so the panel no longer accepts it. Sign in with your password and code, then remove it on Account and add it again.")
 		return false
 	}
 	p.SignCount = counter.SignCount
 	p.BackupState = parsed.Response.AuthenticatorData.Flags.HasBackupState()
 	p.LastUsedAt = m.now().UTC().Truncate(time.Second)
 	if err := save(); err != nil {
-		WriteError(w, 503, "operator_unavailable", "Sign-in could not be recorded on the server. Try again; if it keeps failing, check the panel's disk.")
+		WriteError(w, 503, "operator_unavailable", "The passkey's use could not be recorded on the server. Try again; if it keeps failing, check the panel's disk.")
 		return false
 	}
 	return true

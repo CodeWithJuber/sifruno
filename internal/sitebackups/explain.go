@@ -177,8 +177,49 @@ func WebsiteResult(r *BackupResult) *BackupResult {
 		return r
 	}
 	out := *r
+	if r.BeforeFailed {
+		// The failure is the backup's before the restore, not the restore's.
+		out.Message, out.Detail = JobFailure("backup", r.Step, r.Detail)
+		out.Message = beforeRestoreFailed + out.Message
+		return &out
+	}
 	out.Message, out.Detail = JobFailure(r.Kind, r.Step, r.Detail)
+	if words := itemStopped(r); words != "" {
+		out.Message = words
+	}
 	return &out
+}
+
+// mayBeFull is the usual reason a copy into a website stops part way. The
+// program's own words are under Technical details.
+const mayBeFull = "The website may be out of disk space."
+
+// itemStopped says how one file or folder is left when copying it into the
+// website stopped part way, for the website's customer as well as an admin;
+// "" for any other result. A copy beside it is removed again
+// (hostaccounts, store_backup_files.go). In its old place it was copied over
+// what was there, and the backup made just before has that whole.
+func itemStopped(r *BackupResult) string {
+	if r.What != "item" || r.Step != "copy" || human(r.Detail) {
+		return ""
+	}
+	name, why := r.Path[strings.LastIndex(r.Path, "/")+1:], mayBeFull
+	if strings.Contains(r.Detail, "Permission denied") {
+		why = "The access rights of a file or folder there do not let the website change it."
+	}
+	if r.CopyAs != "" {
+		stopped := "Restoring " + name + " as a copy stopped part way"
+		if _, left, ok := strings.Cut(r.Detail, hostaccounts.CopyLeft); ok {
+			hidden, _, _ := strings.Cut(left, " ")
+			return stopped + ". " + why + " The part that was copied could not be removed: it is in the same folder as " + hidden + ". Delete it under Files."
+		}
+		return stopped + ", so there is no copy, and the website is as it was. " + why
+	}
+	words := "Putting " + name + " back stopped part way, so what the website has there now may be incomplete. " + why
+	if r.Before != "" {
+		words += " The backup made just before this restore has it as it was."
+	}
+	return words
 }
 
 // recordedError is the account service's error as a job's record keeps it:
@@ -255,6 +296,12 @@ func jobFailure(err error, kind string) (reason, details string) {
 		case "backup":
 			return "The backup could not be written to the backup storage, so no new backup was made.", lines("restic could not finish the backup: the storage server may be full or out of reach; restic's message:", said)
 		case "snapshot":
+			if strings.HasPrefix(failed.Detail, "That ") {
+				// The broker's own sentence: what the backup does not have,
+				// and then what to do, if it says.
+				what, next, _ := strings.Cut(strings.ReplaceAll(said, "this site's", "this website's"), ". ")
+				return strings.TrimSpace(strings.TrimSuffix(what, ".") + end + " " + next), said
+			}
 			if human(failed.Detail) {
 				return "The chosen backup cannot be used for this " + noun + end, said
 			}
@@ -265,7 +312,10 @@ func jobFailure(err error, kind string) (reason, details string) {
 			if human(failed.Detail) {
 				return "The files were restored, but their access rights could not all be set as they should be.", said
 			}
-			return "Copying the backup's files into this website stopped partway, so some files may already be restored.", lines("fix the cause, then restore the files again", said)
+			return "Copying the backup's files into this website stopped partway, so some files may already be restored. " + mayBeFull, lines("fix the cause, then restore the files again", said)
+		case "place":
+			// The broker's own sentences: what is in the way, and what to do.
+			return failed.Detail, ""
 		case "import":
 			return "The database could not be loaded from the backup, so it may be partly restored.", lines("fix the cause, then restore the database again", said)
 		case "objects":
@@ -349,7 +399,9 @@ func stepMessage(step, detail, kind string) string {
 		}
 		return "restic could not restore the backup into the staging folder, so the site was not changed. Open Technical details for restic's message, then try again."
 	case "copy":
-		return "The backup was restored to a staging folder, but copying the files into the site stopped partway, so some files may already be restored. Open Technical details, fix the cause, then restore the files again."
+		return "The backup was restored to a staging folder, but copying the files into the site stopped partway, so some files may already be restored. " + mayBeFull + " Open Technical details, fix the cause, then restore the files again."
+	case "place":
+		return detail
 	case "import":
 		return "The database could not be loaded from the backup, so it may be partly restored. Open Technical details, fix the cause, then restore the database again."
 	case "objects":

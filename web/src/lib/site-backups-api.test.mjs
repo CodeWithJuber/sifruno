@@ -70,6 +70,7 @@ test("a target form sends exactly the five keys, the port as a number", () => {
 test("a restore needs the domain typed exactly and sends the page's revision", () => {
   const s = { domain: "example.test", revision: 7 };
   assert.deepEqual(api.restoreBody(s, snapshot(), "both", "example.test"), { body: { snapshot: snapshotId, what: "both", confirm_domain: "example.test", expected_revision: 7 } });
+  assert.equal(api.restoreBody(s, snapshot(), "both", "example.test", true).body.backup_first, true);
   for (const typed of ["", "Example.test", "example.test ", "example"]) assert.ok("problem" in api.restoreBody(s, snapshot(), "files", typed), JSON.stringify(typed));
   assert.match(api.restoreBody(s, snapshot(), "files", "").problem, /Type example.test to confirm/);
   assert.match(api.restoreBody(s, snapshot(snapshotId, { databases: [] }), "database", "example.test").problem, /no database/);
@@ -102,7 +103,7 @@ test("numbers, times and lines read plainly", () => {
     if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
   }
   assert.equal(api.formatWhen("not a date", "UTC"), "Unknown time");
-  assert.equal(api.scheduleLine("02:30", "Asia/Dubai"), "Every night at 02:30, Asia/Dubai. Kept: 7 daily and 4 weekly.");
+  assert.equal(api.scheduleLine("02:30", "Asia/Dubai"), "Every night at 02:30, Asia/Dubai. Kept: all from the last 7 days, and 4 weekly.");
   assert.equal(api.drillLine(storage().last_drill, "Asia/Dubai"), `Passed, ${api.formatWhen(storage().last_drill.checked_at, "Asia/Dubai")}, example.test.`);
   assert.match(api.drillLine(null, "UTC"), /^No restore test has run yet\. .*test one now on a website's Backups tab\.$/);
   assert.match(api.runningLine({ kind: "backup", started_at: "2026-11-23T22:30:00Z", actor: "scheduler" }, "UTC"), /^A backup is running\. Started by the nightly schedule/);
@@ -315,6 +316,51 @@ test("the site's jobs post to their own addresses", async () => {
     await assert.rejects(api.startBackup("not-an-id"), (error) => error.status === 404);
   });
   assert.equal(calls.length, 3);
+  // A dialog that promised a backup first asks for it.
+  await withFetch(mock, () => api.startRestore(accountId, { domain: "example.test", revision: 7 }, snapshot(), "files", "example.test", { backupFirst: true }));
+  assert.equal(calls[3].body.backup_first, true);
+  // A refusal is not always a running job: the website may be suspended.
+  await withFetch(server(() => problem(409, "This website is suspended, so its backups can be looked at but not restored.")).mock, async () => {
+    await assert.rejects(api.startRestore(accountId, { domain: "example.test", revision: 7 }, snapshot(), "files", "example.test"), (error) => /is suspended/.test(error.why) && error.next === "Reload the page to see how the website is now, then try again.");
+  });
+});
+
+test("a backup's folder is read, and one file is asked for by its path", async () => {
+  const at = "2026-11-23T10:00:00Z";
+  const answer = (path, extra = {}) => ({ $schema: "x", path, entries: [{ name: "index.php", type: "file", size: 12, modified: at }, { name: "wp-content", type: "folder", size: 0, modified: at }], skipped: 0, truncated: false, ...extra });
+  const list = server((url) => json(answer(new URL(url, "http://x").searchParams.get("path"))));
+  await withFetch(list.mock, async () => {
+    const got = await api.getBackupFiles(accountId, snapshotId, "public_html/a b&c");
+    assert.equal(got.path, "public_html/a b&c");
+    assert.deepEqual(got.entries.map((e) => [e.name, e.type, e.size]), [["index.php", "file", 12], ["wp-content", "folder", 0]]);
+    await assert.rejects(api.getBackupFiles(accountId, "dddd", ""), (error) => /not sent/.test(error.technical));
+    await withFetch(server(() => problem(429, "The server is still reading the files of other backups.")).mock, async () => {
+      await assert.rejects(api.getBackupFiles(accountId, snapshotId, ""), (error) => error.status === 429 && error.why === "The server is still reading the files of other backups." && error.next === "Wait a few seconds, then try again.");
+    });
+  });
+  assert.deepEqual(list.calls.map((c) => c.url), [`/api/v1/websites/sites/${accountId}/backups/files?snapshot=${snapshotId}&path=public_html%2Fa+b%26c`]);
+  // Another folder's answer, a name that is a path, and an unknown type are no list.
+  assert.equal(api.parseBackupFiles(answer("other"), "public_html"), undefined);
+  for (const bad of [{ name: "a/b" }, { name: ".." }, { type: "disk" }, { size: -1 }]) assert.equal(api.parseBackupFiles(answer("x", { entries: [{ name: "a", type: "file", size: 1, modified: at, ...bad }] }), "x"), undefined, JSON.stringify(bad));
+  assert.deepEqual(api.parseBackupFiles(answer("x", { entries: null }), "x").entries, []);
+
+  const running = { kind: "restore", started_at: "2026-11-24T08:00:00Z", actor: "customer:bakery" };
+  const { calls, mock } = server(() => json({ running }, 202));
+  await withFetch(mock, () => api.startRestoreFile(accountId, { revision: 7 }, snapshotId, "public_html/index.php", ""));
+  assert.deepEqual(calls.map((c) => [c.url, c.body]), [[`/api/v1/websites/sites/${accountId}/backups/restore-file`, { snapshot: snapshotId, path: "public_html/index.php", copy_as: "", expected_revision: 7 }]]);
+});
+
+test("one file's restore reads on the tab, and what was in the way says what to do", () => {
+  const result = { kind: "restore", status: "succeeded", started_at: "2026-11-24T08:00:00Z", finished_at: "2026-11-24T08:01:00Z", actor: "customer:bakery", snapshot: snapshotId, what: "item", path: "public_html/index.php", copy_as: "index-old.php", message: "Done." };
+  const got = api.parseSiteBackups(site({ last_restore: result })).last_restore;
+  assert.deepEqual([got.what, got.path, got.copy_as], ["item", "public_html/index.php", "index-old.php"]);
+  assert.equal(api.whatLabel[got.what], "One file or folder");
+  // It is not something the whole restore can be asked for.
+  assert.ok(api.restoreBody({ domain: "example.test", revision: 7 }, snapshot(), "item", "example.test").problem);
+  const failed = api.jobFailure({ kind: "restore", step: "place", message: "The website has something else under that name now, which a file cannot replace, so nothing was restored. Restore it as a copy, or rename what is there under Files, then try again." });
+  assert.equal(failed.why, "The website has something else under that name now, which a file cannot replace, so nothing was restored.");
+  assert.equal(failed.customerNext, "Restore it as a copy, or rename what is there under Files, then try again.");
+  assert.equal(failed.adminNext, failed.customerNext);
 });
 
 test("a busy site answers 409 with the server's words", async () => {
@@ -475,12 +521,13 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   assert.equal(failed.technical, `step: connect\n${backup.detail}`);
   const restored = api.jobFailure(read.last_restore);
   assert.equal(restored.adminNext, "Open Technical details to see what to check, then restore the backup again.");
-  assert.equal(restored.customerNext, "Ask your host to restore the backup again.");
+  assert.equal(restored.customerNext, "Restore the backup again. If it fails again, ask your host for help.");
   assert.equal(restored.technical, `step: import\n${restore.detail}\nbackup id: ${snapshotId}`);
   // An old website's backup is not in this website's own list; and a restore
   // that only could not set the database password is not to be repeated.
   const old = api.jobFailure({ ...read.last_restore, old: true });
   assert.equal(old.adminNext, "Open Technical details to see what to check, then restore the backup again from Server, Backups, Find old websites.");
+  assert.equal(old.customerNext, "Ask your host for help.");
   const config = api.jobFailure({ ...read.last_restore, old: true, step: "config" });
   assert.match(config.adminNext, /^On the Databases tab, change the password/);
   assert.doesNotMatch(`${config.adminNext} ${config.customerNext}`, /again/);
@@ -495,6 +542,47 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   const bare = api.jobFailure({ kind: "backup", message: "The backup did not finish." });
   assert.equal(bare.technical, "");
   assert.equal(bare.adminNext, "Back up again. If it fails again, check the Sifruno service log.");
+});
+
+// A customer's restore backs the website up as it is first: the answer says
+// which backup that was, or that it failed, and the step goes back to it.
+test("a customer's restore: the backup made before it, and a suspended website", () => {
+  const before = "e".repeat(64);
+  const restore = { kind: "restore", status: "failed", started_at: "2026-12-26T14:15:06Z", finished_at: "2026-12-26T14:15:07Z", actor: "customer:bakery", snapshot: snapshotId, what: "files",
+    message: "Copying the backup's files into this website stopped partway, so some files may already be restored.", step: "copy", detail: "cp: write error", before };
+  const read = api.parseSiteBackups(site({ last_restore: restore, suspended: true }));
+  assert.deepEqual(read.last_restore, restore);
+  assert.equal(read.suspended, true);
+  assert.equal(api.jobFailure(read.last_restore, "HostLelo (your host)").customerNext,
+    "Restore the backup again. If it fails again, ask HostLelo (your host) for help. To put the website back as it was, restore the backup made just before this restore.");
+  const { before: _, ...rest } = restore;
+  const failedFirst = api.parseSiteBackups(site({ last_restore: { ...rest, before_failed: true } }));
+  assert.equal(failedFirst.last_restore.before_failed, true);
+  assert.equal(failedFirst.suspended, undefined);
+  assert.equal(api.jobFailure(failedFirst.last_restore).customerNext, "Restore the backup again. If it fails again, ask your host for help.");
+  for (const bad of [{ last_restore: { ...restore, before: "e" } }, { last_restore: { ...restore, before_failed: "yes" } }, { suspended: "no" }]) {
+    assert.equal(api.parseSiteBackups(site(bad)), undefined);
+  }
+});
+
+// One file or folder: the server's words say what is there now, and the next
+// step fits a full disk, and names the backup made before only when it is.
+test("one file or folder that was not brought back says what to do", () => {
+  const item = { kind: "restore", status: "failed", what: "item", path: "public_html/index.php", step: "copy", detail: "cp: No space left on device" };
+  const here = api.jobFailure({ ...item, message: "Putting index.php back stopped part way.", before: "e".repeat(64) }, "HostLelo (your host)");
+  assert.equal(here.why, "Putting index.php back stopped part way.");
+  assert.equal(here.customerNext, "Delete files the website does not need, then restore it again. If it fails again, ask HostLelo (your host) for help. To get back what was there, browse the backup made just before this restore.");
+  assert.match(here.adminNext, /raise its disk limit, then restore it again\. To get back what was there/);
+  assert.match(here.technical, /No space left on device/);
+  const copy = api.jobFailure({ ...item, message: "Restoring index.php as a copy stopped part way.", copy_as: "index-old.php" });
+  assert.equal(copy.customerNext, "Delete files the website does not need, then restore it again. If it fails again, ask your host for help.");
+  assert.match(api.jobFailure({ ...item, message: "It stopped. The access rights of a file or folder there do not let the website change it." }).customerNext, /^Change the access rights under Files, then restore it again\./);
+  // What the backup does not have: the server's reason, then its own step.
+  const lacks = api.jobFailure({ ...item, step: "snapshot", detail: "", message: "That file or folder is not in this backup, so the website was not changed. Open the backup's files again and choose it from the list." });
+  assert.equal(lacks.why, "That file or folder is not in this backup, so the website was not changed.");
+  assert.equal(lacks.customerNext, "Open the backup's files again and choose it from the list.");
+  assert.equal(lacks.adminNext, lacks.customerNext);
+  assert.equal(api.jobFailure({ kind: "restore", what: "both", step: "snapshot", message: "That backup is not one of this website's backups, so the website was not changed." }).customerNext, "Choose another backup, then restore again.");
 });
 
 test("a cPanel backup file that could not be made: the server's reason and its next step, the rest under Technical details", () => {

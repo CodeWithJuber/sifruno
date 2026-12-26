@@ -34,7 +34,7 @@ import (
 
 const (
 	savedSessionsFile     = "sessions.json"
-	maxSavedSessionsBytes = 256 << 10
+	maxSavedSessionsBytes = 2 << 20
 	sessionSaveEvery      = 30 * time.Second
 	savedSessionsLabel    = "sifruno operator saved sessions v1"
 )
@@ -138,17 +138,13 @@ func (m *Manager) loadSavedSessions(key [32]byte) (string, []byte) {
 		}
 	}
 	now := m.now()
-	logins := m.customers.Load()
 	for _, s := range saved.Sessions {
 		a := activeSession{expires: s.Expires, managementID: s.ManagementID, created: s.Created, username: s.Username, kept: s.Kept, customer: s.Customer, viewAs: s.ViewAs}
 		csrf, _ := base64.RawStdEncoding.DecodeString(s.CSRFHash) // checked by valid
 		copy(a.csrf[:], csrf)
-		// An admin whose sign-in was reset has no sessions, even if the
+		// A login that was reset or turned off has no sessions, even if the
 		// panel stopped before the file without them was written.
-		i, admin := m.admins.find(s.Username)
-		admin = admin && m.admins.Admins[i].ready()
-		_, customer := logins.find(s.Username)
-		if (s.Customer && !customer) || (!s.Customer && !admin) {
+		if !m.canSignInLocked(s.Username, s.Customer) {
 			continue
 		}
 		m.seen[s.ID] = s.Seen

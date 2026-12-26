@@ -1,11 +1,12 @@
 import { validSession } from "./sites-api";
 
 // Client for a website's PHP settings (the Settings tab's "PHP settings"):
-// the six limits an admin may set for one website, and what the website
+// the six limits a website's page may set, and what the website
 // runs with now, whether the panel set it, a server move brought it, or
 // PHP's own default applies. OpenLiteSpeed hands these to PHP with every
 // request; it reads no php_value line in .htaccess and no .user.ini. A
-// customer reads the same list; only an admin changes it. The checks here
+// customer reads the same list, and changes the settings an admin allows, up
+// to the admin's limit for each (php-limits-api.ts). The checks here
 // are the server's table, so the form says what is wrong before anything
 // is sent; the server checks everything again.
 
@@ -24,8 +25,13 @@ export interface PhpSettings {
   revision: number;
   // The website's memory, the most memory_limit may be ("512M").
   memory_limit_max: string;
-  // The names this tab may set, in the server's order.
+  // The names this session may set, in the server's order: all six for an
+  // admin, those the admin allows for a customer.
   editable: PhpSettingName[];
+  // For a customer, the highest value of each editable name; none for an admin.
+  limits: PhpSettingInput[];
+  // For a customer, which set of limits this is: its change sends it back.
+  limits_revision?: number;
   // One entry per name, every moved and every panel setting.
   settings: PhpSetting[];
 }
@@ -91,8 +97,15 @@ export function sizeText(kib: number): string {
 
 const wholeNumber = /^[1-9][0-9]{0,5}$/;
 
-// The allowed values in words: "32M to 512M (this website's memory)".
-export function rangeText(rule: PhpSettingRule, memoryLimitMax: string): string {
+// The highest value a customer may set for a name, or undefined for an admin.
+export const limitOf = (view: Pick<PhpSettings, "limits">, name: PhpSettingName): string | undefined => view.limits.find((l) => l.name === name)?.value;
+
+// The allowed values in words: "32M to 512M (this website's memory)". limit
+// is a customer's highest, when it has one.
+export function rangeText(rule: PhpSettingRule, memoryLimitMax: string, limit?: string): string {
+  if (limit && !(rule.name === "memory_limit" && sizeKiB(limit, storedSize) === sizeKiB(memoryLimitMax, storedSize))) {
+    return rule.kind === "size" ? `${sizeText(rule.min)} to ${limit}` : `${rule.min} to ${limit}${rule.kind === "seconds" ? " seconds" : ""}`;
+  }
   if (rule.kind === "size") {
     const most = rule.name === "memory_limit" ? `${memoryLimitMax.toUpperCase()} (this website's memory)` : sizeText(rule.max ?? 0);
     return `${sizeText(rule.min)} to ${most}`;
@@ -132,20 +145,31 @@ export function checkValue(rule: PhpSettingRule, value: string, memoryLimitMax?:
   return undefined;
 }
 
+// Whether a value checkValue passed is higher than a customer's limit.
+export function overLimit(rule: PhpSettingRule, value: string, limit: string): boolean {
+  if (rule.kind === "size") return (sizeKiB(value) ?? 0) > (sizeKiB(limit, storedSize) ?? 0);
+  return Number(value) > Number(limit);
+}
+
 export type PhpDraft = Partial<Record<PhpSettingName, string>>;
 
 // The form's values as the set to send, in the table's order, and why each
 // wrong one is wrong. A field left empty is not set here. The largest form
-// post must hold the largest upload when both are set here.
-export function readPhpDraft(draft: PhpDraft, view: Pick<PhpSettings, "memory_limit_max" | "editable">): { settings: PhpSettingInput[]; errors: PhpDraft } {
+// post must hold the largest upload when both are set here. A customer's
+// value may be no higher than its limit, unless it is the one in force: an
+// admin may have set that, or lowered the limit since.
+export function readPhpDraft(draft: PhpDraft, view: Pick<PhpSettings, "memory_limit_max" | "editable"> & Partial<Pick<PhpSettings, "limits" | "settings">>): { settings: PhpSettingInput[]; errors: PhpDraft } {
   const settings: PhpSettingInput[] = [];
   const errors: PhpDraft = {};
+  const setHere = (name: PhpSettingName) => view.settings?.find((s) => s.name === name && s.source === "panel")?.value;
   for (const rule of phpSettingRules) {
     if (!view.editable.includes(rule.name)) continue;
     const value = (draft[rule.name] ?? "").trim();
     if (!value) continue;
     const error = checkValue(rule, value, view.memory_limit_max);
+    const limit = limitOf({ limits: view.limits ?? [] }, rule.name);
     if (error) errors[rule.name] = error;
+    else if (limit && overLimit(rule, value, limit) && normalizeValue(rule, value) !== setHere(rule.name)?.toUpperCase()) errors[rule.name] = `${rule.label} must be from ${rangeText(rule, view.memory_limit_max, limit)}. Your host can allow more.`;
     else settings.push({ name: rule.name, value: normalizeValue(rule, value) });
   }
   const upload = settings.find((s) => s.name === "upload_max_filesize");
@@ -153,6 +177,12 @@ export function readPhpDraft(draft: PhpDraft, view: Pick<PhpSettings, "memory_li
   if (upload && post && (sizeKiB(post.value) ?? 0) < (sizeKiB(upload.value) ?? 0)) {
     errors.post_max_size = `Largest form post must be at least the largest upload (${upload.value}): an upload travels inside a form post.`;
     settings.splice(settings.indexOf(post), 1);
+  }
+  // The largest form post is the host's: the upload has to fit in it.
+  const hostPost = view.editable.includes("post_max_size") ? undefined : setHere("post_max_size");
+  if (upload && hostPost && (sizeKiB(hostPost) ?? 0) < (sizeKiB(upload.value) ?? 0)) {
+    errors.upload_max_filesize = `Largest upload must be at most the largest form post (${hostPost}): an upload travels inside a form post. Your host can raise that.`;
+    settings.splice(settings.indexOf(upload), 1);
   }
   return { settings, errors };
 }
@@ -162,6 +192,12 @@ export function readPhpDraft(draft: PhpDraft, view: Pick<PhpSettings, "memory_li
 // The panel's own set, in the table's order: what a save sends unchanged.
 export function panelSet(view: Pick<PhpSettings, "settings">): PhpSettingInput[] {
   return phpSettingRules.flatMap((rule) => view.settings.filter((s) => s.source === "panel" && s.name === rule.name).map((s) => ({ name: rule.name, value: s.value })));
+}
+
+// The part of it this session may change: what the form is compared with. The
+// server keeps the rest as it is.
+export function editableSet(view: Pick<PhpSettings, "settings" | "editable">): PhpSettingInput[] {
+  return panelSet(view).filter((s) => view.editable.includes(s.name));
 }
 
 // The form as it opens: each value the panel set, the rest empty.
@@ -214,13 +250,13 @@ export function lockNote(setting: Pick<PhpSetting, "locked" | "source">): string
 export const phpReadsFromHere = "PHP reads these settings from here. php_value lines in .htaccess and .user.ini files are ignored on this server.";
 
 // Whether the form can open now, and if not why. Only an active website's
-// settings change.
+// settings change. A customer cannot resume it, so it is not told to.
 export type PhpSettingsChange = { kind: "ready" } | { kind: "blocked"; why: string };
 
-export function phpSettingsChange(state: string): PhpSettingsChange {
+export function phpSettingsChange(state: string, restricted = false): PhpSettingsChange {
   switch (state) {
     case "active": return { kind: "ready" };
-    case "suspended": return { kind: "blocked", why: "This website is suspended. Resume it, below, to change its PHP settings." };
+    case "suspended": return { kind: "blocked", why: restricted ? "This website is suspended, so its PHP settings cannot change now." : "This website is suspended. Resume it, below, to change its PHP settings." };
     case "recovery_required": return { kind: "blocked", why: "The hosting account needs a check before its PHP settings can change." };
     default: return { kind: "blocked", why: "This website is not active, so its PHP settings cannot change now." };
   }
@@ -272,6 +308,14 @@ export function parsePhpSettings(v: unknown): PhpSettings | undefined {
     if (!isPhpSettingName(name) || editable.includes(name)) return undefined;
     editable.push(name);
   }
+  if (!Array.isArray(v.limits) || (v.limits.length !== 0 && v.limits.length !== editable.length)) return undefined;
+  const limits: PhpSettingInput[] = [];
+  for (const item of v.limits) {
+    if (!object(item) || !isPhpSettingName(item.name) || !editable.includes(item.name) || limits.some((l) => l.name === item.name) || !text(item.value)) return undefined;
+    if (ruleOf(item.name).kind === "size" ? sizeKiB(item.value, storedSize) === undefined : !wholeNumber.test(item.value)) return undefined;
+    limits.push({ name: item.name, value: item.value });
+  }
+  if (v.limits_revision !== undefined && (!Number.isSafeInteger(v.limits_revision) || (v.limits_revision as number) < 0)) return undefined;
   if (!Array.isArray(v.settings) || v.settings.length > maxSettings) return undefined;
   const settings: PhpSetting[] = [];
   for (const item of v.settings) {
@@ -279,7 +323,7 @@ export function parsePhpSettings(v: unknown): PhpSettings | undefined {
     if (!setting || settings.some((s) => s.name === setting.name)) return undefined;
     settings.push(setting);
   }
-  return { account_id: v.account_id, revision: v.revision as number, memory_limit_max: v.memory_limit_max, editable, settings };
+  return { account_id: v.account_id, revision: v.revision as number, memory_limit_max: v.memory_limit_max, editable, limits, settings, ...(v.limits_revision === undefined ? {} : { limits_revision: v.limits_revision as number }) };
 }
 
 // ---- Errors -------------------------------------------------------------------------
@@ -346,7 +390,8 @@ function explain(operation: Operation, status: number, detail: string, fields: b
 }
 
 // A 422's errors by the row they are about: location body.settings[i].value
-// (or .name) names the i-th setting sent. The rest go under Technical details.
+// (or .name) names the i-th setting sent, body.<name> one that was left out.
+// The rest go under Technical details.
 function fieldErrors(problem: ObjectValue, sent: readonly PhpSettingInput[]): { fields: PhpDraft; notes: string[] } {
   const fields: PhpDraft = {};
   const notes: string[] = [];
@@ -356,7 +401,8 @@ function fieldErrors(problem: ObjectValue, sent: readonly PhpSettingInput[]): { 
     const message = serverText(item.message, 300);
     const location = serverText(item.location, 100);
     const m = /^body\.settings\[(\d{1,2})\]\.(?:value|name)$/.exec(location);
-    const name = m ? sent[Number(m[1])]?.name : undefined;
+    const left = location.replace(/^body\./, "");
+    const name = m ? sent[Number(m[1])]?.name : location !== left && isPhpSettingName(left) ? left : undefined;
     if (name && message && !fields[name]) fields[name] = message;
     if (message) notes.push(`${location || "error"}${text(item.value) ? ` (${serverText(item.value, 80)})` : ""}: ${message}`);
   }
@@ -365,7 +411,7 @@ function fieldErrors(problem: ObjectValue, sent: readonly PhpSettingInput[]): { 
 
 // ---- Requests -------------------------------------------------------------------------
 
-interface RequestOptions { method?: "GET" | "POST"; body?: { settings: PhpSettingInput[]; expected_revision: number }; csrf?: string; timeoutMs: number; signal?: AbortSignal; note?: string }
+interface RequestOptions { method?: "GET" | "POST"; body?: { settings: PhpSettingInput[]; expected_revision: number; limits_revision?: number }; csrf?: string; timeoutMs: number; signal?: AbortSignal; note?: string }
 
 async function request(operation: Operation, url: string, options: RequestOptions): Promise<unknown> {
   const method = options.method ?? "GET";
@@ -461,8 +507,9 @@ export function checkSet(settings: readonly PhpSettingInput[], memoryLimitMax?: 
 
 // Replaces the panel's whole set with settings; an empty list clears it.
 // options.memoryLimitMax (the read's memory_limit_max) lets the panel check
-// memory_limit's most too.
-export async function savePhpSettings(accountId: string, settings: readonly PhpSettingInput[], expectedRevision: number, options: { memoryLimitMax?: string; signal?: AbortSignal } = {}): Promise<PhpSettings> {
+// memory_limit's most too. options.limitsRevision is the read's, when it had
+// one: the server then knows which settings the form offered.
+export async function savePhpSettings(accountId: string, settings: readonly PhpSettingInput[], expectedRevision: number, options: { memoryLimitMax?: string; limitsRevision?: number; signal?: AbortSignal } = {}): Promise<PhpSettings> {
   if (!validAccountId(accountId)) throw new PhpSettingsApiError(404, whatFailed.save, "This page does not point to a website.", "Go back to Websites and choose the website there.", "account id is not 32 lowercase hex characters; nothing was sent", { sent: false });
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new PhpSettingsApiError(0, whatFailed.save, "The page has no revision of this website to send.", "Reload the page, then try again.", "expected revision is not a positive whole number; nothing was sent", { sent: false });
   const checked = checkSet(settings, options.memoryLimitMax);
@@ -473,7 +520,7 @@ export async function savePhpSettings(accountId: string, settings: readonly PhpS
   }
   const csrf = await csrfToken(options.signal);
   const url = urlOf(accountId);
-  const body = { settings: checked.settings, expected_revision: expectedRevision };
+  const body = { settings: checked.settings, expected_revision: expectedRevision, ...(options.limitsRevision === undefined ? {} : { limits_revision: options.limitsRevision }) };
   const next = parsePhpSettings(await request("save", url, { method: "POST", body, csrf, timeoutMs: actionTimeoutMs, signal: options.signal, note: `expected revision ${expectedRevision}` }));
   if (!next || next.account_id !== accountId) throw unexpected("save", `POST ${url}`);
   return next;

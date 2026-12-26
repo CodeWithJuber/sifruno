@@ -689,7 +689,7 @@ func TestCustomerSessionsAreBounded(t *testing.T) {
 		}
 	}
 
-	// Customers together hold at most 96 sessions; admins keep the rest.
+	// Customers together hold at most maxCustomerSessions; admins keep the rest.
 	m.mu.Lock()
 	for id, a := range m.active {
 		if a.customer {

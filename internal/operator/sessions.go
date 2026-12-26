@@ -20,6 +20,9 @@ type ManagedSession struct {
 	Current   bool      `json:"current"`
 	// KeptSignedIn marks a "Keep me signed in on this device" session.
 	KeptSignedIn bool `json:"kept_signed_in"`
+	// Username is the admin whose session it is, in an admin's list only.
+	// Absent for a session begun with the access key.
+	Username string `json:"username,omitempty"`
 }
 type Inventory struct {
 	Items    []ManagedSession `json:"items"`
@@ -162,7 +165,11 @@ func (m *Manager) getSessions(w http.ResponseWriter, r *http.Request) {
 	// everywhere else" leave them alone, and a customer's reach only its own.
 	for rawID, entry := range m.active {
 		if a.manages(entry) {
-			inventory.Items = append(inventory.Items, ManagedSession{entry.managementID, entry.created, entry.expires, rawID == id, entry.kept})
+			item := ManagedSession{ID: entry.managementID, CreatedAt: entry.created, ExpiresAt: entry.expires, Current: rawID == id, KeptSignedIn: entry.kept}
+			if !a.customer {
+				item.Username = entry.username
+			}
+			inventory.Items = append(inventory.Items, item)
 		}
 	}
 	m.mu.Unlock()

@@ -163,7 +163,7 @@ export function typeLabel(entry: FileEntry): string {
 }
 
 // Folders first, then by name as the reader's language sorts it.
-export function sortEntries(entries: readonly FileEntry[], locale?: string): FileEntry[] {
+export function sortEntries<T extends Pick<FileEntry, "name" | "type">>(entries: readonly T[], locale?: string): T[] {
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
   return [...entries].sort((a, b) => (a.type === "folder" ? 0 : 1) - (b.type === "folder" ? 0 : 1) || collator.compare(a.name, b.name));
 }

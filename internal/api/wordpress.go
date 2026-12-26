@@ -28,7 +28,8 @@ type WordPressCreateBody struct {
 	AdminEmail    string `json:"admin_email" maxLength:"100" doc:"WordPress admin email, a plain address."`
 	AdminPassword string `json:"admin_password" minLength:"12" maxLength:"128" format:"password" writeOnly:"true" doc:"WordPress admin password. Held only in memory, never stored or returned; the job drops its reference when it ends, after the install step or after undoing a failed job."`
 	PHPVersion    string `json:"php_version" enum:"8.1,8.2,8.3,8.4" doc:"PHP version for the site."`
-	QuotaMiB      int    `json:"quota_mib,omitempty" minimum:"1024" maximum:"1048576" default:"1024" doc:"Initial disk limit in MiB. Omit for 1024 MiB."`
+	QuotaMiB      int    `json:"quota_mib,omitempty" minimum:"1024" maximum:"1048576" default:"1024" doc:"Initial disk limit in MiB. Omit for 1024 MiB, or to take the plan's."`
+	Plan          string `json:"plan,omitempty" doc:"The ID or name of the plan the website is put on, which then gives its disk and other limits. Leave quota_mib out with it. Left out: no plan."`
 }
 
 type wordpressCreateInput struct{ Body WordPressCreateBody }
@@ -40,7 +41,8 @@ type PHPSiteCreateBody struct {
 	PHPVersion       string `json:"php_version" enum:"8.1,8.2,8.3,8.4" doc:"PHP version for the site."`
 	Database         string `json:"database" enum:"none,create" doc:"create also makes a database and its user, both named <username>_wp, with every privilege on that database."`
 	DatabasePassword string `json:"database_password" maxLength:"128" format:"password" writeOnly:"true" doc:"The database user's password when database is create: 12 to 128 bytes, no control characters, no space at the start or end. Empty or left out otherwise. Held only in memory, never stored or returned."`
-	QuotaMiB         int    `json:"quota_mib,omitempty" minimum:"1024" maximum:"1048576" default:"1024" doc:"Initial disk limit in MiB. Omit for 1024 MiB."`
+	QuotaMiB         int    `json:"quota_mib,omitempty" minimum:"1024" maximum:"1048576" default:"1024" doc:"Initial disk limit in MiB. Omit for 1024 MiB, or to take the plan's."`
+	Plan             string `json:"plan,omitempty" doc:"The ID or name of the plan the website is put on, which then gives its disk and other limits. Leave quota_mib out with it. Left out: no plan."`
 }
 
 type phpSiteCreateInput struct{ Body PHPSiteCreateBody }
@@ -69,18 +71,23 @@ type wizardField struct {
 	texts         bool // a list of texts
 	objects       bool // a list, whose objects the caller checks
 	optionalLimit bool // a positive integer with a default only when omitted
+	optional      bool // named with "optionally with"
 }
 
 var createQuota = wizardField{name: "quota_mib", whole: true, optionalLimit: true}
 
 var wizardFields = map[string][]wizardField{
-	"wordpress": {{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}, createQuota},
-	"php-site":  {{name: "domain"}, {name: "php_version"}, {name: "database"}, {name: "database_password"}, createQuota},
+	"wordpress": {{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}, createQuota, {name: "plan", optional: true}},
+	"php-site":  {{name: "domain"}, {name: "php_version"}, {name: "database"}, {name: "database_password"}, createQuota, {name: "plan", optional: true}},
 	"php":       {{name: "php_version"}, {name: "expected_revision", whole: true}},
 	"disk":      {{name: "quota_mib", whole: true}, {name: "expected_revision", whole: true}},
-	"state":     {{name: "state"}, {name: "expected_revision", whole: true}, {name: "reason"}},
-	"folder":    {{name: "expected_revision", whole: true}},
-	"delete":    {{name: "confirm_domain"}, {name: "expected_revision", whole: true}},
+	// Named plans (plans.go).
+	"plan":        {{name: "plan"}, {name: "expected_revision", whole: true}, {name: "expected_plans_revision", whole: true}},
+	"plan-save":   {{name: "name"}, {name: "disk_mib", whole: true}, {name: "processes", whole: true}, {name: "memory_mib", whole: true}, {name: "cpu_percent", whole: true}, {name: "io_mib_per_second", whole: true}, {name: "iops", whole: true}, {name: "expected_revision", whole: true}},
+	"plan-delete": {{name: "expected_revision", whole: true}},
+	"state":       {{name: "state"}, {name: "expected_revision", whole: true}, {name: "reason"}},
+	"folder":      {{name: "expected_revision", whole: true}},
+	"delete":      {{name: "confirm_domain"}, {name: "expected_revision", whole: true}},
 	// The site page's domains and redirects.
 	"domain-add":      {{name: "domain"}, {name: "expected_revision", whole: true}},
 	"domain-remove":   {{name: "domain"}, {name: "expected_revision", whole: true}},
@@ -101,7 +108,7 @@ var wizardFields = map[string][]wizardField{
 	"migration-stale-cleared": {},
 	"migration-archive":       {}, // the backup file's bytes, read as a stream
 
-	"migration": {{name: "source"}, {name: "username"}, {name: "site"}, {name: "php"}, {name: "database_name"}, {name: "database_user"}, {name: "database_password"}},
+	"migration": {{name: "source"}, {name: "username"}, {name: "site"}, {name: "php"}, {name: "database_name"}, {name: "database_user"}, {name: "database_password"}, {name: "plan"}},
 	// Install a PHP version (php_versions.go).
 	"php-install":      {{name: "version"}},
 	"migration-verify": {},
@@ -123,6 +130,9 @@ func wizardRoute(r *http.Request) string {
 		return "php-site"
 	case phpInstallPath:
 		return "php-install"
+	}
+	if route := planRoute(r.URL.Path); route != "" {
+		return route
 	}
 	if route := migrationRoute(r.URL.Path); route != "" {
 		return route
@@ -163,7 +173,11 @@ func registerWizard(a huma.API, o Options) {
 		if panelHost(ownHosts(o), b.Domain) {
 			return nil, huma.Error422UnprocessableEntity(panelHostTaken)
 		}
-		job, err := runner.Start(ctx, wizard.Input{Domain: b.Domain, Title: b.Title, AdminUser: b.AdminUser, AdminEmail: b.AdminEmail, AdminPassword: b.AdminPassword, PHPVersion: b.PHPVersion, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
+		plan, err := planForCreate(o, b.Plan, &b.QuotaMiB)
+		if err != nil {
+			return nil, err
+		}
+		job, err := runner.Start(ctx, wizard.Input{Plan: plan, Domain: b.Domain, Title: b.Title, AdminUser: b.AdminUser, AdminEmail: b.AdminEmail, AdminPassword: b.AdminPassword, PHPVersion: b.PHPVersion, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
 		b.AdminPassword = ""
 		if err != nil {
 			return nil, wizardError(err)
@@ -192,7 +206,11 @@ func registerWizard(a huma.API, o Options) {
 		default:
 			return nil, huma.Error422UnprocessableEntity("database must be none or create.")
 		}
-		job, err := runner.Start(ctx, wizard.Input{Kind: wizard.KindPHP, Domain: b.Domain, PHPVersion: b.PHPVersion, Database: database, DBPassword: b.DatabasePassword, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
+		plan, err := planForCreate(o, b.Plan, &b.QuotaMiB)
+		if err != nil {
+			return nil, err
+		}
+		job, err := runner.Start(ctx, wizard.Input{Plan: plan, Kind: wizard.KindPHP, Domain: b.Domain, PHPVersion: b.PHPVersion, Database: database, DBPassword: b.DatabasePassword, QuotaMiB: b.QuotaMiB}, siteActor(ctx))
 		b.DatabasePassword = ""
 		if err != nil {
 			return nil, wizardError(err)
@@ -324,9 +342,13 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 			}
 			continue
 		}
-		if field.whole && !wholeNumber.Match(v) {
-			operator.WriteError(w, 422, "invalid_request", key+" must be a whole number.")
-			return false
+		if field.whole {
+			// Also one too large for the field it goes to, signed or not:
+			// Huma's answer to it would not name the field.
+			if _, err := strconv.ParseInt(string(v), 10, 64); err != nil || !wholeNumber.Match(v) {
+				operator.WriteError(w, 422, "invalid_request", key+" must be a whole number.")
+				return false
+			}
 		}
 		if field.optionalLimit {
 			// Huma fills in a default for zero and can echo the request on
@@ -356,6 +378,10 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 			return false
 		}
 	}
+	if seen["plan"] && seen["quota_mib"] {
+		operator.WriteError(w, 422, "invalid_request", "Give a plan or a disk limit, not both: the plan has its own disk limit. Nothing was started.")
+		return false
+	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	r.ContentLength = int64(len(raw))
 	return true
@@ -364,7 +390,7 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 func wizardFieldNames(fields []wizardField) string {
 	var names, optional []string
 	for _, field := range fields {
-		if field.optionalLimit {
+		if field.optionalLimit || field.optional {
 			optional = append(optional, field.name)
 		} else {
 			names = append(names, field.name)

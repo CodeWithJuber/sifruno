@@ -30,6 +30,7 @@ type Alerts struct {
 	Enabled      bool             `json:"enabled" doc:"Whether messages are sent to the webhook address."`
 	WebhookSet   bool             `json:"webhook_set" doc:"Whether a webhook address is saved. The address itself is never answered."`
 	WebhookHost  string           `json:"webhook_host" doc:"The saved address's host name; empty when none is saved."`
+	EmailOn      bool             `json:"email_on" doc:"Whether alerts are also sent by email: turned on, with addresses and an account."`
 	Findings     []alerts.Finding `json:"findings" doc:"What needs attention, as the last evaluation found it."`
 	CheckedAt    *time.Time       `json:"checked_at" doc:"When the checks last ran; null before the first run."`
 	LastDelivery *alerts.Delivery `json:"last_delivery" doc:"The last message sent, a test or not, and what happened; null when none was sent."`
@@ -46,7 +47,28 @@ type AlertsBody struct {
 type alertsInput struct{ Body AlertsBody }
 type alertsOutput struct{ Body Alerts }
 
-func isAlertsPath(p string) bool { return p == alertsPath || p == alertsTestPath }
+// The alerts, alerts by email and outgoing email share one gate (api.go).
+func isAlertsPath(p string) bool {
+	return p == alertsPath || p == alertsTestPath || p == alertEmailPath || p == outgoingEmailPath || p == outgoingEmailTestPath || p == setupLinkEmailPath
+}
+
+// alertsPostFields are the keys each of their POSTs takes; the webhook test
+// takes none.
+func alertsPostFields(p string) []wizardField {
+	switch p {
+	case alertsPath:
+		return alertsFields
+	case alertEmailPath:
+		return alertEmailFields
+	case outgoingEmailPath:
+		return outgoingEmailFields
+	case outgoingEmailTestPath:
+		return outgoingEmailTestFields
+	case setupLinkEmailPath:
+		return setupLinkEmailFields
+	}
+	return nil
+}
 
 func allowedAlertsMutation(r *http.Request) bool {
 	return r.Method == http.MethodPost && isAlertsPath(r.URL.Path)
@@ -98,7 +120,7 @@ func registerAlerts(a huma.API, o Options) {
 			if err != nil {
 				return nil, alertsUnreadable(o.Alerts.Store(), err, false)
 			}
-			return &alertsOutput{Body: alertsBody(r)}, nil
+			return answer(o, r), nil
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "save-alerts", Method: http.MethodPost, Path: alertsPath, MaxBodyBytes: 8192, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
@@ -128,7 +150,7 @@ func registerAlerts(a huma.API, o Options) {
 			case err != nil:
 				return nil, huma.Error503ServiceUnavailable(alertsUnwritable, errors.New("alerts: "+err.Error()))
 			}
-			return &alertsOutput{Body: alertsBody(r)}, nil
+			return answer(o, r), nil
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "send-test-alert", Method: http.MethodPost, Path: alertsTestPath, MaxBodyBytes: 1024, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
@@ -154,8 +176,17 @@ func registerAlerts(a huma.API, o Options) {
 			if err != nil {
 				return nil, alertsUnreadable(o.Alerts.Store(), err, false)
 			}
-			return &alertsOutput{Body: alertsBody(r)}, nil
+			if r.LastDelivery != nil && !r.LastDelivery.Delivered {
+				noteActivityVariant(ctx, "not-sent")
+			}
+			return answer(o, r), nil
 		})
+}
+
+func answer(o Options, r alerts.Record) *alertsOutput {
+	out := &alertsOutput{Body: alertsBody(r)}
+	out.Body.EmailOn = o.Alerts.EmailOn()
+	return out
 }
 
 func alertsBody(r alerts.Record) Alerts {

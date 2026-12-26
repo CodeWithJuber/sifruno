@@ -443,7 +443,7 @@ func dnsActorFor(own, actor string) string {
 // anyone else's name. The DS record stays: it is public, and the domain's
 // registrar is often the customer's. server are the server's own names in the zone: the
 // panel's and its name servers.
-func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string, customer string) WebsiteDNS {
+func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string, login string) WebsiteDNS {
 	sets := make([]hostaccounts.DNSRecordSet, len(body.RecordSets))
 	for i, set := range body.RecordSets {
 		sets[i] = set.DNSRecordSet
@@ -453,7 +453,7 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string,
 	}
 	body.Recent = slices.Clone(body.Recent)
 	for i := range body.Recent {
-		body.Recent[i].Actor = dnsActorFor("customer:"+customer, body.Recent[i].Actor)
+		body.Recent[i].Actor = dnsActorFor("customer:"+login, body.Recent[i].Actor)
 	}
 	body.Nameservers, body.Address, body.Ready, body.NotReady = []string{}, "", false, ""
 	return body
@@ -479,7 +479,7 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		if !mayNameOthers(ctx) {
 			p, _ := requestPrincipal(ctx)
 			server := slices.Concat(dnsPanelHosts(ownHosts(o), account.Domain), dnsZoneNameservers(o.DNSNameservers, account.Domain))
-			body = customerDNS(body, account, server, p.Customer)
+			body = customerDNS(body, account, server, p.Login)
 		}
 		return &websiteDNSOutput{Body: body}
 	}

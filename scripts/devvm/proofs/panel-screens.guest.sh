@@ -4,7 +4,7 @@
 #   panel-screens.guest.sh storage KEY         let the broker's KEY sign in to the
 #                                              stand-in storage; prints its host key
 #   panel-screens.guest.sh dig NAME TYPE       ask this server's PowerDNS
-#   panel-screens.guest.sh page DOMAIN         the website's home page over http
+#   panel-screens.guest.sh page DOMAIN [PATH]  the website's home page, or PATH, over http
 #   panel-screens.guest.sh mail-host           the mail server's name, "" without one
 #   panel-screens.guest.sh mail ADDRESS [TO]   as another server and as a mail program:
 #                                              deliver a message, to the forwarder TO
@@ -97,8 +97,53 @@ case "${1:-}" in
     ssh-keyscan -t ed25519 -p 22 127.0.0.1 2>/dev/null
     ;;
   dig) dig +short +time=5 @127.0.0.1 "$2" "$3" ;;
-  page) curl -s --max-time 20 -H "Host: $2" http://127.0.0.1/ ;;
+  page) curl -s --max-time 20 -H "Host: $2" "http://127.0.0.1/${3:-}" ;;
   mail-host) mail_host ;;
+  hit)
+    # A page that runs for minutes (website-use): asked for and left running.
+    nohup curl -s --max-time 280 -o /dev/null -H "Host: $2" "http://127.0.0.1/$3" >/dev/null 2>&1 < /dev/null &
+    ;;
+  login)
+    # website-use: the website's slice before, during and after an SSH login
+    # of an admin. The login is a throwaway user's, with its own key, on top
+    # of the root one this script came in by.
+    who=sifproofadmin
+    tmp="$(mktemp -d)"
+    trap 'userdel -r "$who" >/dev/null 2>&1; rm -rf -- "$tmp"' EXIT
+    state() {
+      echo "$1: $(systemctl show "user-$2.slice" -p ActiveState) subtree_control=$(cat /sys/fs/cgroup/user.slice/cgroup.subtree_control) cpu.max=$(cat "/sys/fs/cgroup/user.slice/user-$2.slice/cpu.max" 2>/dev/null)"
+    }
+    userdel -r "$who" >/dev/null 2>&1
+    useradd -m -G wheel "$who"
+    ssh-keygen -q -t ed25519 -N '' -f "$tmp/key"
+    install -d -m 0700 -o "$who" -g "$who" "/home/$who/.ssh"
+    install -m 0600 -o "$who" -g "$who" "$tmp/key.pub" "/home/$who/.ssh/authorized_keys"
+    restorecon -R "/home/$who/.ssh"
+    state before "$2"
+    ssh -i "$tmp/key" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$who@127.0.0.1" 'sleep 6' >/dev/null 2>"$tmp/err" &
+    login=$!
+    sleep 4
+    state during "$2"
+    wait "$login"
+    status=$?
+    echo "ssh_status $status"
+    [ "$status" = 0 ] || cat "$tmp/err"
+    sleep 2
+    state after "$2"
+    ;;
+  slice)
+    # website-use: the panel's user reads what the kernel counted for one
+    # website, and what runs in that slice. An unreadable file is said.
+    d="/sys/fs/cgroup/user.slice/user-$2.slice"
+    for f in cpu.stat memory.current memory.events memory.stat pids.current; do
+      if runuser -u sifpanel -- cat "$d/$f" >/dev/null 2>&1; then echo "readable $f"; else echo "unreadable $f"; fi
+    done
+    echo "cpu.max $(cat "$d/cpu.max" 2>/dev/null)"
+    find "$d" -name cgroup.procs -exec cat {} + 2>/dev/null | while read -r p; do
+      echo "process $(ps -o comm= -p "$p") in $(sed 's/^0:://' "/proc/$p/cgroup")"
+    done
+    echo "swap_kib $(awk '$1=="SwapTotal:"{print $2}' /proc/meminfo)"
+    ;;
   mail)
     secret="$(mktemp)"
     trap 'rm -f -- "$secret"' EXIT
@@ -127,7 +172,7 @@ case "${1:-}" in
     stop_panel
     mkdir -m 0700 "$ASIDE"
     cd "$PANEL_STATE" || exit 1
-    for name in operator host-contact alerts activity packages.json; do
+    for name in operator host-contact php-limits alerts outmail plans activity packages.json; do
       tar -tf "$OLD/panel-state.tar" "$name" >/dev/null 2>&1 || continue
       [ ! -e "$name" ] || mv -- "$name" "$ASIDE/"
       runuser -u sifpanel -- tar -xpf - -C "$PANEL_STATE" "$name" < "$OLD/panel-state.tar"
@@ -144,7 +189,7 @@ case "${1:-}" in
     rm -rf -- "$STORE_HOME"/screens-* "$OLD" "$ASIDE"
     ;;
   *)
-    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | mail-host | mail ADDRESS [TO] | finish" >&2
+    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | hit DOMAIN PAGE | slice UID | login UID | mail-host | mail ADDRESS [TO] | finish" >&2
     exit 2
     ;;
 esac

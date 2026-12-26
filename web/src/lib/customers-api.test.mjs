@@ -33,6 +33,12 @@ function server(answer) {
 test("the checks mirror the server", () => {
   for (const ok of ["alice", "bob.smith", "c-d_e", "x".repeat(32)]) assert.equal(api.checkUsername(ok), undefined, ok);
   for (const bad of ["", "al", "Alice", "1alice", "x".repeat(33), "ali ce", "alice/"]) assert.equal(typeof api.checkUsername(bad), "string", bad);
+  // Two kinds that only an admin may give; the rest of the rule is the same.
+  for (const free of ["bakery", "whmcs", "c-d_e", "my-whmcs-1"]) assert.equal(api.keptUsername(free), undefined, free);
+  for (const [kept, says] of [["cafe.eve", /a dot is for .* without one/i], ["whmcs-7", /start with whmcs- .* Choose another/]]) {
+    assert.match(api.keptUsername(kept), says);
+    assert.equal(api.checkUsername(kept), undefined, kept);
+  }
   assert.match(api.checkWebsites([]), /at least one/);
   assert.match(api.checkWebsites(Array.from({ length: 65 }, () => siteA)), /at most 64/);
   assert.match(api.checkWebsites(["site-1"]), /from the list/);
@@ -48,9 +54,11 @@ test("a setup link's secret is read from the address's fragment only", () => {
 });
 
 test("answers are read strictly", () => {
-  // A server from before names and emails answers without them: both read "".
-  assert.deepEqual(api.parseCustomer(login()), { ...login(), name: "", email: "" });
-  assert.deepEqual(api.parseCustomer(login({ setup: "done", setup_expires_at: null })), { ...login({ setup: "done", setup_expires_at: null }), name: "", email: "" });
+  // A server from before names, emails, people and resellers answers without
+  // them: they read "", nobody, and no reseller.
+  const older = { name: "", email: "", people: [], of: "", reseller: null, under: "" };
+  assert.deepEqual(api.parseCustomer(login()), { ...login(), ...older });
+  assert.deepEqual(api.parseCustomer(login({ setup: "done", setup_expires_at: null })), { ...login({ setup: "done", setup_expires_at: null }), ...older });
   for (const bad of [login({ username: "Alice" }), login({ websites: ["x"] }), login({ websites: [siteA, siteA] }), login({ setup: "maybe" }), login({ setup: "done" }), login({ setup_expires_at: null }), { ...login(), extra: 1 }, null, []]) {
     assert.equal(api.parseCustomer(bad), undefined, JSON.stringify(bad));
   }
@@ -144,9 +152,9 @@ test("a contact email is optional: one address with no spaces, at most 254 chara
 });
 
 test("a login with a name and email is read; a bad one is not trusted", () => {
-  const named = login({ name: "Alice Baker", email: "owner@example.com" });
+  const named = login({ name: "Alice Baker", email: "owner@example.com", people: [], of: "", reseller: null, under: "" });
   assert.deepEqual(api.parseCustomer(named), named);
-  assert.deepEqual(api.parseCustomer(login({ name: "", email: "" })), login({ name: "", email: "" }));
+  assert.deepEqual(api.parseCustomer(login({ name: "", email: "" })), login({ name: "", email: "", people: [], of: "", reseller: null, under: "" }));
   assert.deepEqual(api.parseSetupLink({ ...named, setup_link: `/setup#${secret}` }), { ...named, setup_link: `/setup#${secret}` });
   assert.equal(api.parseCustomerList({ items: [named], capacity: 500 }).items[0].name, "Alice Baker");
   // Both or neither: one without the other is not a shape either server sends.

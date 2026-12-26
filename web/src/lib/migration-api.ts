@@ -408,10 +408,11 @@ async function jobChange(what: string, url: string, body: unknown, signal?: Abor
 // left out, the server installs it. database is the database typed in
 // for a website on another Linux server that is not WordPress; its
 // password is sent once, here, and kept nowhere.
-export function startMigration(source: string, username: string, options: { signal?: AbortSignal; site?: string; php?: PhpChoice; database?: TypedDatabaseFields } = {}): Promise<MoveJob> {
+export function startMigration(source: string, username: string, options: { signal?: AbortSignal; site?: string; php?: PhpChoice; database?: TypedDatabaseFields; plan?: string } = {}): Promise<MoveJob> {
   const body: Record<string, unknown> = { source, username };
   if (options.site) body.site = options.site;
   if (options.php) body.php = options.php;
+  if (options.plan) body.plan = options.plan;
   if (options.database) Object.assign(body, options.database);
   return jobChange("The move was not started.", base, body, options.signal);
 }

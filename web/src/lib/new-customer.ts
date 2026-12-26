@@ -116,7 +116,7 @@ export function givenMeanwhile(picked: readonly string[], shown: readonly Websit
 
 // ---- When the create fails -----------------------------------------------------
 
-export type CreateFailure = "taken" | "limit" | "website-gone" | "unconfirmed" | "other";
+export type CreateFailure = "taken" | "limit" | "reseller-limit" | "website-gone" | "unconfirmed" | "other";
 
 // Which dead end a failed create is, from the error the client gives:
 // status and its technical line, which names the server's code
@@ -126,11 +126,13 @@ export type CreateFailure = "taken" | "limit" | "website-gone" | "unconfirmed" |
 // have been made.
 export function createFailure(status: number, technical: string): CreateFailure {
   if (status === 409 && technical.includes("(customer_limit)")) return "limit";
+  if (status === 409 && technical.includes("(reseller_limit)")) return "reseller-limit";
+  if (status === 409 && technical.includes("(login_changed)")) return "other";
   if (status === 409) return "taken";
   if (status === 422 && technical.includes("(unknown_website)")) return "website-gone";
   // Only once the create itself was sent: a failed read of the session
   // before it ("GET /api/v1/session: ...") sent nothing.
-  if (status === 0 && technical.startsWith("POST /api/v1/session/customers:")) return "unconfirmed";
+  if (status === 0 && /^POST \/api\/v1\/session\/(my-)?customers:/.test(technical)) return "unconfirmed";
   return "other";
 }
 
@@ -148,16 +150,26 @@ export function madeByThisRequest(before: readonly LoginLike[], after: readonly 
 
 export interface Words { what: string; why: string; next: string }
 
-// What each dead end says: what happened, why, and the next step.
-export function deadEndWords(kind: Exclude<CreateFailure, "other" | "unconfirmed"> | "made-no-link" | "given-meanwhile", values: { username: string; capacity?: number; domains?: readonly string[]; customers?: readonly string[]; why?: string }): Words {
-  const { username } = values;
+// What each dead end says: what happened, why, and the next step. mine: a
+// reseller reads it, about its own customers.
+export function deadEndWords(kind: Exclude<CreateFailure, "other" | "unconfirmed"> | "made-no-link" | "given-meanwhile", values: { username: string; capacity?: number; domains?: readonly string[]; customers?: readonly string[]; why?: string; mine?: boolean }): Words {
+  const { username, mine = false } = values;
   switch (kind) {
     case "taken": return {
       what: "The login was not made.",
-      why: `Someone already signs in with the username ${username}: another customer or an admin.`,
+      why: mine ? `Someone on this server already signs in with the username ${username}.` : `Someone already signs in with the username ${username}: another customer or an admin.`,
       next: "Choose another username, then press Create login again.",
     };
-    case "limit": return {
+    case "reseller-limit": return {
+      what: "The login was not made.",
+      why: values.capacity ? `You have ${values.capacity === 1 ? "1 customer" : `${values.capacity} customers`}, as many as your login may have.` : "You have as many customers as your login may have.",
+      next: "Ask your host for more. Or close this, remove a customer who no longer needs to sign in (its row's menu, Remove login), and make this one again.",
+    };
+    case "limit": return mine ? {
+      what: "The login was not made.",
+      why: "This server already has the most customer logins it keeps.",
+      next: "Ask your host to make room, then try again.",
+    } : {
       what: "The login was not made.",
       why: `This panel already has ${values.capacity ?? 500} customer logins, the most it keeps.`,
       next: "Close this, remove a login that is no longer used (its row's menu, Remove login), then make this one again.",
@@ -172,7 +184,7 @@ export function deadEndWords(kind: Exclude<CreateFailure, "other" | "unconfirmed
       const customers = values.customers ?? [];
       return {
         what: domains.length === 1 ? `${domains[0]} was given to another customer a moment ago.` : `${domains.length} of the chosen websites were given to other customers a moment ago.`,
-        why: `It now opens for ${customers.join(", ")}. Another admin changed it while this form was open. A website can open for more than one customer.`,
+        why: `It now opens for ${customers.join(", ")}. ${mine ? "It was changed on another page" : "Another admin changed it"} while this form was open. A website can open for more than one customer.`,
         next: "Press Create login again to share it, or untick it and choose another website.",
       };
     }

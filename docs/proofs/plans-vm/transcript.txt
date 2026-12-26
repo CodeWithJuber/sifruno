@@ -1,0 +1,43 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), openlitespeed-1.9.6-2.el9.x86_64 pdns-5.1.8-1pdns.el9.x86_64, SELinux Enforcing
+PASS  the broker and the panel run, the panel as sifpanel
+## The admin signs in
+PASS  the admin is signed in
+## Two plans
+PASS  plans fits at 390 px
+PASS  plans fits at 1440 px
+## A website made with a plan
+PASS  new-website-plan fits at 390 px
+PASS  new-website-plan fits at 1440 px
+PASS  the website is made
+  CPUQuotaPerSecUSec=1s; IOReadBandwidthMax=/home 20971520; IOReadBandwidthMax=/ 20971520; MemoryMax=1073741824; TasksMax=60; ; disk 2048 MiB
+PASS  the new website: the server enforces its processes, memory and CPU
+PASS  the new website: its disk limit is 2048 MiB
+## Moved to the other plan on its Settings
+  CPUQuotaPerSecUSec=2s; IOReadBandwidthMax=/home 41943040; IOReadBandwidthMax=/ 41943040; MemoryMax=2147483648; TasksMax=120; ; disk 4096 MiB
+PASS  after the move: the server enforces its processes, memory and CPU
+PASS  after the move: its disk limit is 4096 MiB
+PASS  site-plan fits at 390 px
+PASS  site-plan fits at 1440 px
+## A changed plan, applied from the Plans page
+PASS  saving the plan changed no website
+PASS  plan-differs fits at 390 px
+PASS  plan-differs fits at 1440 px
+PASS  plan-applied fits at 390 px
+PASS  plan-applied fits at 1440 px
+  CPUQuotaPerSecUSec=2s; IOReadBandwidthMax=/home 41943040; IOReadBandwidthMax=/ 41943040; MemoryMax=3221225472; TasksMax=120; ; disk 4096 MiB
+PASS  after Apply: the server enforces its processes, memory and CPU
+PASS  after Apply: its disk limit is 4096 MiB
+## A plan with less disk than the website uses
+PASS  plan-refused fits at 390 px
+PASS  plan-refused fits at 1440 px
+  CPUQuotaPerSecUSec=2s; IOReadBandwidthMax=/home 41943040; IOReadBandwidthMax=/ 41943040; MemoryMax=3221225472; TasksMax=120; ; disk 4096 MiB
+PASS  after the refusal: the server enforces its processes, memory and CPU
+PASS  after the refusal: its disk limit is 4096 MiB
+## A plan in use is kept
+PASS  the answer names the website
+PASS  plan-in-use fits at 390 px
+PASS  plan-in-use fits at 1440 px
+PASS  no page errors
+## The website is deleted
+PASS  pl03082.proof.test is deleted
+28 passed, 0 failed

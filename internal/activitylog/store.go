@@ -14,6 +14,9 @@
 // It is a record for the admin, not a tamper-proof log: whoever is root on
 // the server, or runs as the panel's user, can change or delete it.
 //
+// Sign-ins have a store of their own (the panel opens one below the other's
+// folder), so however many there are, they push no change out.
+//
 // Two rules keep one busy login from pushing everyone else's changes out:
 //
 //   - Repeats are one line. A change that is the same as the last line of

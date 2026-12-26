@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/sitebackups"
+	"sifruno/internal/sitefiles"
 )
 
 // BackupStorage is the Backup storage page: the broker's key to install on
@@ -82,6 +83,7 @@ type SiteBackups struct {
 	// WaitsFirstNightly is this website's alone (sitebackups.Manager): its
 	// customer reads this answer too.
 	WaitsFirstNightly bool `json:"waits_first_nightly" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (its hosting account is active or suspended and the account service reports its PHP version), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come."`
+	Suspended         bool `json:"suspended" doc:"True while the website is suspended. Its customer's session then sees its backups but may not restore one."`
 	sitebackups.Site
 	Snapshots               []hostaccounts.Snapshot `json:"snapshots" doc:"The site's backups, newest first."`
 	SnapshotsError          string                  `json:"snapshots_error" doc:"Why the list could not be read, or empty."`
@@ -93,6 +95,15 @@ type SiteBackupRestoreBody struct {
 	Snapshot         string `json:"snapshot" doc:"The backup's id, as the list gives it."`
 	What             string `json:"what" enum:"files,database,both"`
 	ConfirmDomain    string `json:"confirm_domain" maxLength:"253" doc:"The site's domain, typed by the person to confirm."`
+	ExpectedRevision uint64 `json:"expected_revision" doc:"The revision the site had when the page loaded."`
+	BackupFirst      bool   `json:"backup_first,omitempty" doc:"Back the site up as it is first, and restore nothing when that fails. A customer's restore always does."`
+}
+
+// SiteBackupRestoreFileBody restores one file or folder of a site's backup.
+type SiteBackupRestoreFileBody struct {
+	Snapshot         string `json:"snapshot" doc:"The backup's id, as the list gives it."`
+	Path             string `json:"path" maxLength:"1024" doc:"The file or folder in the backup, relative to the website's home folder."`
+	CopyAs           string `json:"copy_as" maxLength:"255" doc:"Empty puts it back where it was: a file there is replaced, a folder there keeps the files the backup does not have, and the website is backed up as it is first. A name restores it as a copy with that name, in the same folder; the name must be free."`
 	ExpectedRevision uint64 `json:"expected_revision" doc:"The revision the site had when the page loaded."`
 }
 
@@ -144,6 +155,16 @@ type websiteBackupRestoreInput struct {
 	AccountID string `path:"account_id"`
 	Body      SiteBackupRestoreBody
 }
+type websiteBackupFilesInput struct {
+	AccountID string `path:"account_id"`
+	Snapshot  string `query:"snapshot"`
+	Path      string `query:"path"`
+}
+type websiteBackupFilesOutput struct{ Body hostaccounts.BackupFiles }
+type websiteBackupRestoreFileInput struct {
+	AccountID string `path:"account_id"`
+	Body      SiteBackupRestoreFileBody
+}
 type websiteBackupStartedBody struct {
 	Running sitebackups.BackupJob `json:"running"`
 }
@@ -152,14 +173,23 @@ type websiteBackupStartedOutput struct{ Body websiteBackupStartedBody }
 const (
 	backupsNotSetUp   = "Backups are not set up on this server, so the panel cannot show or make them."
 	backupsNoStorage  = "Backup storage is not set up, so nothing was started. Set it up under Backups first."
+	backupsNoneYet    = "Backups are not set up on this server, so nothing was restored. Whoever runs this server can set them up."
 	backupsBusy       = "This site already has a backup, restore or drill running. Wait for it to finish, then try again."
 	backupsNoAnswer   = "The server did not answer, so the panel cannot show the backups. Reload the page to try again."
 	backupStorageBusy = "A backup, restore, drill or copy of the server's own settings is running, so the backup storage was not changed. Try again when it has finished."
 	serverCopyBusy    = "A copy of the server's own settings is running already, so another was not started. Wait for it to finish, then reload the page."
+	// A customer's own restore: refused while the website is suspended, as
+	// its other changes are.
+	backupsSuspended  = "This website is suspended, so its backups can be looked at but not restored. They can be restored again once whoever runs this server resumes it. Nothing changed."
 	backupNotFound    = "That backup was not found among this site's backups. It may have been removed by the weekly clean-up. Reload the page to see the backups there are now."
 	backupStorageRule = "Check the fields: the host is a DNS name or IP address, the port 1 to 65535, the user lowercase letters, digits, _ . or -, the folder an absolute path of letters, digits and . _ - /, and the host key one or more lines from ssh-keyscan for that host."
 	backupOpenRule    = "Check the fields: the password is the 43 characters the panel showed when those backups were set up. " + backupStorageRule
 	oldWebsiteGone    = "That backup was not found among the old websites' backups, so nothing was restored. The weekly clean-up may have removed it, or its website is on this server now and has it on its own Backups tab. Reload the page to see the backups there are now."
+	backupBadSnapshot = "snapshot must be a backup's id as the list gives it: 64 lowercase hexadecimal characters."
+	backupWholeFolder = "The home folder and public_html are restored whole: use Restore beside the backup and choose Files. Everything inside public_html can be restored by itself, except the web server's own .lsns folder. Nothing was restored."
+	backupCopyName    = "That name cannot be used for the copy, so nothing was restored. Use another name than the file or folder has, of at most 255 bytes, without / or control characters."
+	backupFilesBusy   = "The server is still reading the files of other backups, or another folder of this website's backups, so this folder was not listed."
+	backupFilesRetry  = 10 * time.Second
 	backupStorageWait = 5 * time.Minute // the broker allows three for opening or making a repository
 	backupListWait    = 2 * time.Minute
 	// An answer that waits for the storage's list also reads the websites,
@@ -206,8 +236,10 @@ func backupMutationKeys(r *http.Request) (fields []wizardField, ok bool) {
 		return []wizardField{}, true
 	case len(p) == 1 && p[0] == "export":
 		return []wizardField{{name: "include_key", flag: true}}, true
+	case len(p) == 1 && p[0] == "restore-file":
+		return []wizardField{{name: "snapshot"}, {name: "path"}, {name: "copy_as"}, {name: "expected_revision", whole: true}}, true
 	case len(p) == 1 && p[0] == "restore":
-		return []wizardField{{name: "snapshot"}, {name: "what"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}}, true
+		return []wizardField{{name: "snapshot"}, {name: "what"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}, {name: "backup_first", flag: true}}, true
 	}
 	return nil, false
 }
@@ -231,13 +263,13 @@ func backupWait(r *http.Request) time.Duration {
 	switch path := r.URL.Path; {
 	case path == "/api/v1/websites/backup-storage", path == "/api/v1/websites/backup-storage/open":
 		return backupStorageWait
-	case strings.HasSuffix(path, "/restore"):
+	case strings.HasSuffix(path, "/restore"), strings.HasSuffix(path, "/restore-file"):
 		return backupListAnswerWait
 	}
 	return 60 * time.Second
 }
 
-var websiteBackupsPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/backups$`)
+var websiteBackupsPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/backups(/files)?$`)
 
 // isBackupListRead is a GET that waits for the list of the storage's
 // backups, longer than a page's usual minute.
@@ -373,7 +405,12 @@ func registerSiteBackups(a huma.API, o Options) {
 		// as an admin: a failure in plain words, the admin's step and the
 		// internal names in detail, for Technical details.
 		jobs.LastBackup, jobs.LastRestore = sitebackups.WebsiteResult(jobs.LastBackup), sitebackups.WebsiteResult(jobs.LastRestore)
-		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, WaitsFirstNightly: o.Backups.WaitsFirstNightly(account, time.Now()), Site: jobs, Snapshots: []hostaccounts.Snapshot{}}
+		// The server's last restore test is shown here only when it was of
+		// this website.
+		if jobs.LastDrill != nil && jobs.LastDrill.AccountID != account.ID {
+			jobs.LastDrill = nil
+		}
+		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, WaitsFirstNightly: o.Backups.WaitsFirstNightly(account, time.Now()), Suspended: account.State == "suspended", Site: jobs, Snapshots: []hostaccounts.Snapshot{}}
 		if status.Configured {
 			list, cancel := context.WithTimeout(ctx, backupListWait)
 			defer cancel()
@@ -408,17 +445,82 @@ func registerSiteBackups(a huma.API, o Options) {
 		}
 		return &websiteBackupStartedOutput{Body: websiteBackupStartedBody{Running: started}}, nil
 	})
+	huma.Register(a, op("list-website-backup-files", http.MethodGet, "/api/v1/websites/sites/{account_id}/backups/files", http.StatusOK), func(ctx context.Context, in *websiteBackupFilesInput) (*websiteBackupFilesOutput, error) {
+		_, account, err := backupReadySite(ctx, o, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		if !backupSnapshotID.MatchString(in.Snapshot) {
+			return nil, huma.Error422UnprocessableEntity(backupBadSnapshot)
+		}
+		if _, ok := sitefiles.SplitPath(in.Path); !ok {
+			return nil, huma.Error422UnprocessableEntity(filesBadPath)
+		}
+		list, cancel := context.WithTimeout(ctx, backupListWait)
+		defer cancel()
+		got, err := o.Backups.BackupFiles(list, account.ID, hostaccounts.BackupFilesInput{Snapshot: in.Snapshot, Path: in.Path})
+		if err != nil {
+			return nil, backupFilesError(err)
+		}
+		return &websiteBackupFilesOutput{Body: got}, nil
+	})
+	// One file or folder, for the website's customer as well as an admin:
+	// where it was, with the website backed up first, or as a copy beside
+	// it. The broker looks at the backup and at what is there now.
+	huma.Register(a, op("restore-website-backup-file", http.MethodPost, "/api/v1/websites/sites/{account_id}/backups/restore-file", http.StatusAccepted), func(ctx context.Context, in *websiteBackupRestoreFileInput) (*websiteBackupStartedOutput, error) {
+		_, account, err := backupReadySite(ctx, o, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		principal, admitted := requestPrincipal(ctx)
+		customer := !admitted || principal.Restricted()
+		b := in.Body
+		_, okPath := sitefiles.SplitPath(b.Path)
+		switch {
+		case customer && account.State == "suspended":
+			return nil, huma.Error409Conflict(backupsSuspended)
+		case !backupSnapshotID.MatchString(b.Snapshot):
+			return nil, huma.Error422UnprocessableEntity(backupBadSnapshot)
+		case !okPath:
+			return nil, huma.Error422UnprocessableEntity(filesBadPath)
+		case !hostaccounts.RestorablePath(b.Path):
+			return nil, huma.Error422UnprocessableEntity(backupWholeFolder)
+		case b.CopyAs != "" && !hostaccounts.ValidCopyName(b.Path, b.CopyAs):
+			return nil, huma.Error422UnprocessableEntity(backupCopyName)
+		case b.ExpectedRevision == 0:
+			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
+		case b.ExpectedRevision != account.Revision:
+			return nil, huma.Error409Conflict(websiteStale)
+		}
+		started, err := o.Backups.RestoreFile(account, b.Snapshot, b.Path, b.CopyAs, siteActor(ctx))
+		if errors.Is(err, sitebackups.ErrBusy) {
+			return nil, huma.Error409Conflict(backupsBusy)
+		}
+		if err != nil {
+			return nil, backupFilesError(err)
+		}
+		return &websiteBackupStartedOutput{Body: websiteBackupStartedBody{Running: started}}, nil
+	})
+	// The website's customer may restore it as well as an admin. For a
+	// customer (or an admin viewing as one) the website is backed up as it
+	// is first, and a suspended website is refused. The page also asks for
+	// that backup when its dialog promised it, so that an admin who has
+	// ended viewing as a customer in another tab gets what was said.
 	huma.Register(a, op("restore-website-backup", http.MethodPost, "/api/v1/websites/sites/{account_id}/backups/restore", http.StatusAccepted), func(ctx context.Context, in *websiteBackupRestoreInput) (*websiteBackupStartedOutput, error) {
 		site, account, err := backupReadySite(ctx, o, in.AccountID)
 		if err != nil {
 			return nil, err
 		}
+		principal, admitted := requestPrincipal(ctx)
+		customer := !admitted || principal.Restricted()
 		b := in.Body
 		switch {
+		case customer && account.State == "suspended":
+			return nil, huma.Error409Conflict(backupsSuspended)
 		case b.What != "files" && b.What != "database" && b.What != "both":
 			return nil, huma.Error422UnprocessableEntity("what must be files, database or both.")
 		case !backupSnapshotID.MatchString(b.Snapshot):
-			return nil, huma.Error422UnprocessableEntity("snapshot must be a backup's id as the list gives it: 64 lowercase hexadecimal characters.")
+			return nil, huma.Error422UnprocessableEntity(backupBadSnapshot)
 		case b.ConfirmDomain != site.Domain:
 			return nil, huma.Error422UnprocessableEntity("Type the site's domain, " + site.Domain + ", exactly to confirm the restore. Nothing changed.")
 		case b.ExpectedRevision == 0:
@@ -429,6 +531,9 @@ func registerSiteBackups(a huma.API, o Options) {
 		list, cancel := context.WithTimeout(ctx, backupListWait)
 		defer cancel()
 		items, err := o.Backups.Snapshots(list, account.ID)
+		if err != nil && customer {
+			return nil, customerRestoreError(sitebackups.ExplainList(err))
+		}
 		if err != nil {
 			return nil, backupError(err, "restore", websiteRefused)
 		}
@@ -441,7 +546,11 @@ func registerSiteBackups(a huma.API, o Options) {
 		if snap == nil {
 			return nil, huma.Error404NotFound(backupNotFound)
 		}
-		started, err := o.Backups.Restore(ctx, account, *snap, b.What, siteActor(ctx))
+		started, err := o.Backups.Restore(ctx, account, *snap, b.What, siteActor(ctx), customer || b.BackupFirst)
+		if err != nil && customer && !errors.Is(err, sitebackups.ErrBusy) && !errors.Is(err, sitebackups.ErrNoDatabase) {
+			_, step, detail := sitebackups.Explain(err, "restore")
+			return nil, customerRestoreError(sitebackups.JobFailure("restore", step, detail))
+		}
 		if err != nil {
 			return nil, backupStartError(err)
 		}
@@ -491,6 +600,9 @@ func backupReadySite(ctx context.Context, o Options, id string) (Website, hostac
 	if err != nil {
 		return Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(backupsNoAnswer, errors.New("account service: "+err.Error()))
 	}
+	if !status.Configured && !mayNameOthers(ctx) {
+		return Website{}, hostaccounts.Account{}, huma.Error409Conflict(backupsNoneYet)
+	}
 	if !status.Configured {
 		return Website{}, hostaccounts.Account{}, huma.Error409Conflict(backupsNoStorage)
 	}
@@ -522,6 +634,28 @@ func backupError(err error, kind, invalid string) error {
 	default:
 		return huma.Error503ServiceUnavailable(message, technical...)
 	}
+}
+
+// customerRestoreError is a restore that did not start as the website's
+// customer reads it: the reason in words true for it as well as an admin,
+// and the admin's step with the internal names for Technical details.
+func customerRestoreError(reason, details string) error {
+	return huma.Error503ServiceUnavailable(reason+" Nothing was restored.", errors.New(details))
+}
+
+// backupFilesError says why a folder of a backup was not listed, or a file's
+// restore did not start, in words for the website's customer as well as an
+// admin.
+func backupFilesError(err error) error {
+	var failed *hostaccounts.BackupError
+	if errors.As(err, &failed) && failed.Step == "snapshot" && strings.HasPrefix(failed.Detail, "That ") {
+		return huma.Error404NotFound(failed.Detail)
+	}
+	if errors.Is(err, hostaccounts.ErrBackupListBusy) {
+		return huma.ErrorWithHeaders(huma.Error429TooManyRequests(backupFilesBusy), http.Header{"Retry-After": {retryAfter(backupFilesRetry)}})
+	}
+	reason, details := sitebackups.ExplainList(err)
+	return huma.Error503ServiceUnavailable(reason, errors.New(details))
 }
 
 func backupStartError(err error) error {

@@ -14,6 +14,7 @@ import type { RootLogin } from "@/lib/migration-api";
 import { checkAccountName, checkPrivateKey, checkRootPassword, checkTypedDatabase, serverName, takesTypedDatabase, typedDatabaseFields } from "@/lib/migration-server";
 import type { SiteItem, TypedDatabase } from "@/lib/migration-server";
 import { groupNotes, moveSteps, notePart } from "@/lib/move-page";
+import { PlanChoice } from "@/websites/PlanChoice";
 import { CopyBlock, FingerprintChoice, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, SSHAddressFields, StopConfirm, focusFirst } from "@/MoveParts";
 import { acts, useServerMove } from "@/move-state";
 import { TechnicalDetails } from "@/NewWebsite";
@@ -60,7 +61,7 @@ function ItemList({ items, testid }: { items: SiteItem[]; testid: string }) {
 
 export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => void; resumeId: string | undefined; onSource: (id: string | undefined) => void }) {
   const move = useServerMove(resumeId);
-  const { stage, source, fingerprint, sites, picked, site, account, php, ended, busy, problem, retry } = move;
+  const { stage, source, fingerprint, sites, picked, site, account, php, plan, ended, busy, problem, retry } = move;
   // The open Source goes into the address; a stopped or lost one leaves it.
   useEffect(() => {
     if (source) onSource(source.id);
@@ -253,6 +254,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
               {/* By part, databases open: a database left behind is the one to see first. */}
               <div className="mt-2"><NoteGroups groups={groupNotes(site.not_carried, (item) => notePart(item.text, item.part))} render={(item) => <ItemText item={item} />} testId="move-site-not-carried-list" /></div>
             </details>}
+            {site.movable && <PlanChoice id="move-site-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy)} none="The website gets the server’s usual limits and the disk its files need." />}
             {site.movable && site.php_plan && !site.php_plan.php_installed && <PhpChoiceField id="move-site-php" plan={site.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />}
             {site.movable && <Field data-invalid={touched && Boolean(accountProblem)} className="max-w-sm">
               <FieldLabel htmlFor="move-account">Hosting account name here</FieldLabel>

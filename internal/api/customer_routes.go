@@ -20,18 +20,19 @@ import (
 // A customer may list and open its websites, change their domains,
 // redirects and Always use HTTPS, databases (phpMyAdmin included), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
-// their PHP settings, logs and usage, check where their domains point, read
+// their PHP settings, logs, usage and CPU and memory use, check where their domains point, read
 // their domain's DNS zone here and change the records the host does not
 // keep, one by one or from a zone file (website_dns.go and
 // website_dns_import.go, issue #159), the zone file a move kept included,
-// see their backups, and download their website as a cPanel backup file, read
+// see and restore their backups, and download their website as a cPanel
+// backup file, read
 // their website's email, make and change its mailboxes and forwarders, choose
 // its catch-all and write its mail's records into its zone
 // (website_email.go, issue #158), and read the host's name and contact. It
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
 // resume or delete a website, change its PHP version, PHP settings, folder,
-// plan or limits, take or restore a backup, set up backup storage, see the
+// plan or limits, see or change the named plans, take a backup by itself, set up backup storage, see the
 // server, use API tokens, see other customers, run the New website wizard,
 // move a website here from another server, or use the older static sites.
 // (PHP version and the folder repair stay admin-only: Jev, 0.82. PHP
@@ -96,6 +97,26 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/session/sessions":              customerOpen,
 	"POST /api/v1/session/sessions/{id}/revoke": customerOpen,
 	"POST /api/v1/session/revoke-others":        customerOpen,
+	// Who else signs in for the customer. The operator admits the customer's
+	// own login only, to its own people only, and each change needs its
+	// password and code or its passkey: not a person it added, and not an
+	// admin viewing as the customer (internal/operator/customer_people.go).
+	"GET /api/v1/session/people":                        customerOpen,
+	"POST /api/v1/session/people/{username}/add":        customerOpen,
+	"POST /api/v1/session/people/{username}/setup-link": customerOpen,
+	"POST /api/v1/session/people/{username}/remove":     customerOpen,
+	// A reseller's own customers. The operator admits the login of a customer
+	// an admin made a reseller, to the customers it added and its own
+	// websites only: not a person it added, not any other customer, and an
+	// admin viewing as the reseller to the list alone
+	// (internal/operator/customer_resellers.go).
+	"GET /api/v1/session/my-customers":                        customerOpen,
+	"POST /api/v1/session/my-customers":                       customerOpen,
+	"POST /api/v1/session/my-customers/{username}/websites":   customerOpen,
+	"POST /api/v1/session/my-customers/{username}/profile":    customerOpen,
+	"POST /api/v1/session/my-customers/{username}/state":      customerOpen,
+	"POST /api/v1/session/my-customers/{username}/setup-link": customerOpen,
+	"POST /api/v1/session/my-customers/{username}/delete":     customerOpen,
 	// The panel's own management: admins only. A customer's name and
 	// contact email (profile) are the admin's records: the customer neither
 	// reads nor changes them.
@@ -111,26 +132,40 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/customers/{username}/state":      adminOnly,
 	"POST /api/v1/session/customers/{username}/setup-link": adminOnly,
 	"POST /api/v1/session/customers/{username}/delete":     adminOnly,
+	"POST /api/v1/session/customers/{username}/people":     adminOnly,
+	"POST /api/v1/session/customers/{username}/reseller":   adminOnly,
 	"POST /api/v1/session/view-as":                         adminOnly,
 	"POST /api/v1/session/admins/{username}/reset":         adminOnly,
+	"GET /api/v1/session/admins":                           adminOnly,
+	"POST /api/v1/session/admins/{username}/add":           adminOnly,
+	"POST /api/v1/session/admins/{username}/setup-link":    adminOnly,
+	"POST /api/v1/session/admins/{username}/reset-sign-in": adminOnly,
+	"POST /api/v1/session/admins/{username}/remove":        adminOnly,
 
 	// Websites: the list and one website's page. dns-check is the Main
 	// domain card's "Check now": a read that looks up only the website's
 	// own domain and its www, limited per website (dns_check.go). Only an
 	// admin makes a sign-in link for a website's customer, or that customer's
 	// login (the WHMCS client area), never a customer.
-	"GET /api/v1/websites/sites":                                               ownWebsites,
-	"GET /api/v1/websites/sites/{account_id}":                                  ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/domain-add":                      ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/domain-remove":                   ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/redirect-add":                    ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/redirect-remove":                 ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/always-https":                    ownWebsite,
-	"GET /api/v1/websites/sites/{account_id}/dns-check":                        ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/php":                             adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/disk":                            adminOnly,
-	"GET /api/v1/websites/sites/{account_id}/php-settings":                     ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/php-settings":                    adminOnly,
+	"GET /api/v1/websites/sites":                               ownWebsites,
+	"GET /api/v1/websites/sites/{account_id}":                  ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/domain-add":      ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/domain-remove":   ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/redirect-add":    ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/redirect-remove": ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/always-https":    ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/dns-check":        ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/php":             adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/disk":            adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/plan":            adminOnly,
+	"GET /api/v1/websites/plans":                               adminOnly,
+	"POST /api/v1/websites/plans":                              adminOnly,
+	"POST /api/v1/websites/plans/{id}":                         adminOnly,
+	"POST /api/v1/websites/plans/{id}/delete":                  adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/php-settings":     ownWebsite,
+	// A customer changes only the PHP settings an admin allows, up to the
+	// admin's limit for each (php_limits.go); until then none.
+	"POST /api/v1/websites/sites/{account_id}/php-settings":                    ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/state":                           adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/folder":                          adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/delete":                          adminOnly,
@@ -197,9 +232,14 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/cron":                 ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/logs/{kind}":           ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/usage":                 ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/resource-use":          ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/backups":               ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/backups":              adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/backups/restore":      adminOnly,
+	// A customer's restore backs the website up as it is first, and waits
+	// while the website is suspended (backups.go).
+	"POST /api/v1/websites/sites/{account_id}/backups/restore":      ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/backups/files":         ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/backups/restore-file": ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/backups/drill":        adminOnly,
 	"GET /api/v1/websites/backup-storage":                           adminOnly,
 	"POST /api/v1/websites/backup-storage":                          adminOnly,
@@ -224,6 +264,8 @@ var customerRoutes = map[string]customerAccess{
 	// list of versions is read by New website, which customers cannot use.
 	"GET /api/v1/websites/php-versions":  adminOnly,
 	"POST /api/v1/websites/php-versions": adminOnly,
+	"GET /api/v1/websites/php-limits":    adminOnly,
+	"POST /api/v1/websites/php-limits":   adminOnly,
 	"GET /api/v1/websites/jobs":          adminOnly,
 	"GET /api/v1/websites/jobs/{id}":     adminOnly,
 
@@ -243,6 +285,15 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/alerts":       adminOnly,
 	"POST /api/v1/alerts":      adminOnly,
 	"POST /api/v1/alerts/test": adminOnly,
+
+	// Outgoing email and alerts by email (outgoing_email.go): the account
+	// holds a password. Admin only, reading included.
+	"GET /api/v1/outgoing-email":             adminOnly,
+	"POST /api/v1/outgoing-email":            adminOnly,
+	"POST /api/v1/outgoing-email/test":       adminOnly,
+	"POST /api/v1/outgoing-email/setup-link": adminOnly,
+	"GET /api/v1/alerts/email":               adminOnly,
+	"POST /api/v1/alerts/email":              adminOnly,
 
 	// The record of changes (activity.go): it names every customer and
 	// website on the server. Admin only.

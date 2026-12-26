@@ -39,7 +39,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 144);
+  assert.equal(Object.keys(aw.sentences).length, 175);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });
   assert.equal(aw.what(disk), "Increased a website's disk quota");
   assert.deepEqual(aw.targets(disk, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
@@ -62,6 +62,8 @@ test("what was done comes from the table, else the method and path", () => {
   assert.equal(aw.what(entry({ variant: "active" })), "Resumed a website");
   assert.equal(aw.what(entry({ variant: "deleted" })), "Suspended or resumed a website");
   assert.equal(aw.what(entry({ operation: "set-account-state", variant: "active" })), "Resumed a hosting account");
+  // An email the panel could not send is answered 200; the sentence says it.
+  assert.match(aw.what(entry({ operation: "email-setup-link", variant: "not-sent" })), /was not sent/);
 });
 
 test("the outcome shows only when the change was not done", () => {
@@ -97,6 +99,29 @@ test("what a change was about: a website by its domain, a deleted one, named ids
   assert.equal(aw.technical(entry({ status: 403 })), `HTTP 403\nPOST /api/v1/websites/sites/{account_id}/state\nOperation set-website-state\nEntry 1\nAt 2026-12-11T12:00:00Z\naccount_id ${siteId}`);
   assert.equal(aw.technical(entry({ variant: "suspended", count: 3, since: "2026-12-11T11:00:00Z", skipped: 2 })),
     `HTTP 200\nPOST /api/v1/websites/sites/{account_id}/state\nOperation set-website-state (suspended)\nEntry 1\n3 times, 2026-12-11T11:00:00Z to 2026-12-11T12:00:00Z\nNot listed before it: 2\naccount_id ${siteId}`);
+});
+
+test("a sign-in: how, from where, who, and its words", () => {
+  const signIn = (over = {}) => entry({ operation: "operator-login", route: "/api/v1/session/login", ids: {}, admin: "alex", access_key: false, address: "203.0.113.9", ...over });
+  assert.equal(aw.how(signIn()), "Signed in with a password and a code");
+  assert.equal(aw.how(signIn({ admin: "", access_key: true })), "Signed in with the server's access key");
+  assert.equal(aw.how(signIn({ operation: "operator-passkey-login-finish" })), "Signed in with a passkey");
+  assert.equal(aw.how(signIn({ operation: "operator-customer-setup-finish" })), "Signed in by setting up the login from its link");
+  assert.equal(aw.how(signIn({ operation: "operator-sign-in-link-finish" })), "Signed in from a sign-in link");
+  // One this page does not know is still shown.
+  assert.equal(aw.how(signIn({ operation: "new", method: "POST", route: "/api/v1/session/new" })), "POST /api/v1/session/new");
+  assert.equal(aw.whereFrom("203.0.113.9"), "from 203.0.113.9");
+  assert.equal(aw.whereFrom("2001:db8::1"), "from 2001:db8::1");
+  for (const own of ["127.0.0.1", "::1"]) assert.equal(aw.whereFrom(own), "from the server itself");
+  for (const none of ["", undefined]) assert.equal(aw.whereFrom(none), "from an unknown address");
+  assert.ok(aw.technical(signIn()).includes("\nAddress 203.0.113.9"));
+  for (const typed of ["alex", "203.0.113", "password alex", "from 203.0.113.9"]) assert.equal(aw.matches(signIn(), typed, undefined, "signIns"), true, typed);
+  assert.equal(aw.matches(signIn({ address: "127.0.0.1" }), "127.0.0.1", undefined, "signIns"), true);
+  assert.equal(aw.matches(signIn(), "passkey", undefined, "signIns"), false);
+  assert.equal(aw.countLine(1, 1, false, "signIns"), "1 sign-in loaded");
+  assert.equal(aw.countLine(2, 60, true, "signIns"), "2 of 60 match");
+  assert.equal(aw.skippedText(3, "en-US", "signIns"), "3 more sign-ins by this login were not listed: too many in a short time.");
+  assert.equal(aw.skippedText(1, "en-US", "signIns"), "1 more sign-in by this login was not listed: too many in a short time.");
 });
 
 test("the search matches who, what and the domain, every word, ignoring case", () => {
@@ -170,6 +195,16 @@ test("a reset names the admin, not a customer login", () => {
   const reset = entry({ operation: "operator-reset-admin-sign-in", route: "/api/v1/session/admins/{username}/reset", ids: { username: "root" } });
   assert.equal(aw.what(reset), "Reset an admin's sign-in");
   assert.deepEqual(aw.targets(reset, domains), [{ kind: "named", label: "Admin", value: "root" }]);
+});
+
+test("who added, reset or removed which admin is said in full", () => {
+  for (const [operation, action, sentence] of [["operator-add-admin", "add", "Added an admin"], ["operator-admin-setup-link", "setup-link", "Made a new setup link for an admin"],
+    ["operator-reset-other-admin", "reset-sign-in", "Reset another admin's sign-in"], ["operator-remove-admin", "remove", "Removed an admin"]]) {
+    const e = entry({ operation, admin: "asha", route: `/api/v1/session/admins/{username}/${action}`, ids: { username: "ravi" } });
+    assert.equal(aw.who(e), "Admin asha");
+    assert.equal(aw.what(e), sentence);
+    assert.deepEqual(aw.targets(e, domains), [{ kind: "named", label: "Admin", value: "ravi" }]);
+  }
 });
 
 test("which admin or token is shown and searchable, and old entries read as before", () => {

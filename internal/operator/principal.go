@@ -1,6 +1,7 @@
 package operator
 
 import (
+	"context"
 	"net/http"
 	"slices"
 )
@@ -18,8 +19,9 @@ type Principal struct {
 	// customer, so a change made while viewing is the admin's.
 	Actor string
 	// Customer is set for a restricted principal: the customer whose
-	// websites it may reach.
-	Customer string
+	// websites it may reach. Login is the customer login that acts, or that
+	// an admin views: Customer itself, or a person that customer added.
+	Customer, Login string
 	// Websites are the hosting account IDs Customer may reach, sorted.
 	Websites []string
 	// TokenID and TokenName are the ID and name (never the token) of the API
@@ -42,6 +44,72 @@ func (p Principal) Owns(accountID string) bool {
 	return p.Restricted() && found
 }
 
+// SignedInAs names the login whose session made the request: the customer
+// login, or the admin's own while it views as a customer. "access-key" is a
+// session opened with the access key, and "" an API token.
+func (p Principal) SignedInAs() string {
+	switch {
+	case p.TokenID != "":
+		return ""
+	case p.AccessKey:
+		return "access-key"
+	case p.Admin != "":
+		return adminLogin(p.Admin)
+	default:
+		return customerLogin(p.Login)
+	}
+}
+
+func adminLogin(username string) string    { return "admin:" + username }
+func customerLogin(username string) string { return "customer:" + username }
+
+type signedInKey struct{}
+
+// WithSignedIn has told called when a request signs somebody in, however it
+// does (a password, a passkey, a link, the access key), with who that is. It
+// is for the record of sign-ins: such a request carries no session of its own
+// to ask about. told gets no credential, is called with a lock held, so it must
+// be quick and must not call the manager, and is not called when the sign-in
+// is refused.
+func WithSignedIn(ctx context.Context, told func(Principal)) context.Context {
+	return context.WithValue(ctx, signedInKey{}, told)
+}
+
+// StillReaches reports whether the login behind an admitted request can still
+// sign in, and a customer's still has the website. It is for what outlives the
+// request: asked after that is made, it leaves no moment in which a login that
+// is being ended (SetLoginEnded) can make one more.
+func (m *Manager) StillReaches(p Principal, accountID string) bool {
+	if p.TokenID != "" || p.AccessKey {
+		return true
+	}
+	m.adminMu.Lock()
+	defer m.adminMu.Unlock()
+	if p.Admin != "" {
+		return m.canSignInLocked(p.Admin, false)
+	}
+	if !m.canSignInLocked(p.Login, true) {
+		return false
+	}
+	logins := m.customers.Load()
+	i, _ := logins.find(p.Login)
+	owner, found := logins.owner(logins.Customers[i])
+	return found && slices.Contains(owner.Websites, accountID)
+}
+
+// SetLoginEnded sets what is called when a login loses what it has open: it
+// was reset, turned off or removed, lost a website or has a new password. It
+// gets the login as Principal.SignedInAs names it, after the change is saved
+// and its sessions have ended. It is called with a lock held, so it must be
+// quick and must not call the manager.
+func (m *Manager) SetLoginEnded(ended func(login string)) { m.loginEnded.Store(&ended) }
+
+func (m *Manager) endOutside(login string) {
+	if ended := m.loginEnded.Load(); ended != nil {
+		(*ended)(login)
+	}
+}
+
 // principalFor resolves a session against the current customer snapshot.
 // ok is false when a customer's session has no usable login any more
 // (removed, disabled or reset), or an admin views a customer that was
@@ -52,10 +120,11 @@ func (m *Manager) principalFor(a activeSession) (Principal, bool) {
 	switch {
 	case a.customer:
 		i, found := customers.find(a.username)
-		if !found || !customers.Customers[i].ready() {
+		if !found || !customers.canSignIn(customers.Customers[i]) {
 			return Principal{}, false
 		}
-		return Principal{Actor: "customer:" + a.username, Customer: a.username, Websites: slices.Clone(customers.Customers[i].Websites)}, true
+		owner, _ := customers.owner(customers.Customers[i])
+		return Principal{Actor: "customer:" + a.username, Customer: owner.Username, Login: a.username, Websites: slices.Clone(owner.Websites)}, true
 	case a.viewAs != "":
 		i, found := customers.find(a.viewAs)
 		if !found {
@@ -65,7 +134,7 @@ func (m *Manager) principalFor(a activeSession) (Principal, bool) {
 		if admin == "" {
 			admin = "local-operator"
 		}
-		return Principal{Actor: "admin:" + admin + " as customer:" + a.viewAs, Customer: a.viewAs, Websites: slices.Clone(customers.Customers[i].Websites), Admin: a.username, AccessKey: a.username == ""}, true
+		return Principal{Actor: "admin:" + admin + " as customer:" + a.viewAs, Customer: a.viewAs, Login: a.viewAs, Websites: slices.Clone(customers.Customers[i].Websites), Admin: a.username, AccessKey: a.username == ""}, true
 	default:
 		return Principal{Actor: "local-operator", Admin: a.username, AccessKey: a.username == ""}, true
 	}
@@ -133,6 +202,15 @@ func (m *Manager) publicSession(a activeSession, csrf string) Session {
 	s := a.public(csrf)
 	if routes := m.customerRoutes.Load(); routes != nil && (a.customer || a.viewAs != "") {
 		s.Routes = *routes
+	}
+	login := a.viewAs
+	if a.customer {
+		login = a.username
+	}
+	customers := m.customers.Load()
+	if i, found := customers.find(login); found {
+		s.Person = a.customer && customers.Customers[i].Of != ""
+		s.Reseller = customers.Customers[i].Reseller != nil
 	}
 	return s
 }

@@ -226,13 +226,14 @@ function UsageRows({ row }: { row: CustomerUsage }) {
 const glanceLimit = 5;
 function AtAGlance({ username, sites, usage, help }: { username?: string; sites: CustomerSite[]; usage: CustomerUsage[]; help: string }) {
   const listed = sites.slice(0, glanceLimit);
+  const { viewer } = useShell();
   return <aside className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="customer-glance-heading" data-testid="customer-account">
     <h2 id="customer-glance-heading" className="px-4 pt-4 pb-3">At a glance</h2>
     <dl className="border-t border-border px-4 py-3 text-sm">
       <dt className="text-muted-foreground">Signed in as</dt>
       <dd className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
         {username && <span className="font-medium wrap-anywhere text-foreground" translate="no" data-testid="customer-account-login">{username}</span>}
-        <Badge variant="secondary" data-testid="customer-account-role">{roleLabel.customer}</Badge>
+        <Badge variant="secondary" data-testid="customer-account-role">{roleLabel[viewer.session?.reseller ? "reseller" : "customer"]}</Badge>
       </dd>
     </dl>
     <ul role="list" className="border-t border-border" aria-label="Your websites">

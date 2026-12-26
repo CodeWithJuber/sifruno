@@ -65,12 +65,19 @@ type BackupResult struct {
 	FinishedAt time.Time `json:"finished_at"`
 	Actor      string    `json:"actor"`
 	Snapshot   string    `json:"snapshot,omitempty"`
-	What       string    `json:"what,omitempty" doc:"For a restore: files, database or both."`
+	What       string    `json:"what,omitempty" doc:"For a restore: files, database, both, or item for the one file or folder at path."`
+	Path       string    `json:"path,omitempty" doc:"For a restore of one file or folder: where it is, relative to the website's home folder."`
+	CopyAs     string    `json:"copy_as,omitempty" doc:"For a restore of one file or folder as a copy: the copy's name, in the same folder."`
 	Version    string    `json:"version,omitempty" doc:"For a WordPress update: the core version installed after it, when it could be read."`
 	Message    string    `json:"message"`
 	Step       string    `json:"step,omitempty"`
 	Detail     string    `json:"detail,omitempty"`
 	Old        bool      `json:"old,omitempty" doc:"For a restore: of a backup of a website that is not on this server, which is not in this website's list."`
+	// Before and BeforeFailed are for a restore that backs the website up
+	// as it is first (Restore's first): that backup's id, or that it failed,
+	// so nothing was restored and Step and Detail are that backup's.
+	Before       string `json:"before,omitempty" doc:"For a restore a customer started, or of one file or folder: the backup of the website as it was, made just before it. Restoring it goes back to that."`
+	BeforeFailed bool   `json:"before_failed,omitempty" doc:"For the same restores: the backup of the website as it was could not be made, so nothing was restored."`
 }
 
 // RestoreDrill is the server's last restore drill.
@@ -151,7 +158,7 @@ type Site struct {
 	LastBackup  *BackupResult `json:"last_backup"`
 	LastRestore *BackupResult `json:"last_restore"`
 	LastUpdate  *BackupResult `json:"last_update" doc:"The site's last WordPress update from the panel, with the backup taken just before it."`
-	LastDrill   *RestoreDrill `json:"last_drill" doc:"The server's last restore drill, of whichever site it was."`
+	LastDrill   *RestoreDrill `json:"last_drill" doc:"The server's last restore drill when it was of this site, else null."`
 }
 
 // Server is what the Backup storage page shows besides the broker's status.
@@ -518,8 +525,11 @@ func (m *Manager) BackUpNow(a hostaccounts.Account, actor string) (BackupJob, er
 
 // Restore starts a restore of one site from one of its snapshots: what is
 // files, database or both. A database restore names the snapshot's
-// databases that are still the site's.
-func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap hostaccounts.Snapshot, what, actor string) (BackupJob, error) {
+// databases that are still the site's. With first, the site is backed up as
+// it is before anything is restored, and nothing is restored when that
+// backup fails: a customer restores with nobody beside it to ask whether it
+// is the right backup, so there is always a way back.
+func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap hostaccounts.Snapshot, what, actor string, first bool) (BackupJob, error) {
 	in := hostaccounts.RestoreInput{ExpectedRevision: a.Revision, Snapshot: snap.ID, Files: what == "files" || what == "both", Databases: []string{}, Reason: "Restored on the website's page"}
 	if what == "database" || what == "both" {
 		own, err := m.siteDatabases(ctx, a.Username)
@@ -535,6 +545,40 @@ func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap host
 			return BackupJob{}, ErrNoDatabase
 		}
 	}
+	return m.startRestore(a, BackupResult{Snapshot: snap.ID, What: what}, actor, first, func() (string, error) {
+		_, err := m.broker.RestoreAccount(context.Background(), a.ID, in, actor)
+		return restoredMessage(what), err
+	})
+}
+
+// BackupFiles lists one folder of one of a site's backups.
+func (m *Manager) BackupFiles(ctx context.Context, id string, in hostaccounts.BackupFilesInput) (hostaccounts.BackupFiles, error) {
+	files, ok := m.broker.(hostaccounts.BackupFilesService)
+	if !ok {
+		return hostaccounts.BackupFiles{}, hostaccounts.ErrUnavailable
+	}
+	return files.ListBackupFiles(ctx, id, in)
+}
+
+// RestoreFile starts a restore of one file or folder from one of the
+// site's snapshots. In its old place it replaces what is there, so the
+// site is backed up as it is first, whoever asks; as a copy, under the
+// name copyAs, it replaces nothing.
+func (m *Manager) RestoreFile(a hostaccounts.Account, snapshot, path, copyAs, actor string) (BackupJob, error) {
+	files, ok := m.broker.(hostaccounts.BackupFilesService)
+	if !ok {
+		return BackupJob{}, hostaccounts.ErrUnavailable
+	}
+	in := hostaccounts.RestoreFileInput{ExpectedRevision: a.Revision, Snapshot: snapshot, Path: path, CopyAs: copyAs, Reason: "One file or folder restored on the website's page"}
+	return m.startRestore(a, BackupResult{Snapshot: snapshot, What: "item", Path: path, CopyAs: copyAs}, actor, copyAs == "", func() (string, error) {
+		got, err := files.RestoreBackupFile(context.Background(), a.ID, in, actor)
+		return restoredItemMessage(got), err
+	})
+}
+
+// startRestore runs one restore in the background and records its result.
+// run restores, and says what was done.
+func (m *Manager) startRestore(a hostaccounts.Account, result BackupResult, actor string, first bool, run func() (string, error)) (BackupJob, error) {
 	started, err := m.begin(a.ID, "restore", actor)
 	if err != nil {
 		return BackupJob{}, err
@@ -542,20 +586,53 @@ func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap host
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
-		result := BackupResult{Kind: "restore", StartedAt: started.StartedAt, Actor: actor, Snapshot: snap.ID, What: what}
-		_, err := m.broker.RestoreAccount(context.Background(), a.ID, in, actor)
-		result.FinishedAt = m.now().UTC()
+		result.Kind, result.StartedAt, result.Actor = "restore", started.StartedAt, actor
+		var before *BackupResult
+		record := func() {
+			result.FinishedAt = m.now().UTC()
+			m.end(a.ID, func(st *state) {
+				s := m.site(st, a.ID)
+				s.LastRestore = &result
+				if before != nil {
+					s.LastBackup = before
+				}
+			})
+		}
+		if first {
+			made := m.runBackup(context.Background(), a, actor, "Backup before a restore", started)
+			before = &made
+			if made.Status != "succeeded" {
+				result.Status, result.BeforeFailed = "failed", true
+				result.Message, result.Step, result.Detail = beforeRestoreFailed+made.Message, made.Step, made.Detail
+				record()
+				return
+			}
+			result.Before = made.Snapshot
+		}
+		done, err := run()
 		if err != nil {
 			result.Status = "failed"
 			result.Message, result.Step, result.Detail = Explain(err, "restore")
+			if words := itemStopped(&result); words != "" {
+				result.Message = words + " Open Technical details for what stopped it."
+			}
 		} else {
-			result.Status = "succeeded"
-			result.Message = restoredMessage(what)
+			result.Status, result.Message = "succeeded", done
+			if first {
+				result.Message += " " + restoredBefore
+			}
 		}
-		m.end(a.ID, func(st *state) { m.site(st, a.ID).LastRestore = &result })
+		record()
 	}()
 	return started, nil
 }
+
+// What a restore with a backup first adds: to a failure of that backup,
+// before its own words, and to a restore that worked.
+const (
+	beforeRestoreFailed = "Nothing was restored, because the backup of the website as it is now, which is made first, failed. "
+	restoredBefore      = "The website as it was just before is kept as a backup. Restoring that one puts back what this restore replaced; files and tables this restore added stay."
+)
 
 func restoredMessage(what string) string {
 	switch what {
@@ -566,6 +643,17 @@ func restoredMessage(what string) string {
 	default:
 		return "The site's files and database were restored from the backup. Files added since the backup were kept."
 	}
+}
+
+func restoredItemMessage(got hostaccounts.RestoreFileResult) string {
+	name := got.Path[strings.LastIndex(got.Path, "/")+1:]
+	switch {
+	case got.CopyAs != "":
+		return "The " + got.Type + " " + name + " was restored from the backup as a copy named " + got.CopyAs + ", beside where it was. Nothing was replaced."
+	case got.Type == "folder":
+		return "The folder " + name + " was put back as it was in the backup. Files added to it since the backup were kept."
+	}
+	return "The file " + name + " was put back as it was in the backup."
 }
 
 // drill runs one site's restore drill and records it as the server's last.
@@ -764,13 +852,13 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	m.mu.Unlock()
 	if prune {
 		p := BackupPrune{}
-		got, err := m.broker.PruneBackups(ctx, hostaccounts.PruneInput{Reason: "Weekly prune: keep 7 daily and 4 weekly"}, "scheduler")
+		got, err := m.broker.PruneBackups(ctx, hostaccounts.PruneInput{Reason: "Weekly prune: keep all of the last 7 days, 7 daily and 4 weekly"}, "scheduler")
 		p.At = m.now().UTC()
 		if err != nil {
 			p.Message, p.Step, p.Detail = Explain(err, "prune")
 		} else {
 			p.Passed, p.Removed = true, got.Removed
-			p.Message = "Old backups beyond 7 daily and 4 weekly were removed."
+			p.Message = "Old backups were removed. Every one from the last 7 days is kept, and 4 weekly ones."
 		}
 		m.mu.Lock()
 		m.st.LastPrune = &p

@@ -4,8 +4,8 @@
 // website near or at its own disk limit, a website's certificate about to
 // end, a website's last backup failed, a hosting account that needs a
 // check, the last restore test failed), keeps what it found for Settings,
-// and sends one message to one webhook address when something starts or
-// stops needing attention.
+// and sends one message to one webhook address, by email (email.go) or
+// both when something starts or stops needing attention.
 //
 // Every check reads what the panel already knows: the server monitor
 // (internal/serverinfo), the account list and the disk use the Websites

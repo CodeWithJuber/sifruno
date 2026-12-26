@@ -22,16 +22,16 @@ const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf
 // in the unit's evidence; Static sites (old), its files and backups, and
 // Hosting accounts are admin-only, under More.
 const sources = [
-  "Access.tsx", "Accounts.tsx", "ApiTokens.tsx", "BackupParts.tsx", "BackupSchedule.tsx", "BackupStorage.tsx", "Backups.tsx", "OldWebsites.tsx", "ServerCopy.tsx",
+  "Access.tsx", "Accounts.tsx", "Admins.tsx", "ApiTokens.tsx", "BackupParts.tsx", "BackupSchedule.tsx", "BackupStorage.tsx", "Backups.tsx", "OldWebsites.tsx", "ServerCopy.tsx",
   "Dashboard.tsx", "FileManager.tsx", "MoveFromServer.tsx", "PanelPreview.tsx", "SiteBackups.tsx", "SiteDatabases.tsx", "SiteExport.tsx",
   "SiteFiles.tsx", "SiteTools.tsx", "WebsiteLayout.tsx", "Websites.tsx", "WebsitesPage.tsx", "account/own-sessions.tsx", "CustomerLogin.tsx",
-  "lib/access-api.ts", "lib/accounts-api.ts", "lib/accounts-web-preview.ts", "lib/archiveRestore.ts", "lib/backupCopy.ts", "lib/backupSchedule.ts", "lib/customer-websites.ts",
+  "lib/access-api.ts", "lib/accounts-api.ts", "lib/admins-api.ts", "lib/accounts-web-preview.ts", "lib/archiveRestore.ts", "lib/backupCopy.ts", "lib/backupSchedule.ts", "lib/customer-websites.ts",
   "lib/customers-api.ts", "lib/databases-api.ts", "lib/delete-website.ts", "lib/files-api.ts", "lib/move-queue.ts",
   "lib/new-customer.ts", "lib/own-sessions.ts", "lib/restoreHandoff.ts", "lib/site-backups-api.ts", "lib/site-limits.ts", "lib/site-page.ts",
   "lib/site-tools-api.ts", "lib/sites-api.ts", "lib/ssh-keys.ts", "lib/updates-api.ts", "lib/websites-api.ts", "lib/wordpress-api.ts",
   "lib/site-domains-api.ts", "lib/auth-api.ts", "shell/AppShell.tsx", "shell/home-model.ts",
   "SiteDomains.tsx", "components/dns-help.tsx", "lib/dns-help.ts", "lib/dns-check-api.ts", "lib/dnssec.ts", "lib/setup-welcome.ts",
-  "websites/PhpSettingsSection.tsx", "lib/php-settings-api.ts", "websites/LimitsSection.tsx",
+  "websites/PhpSettingsSection.tsx", "lib/php-settings-api.ts", "shell/CustomersPhp.tsx", "lib/php-limits-api.ts", "websites/LimitsSection.tsx",
   "lib/website-email.ts", "websites/ChangeCustomersDialog.tsx",
 ];
 

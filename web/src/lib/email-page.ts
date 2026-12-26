@@ -17,8 +17,9 @@
 //   firewall step opens firewall_wanted (http, https and, with
 //   --panel-host, the panel's port) only while firewalld runs and
 //   --no-firewall was not given;
-// - the panel sends no email: no Go code uses net/smtp, and alerts go to a
-//   webhook (internal/alerts/alerts.go);
+// - the panel's own email is its alerts, through an account the admin gives
+//   it: only internal/outmail uses net/smtp, and internal/alerts is its
+//   only user besides the test message;
 // - pointing a website here: an A record per domain
 //   (components/dns-help.tsx), and at Cutover www too
 //   (internal/wizard/migrate.go). Websites are served over IPv4 only (the
@@ -202,8 +203,8 @@ function adminPage(host: HostFacts): EmailPage {
           { kind: "p", text: "The older cPanel-compatible API (WHM API 1), for admins only, still answers its email calls and keeps what they create in the panel's own files. Nothing connects them to a mail server, so a mailbox made that way receives no mail.", testId: "email-whm-api" },
           // install.sh: PACKAGES, firewall_wanted, step_firewall.
           { kind: "p", text: "Without --email, the installer sets up no mail server and opens no mail port. When firewalld runs and you did not choose --no-firewall, it opens HTTP and HTTPS, the panel's port when you gave a panel host name, and DNS (port 53) when you chose --dns; otherwise it opens nothing.", testId: "email-no-server" },
-          // No net/smtp in the Go code; internal/alerts sends to a webhook.
-          { kind: "p", text: "The panel itself sends no email. Its alerts go to a webhook.", testId: "email-panel-sends-none" },
+          // internal/outmail, used by internal/alerts/email.go.
+          { kind: "p", text: "The panel itself sends email only for its alerts, through an account you give it, and never to your customers. Alerts can also go to a webhook.", testId: "email-panel-sends-none" },
           { kind: "link", text: "Alerts in Settings", to: "/settings", hash: "alerts", testId: "email-link-alerts" },
           { kind: "p", text: `Websites send email of their own, such as a WordPress password reset. ${websiteEmail.admin.notSent} ${websiteEmail.admin.step}`, testId: "email-website-admin" },
         ],

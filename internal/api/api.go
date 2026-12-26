@@ -23,10 +23,14 @@ import (
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/mailmove"
 	"sifruno/internal/operator"
+	"sifruno/internal/outmail"
+	"sifruno/internal/phplimits"
+	"sifruno/internal/plans"
 	"sifruno/internal/platform"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
+	"sifruno/internal/siteuse"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
@@ -102,15 +106,29 @@ type Options struct {
 	// HostContact keeps the host's name and support contact, which
 	// customers see (host_contact.go). Nil answers 503 on its routes.
 	HostContact *hostcontact.Store
+	// PHPLimits keeps how far customers may change their websites' PHP
+	// settings (php_limits.go). Nil: they change none, and its own routes
+	// answer 503.
+	PHPLimits *phplimits.Store
+	// Plans keeps the host's named plans (plans.go).
+	Plans *plans.Store
 	// Alerts runs the checks and keeps the alert settings and findings
 	// (alerts.go). Nil answers 503 on its routes.
 	Alerts *alerts.Evaluator
+	// Outmail sends email through the admin's account (outgoing_email.go).
+	// Nil answers 503 on its routes.
+	Outmail *outmail.Mailer
 	// SuspendNotes keeps the reason an admin gave when suspending a
 	// website, which its customer is shown. Nil: no reason is kept.
 	SuspendNotes *suspendnote.Store
 	// Activity keeps the record of changes the Activity page shows an
 	// admin. Nil: nothing is recorded.
 	Activity *activitylog.Store
+	// ResourceUse keeps each account's CPU and memory use (resource_use.go).
+	// Nil answers 503 on its route.
+	ResourceUse *siteuse.Monitor
+	// SignIns keeps who signed in, apart from Activity, for the same page.
+	SignIns *activitylog.Store
 }
 type statusOutput struct{ Body compat.Report }
 type trailBody struct {
@@ -149,12 +167,15 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerPHPVersions(api, o)
 	registerUpdates(api, o)
 	registerHostContact(api, o)
+	registerPlans(api, o)
 	registerAlerts(api, o)
+	registerOutgoingEmail(api, o)
 	registerActivity(api, o)
 	registerPanelAddress(api, o)
 	registerWebsiteDomains(api, o)
 	registerDNSCheck(api, o)
 	registerWebsitePHPSettings(api, o)
+	registerPHPLimits(api, o)
 	registerWebsiteWordPressUpdates(api, o)
 	registerWebsiteDNS(api, o)
 	registerWebsiteEmail(mux, api, o)
@@ -163,6 +184,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerSiteBackups(api, o)
 	registerSiteExport(mux, api, o)
 	registerSiteTools(api, o)
+	registerResourceUse(api, o)
 	registerSFTPKeys(api, o)
 	registerWebsiteFiles(mux, api, o)
 	registerMigrationArchive(mux, api, o)
@@ -314,6 +336,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	// recorder writes one entry to the record of changes for each change
 	// whose principal the gate learned (activity.go).
 	recorder := &activityRecorder{store: o.Activity, mux: mux, api: api}
+	signIns := &activityRecorder{store: o.SignIns, address: true, mux: mux, api: api}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
@@ -346,7 +369,14 @@ func build(o Options) (http.Handler, *routeMux) {
 		// A change is watched from here on: the gate notes its principal
 		// when it learns it (noteActivity), and the deferred call records
 		// one entry with the status answered. Without a principal, nothing.
-		if o.Activity != nil && activityChange(r) {
+		// A sign-in goes to a record of its own, and only when it worked.
+		if signsIn := isSessionPath(r.URL.Path) && !sessionActs(r.URL.Path); o.SignIns != nil && signsIn && activityChange(r) {
+			var done func()
+			w, r, done = signIns.watch(w, r)
+			defer done()
+			watched := r
+			r = r.WithContext(operator.WithSignedIn(r.Context(), func(p operator.Principal) { noteActivity(watched, p) }))
+		} else if o.Activity != nil && !signsIn && activityChange(r) {
 			var done func()
 			w, r, done = recorder.watch(w, r)
 			defer done()
@@ -368,13 +398,13 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedDNS(r.URL.Path) || tokenRefusedEmail(r.URL.Path)) {
+		if len(r.Header.Values("Authorization")) > 0 && (!tokenArea(r.URL.Path) || tokenRefusedSFTPKeys(r.URL.Path) || tokenRefusedPHPLimits(r.URL.Path) || tokenRefusedDNS(r.URL.Path) || tokenRefusedEmail(r.URL.Path) || tokenRefusedPlans(r)) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
@@ -449,6 +479,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				}
 				if allowedPHPSettingsMutation(r) {
 					prepare = preparePHPSettingsJSON
+				}
+				if allowedPHPLimitsMutation(r) {
+					prepare = preparePHPLimitsJSON
 				}
 				if allowedWordPressUpdateMutation(r) {
 					prepare = prepareWordPressUpdateJSON
@@ -543,18 +576,15 @@ func build(o Options) (http.Handler, *routeMux) {
 				return
 			}
 			if mutation {
-				fields := alertsFields
-				if r.URL.Path == alertsTestPath {
-					fields = nil
-				}
-				if !prepareStrictJSONWithin(w, r, fields, 8192) {
+				if !prepareStrictJSONWithin(w, r, alertsPostFields(r.URL.Path), 8192) {
 					return
 				}
 				if r, ok = admit(w, r, true); !ok {
 					return
 				}
 			}
-			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
+			// A test email may take 30 seconds.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
 		}
 		if isActivityPath(r.URL.Path) {
 			// An admin's own session reads it; the customer table refuses a

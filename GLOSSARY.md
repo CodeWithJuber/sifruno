@@ -5,19 +5,27 @@ Sifruno is a hosting control panel for one server: the websites it hosts, the ad
 ## People
 
 **Admin**:
-A person who runs the **Server** and signs in to the **Panel** with full rights over every **Website** and **Customer**.
+A person who runs the **Server** and signs in to the **Panel** with full rights over every **Website** and **Customer**. A panel can have up to 16; all are equal, and each can add, reset or remove the others.
 _Avoid_: owner, operator, local operator, root
 
 **Customer**:
 A person or business whose **Websites** an **Admin** hosts on the **Server**.
-_Avoid_: client, user, account, reseller
+_Avoid_: client, user, account
 
 **Customer login**:
 A **Customer**'s own sign-in to the **Panel**, limited to that Customer's **Websites**.
 _Avoid_: customer account, user
 
+**Person** (of a Customer):
+Someone who signs in for a **Customer** beside its own **Customer login**, with a login of their own, such as `bakery.ali`. They reach the same **Websites**.
+_Avoid_: sub-user, sub-account, team member, collaborator
+
+**Reseller**:
+A **Customer** an **Admin** lets have customers of its own: it gives each a **Customer login** for some of its own **Websites**, and looks after those logins. A reseller's customer is a **Customer** like any other.
+_Avoid_: sub-admin, partner, agency (except as an example)
+
 **Your host**:
-What the **Panel** calls the **Admin**'s side when it speaks to a **Customer**: the person or business that gave the Customer its **Customer login** and can change what the Customer cannot.
+What the **Panel** calls the **Admin**'s side when it speaks to a **Customer**: the person or business that gave the Customer its **Customer login** and can change what the Customer cannot. A **Reseller** is the host of its own customers, and the Admin is its host.
 _Avoid_: whoever runs this server, whoever gave you this login, your hosting provider, the server's owner
 
 **Account**:
@@ -25,6 +33,10 @@ The signed-in person's own sign-in details: password, **Authenticator app** and 
 _Avoid_: profile; bare "account" for a **Hosting account**
 
 ## Websites
+
+**Plan**:
+A named set of limits (disk, processes, memory, CPU, disk speed) an **Admin** gives **Websites**. A Website on no plan is "Custom".
+_Avoid_: package
 
 **Website**:
 A site the **Panel** hosts, with its files, **Databases**, **Domains** and **Certificates**, running as one **Hosting account**.
@@ -131,7 +143,7 @@ The key on the **Server** that lets the first **Admin** set up their sign-in.
 _Avoid_: operator key, setup token
 
 **Setup link**:
-A link an **Admin** makes for a **Customer login**, where the **Customer** chooses a password and an **Authenticator app**. It works once, for 24 hours. A new one ends the old password, code and **Sessions**.
+A link an **Admin** makes for a **Customer login**, or for another Admin, where that person chooses a password and an **Authenticator app**. It works once, for 24 hours. A new one ends the old password, code and **Sessions**.
 _Avoid_: invite link, reset link, setup token
 
 **Authenticator app**:

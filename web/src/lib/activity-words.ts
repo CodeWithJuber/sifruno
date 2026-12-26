@@ -30,6 +30,9 @@ export interface ActivityEntry {
   since: string;
   // Changes by this customer login before this one that were not listed.
   skipped: number;
+  // The internet address a sign-in came from. Only the record of sign-ins
+  // has it.
+  address?: string;
 }
 
 // Each change the panel serves, by the operation it is recorded under.
@@ -48,7 +51,12 @@ export const sentences: Readonly<Record<string, string>> = {
   "delete-website": "Deleted a website",
   "set-website-php": "Changed a website's PHP version",
   "set-website-disk": "Increased a website's disk quota",
+  "set-website-plan": "Changed a website's plan",
+  "create-plan": "Made a plan",
+  "save-plan": "Changed a plan",
+  "delete-plan": "Deleted a plan",
   "set-website-php-settings": "Changed the PHP settings of a website",
+  "save-php-limits": "Changed how far customers may change PHP settings",
   "use-website-folder": "Repaired a website's folder",
   "add-website-domain": "Added a domain to a website",
   "remove-website-domain": "Removed a domain from a website",
@@ -108,6 +116,7 @@ export const sentences: Readonly<Record<string, string>> = {
   // Backups
   "back-up-website": "Started a backup of a website",
   "restore-website-backup": "Started restoring a website from a backup",
+  "restore-website-backup-file": "Started restoring a file or folder from a website's backup",
   "update-website-wordpress": "Started a WordPress update of a website, with a backup first",
   "drill-website-backup": "Started a restore test of a website's backup",
   "export-website": "Started making a cPanel backup file of a website",
@@ -154,6 +163,21 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-login": "Signed in",
   "operator-logout": "Signed out",
   "operator-reset-admin-sign-in": "Reset an admin's sign-in",
+  "operator-add-admin": "Added an admin",
+  "operator-admin-setup-link": "Made a new setup link for an admin",
+  "operator-reset-other-admin": "Reset another admin's sign-in",
+  "operator-remove-admin": "Removed an admin",
+  "operator-add-person": "Added a person who signs in for a customer",
+  "operator-person-setup-link": "Made a new setup link for a customer's person",
+  "operator-remove-person": "Removed a customer's person",
+  "operator-customer-add-person": "Added a person to a customer",
+  "operator-customer-reseller": "Changed whether a customer is a reseller, or its limit",
+  "operator-my-customer-create": "Added a reseller's customer",
+  "operator-my-customer-websites": "Changed the websites of a reseller's customer",
+  "operator-my-customer-profile": "Changed the name and email kept for a reseller's customer",
+  "operator-my-customer-state": "Turned a reseller's customer on or off",
+  "operator-my-customer-setup-link": "Made a new setup link for a reseller's customer",
+  "operator-my-customer-delete": "Removed a reseller's customer",
   "operator-passkey-login-begin": "Started signing in with a passkey",
   "operator-passkey-login-finish": "Signed in with a passkey",
   "operator-revoke-session": "Signed out another session",
@@ -172,6 +196,16 @@ export const sentences: Readonly<Record<string, string>> = {
   "save-host-contact": "Changed your business name and contact",
   "save-alerts": "Changed the alert settings",
   "send-test-alert": "Sent a test alert",
+  "send-test-alert:not-sent": "Tried to send a test alert, which was not delivered",
+  "save-outgoing-email": "Changed the email account the panel sends through",
+  "save-outgoing-email:removed": "Removed the email account the panel sends through",
+  "send-test-email": "Sent a test email",
+  "send-test-email:not-sent": "Tried to send a test email, which was not sent",
+  "send-test-email:unknown": "Sent a test email, which may not have arrived",
+  "email-setup-link": "Emailed a setup link",
+  "email-setup-link:not-sent": "Tried to email a setup link, which was not sent",
+  "email-setup-link:unknown": "Emailed a setup link, which may not have arrived",
+  "save-alert-emails": "Changed who is emailed alerts",
   "start-update": "Started updating Sifruno",
   // Static sites (old)
   "create-site": "Created a static site",
@@ -232,6 +266,24 @@ export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access
   return e.actor;
 }
 
+// How somebody signed in, for the record of sign-ins.
+export function how(e: Pick<ActivityEntry, "operation" | "method" | "route" | "access_key">): string {
+  switch (e.operation) {
+    case "operator-login": return e.access_key ? "Signed in with the server's access key" : "Signed in with a password and a code";
+    case "operator-passkey-login-finish": return "Signed in with a passkey";
+    case "operator-customer-setup-finish": return "Signed in by setting up the login from its link";
+    case "operator-sign-in-link-finish": return "Signed in from a sign-in link";
+    default: return what(e);
+  }
+}
+
+// Where a sign-in came from. The server itself is what an SSH tunnel looks
+// like too.
+export function whereFrom(address: string | undefined): string {
+  if (!address) return "from an unknown address";
+  return address === "::1" || address.startsWith("127.") ? "from the server itself" : `from ${address}`;
+}
+
 // How it ended, only when it was not done: "Refused" when the panel would
 // not let this person do it, "Failed" otherwise. undefined: done.
 export function outcome(e: Pick<ActivityEntry, "status">): "Refused" | "Failed" | undefined {
@@ -275,8 +327,8 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
   for (const key of ["username", "name", "user"]) {
     const value = e.ids[key];
     if (!value) continue;
-    const admin = key === "username" && e.route.startsWith("/api/v1/session/admins/");
-    out.push({ kind: "named", label: admin ? "Admin" : named[key], value });
+    const label = key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);
+    out.push({ kind: "named", label: label || named[key], value });
   }
   return out;
 }
@@ -287,6 +339,7 @@ export function technical(e: ActivityEntry): string {
   const lines = [`HTTP ${e.status}`, `${e.method} ${e.route}`, `Operation ${e.operation}${e.variant ? ` (${e.variant})` : ""}`, `Entry ${e.id}`];
   if (e.count > 1) lines.push(`${e.count} times, ${e.since} to ${e.at}`);
   else lines.push(`At ${e.at}`);
+  if (e.address) lines.push(`Address ${e.address}`);
   if (e.token_id) lines.push(`API token ID ${e.token_id}`);
   if (e.skipped > 0) lines.push(`Not listed before it: ${e.skipped}`);
   for (const [k, v] of Object.entries(e.ids)) lines.push(`${k} ${v}`);
@@ -306,10 +359,10 @@ export function targetText(t: Target): string {
   }
 }
 
-export function matches(e: ActivityEntry, typed: string, domains: ReadonlyMap<string, string> | undefined): boolean {
+export function matches(e: ActivityEntry, typed: string, domains: ReadonlyMap<string, string> | undefined, record: RecordKind = "changes"): boolean {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 20);
   if (words.length === 0) return true;
-  const parts = [who(e), what(e), ...targets(e, domains).map(targetText)];
+  const parts = record === "signIns" ? [who(e), how(e), whereFrom(e.address), e.address ?? ""] : [who(e), what(e), ...targets(e, domains).map(targetText)];
   const haystack = parts.join(" \n ").toLowerCase();
   return words.every((w) => haystack.includes(w));
 }
@@ -324,8 +377,9 @@ export function repeatText(e: Pick<ActivityEntry, "count" | "since" | "at">, loc
   return `${e.count.toLocaleString(locale)} times, since ${sameDay ? timeOf(e.since, locale) : when(e.since, locale)}`;
 }
 
-export function skippedText(n: number, locale?: string): string | undefined {
+export function skippedText(n: number, locale?: string, record: RecordKind = "changes"): string | undefined {
   if (n <= 0) return undefined;
+  if (record === "signIns") return `${n.toLocaleString(locale)} more ${n === 1 ? "sign-in" : "sign-ins"} by this login ${n === 1 ? "was" : "were"} not listed: too many in a short time.`;
   return n === 1
     ? "1 more change by this login was not listed: too many in a short time."
     : `${n.toLocaleString(locale)} more changes by this login were not listed: too many in a short time.`;
@@ -388,21 +442,34 @@ export function ago(iso: string, now: Date): string {
   return `${Math.floor(hours / 24)} days ago`;
 }
 
+// The two records of the page: the changes, and who signed in.
+export type RecordKind = "changes" | "signIns";
+
 export const emptyText = "No changes recorded yet. Changes made from now on appear here.";
+export const noSignInsText = "No sign-ins recorded yet. Sign-ins from now on appear here.";
+
+export const signInsKeptText = [
+  "Kept here: each time somebody signed in to this panel, how, and from which internet address. A sign-in that was refused is not listed. One through an SSH tunnel comes from the server itself.",
+  "If you do not know one of yours, change your password under Account, which signs you out everywhere else, and look at the passkeys there. For a customer's login, make a new setup link under Customers: the old password stops working.",
+  "The newest 5,000 to 10,000 sign-ins are kept; older ones are deleted as new ones come in. The same person signing in the same way from the same address, within an hour, is listed once, with how many times.",
+] as const;
 
 // What the record keeps, and for how long, in plain words.
 export const keptText = [
-  "Kept here: each change made through this panel, by a signed-in admin or customer or an API token, and whether it worked. Not kept: what was only looked at, sign-ins, and what a change contained (no passwords, file contents or settings).",
+  "Kept here: each change made through this panel, by a signed-in admin or customer or an API token, and whether it worked. Not kept: what was only looked at, and what a change contained (no passwords, file contents or settings).",
   "The newest 5,000 to 10,000 changes are kept; older ones are deleted as new ones come in, so how far back this goes depends on how busy the server is. The same change made several times in a row, within an hour, is listed once, with how many times. A customer's login has up to 300 changes listed at once, then one more every minute; the rest are counted, not listed.",
 ] as const;
 
 // The line under the last entry when nothing older is kept.
 export const endText = "The record starts here. Older changes are not kept.";
+export const signInsEndText = "The record starts here. Older sign-ins are not kept.";
 export const noFailuresText = "Nothing recorded failed or was refused.";
 export const noMatchText = "No change loaded matches the search.";
+export const noSignInMatchText = "No sign-in loaded matches the search.";
 
 // The count line above the list ("60 changes loaded", "3 of 60 match").
-export function countLine(shown: number, loaded: number, filtered: boolean): string {
-  if (!filtered) return `${loaded} ${loaded === 1 ? "change" : "changes"} loaded`;
+export function countLine(shown: number, loaded: number, filtered: boolean, record: RecordKind = "changes"): string {
+  const [one, many] = record === "signIns" ? ["sign-in", "sign-ins"] : ["change", "changes"];
+  if (!filtered) return `${loaded} ${loaded === 1 ? one : many} loaded`;
   return `${shown} of ${loaded} ${shown === 1 ? "matches" : "match"}`;
 }

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -60,21 +61,23 @@ type adminTOTP struct {
 	LastStep int64  `json:"last_step"`
 }
 
-// adminRecord is an admin with a login (Password and TOTP), or one whose
-// sign-in was reset and who has not finished the setup link yet (Setup, and
-// no password, authenticator or passkey). Never both and never neither.
+// adminRecord is an admin with a login (Password and TOTP), or one who was
+// added or whose sign-in was reset and who has not finished the setup link yet
+// (Setup, and no password, authenticator or passkey). Never both and never
+// neither.
 type adminRecord struct {
 	Username  string       `json:"username"`
 	Password  passwordHash `json:"password,omitzero"`
 	TOTP      adminTOTP    `json:"totp,omitzero"`
 	CreatedAt time.Time    `json:"created_at"`
-	// Setup is the pending reset (admin_reset.go). It is absent otherwise,
-	// so the file of a panel with none is the file it always was.
+	// Setup is the pending link (admin_manage.go, admin_reset.go). It is
+	// absent otherwise, so the file of a panel with none is the file it always
+	// was.
 	Setup *setupLink `json:"setup,omitempty"`
 	loginPasskeys
 }
 
-// ready is false while a reset waits for its setup link to be used.
+// ready is false while the admin's setup link waits to be used.
 func (a adminRecord) ready() bool { return a.Setup == nil }
 
 type adminFile struct {
@@ -133,6 +136,12 @@ func (h passwordHash) matches(password string) bool {
 	}
 	got := argon2.IDKey([]byte(password), salt, h.Passes, h.MemoryKiB, h.Threads, argonKeyBytes)
 	return subtle.ConstantTimeCompare(got, key) == 1
+}
+
+// clone copies the list, for a change that replaces records or their fields.
+func (f adminFile) clone() adminFile {
+	f.Admins = slices.Clone(f.Admins)
+	return f
 }
 
 func (f adminFile) find(username string) (int, bool) {

@@ -18,6 +18,7 @@ import (
 type PhpMyAdmin interface {
 	Open(ctx context.Context, owner string, databases []string) (phpmyadmin.Handoff, error)
 	SignonURL(host string, h phpmyadmin.Handoff) string
+	EndFor(login string)
 }
 
 // requestHost is the host name a request came to, as the outer handler
@@ -42,6 +43,7 @@ type siteDatabaseOpenOutput struct{ Body siteDatabaseOpenBodyOut }
 
 const (
 	phpMyAdminNotSetUp        = "phpMyAdmin is not set up on this server, so it cannot open."
+	phpMyAdminEnded           = "Your panel login was changed or lost this website meanwhile, so phpMyAdmin was not opened. Reload the page."
 	phpMyAdminNoData          = "This website has no database yet, so phpMyAdmin would have nothing to show. Create a database first."
 	phpMyAdminTooMany         = "Too many phpMyAdmin sign-ins are open on this server. Each ends one hour after it was opened; try again later."
 	phpMyAdminTooManyForSite  = "You already have 3 phpMyAdmin sign-ins open for this website, the most one person may have. Each ends one hour after it was opened: use a phpMyAdmin tab you already have open, or try again later."
@@ -86,7 +88,18 @@ func registerSiteDatabasePhpMyAdmin(a huma.API, o Options) {
 		if len(names) == 0 {
 			return nil, huma.Error409Conflict(phpMyAdminNoData)
 		}
-		h, err := o.PhpMyAdmin.Open(phpmyadmin.WithActor(ctx, siteActor(ctx)), owner, names)
+		principal, admitted := requestPrincipal(ctx)
+		if !admitted {
+			return nil, huma.Error403Forbidden(phpMyAdminEnded)
+		}
+		h, err := o.PhpMyAdmin.Open(phpmyadmin.WithOpener(ctx, siteActor(ctx), principal.SignedInAs()), owner, names)
+		// A login that was reset or turned off after this request was let in
+		// has had what it opened ended already (operator.SetLoginEnded), but
+		// not what is opened after that.
+		if o.Operator != nil && !o.Operator.StillReaches(principal, in.AccountID) {
+			o.PhpMyAdmin.EndFor(principal.SignedInAs())
+			return nil, huma.Error403Forbidden(phpMyAdminEnded)
+		}
 		switch {
 		case errors.Is(err, phpmyadmin.ErrTooManyForOwner):
 			return nil, huma.Error429TooManyRequests(phpMyAdminTooManyForSite)

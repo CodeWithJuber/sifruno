@@ -1,5 +1,6 @@
 import { backupFailedProblem, backupProgress, progressText } from "./delete-website";
 import type { BackupsNow, JobSeen } from "./delete-website";
+import { customersUnder, resellerStays } from "./resellers";
 import { customerLabel } from "./website-customers";
 
 // Closing a customer, from the Customers page: for each of the customer's
@@ -40,7 +41,7 @@ export function canCloseCustomer(viewer: { restricted: boolean; can: (route: str
 // ---- The customer's websites ----------------------------------------------------
 
 interface ListedSite { account_id: string; domain: string; state: string; revision?: number }
-interface ListedLogin { username: string; websites: readonly string[] }
+interface ListedLogin { username: string; websites: readonly string[]; under?: string }
 
 export type Choice = "keep" | "delete";
 
@@ -149,7 +150,7 @@ export function orderLine(backups: number, deletes: number): string {
 }
 
 // The login's own words (Customers.tsx, Remove login).
-export const loginGoesLine = (username: string) => `Then the login ${username} is removed: the customer is signed out and cannot sign in again.`;
+export const loginGoesLine = (username: string, people = 0) => `Then the login ${username} is removed: the customer is signed out and cannot sign in again.${people === 0 ? "" : people === 1 ? " So is the 1 person who signs in for them too." : ` So are the ${people} people who sign in for them too.`}`;
 
 export const leaveLine = "Stop, or leaving the page, ends the run after the step being sent. Steps already sent cannot be undone; the rest are not sent. Nothing is kept on the server to finish later.";
 
@@ -238,6 +239,8 @@ export type Outcome =
   | { result: "partly"; problem: Problem }
   // Not sent: a check the panel makes before it could not be made.
   | { result: "blocked"; problem: Problem }
+  // Not sent: the login is a reseller with customers, and stays.
+  | { result: "stays"; problem: Problem }
   // job: the backup the server said it started (to follow it on Try again);
   // at: when the request was sent, by this browser's clock.
   | { result: "unknown"; problem: Problem; job?: JobSeen; at?: string };
@@ -290,6 +293,16 @@ export function changesFor(username: string, rows: readonly Row[], steps: readon
   return changes;
 }
 
+// A reseller that got customers since the page read it: the server would
+// refuse to remove its login, but only after its websites were deleted. So the
+// same read stops the run, in the words that the page has for it.
+export function staysFor(username: string, logins: readonly ListedLogin[]): Problem | undefined {
+  const names = customersUnder(username, logins);
+  if (names.length === 0) return undefined;
+  const words = resellerStays(username, names);
+  return { what: words.title, why: words.text, next: words.next, technical: `GET /api/v1/session/customers, read again before this step, lists ${names.length} under ${username}; the step was not sent`, status: 409 };
+}
+
 export const changedTitle = "Nothing more was sent: a website chosen for deletion changed since the page read it.";
 export const changedNext = "Choose again for each website, as it is now, and type the sign-in name again. Steps already done stay done and are not sent again.";
 export const checkLine = "Just before it sends the first delete, the panel reads the logins and websites again and stops if a website to delete was given to another login or changed. A change made in the moment between that read and the delete cannot be seen.";
@@ -306,9 +319,10 @@ export interface CloseDeps {
   // server's account of what it removed.
   deleteSite: (id: string) => Promise<{ detail: string }>;
   removeLogin: () => Promise<void>;
-  // Reads the websites and logins again: what changed for the websites still
-  // to delete (changesFor). Throws when they cannot be read.
-  check?: (outcomes: Outcomes) => Promise<Change[]>;
+  // Reads the websites and logins again: why the login stays (staysFor), or
+  // what changed for the websites still to delete (changesFor). Throws when
+  // they cannot be read.
+  check?: (outcomes: Outcomes) => Promise<Change[] | Problem>;
   // Whether the website, or the login, is still on the server's list, read
   // again. Throws when it cannot be read.
   listed?: (step: Step) => Promise<boolean>;
@@ -478,9 +492,15 @@ export async function runClose(steps: readonly Step[], before: Outcomes, deps: C
     deps.onStep?.(index);
     const step = steps[index];
     if (step.kind !== "login" && deps.check && (!checked || (step.kind === "delete" && backupSince))) {
-      let changes: Change[];
+      let changes: Change[] | Problem;
       try { changes = await deps.check(outcomes); } catch (error) {
         const outcome: Outcome = { result: "blocked", problem: { ...problemOf(error, "The websites and logins could not be read."), what: `The panel could not read the websites and logins again before “${stepLabel(step)}”, so it sent nothing more.` } };
+        outcomes[index] = outcome;
+        deps.onOutcome?.(index, outcome);
+        return { outcomes, at: index, stopped: false };
+      }
+      if (!Array.isArray(changes)) {
+        const outcome: Outcome = { result: "stays", problem: changes };
         outcomes[index] = outcome;
         deps.onOutcome?.(index, outcome);
         return { outcomes, at: index, stopped: false };
@@ -539,17 +559,19 @@ export function outcomeWord(outcome: Outcome | undefined, sent: boolean): string
     case "refused": return outcome.ran ? "Failed" : "Refused";
     case "partly": return "Partly deleted";
     case "blocked": return "Not sent (could not check)";
+    case "stays": return "Not sent";
     case "unknown": return "Not known";
   }
 }
 
-export type Stop = Extract<Outcome, { result: "refused" | "partly" | "blocked" | "unknown" }>;
+export type Stop = Extract<Outcome, { result: "refused" | "partly" | "blocked" | "stays" | "unknown" }>;
 
 export function kindLine(outcome: Stop): string {
   switch (outcome.result) {
     case "refused": return outcome.ran ? "Failed: the backup ran and did not succeed." : "Refused: the server said no, and why.";
     case "partly": return "Partly deleted: the server removed part of the website, then a later step failed.";
     case "blocked": return "Not sent: the panel could not check that it was safe to send.";
+    case "stays": return "Not sent: a reseller's login cannot be removed while it has customers.";
     case "unknown": return "Not known: the panel cannot tell whether this step happened.";
   }
 }
@@ -563,6 +585,7 @@ export function stopNext(outcome: Stop, step: Step): string {
     case "unknown": return `Press Try again: the panel first reads the websites and logins again, to see whether “${label}” happened, and does not send again a step that is done.`;
     case "partly": return `Press Try again: the panel reads the websites and logins again and shows ${step.kind === "delete" ? step.domain : "the website"} as it is now, so you choose again whether to delete what is left of it. The login is removed only after that.`;
     case "blocked": return `Try again in a minute: the panel checks again before it sends “${label}”. Nothing already done is sent again.`;
+    case "stays": return outcome.problem.next;
     case "refused": {
       const own = [401, 403, 429].includes(outcome.problem.status) && outcome.problem.next ? `${outcome.problem.next} ` : "";
       return `${own}Put right what the message says, then press Try again: it reads the websites and logins again and continues from “${label}”. Nothing already done is sent again.`;
@@ -619,6 +642,7 @@ export function reportOf(username: string, steps: readonly Step[], end: CloseEnd
     : at?.result === "unknown" ? "The panel could not tell whether the last step happened."
     : at?.result === "partly" ? "A website was only partly deleted."
     : at?.result === "blocked" ? "The panel could not check that the next step was safe to send, so it did not send it."
+    : at?.result === "stays" ? `${username} is a reseller with customers, so nothing more was sent.`
     : at?.result === "refused" && at.ran ? "A backup failed."
     : "A step was refused.";
   return {

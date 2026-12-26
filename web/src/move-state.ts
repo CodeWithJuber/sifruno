@@ -99,6 +99,7 @@ export function useCPanelMove(resumeId: string | undefined) {
   // with the choice before its move starts.
   const [review, setReview] = useState<SourceAccount>();
   const [php, setPhp] = useState<PhpChoice>("install");
+  const [plan, setPlan] = useState("");
   const [ended, setEnded] = useState("");
 
   // signedOut: the sign-in step was reached because the panel lost the login,
@@ -145,7 +146,7 @@ export function useCPanelMove(resumeId: string | undefined) {
   const startMove = (account: SourceAccount) => {
     if (!source) return;
     void run(acts.start, async () => {
-      const job = await startMigration(source.id, account.user, { php: phpChoiceFor(account.php_plan, php) }).catch((error: unknown) => {
+      const job = await startMigration(source.id, account.user, { php: phpChoiceFor(account.php_plan, php), plan }).catch((error: unknown) => {
         if (needsWHMLogin(error)) askLogin();
         throw error;
       });
@@ -153,8 +154,8 @@ export function useCPanelMove(resumeId: string | undefined) {
     });
   };
   return {
-    way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, ended, busy, problem, retry,
-    setFingerprint, setPhp,
+    way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, plan, ended, busy, problem, retry,
+    setFingerprint, setPhp, setPlan,
     switchWay: (next: CPanelWay) => { setWay(next); clear(); setCertificate(undefined); },
     // Sends the WHM login once. A certificate this server does not trust
     // is not an error to fix: it is shown for the person to compare and
@@ -245,6 +246,7 @@ export function useServerMove(resumeId: string | undefined) {
   const [picked, setPicked] = useState("");
   const [account, setAccount] = useState("");
   const [php, setPhp] = useState<PhpChoice>("install");
+  const [plan, setPlan] = useState("");
   const [ended, setEnded] = useState("");
   const pick = (domain: string, list = sites) => { setPicked(domain); setPhp("install"); setAccount(list?.find((s) => s.domain === domain)?.account ?? ""); };
   const readSites = async (id: string) => {
@@ -265,8 +267,8 @@ export function useServerMove(resumeId: string | undefined) {
   }, [resumeId, run]);
   const site = sites?.find((s) => s.domain === picked);
   return {
-    stage, source, fingerprint, sites, picked, site, account, php, ended, busy, problem, retry,
-    setFingerprint, setAccount, setPhp, pick,
+    stage, source, fingerprint, sites, picked, site, account, php, plan, ended, busy, problem, retry,
+    setFingerprint, setAccount, setPhp, setPlan, pick,
     connect: (host: string, port: number) => void run(acts.ssh, async () => {
       setSource(await openSource(host, port, { via: "server" })); setFingerprint(""); setStage("confirm");
     }),
@@ -295,7 +297,7 @@ export function useServerMove(resumeId: string | undefined) {
     start: (database: TypedDatabaseFields | undefined, forget: () => void) => {
       if (!source || !site || !site.movable) return;
       void run(acts.start, async () => {
-        const job = await startMigration(source.id, account, { site: site.domain, php: phpChoiceFor(site.php_plan, php), database });
+        const job = await startMigration(source.id, account, { site: site.domain, php: phpChoiceFor(site.php_plan, php), database, plan });
         forget();
         void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } });
       });
@@ -323,10 +325,11 @@ export function useBackupMove() {
   const [problem, setProblem] = useState<Problem>();
   const [ended, setEnded] = useState("");
   const [php, setPhp] = useState<PhpChoice>("install");
+  const [plan, setPlan] = useState("");
   const controller = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => controller.current?.abort(), []);
   return {
-    progress, source, busy, problem, ended, php, setPhp,
+    progress, source, busy, problem, ended, php, setPhp, plan, setPlan,
     uploading: Boolean(progress),
     clearProblem: () => setProblem(undefined),
     upload: (file: File) => {
@@ -341,7 +344,7 @@ export function useBackupMove() {
     start: () => {
       if (!source) return;
       setBusy(acts.start.doing); setProblem(undefined);
-      startMigration(source.id, source.archive.user, { php: phpChoiceFor(source.php_plan, php) }).then(
+      startMigration(source.id, source.archive.user, { php: phpChoiceFor(source.php_plan, php), plan }).then(
         (job) => void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } }),
         (error: unknown) => { setProblem(problemFrom(error, acts.start.failed)); setBusy(""); });
     },

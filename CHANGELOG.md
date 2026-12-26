@@ -4,6 +4,21 @@
 
 ### Added
 
+- A server manager for FOSSBilling (`integrations/fossbilling`): activating a
+  hosting order makes a WordPress website on the panel, and suspend,
+  unsuspend, change of hosting plan and cancel act on it, over verified HTTPS
+  with a "Websites only" API token. It changes or deletes a website only when
+  its own record for the order, the order's domain and the panel's website
+  agree, and never picks one by domain. With a client sign-in token, clients
+  open the panel from FOSSBilling's client area. See its README.
+- A website's page shows its CPU and memory use beside its limits, now and
+  over the last day and week, to an admin and to the website's customer,
+  and says when the CPU limit held it back or a process was stopped for
+  memory (by its own limit, or by a server that ran short), with what to do
+  next. The list of websites marks one at its limit
+  in the last hour. It counts the website's PHP, cron jobs and SFTP
+  sessions, not the web server, database or email. The panel reads the
+  cgroup files itself, so the broker gains no operation.
 - `install.sh --dns` installs PowerDNS Authoritative 5.1 from PowerDNS's
   repository to host DNS zones on the server (#159, part 1): zones in LMDB,
   the HTTP API on `127.0.0.1:18053` only, its key made once in
@@ -354,6 +369,140 @@
   going back to an older release press Disconnect, and wait until
   `/var/lib/sifruno-mailfile` is empty: its broker refuses every move while a
   backup file is connected. (Needs human review: root broker, credentials.)
+- A customer restores its own website from a backup, on the website's
+  Backups tab: the files, the databases or both, after typing the domain.
+  The website is first backed up as it is: restoring that backup, which the
+  list marks, puts back what the restore replaced, while files and tables the
+  restore added stay. When that backup fails, nothing is restored. The
+  weekly clean-up now keeps every backup from the last 7 days, not one a day,
+  so a second restore on the same day does not cost the first one's.
+  While the website is suspended its customer restores nothing and is
+  offered to ask its host. Running a backup by hand and the restore test
+  stay the admin's, and an admin's own restore is as before. The website's
+  backups gain `suspended`, and a restore's result `before` and
+  `before_failed`. (Needs human review: permissions.)
+- Bring back one file or folder from a backup, for a website's customer and
+  for an admin. **Browse files** beside a backup on the Backups tab opens its
+  folders as they were that night. A file or folder is shown beside what the
+  website has under that name now, then restored in one of two ways. Restore
+  here puts it back where it was, after a backup of the website as it is now,
+  whoever asks; files added to a folder since stay. Restore as a copy puts it
+  beside the original under a free name, and replaces nothing. A copy gets its
+  name when it is whole: one that stops part way, when the disk is full, is
+  removed again. A file put back that stops part way is said to be
+  incomplete, with the backup that has it. The server lists three folders of
+  backups at once, one for each website, and says when it is busy. A file
+  never replaces a folder, or a folder a file, and `public_html` itself comes
+  back with a whole restore only. The website's Recent activity names the
+  file or folder, and the copy. An API token may list a backup's files, as it
+  may list a website's, and restores nothing. The new routes are
+  `GET /api/v1/websites/sites/{id}/backups/files` and
+  `POST /api/v1/websites/sites/{id}/backups/restore-file`; the broker's are
+  `POST /v1/accounts/{id}/backup-files` and
+  `POST /v1/accounts/{id}/restore-file`. (Needs human review: root broker,
+  permissions.)
+- A customer changes the PHP settings of its own website, as far as an
+  admin allows (decision D-0001). On Settings, under "What customers may
+  change", the admin gives each of the six settings the highest value a
+  customer may set, or leaves it empty and stays the only one who changes
+  it; until one is saved nothing changes for customers. The website's page
+  shows a customer its limits, and `memory_limit` never goes above the
+  website's memory. A setting the old server locked stays the admin's, and
+  a higher value a website has already stays until its customer changes that
+  setting. It clears a setting only when what the move brought is within the
+  limit too. What the admin set apart from that is kept. New routes, for an
+  admin's own session only: GET and POST `/api/v1/websites/php-limits`; the
+  answer of `.../php-settings` gains `limits` and, for a customer,
+  `limits_revision`, which its change sends back. The panel keeps the record
+  as `php-limits/limits.json` in its state. (Needs human review:
+  permissions.)
+- Alerts by email. On Settings, under Alerts, an admin gives the panel one
+  SMTP account (TLS from the start or STARTTLS, never without encryption, and
+  only a server whose certificate is trusted), sends a test, and names up to
+  five addresses that are told when something starts or stops needing
+  attention. It works beside the webhook or alone, and each is told by itself.
+  An email that fails is tried again after 5, 10, 20 and 40 minutes, then
+  every hour, for that address only. One whose address the mail server refuses
+  for good is not, and one the server took without an answer is sent once
+  more, as it may have arrived. The password is kept in the panel's state, is
+  never shown again, and is asked for again when the server or user name
+  changes. New routes, for an admin's own session only:
+  `/api/v1/outgoing-email` with `/test`, and `/api/v1/alerts/email`. Addresses
+  are plain ASCII. (Needs human review: permissions, credentials.)
+- Setup links by email. Once that account is saved, the page that shows an
+  admin a customer's new setup link, or that of a person of a customer, can
+  email it: the address on the customer's record is filled in, and the
+  message is the one "Copy message" copies. The server writes it, sends only
+  a link that still works, and only from a panel with an HTTPS address of its
+  own. An admin's own link is never emailed, and Activity names the login,
+  not the address. When the mail server refuses it, Activity says that the
+  link was not sent, and says the same of a test email and a test alert.
+  Nothing is sent by itself. New route, for an admin's own session only:
+  `POST /api/v1/outgoing-email/setup-link`. (Needs human review: sign-in,
+  credentials.)
+- Named plans. On Customers, Plans, an admin names a set of limits (disk,
+  processes, memory, CPU, disk speed), such as Starter or Business. A plan is
+  chosen when a website is made or moved here, or on its Settings tab; one on
+  no plan is "Custom". Changing a plan changes no website by itself: the page
+  lists the websites that still have the old limits, and those whose limits
+  were changed on the website itself, and the admin says which get the new
+  ones. A plan in use cannot be deleted. In WHMCS a product can name a plan instead of its
+  limits. New routes, admins only: GET and POST `/api/v1/websites/plans`, POST
+  `.../plans/{id}` and `.../plans/{id}/delete`; a website's `.../plan` takes a
+  plan's id. The panel keeps them in `plans/` in its state. (Needs human
+  review: root broker, for the soft disk limit's rule and for waiting for a
+  plan change to end.)
+- More than one admin. Security › Admins adds another admin with a setup link
+  that works once and for 24 hours, sends a new link, resets another admin's
+  sign-in, or removes an admin. Each change asks for your own password and
+  code, or your passkey, and Activity names who did it to whom. Removing or
+  resetting an admin also ends the setup links of admins who are still
+  waiting, because whoever is removed may have made or seen one; the dialog
+  names them. The last admin cannot be removed. `panelctl admin reset` takes
+  the username when there are several. While an admin waits to set up, an
+  older release does not start: `docs/installation.md` says what to do before
+  going back. (Needs human review: sign-in, permissions.)
+- Security shows whose session each one is, and an admin can end another
+  admin's.
+- Several logins for one customer. On Account, under "People who can sign
+  in", a customer adds up to 10 people, such as a web designer, sends each a
+  setup link, resets a sign-in or removes someone; each change asks for the
+  customer's password and code, or its passkey. An admin does the same from
+  the customer's menu on Customers, and can turn one off. A person signs in
+  as `bakery.ali` with their own password and authenticator app, reaches the
+  customer's websites and no others, and is named in Activity. Turning the
+  customer off stops its people too. New routes: `/api/v1/session/people` and
+  its `/{username}/add`, `/setup-link` and `/remove`, and POST
+  `/api/v1/session/customers/{username}/people`; a customer login gains
+  `people` and `of`, a person's session `person`. While a person exists, an
+  older release does not start: `docs/installation.md` says what to do before
+  going back. (Needs human review: sign-in, permissions.)
+- A customer can be a reseller. On Customers, "Make a reseller" in a login's
+  menu says how many customers it may have, 1 to 100. The reseller signs in as
+  before and has a Customers page: it gives its customers logins for its own
+  websites, sends each a setup link, changes their websites, name and email,
+  resets a sign-in, turns one off or on, and removes it. Its customers see
+  their websites only, and it sees no other customer. It does not make,
+  suspend or delete websites, or choose plans. The admin's list says who is a
+  reseller and who is under one, and its search finds them together. A website
+  one of a reseller's customers has cannot be taken from the reseller, and a
+  reseller with customers cannot be removed: the panel names the customer to
+  change first. Turning a reseller off does not stop its customers; the dialog
+  says so. A billing system's sign-in link for a website of a reseller's
+  customer opens the reseller, who is its client. A reseller cannot use a
+  username with a dot or one that starts with `whmcs-`. New routes: POST
+  `/api/v1/session/customers/{username}/reseller`,
+  and `/api/v1/session/my-customers` with its `/{username}/websites`,
+  `/profile`, `/state`, `/setup-link` and `/delete`; a customer login gains
+  `reseller` and `under`, a reseller's session `reseller`. While a reseller
+  exists, an older release does not start: `docs/installation.md` says what to
+  do before going back. (Needs human review: sign-in, permissions.)
+- Activity has a second tab, "Sign-ins": who signed in to the panel, how (a
+  password and a code, a passkey, a setup link, a sign-in link or the
+  server's access key), when, and from which internet address. A sign-in
+  that was refused is not listed. The newest 5,000 to 10,000 are kept, apart
+  from the changes, so neither pushes the other out. They start with this
+  version; an older release after a rollback ignores them and adds none.
 
 ### Changed
 
@@ -386,6 +535,13 @@
 
 ### Fixed
 
+- A phpMyAdmin that a person had open went on for up to an hour after their
+  panel login was reset, turned off or removed, had lost the website, or had a
+  new password. It now ends at once: its next page asks for a new sign-in, its
+  unused link is refused, and the panel removes its temporary database user.
+  That is so too when a billing system gives the website to another client's
+  login. Signing out of the panel still leaves it to run out by itself. (Needs
+  human review: sign-in.)
 - A backup file that is uploaded to move a website is no longer in the copies
   that an update and a rollback keep. It lay in the broker's state for up to 24
   hours, and those copies take the state whole: up to 32 GiB, with the

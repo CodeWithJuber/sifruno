@@ -49,6 +49,11 @@ type backupEngine interface {
 	// OldWebsites lists the storage's backups of accounts not here.
 	OldWebsites(ctx context.Context, t BackupTarget, here []string) ([]OldWebsite, error)
 	Restore(ctx context.Context, t BackupTarget, r record, others []string, in RestoreInput, old *oldBackup, l backupLeftover) (string, error)
+	// ListFiles lists one folder of the account's own snapshot.
+	ListFiles(ctx context.Context, t BackupTarget, r record, in BackupFilesInput) (BackupFiles, error)
+	// RestoreFile restores one file or folder of it; place does the site's
+	// side.
+	RestoreFile(ctx context.Context, t BackupTarget, r record, in RestoreFileInput, place itemPlace, l backupLeftover) (RestoreFileResult, error)
 	Drill(ctx context.Context, t BackupTarget, r record, l backupLeftover, now time.Time) (DrillResult, error)
 	Prune(ctx context.Context, t BackupTarget) (PruneResult, error)
 	// BackupServer copies the panel's packed state and the broker's own.

@@ -14,6 +14,9 @@ import { validSession } from "./sites-api";
 // website up first (wordpress-updates-api.ts).
 export type JobKind = "backup" | "restore" | "drill" | "update";
 export type RestoreWhat = "files" | "database" | "both";
+// What a finished restore's record says it restored: item is one file or
+// folder, the one at its path.
+export type RestoredWhat = RestoreWhat | "item";
 
 export interface BackupTarget { host: string; port: number; user: string; path: string; host_keys: string[] }
 export interface DrillRecord {
@@ -69,12 +72,16 @@ export interface BackupStorageSaved extends BackupStorage { initialized: boolean
 export interface RunningJob { kind: JobKind; started_at: string; actor: string }
 export interface JobResult {
   kind: JobKind; status: "succeeded" | "failed"; started_at: string; finished_at: string; actor: string;
-  snapshot?: string; what?: RestoreWhat; message: string; step?: string; detail?: string;
+  snapshot?: string; what?: RestoredWhat; path?: string; copy_as?: string; message: string; step?: string; detail?: string;
   // For an update: the WordPress version after it, when it could be read.
   version?: string;
   // For a restore: of a backup of a website that is not on this server, so
   // it is not in this website's own list.
   old?: boolean;
+  // For a restore a customer started: the id of the backup of the website
+  // as it was, made just before it; or that this backup failed, so nothing
+  // was restored.
+  before?: string; before_failed?: boolean;
 }
 export interface Snapshot { id: string; time: string; bytes: number; files: number; databases: string[] }
 // snapshots_error is why the backups could not be listed, in plain words
@@ -86,6 +93,8 @@ export interface Snapshot { id: string; time: string; bytes: number; files: numb
 // sends none, and it is left out.
 export interface SiteBackups {
   configured: boolean; ready: boolean; domain: string; revision: number; nightly_at: string; timezone: string; waits_first_nightly?: boolean;
+  // While the website is suspended its customer cannot restore a backup.
+  suspended?: boolean;
   running: RunningJob | null; last_backup: JobResult | null; last_restore: JobResult | null; last_drill: DrillRecord | null;
   // The last WordPress update, with the backup taken just before it; a
   // server older than updates sends none.
@@ -106,7 +115,7 @@ export interface OldWebsites { old_websites: OldWebsite[]; websites: OldWebsiteT
 export const readTimeoutMs = 150000; // the server waits up to 2 minutes for the snapshot list
 export const saveTimeoutMs = 300000; // opening or making a repository may take 3 minutes
 export const pollIntervalMs = 5000;
-export const retention = "7 daily and 4 weekly";
+export const retention = "all from the last 7 days, and 4 weekly";
 // Backups run every night, so one older than two days means a night was
 // missed: the website's page and the Backups page both say so.
 export const recentBackupHours = 48;
@@ -124,6 +133,7 @@ export const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]
 export const validSnapshotId = (v: unknown): v is string => text(v) && /^[a-f0-9]{64}$/.test(v);
 const kinds: readonly string[] = ["backup", "restore", "drill", "update"];
 const whats: readonly string[] = ["files", "database", "both"];
+const restoredWhats: readonly string[] = [...whats, "item"];
 const dbName = (v: unknown): v is string => text(v) && /^[A-Za-z0-9_]{1,64}$/.test(v);
 
 const hostName = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -216,12 +226,14 @@ export function checkConfirmDomain(domain: string, typed: string): string | unde
   return typed === domain ? undefined : `That does not match. Type ${domain} exactly.`;
 }
 
-export function restoreBody(site: Pick<SiteBackups, "domain" | "revision">, snapshot: Snapshot, what: RestoreWhat, typed: string): { body: { snapshot: string; what: RestoreWhat; confirm_domain: string; expected_revision: number } } | { problem: string } {
+// backupFirst: the dialog said that the website is backed up first, so the
+// server is asked to, whoever the session belongs to by then.
+export function restoreBody(site: Pick<SiteBackups, "domain" | "revision">, snapshot: Snapshot, what: RestoreWhat, typed: string, backupFirst = false): { body: { snapshot: string; what: RestoreWhat; confirm_domain: string; expected_revision: number; backup_first?: true } } | { problem: string } {
   if (!whats.includes(what)) return { problem: "Choose what to restore: files, database or both." };
   if (what !== "files" && snapshot.databases.length === 0) return { problem: "This backup holds no database. Restore the files only." };
   const problem = checkConfirmDomain(site.domain, typed);
   if (problem) return { problem };
-  return { body: { snapshot: snapshot.id, what, confirm_domain: typed, expected_revision: site.revision } };
+  return { body: { snapshot: snapshot.id, what, confirm_domain: typed, expected_revision: site.revision, ...(backupFirst ? { backup_first: true as const } : {}) } };
 }
 
 // Which website here an old one's backup most likely goes into: the one with
@@ -251,6 +263,8 @@ export function restoreEffect(what: RestoreWhat): string {
   const database = "The database is replaced by the backup's copy: changes made since the backup, such as new posts or orders, are lost.";
   return what === "files" ? files : what === "database" ? database : `${files} ${database}`;
 }
+// A customer's restore has a backup of the website as it is made first.
+export const backedUpFirst = "First, the website is backed up as it is now. Restoring that backup puts back what this one replaces, but files and tables this one adds stay. If that backup fails, nothing is restored.";
 
 // The page asks again every 5 s while a job runs, and stops when it ends.
 export const shouldPoll = (site: Pick<SiteBackups, "running"> | undefined) => Boolean(site?.running);
@@ -290,7 +304,7 @@ export function emptyBackupLine(data: SiteBackups, canBackUp: boolean, host: str
 
 // The API calls a restore test a drill; people read "restore test".
 export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test", update: "WordPress update" };
-export const whatLabel: Record<RestoreWhat, string> = { files: "Files", database: "Database", both: "Files and database" };
+export const whatLabel: Record<RestoredWhat, string> = { files: "Files", database: "Database", both: "Files and database", item: "One file or folder" };
 
 // Who started a job, in words: the panel's own sessions are recorded as
 // "local-operator", which names no person.
@@ -448,8 +462,8 @@ function parseRunning(v: unknown): RunningJob | null | undefined {
 function parseResult(v: unknown): JobResult | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !text(v.kind) || !kinds.includes(v.kind) || (v.status !== "succeeded" && v.status !== "failed") || !date(v.started_at) || !date(v.finished_at) || !text(v.actor) || !text(v.message)) return undefined;
-  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && whats.includes(v.what))) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40) || (v.old !== undefined && !bool(v.old))) return undefined;
-  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoreWhat | undefined, message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}), ...(v.old ? { old: true } : {}) };
+  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && restoredWhats.includes(v.what))) || !optionalText(v.path, 1024) || !optionalText(v.copy_as, 255) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40) || (v.old !== undefined && !bool(v.old)) || (v.before !== undefined && !validSnapshotId(v.before)) || !optionalBool(v.before_failed)) return undefined;
+  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoredWhat | undefined, ...(text(v.path) && v.path ? { path: v.path } : {}), ...(text(v.copy_as) && v.copy_as ? { copy_as: v.copy_as } : {}), message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}), ...(v.old ? { old: true } : {}), ...(validSnapshotId(v.before) ? { before: v.before } : {}), ...(v.before_failed ? { before_failed: true } : {}) };
 }
 
 function parseSnapshot(v: unknown): Snapshot | undefined {
@@ -469,11 +483,11 @@ export function parseSiteBackups(v: unknown): SiteBackups | undefined {
   const lastRestore = parseResult(v.last_restore);
   const drill = parseDrill(v.last_drill);
   const lastUpdate = v.last_update === undefined ? undefined : parseResult(v.last_update);
-  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly)) return undefined;
+  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly) || !optionalBool(v.suspended)) return undefined;
   if (v.last_update !== undefined && (lastUpdate === undefined || (lastUpdate !== null && lastUpdate.kind !== "update"))) return undefined;
   // The technical part goes with a reason only; an older server sends none.
   const technical = v.snapshots_error && text(v.snapshots_error_technical) ? v.snapshots_error_technical : "";
-  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
+  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), ...(v.suspended ? { suspended: true } : {}), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
 }
 
 // Why the backups could not be listed, for the Backups tab: the server's
@@ -496,23 +510,54 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // for each reader, and Technical details: the step, the admin's step and the
 // server's own words, then the backup's id. host is the screen's words for
 // the customer's host (hostLabel in lib/your-host.ts). A customer cannot
-// back up or restore itself. Even a failed scheduled job says nothing about
-// whether another backup will run. A restore that only could not set the
+// back up by itself, but can restore again, and go back to the backup made
+// just before its own restore. Even a failed scheduled job says nothing
+// about whether another backup will run. A restore that only could not set the
 // database password (step config) is not to be repeated, and an old
 // website's backup is restored again from Server, Backups.
-export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "old">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "what" | "copy_as" | "old" | "before" | "before_failed">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
   const technical = resultTechnical(result);
   if (result.kind === "restore" && result.step === "config") return {
     why: result.message, technical,
     adminNext: "On the Databases tab, change the password of the database user named in the website's wp-config.php to the one in that file.",
     customerNext: `Ask ${host} to set the website's database password. The files and databases are back.`,
   };
+  // What is in the way where a file goes back: the server's words end with
+  // what to do about it, which is the same for both readers.
+  const place = result.step === "place" ? /^(.*?, so nothing was restored\.) (.+)$/s.exec(result.message) : null;
+  if (place) return { why: place[1], adminNext: place[2], customerNext: place[2], technical };
+  // What the chosen backup does not have, in the server's words, with what
+  // to do about it when they say.
+  const lacks = result.kind === "restore" && result.step === "snapshot" ? /^(That .*?, so the website was not changed\.)(?: (.+))?$/s.exec(result.message) : null;
+  if (lacks) {
+    const next = lacks[2] ?? "Choose another backup, then restore again.";
+    return { why: lacks[1], adminNext: next, customerNext: next, technical };
+  }
+  // One file or folder that stopped on its way into the website: the
+  // server says what is there now, and whether it needs room or the right
+  // to write there.
+  if (result.kind === "restore" && result.what === "item" && result.step === "copy" && !result.before_failed) {
+    const before = !result.copy_as && result.before ? " To get back what was there, browse the backup made just before this restore." : "";
+    const rights = /access rights/.test(result.message);
+    return {
+      why: result.message, technical,
+      adminNext: `Open Technical details to see what stopped it. ${rights ? "Change the access rights under Files" : "Delete files the website does not need or raise its disk limit"}, then restore it again.${before}`,
+      customerNext: `${rights ? "Change the access rights under Files" : "Delete files the website does not need"}, then restore it again. If it fails again, ask ${host} for help.${before}`,
+    };
+  }
   const again = result.kind === "restore" ? result.old ? "restore the backup again from Server, Backups, Find old websites" : "restore the backup again" : result.kind === "update" ? "check for updates again" : "back up again";
   return {
     why: result.message, technical,
     adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,
-    customerNext: result.kind === "restore" ? `Ask ${host} to restore the backup again.` : `Ask ${host} to check the failure and run another backup.`,
+    customerNext: result.kind === "restore" ? customerRestoreNext(result, host) : `Ask ${host} to check the failure and run another backup.`,
   };
+}
+
+// An old website's backup is not in the customer's list to restore again.
+function customerRestoreNext(result: Pick<JobResult, "old" | "before">, host: string): string {
+  if (result.old) return `Ask ${host} for help.`;
+  const again = `Restore the backup again. If it fails again, ask ${host} for help.`;
+  return result.before ? `${again} To put the website back as it was, restore the backup made just before this restore.` : again;
 }
 
 export function parseStarted(v: unknown): RunningJob | undefined {
@@ -541,7 +586,7 @@ export function parseOldWebsites(v: unknown): OldWebsites | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "update" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
@@ -556,6 +601,8 @@ export const whatFailed: Record<Operation, string> = {
   backup: "The backup did not start.",
   drill: "The restore test did not start.",
   restore: "The restore did not start.",
+  files: "The backup's files could not be listed.",
+  restoreFile: "The restore did not start.",
   update: "The WordPress update did not start.",
   exportStatus: "The cPanel backup file's state could not be loaded.",
   export: "The cPanel backup file was not started.",
@@ -593,20 +640,26 @@ function serverTechnical(problem: ObjectValue): string {
 // next step only where the server gave none. internal: a name the words
 // leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
-  const read = operation === "storage" || operation === "list" || operation === "oldWebsites" || operation === "exportStatus";
+  const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
     case 404:
       if (operation === "restoreOld") return { why: detail || "The backup or the website was not found.", next: "Close this, find the old websites again, then choose the backup there." };
+      if (operation === "files") return { why: detail || "The folder or the backup was not found.", next: "Go back to the home folder, or close this and choose another backup." };
       return { why: detail || "The website or backup was not found.", next: "Go back to Websites and open the website again." };
     case 409:
+      // Busy, suspended or changed since: the detail says which.
+      if (operation === "restore" || operation === "restoreFile") return { why: detail || "Something else is running for this website, or it changed after the page loaded.", next: "Reload the page to see how the website is now, then try again." };
       if (operation === "showPassword") return { why: detail || "The backup password was already marked as saved.", next: "Use the copy you saved, and reload the page." };
       return { why: detail || "Something else is running for this website.", next: "Wait for it to finish, reload the page, then try again." };
     case 422:
       if (operation === "restoreOld" || operation === "openStorage" || operation === "oldWebsites") return { why: detail || "The server did not accept one of the values.", next: "Put right what the message names, then try again." };
       return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
-    case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
+    case 429:
+      // Other listings had the server's places: they last seconds.
+      if (operation === "files") return { why: detail || "The server is busy reading other backups.", next: "Wait a few seconds, then try again." };
+      return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
     case 503: return {
       why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }),
       next: read ? "Reload the page in a minute." : "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", customerNext: read ? "Reload the page in a minute." : "Try again in a minute.",
@@ -781,6 +834,42 @@ async function start(operation: Operation, url: string, body: object, signal?: A
   return running;
 }
 
+// One folder of one backup, as the server lists it: links and the like are
+// there to see, and only files and folders can be restored by themselves.
+export type BackupFileType = "file" | "folder" | "link" | "other";
+export interface BackupFile { name: string; type: BackupFileType; size: number; modified: string }
+export interface BackupFiles { path: string; entries: BackupFile[]; skipped: number; truncated: boolean }
+const backupFileTypes: readonly string[] = ["file", "folder", "link", "other"];
+
+function parseBackupFile(v: unknown): BackupFile | undefined {
+  if (!object(v) || !text(v.name) || !v.name || v.name.length > 255 || v.name.includes("/") || v.name === "." || v.name === ".." || !text(v.type) || !backupFileTypes.includes(v.type) || !count(v.size) || !text(v.modified)) return undefined;
+  return { name: v.name, type: v.type as BackupFileType, size: v.size, modified: v.modified };
+}
+
+export function parseBackupFiles(v: unknown, path: string): BackupFiles | undefined {
+  if (!object(v) || v.path !== path || !count(v.skipped) || !bool(v.truncated)) return undefined;
+  const list = v.entries === null ? [] : v.entries;
+  if (!Array.isArray(list) || list.length > 5000) return undefined;
+  const entries = (list as unknown[]).map(parseBackupFile);
+  if (entries.some((e) => e === undefined)) return undefined;
+  return { path, entries: entries as BackupFile[], skipped: v.skipped, truncated: v.truncated };
+}
+
+export async function getBackupFiles(accountId: string, snapshotId: string, path: string, options: { signal?: AbortSignal } = {}): Promise<BackupFiles> {
+  if (!validAccountId(accountId)) throw notAWebsite("files");
+  if (!validSnapshotId(snapshotId)) throw notSent("files", "This is not a backup's id.", "the backup id is not 64 lowercase hex characters");
+  const url = `${siteURL(accountId)}/files?${new URLSearchParams({ snapshot: snapshotId, path })}`;
+  const value = parseBackupFiles(await request("files", url, { timeoutMs: readTimeoutMs, signal: options.signal }), path);
+  if (!value) throw unexpected("files", `GET ${url}`);
+  return value;
+}
+
+// copyAs is the copy's name, or "" to put the file or folder back where it was.
+export async function startRestoreFile(accountId: string, site: Pick<SiteBackups, "revision">, snapshotId: string, path: string, copyAs: string, options: { signal?: AbortSignal } = {}): Promise<RunningJob> {
+  if (!validAccountId(accountId)) throw notAWebsite("restoreFile");
+  return start("restoreFile", `${siteURL(accountId)}/restore-file`, { snapshot: snapshotId, path, copy_as: copyAs, expected_revision: site.revision }, options.signal);
+}
+
 export async function startBackup(accountId: string, options: { signal?: AbortSignal } = {}): Promise<RunningJob> {
   if (!validAccountId(accountId)) throw notAWebsite("backup");
   return start("backup", siteURL(accountId), {}, options.signal);
@@ -807,10 +896,10 @@ export async function startWordPressUpdate(accountId: string, revision: number, 
   return start("update", `/api/v1/websites/sites/${accountId}/wordpress-updates`, body, options.signal);
 }
 
-export async function startRestore(accountId: string, site: Pick<SiteBackups, "domain" | "revision">, snapshot: Snapshot, what: RestoreWhat, typed: string, options: { signal?: AbortSignal } = {}): Promise<RunningJob> {
+export async function startRestore(accountId: string, site: Pick<SiteBackups, "domain" | "revision">, snapshot: Snapshot, what: RestoreWhat, typed: string, options: { backupFirst?: boolean; signal?: AbortSignal } = {}): Promise<RunningJob> {
   if (!validAccountId(accountId)) throw notAWebsite("restore");
   if (!validSnapshotId(snapshot.id)) throw notSent("restore", "That backup is not one the panel listed.", "the backup id is not 64 lowercase hex characters");
-  const checked = restoreBody(site, snapshot, what, typed);
+  const checked = restoreBody(site, snapshot, what, typed, options.backupFirst);
   if ("problem" in checked) throw notSent("restore", checked.problem, "the restore form failed the panel's checks");
   return start("restore", `${siteURL(accountId)}/restore`, checked.body, options.signal);
 }

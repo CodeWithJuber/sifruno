@@ -42,7 +42,9 @@ Admin
 - Ownership stays panel-side, in the operator's data. The broker's record does not change.
 - Existing installs: each login becomes a Customer with the same username and websites. A website on two logins keeps its access and is flagged for the Admin to choose an owner. Nobody is signed out.
 
-Later, and each needs the maintainer's decision first: named Plans, several logins for one Customer, Resellers.
+Built in Phase 2: named Plans (Customers, Plans; a plan is put on a website, and a change to a plan reaches a website only when an Admin applies it). Several logins for one Customer (Account, People who can sign in; an Admin does it from Customers): each person has a login of their own and reaches the Customer's websites. Resellers, a first part: an Admin lets a Customer have customers of its own (Customers, Make a reseller), and it gives each a login for some of its own websites on a Customers page of its own.
+
+Later, and it needs the maintainer's decision first: a Reseller that makes websites, chooses their plans, or shows its own name to its customers.
 
 ## The Admin's menu and jobs
 
@@ -130,12 +132,13 @@ Slices that touch sign-in, permissions, credentials or the root broker. Each goe
 These are new features, not fixes to what Phase 1 already promises. Per `AGENTS.md` each starts as an issue and is not built until the maintainer agrees:
 
 1. Outgoing email and alerts (failed backup, certificate, disk), and a welcome email with the setup link.
+   Built: an SMTP account under Settings, Alerts, a test message, and alerts by email to up to five addresses. The welcome email is not built.
 2. A real Activity: an audit log of admin, customer and API-token actions.
 3. The panel address and certificates in Settings, in place of running the installer again.
-4. A second Admin, and Admin recovery without moving files on the server.
+4. A second Admin, and Admin recovery without moving files on the server. Built: Security › Admins, and `panelctl admin reset`.
 5. WHMCS: create the Customer with the website, map a product to limits, single sign-on.
-6. Customer self-restore of a file, a folder or a database; extract and compress in Files; PHP settings per website.
-7. Named Plans, several logins per Customer, Resellers (the operator's README places plans and resellers in Phase 2).
+6. Customer self-restore of a file, a folder or a database; extract and compress in Files; PHP settings per website. (Built since: a customer restores its website's files, databases or both, or one file or folder; extract and compress; PHP settings, for the admin and, up to the limits the admin sets, the customer.)
+7. Named Plans, several logins per Customer, Resellers (the operator's README places plans and resellers in Phase 2). (Built since: named plans, several logins per Customer, and Resellers that give their own websites to their customers.)
 8. Whether a Customer may change its PHP version or add a website itself. A recorded decision says the PHP version is admin-only.
 
 ## Confirmed so far

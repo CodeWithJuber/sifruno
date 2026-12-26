@@ -581,6 +581,36 @@ func (c *client) RestoreAccount(ctx context.Context, id string, in RestoreInput,
 	return out, err
 }
 
+// ListBackupFiles lists one folder of one of the account's snapshots.
+func (c *client) ListBackupFiles(ctx context.Context, id string, in BackupFilesInput) (BackupFiles, error) {
+	if !idPattern.MatchString(id) || !validBackupFiles(in) {
+		return BackupFiles{}, ErrInvalid
+	}
+	var out BackupFiles
+	err := c.send(ctx, c.slow, "POST", "/v1/accounts/"+id+"/backup-files", struct {
+		Input BackupFilesInput `json:"input"`
+		Actor string           `json:"actor"`
+	}{in, "panel"}, &out, maxBackupFilesAnswer)
+	if err == nil && out.Entries == nil {
+		out.Entries = []BackupFile{}
+	}
+	return out, err
+}
+
+// RestoreBackupFile restores one file or folder from one of the account's
+// snapshots, where it was or as a copy beside it.
+func (c *client) RestoreBackupFile(ctx context.Context, id string, in RestoreFileInput, actor string) (RestoreFileResult, error) {
+	if !idPattern.MatchString(id) || !validRestoreFile(in, actor) {
+		return RestoreFileResult{}, ErrInvalid
+	}
+	var out RestoreFileResult
+	err := c.send(ctx, c.long, "POST", "/v1/accounts/"+id+"/restore-file", struct {
+		Input RestoreFileInput `json:"input"`
+		Actor string           `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	return out, err
+}
+
 // OldWebsites lists the backups in the storage of accounts not on this
 // server, by website.
 func (c *client) OldWebsites(ctx context.Context) ([]OldWebsite, error) {
@@ -626,8 +656,8 @@ func (c *client) DrillAccount(ctx context.Context, id string, in DrillInput, act
 	return out, err
 }
 
-// PruneBackups applies the retention rule (7 daily, 4 weekly) to every
-// site's snapshots.
+// PruneBackups applies the retention rule (all of the last 7 days,
+// 7 daily, 4 weekly) to every site's snapshots.
 func (c *client) PruneBackups(ctx context.Context, in PruneInput, actor string) (PruneResult, error) {
 	if !validText(in.Reason, 500) || !validText(actor, 120) {
 		return PruneResult{}, ErrInvalid
@@ -730,6 +760,8 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrConflict
 		case "delete_busy":
 			return ErrDeleteBusy
+		case "backup_list_busy":
+			return ErrBackupListBusy
 		case "domain_taken":
 			return ErrDomainTaken
 		case "dns_zone_hosted":

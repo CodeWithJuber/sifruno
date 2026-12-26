@@ -114,7 +114,7 @@ export function panelAddressStep(reading: Reading<PasskeyStatus>, origin: string
 // this page cannot tell. admin: the viewer can act on Get started; a
 // customer is told who can. hostName names the host for a customer (Settings, Your
 // business); without it the note says "your host".
-export type TrustPlace = "setup-link" | "phpmyadmin";
+export type TrustPlace = "setup-link" | "person-link" | "phpmyadmin";
 export interface TrustNote {
   state: "untrusted" | "no-name" | "unknown";
   title: string;
@@ -130,27 +130,29 @@ export function panelTrustNote(status: PasskeyStatus, origin: string, place: Tru
   if (status.available) return undefined;
   const warning = "\"Your connection is not private\"";
   const customerNext = `Ask ${hostLabel(hostName)} to give the panel a certificate browsers trust.`;
+  // A setup link for another admin, or for a person a customer adds.
+  const theirs = place === "person-link";
   if (!status.address) {
     // Without a name the panel serves no phpMyAdmin: the button says why.
     if (place === "phpmyadmin") return undefined;
-    return { state: "no-name", title: "Your customer cannot open this link safely yet",
-      what: "The panel has no name of its own, so the link points at the address you opened it at: one your customer's browser warns about, or cannot reach at all.",
-      next: "Give the panel its own address first (Get started's first step), then make a new setup link and send that one." };
+    return { state: "no-name", title: `${theirs ? "They" : "Your customer"} cannot open this link safely yet`,
+      what: `The panel has no name of its own, so the link points at the address you opened it at: one ${theirs ? "their" : "your customer's"} browser warns about, or cannot reach at all.`,
+      next: `${admin ? "Give the panel its own address first (Get started's first step)" : `Ask ${hostLabel(hostName)} to give the panel its own address`}, then make a new setup link and send that one.` };
   }
   const host = hostOf(status.address);
   if (status.address.toLowerCase() === origin.toLowerCase()) {
-    return place === "setup-link"
-      ? { state: "untrusted", title: "Your customer will see a security warning first",
+    return place !== "phpmyadmin"
+      ? { state: "untrusted", title: `${theirs ? "They" : "Your customer"} will see a security warning first`,
         what: `Browsers do not trust the panel's certificate at ${host} yet, so the link opens on ${warning} before the setup page. Until Let's Encrypt issues one for the panel's name, the panel uses a certificate it made itself.`,
-        next: `Get the certificate in place first: ${getStartedStep}. Send the link once the panel opens without a warning.` }
+        next: `${admin ? `Get the certificate in place first: ${getStartedStep}.` : customerNext} Send the link once the panel opens without a warning.` }
       : { state: "untrusted", title: "Your browser will show a security warning first",
         what: `phpMyAdmin opens at the panel's name with the panel's certificate, which browsers do not trust yet, so they show ${warning} before phpMyAdmin.`,
         next: admin ? `Get the certificate in place first: ${getStartedStep}.` : customerNext };
   }
-  return place === "setup-link"
+  return place !== "phpmyadmin"
     ? { state: "unknown", title: "Check the panel's address before you send this",
       what: `The link opens the panel at ${host}. You opened the panel at another address, so this page cannot tell whether browsers trust ${host}.`,
-      next: `Open ${host} yourself: if your browser shows no warning there, send the link. If it warns, ${getStartedStep}.`, href: `${status.address}/` }
+      next: `Open ${host} yourself: if your browser shows no warning there, send the link. ${admin ? `If it warns, ${getStartedStep}.` : `If it warns, do not send it yet. ${customerNext}`}`, href: `${status.address}/` }
     : { state: "unknown", title: "Your browser may show a security warning first",
       what: "phpMyAdmin opens at the panel's name with the panel's certificate. You opened the panel at another address, so this page cannot tell whether browsers trust it.",
       next: admin ? `If your browser warns there, ${getStartedStep}.` : customerNext };

@@ -68,5 +68,6 @@ test("a tool opens one place for one website", () => {
 test("each role has a name a person reads", () => {
   assert.equal(roles.roleLabel.admin, "Server admin");
   assert.equal(roles.roleLabel.customer, "Customer");
-  assert.ok(roles.roleScope.admin && roles.roleScope.customer);
+  assert.equal(roles.roleLabel.reseller, "Reseller");
+  assert.ok(roles.roleScope.admin && roles.roleScope.customer && roles.roleScope.reseller);
 });

@@ -481,6 +481,14 @@ a second. The disk limits came later: an account recorded without them has
 the default ones, and because they may be left out, a panel that does not
 know them yet still changes the other three.
 
+What a website uses is shown beside these limits (`internal/siteuse`): the
+panel, as `sifpanel`, reads the slice's cgroup v2 files itself, once a
+minute. What runs in the slice is counted: PHP (OpenLiteSpeed starts it
+there), cron jobs, SFTP and WP-CLI. What does not run there is not:
+OpenLiteSpeed serving pages and files, MariaDB, email, backups and
+phpMyAdmin. Work that starts and ends between two readings in a slice
+systemd had unloaded is missed.
+
 Where they apply:
 
 - User slice. The broker writes
@@ -1218,7 +1226,9 @@ Limits for now:
 - The page sets the site's settings only. PHP settings a move carried for a
   folder (`.htaccess` or `.user.ini` below the site's root) still apply in
   that folder.
-- The panel lets an admin change them; a customer reads them (D-0001).
+- The panel lets an admin change them, and a customer as far as an admin
+  allows (`internal/phplimits`): the panel holds a customer's change to
+  that before it calls this operation, which checks only the ranges above.
 
 ## Certificates
 
@@ -1630,7 +1640,7 @@ Each operation is fixed and typed; nothing goes through a shell.
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
 | `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
 | `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
-| `POST /v1/backup/prune` | `reason`. Keeps 7 daily and 4 weekly snapshots per site, and of each server's own copies. |
+| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies. |
 | `POST /v1/backup/server` | `reason`. A copy of the panel's and the broker's own state. |
 
 One backup operation runs at a time, outside the broker lock, so a long
@@ -1802,6 +1812,29 @@ busy meanwhile, so a delete, suspend, web change or install gets 409):
    as described above. Each replaces the one of the same name; one added
    since the backup stays.
 
+One file or folder (`backup_files.go`, `store_backup_files.go`):
+`POST /v1/accounts/{id}/backup-files` lists a folder of the account's own
+snapshot, and `POST /v1/accounts/{id}/restore-file` restores one name of it
+through steps 1 to 4 for that name alone. public_html and the home come back
+with a whole restore only.
+
+- A listing runs restic twice as root. Three run at once on the server, one
+  for each account; the next waits up to 10 seconds for its turn and is then
+  refused (429 `backup_list_busy`). It ends with the request: when the reader
+  leaves, restic is killed. It takes no lock in the storage, as the list of
+  backups does not, so a killed one leaves none there.
+- The site's own file helper, as the site user, first looks at the folder it
+  goes into. A name in the way is refused before the website changes.
+- Where it was, it is copied over what is there, file by file. A copy that
+  stops part way, when the disk is full, leaves the file it was at
+  incomplete. The panel made a backup of the website just before.
+- As a copy, it goes in under `.sifruno-<the restore's ID>.tmp`, which the
+  helper makes first, and gets its name when it is whole, by a rename that
+  never replaces a name (`RENAME_NOREPLACE`). When it stops part way or the
+  name was taken meanwhile, that hidden name alone is removed. If it cannot
+  be removed, the answer names it. A broker stopped in the middle leaves it too; the file
+  manager lists it, and delete removes it.
+
 Backups of websites that are not here (`backup_old.go`): a rebuilt server
 opens its old storage with the saved password, and the websites get new
 accounts, so the account's own list stays empty for them.
@@ -1955,9 +1988,9 @@ Limits for now:
   with views, triggers, routines or events.
 - A restore does not remove files, tables, views, routines or events added
   since the backup.
-- `restic forget` keeps the last 7 daily and 4 weekly snapshots of a
-  deleted site, or of one from another server, until they are removed by
-  hand.
+- `restic forget` counts from a site's newest snapshot, so it keeps the
+  last 7 days, 7 daily and 4 weekly of a deleted site, or of one from
+  another server, until they are removed by hand.
 - The server copy goes to the same storage as the websites' backups, so
   whoever can delete there deletes both, and one password opens both.
 - A server copy comes back by hand and brings back the panel's state only.

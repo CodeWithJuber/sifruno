@@ -844,7 +844,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const act = attention.find((a) => a.action)?.action;
   const only = sites.length === 1 ? sites[0] : undefined;
   const primary = act ? { ...act, source: "attention" as const } : only?.to ? { label: "Manage website", to: only.to, source: "website" as const } : undefined;
-  const help = websites.length === 0 ? `Expecting a website here? ${contactYourHost}${who}` : `Need another website, more disk space or a backup restored? ${contactYourHost}${who}`;
+  const help = websites.length === 0 ? `Expecting a website here? ${contactYourHost}${who}` : `Need another website or more disk space? ${contactYourHost}${who}`;
 
   // A newer read failed: the websites shown are the last answer that arrived.
   const kept = problem ? { ...problem, why: `${problem.why} Home shows your websites as the panel last read them.` } : undefined;

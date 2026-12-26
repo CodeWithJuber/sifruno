@@ -248,6 +248,51 @@ func TestWriteIsAtomicAndKeepsTheMode(t *testing.T) {
 	noTemporaries(t, filepath.Join(dir, "public_html"))
 }
 
+// raceReader makes a file of the user's own once the helper has looked at the
+// name and asks for the bytes to write there.
+type raceReader struct {
+	io.Reader
+	race func()
+}
+
+func (r *raceReader) Read(p []byte) (int, error) {
+	if r.race != nil {
+		r.race()
+		r.race = nil
+	}
+	return r.Reader.Read(p)
+}
+
+// A name taken between the look and the last step is not written over: a
+// write of a new file fails as an upload without overwrite does.
+func TestANewFileNeverReplacesOneMadeMeanwhile(t *testing.T) {
+	for _, r := range []Request{{Op: OpWrite, Path: "public_html/new.php", Size: 3}, {Op: OpUpload, Path: "public_html/new.php", Size: 3}} {
+		dir, home := newHome(t)
+		write(t, filepath.Join(dir, "public_html", "index.php"), "x", 0o644)
+		line, err := EncodeLine(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		taken := filepath.Join(dir, "public_html", "new.php")
+		body := &raceReader{Reader: strings.NewReader("new"), race: func() { write(t, taken, "the site's own", 0o600) }}
+		var out bytes.Buffer
+		if err := Serve(home, io.MultiReader(bytes.NewReader(line), body), &out); err != nil {
+			t.Fatal(err)
+		}
+		a, err := ParseAnswer(r, bytes.TrimSuffix(out.Bytes(), []byte("\n")))
+		if err != nil {
+			t.Fatalf("%s: %s: %v", r.Op, out.Bytes(), err)
+		}
+		wantError(t, a, ErrExists)
+		if b, _ := os.ReadFile(taken); string(b) != "the site's own" {
+			t.Fatalf("%s wrote over it: %q", r.Op, b)
+		}
+		if names, _ := os.ReadDir(filepath.Join(dir, "public_html")); len(names) != 2 {
+			t.Fatalf("%s left %v", r.Op, names)
+		}
+	}
+}
+
 func TestWriteNeverFollowsALink(t *testing.T) {
 	dir, home := newHome(t)
 	outside := t.TempDir()

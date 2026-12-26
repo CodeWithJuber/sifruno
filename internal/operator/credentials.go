@@ -72,7 +72,7 @@ func (m *Manager) ownLoginLocked(a activeSession) (password *passwordHash, totp 
 	if a.customer {
 		current := m.customers.Load()
 		i, ok := current.find(a.username)
-		if !ok || !current.Customers[i].ready() {
+		if !ok || !current.canSignIn(current.Customers[i]) {
 			return nil, nil, nil, false
 		}
 		next := current.clone()
@@ -227,6 +227,11 @@ func (m *Manager) changePassword(w http.ResponseWriter, r *http.Request) {
 	m.saveSoon()
 	for _, other := range ended {
 		delete(m.authenticatorPending, other)
+	}
+	if a.customer {
+		m.endOutside(customerLogin(a.username))
+	} else {
+		m.endOutside(adminLogin(a.username))
 	}
 	writeJSON(w, passwordChanged{OtherSessionsEnded: len(ended)})
 }

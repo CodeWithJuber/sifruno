@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/mail"
 	"regexp"
+	"sifruno/internal/hostaccounts"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -27,8 +28,10 @@ type Input struct {
 	AdminPassword string
 	PHPVersion    string
 	QuotaMiB      int // zero means the caller omitted the disk limit
-	Database      bool
-	DBPassword    string
+	// Plan is the named plan the website is put on, or nil.
+	Plan       *Plan
+	Database   bool
+	DBPassword string
 }
 
 // wantsDatabase reports whether the site gets a database: a WordPress site
@@ -224,3 +227,11 @@ func usernameCandidate(base string, try int, digits func() string) string {
 func randomDigits() string { return fmt.Sprintf("%02d", rand.IntN(100)) }
 
 func validUsername(s string) bool { return usernamePattern.MatchString(s) && !deniedNames[s] }
+
+// Plan is a named plan (internal/plans) as a job applies it: the name the
+// hosting account carries, its limits, and its disk limit.
+type Plan struct {
+	Name    string
+	DiskMiB int
+	Limits  hostaccounts.AccountLimits
+}

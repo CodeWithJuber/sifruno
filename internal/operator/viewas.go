@@ -23,7 +23,10 @@ func (m *Manager) beginViewAs(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input, false) {
 		return
 	}
-	if _, found := m.customers.Load().find(input.Username); !validUsername(input.Username) || !found {
+	// A person a customer added is not viewed: it reaches what the customer
+	// reaches, and that is the view to open.
+	customers := m.customers.Load()
+	if i, found := customers.find(input.Username); !validUsername(input.Username) || !found || customers.Customers[i].Of != "" {
 		WriteError(w, 404, "customer_not_found", "That customer is not on the list. It may have been removed. Reload the page.")
 		return
 	}

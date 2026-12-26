@@ -64,11 +64,38 @@ type signInGrant struct {
 	expires   time.Time
 }
 
+// websiteLogins are the logins a link for the website may open. A website of a
+// reseller's customer is on the reseller's list too, so one of the two is left
+// out. An admin's link is for whoever has the website: the customer, and never
+// the reseller, also when the customer is turned off or not set up. An API
+// token is a billing system signing its client in, and the client is the
+// reseller: it must never land in the login of the reseller's customer. Which
+// token asks does not matter. A reseller that was reset, or whose token was
+// replaced, is the same client, and its login no longer names that token.
+func (f *customerFile) websiteLogins(accountID, tokenID string) []customerRecord {
+	var out []customerRecord
+	left := map[string]bool{}
+	for _, c := range f.Customers {
+		if !slices.Contains(c.Websites, accountID) {
+			continue
+		}
+		out = append(out, c)
+		switch {
+		case c.Under == "":
+		case tokenID != "":
+			left[c.Username] = true
+		default:
+			left[c.Under] = true
+		}
+	}
+	return slices.DeleteFunc(out, func(c customerRecord) bool { return left[c.Username] })
+}
+
 // MintSignInLink makes a link for the one customer login that has the
-// website, is turned on and has finished setup. With none such, a login
-// that the calling API token (tokenID, "" for an admin) made and that is
-// still waiting for setup gets a setup link (setupForSignIn). The caller
-// has already checked that the website exists.
+// website (websiteLogins), is turned on and has finished setup. With none
+// such, a login that the calling API token (tokenID, "" for an admin) made
+// and that is still waiting for setup gets a setup link (setupForSignIn).
+// The caller has already checked that the website exists.
 func (m *Manager) MintSignInLink(accountID, tokenID string) (SignInLink, error) {
 	base := ""
 	if p := m.publicAddress.Load(); p != nil {
@@ -78,8 +105,8 @@ func (m *Manager) MintSignInLink(accountID, tokenID string) (SignInLink, error) 
 		return SignInLink{}, ErrNoPublicAddress
 	}
 	var usernames []string
-	for _, c := range m.customers.Load().Customers {
-		if c.ready() && slices.Contains(c.Websites, accountID) {
+	for _, c := range m.customers.Load().websiteLogins(accountID, tokenID) {
+		if c.ready() {
 			usernames = append(usernames, c.Username)
 		}
 	}
@@ -130,12 +157,12 @@ func (m *Manager) setupForSignIn(accountID, tokenID, base string) (SignInLink, e
 	defer m.adminMu.Unlock()
 	next := m.customers.Load().clone()
 	index := -1
-	for i, c := range next.Customers {
-		if !c.Disabled && slices.Contains(c.Websites, accountID) {
+	for _, c := range next.websiteLogins(accountID, tokenID) {
+		if !c.Disabled {
 			if index >= 0 {
 				return SignInLink{}, ErrSeveralCustomerLogins
 			}
-			index = i
+			index, _ = next.find(c.Username)
 		}
 	}
 	if index < 0 || next.Customers[index].Setup == nil || next.Customers[index].Token != tokenID {

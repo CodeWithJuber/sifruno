@@ -38,6 +38,8 @@ import { contactHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useRecentMoves } from "@/move/MoveHistory";
 import { useShell } from "@/shell/context";
 import { LimitsSection } from "@/websites/LimitsSection";
+import { PlanSection } from "@/websites/PlanSection";
+import { readPlansRoute, setPlanRoute } from "@/lib/plans-api";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
@@ -575,6 +577,10 @@ function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website
             <TableCell data-label="Status" className={`${stackedCell} whitespace-normal`}>
               <span className="flex min-w-0 flex-col gap-1">
                 <StatusBadge state={site.state} />
+                {/* Which website is at its limit, without opening each. */}
+                {site.at_limit?.cpu && <span data-testid="website-at-cpu-limit"><StatusLight fact={{ tone: "attention", text: "At its CPU limit in the last hour" }} /></span>}
+                {site.at_limit?.memory && <span data-testid="website-at-memory-limit"><StatusLight fact={{ tone: "attention", text: "Out of memory in the last hour" }} /></span>}
+                {site.at_limit?.server_memory && <span data-testid="website-server-out-of-memory"><StatusLight fact={{ tone: "attention", text: "Server ran out of memory in the last hour" }} /></span>}
                 {/* The reason under the status, held to the column's width so the table does not grow. */}
                 {site.state === "suspended" && site.suspension?.reason && <SuspensionReason reason={site.suspension.reason} className="text-xs text-muted-foreground @min-[62rem]:max-w-56" testId="website-suspension-reason" />}
                 {moves.has(site.account_id) && <RowMove line={moves.get(site.account_id)!} domain={site.domain} />}
@@ -700,7 +706,7 @@ function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
 // The Settings tab: PHP version, PHP settings, Limits, then Suspend and Delete. The folder notice
 // shows only when the website's folder was changed from inside the hosting
 // account.
-export function SiteActions(props: SiteActionsProps) {
+export function SiteActions(props: SiteActionsProps & { onPlanChanged?: SiteActionsProps["onChanged"] }) {
   const { site, onPatch, onReload, announcer } = props;
   const s = useSiteActions(props);
   const { viewer } = useShell();
@@ -711,10 +717,13 @@ export function SiteActions(props: SiteActionsProps) {
     php: viewer.can("POST /api/v1/websites/sites/{account_id}/php"),
     // Installing a PHP version changes the server: admins only.
     install: viewer.can("POST /api/v1/websites/php-versions"),
-    // The website's PHP settings: the admin changes them, others read them.
+    // The website's PHP settings: the admin changes them, a customer
+    // those the admin allows.
     phpSettings: viewer.can(phpSettingsRoutes.read),
     // Limits are part of the hosting account's plan: admins only.
     limits: viewer.can("POST /api/v1/accounts/{id}/plan"),
+    // Putting a website on a plan: admins only in the panel.
+    plan: viewer.can(readPlansRoute) && viewer.can(setPlanRoute),
     state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
     delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
   };
@@ -791,8 +800,12 @@ export function SiteActions(props: SiteActionsProps) {
 
     {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={({ revision }) => onPatch({ revision })} onReload={onReload} announcer={announcer} />}
 
-    {/* Discard the account's open form and its outcome when only the database remains. */}
-    {can.limits && <LimitsSection key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => onPatch({ revision, limits })} onReload={onReload} announcer={announcer} />}
+    {can.plan && !s.partly && <PlanSection site={site} onChanged={props.onPlanChanged ?? props.onChanged} onReload={onReload} announcer={announcer} />}
+
+    {/* Discard the account's open form and its outcome when only the database remains.
+        New limits can part the website from its plan, or bring it back, and only the
+        server compares them: the website is read again. */}
+    {can.limits && <LimitsSection key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => { onPatch({ revision, limits }); if (site.plan) onReload(); }} onReload={onReload} announcer={announcer} />}
 
     {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <div data-testid="site-action-state">

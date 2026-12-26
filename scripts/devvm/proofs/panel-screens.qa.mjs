@@ -43,6 +43,19 @@ page.setDefaultTimeout(60_000);
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
 page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422)\b/.test(m.text())) errors.push(`console: ${m.text()} ${new Date().toISOString().slice(11, 19)} ${m.location().url}`); });
 const by = (id) => page.getByTestId(id);
+// A page as a person opens it. The emulated VM can take longer than a page
+// waits for a busy server; the page then says so and offers "Try again".
+async function open(path, ready) {
+  await page.goto(origin + path);
+  const again = page.getByRole("button", { name: "Try again", exact: true }).first();
+  for (let tries = 0; tries < 5; tries++) {
+    await by(ready).or(again).first().waitFor();
+    if (await by(ready).isVisible()) return;
+    console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
+    await again.click();
+    await page.waitForTimeout(5000);
+  }
+}
 
 const call = (method, url, body) => page.evaluate(async ({ method, url, body }) => {
   const headers = { Accept: "application/json" };
@@ -112,7 +125,7 @@ try {
   check("it holds a page of its own", wrote.status === 200, `HTTP ${wrote.status} ${wrote.text.slice(0, 200)}`);
 
   console.log("## Limits on its Settings tab");
-  await page.goto(`${origin}/websites/sites/${id}/settings`);
+  await open(`/websites/sites/${id}/settings`, "change-limits");
   await by("change-limits").click();
   await by("limits-processes").waitFor();
   await by("limits-processes").fill("50");
@@ -128,7 +141,7 @@ try {
   await shoot("limits-changed");
 
   console.log("## Its DNS zone, on real PowerDNS");
-  await page.goto(`${origin}/websites/sites/${id}/domains`);
+  await open(`/websites/sites/${id}/domains`, "enable-dns");
   await by("enable-dns").click();
   await by("dns-hosted").waitFor();
   check("dig reads the website's address from this server", guest("dig", domain, "A") === "203.0.113.10");
@@ -271,7 +284,7 @@ try {
   const customer = `qacust${run}`;
   const login = await call("POST", "/api/v1/session/customers", { username: customer, websites: [other.account_id] });
   check("a customer login for another website is made", login.status < 300, `HTTP ${login.status} ${login.status < 300 ? "" : login.text.slice(0, 200)}`);
-  await page.goto(`${origin}/websites/sites/${id}`);
+  await open(`/websites/sites/${id}`, "change-customers");
   await by("change-customers").click();
   const pick = page.locator(`[data-testid="pick-customer"][data-username="${customer}"]`);
   await pick.click();
@@ -312,7 +325,7 @@ try {
   check("the page says so", true);
 
   console.log("## Back the website up, delete it, and bring it back");
-  await page.goto(`${origin}/websites/sites/${id}/backups`);
+  await open(`/websites/sites/${id}/backups`, "back-up-now");
   await by("back-up-now").click();
   const backups = async (which) => (await call("GET", `/api/v1/websites/sites/${which}/backups`)).json;
   await until("the backup to end", 900, async () => { const b = await backups(id); return b.last_backup && !b.running; });
@@ -344,7 +357,7 @@ try {
   check("the restore succeeded", restored?.status === "succeeded", JSON.stringify(restored));
   const file = await call("GET", `/api/v1/websites/sites/${again.account_id}/files/content?path=${encodeURIComponent("public_html/proof.html")}`);
   check("the website has its page again", file.text.includes(words), `HTTP ${file.status}`);
-  await page.goto(`${origin}/websites/sites/${again.account_id}/backups`);
+  await open(`/websites/sites/${again.account_id}/backups`, "last-restore");
   await by("last-restore").waitFor();
   const left = await by("last-restore-message").innerText();
   check("the Backups tab says what came back", left.includes("restored from its old backup"), left);

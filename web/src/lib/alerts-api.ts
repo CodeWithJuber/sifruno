@@ -19,6 +19,8 @@ export interface Delivery { at: string; test: boolean; delivered: boolean; statu
 export interface AlertsState {
   enabled: boolean; webhook_set: boolean; webhook_host: string;
   findings: Finding[]; checked_at: string | null; last_delivery: Delivery | null; revision: number;
+  // Alerts are also sent by email (lib/outmail-api.ts sets that up).
+  email_on?: boolean;
 }
 
 export const alertsURL = "/api/v1/alerts";
@@ -163,8 +165,9 @@ export function findingImpact(f: Pick<Finding, "kind" | "title"> & { key?: strin
 export const findingTone = (f: Pick<Finding, "kind" | "title"> & { key?: string }): "danger" | "warning" => findingImpact(f) === "soon" ? "warning" : "danger";
 
 // Whether Home offers "Get these as messages": something needs attention
-// and no webhook address is saved. Nothing when all is fine.
-export const offerMessages = (state: Pick<AlertsState, "findings" | "webhook_set">): boolean => state.findings.length > 0 && !state.webhook_set;
+// and it goes nowhere: no webhook address and no email. Nothing when all is
+// fine.
+export const offerMessages = (state: Pick<AlertsState, "findings" | "webhook_set" | "email_on">): boolean => state.findings.length > 0 && !state.webhook_set && !state.email_on;
 
 // ---- Words for times ------------------------------------------------------------
 
@@ -197,8 +200,8 @@ export function statusLine(state: Pick<AlertsState, "findings" | "checked_at">, 
 }
 
 // Whether alerts can reach anyone, in one sentence.
-export function sendingLine(state: Pick<AlertsState, "enabled" | "webhook_set" | "webhook_host">): string {
-  if (!state.webhook_set) return "No address is set, so alerts are shown here only.";
+export function sendingLine(state: Pick<AlertsState, "enabled" | "webhook_set" | "webhook_host" | "email_on">): string {
+  if (!state.webhook_set) return state.email_on ? "No webhook address is set. Alerts still go by email." : "No address is set, so alerts are shown here only.";
   if (!state.enabled) return `Alerts are off: nothing is sent to ${state.webhook_host}. Turn them on to be told.`;
   return `Alerts are on: the panel tells ${state.webhook_host} when something starts or stops needing attention.`;
 }
@@ -271,14 +274,15 @@ function parseDelivery(v: unknown): Delivery | null | undefined {
 }
 
 export function parseAlerts(v: unknown): AlertsState | undefined {
-  if (!object(v) || !keysWithin(v, ["enabled", "webhook_set", "webhook_host", "findings", "checked_at", "last_delivery", "revision"])) return undefined;
+  if (!object(v) || !keysWithin(v, ["enabled", "webhook_set", "webhook_host", "findings", "checked_at", "last_delivery", "revision", "email_on"])) return undefined;
   if (typeof v.enabled !== "boolean" || typeof v.webhook_set !== "boolean" || !text(v.webhook_host, 255) || !Array.isArray(v.findings) || !count(v.revision)) return undefined;
   if (!(v.checked_at === null || text(v.checked_at, 64))) return undefined;
+  if (v.email_on !== undefined && typeof v.email_on !== "boolean") return undefined;
   const findings = v.findings.map(parseFinding);
   if (findings.some((f) => f === undefined)) return undefined;
   const last = parseDelivery(v.last_delivery);
   if (last === undefined) return undefined;
-  return { enabled: v.enabled, webhook_set: v.webhook_set, webhook_host: v.webhook_host, findings: findings as Finding[], checked_at: v.checked_at as string | null, last_delivery: last, revision: v.revision as number };
+  return { enabled: v.enabled, webhook_set: v.webhook_set, webhook_host: v.webhook_host, findings: findings as Finding[], checked_at: v.checked_at as string | null, last_delivery: last, revision: v.revision as number, ...(v.email_on !== undefined ? { email_on: v.email_on as boolean } : {}) };
 }
 
 // ---- Errors -------------------------------------------------------------------

@@ -17,6 +17,7 @@ import (
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/olsweb"
 	"sifruno/internal/sitebackups"
+	"sifruno/internal/siteuse"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/wizard"
 )
@@ -48,6 +49,14 @@ type Website struct {
 	// Usage comes from the broker's usage read (site_tools.go), in the list
 	// only.
 	Usage *WebsiteUsage `json:"usage,omitempty" doc:"Disk use and this month's traffic. In the list only, and left out when the account service could not say within a few seconds."`
+	// AtLimit comes from the panel's own readings (resource_use.go), in the
+	// list only.
+	AtLimit *WebsiteAtLimit `json:"at_limit,omitempty" doc:"Whether the website was at its CPU or memory limit within the last hour. In the list only; left out when it was not."`
+	// Plan comes from the panel's own list of plans (internal/plans) and
+	// the account's Plan text.
+	Plan *WebsitePlan `json:"plan,omitempty" doc:"The plan the website is on. Left out when it is on none (Custom), or for a partly deleted website."`
+	// PlanUnknown keeps an unread list of plans from reading as Custom.
+	PlanUnknown bool `json:"plan_unknown,omitempty" doc:"True when the panel could not read its plans and the website may be on one. Left out otherwise, and for a customer's session."`
 	// CertificatesSetUp is the server's, not the website's: whether the
 	// panel runs with a certificate manager (Options.Certificates, set when
 	// the installer was given --acme-email). A customer may know it.
@@ -262,7 +271,7 @@ const (
 
 var (
 	websiteAccountID  = regexp.MustCompile(websiteAccountForm)
-	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|sign-in-link|customer-login)$`)
+	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|plan|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|sign-in-link|customer-login)$`)
 	websitePHP        = olsweb.PHPVersions
 	// phpRoot holds the lsphpNN packages; tests point it at a directory of
 	// their own.
@@ -414,6 +423,9 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, err
 		}
 		site.Revision = res.Account.Revision
+		account.Web.QuotaMiB = res.Web.QuotaMiB
+		planList, _ := savedPlans(o)
+		site.Plan = websitePlanOf(ctx, planList, account)
 		return detail(ctx, site, res.Web.QuotaMiB), nil
 	})
 	huma.Register(a, change("set-website-state", "state"), func(ctx context.Context, in *websiteStateInput) (*websiteOutput, error) {
@@ -720,7 +732,12 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 			log.Printf("suspension reasons: %v", err)
 		}
 	}
+	planList, unread := savedPlans(o)
 	for i := range sites {
+		if sites[i].State != partlyDeleted {
+			account := byID[sites[i].AccountID]
+			sites[i].Plan, sites[i].PlanUnknown = websitePlanOf(ctx, planList, account), planUnknown(ctx, unread, account)
+		}
 		if n, ok := notes[sites[i].AccountID]; ok {
 			sites[i].Suspension = suspensionFrom(ctx, o, sites[i], n)
 		}
@@ -729,6 +746,13 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 		for i := range sites {
 			if sites[i].State != partlyDeleted {
 				sites[i].Usage = usage[sites[i].AccountID]
+			}
+		}
+	}
+	for i := range sites {
+		if o.ResourceUse != nil && sites[i].State != partlyDeleted {
+			if marks := o.ResourceUse.Marks(sites[i].AccountID); marks != (siteuse.Marks{}) {
+				sites[i].AtLimit = new(WebsiteAtLimit(marks))
 			}
 		}
 	}
@@ -766,6 +790,8 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 			if a.ID == id {
 				site := website(a, j, o.Certificates)
 				site.Suspension = websiteSuspension(ctx, o, site)
+				planList, unread := savedPlans(o)
+				site.Plan, site.PlanUnknown = websitePlanOf(ctx, planList, a), planUnknown(ctx, unread, a)
 				// A change to this website is recorded with its domain as it
 				// is now, so the Activity page still names it after the
 				// website is deleted (activity.go).

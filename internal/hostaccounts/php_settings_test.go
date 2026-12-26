@@ -844,3 +844,30 @@ func TestPHPSettingsClientChecksBeforeSending(t *testing.T) {
 		}
 	}
 }
+
+// TestPHPSettingOver: sizes compare as bytes whatever their unit, times and
+// counts as numbers, and what cannot be compared is over.
+func TestPHPSettingOver(t *testing.T) {
+	for _, c := range []struct {
+		name, value, limit string
+		over               bool
+	}{
+		{"memory_limit", "1G", "1024M", false},
+		{"memory_limit", "1025M", "1G", true},
+		{"upload_max_filesize", "9M", "64M", false},
+		{"upload_max_filesize", "65m", "64M", true},
+		{"post_max_size", "2048K", "2M", false},
+		{"max_execution_time", "90", "300", false},
+		{"max_execution_time", "301", "300", true},
+		{"max_input_vars", "5000", "5000", false},
+		{"memory_limit", "-1", "64M", true},
+		{"memory_limit", "32M", "", true},
+		{"max_execution_time", "0", "300", true},
+		{"max_input_time", "10", "", true},
+		{"open_basedir", "1", "2", true},
+	} {
+		if got := PHPSettingOver(c.name, c.value, c.limit); got != c.over {
+			t.Errorf("%s %s over %s: %t", c.name, c.value, c.limit, got)
+		}
+	}
+}

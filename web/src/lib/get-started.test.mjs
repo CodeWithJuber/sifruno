@@ -354,6 +354,14 @@ test("the note beside a setup link and Open phpMyAdmin follows the panel's certi
   assert.equal(gs.panelTrustNote(none, "http://127.0.0.1:8080", "phpmyadmin"), undefined);
 
   // Opened elsewhere (through an SSH tunnel): it cannot tell, and says so.
+  // A person a customer adds: the customer cannot change the panel's address.
+  for (const [status, at] of [[none, "http://127.0.0.1:8080"], [untrusted, origin], [untrusted, "http://127.0.0.1:8080"]]) {
+    const theirs = gs.panelTrustNote(status, at, "person-link", false, "Example Hosting");
+    assert.doesNotMatch(Object.values(theirs).join(" "), /[Yy]our customer|Get started/);
+    assert.match(theirs.next, /[Aa]sk Example Hosting \(your host\) to give the panel/);
+    assert.doesNotMatch(Object.values(gs.panelTrustNote(status, at, "person-link", true)).join(" "), /[Yy]our customer/);
+  }
+
   const elsewhere = gs.panelTrustNote(untrusted, "http://127.0.0.1:8080", "setup-link");
   assert.equal(elsewhere.state, "unknown");
   assert.equal(elsewhere.href, `${origin}/`);

@@ -103,7 +103,7 @@ test("the admin's view: the server's side, the DNS trap, what customers see, wha
   assert.match(email.emailPage("customer", empty).lead.text, /^Your host can turn email hosting on for this server\./);
   assert.match(all, /Without --email, the installer sets up no mail server and opens no mail port\. When firewalld runs and you did not choose --no-firewall/);
   assert.match(all, /otherwise it opens nothing/);
-  assert.match(all, /The panel itself sends no email\. Its alerts go to a webhook\./);
+  assert.match(all, /The panel itself sends email only for its alerts, through an account you give it, and never to your customers\./);
   assert.match(all, /older cPanel-compatible API \(WHM API 1\), for admins only/);
   assert.match(all, /the MX record names the domain itself and SPF says \+a \+mx/);
   assert.match(all, /one database \(the one WordPress names, or one you type in\)/);
@@ -149,12 +149,13 @@ test("without --email the installer sets up no mail server and opens only web po
   assert.match(install, /if \[ "\$FIREWALL" = yes \]; then\n\s+step "[^"]*" step_firewall/);
 });
 
-test("the panel sends no email: no Go code uses net/smtp", () => {
+test("the panel's own email is its alerts: only internal/outmail uses net/smtp", () => {
   const root = new URL("../../../", import.meta.url);
   const goFiles = ["internal", "cmd"].flatMap((dir) => readdirSync(new URL(`${dir}/`, root), { recursive: true }).filter((f) => f.endsWith(".go")).map((f) => `${dir}/${f}`));
   assert.ok(goFiles.length > 100, "the Go files were read");
-  for (const file of goFiles) assert.ok(!repo(file).includes('"net/smtp"'), file);
-  assert.match(repo("internal/alerts/alerts.go"), /sends one message to one webhook/);
+  for (const file of goFiles) if (!file.startsWith("internal/outmail/")) assert.ok(!repo(file).includes('"net/smtp"'), file);
+  const senders = goFiles.filter((f) => !f.endsWith("_test.go") && !f.startsWith("internal/outmail/") && repo(f).includes("outmail.Message{"));
+  assert.deepEqual(senders.sort(), ["internal/alerts/email.go", "internal/api/outgoing_email.go"]);
 });
 
 test("what each kind of move leaves out, and what a cPanel zone does with MX", () => {

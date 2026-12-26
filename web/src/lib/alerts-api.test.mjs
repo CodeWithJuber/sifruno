@@ -281,6 +281,10 @@ test("each fix link as an address, and Settings at Alerts", () => {
 
 test("Get these as messages: findings and no webhook address saved", () => {
   assert.equal(al.offerMessages(state({ webhook_set: false })), true);
+  assert.equal(al.offerMessages(state({ webhook_set: false, email_on: true })), false);
+  assert.equal(al.sendingLine({ enabled: true, webhook_set: false, webhook_host: "", email_on: true }), "No webhook address is set. Alerts still go by email.");
+  assert.equal(al.parseAlerts(state({ email_on: true })).email_on, true);
+  assert.equal(al.parseAlerts(state({ email_on: "yes" })), undefined);
   assert.equal(al.offerMessages(state()), false);
   assert.equal(al.offerMessages(state({ webhook_set: false, findings: [] })), false);
 });

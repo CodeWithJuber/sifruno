@@ -161,7 +161,7 @@ func list(t *testing.T, f fixture, a admission, forbidden ...admission) inventor
 	for _, raw := range rawItems {
 		exactKeys(t, raw, "id", "created_at", "expires_at", "current", "kept_signed_in")
 	}
-	if v.Capacity != 128 || v.Idle != 1800 || v.KeptIdle != 86400 || v.Items == nil || len(v.Items) > 128 {
+	if v.Capacity != 1024 || v.Idle != 1800 || v.KeptIdle != 86400 || v.Items == nil || len(v.Items) > 1024 {
 		t.Fatal("inventory bounds invalid")
 	}
 	seen := map[string]bool{}

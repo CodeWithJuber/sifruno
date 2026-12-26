@@ -57,6 +57,10 @@ export interface PaletteCustomer {
   name?: string;
   email?: string;
   websites: readonly string[];
+  people?: readonly { username: string; name: string }[];
+  // Set for a reseller, and for a customer of one its username.
+  reseller?: object | null;
+  under?: string;
 }
 
 // For a restricted session (a customer, or an admin viewing as one): how a
@@ -113,11 +117,20 @@ export function customerCommandLabel(username: string, domains: readonly string[
   return `${who} · ${domains[0]} and ${domains.length - 1} more`;
 }
 
+// Who else signs in for a customer, by username and name.
+const peopleTexts = (login: PaletteCustomer) => (login.people ?? []).flatMap((person) => [person.username, person.name]);
+
+// What a login is as a reseller, or as a reseller's customer, in the words of
+// its row.
+const resellerText = (login: PaletteCustomer) => login.reseller ? "reseller" : login.under ? `under ${login.under}` : "";
+
 // The texts a customer login is found by, in lower case: its username, the
-// admin's name and email for it, and the names of its websites (domains,
-// and in Ctrl+K their aliases). Customers' own filter and Ctrl+K share it.
+// admin's name and email for it, its people, the names of its websites (domains,
+// and in Ctrl+K their aliases), and as a reseller or a reseller's customer
+// what its row says, so a reseller's username finds its customers too.
+// Customers' own filter and Ctrl+K share it.
 export function customerSearchFields(login: PaletteCustomer, websiteNames: readonly string[]): string[] {
-  return [login.username, login.name ?? "", login.email ?? "", ...websiteNames].filter(Boolean).map((value) => value.toLowerCase());
+  return [login.username, login.name ?? "", login.email ?? "", ...peopleTexts(login), ...websiteNames, resellerText(login)].filter(Boolean).map((value) => value.toLowerCase());
 }
 
 // The rule both use: every typed word is in one of those texts.
@@ -156,14 +169,14 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
       hint: "Customer",
       // The list filters again on these words (paletteMatch), so they hold
       // everything the login was found by.
-      search: [login.username, login.name ?? "", login.email ?? "", ...namesOf(login), "customer login"].filter(Boolean).join(" "),
+      search: [login.username, login.name ?? "", login.email ?? "", ...peopleTexts(login), ...namesOf(login), resellerText(login), "customer login"].filter(Boolean).join(" "),
       to: "/customers",
       toSearch: { q: login.username },
     }, ...(viewAs ? [{
       id: `view-as-${login.username}`,
       label: `View as ${login.username}`,
       hint: "Action",
-      search: ["view as", login.username, login.name ?? "", login.email ?? "", ...namesOf(login), "customer login"].filter(Boolean).join(" "),
+      search: ["view as", login.username, login.name ?? "", login.email ?? "", ...peopleTexts(login), ...namesOf(login), resellerText(login), "customer login"].filter(Boolean).join(" "),
       act: { verb: "view-as" as const, username: login.username },
     }] : [])]);
 }
@@ -227,8 +240,7 @@ function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) =
 // A tool this login may not open, or one with no place for the website
 // (WordPress admin on a PHP website), is left out. Password and security
 // is the login's own and needs no website. After the Home's tools come the
-// parts of the website's Settings tab a customer has: its PHP settings,
-// read only.
+// parts of the website's Settings tab a customer has: its PHP settings.
 export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAccess): PaletteCommand[] {
   const usable = websites.filter((site) => site.state !== "partly_deleted").sort(byDomain);
   const first = usable[0];
@@ -283,9 +295,9 @@ export function adminToolCommands(websites: readonly PaletteWebsite[], query: st
   return [...named, ...others].slice(0, toolLimit);
 }
 
-// What is typed asks for hosting plans or packages, which Sifruno does not
-// have (they come in Phase 2): search then says where a website's limits
-// are instead of finding nothing (CommandPalette.tsx).
+// What is typed asks for hosting plans or packages: where nothing matches
+// (a customer, whose menu has no Plans page), search says where the plan and
+// limits are instead of finding nothing (CommandPalette.tsx).
 export function asksForPlans(query: string): boolean {
   return wordsOf(query).some((word) => /^(plans?|packages?)$/.test(word));
 }
@@ -294,8 +306,8 @@ export function asksForPlans(query: string): boolean {
 // its host, "Only Example Hosting (your host) can change them." (lib/your-host.ts).
 export function plansHelp(restricted: boolean, hostCan: string): string {
   return restricted
-    ? `There are no hosting plans or packages here. Your website’s limits are on its Overview. ${hostCan}`
-    : "Sifruno has no hosting plans or packages. Each website has its own limits, on its Settings tab, under Limits. Type the website’s domain and “limits” to open them.";
+    ? `Your website’s plan and limits are on its Overview. ${hostCan}`
+    : "Plans are under Customers, Plans. A website’s own plan and limits are on its Settings tab, under Limits. Type the website’s domain and “limits” to open them.";
 }
 
 // The admin's Settings by its parts, one entry each: "Settings › Alerts".
@@ -319,6 +331,7 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     ...(can("move-website") ? [{ id: "move-website", label: "Move a website here", hint: "Action", search: "move a website here cpanel copy migrate bring", to: "/websites/move" }] : []),
     ...(input.admin && can("customers") ? [{ id: "customer-login", label: "Give a customer a login", hint: "Action", search: "give a customer a login customer login setup link new customer", to: "/customers" }] : []),
     ...(input.admin && can("customers") ? [{ id: "customer-websites", label: "Suspend or resume a customer's websites", hint: "Action", search: "suspend or resume a customer's websites pause unpaid take offline bring online customer", to: "/customers" }] : []),
+    ...(input.admin && can("admins") ? [{ id: "add-admin", label: "Add an admin", hint: "Action", search: "add an admin administrator team second invite", to: "/security/admins" }] : []),
     ...(input.admin && can("api-tokens") ? [{ id: "api-token", label: "Create an API token", hint: "Action", search: "create an api token whmcs billing key", to: "/security/api-tokens" }] : []),
     ...(input.admin && can("backup-storage") ? [{ id: "backups", label: "Set up or check backups", hint: "Action", search: "backups backup storage restore test", to: "/server/backups" }] : []),
     { id: "theme", label: input.theme === "light" ? "Switch to dark theme" : "Switch to light theme", hint: "Action", search: "theme dark light appearance", run: "theme" },

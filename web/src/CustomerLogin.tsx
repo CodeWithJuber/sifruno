@@ -26,6 +26,8 @@ import { alreadySetUp, bookmarkLine, copyOutcome, eachTimeNeeds, eachTimeTitle, 
 import { useShell } from "@/shell/context";
 import { useHostName, useRead } from "@/websites/state";
 import { OwnSessions, SessionsLine } from "@/account/own-sessions";
+import { PeopleSection } from "@/account/people";
+import { customerOf, peopleRoute } from "@/lib/customer-people";
 
 // A customer's setup, which its link opens and which ends on a welcome, and
 // Account, the signed-in person's own sign-in for admins and customers
@@ -83,7 +85,7 @@ function AddToApp({ entry, username, qrTestId, keyTestId }: { entry: SetupSecret
   </div>;
 }
 
-function PasswordField({ id, label, value, onChange, error, hint, testId, autoComplete }: { id: string; label: string; value: string; onChange: (value: string) => void; error?: string; hint?: string; testId?: string; autoComplete: "new-password" | "current-password" }) {
+export function PasswordField({ id, label, value, onChange, error, hint, testId, autoComplete }: { id: string; label: string; value: string; onChange: (value: string) => void; error?: string; hint?: string; testId?: string; autoComplete: "new-password" | "current-password" }) {
   const [shown, setShown] = useState(false);
   const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
   return <Field data-invalid={error ? true : undefined}>
@@ -102,7 +104,7 @@ function PasswordField({ id, label, value, onChange, error, hint, testId, autoCo
 
 // One input for the current code, with its hint above it so the keyboard
 // and autofill do not cover it.
-function CodeField({ id, label, hint, value, onChange, error, testId }: { id: string; label: string; hint?: string; value: string; onChange: (value: string) => void; error?: string; testId: string }) {
+export function CodeField({ id, label, hint, value, onChange, error, testId }: { id: string; label: string; hint?: string; value: string; onChange: (value: string) => void; error?: string; testId: string }) {
   const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
   return <Field data-invalid={error ? true : undefined}>
     <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -114,7 +116,7 @@ function CodeField({ id, label, hint, value, onChange, error, testId }: { id: st
   </Field>;
 }
 
-const codeError = "Enter the 6-digit code your app shows now.";
+export const codeError = "Enter the 6-digit code your app shows now.";
 const tooShort = (value: string) => [...value].length < 12 ? "Use at least 12 characters. A few unrelated words work well." : undefined;
 
 // ---- Setup ------------------------------------------------------------------
@@ -714,7 +716,8 @@ export function CustomerAccount() {
         <h2 id="account-login" className="min-w-0 wrap-anywhere" data-testid="account-username">{name ? <bdi translate="no">{name}</bdi> : "Signed in with the access key"}</h2>
         {customer && <Badge variant="outline">Customer</Badge>}
       </div>
-      {customer && <div className="text-sm text-muted-foreground" data-testid="account-lost">Lost your phone or password? Ask {hostLabel(hostName)} for a new setup link.</div>}
+      {session.person && <div className="text-sm text-muted-foreground" data-testid="account-person">You sign in for <bdi className="text-foreground" translate="no">{customerOf(name)}</bdi> and reach its websites. Only its own login can add or remove people.</div>}
+      {customer && <div className="text-sm text-muted-foreground" data-testid="account-lost">Lost your phone or password? Ask {session.person ? <>whoever signs in as <bdi translate="no">{customerOf(name)}</bdi>, or {hostLabel(hostName)},</> : hostLabel(hostName)} for a new setup link.</div>}
       {session.view_as && <div className="text-sm text-muted-foreground" data-testid="account-view-as-note">Its password and authenticator app belong to <bdi translate="no">{session.view_as}</bdi>. Go back to your admin view to change yours.</div>}
       {!session.username && <div className="text-sm text-muted-foreground" data-testid="account-key-note">The access key has no password or authenticator app. Sign in with your admin username to change those.</div>}
       {(sessionsMode === "admin" || sessionsMode === "view-as") && <SessionsLine mode={sessionsMode} customer={session.view_as} />}
@@ -754,6 +757,7 @@ export function CustomerAccount() {
       <MethodRow testId="method-authenticator" icon={<Smartphone />} title="Authenticator app" state="Gives the 6-digit code"
         action={<Button variant="outline" onClick={() => openDialog("authenticator")} data-testid="open-new-authenticator">Move to a new phone</Button>} />
     </section>}
+    {own && customer && !session.person && shell.viewer.can(peopleRoute) && <PeopleSection session={session} className={section} />}
     {(sessionsMode === "customer" || sessionsMode === "customer-without-list") && <OwnSessions listed={sessionsMode === "customer"} />}
     {listed && <section className={section} aria-labelledby="account-websites">
       <h2 id="account-websites">Your websites</h2>

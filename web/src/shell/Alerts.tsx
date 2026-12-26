@@ -11,11 +11,12 @@ import { Switch } from "@/components/ui/switch";
 import { AlertsError, checkMinutes, deliveryLine, findingTone, fixLink, getAlerts, readRoute, saveAlerts, saveRoute, sendingLine, sendTestAlert, statusLine, testRoute, webhookHelp, webhookProblem, when, whatFailed, whatIsChecked } from "@/lib/alerts-api";
 import type { AlertsState, Finding } from "@/lib/alerts-api";
 import { useShell } from "@/shell/context";
+import { EmailAlerts } from "@/shell/EmailAlerts";
 import { useChange, useRead } from "@/websites/state";
 
 // Settings, Alerts: what needs attention now, with a link to the screen
 // that fixes each; where alerts go (one webhook address, never shown once
-// saved); on/off, Save, and a test. The wording, the checks and the
+// saved; by email, EmailAlerts.tsx); on/off, Save, and a test. The wording, the checks and the
 // requests are lib/alerts-api.ts; this file is layout.
 
 const linkClass = "inline-flex w-fit items-center gap-1 text-sm text-primary underline-offset-4 hover:underline";
@@ -85,11 +86,16 @@ export function AlertsSettings() {
   const [stale, setStale] = useState(false);
   const change = useChange<"save" | "test">();
   const input = useRef<HTMLInputElement | null>(null);
-  // The form takes what is saved when it loads and after a save.
+  // The form takes what is saved when it loads and after a save, and a save
+  // names that revision: what is read again since (the header's refresh, a
+  // test, a save of the email forms) may be another admin's, which must be
+  // refused (409) and not replaced.
   const adopt = useRef(true);
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!data || !adopt.current) return;
     adopt.current = false;
+    setRevision(data.revision);
     setEnabled(data.enabled);
     setMode("keep");
     setTyped("");
@@ -119,7 +125,7 @@ export function AlertsSettings() {
     const sentValue = value;
     const ok = await change.run("save", whatFailed.save, async () => {
       try {
-        return await saveAlerts(enabled, webhook, data.revision, viewer.session?.csrf_token ?? "");
+        return await saveAlerts(enabled, webhook, revision, viewer.session?.csrf_token ?? "");
       } catch (error) {
         if (error instanceof AlertsError) {
           if (error.field === "webhook") { refused = true; setServerWhy({ why: error.why, value: sentValue }); }
@@ -221,6 +227,7 @@ export function AlertsSettings() {
           <span className="flex min-w-0 flex-col"><span className="font-medium">{last.headline}</span><span className="text-muted-foreground wrap-anywhere">{last.reason}</span></span>
         </div>}
       </section>}
+      {canSave && <EmailAlerts onSaved={retry} />}
     </>}
   </section>;
 }

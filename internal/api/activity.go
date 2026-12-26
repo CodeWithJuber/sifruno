@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -58,6 +59,7 @@ type ActivityEntry struct {
 	Route     string            `json:"route" doc:"The route's pattern, with {names} where the address holds an id."`
 	IDs       map[string]string `json:"ids" doc:"The ids the address held, by the pattern's names (account_id, username, name, ...), and any the change's handler added."`
 	Variant   string            `json:"variant" doc:"A word that says which kind of this operation it was (suspended, active), when the operation has kinds; empty otherwise."`
+	Address   string            `json:"address" doc:"The internet address a sign-in came from; empty for a change."`
 	Status    int               `json:"status" doc:"The HTTP status answered."`
 	Count     int               `json:"count" doc:"How many times this same change was made in a row; at is the latest and since the first."`
 	Since     time.Time         `json:"since" doc:"When the first of count was made; the same as at when count is 1."`
@@ -70,9 +72,10 @@ type ActivityPage struct {
 }
 
 type activityInput struct {
-	Cursor string `query:"cursor" doc:"next_cursor of the page before; empty for the newest."`
-	Failed bool   `query:"failed" doc:"Only changes that were refused or failed."`
-	Limit  int    `query:"limit" minimum:"1" maximum:"200" default:"50" doc:"The most entries to answer, 1 to 200."`
+	Cursor  string `query:"cursor" doc:"next_cursor of the page before; empty for the newest."`
+	Failed  bool   `query:"failed" doc:"Only changes that were refused or failed."`
+	SignIns bool   `query:"sign_ins" doc:"The record of sign-ins instead: who signed in, when, how and from which address. A refused sign-in is not in it."`
+	Limit   int    `query:"limit" minimum:"1" maximum:"200" default:"50" doc:"The most entries to answer, 1 to 200."`
 }
 type activityOutput struct{ Body ActivityPage }
 
@@ -86,9 +89,13 @@ const (
 func registerActivity(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "get-activity", Method: http.MethodGet, Path: activityPath,
 		Summary:     "Who changed what, and when",
-		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). The changes the panel admitted, newest first, limit at a time (50 unless asked, at most 200); next_cursor asks for older ones, failed=true for only refused or failed ones. A change repeated in a row is one entry with a count. No body, query or header of a change is kept."},
+		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). The changes the panel admitted, newest first, limit at a time (50 unless asked, at most 200); next_cursor asks for older ones, failed=true for only refused or failed ones, sign_ins=true for who signed in instead, which is a record of its own. A change repeated in a row is one entry with a count. No body, query or header of a change is kept."},
 		func(ctx context.Context, in *activityInput) (*activityOutput, error) {
-			if o.Activity == nil {
+			store := o.Activity
+			if in.SignIns {
+				store = o.SignIns
+			}
+			if store == nil {
 				return nil, huma.Error503ServiceUnavailable(activityUnavailable)
 			}
 			// The second lock: the gate and the customer table already
@@ -108,7 +115,7 @@ func registerActivity(a huma.API, o Options) {
 			if limit < 1 || limit > activitylog.PageMax {
 				limit = 50
 			}
-			page, err := o.Activity.List(activitylog.Query{Before: before, Failed: in.Failed, Limit: limit})
+			page, err := store.List(activitylog.Query{Before: before, Failed: in.Failed, Limit: limit})
 			if err != nil {
 				return nil, huma.Error503ServiceUnavailable(activityUnreadable)
 			}
@@ -120,7 +127,7 @@ func registerActivity(a huma.API, o Options) {
 				}
 				out.Items = append(out.Items, ActivityEntry{ID: e.Seq, At: e.At, Actor: e.Actor, Token: e.Token, Admin: e.Admin, AccessKey: e.AccessKey,
 					TokenID: e.TokenID, TokenName: e.TokenName, Operation: e.Operation, Method: e.Method,
-					Route: e.Route, IDs: ids, Variant: e.Variant, Status: e.Status, Count: e.Times(), Since: e.First(), Skipped: e.Skipped})
+					Route: e.Route, IDs: ids, Variant: e.Variant, Address: e.Address, Status: e.Status, Count: e.Times(), Since: e.First(), Skipped: e.Skipped})
 			}
 			if page.Next != 0 {
 				out.NextCursor = strconv.FormatUint(page.Next, 10)
@@ -185,8 +192,12 @@ func noteActivityMinter(ctx context.Context) {
 // dropped. The Activity page has a sentence for each
 // ("operation:variant" in web/src/lib/activity-words.ts).
 var activityVariants = map[string][]string{
-	"set-website-state": {"suspended", "active"},
-	"set-account-state": {"suspended", "active"},
+	"set-website-state":   {"suspended", "active"},
+	"set-account-state":   {"suspended", "active"},
+	"save-outgoing-email": {"removed"},
+	"send-test-alert":     {"not-sent"},
+	"send-test-email":     {"not-sent", "unknown"},
+	"email-setup-link":    {"not-sent", "unknown"},
 }
 
 // noteActivityID adds to the change's entry an id its address does not
@@ -259,6 +270,7 @@ func (*discardWriter) WriteHeader(int)             {}
 // sessionActs reports whether a session route's change is made by the
 // session it carries. Signing in, a passkey sign-in and a customer's setup
 // from its link make a session; whatever cookie they carry is not who acts.
+// Those go to the record of sign-ins, once the operator says who signed in.
 func sessionActs(p string) bool {
 	switch p {
 	case "/api/v1/session/login", "/api/v1/session/passkey-login/begin", "/api/v1/session/passkey-login/finish",
@@ -273,10 +285,12 @@ func sessionActs(p string) bool {
 // after every route is registered.
 type activityRecorder struct {
 	store *activitylog.Store
-	mux   *routeMux
-	api   huma.API
-	once  sync.Once
-	ops   map[string]string
+	// address keeps where the request came from, for the record of sign-ins.
+	address bool
+	mux     *routeMux
+	api     huma.API
+	once    sync.Once
+	ops     map[string]string
 }
 
 func (rec *activityRecorder) operations() map[string]string {
@@ -353,6 +367,10 @@ func (rec *activityRecorder) record(r *http.Request, note *activityNote, status 
 	if !slices.Contains(activityVariants[operation], variant) {
 		variant = ""
 	}
-	rec.store.Record(activitylog.Entry{At: time.Now(), Actor: principal.Actor, Token: token,
+	from := ""
+	if rec.address {
+		from, _, _ = net.SplitHostPort(r.RemoteAddr)
+	}
+	rec.store.Record(activitylog.Entry{Address: from, At: time.Now(), Actor: principal.Actor, Token: token,
 		Admin: principal.Admin, AccessKey: principal.AccessKey, TokenID: principal.TokenID, TokenName: principal.TokenName, Operation: operation, Method: r.Method, Route: route, IDs: ids, Variant: variant, Status: status})
 }

@@ -12,6 +12,7 @@ import type { Resource } from "@/lib/api";
 import { AlertsSettings } from "@/shell/Alerts";
 import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
+import { CustomersPhp } from "@/shell/CustomersPhp";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
 import { pageById, serverTabs } from "@/shell/pages";
@@ -23,10 +24,12 @@ const HomeScreen = lazy(() => import("@/shell/Home").then((m) => ({ default: m.H
 const Trail = lazy(() => import("@/Tools").then((m) => ({ default: m.Trail })));
 const Budget = lazy(() => import("@/Tools").then((m) => ({ default: m.Budget })));
 const Access = lazy(() => import("@/Access"));
+const Admins = lazy(() => import("@/Admins").then((m) => ({ default: m.Admins })));
 const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.ApiTokens })));
 const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.Storage })));
 const NetworkResources = lazy(() => import("@/HostResources").then((m) => ({ default: m.NetworkResources })));
 const PanelPreview = lazy(() => import("@/PanelPreview"));
+const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
 const NewWebsite = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.NewWebsite })));
 const WebsiteJob = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.WebsiteJob })));
 const MoveWebsite = lazy(() => import("@/MoveWebsite").then((m) => ({ default: m.MoveWebsite })));
@@ -139,7 +142,8 @@ export function ActivityView() {
   </div>;
 }
 
-// Settings: Your business, Alerts, AI spending and Other settings, with the
+// Settings: Your business, Alerts, What customers may change, Panel address,
+// AI spending and Other settings, with the
 // list of them at the top (SettingsNav). Each section has the id its
 // address names (/settings#alerts) and a heading that can take focus.
 export function SettingsView() {
@@ -152,6 +156,7 @@ export function SettingsView() {
     <div className="flex min-w-0 flex-col gap-8">
       <YourBusiness />
       <AlertsSettings />
+      <CustomersPhp />
       <PanelAddress />
       <section id="ai-spending" aria-labelledby="ai-spending-heading" className="flex scroll-mt-20 flex-col gap-3">
         <div><h2 id="ai-spending-heading" tabIndex={-1} className="outline-none">AI spending</h2><div className="mt-1 text-sm text-muted-foreground">Paid AI work stops at this month's limit.</div></div>
@@ -161,7 +166,7 @@ export function SettingsView() {
       <nav id="other-settings" aria-labelledby="other-settings-heading" className="flex scroll-mt-20 flex-col gap-2">
         <h2 id="other-settings-heading" tabIndex={-1} className="outline-none">Other settings</h2>
         <ul role="list" className="flex flex-col">
-          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, API tokens"], ["backup-storage", "Backup storage and schedule"], ["email", "Where customers' email lives, and what this panel does for it"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
+          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, admins, API tokens"], ["backup-storage", "Backup storage and schedule"], ["email", "Where customers' email lives, and what this panel does for it"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
             <Link to={pageById(id).path} className="flex items-center gap-3 py-3 text-sm hover:text-primary">
               <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span></span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
@@ -179,8 +184,16 @@ export function SecurityView() {
   return <Access revision={revision} onStatus={onStatus} />;
 }
 
+// An admin's customers, or a reseller's own. The shell opens it to nobody
+// else; each keeps its own state, also when an admin goes back to its own view
+// here.
 export function CustomersView() {
-  return <Customers />;
+  const { viewer } = useShell();
+  return <Customers key={viewer.restricted ? "own" : "all"} mine={viewer.restricted} />;
+}
+
+export function PlansView() {
+  return <Plans />;
 }
 
 // Email: a customer's view or an admin's, by who is signed in.
@@ -201,6 +214,10 @@ export function CustomerSetupView() {
 // Where a link from the hosting control panel lands; the secret is in the address's #.
 export function CustomerSignInView() {
   return <CustomerSignIn />;
+}
+
+export function AdminsView() {
+  return <Admins />;
 }
 
 export function ApiTokensView() {

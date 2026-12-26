@@ -16,6 +16,7 @@ import { wordpressEmailNote } from "@/lib/website-email";
 import { formatWhen, getBackupStorage } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
 import { limitsAnchor } from "@/lib/site-limits";
+import { standingWords } from "@/lib/plans-api";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { diskUse } from "@/lib/site-tools-api";
@@ -30,6 +31,7 @@ import { LoadingState } from "@/shell/views";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
 import { DiskSection } from "@/websites/LimitsSection";
+import { ResourceUseSection } from "@/websites/ResourceUseSection";
 import { ChangeCustomersDialog } from "@/websites/ChangeCustomersDialog";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
@@ -410,7 +412,7 @@ export function WebsiteOverviewTab() {
       <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-activity`} data-testid="site-activity">
         <h3 id={`${ids}-activity`}>Recent activity</h3>
         <ol className="m-0 flex list-none flex-col gap-2 p-0">
-          {recentActivity(site, backups).map((item) => <li key={item.id} className="flex flex-col gap-1" data-testid="activity-item" data-kind={item.id} data-ok={String(item.ok)}>
+          {recentActivity(site, backups).map((item) => <li key={item.id} className="flex flex-col gap-1 wrap-anywhere" data-testid="activity-item" data-kind={item.id} data-ok={String(item.ok)}>
             <StatusLight fact={{ tone: item.ok ? "ok" : "problem", text: item.title, when: formatWhen(item.at, backups?.timezone ?? "") }} />
             {item.id === "access-not-applied" && <span className="ps-4 text-sm break-words text-muted-foreground" data-testid="activity-detail">{item.detail}</span>}
           </li>)}
@@ -418,6 +420,7 @@ export function WebsiteOverviewTab() {
         {backupsReading && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="activity-reading">Reading the backup history…</div>}
       </section>
     </div>
+    {!partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use") && <ResourceUseSection key={site.account_id} accountId={site.account_id} />}
     {canCheckUpdates && <WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} />}
     <DetailsSection />
   </TabBody>;
@@ -440,6 +443,7 @@ function DetailsSection() {
     <h3 id={`${ids}-heading`}>Details</h3>
     <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="website-facts-details">
       <dt className={fact}>Type</dt><dd className={value} data-testid="website-type">{site.kind === "php" ? "PHP website" : <>WordPress <span className="text-muted-foreground tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</dd>
+      {(site.plan || !viewer.restricted) && <><dt className={fact}>Plan</dt><dd className={`wrap-anywhere ${value}`} data-testid="website-plan">{site.plan ? <bdi>{site.plan.name}</bdi> : site.plan_unknown ? "Not known: the plans could not be read" : "Custom"}{site.plan?.standing && site.plan.standing !== "same" ? ` (${standingWords[site.plan.standing].toLowerCase()})` : ""}</dd></>}
       <dt className={fact}>Aliases</dt>
       <dd className={`wrap-anywhere ${value}`} data-testid="website-aliases">{site.aliases.length === 0 ? "None" : site.aliases.map((alias) => `${alias.name}${alias.https === "on" ? "" : " (http for now)"}`).join(", ")}</dd>
       <dt className={fact}>Redirects</dt>
@@ -506,7 +510,9 @@ export function WebsiteSettingsTab() {
       <DiskSection key={`${site.account_id}-${site.revision}`} site={site} announcer={announcer}
         onChanged={next => { if (replace(next)) { setIncreased(next); reloadUsage(); } }} onReload={() => { reload(); reloadUsage(); }} />}
     {siteActionsFor(viewer.can)
-      ? <SiteActions site={site} onChanged={replace} onPatch={patch} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
+      ? <SiteActions site={site} onChanged={replace}
+        // A plan can change the disk limit, which the header's meter reads apart.
+        onPlanChanged={(next) => { const kept = replace(next); if (kept) reloadUsage(); return kept; }} onPatch={patch} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
       // A customer's login, or an admin viewing as one: the PHP settings to
       // read, and who can change what this tab changes.
       : <>

@@ -36,13 +36,17 @@ import (
 	"sifruno/internal/mailmove"
 	"sifruno/internal/migrateverify"
 	"sifruno/internal/operator"
+	"sifruno/internal/outmail"
 	"sifruno/internal/panelcert"
 	"sifruno/internal/panelstate"
+	"sifruno/internal/phplimits"
 	"sifruno/internal/phpmyadmin"
+	"sifruno/internal/plans"
 	"sifruno/internal/securestate"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
+	"sifruno/internal/siteuse"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/tlshost"
 	"sifruno/internal/trail"
@@ -155,6 +159,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// How far customers may change their websites' PHP settings, set on
+	// Settings.
+	phpLimits, err := phplimits.Open(filepath.Join(dir, "php-limits"))
+	if err != nil {
+		return err
+	}
+	namedPlans, err := plans.Open(filepath.Join(dir, "plans"))
+	if err != nil {
+		return err
+	}
 	// The reason an admin gave when suspending a website, shown to its
 	// customer.
 	suspendNotes, err := suspendnote.Open(filepath.Join(dir, "suspend-notes"))
@@ -163,6 +177,12 @@ func run() error {
 	}
 	// The record of changes the Activity page shows an admin.
 	activity, err := activitylog.Open(filepath.Join(dir, "activity"))
+	if err != nil {
+		return err
+	}
+	// Who signed in, for the same page; inside the folder of the changes, so
+	// a copy of that folder holds both.
+	signIns, err := activitylog.Open(filepath.Join(dir, "activity", "sign-ins"))
 	if err != nil {
 		return err
 	}
@@ -512,6 +532,7 @@ func run() error {
 	var sitePhpMyAdmin api.PhpMyAdmin
 	if pma != nil {
 		sitePhpMyAdmin = pma
+		access.SetLoginEnded(pma.EndFor)
 	}
 	// A nil interface, not a nil *dbhost.LocalService: the API reads nil as
 	// "databases are not set up".
@@ -568,7 +589,31 @@ func run() error {
 	}
 	checks = append(checks, alerts.ServiceChecks(monitor)...)
 	alertEvaluator := alerts.NewEvaluator(alertStore, checks, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
-	server.Handler = api.New(api.Options{Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Alerts: alertEvaluator, SuspendNotes: suspendNotes, Activity: activity, PanelAddress: &panelAddress})
+	// Outgoing email: the admin's account, and alerts by email beside the
+	// webhook.
+	mailStore, err := outmail.Open(filepath.Join(dir, "outmail"))
+	if err != nil {
+		return err
+	}
+	mailer := outmail.NewMailer(mailStore)
+	alertMail, err := alerts.OpenEmail(filepath.Join(dir, "alerts"))
+	if err != nil {
+		return err
+	}
+	alertEvaluator.UseEmail(alertMail, mailer)
+	// CPU and memory use of each account, read from its cgroup by the panel
+	// itself. Its history is not worth stopping the panel for.
+	var resourceUse *siteuse.Monitor
+	if *accountsSocket != "" {
+		// An error of its own: this one must not become the panel's on the way
+		// out.
+		var recordErr error
+		resourceUse, recordErr = siteuse.New(siteuse.Config{Dir: filepath.Join(dir, "resource-use"), Accounts: hostaccounts.NewClient(*accountsSocket), Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
+		if recordErr != nil {
+			fmt.Fprintln(os.Stderr, "CPU and memory record: the history cannot be kept, so only current use is shown:", recordErr)
+		}
+	}
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -637,6 +682,20 @@ func run() error {
 		}()
 		defer func() { stop(); <-limitsDone }()
 	}
+	if resourceUse != nil {
+		useDone := make(chan struct{})
+		go func() { defer close(useDone); resourceUse.Run(ctx) }()
+		// The history is written once more as it stops, but a disk that does
+		// not answer never holds the stop up.
+		defer func() {
+			stop()
+			select {
+			case <-useDone:
+			case <-time.After(2 * time.Second):
+				fmt.Fprintln(os.Stderr, "CPU and memory record: the last readings may not have been written before the panel stopped")
+			}
+		}()
+	}
 	alertsDone := make(chan struct{})
 	go func() { defer close(alertsDone); alertEvaluator.Run(ctx) }()
 	defer func() { stop(); <-alertsDone }()
@@ -671,11 +730,11 @@ func run() error {
 	// entries of the requests just answered, but never hold a stop up for
 	// a disk that does not answer.
 	written := make(chan struct{})
-	go func() { activity.Sync(); close(written) }()
+	go func() { activity.Sync(); signIns.Sync(); close(written) }()
 	select {
 	case <-written:
 	case <-time.After(2 * time.Second):
-		fmt.Fprintln(os.Stderr, "activity record: the last changes may not have been written before the panel stopped")
+		fmt.Fprintln(os.Stderr, "activity record: the last changes or sign-ins may not have been written before the panel stopped")
 	}
 	return err
 }

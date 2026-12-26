@@ -47,13 +47,14 @@ const (
 	sessionMax    = 12 * time.Hour
 	keptIdle      = 24 * time.Hour
 	keptMax       = 7 * 24 * time.Hour
-	maxSessions   = 128
+	maxSessions   = 1024
 	maxLoginBytes = 2048
-	// Customers share the session table with admins, so they get at most
-	// three quarters of it, and each customer at most four sessions (a new
-	// sign-in ends that customer's oldest). Customers signing in cannot
-	// keep an admin out.
-	maxCustomerSessions    = 96
+	// Customers share the session table with admins, so 64 places are left
+	// for admins, and each customer login has at most four sessions (a new
+	// sign-in ends that login's oldest). Customers signing in cannot keep an
+	// admin out, and one customer with all its people (maxPeople) holds at
+	// most 44, so a few cannot keep the others out.
+	maxCustomerSessions    = 960
 	maxSessionsPerCustomer = 4
 )
 
@@ -69,6 +70,13 @@ type Session struct {
 	// ViewAs names the customer an admin is viewing the panel as. While it
 	// is set the session has only that customer's access.
 	ViewAs string `json:"view_as,omitempty"`
+	// Person is set for the session of a person a customer added, who
+	// reaches that customer's websites and does not manage its people.
+	Person bool `json:"person,omitempty"`
+	// Reseller is set for the session of a reseller's own login, and of an
+	// admin viewing the panel as it: the panel shows its Customers page then
+	// (customer_resellers.go).
+	Reseller bool `json:"reseller,omitempty"`
 	// Routes is set for a restricted session (a customer's, or an admin's
 	// while it views as a customer): the API routes it may use, as the API's
 	// customer table names them (SetCustomerRoutes). The panel shows only
@@ -155,6 +163,7 @@ type Manager struct {
 	publicAddress      atomic.Pointer[string]
 	websiteCheck       atomic.Pointer[WebsiteCheck]
 	customerRoutes     atomic.Pointer[[]string]
+	loginEnded         atomic.Pointer[func(string)]
 
 	// Sign-in links for a website's customer (sign_in_link.go): held in
 	// memory only, under signInMu, and limited like wrong setup links.
@@ -658,7 +667,8 @@ func DecodeObject(b []byte, target any) error {
 
 // Register serves the /api/v1/session routes. Every one refuses a request
 // that carries an Authorization header (sessionOnly): sign-in, sessions,
-// first-run setup, API tokens, customer logins and their setup links,
+// first-run setup, API tokens, the admins, customer logins, their people and
+// setup links,
 // viewing as a customer, and passkeys are for a person with a session. Credential
 // management added later belongs under this prefix too.
 func (m *Manager) Register(mux interface {
@@ -680,19 +690,37 @@ func (m *Manager) Register(mux interface {
 		{"GET /api/v1/session/tokens", m.listTokens},
 		{"POST /api/v1/session/tokens", m.createToken},
 		{"POST /api/v1/session/tokens/{id}/revoke", m.revokeToken},
-		{"GET /api/v1/session/customers", m.listCustomers},
-		{"POST /api/v1/session/customers", m.createCustomer},
-		{"POST /api/v1/session/customers/{username}/websites", m.setCustomerWebsites},
-		{"POST /api/v1/session/customers/{username}/profile", m.setCustomerProfile},
-		{"POST /api/v1/session/customers/{username}/state", m.setCustomerState},
-		{"POST /api/v1/session/customers/{username}/setup-link", m.newCustomerSetupLink},
-		{"POST /api/v1/session/customers/{username}/delete", m.deleteCustomer},
+		{"GET /api/v1/session/customers", customerRoute(m.askingAdmin, m.listCustomers)},
+		{"POST /api/v1/session/customers", customerRoute(m.askingAdmin, m.createCustomer)},
+		{"POST /api/v1/session/customers/{username}/websites", customerRoute(m.askingAdmin, m.setCustomerWebsites)},
+		{"POST /api/v1/session/customers/{username}/profile", customerRoute(m.askingAdmin, m.setCustomerProfile)},
+		{"POST /api/v1/session/customers/{username}/state", customerRoute(m.askingAdmin, m.setCustomerState)},
+		{"POST /api/v1/session/customers/{username}/setup-link", customerRoute(m.askingAdmin, m.newCustomerSetupLink)},
+		{"POST /api/v1/session/customers/{username}/delete", customerRoute(m.askingAdmin, m.deleteCustomer)},
+		{"POST /api/v1/session/customers/{username}/people", customerRoute(m.askingAdmin, m.addPersonForCustomer)},
+		{"POST /api/v1/session/customers/{username}/reseller", customerRoute(m.askingAdmin, m.setReseller)},
+		{"GET /api/v1/session/my-customers", customerRoute(m.askingReseller, m.listCustomers)},
+		{"POST /api/v1/session/my-customers", customerRoute(m.askingReseller, m.createCustomer)},
+		{"POST /api/v1/session/my-customers/{username}/websites", customerRoute(m.askingReseller, m.setCustomerWebsites)},
+		{"POST /api/v1/session/my-customers/{username}/profile", customerRoute(m.askingReseller, m.setCustomerProfile)},
+		{"POST /api/v1/session/my-customers/{username}/state", customerRoute(m.askingReseller, m.setCustomerState)},
+		{"POST /api/v1/session/my-customers/{username}/setup-link", customerRoute(m.askingReseller, m.newCustomerSetupLink)},
+		{"POST /api/v1/session/my-customers/{username}/delete", customerRoute(m.askingReseller, m.deleteCustomer)},
+		{"GET /api/v1/session/people", m.listPeople},
+		{"POST /api/v1/session/people/{username}/add", m.addPerson},
+		{"POST /api/v1/session/people/{username}/setup-link", m.newPersonSetupLink},
+		{"POST /api/v1/session/people/{username}/remove", m.removePerson},
 		{"POST /api/v1/session/customer-setup/begin", m.beginCustomerSetup},
 		{"POST /api/v1/session/customer-setup/finish", m.finishCustomerSetup},
 		{"POST /api/v1/session/sign-in-link/finish", m.finishSignInLink},
 		{"POST /api/v1/session/view-as", m.beginViewAs},
 		{"POST /api/v1/session/view-as/end", m.endViewAs},
 		{"POST /api/v1/session/admins/{username}/reset", m.resetAdminSignIn},
+		{"GET /api/v1/session/admins", m.listAdmins},
+		{"POST /api/v1/session/admins/{username}/add", m.addAdmin},
+		{"POST /api/v1/session/admins/{username}/setup-link", m.newAdminSetupLink},
+		{"POST /api/v1/session/admins/{username}/reset-sign-in", m.resetOtherAdmin},
+		{"POST /api/v1/session/admins/{username}/remove", m.removeAdmin},
 		{"POST /api/v1/session/password", m.changePassword},
 		{"POST /api/v1/session/authenticator/begin", m.beginAuthenticatorChange},
 		{"POST /api/v1/session/authenticator/finish", m.finishAuthenticatorChange},
@@ -768,6 +796,18 @@ func (m *Manager) login(w http.ResponseWriter, r *http.Request) {
 	m.startSession(w, r, username, customer, input.Remember)
 }
 
+// canSignInLocked reports whether the admin or customer login is set up and
+// turned on now. Called with adminMu held.
+func (m *Manager) canSignInLocked(username string, customer bool) bool {
+	if customer {
+		logins := m.customers.Load()
+		i, found := logins.find(username)
+		return found && logins.canSignIn(logins.Customers[i])
+	}
+	i, found := m.admins.find(username)
+	return found && m.admins.Admins[i].ready()
+}
+
 // startSession replaces any session the request carried with a new one, so a
 // session ID is never reused across a sign-in. kept is "Keep me signed in on
 // this device".
@@ -783,13 +823,14 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 		WriteError(w, 503, "operator_unavailable", "Operator session unavailable")
 		return
 	}
-	// A reset of this admin may have landed since its password or passkey
-	// was checked. Holding adminMu until the session is in the table means
-	// the reset either refuses it here or ends it with the others.
-	if !customer && username != "" {
+	// A reset, a removal or a turn-off of this login may have landed since its
+	// password or passkey was checked. Holding adminMu until the session is in
+	// the table means that change either refuses it here or ends it with the
+	// others.
+	if username != "" {
 		m.adminMu.Lock()
 		defer m.adminMu.Unlock()
-		if i, ok := m.admins.find(username); !ok || !m.admins.Admins[i].ready() {
+		if !m.canSignInLocked(username, customer) {
 			writeLoginChanged(w)
 			return
 		}
@@ -842,6 +883,11 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 		m.mu.Unlock()
 		WriteError(w, 503, "operator_unavailable", "Operator session unavailable")
 		return
+	}
+	if told, _ := r.Context().Value(signedInKey{}).(func(Principal)); told != nil {
+		if p, ok := m.principalFor(session); ok {
+			told(p)
+		}
 	}
 	writeJSON(w, m.publicSession(session, csrf))
 }

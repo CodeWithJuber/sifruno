@@ -20,6 +20,13 @@ export function sessionNames(items: readonly { id: string; created_at: string; c
   return names;
 }
 
+// The other admins whose sessions are in the list, in name order: signing
+// out everywhere else signs these people out too.
+export function otherAdmins(items: readonly { username?: string; current: boolean }[]): string[] {
+  const me = items.find((item) => item.current)?.username;
+  return [...new Set(items.flatMap((item) => item.username && item.username !== me ? [item.username] : []))].sort();
+}
+
 // A login's websites in one line: the first two names, then how many more.
 // Ids without a name (a website removed since) are counted as removed.
 export function websitesLine(ids: readonly string[], domainOf: (id: string) => string | undefined): { names: string[]; more: number; removed: number } {
@@ -99,6 +106,16 @@ export function loginWebsites(ids: readonly string[], siteOf: (id: string) => Li
 // (undefined): all stay, and the server drops those that are gone.
 export function changeableWebsites(ids: readonly string[], listed: readonly { account_id: string }[] | undefined): string[] {
   return listed ? ids.filter((id) => listed.some((site) => site.account_id === id)) : [...ids];
+}
+
+// The websites that are sent for the login: the ticked ones, and those it has
+// that the list does not show, since nobody unticked them. The server drops
+// what is gone, from a reseller's customers too. Without the gone ones it
+// would answer that a customer still has them, and no page could take them
+// away. At most max, the ticked ones first.
+export function websitesToSend(picked: readonly string[], has: readonly string[], listed: readonly { account_id: string }[] | undefined, max: number): string[] {
+  const shown = new Set([...picked, ...changeableWebsites(has, listed)]);
+  return [...picked, ...has.filter((id) => !shown.has(id))].slice(0, Math.max(max, picked.length));
 }
 
 // "3 websites", for a count beside the names.

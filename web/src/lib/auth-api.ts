@@ -4,9 +4,12 @@
 
 // role is "customer" for a site owner's login, which reaches only its own
 // websites; view_as names the customer an admin is viewing the panel as.
+// person: the login is one a customer added, not the customer's own.
+// reseller: the login (or the one an admin is viewing the panel as) may have
+// customers of its own.
 // routes comes with a restricted session: the API routes it may use, as the
 // server's customer table names them ("POST /api/v1/websites/sites/{account_id}/php").
-export interface AuthSession { authenticated: true; csrf_token: string; expires_at: string; username?: string; role?: "admin" | "customer"; view_as?: string; routes?: string[]; kept_signed_in?: boolean }
+export interface AuthSession { authenticated: true; csrf_token: string; expires_at: string; username?: string; role?: "admin" | "customer"; view_as?: string; routes?: string[]; kept_signed_in?: boolean; person?: boolean; reseller?: boolean }
 export interface SetupSecret { secret: string; otpauth_uri: string; expires_at: string }
 export interface CustomerSetupSecret extends SetupSecret { username: string }
 
@@ -23,14 +26,15 @@ function validSession(v: unknown): v is AuthSession {
   return object(v) && v.authenticated === true && text(v.csrf_token) && v.csrf_token.length === 43 && text(v.expires_at)
     && !Number.isNaN(Date.parse(v.expires_at)) && (v.username === undefined || name(v.username))
     && (v.role === undefined || v.role === "admin" || v.role === "customer") && (v.view_as === undefined || (name(v.view_as) && v.role !== "customer"))
-    && (v.role !== "customer" || name(v.username))
+    && (v.role !== "customer" || name(v.username)) && (v.person === undefined || (v.person === true && v.role === "customer"))
+    && (v.reseller === undefined || (v.reseller === true && (v.role === "customer" || v.view_as !== undefined) && v.person === undefined))
     && (v.routes === undefined || (Array.isArray(v.routes) && v.routes.length <= 512 && v.routes.every((r) => text(r) && r.length <= 200)));
 }
 function validSecret(v: unknown): v is SetupSecret {
   return object(v) && text(v.secret) && /^[A-Z2-7]{32}$/.test(v.secret) && text(v.otpauth_uri) && v.otpauth_uri.startsWith("otpauth://totp/") && text(v.expires_at);
 }
 
-async function request<T>(path: string, validate: (v: unknown) => v is T, options: { method?: "GET" | "POST"; body?: unknown; csrf?: string } = {}): Promise<T> {
+export async function request<T>(path: string, validate: (v: unknown) => v is T, options: { method?: "GET" | "POST"; body?: unknown; csrf?: string } = {}): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {

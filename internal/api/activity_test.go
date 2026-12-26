@@ -213,6 +213,121 @@ func TestActivityRecordsWhoChangedWhat(t *testing.T) {
 	wantEntry(t, a.newest(t), "local-operator", false, "operator-delete-customer", map[string]string{"username": "bakery"}, w.Code)
 }
 
+// Who signed in goes to a record of its own, with how and from which
+// address: only a sign-in that worked, and nothing of what was typed.
+func TestSignInsHaveARecordOfTheirOwn(t *testing.T) {
+	a := newActivityFixture(t)
+	dir := filepath.Join(a.dir, "sign-ins")
+	store := openActivity(t, dir)
+	o := a.options
+	o.SignIns = store
+	a.handler = New(o)
+	recorded := func() []activitylog.Entry {
+		t.Helper()
+		store.Sync()
+		page, err := store.List(activitylog.Query{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page.Items
+	}
+
+	cookie, csrf := websiteSignIn(t, a.siteFixture)
+	all := recorded()
+	if len(all) != 1 {
+		t.Fatalf("recorded %+v", all)
+	}
+	wantEntry(t, all[0], "local-operator", false, "operator-login", nil, 200)
+	if !all[0].AccessKey || all[0].Admin != "" || all[0].Address != "127.0.0.1" {
+		t.Fatalf("who and from where: %+v", all[0])
+	}
+
+	// A refused one is not kept, whatever session it carries, and neither
+	// is a look at the state of the sign-in.
+	wrong := strings.Repeat("Q", 43)
+	if w := websiteRequest(a.handler, "POST", "/api/v1/session/login", map[string]string{"access_key": wrong}, cookie, csrf); w.Code != 401 {
+		t.Fatalf("wrong key: %d", w.Code)
+	}
+	if w := websiteRequest(a.handler, "POST", "/api/v1/session/customer-setup/begin", map[string]string{"token": wrong}, cookie, csrf); w.Code == 200 {
+		t.Fatal("a made-up setup link works")
+	}
+	websiteRequest(a.handler, "GET", "/api/v1/session", nil, cookie, "")
+	if got := recorded(); len(got) != 1 {
+		t.Fatalf("recorded %+v", got)
+	}
+
+	// A customer's setup from its link signs it in; the first step does not.
+	remote := operator.Remote(a.handler, []string{"panel.example.test"})
+	request := func(method, path string, body any, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		return remoteRequest(remote, method, path, body, cookie, csrf)
+	}
+	customerCookie, _ := customerSession(t, a.siteFixture, cookie, csrf, "bakery", request, a.site.AccountID)
+	all = recorded()
+	if len(all) != 2 {
+		t.Fatalf("recorded %+v", all)
+	}
+	wantEntry(t, all[0], "customer:bakery", false, "operator-customer-setup-finish", nil, 200)
+	if all[0].Address != "198.51.100.7" || all[0].AccessKey {
+		t.Fatalf("who and from where: %+v", all[0])
+	}
+	// The session in the request is not who signed in.
+	if w := websiteRequest(a.handler, "POST", "/api/v1/session/login", map[string]string{"access_key": a.key}, customerCookie, ""); w.Code != 200 {
+		t.Fatalf("sign in over a customer's session: %d %s", w.Code, w.Body.String())
+	}
+	if e := recorded()[0]; e.Actor != "local-operator" || !e.AccessKey {
+		t.Fatalf("who: %+v", e)
+	}
+	cookie, csrf = websiteSignIn(t, a.siteFixture)
+
+	// The changes have none of them, and the sign-ins no change.
+	for _, e := range a.recorded(t) {
+		if !sessionActs(strings.ReplaceAll(e.Route, "{username}", "x")) || e.Address != "" {
+			t.Fatalf("a sign-in among the changes: %+v", e)
+		}
+	}
+	if w := websiteRequest(a.handler, "POST", "/api/v1/session/customers/bakery/state", map[string]any{"disabled": true}, cookie, csrf); w.Code != 200 {
+		t.Fatalf("turn off: %d %s", w.Code, w.Body.String())
+	}
+	if e := recorded()[0]; e.Operation != "operator-login" {
+		t.Fatalf("a change among the sign-ins: %+v", e)
+	}
+
+	// The same route reads both, for an admin alone.
+	var page, changes ActivityPage
+	w := websiteRequest(a.handler, "GET", activityPath+"?sign_ins=true", nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Items) != len(recorded()) {
+		t.Fatalf("read: %d %s", w.Code, w.Body.String())
+	}
+	if first := page.Items[len(page.Items)-1]; first.Address != "127.0.0.1" || first.Operation != "operator-login" || !first.AccessKey {
+		t.Fatalf("read %+v", first)
+	}
+	a.recorded(t) // the change is on disk
+	w = websiteRequest(a.handler, "GET", activityPath, nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &changes) != nil || len(changes.Items) == 0 || changes.Items[0].Operation != "operator-customer-state" || changes.Items[0].Address != "" {
+		t.Fatalf("changes: %d %s", w.Code, w.Body.String())
+	}
+	customerCookie, _ = customerSession(t, a.siteFixture, cookie, csrf, "florist", request, a.site.AccountID)
+	if w := websiteRequest(a.handler, "GET", activityPath+"?sign_ins=true", nil, customerCookie, ""); w.Code != 403 || problem(w) != "customer_not_allowed" {
+		t.Fatalf("customer: %d %s", w.Code, w.Body.String())
+	}
+	off := New(a.options)
+	if w := websiteRequest(off, "GET", activityPath+"?sign_ins=true", nil, cookie, ""); w.Code != 503 {
+		t.Fatalf("no store: %d", w.Code)
+	}
+
+	// The file holds nothing that was typed or handed out.
+	store.Sync()
+	raw, err := os.ReadFile(filepath.Join(dir, "activity.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, secret := range map[string]string{"access key": a.key, "wrong key": wrong, "password": customerTestPassword, "cookie": cookie.Value, "CSRF": csrf} {
+		if strings.Contains(string(raw), secret) {
+			t.Errorf("the record holds the %s", name)
+		}
+	}
+}
+
 // No body, query string or header of a change reaches the record, nor any
 // part of a token, cookie or CSRF value.
 func TestActivityKeepsNoBodiesQueriesOrHeaders(t *testing.T) {

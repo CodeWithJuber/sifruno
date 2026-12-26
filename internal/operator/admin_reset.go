@@ -17,6 +17,9 @@ import (
 // link, so a crash leaves one or the other. A link that expires unused locks
 // nobody out: the access key still signs in, and another reset makes another
 // link.
+//
+// The setup links of other admins who are still waiting end in the same write,
+// as when an admin resets another (admin_manage.go).
 
 type adminReset struct {
 	Username  string    `json:"username"`
@@ -84,16 +87,31 @@ func (m *Manager) saveAdminReset(w http.ResponseWriter, username string, link se
 		WriteError(w, 404, "admin_not_found", "No admin has that username, so nothing changed. The admins on this panel: "+strings.Join(names, ", ")+".")
 		return false
 	}
-	next := m.admins
-	next.Admins = slices.Clone(m.admins.Admins)
+	next := m.admins.clone()
+	next.endSetupLinks(m.now())
 	next.Admins[i] = adminRecord{Username: username, CreatedAt: next.Admins[i].CreatedAt, Setup: &link}
 	if err := saveAdmins(m.dir, next); err != nil {
 		WriteError(w, 503, "operator_unavailable", "The reset could not be saved on the server, so nothing changed. Check the panel's disk, then try again.")
 		return false
 	}
 	m.admins = next
-	// An authenticator secret issued for an earlier link is for that link.
+	m.endAdminLocked(username)
+	return true
+}
+
+// endAdminLocked ends everything a reset or removed admin has open: a setup
+// half done from an earlier link, whose authenticator secret is for that link
+// only, its sessions, what it began in them, and phpMyAdmin. A setup half done from any
+// other admin's link that has ended goes too. Called with adminMu held, after
+// the admins without that login are saved.
+func (m *Manager) endAdminLocked(username string) {
 	m.dropPendingLocked(username)
+	now := m.now()
+	for _, a := range m.admins.Admins {
+		if a.Setup != nil && !now.Before(a.Setup.ExpiresAt) {
+			m.dropPendingLocked(a.Username)
+		}
+	}
 	m.mu.Lock()
 	for id, s := range m.active {
 		if !s.customer && s.username == username {
@@ -104,7 +122,7 @@ func (m *Manager) saveAdminReset(w http.ResponseWriter, username string, link se
 	}
 	m.mu.Unlock()
 	m.saveSoon()
-	return true
+	m.endOutside(adminLogin(username))
 }
 
 // finishAdminReset gives a reset admin its new login and retires the link.
@@ -119,8 +137,7 @@ func (m *Manager) finishAdminReset(w http.ResponseWriter, username, hash string,
 		WriteError(w, 404, "setup_link_invalid", setupLinkWrong)
 		return false
 	}
-	next := m.admins
-	next.Admins = slices.Clone(m.admins.Admins)
+	next := m.admins.clone()
 	record := &next.Admins[i]
 	record.Password, record.TOTP, record.Setup = password, totp, nil
 	if err := saveAdmins(m.dir, next); err != nil {

@@ -2,6 +2,7 @@ package hostaccounts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,8 +27,7 @@ import (
 //
 //	mail/BOX/...    the messages, root's, 0600 in folders of 0700
 //	shadow          the hashes of the mailboxes' passwords
-//	aliases         where the domain's other addresses lead
-//	domain_aliases  the domain that its unknown addresses go to
+//	forwards.json   fileForwards, where the domain's other addresses lead
 //	mail.json       mailFile, the mailboxes and their sizes
 //
 // shadow is a credential, and here one that is kept: over SSH it is read again
@@ -109,14 +109,63 @@ func newest(boxes ...cpmove.MailBox) *time.Time {
 
 // The small files beside the mail, by their names in the migration's folder.
 const (
-	mailPartShadow        = "shadow"
-	mailPartAliases       = "aliases"
-	mailPartDomainAliases = "domain_aliases"
+	mailPartShadow   = "shadow"
+	mailPartForwards = "forwards.json"
 )
 
+// fileForwards is what the file says of the domain's forwarders, as it is kept
+// beside the mail. The file's own lines are not kept, not even for root: a
+// forwarder to a program is written as its command, which can hold a secret
+// (cpsource.Forward).
+type fileForwards struct {
+	Unread     []string           `json:"unread"`
+	Forwarders []cpsource.Forward `json:"forwarders"`
+	Default    cpsource.Forward   `json:"default"`
+	DomainTo   string             `json:"domain_to"`
+}
+
+// readFileForwards reads the copies of cPanel's two files, each nil when the
+// backup has none. What answers by itself stands among the forwarders there, as
+// a program, and mailing lists are not read, so both parts are unread.
+func readFileForwards(aliases, domainAliases []byte, domain string) fileForwards {
+	out := fileForwards{Unread: []string{}, Forwarders: []cpsource.Forward{}}
+	fallback, err := false, error(nil)
+	if aliases != nil {
+		out.Forwarders, out.Default, fallback, err = cpsource.ParseAliases(aliases, domain)
+	}
+	if err != nil || aliases == nil {
+		out.Unread = append(out.Unread, OldPartForwarders)
+	}
+	if !fallback {
+		out.Unread = append(out.Unread, OldPartDefault)
+	}
+	if domainAliases != nil {
+		out.DomainTo, err = cpsource.ParseDomainAlias(domainAliases, domain)
+	}
+	if err != nil || domainAliases == nil {
+		out.Unread = append(out.Unread, OldPartDomain)
+	}
+	out.Unread = append(out.Unread, OldPartAutoresponders, OldPartLists)
+	for i, f := range out.Forwarders {
+		out.Forwarders[i] = addressesOnly(f)
+	}
+	out.Default = addressesOnly(out.Default)
+	return out
+}
+
+// addressesOnly drops what is no address from f.To: whatever has an @ in it is
+// there, also a command in quotes that stands between addresses.
+func addressesOnly(f cpsource.Forward) cpsource.Forward {
+	all := len(f.To)
+	if f.To = slices.DeleteFunc(f.To, func(to string) bool { return !validForwardAddress(to) }); len(f.To) < all {
+		f.Kind = cpsource.ForwardUnknown
+	}
+	return f
+}
+
 // unpackedMail is what a file had, and whether it is of any use for domain:
-// a mailbox, or at the least a forwarder.
-func unpackedMail(mail *cpmove.Mail, domain string) (mailFile, error) {
+// a mailbox, or at the least a forwarder. forwards is how many it has.
+func unpackedMail(mail *cpmove.Mail, forwards int, domain string) (mailFile, error) {
 	boxes, err := cpsource.ShadowMailboxes(mail.Shadow)
 	switch {
 	case errors.Is(err, cpsource.ErrTooManyMailboxes):
@@ -124,8 +173,7 @@ func unpackedMail(mail *cpmove.Mail, domain string) (mailFile, error) {
 	case !mail.Owned:
 		return mailFile{}, &MigrationError{Step: "mail_file", Detail: "The account " + mail.User + " in the backup file does not have the domain " + domain + ". What is needed is a backup of the account that has it."}
 	}
-	forwards, _, _, _ := cpsource.ParseAliases(mail.Aliases, domain)
-	if len(mail.Boxes) == 0 && len(boxes) == 0 && len(forwards) == 0 {
+	if len(mail.Boxes) == 0 && len(boxes) == 0 && forwards == 0 {
 		return mailFile{}, &MigrationError{Step: "mail_file", Detail: "The backup file has no mailbox of " + domain + ": the account " + mail.User + " has none there, or the backup was made without its mail. What is needed is a full account backup (in cPanel: Files, Backup)."}
 	}
 	home := mail.Home
@@ -292,32 +340,14 @@ func (s *store) readMailFile(m migrationRecord) (oldMail, error) {
 	return out, nil
 }
 
-// mailFileForwards is readOldForwards for a backup file. What answers by
-// itself stands among the forwarders there, as a program, and mailing lists are
-// not read, so both parts are unread.
+// mailFileForwards is readOldForwards for a backup file.
 func (s *store) mailFileForwards(m migrationRecord) oldForwards {
-	out := oldForwards{unread: []string{}}
-	domain := m.MailFile.Domain
-	aliases, err := s.migrate.MailFilePart(m, mailPartAliases)
-	fallback := false
-	if err == nil && aliases != nil {
-		out.forwarders, out.catchAll, fallback, err = cpsource.ParseAliases(aliases, domain)
+	var kept fileForwards
+	raw, err := s.migrate.MailFilePart(m, mailPartForwards)
+	if err != nil || json.Unmarshal(raw, &kept) != nil {
+		return oldForwards{unread: []string{OldPartForwarders, OldPartDefault, OldPartDomain, OldPartAutoresponders, OldPartLists}}
 	}
-	if err != nil || aliases == nil {
-		out.unread = append(out.unread, OldPartForwarders)
-	}
-	if !fallback {
-		out.unread = append(out.unread, OldPartDefault)
-	}
-	other, err := s.migrate.MailFilePart(m, mailPartDomainAliases)
-	if err == nil && other != nil {
-		out.domainTo, err = cpsource.ParseDomainAlias(other, domain)
-	}
-	if err != nil || other == nil {
-		out.unread = append(out.unread, OldPartDomain)
-	}
-	out.unread = append(out.unread, OldPartAutoresponders, OldPartLists)
-	return out
+	return oldForwards{unread: kept.Unread, forwarders: kept.Forwarders, catchAll: kept.Default, domainTo: kept.DomainTo}
 }
 
 // mailFileEnded is a finished migration of this kind, in the broker's words.

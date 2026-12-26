@@ -1300,7 +1300,7 @@ PY
     user="$(kept user)"
     step "What the broker took out of the backup file"
     echo "  $(cd "$folder" && find . -mindepth 1 -maxdepth 1 | sort | paste -sd ' ' -), $(du -sh "$folder" | cut -f 1) in all"
-    check "the domain's mail, its hashes and its forwarders, and not the file" test "$(cd "$folder" && find . -mindepth 1 -maxdepth 1 | sort | paste -sd ' ' -)" = "./aliases ./domain_aliases ./mail ./mail.json ./shadow"
+    check "the domain's mail, its hashes and its forwarders, and not the file" test "$(cd "$folder" && find . -mindepth 1 -maxdepth 1 | sort | paste -sd ' ' -)" = "./forwards.json ./mail ./mail.json ./shadow"
     check "it lies beside the broker's state, which updates keep copies of, in a folder that is root's alone" test "$(stat -c '%U:%G %a' "$UNPACKED")" = "root:root 700" -a ! -e "$STATE/migrate/$3"
     check "files and folders alone, all of them root's and closed to others" test "$(find "$folder" ! \( -user root -group root \( -type d -perm 0700 -o -type f -perm 0600 \) \) 2>&1 | wc -l)" = 0
     for name in info sales former; do

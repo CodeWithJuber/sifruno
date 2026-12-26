@@ -30,10 +30,10 @@ import (
 const (
 	mailFileFolder  = "mail"
 	mailFileSummary = "mail.json"
-	// maxMailFileSummary bounds it: cpsource.MaxMailboxes, twice.
-	maxMailFileSummary = 8 << 20
-	// maxMailFilePart bounds each of the small files, as cpmove does.
-	maxMailFilePart = 1 << 20
+	// maxMailFilePart bounds each of the small files: the summary has at most
+	// cpsource.MaxMailboxes mailboxes, twice, the forwarders lead to at most
+	// cpsource.MaxDestinations addresses, and cpmove bounds the shadow file.
+	maxMailFilePart = 8 << 20
 	// mailRoomEvery is after how many bytes the free space is looked at. A
 	// file and a folder count mailEntryBytes besides, so that is after so many
 	// of them too.
@@ -89,15 +89,20 @@ func (m *migrator) SaveMailFile(ctx context.Context, id, domain string, size int
 	default:
 		return mailFile{}, mailFileFailure(err)
 	}
-	file, err := unpackedMail(mail, domain)
+	forwards := readFileForwards(mail.Aliases, mail.DomainAliases, domain)
+	file, err := unpackedMail(mail, len(forwards.Forwarders), domain)
 	if err != nil {
 		return mailFile{}, err
 	}
 	summary, err := json.Marshal(file)
-	if err != nil || len(summary) > maxMailFileSummary {
+	if err != nil || len(summary) > maxMailFilePart {
 		return mailFile{}, ErrUnavailable
 	}
-	for name, data := range map[string][]byte{mailPartShadow: mail.Shadow, mailPartAliases: mail.Aliases, mailPartDomainAliases: mail.DomainAliases, mailFileSummary: summary} {
+	leads, err := json.Marshal(forwards)
+	if err != nil || len(leads) > maxMailFilePart {
+		return mailFile{}, ErrUnavailable
+	}
+	for name, data := range map[string][]byte{mailPartShadow: mail.Shadow, mailPartForwards: leads, mailFileSummary: summary} {
 		if data == nil {
 			continue
 		}
@@ -400,7 +405,7 @@ func (m *migrator) ReadMailFile(rec migrationRecord) (file mailFile, err error) 
 			return mailFile{}, ErrMailMoveEnded
 		}
 	}
-	raw, err := m.mailPart(rec, mailFileSummary, maxMailFileSummary)
+	raw, err := m.mailPart(rec, mailFileSummary, maxMailFilePart)
 	if err != nil || json.Unmarshal(raw, &file) != nil || file.User != rec.MailFile.User {
 		return mailFile{}, ErrUnavailable
 	}

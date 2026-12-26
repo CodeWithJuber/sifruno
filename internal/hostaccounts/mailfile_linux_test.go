@@ -601,6 +601,9 @@ func TestMailFileOnTheDisk(t *testing.T) {
 					return err
 				}
 				hashes[path] = strings.Contains(string(raw), "SaltOfInfo")
+				if strings.Contains(string(raw), "answer secret") {
+					t.Errorf("%s has the command of a forwarder", path)
+				}
 			} else if st := info.Sys().(*syscall.Stat_t); st.Blocks != 0 || info.Size() != large || info.ModTime().Unix() != 1_700_000_900 {
 				t.Errorf("the large message: %d blocks, %d bytes, %v", st.Blocks, info.Size(), info.ModTime())
 			}
@@ -616,7 +619,7 @@ func TestMailFileOnTheDisk(t *testing.T) {
 			t.Errorf("%s has a hash: %v", path, has)
 		}
 	}
-	if len(files) != 12 || !slices.Contains(files, "mail/info/.Projekte.B&APw-ro/cur/1700000005.M1P1.old:2,S") {
+	if len(files) != 11 || !slices.Contains(files, "mail/info/.Projekte.B&APw-ro/cur/1700000005.M1P1.old:2,S") {
 		t.Errorf("%d %q", len(files), files)
 	}
 	if strings.Contains(log.String(), "SaltOf") {
@@ -1083,6 +1086,34 @@ func TestMailFileForwarding(t *testing.T) {
 	p.connectFile(t, mailBackup(t, slices.DeleteFunc(p.accountEntries(), func(e mailEntry) bool { return strings.Contains(e.name, "/va") })...))
 	if f = p.look(t).Forwarding; f == nil || !slices.Equal(f.Unread, []string{OldPartForwarders, OldPartDefault, OldPartDomain, OldPartAutoresponders, OldPartLists}) || len(f.Forwarders) != 0 {
 		t.Fatalf("%+v", f)
+	}
+}
+
+// Of a forwarder to a program only that there is one lies on the disk, also
+// when its command stands in quotes among addresses and has an @ in it.
+func TestMailFileKeepsNoCommand(t *testing.T) {
+	p, disk := filePeer(t)
+	lines := "*: someone@example.org, \"|/bin/answer --from me@example.org hidden\", :fail: hidden\n" +
+		"both@fixture.test: someone@example.org, \"|/bin/answer --from me@example.org hidden\"\n" +
+		"plain@fixture.test: someone@example.org\n" +
+		"tickets@fixture.test: \"|/bin/answer --token hidden\"\n"
+	entries := slices.DeleteFunc(p.accountEntries(), func(e mailEntry) bool { return strings.Contains(e.name, "/va") })
+	p.connectFile(t, mailBackup(t, append(entries, mailEntry{name: fileTop + "va/fixture.test", body: lines})...))
+	raw, err := os.ReadFile(filepath.Join(disk.mail, p.migration, mailPartForwards))
+	if err != nil || strings.Contains(string(raw), "hidden") || !strings.Contains(string(raw), "someone@example.org") {
+		t.Fatalf("%s %v", raw, err)
+	}
+	f := p.look(t).Forwarding
+	if f == nil || f.Default == nil || f.Default.Status != OldForwardStays || f.Default.Why != cpsource.ForwardUnknown || !slices.Equal(f.Unread, []string{OldPartDomain, OldPartAutoresponders, OldPartLists}) {
+		t.Fatalf("%+v %+v", f, f.Default)
+	}
+	var got []string
+	for _, one := range f.Forwarders {
+		got = append(got, strings.TrimSpace(one.Name+" "+one.Status+" "+one.Why))
+	}
+	slices.Sort(got)
+	if want := []string{"both stays unknown", "plain free", "tickets stays program"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }
 

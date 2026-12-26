@@ -2291,7 +2291,7 @@ is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
 | --- | --- |
 | `mail/<mailbox>/` | the messages below `homedir/mail/<domain>/` |
 | `shadow` | `homedir/etc/<domain>/shadow`, the hashes of the passwords |
-| `aliases`, `domain_aliases` | `va/<domain>` and `vad/<domain>`, its forwarders |
+| `forwards.json` | `va/<domain>` and `vad/<domain>`, its forwarders: names and addresses, and of a program only that there is one, since its command can hold a secret |
 | `mail.json` | what was found: the mailboxes, their sizes and forms |
 
 - **`shadow` is a credential that is kept**, unlike over SSH, because nobody can

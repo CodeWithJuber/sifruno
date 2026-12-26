@@ -160,7 +160,8 @@ start_broker() {
   systemctl reset-failed sifruno-broker-proof 2>/dev/null
   systemd-run --quiet --unit sifruno-broker-proof --collect \
     "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"
-  for _ in $(seq 1 120); do curl -s -o /dev/null --unix-socket "$SOCKET" http://unix/ && return; sleep 1; done
+  # The broker answers the panel's user alone, and hangs up on everybody else.
+  for _ in $(seq 1 120); do runuser -u sifpanel -- curl -s -o /dev/null --max-time 10 --unix-socket "$SOCKET" http://unix/ && return; sleep 1; done
   return 1
 }
 

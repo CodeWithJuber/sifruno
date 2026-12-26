@@ -347,11 +347,13 @@
   with Disconnect, with Finish or after 24 hours. Updates, rollbacks and server
   backups do not copy it. The page says from when the newest message is, since
   later mail is not in the file; a newer file adds what is not here yet. A
-  message that somebody copied to another folder comes in both. The new route
-  is `POST /api/v1/websites/sites/{id}/email/move/file`, for admins only.
-  Before going back to an older release press Disconnect: its broker refuses
-  every move while a backup file is connected. (Needs human review: root
-  broker, credentials.)
+  message that lies in two folders, or in two mailboxes of the domain, comes in
+  both. One of which the file has only a link into another domain's mail is
+  counted and named as not copied. The new route is
+  `POST /api/v1/websites/sites/{id}/email/move/file`, for admins only. Before
+  going back to an older release press Disconnect, and wait until
+  `/var/lib/sifruno-mailfile` is empty: its broker refuses every move while a
+  backup file is connected. (Needs human review: root broker, credentials.)
 
 ### Changed
 

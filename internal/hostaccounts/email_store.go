@@ -707,6 +707,7 @@ func (s *store) disableEmail(ctx context.Context, id string, in DisableEmailInpu
 	}
 	if !hosted {
 		// A broker stopped after the removal left the record.
+		s.mailMoveForget(id, domain, "")
 		if s.removeEmailAllowance(id) != nil {
 			return EmailDomain{}, ErrUnavailable
 		}
@@ -716,6 +717,7 @@ func (s *store) disableEmail(ctx context.Context, id string, in DisableEmailInpu
 	if err = s.emailJournaled(event, func() error { return s.destroyMailDomain(work, d) }); err != nil {
 		return EmailDomain{}, err
 	}
+	s.mailMoveForget(id, domain, "")
 	if s.removeEmailAllowance(id) != nil {
 		return EmailDomain{}, ErrUnavailable
 	}
@@ -809,6 +811,8 @@ func (s *store) createMailbox(ctx context.Context, id string, in CreateMailboxIn
 	if !ok || mailboxTotalMB(boxes)+uint64(in.QuotaMB) > uint64(allowance) {
 		return EmailDomain{}, ErrEmailAllowance
 	}
+	// One of this name that a move made is gone.
+	s.mailMoveForget(id, r.Account.Domain, in.Name)
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_created", Mailbox: in.Name, SizeMB: in.QuotaMB, Actor: actor}
 	if err = s.emailJournaled(event, func() error {
 		return s.mail.CreateMailbox(work, d.ID, in.Name, in.Password, uint64(in.QuotaMB)*bytesPerMiB)
@@ -833,7 +837,12 @@ func (s *store) setMailboxPassword(ctx context.Context, id string, in MailboxPas
 		return EmailDomain{}, err
 	}
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_password", Mailbox: in.Name, Actor: actor}
+	undo, err := s.mailMoveSettled(id, r.Account.Domain, in.Name)
+	if err != nil {
+		return EmailDomain{}, ErrUnavailable
+	}
 	if err = s.emailJournaled(event, func() error { return s.mail.SetPassword(work, box.ID, in.Password) }); err != nil {
+		undo()
 		return EmailDomain{}, err
 	}
 	return s.readEmail(work, r)
@@ -896,6 +905,7 @@ func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxIn
 	if err = s.emailJournaled(event, func() error { return s.mail.DestroyAccounts(work, []string{m.boxes[i].ID}) }); err != nil {
 		return EmailDomain{}, err
 	}
+	s.mailMoveForget(id, r.Account.Domain, in.Name)
 	return s.readEmail(work, r)
 }
 
@@ -1191,7 +1201,8 @@ func (s *store) suspendMailboxes(ctx context.Context, domainID string, suspended
 
 // emailFollower puts right the mailboxes a suspend or resume did not reach
 // because Stalwart, or the broker itself, had stopped: without it, a website
-// suspended for sending spam could go on sending. It looks at every account
+// suspended for sending spam could go on sending. It also shuts the mailboxes
+// whose move here was cut off (mailMoveFollow). It looks at every account
 // with email when the broker starts, after each step that failed, and every
 // retry while one is left.
 type emailFollower struct {
@@ -1246,7 +1257,9 @@ func (f *emailFollower) follow(ctx context.Context, s *store) bool {
 		}
 		if e == nil {
 			s.emailMu.Lock()
-			_, e = s.mailboxesFollow(ctx, one)
+			if _, e = s.mailboxesFollow(ctx, one); e == nil {
+				e = s.mailMoveFollow(ctx, one)
+			}
 			s.emailMu.Unlock()
 		}
 		if e != nil && err == nil {
@@ -1256,7 +1269,7 @@ func (f *emailFollower) follow(ctx context.Context, s *store) bool {
 	switch {
 	case ctx.Err() != nil:
 	case err != nil && !f.failed:
-		logFailure("email", id, "suspend or resume the mailboxes with their account (tried again every minute)", err)
+		logFailure("email", id, "suspend or resume the mailboxes with their account, or shut one whose move here was cut off (tried again every minute)", err)
 	case err == nil && f.failed:
 		logFailure("email", "-", "the mailboxes match their accounts again", nil)
 	}

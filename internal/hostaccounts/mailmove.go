@@ -3,10 +3,178 @@ package hostaccounts
 import (
 	"fmt"
 	"io"
+	"slices"
+	"time"
+	"unicode/utf8"
 )
 
 // Moving an account's mailboxes from the cPanel server its website came
-// from: they are made here with the passwords people already have.
+// from. A look reads, over the root SSH of a migration (migrate.go), which
+// addresses of the account's own domain the old server has; bringing them
+// makes mailboxes here with the passwords people already have. Their mail is
+// not copied yet. The old server is only read.
+//
+// A password comes along as the hash the old server keeps, which is a
+// credential. It is in the broker's memory during one request, on its way
+// from the SSH connection into a request to the mail server on this machine:
+// never in an argument, a file, a log, an error, a journal or an answer. The
+// caller hears only that the old password can come along.
+//
+// Stalwart takes a text it does not know as a hash as the password itself.
+// So a hash must have one of the forms it was seen to know
+// (cpsource.PasswordHash), and after one is set, the hash's text must not
+// open the mailbox; a mailbox it opens gets a random password at once.
+//
+// A password is set only in a mailbox this move made: the record keeps
+// Stalwart's id of each, which a mailbox made later under the same name does
+// not have.
+
+const (
+	// maxBring bounds the mailboxes one request brings.
+	maxBring = 20
+	// mailMoveSourceTimeout bounds what one request reads of the old server.
+	mailMoveSourceTimeout = 2 * time.Minute
+	// mailMoveTimeout bounds a whole request that brings mailboxes.
+	mailMoveTimeout = mailMoveSourceTimeout + 5*time.Minute
+	// maxMailMoveAnswer is the client's bound on a look: cpsource.MaxMailboxes
+	// addresses.
+	maxMailMoveAnswer = 4 << 20
+)
+
+// The states of a mailbox a move made. making: the broker is at it, or was
+// stopped in the middle. needs_password: nobody knows its password.
+const (
+	MovedMaking        = "making"
+	MovedReady         = "ready"
+	MovedNeedsPassword = "needs_password"
+)
+
+// Which password a mailbox gets or got.
+const (
+	PasswordOld = "old"
+	PasswordNew = "new"
+)
+
+// Why a mailbox needs a password: making it was cut off, or the mail server
+// did not take the old server's hash as one.
+const (
+	MovedInterrupted = "interrupted"
+	MovedHashRefused = "hash_refused"
+)
+
+// MailMove is which of the domain's mailboxes a move made here. SourceHost
+// is the old server they came from last.
+type MailMove struct {
+	Domain     string         `json:"domain"`
+	SourceHost string         `json:"source_host,omitempty"`
+	Mailboxes  []MovedMailbox `json:"mailboxes"`
+}
+
+// MovedMailbox is one of them. Again: it is not finished, and may be brought
+// again, which sets its password anew.
+type MovedMailbox struct {
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Password string `json:"password"`
+	Problem  string `json:"problem,omitempty"`
+	Again    bool   `json:"again,omitempty"`
+}
+
+// The Status of an address of the old server: whether it can be brought.
+// Free: nothing here has it. Unfinished: a move made it here and may bring it
+// again. Moved: a move brought it. Mailbox and forwarder: something else here
+// has it. Name: this server does not make a mailbox of that name.
+const (
+	OldMailboxFree       = "free"
+	OldMailboxUnfinished = "unfinished"
+	OldMailboxMoved      = "moved"
+	OldMailboxTaken      = "mailbox"
+	OldMailboxForwarder  = "forwarder"
+	OldMailboxName       = "name"
+)
+
+// OldMailbox is one address of the domain on the old server. QuotaBytes 0 is
+// no limit; SizeMB is the size proposed for it here. Password is PasswordOld
+// when that can come along. Suspended: nobody can sign in to it on the old
+// server. Format is "mdbox" when it is kept in a form Sifruno cannot read,
+// and "both" when there is mail of both forms.
+type OldMailbox struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	UsedBytes  uint64 `json:"used_bytes"`
+	QuotaBytes uint64 `json:"quota_bytes"`
+	SizeMB     uint32 `json:"size_mb"`
+	Password   string `json:"password"`
+	Suspended  bool   `json:"suspended,omitempty"`
+	Format     string `json:"format,omitempty"`
+}
+
+// OldMailDomain is another domain of the old account with mailboxes, which
+// do not come along.
+type OldMailDomain struct {
+	Domain    string `json:"domain"`
+	Mailboxes int    `json:"mailboxes"`
+}
+
+// MailMoveLook is what the old server has. PasswordsUnread: the file with the
+// password hashes could not be read, so that every mailbox needs a new
+// password. AccountBytes is what the old account's own mailbox holds, which
+// cPanel lists without an address and which does not come along.
+type MailMoveLook struct {
+	Domain          string          `json:"domain"`
+	SourceHost      string          `json:"source_host"`
+	SourceUser      string          `json:"source_user"`
+	Mailboxes       []OldMailbox    `json:"mailboxes"`
+	Others          []OldMailDomain `json:"others"`
+	AccountBytes    uint64          `json:"account_bytes"`
+	PasswordsUnread bool            `json:"passwords_unread"`
+}
+
+// MailMoveLookInput asks for a look through the open migration Migration,
+// one over SSH.
+type MailMoveLookInput struct {
+	Migration        string `json:"migration"`
+	ExpectedRevision uint64 `json:"expected_revision"`
+}
+
+// MailMoveInput brings mailboxes, all of them or, when one is refused before
+// the first is made, none.
+type MailMoveInput struct {
+	Migration        string         `json:"migration"`
+	ExpectedRevision uint64         `json:"expected_revision"`
+	Mailboxes        []BringMailbox `json:"mailboxes"`
+}
+
+// BringMailbox is one address to make here. NewPassword goes with
+// PasswordNew alone.
+type BringMailbox struct {
+	Name        string `json:"name"`
+	SizeMB      uint32 `json:"size_mb"`
+	Password    string `json:"password"`
+	NewPassword string `json:"new_password,omitempty"`
+}
+
+// ErrMailMoveEnded: the connection to the old server has ended, a day after
+// it was made or because it was closed.
+var ErrMailMoveEnded = fmt.Errorf("%w: the connection to the old server has ended", ErrConflict)
+
+// ErrMailMoveChanged: the old server no longer has the address, or no longer
+// a password for it that can come along.
+var ErrMailMoveChanged = fmt.Errorf("%w: the old server's mailboxes changed since the look", ErrConflict)
+
+// ErrMailMoveStopped: the mail server stopped answering while a mailbox was
+// being made. Those before it are here.
+var ErrMailMoveStopped = fmt.Errorf("%w: a mailbox was not finished", ErrUnavailable)
+
+// MailboxError is the refusal of one of several mailboxes, Name. The name is
+// not in the error's text.
+type MailboxError struct {
+	Err  error
+	Name string
+}
+
+func (e *MailboxError) Error() string { return e.Err.Error() }
+func (e *MailboxError) Unwrap() error { return e.Err }
 
 // copyKey is an app password that adds old mail to one mailbox, and nothing
 // else: its id, and the secret, which is a credential. It is made while the
@@ -19,3 +187,73 @@ type copyKey struct {
 
 // Format keeps the secret out of every fmt verb.
 func (copyKey) Format(f fmt.State, _ rune) { io.WriteString(f, "(a copy key)") }
+
+func validMailMoveLook(in MailMoveLookInput) bool {
+	return idPattern.MatchString(in.Migration) && in.ExpectedRevision > 0
+}
+
+func validMailMove(in MailMoveInput) bool {
+	if !idPattern.MatchString(in.Migration) || in.ExpectedRevision == 0 || len(in.Mailboxes) == 0 || len(in.Mailboxes) > maxBring {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, b := range in.Mailboxes {
+		if !validMailboxName(b.Name) || seen[b.Name] || !validMailboxQuota(b.SizeMB) {
+			return false
+		}
+		seen[b.Name] = true
+		switch b.Password {
+		case PasswordOld:
+			if b.NewPassword != "" {
+				return false
+			}
+		case PasswordNew:
+			if !validMailboxPassword(b.NewPassword) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (m MovedMailbox) valid() bool {
+	return validMailboxName(m.Name) && slices.Contains([]string{MovedMaking, MovedReady, MovedNeedsPassword}, m.State) &&
+		slices.Contains([]string{PasswordOld, PasswordNew}, m.Password) && slices.Contains([]string{"", MovedInterrupted, MovedHashRefused}, m.Problem) &&
+		(m.State == MovedNeedsPassword) == (m.Problem != "") && !(m.State == MovedReady && m.Again)
+}
+
+func (m MailMove) valid() bool {
+	return validDomain(m.Domain) && m.Mailboxes != nil && len(m.Mailboxes) <= maxMailboxes && len(m.SourceHost) <= 253 &&
+		!slices.ContainsFunc(m.Mailboxes, func(b MovedMailbox) bool { return !b.valid() })
+}
+
+func (l MailMoveLook) valid() bool {
+	statuses := []string{OldMailboxFree, OldMailboxUnfinished, OldMailboxMoved, OldMailboxTaken, OldMailboxForwarder, OldMailboxName}
+	return validDomain(l.Domain) && l.SourceHost != "" && validUsername(l.SourceUser) && l.Mailboxes != nil && l.Others != nil &&
+		!slices.ContainsFunc(l.Mailboxes, func(b OldMailbox) bool {
+			return b.Name == "" || len(b.Name) > 256 || !utf8.ValidString(b.Name) || !slices.Contains(statuses, b.Status) || (b.Status != OldMailboxName) != validMailboxName(b.Name) ||
+				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || b.Format != "" && b.Format != "mdbox" && b.Format != "both"
+		}) &&
+		!slices.ContainsFunc(l.Others, func(d OldMailDomain) bool { return !validDomain(d.Domain) || d.Mailboxes < 1 })
+}
+
+// movedSizeMB is the size proposed for a mailbox here: the old one, but room
+// for what it holds and a quarter more. One without a limit on the old
+// server gets half as much again as it holds, at least 1 GiB.
+func movedSizeMB(quota, used uint64) uint32 {
+	size := max(quota, used+used/4, 100*bytesPerMiB)
+	if quota == 0 {
+		size = max(used+used/2, 1<<30)
+	}
+	return uint32(min(max(sizeMB(size), minMailboxQuotaMB), maxMailboxQuotaMB))
+}
+
+// mailMoveFiles keeps the copy keys on this server's disk (mailmove_linux.go).
+type mailMoveFiles interface {
+	SaveKey(accountID, name string, key copyKey) error
+	// Forget removes what is kept for one mailbox, or with name "" for all
+	// the account's.
+	Forget(accountID, name string) error
+}

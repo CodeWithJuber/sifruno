@@ -718,6 +718,7 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			Reason    string   `json:"reason"`
 			Address   string   `json:"address"`
 			NamedBy   *NamedBy `json:"named_by"`
+			Mailbox   string   `json:"mailbox"`
 		}
 		if json.Unmarshal(b, &failure) != nil {
 			return ErrUnavailable
@@ -752,11 +753,11 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 		case "email_domain_taken":
 			return ErrEmailDomainTaken
 		case "mailbox_taken":
-			return ErrMailboxTaken
+			return mailboxError(ErrMailboxTaken, failure.Mailbox)
 		case "mailbox_not_found":
 			return ErrMailboxNotFound
 		case "forwarder_taken":
-			return ErrForwarderTaken
+			return mailboxError(ErrForwarderTaken, failure.Mailbox)
 		case "forwarder_not_found":
 			return ErrForwarderNotFound
 		case "forwarder_limit":
@@ -778,7 +779,13 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 		case "email_allowance":
 			return ErrEmailAllowance
 		case "mailbox_password_weak":
-			return ErrMailboxPasswordWeak
+			return mailboxError(ErrMailboxPasswordWeak, failure.Mailbox)
+		case "mail_move_ended":
+			return ErrMailMoveEnded
+		case "mail_move_changed":
+			return mailboxError(ErrMailMoveChanged, failure.Mailbox)
+		case "mail_move_stopped":
+			return mailboxError(ErrMailMoveStopped, failure.Mailbox)
 		case "email_hosted":
 			return ErrEmailHosted
 		case "email_unchecked":

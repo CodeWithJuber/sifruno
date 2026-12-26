@@ -204,6 +204,7 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// no key and email answers off.
 	stalwart := newLinuxEmail()
 	s.mail = stalwart
+	s.moveFiles = mailMoveDir{state: s.opts.StateDir, owner: 0}
 	// The mail host's certificate is a file Stalwart reads again when told.
 	s.mailTLS.system = linuxMailTLS{dir: mailTLSDir, gid: stalwartGID, reload: stalwart.ReloadCertificates}
 	// Mailboxes a suspend or resume did not reach follow their account now,

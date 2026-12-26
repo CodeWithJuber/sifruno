@@ -425,6 +425,8 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			json.NewEncoder(w).Encode(result)
 		case emailRoutePattern.MatchString(r.URL.Path):
 			serveEmail(ctx, w, r, s)
+		case mailMovePattern.MatchString(r.URL.Path):
+			serveMailMove(ctx, w, r, s)
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns"):
 			// The account's zone (dns.go): PowerDNS's answer, typed.
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/dns")
@@ -1124,6 +1126,12 @@ func emailRequest[T any](ctx context.Context, w http.ResponseWriter, r *http.Req
 func writeError(w http.ResponseWriter, err error) {
 	code, status := "unavailable", 503
 	switch {
+	case errors.Is(err, ErrMailMoveEnded):
+		code, status = "mail_move_ended", 409
+	case errors.Is(err, ErrMailMoveChanged):
+		code, status = "mail_move_changed", 409
+	case errors.Is(err, ErrMailMoveStopped):
+		code, status = "mail_move_stopped", 503
 	case errors.Is(err, ErrEmailOff):
 		code, status = "email_off", 409
 	case errors.Is(err, ErrEmailNotHosted):
@@ -1209,12 +1217,17 @@ func writeError(w http.ResponseWriter, err error) {
 	if in := (*ForwarderNamedError)(nil); errors.As(err, &in) {
 		named = in.By
 	}
+	var mailbox string
+	if one := (*MailboxError)(nil); errors.As(err, &one) {
+		mailbox = one.Name
+	}
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(struct {
 		Error   string   `json:"error"`
 		Address string   `json:"address,omitempty"`
 		NamedBy *NamedBy `json:"named_by,omitempty"`
-	}{code, address, named})
+		Mailbox string   `json:"mailbox,omitempty"`
+	}{code, address, named, mailbox})
 }
 func decodeBody(w http.ResponseWriter, r *http.Request, out any, inputKeys []string) error {
 	return decodeBodyWithin(w, r, out, inputKeys, MaxRequestBytes)
@@ -1297,6 +1310,18 @@ func strictObject(d *json.Decoder, allowed map[string]bool, requireAll bool, nes
 			}
 			for _, item := range raw {
 				if strictObject(json.NewDecoder(bytes.NewReader(item)), map[string]bool{"name": true, "value": true}, true, nil, false) != nil {
+					return ErrInvalid
+				}
+			}
+		} else if key == "mailboxes" && nested == nil {
+			// The mailboxes a move brings, inside the input: an array of
+			// objects, each with only its own keys, each once, in this case.
+			var raw []json.RawMessage
+			if d.Decode(&raw) != nil || raw == nil {
+				return ErrInvalid
+			}
+			for _, item := range raw {
+				if strictObject(json.NewDecoder(bytes.NewReader(item)), map[string]bool{"name": true, "size_mb": true, "password": true, "new_password": true}, false, nil, false) != nil {
 					return ErrInvalid
 				}
 			}

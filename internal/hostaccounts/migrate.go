@@ -73,8 +73,10 @@ func (e *MigrationError) Is(target error) bool { return target == ErrMigrationFa
 // (cpanel_output); an account the old server does not have
 // (account_missing); a WHM answer the panel did not send (whm_output);
 // and the copy's own steps, among them a database holding what a copy of
-// tables and rows leaves out (database_objects).
-var migrationSteps = []string{"unreachable", "key_refused", "host_key_changed", "connect", "host_key", "cpanel_tool", "cpanel_output", "whm_output", "account_missing", "source", "tier", "space", "fetch", "copy", "reload", "database", "database_objects", "dump", "import", "compare", "remove_key", "archive"}
+// tables and rows leaves out (database_objects). A move of mailboxes
+// (mailmove.go) can end at mail_domain, when the old server does not have the
+// domain, and at mail_list, when cPanel does not list its mailboxes.
+var migrationSteps = []string{"unreachable", "key_refused", "host_key_changed", "connect", "host_key", "cpanel_tool", "cpanel_output", "whm_output", "account_missing", "source", "tier", "space", "fetch", "copy", "reload", "database", "database_objects", "dump", "import", "compare", "remove_key", "archive", "mail_domain", "mail_list"}
 
 func migrationFailed(step string, out []byte) error {
 	return &MigrationError{Step: step, Output: installDetail(out)}

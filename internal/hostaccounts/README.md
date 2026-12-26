@@ -2176,11 +2176,72 @@ right to them. The read then has `forwarders_off`, `forwarder-set` and
 `forwarder-delete` answer 409 `forwarders_off`, and everything else works. The
 next run of `install.sh` adds the right and keeps the key.
 
+### Mailboxes from the old server
+
+A website that came from a cPanel server over SSH (Migration, below) can have
+its old mailboxes here with the passwords people already have
+(`mailmove.go`, `store_mailmove.go`). Their mail is not copied yet. The panel
+offers it to administrators only.
+
+| `/v1/accounts/{id}/mail-move` | Input | Answer |
+| --- | --- | --- |
+| `GET` | | the mailboxes a move made here, each with its `state` |
+| `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have |
+| `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
+
+Both `POST`s need an active account whose email is on, and an open migration
+over SSH whose host key was confirmed. They run three or four fixed commands
+on the old server and change nothing there: `whmapi1 domainuserdata` for the
+domain, which names the account that has it (the website's domain may be an
+added one there), `uapi Email list_pops_with_disk`, and as that account
+`head -c` of its `etc/<domain>/shadow` and, for a look, `find` for the two
+folders that show whether the mail is kept as Maildir or mdbox. An address
+that is taken here, or that this server gives to no mailbox, is listed with
+that `status`.
+
+What is particular about it:
+
+- The password comes along as its hash, which is a credential. It is read
+  again for each request and is in this process's memory alone, between the
+  SSH connection and the request to Stalwart. No answer, error, journal row,
+  file or log has it (`TestNoPasswordHashLeavesTheMove` searches them).
+- Stalwart 1.3.2 takes a text it does not know as a hash as the password
+  itself: a mailbox that is locked on the old server (`!$6$...`) would open
+  with that text. So only whole hashes of the forms it was seen to check are
+  taken (`cpsource/mail.go`), and any other mailbox needs a new password. After
+  one is set, the broker signs in with the hash's text, over the management
+  port. Unless that is clearly refused, the mailbox gets a random password at
+  once, before the request is answered.
+- A mailbox begins with a random password that nobody is told. With it the
+  broker makes the copy key: an app password that ends after 30 days and may
+  only sign in over IMAP from 127.0.0.1, make folders, add messages, undo what
+  those taught the spam filter, and remove itself. Only the mailbox itself can
+  make one, so it cannot be made later. It is kept in
+  `<state>/mailmove/<account id>/<name>/key` (root, 0700 and 0600) for the copy
+  of the old mail.
+- The record (bucket `hostbroker-mailmove-v1`) keeps Stalwart's id of each
+  mailbox the move made, and the move sets a password in no other: not in one
+  of the same name made since, and not in one a person has given a password.
+  `making` is a mailbox that was cut off. `emailFollower` gives it a random
+  password, at the broker's start or when Stalwart answers again, and it is
+  `needs_password` from then on. It may be brought again, or given a password
+  as any mailbox. One that was cut off before its id was known is left as it is.
+- Everything that can be refused is, before the first mailbox is made. When
+  Stalwart stops in the middle, the answer is 503 `mail_move_stopped` with the
+  `mailbox`, and those before it are here.
+- The email journal has the ordinary rows (`mailbox_created`,
+  `mailbox_password`, `mailbox_quota`), since an older broker refuses a row it
+  does not know.
+
+Deleting a mailbox, turning email off and deleting the account remove what is
+kept.
+
 ## Migration
 
 Migration v1 (the product plan's Phase 1) moves one website account
 from a cPanel server, over root SSH, into a Sifruno account of the same
-name. Mail and DNS stay on the old server. The panel's website job
+name. Mail and DNS stay on the old server; its mailboxes can be made here
+afterwards (Mailboxes from the old server, above). The panel's website job
 (`internal/wizard`, kind `migration`) drives it; the broker does every
 root step. The design, with the owner's choices recorded from Jev on
 2026-11-24:

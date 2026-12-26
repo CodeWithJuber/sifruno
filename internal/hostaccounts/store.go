@@ -298,6 +298,9 @@ type store struct {
 	// takes them in another order.
 	mail    mailSystem
 	emailMu sync.Mutex
+	// moveFiles keeps the copy keys of mailboxes moved here from an old
+	// server (store_mailmove.go; nil: off; the broker always sets it).
+	moveFiles mailMoveFiles
 	// emailWake asks the follower to put mailboxes right (emailFollower;
 	// nil: none runs).
 	emailWake func()
@@ -1171,6 +1174,8 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 	if r.Account.Revision != in.ExpectedRevision || s.installing[id] {
 		return Account{}, ErrConflict
 	}
+	// Its email is off, so what a move of mailboxes kept leads nowhere.
+	s.mailMoveForget(id, "", "")
 	// The delete's rows come out of the operator's room, which the
 	// operations a tenant can reach leave free, so its result can always be
 	// journaled.

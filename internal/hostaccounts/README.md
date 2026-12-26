@@ -2185,10 +2185,10 @@ below). The panel offers it to administrators only.
 
 | `/v1/accounts/{id}/mail-move` | Input | Answer |
 | --- | --- | --- |
-| `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds) |
+| `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds), and `copy_until`, when its copy key ends |
 | `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have |
 | `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
-| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, and the counts `found`, `copied`, `not_copied` and `doubled` (types in `mailcopy.go`) |
+| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, and `up_to` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
 | `POST /finish` | `expected_revision`, `names` (1 to 100) | not built yet: ends the move of these mailboxes, whose keys for old mail go (`mailfinish.go`); as `GET`, where each has `finish` (`begun`, `done`) |
 | `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
@@ -2223,7 +2223,7 @@ What is particular about it:
   those taught the spam filter, and remove itself. Only the mailbox itself can
   make one, so it cannot be made later. It is kept in
   `<state>/mailmove/<account id>/<name>/key` (root, 0700 and 0600) for the copy
-  of the old mail.
+  of the old mail, with the end Stalwart was given for it (`copy_until`).
 - The record (bucket `hostbroker-mailmove-v1`) keeps Stalwart's id of each
   mailbox the move made, and the move sets a password in no other: not in one
   of the same name made since, and not in one a person has given a password.
@@ -2269,6 +2269,13 @@ that are not here yet is chosen, fetched and added, and so on. The copy is
 never the last: a message that somebody opens while rsync lists the folders
 moves, and can be missed. It is `paused` when its 20 minutes are over, or
 after five listings, and the next request goes on from there. One mailbox on this server is copied at a time.
+
+What a later copy brought is `added`: the messages that came since the copy was
+last `done`, over as many requests as that took. One that was only moved on the
+old server is not among them. `up_to` is the time before which all old mail is
+here or in the report. It is when the listing before the last one was asked
+for, since one listing can miss a message that moves just then and the next has
+it. A copy that is not `done` leaves it as it was.
 
 - **The old server is only read**, by `rsync` as the old account's user over
   the migration's SSH connection. Links, devices and pipes are not

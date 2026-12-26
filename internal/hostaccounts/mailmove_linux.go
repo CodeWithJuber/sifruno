@@ -121,12 +121,13 @@ func (p *stalwartJMAP) CreateCopyKey(ctx context.Context, address, password stri
 	for _, name := range copyKeyPermissions {
 		permissions[name] = true
 	}
+	until := time.Now().UTC().Add(copyKeyLife).Truncate(time.Second)
 	var made struct {
 		Created map[string]copyKey `json:"created"`
 	}
 	err := ask("/set", map[string]any{"create": map[string]any{"new": map[string]any{
 		"description": copyKeyName,
-		"expiresAt":   time.Now().UTC().Add(copyKeyLife).Format("2006-01-02T15:04:05Z"),
+		"expiresAt":   until.Format("2006-01-02T15:04:05Z"),
 		"allowedIps":  map[string]bool{"127.0.0.1": true},
 		"permissions": map[string]any{"@type": "Replace", "permissions": permissions},
 	}}}, &made)
@@ -137,6 +138,7 @@ func (p *stalwartJMAP) CreateCopyKey(ctx context.Context, address, password stri
 	if !stalwartID.MatchString(key.ID) || !stalwartSecret(key.Secret) {
 		return copyKey{}, ErrUnavailable
 	}
+	key.Until = until
 	return key, nil
 }
 

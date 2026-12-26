@@ -37,8 +37,8 @@ func TestCopyKeyIsForAddingMailAlone(t *testing.T) {
 		t.Fatal(ips)
 	}
 	ends, err := time.Parse("2006-01-02T15:04:05Z", made["expiresAt"].(string))
-	if left := time.Until(ends); err != nil || left > 30*24*time.Hour || left < 30*24*time.Hour-time.Minute {
-		t.Fatal(made["expiresAt"], err)
+	if left := time.Until(ends); err != nil || left > 30*24*time.Hour || left < 30*24*time.Hour-time.Minute || !key.Until.Equal(ends) {
+		t.Fatal(made["expiresAt"], key.Until, err)
 	}
 	rights := made["permissions"].(map[string]any)
 	may := rights["permissions"].(map[string]any)
@@ -131,7 +131,7 @@ func TestCopyKeyOfAnOddAnswer(t *testing.T) {
 func TestCopyKeyFile(t *testing.T) {
 	d := mailMoveDir{t.TempDir(), os.Geteuid()}
 	first, second := idFor("a"), idFor("b")
-	key := copyKey{"b", "app_OnlyForTheseTests0123456789"}
+	key := copyKey{ID: "b", Secret: "app_OnlyForTheseTests0123456789"}
 	for _, at := range [][2]string{{first, "info"}, {first, "sales"}, {second, "info"}} {
 		if err := d.SaveKey(at[0], at[1], key); err != nil {
 			t.Fatal(err)
@@ -194,7 +194,7 @@ func TestCopyKeyFile(t *testing.T) {
 
 // Nothing is written through a link or into a folder others can open.
 func TestCopyKeyFolderMustBeTheBrokers(t *testing.T) {
-	key, id := copyKey{"b", "app_OnlyForTheseTests0123456789"}, idFor("a")
+	key, id := copyKey{ID: "b", Secret: "app_OnlyForTheseTests0123456789"}, idFor("a")
 	for name, spoil := range map[string]func(state, elsewhere string){
 		"the folder is a link": func(state, elsewhere string) { os.Symlink(elsewhere, filepath.Join(state, "mailmove")) },
 		"the account's is a link": func(state, elsewhere string) {

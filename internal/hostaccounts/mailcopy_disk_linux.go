@@ -40,9 +40,11 @@ const (
 	copySamples = "samples"
 	copyStage   = "stage"
 
-	// A record of the kept list is one byte, 'c' for a message that is here,
-	// and the message's entry (internal/mailcopy, kept.go).
+	// A record of the kept list is one byte, 'c' for a message that is here
+	// and 'm' for the place on the old server that one was moved from, and
+	// the message's entry (internal/mailcopy, kept.go).
 	keptCopied = 'c'
+	keptMoved  = 'm'
 	keptRecord = 1 + len(mailcopy.Entry{})
 
 	maxCopyFile = 8 << 20
@@ -198,11 +200,12 @@ func (f *mailCopyFolder) books() (b mailCopyBooks, ok bool, err error) {
 		return mailCopyBooks{}, false, err
 	}
 	if size > b.KeptBytes {
-		n, err := countKept(io.NewSectionReader(kept, b.KeptBytes, size-b.KeptBytes))
+		here, added, err := countKept(io.NewSectionReader(kept, b.KeptBytes, size-b.KeptBytes))
 		if err != nil {
 			return mailCopyBooks{}, false, err
 		}
-		b.add(n)
+		b.add(here)
+		b.Copy.Added += added
 		b.KeptBytes = size
 	}
 	return b, true, nil
@@ -212,21 +215,28 @@ func (f *mailCopyFolder) books() (b mailCopyBooks, ok bool, err error) {
 // did not name yet are no more than it said were to come.
 func (b *mailCopyBooks) add(n int) { b.Copy.Copied += min(n, b.Copy.Left()) }
 
-// countKept counts the messages that records of the kept list bring here.
-func countKept(r io.Reader) (n int, err error) {
+// countKept counts the messages that records of the kept list say are here,
+// and those of them that were added: not one that was here already and moved
+// on the old server, whose new record follows that of its old place.
+func countKept(r io.Reader) (here, added int, err error) {
 	buf := make([]byte, 1000*keptRecord)
+	moved := false
 	for {
 		got, err := io.ReadFull(r, buf)
 		for b := buf[:got]; len(b) >= keptRecord; b = b[keptRecord:] {
 			if b[0] == keptCopied {
-				n++
+				here++
+				if !moved {
+					added++
+				}
 			}
+			moved = b[0] == keptMoved
 		}
 		switch {
 		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-			return n, nil
+			return here, added, nil
 		case err != nil:
-			return 0, err
+			return 0, 0, err
 		}
 	}
 }

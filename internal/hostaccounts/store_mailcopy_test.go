@@ -386,6 +386,88 @@ func TestMailCopy(t *testing.T) {
 	}
 }
 
+// What a copy says it added is what came since the one that was last done:
+// not what is here already under another name, and all of it when it took more
+// than one request. Up to when the old mail is here changes only with a copy
+// that is done, and is when the listing before its last was asked for.
+func TestMailCopySaysWhatItBrought(t *testing.T) {
+	p := copyFixture(t)
+	var asked []time.Time
+	p.old.list = func() error { asked = append(asked, time.Now()); return nil }
+	check := func(label, want string, added, listing int) {
+		t.Helper()
+		before := asked
+		if got := p.copied(t); brief(&got) != want || got.Added != added {
+			t.Errorf("%s: %s, %d of them added", label, brief(&got), got.Added)
+		}
+		got := p.now(t)
+		if got.UpTo == nil || got.Added != added {
+			t.Fatalf("%s: then %d added, up to %v", label, got.Added, got.UpTo)
+		}
+		// The broker notes the time and then asks for the listing.
+		if got.UpTo.After(asked[listing]) || listing > 0 && !got.UpTo.After(asked[listing-1]) {
+			t.Errorf("%s: up to %v, after %d listings and then %v", label, got.UpTo, len(before), asked[len(before):])
+		}
+	}
+	check("the first", "done found 7 copied 7 not 0", 7, 0)
+	check("nothing new", "done found 7 copied 7 not 0", 0, 2)
+
+	p.old.put(t, "new/1700000008.M1P1.old", letter("eight"))
+	p.old.put(t, "new/1700000001.M1P1.old", letter("one"))
+	if err := os.Rename(filepath.Join(p.old.dir, "cur/1700000002.M1P1.old:2,RS"), filepath.Join(p.old.dir, ".Sent/cur/1700000002.M1P1.old:2,RS")); err != nil {
+		t.Fatal(err)
+	}
+	check("one new, one moved, one there twice", "done found 9 copied 9 not 0", 1, 4)
+
+	// Two more, the second after the old server went away for a while.
+	p.old.put(t, "new/1700000009.M1P1.old", letter("nine"))
+	p.old.fetched = func() error { return fmt.Errorf("after: %w", &MigrationError{Step: "unreachable"}) }
+	if got := p.copied(t); brief(&got) != "stopped old_server found 10 copied 10 not 0" || got.Added != 1 || !got.UpTo.Before(asked[5]) {
+		t.Errorf("not done: %s, %d of them added, up to %v", brief(&got), got.Added, got.UpTo)
+	}
+	p.old.put(t, "new/1700000010.M1P1.old", letter("ten"))
+	p.old.fetched = nil
+	check("the rest", "done found 11 copied 11 not 0", 2, len(asked))
+	check("nothing new again", "done found 11 copied 11 not 0", 0, len(asked))
+}
+
+// Until when old mail can be copied is what the mail server was told of the
+// key, and is not made up for a key that was kept without it.
+func TestMailCopyUntil(t *testing.T) {
+	p := copyFixture(t)
+	until := func() *time.Time {
+		t.Helper()
+		m, err := p.routes().MailMove(context.Background(), p.a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.Mailboxes[0].CopyUntil
+	}
+	key := p.mail.named("info").appPasswords[0]
+	if got := until(); got == nil || got.Format("2006-01-02T15:04:05Z") != key.made["expiresAt"] {
+		t.Error(got, key.made["expiresAt"])
+	}
+	for name, raw := range map[string]string{"without its end": `{"id":"` + key.id + `","secret":"` + key.secret + `"}`, "that cannot be read": "{"} {
+		if err := os.WriteFile(p.keyFile("info"), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := until(); got != nil {
+			t.Errorf("a key %s ends at %v", name, got)
+		}
+		if name == "without its end" {
+			if got := p.copied(t); brief(&got) != "done found 7 copied 7 not 0" {
+				t.Error(brief(&got))
+			}
+		}
+	}
+	if err := os.Remove(p.keyFile("info")); err != nil {
+		t.Fatal(err)
+	}
+	if got := until(); got != nil || p.log.String() != "" {
+		t.Error(got, p.log)
+	}
+}
+
 // The counts add up, and only grow, at every moment a GET can see them, and
 // the GET waits for nothing.
 func TestMailCopyCountsAsItGoes(t *testing.T) {
@@ -613,8 +695,8 @@ func TestMailCopyCutOffAnywhere(t *testing.T) {
 		} else if c == nil && n > 0 {
 			t.Errorf("%s: %d messages nobody counts", label, n)
 		}
-		if got := p.copied(t); brief(&got) != "done found 7 copied 7 not 0" {
-			t.Errorf("%s: %s", label, brief(&got))
+		if got := p.copied(t); brief(&got) != "done found 7 copied 7 not 0" || got.Added != 7 {
+			t.Errorf("%s: %s, %d of them added", label, brief(&got), got.Added)
 		}
 		if got := p.imap.has(); !slices.Equal(got, oldLetters) {
 			t.Errorf("%s: %q", label, got)

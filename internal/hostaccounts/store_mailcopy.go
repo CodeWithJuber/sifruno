@@ -255,8 +255,24 @@ func (s *store) mailMoveView(id string, r mailMoveRecord) MailMove {
 		} else if b != nil {
 			out.Mailboxes[i].Copy = &b.Copy
 		}
+		out.Mailboxes[i].CopyUntil = s.mailCopyUntil(id, e.Name)
 	}
 	return out
+}
+
+// mailCopyUntil is when the mailbox's copy key ends, nil when that is not
+// known.
+func (s *store) mailCopyUntil(id, name string) *time.Time {
+	folder, err := s.copies.files.FindCopy(id, name)
+	if folder == nil || err != nil {
+		return nil
+	}
+	defer folder.dir.Close()
+	key, err := folder.key()
+	if err != nil || key.Until.IsZero() {
+		return nil
+	}
+	return &key.Until
 }
 
 func (s *store) mailCopyRuns() bool { return s.copies.running() != nil }
@@ -510,6 +526,8 @@ type copying struct {
 
 	// books are as live.books, which a GET reads while they change here.
 	books     mailCopyBooks
+	asked     time.Time // when the last listing was asked for
+	before    time.Time // and the one before it
 	listBytes int64
 	whole     bool // nothing moved on the old server while it listed
 	learned   bool // the training samples from before are noted
@@ -532,6 +550,8 @@ func (c *copying) run() {
 			// What the old server lists and twice did not hand over.
 			b.Unfetched = b.Copy.Left()
 			b.Copy.NotCopied += b.Unfetched
+			// passes ends with two listings at the least.
+			b.Copy.UpTo = new(c.before)
 		}
 	}
 	saved, left := false, false
@@ -720,7 +740,12 @@ func (c *copying) open() (err error) {
 	if err != nil {
 		return c.kept("settle the kept list", err)
 	}
-	if err = c.save(func(b *mailCopyBooks) { b.KeptBytes, b.Copy.State, b.Copy.Problem = size, CopyRunning, "" }); err != nil {
+	if err = c.save(func(b *mailCopyBooks) {
+		if b.Copy.State == CopyDone {
+			b.Copy.Added = 0
+		}
+		b.KeptBytes, b.Copy.State, b.Copy.Problem = size, CopyRunning, ""
+	}); err != nil {
 		return c.kept("write the books", err)
 	}
 	if err = c.still(); err != nil {
@@ -929,6 +954,7 @@ func (c *copying) list() error {
 	ctx, cancel := c.until()
 	defer cancel()
 	limit := min(mailListTimeout, max(time.Until(c.pause), time.Second))
+	c.before, c.asked = c.asked, time.Now().UTC()
 	if c.whole, err = c.store.migrate.ListMail(ctx, c.migration, c.old, list, c.folder.stage(), limit); err != nil {
 		return c.tooSlow(err, limit)
 	}
@@ -1128,10 +1154,11 @@ func (c *copying) learning() error {
 func (c *copying) Keep(records []byte) error {
 	size, err := c.folder.keep(c.books.KeptBytes, records)
 	if size > c.books.KeptBytes {
-		n, _ := countKept(strings.NewReader(string(records)))
+		here, added, _ := countKept(strings.NewReader(string(records)))
 		c.show(func(b *mailCopyBooks) {
 			b.KeptBytes = size
-			b.add(n)
+			b.add(here)
+			b.Copy.Added += added
 		})
 	}
 	return c.kept("write the kept list", err)

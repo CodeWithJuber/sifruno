@@ -210,10 +210,12 @@ func (e *MailboxError) Unwrap() error { return e.Err }
 // copyKey is an app password that adds old mail to one mailbox, and nothing
 // else: its id, and the secret, which is a credential. It is made while the
 // mailbox still has a password the broker knows, since only the mailbox
-// itself can make one.
+// itself can make one. Until is when the mail server ends it, zero in a file
+// that was written before there was this field.
 type copyKey struct {
-	ID     string `json:"id"`
-	Secret string `json:"secret"`
+	ID     string    `json:"id"`
+	Secret string    `json:"secret"`
+	Until  time.Time `json:"until,omitzero"`
 }
 
 // Format keeps the secret out of every fmt verb.

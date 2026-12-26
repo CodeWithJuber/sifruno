@@ -93,8 +93,9 @@ type MailCopy struct {
 	Added int `json:"added"`
 	// UpTo is absent until the copy was CopyDone once. All mail that had
 	// arrived on the old server before UpTo is here or was counted in
-	// NotCopied. It is when the last complete listing was asked for, not when
-	// the copy ended, and later copies move it only when they are done.
+	// NotCopied. It is when the listing before the last one was asked for: one
+	// listing can miss a message that moves just then, and the next has it.
+	// Later copies move it only when they are done.
 	UpTo *time.Time `json:"up_to,omitempty"`
 	// StartedAt is when the first copy began, ChangedAt when anything above
 	// last changed.

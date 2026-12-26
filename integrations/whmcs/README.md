@@ -5,16 +5,16 @@ A WHMCS server module (provisioning module) for Sifruno. Each WHMCS service is o
 | WHMCS action | What the module does on the panel |
 | --- | --- |
 | Test Connection | Reads the list of websites with the API token. |
-| Create | Starts the New website wizard (`POST /api/v1/websites/wordpress`) for the service's domain, with the client's email, a new 32-character WordPress admin password and the product's PHP version and disk limit. |
+| Create | Starts the New website wizard (`POST /api/v1/websites/wordpress`) for the service's domain, with the client's email, a new 32-character WordPress admin password and the product's PHP version and its plan or disk limit. A plan the panel does not have is refused and nothing is created. |
 | Suspend | Reads the website for its revision, then sets it to `suspended` with `expected_revision`. Visitors get 403. |
 | Unsuspend | The same with `active`. |
-| Change Package | Sets the new product's PHP version, then its disk limit, each with `expected_revision`. The same package again sends nothing. A smaller disk limit is refused before anything is sent, and a blank one leaves the disk alone. |
+| Change Package | Sets the new product's PHP version, then its disk limit, each with `expected_revision`. The same package again sends nothing. A smaller disk limit is refused before anything is sent, and a blank one leaves the disk alone. A product with a plan puts the website on the plan first (`POST /api/v1/websites/sites/{account_id}/plan`), then sets PHP; a website already on that plan is sent again only when it still has the plan's old limits, so limits an admin changed by hand are kept. This also holds after the plan is renamed on the panel while the product still has the old name. A product without a plan does not take the website off the plan it is on: the panel still shows that plan, and its limits stay, except for a larger disk limit the new product has. To take it off, choose Custom (no plan) for the website in the panel, on its Settings tab under Plan. |
 | Terminate | Deletes the website, its database and its hosting account, with the service's domain as `confirm_domain` and `expected_revision`. |
 | Usage update (daily cron) | Reads the list of websites once per server and saves each service's disk use, disk limit and this month's traffic in WHMCS. |
 | Login to Panel (client area) | Asks the panel for a one-time link that signs the website's customer in, and sends the client there (`POST /api/v1/websites/sites/{account_id}/sign-in-link`). The link works once and for 60 seconds; it is never saved or logged. The module asks for it only when the service is Active, its account ID is saved on no other active or suspended service, and the panel's website has the service's domain. First it gives the website to the client's own customer login (`POST /api/v1/websites/sites/{account_id}/customer-login`), named `whmcs-<client ID>` with the client's name and email: the panel makes it on the first click and changes nothing after, and a client's services share it. If you move a service to another client, its website moves to the new client's login when that client first clicks; until then the old client's login still has it, so take it off under Customers if the old client must lose it at once. Until the client has set it up, the link opens the panel's setup page instead, where the client chooses a password and connects an authenticator app. If the panel will not use that login (the username is an admin's or one made under Customers, another token made it, or another login has the website), the module log says why and the client is told to contact support. |
 | Admin service page | Shows the website's state, address, PHP version and disk quota, or the wizard job's progress or failure. |
 
-It is the small Phase 1 module from the plan. Package mapping, single sign-on and password change come later.
+It is the small Phase 1 module from the plan. Single sign-on and password change come later.
 
 The module calls the panel's API over HTTPS with an API token. It uses PHP's own curl and json extensions; there is nothing to install with Composer.
 
@@ -40,6 +40,7 @@ The module calls the panel's API over HTTPS with an API token. It uses PHP's own
    - Details: tick Require Domain. The domain becomes the website's domain.
    - Module Settings: Module Name Sifruno, the server group with the panel, and the PHP version. Choose when to set up; "as soon as the first payment is received" works.
    - Disk limit (MiB): leave blank for 1024 MiB (1 GiB), or enter a whole number from 1024 to 1048576. For larger limits, update the panel first: older panels refuse `quota_mib`. Changing the product applies to new websites only.
+   - Plan: leave blank to use the disk limit above, or enter the name of a plan as the panel shows it under Customers, Plans. The plan sets the disk, process, memory, CPU and disk-speed limits, and the disk limit setting is then not used. A panel without plans refuses it and creates nothing.
 6. Optional: on the product's Custom Fields tab, add two text fields, `Sifruno account ID` and `Sifruno job ID`, with Admin Only ticked. The module keeps the website's IDs in them. If they do not exist, WHMCS creates them the first time the module saves a value.
 
 The client sees the WordPress login as the service's username and password. To send it, use `{$service_username}` and `{$service_password}` in the product's welcome email. WordPress's admin is at `/wp-admin/` on the domain.

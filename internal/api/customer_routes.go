@@ -32,7 +32,7 @@ import (
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
 // resume or delete a website, change its PHP version, PHP settings, folder,
-// plan or limits, take a backup by itself, set up backup storage, see the
+// plan or limits, see or change the named plans, take a backup by itself, set up backup storage, see the
 // server, use API tokens, see other customers, run the New website wizard,
 // move a website here from another server, or use the older static sites.
 // (PHP version and the folder repair stay admin-only: Jev, 0.82. PHP
@@ -130,6 +130,11 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/sites/{account_id}/dns-check":        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/php":             adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/disk":            adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/plan":            adminOnly,
+	"GET /api/v1/websites/plans":                               adminOnly,
+	"POST /api/v1/websites/plans":                              adminOnly,
+	"POST /api/v1/websites/plans/{id}":                         adminOnly,
+	"POST /api/v1/websites/plans/{id}/delete":                  adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/php-settings":     ownWebsite,
 	// A customer changes only the PHP settings an admin allows, up to the
 	// admin's limit for each (php_limits.go); until then none.

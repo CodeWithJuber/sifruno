@@ -159,7 +159,7 @@ $server = ['host' => '127.0.0.1', 'port' => $tlsPort, 'token' => $token, 'ca' =>
 $messages = [];
 $params = static fn (int $id, string $domain, array $over = []): array => array_replace(
     SifrunoTestWHMCS::params(SifrunoTestWHMCS::service($id), array_replace($server, $over), $domain, 'owner@example.com'),
-    array_intersect_key($over, ['configoption1' => 1, 'configoption2' => 1, 'clientsdetails' => 1, 'userid' => 1]),
+    array_intersect_key($over, ['configoption1' => 1, 'configoption2' => 1, 'configoption3' => 1, 'clientsdetails' => 1, 'userid' => 1]),
 );
 
 echo "## Module description\n";
@@ -339,6 +339,55 @@ check('a blank disk limit changes PHP only and leaves the raised quota alone',
 $fields = sifruno_AdminServicesTabFields($params(1, 'shop.example.com'));
 $messages[] = implode("\n", $fields);
 check('the admin tab shows the disk quota', ($fields['Disk quota'] ?? '') === '2048 MiB', json_encode($fields));
+
+echo "## Plans\n";
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.2', 'configoption2' => '1024', 'configoption3' => 'Gold']));
+$messages[] = $r;
+check('an unknown plan is refused with the panel\'s reason and changes nothing', str_contains($r, 'There is no plan "Gold"') && !isset(siteFor('shop.example.com')['plan']) && siteFor('shop.example.com')['php_version'] === '8.2', $r);
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.2', 'configoption2' => '1024', 'configoption3' => 'Starter']));
+$messages[] = $r;
+$posts = array_values(array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST'));
+check('a product with a plan puts the website on it, and the disk limit setting is not used',
+    $r === 'success' && count($posts) === 1 && str_ends_with($posts[0]['path'], '/plan') && array_keys($posts[0]['body']) === ['plan', 'expected_revision']
+    && siteFor('shop.example.com')['plan']['name'] === 'Starter' && siteFor('shop.example.com')['quota_mib'] === 5120, $r);
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.2', 'configoption3' => 'Starter']));
+$messages[] = $r;
+check('the same plan again sends no POST', $r === 'success' && array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST') === [], $r);
+// The plan is renamed on the panel, and an admin changes this website's
+// limits by hand: the product with the old name must not undo that.
+$plan = static fn (string $standing) => mockState(static function (array $state) use ($standing): array {
+    foreach ($state['sites'] as &$site) {
+        if ($site['domain'] === 'shop.example.com') {
+            $site['plan'] = ['id' => str_repeat('a', 32), 'name' => 'Basic', 'standing' => $standing, 'former_names' => ['Früh', 'Starter']];
+        }
+    }
+    return $state;
+});
+$plan('own');
+foreach (['Starter', 'starter', 'FRÜH', 'basic', str_repeat('a', 32)] as $name) {
+    $mark = count(mockState()['requests']);
+    $r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.2', 'configoption3' => $name]));
+    $messages[] = $r;
+    check('a website on the plan "' . $name . '" now names, or named before, keeps its own limits', $r === 'success' && array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST') === [], $r);
+}
+$plan('earlier');
+$mark = count(mockState()['requests']);
+$r = sifruno_ChangePackage($params(1, 'shop.example.com', ['configoption1' => '8.2', 'configoption3' => 'Starter']));
+$messages[] = $r;
+check('a renamed plan\'s website with its old limits is sent the plan again', $r === 'success' && count(array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST')) === 1, $r);
+$mark = count(mockState()['requests']);
+$r = sifruno_CreateAccount($params(30, 'gold.example.com', ['configoption3' => 'Gold']));
+$messages[] = $r;
+check('CreateAccount with an unknown plan creates nothing and saves no password', str_contains($r, 'There is no plan "Gold"') && siteFor('gold.example.com') === null && SifrunoTestWHMCS::service(30)->password === '', $r);
+$mark = count(mockState()['requests']);
+$r = sifruno_CreateAccount($params(31, 'planned.example.com', ['configoption2' => 'not a number', 'configoption3' => 'Business']));
+$messages[] = $r;
+$body = array_values(array_filter(received($mark), static fn (array $q): bool => $q['method'] === 'POST'))[0]['body'] ?? [];
+check('CreateAccount sends the plan and no disk limit', $r === 'success' && ($body['plan'] ?? '') === 'Business' && !array_key_exists('quota_mib', $body)
+    && siteFor('planned.example.com')['quota_mib'] === 20480, $r . json_encode(array_keys($body)));
 
 echo "## TerminateAccount\n";
 $mark = count(mockState()['requests']);

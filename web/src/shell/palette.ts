@@ -282,9 +282,9 @@ export function adminToolCommands(websites: readonly PaletteWebsite[], query: st
   return [...named, ...others].slice(0, toolLimit);
 }
 
-// What is typed asks for hosting plans or packages, which Sifruno does not
-// have (they come in Phase 2): search then says where a website's limits
-// are instead of finding nothing (CommandPalette.tsx).
+// What is typed asks for hosting plans or packages: where nothing matches
+// (a customer, whose menu has no Plans page), search says where the plan and
+// limits are instead of finding nothing (CommandPalette.tsx).
 export function asksForPlans(query: string): boolean {
   return wordsOf(query).some((word) => /^(plans?|packages?)$/.test(word));
 }
@@ -293,8 +293,8 @@ export function asksForPlans(query: string): boolean {
 // its host, "Only Example Hosting (your host) can change them." (lib/your-host.ts).
 export function plansHelp(restricted: boolean, hostCan: string): string {
   return restricted
-    ? `There are no hosting plans or packages here. Your website’s limits are on its Overview. ${hostCan}`
-    : "Sifruno has no hosting plans or packages. Each website has its own limits, on its Settings tab, under Limits. Type the website’s domain and “limits” to open them.";
+    ? `Your website’s plan and limits are on its Overview. ${hostCan}`
+    : "Plans are under Customers, Plans. A website’s own plan and limits are on its Settings tab, under Limits. Type the website’s domain and “limits” to open them.";
 }
 
 // The admin's Settings by its parts, one entry each: "Settings › Alerts".

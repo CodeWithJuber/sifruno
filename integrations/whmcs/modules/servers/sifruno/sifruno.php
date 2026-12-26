@@ -374,6 +374,41 @@ final class SifrunoSite
         return (int) $value;
     }
 
+    /**
+     * The product's plan on the panel (its name or ID), or '' when the
+     * setting is blank: the PHP version and disk limit settings then decide,
+     * as before plans.
+     */
+    public static function plan(array $params, string $what): string
+    {
+        $setting = $params['configoption3'] ?? '';
+        $plan = is_string($setting) ? trim(html_entity_decode($setting, ENT_QUOTES | ENT_HTML5, 'UTF-8')) : null;
+        if ($plan === null || strlen($plan) > 64 || preg_match('/[\x00-\x1f\x7f]/', $plan) === 1) {
+            throw new SifrunoError($what . '. The product\'s Plan setting is not a plan\'s name, so nothing was changed. On the product\'s Module Settings tab, enter the name of a plan as the panel shows it under Customers, Plans, or leave it blank.');
+        }
+        return $plan;
+    }
+
+    /**
+     * Whether the plan the panel shows for a website is the product's plan:
+     * by its ID, its name or a name it had before, whatever the case, as the
+     * panel itself finds a plan. A plan renamed on the panel is then still
+     * the plan of a product that has the old name.
+     */
+    public static function isOnPlan(array $now, string $plan): bool
+    {
+        if (($now['id'] ?? null) === $plan) {
+            return true;
+        }
+        $former = is_array($now['former_names'] ?? null) ? $now['former_names'] : [];
+        foreach ([$now['name'] ?? '', ...$former] as $name) {
+            if (is_string($name) && preg_match('/^' . preg_quote($name, '/') . '$/Diu', $plan) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Older panels accept only the original six fields for the default quota. */
     public static function diskLimit(array $params, string $what): array
     {
@@ -783,6 +818,12 @@ function sifruno_ConfigOptions(): array
             'Default' => '',
             'Description' => '1024 to 1048576 MiB for new websites. Leave blank for 1024 MiB.',
         ],
+        'Plan' => [
+            'Type' => 'text',
+            'Size' => '30',
+            'Default' => '',
+            'Description' => 'A plan\'s name from the panel (Customers, Plans). It sets all limits, and the disk limit above is then not used. Leave blank to use the disk limit above.',
+        ],
     ];
 }
 
@@ -827,7 +868,9 @@ function sifruno_CreateAccount(array $params): string
         if ($found['site'] !== null || ($found['job']['state'] ?? '') === 'running') {
             return;
         }
-        $disk = SifrunoSite::diskLimit($params, $what);
+        $plan = SifrunoSite::plan($params, $what);
+        // A plan gives the disk limit, and the panel takes one or the other.
+        $limits = $plan !== '' ? ['plan' => $plan] : SifrunoSite::diskLimit($params, $what);
         $user = SifrunoSite::adminUser($params, $domain);
         $password = SifrunoSite::newPassword();
         $panel->secret($password);
@@ -838,7 +881,7 @@ function sifruno_CreateAccount(array $params): string
             'admin_email' => $email,
             'admin_password' => $password,
             'php_version' => $php,
-        ] + $disk, SifrunoPanel::START_TIMEOUT);
+        ] + $limits, SifrunoPanel::START_TIMEOUT);
         $job = $res['data']['job'] ?? null;
         if ($res['status'] !== 202 || !is_array($job) || !SifrunoSite::validId($job['id'] ?? null)) {
             throw $panel->fail($what, $res);
@@ -883,7 +926,8 @@ function sifruno_UnsuspendAccount(array $params): string
  * Applies the (new) product's PHP version and disk limit to the website, as
  * an upgrade or downgrade in WHMCS asks. Only what differs is sent, each
  * change with the revision the panel last showed and the same 409 retry as
- * suspend. A blank disk limit leaves the disk alone. The panel can only
+ * suspend. A product with a plan puts the website on it instead of using the
+ * disk limit. A blank disk limit leaves the disk alone. The panel can only
  * grow a disk quota, never shrink it, so a smaller limit is refused before
  * anything is sent: WHMCS then keeps the old package instead of recording
  * a downgrade the panel never made. The PHP change needs the website live;
@@ -898,12 +942,26 @@ function sifruno_ChangePackage(array $params): string
         if (!in_array($php, SifrunoPanel::PHP_VERSIONS, true)) {
             throw new SifrunoError($what . '. The product\'s PHP version setting is not 8.1, 8.2, 8.3 or 8.4, so nothing was sent to the panel. Choose one on the product\'s Module Settings tab, then try again.');
         }
-        $disk = SifrunoSite::diskTarget($params, $what);
+        $plan = SifrunoSite::plan($params, $what);
+        $disk = $plan !== '' ? null : SifrunoSite::diskTarget($params, $what);
         // Only the website this service recorded, as for suspend and delete.
         $site = SifrunoSite::find($panel, $params, $domain, $what, false);
         $quota = is_int($site['quota_mib'] ?? null) ? $site['quota_mib'] : 0;
         if ($disk !== null && $quota > 0 && $disk < $quota) {
             throw new SifrunoError($what . '. The new product\'s disk limit is ' . $disk . ' MiB, but the website\'s disk quota on the panel is ' . $quota . ' MiB and the panel cannot shrink a quota, so nothing was changed. Keep a disk limit of at least ' . $quota . ' MiB on the product, or move the website to a new service by hand.');
+        }
+        // The plan goes first: a plan the panel does not have, or one too
+        // small for what the website uses, then changes nothing at all. A
+        // website already on it is sent again only when it still has the
+        // plan's old limits; limits an admin changed by hand are kept.
+        if ($plan !== '') {
+            $now = is_array($site['plan'] ?? null) ? $site['plan'] : [];
+            if (!SifrunoSite::isOnPlan($now, $plan) || ($now['standing'] ?? '') === 'earlier') {
+                SifrunoSite::change($panel, $params, $domain, $what, static fn (array $site): array => [
+                    '/api/v1/websites/sites/' . $site['account_id'] . '/plan',
+                    ['plan' => $plan, 'expected_revision' => $site['revision']],
+                ]);
+            }
         }
         if (($site['php_version'] ?? '') !== $php) {
             SifrunoSite::change($panel, $params, $domain, $what, static fn (array $site): array => [

@@ -3,9 +3,11 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Journaled delete: revision-gated, purges the record, retains history,
@@ -76,6 +78,31 @@ func TestSetPlanMetadata(t *testing.T) {
 	same, err := s.setPlan(ctx, a.ID, PlanInput{Plan: "gold", ExpectedRevision: next.Revision, Reason: "again"}, "test operator")
 	if err != nil || same.Revision != next.Revision {
 		t.Fatalf("idempotent setPlan: %+v %v", same, err)
+	}
+}
+
+// deadlineRecorder keeps the last deadline an answer was given.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	until time.Time
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(until time.Time) error {
+	w.until = until
+	return nil
+}
+
+// New limits may run the web apply, which takes minutes: its answer may be
+// written for longer than that, past the server's own write deadline.
+func TestPlanAnswerOutlivesTheWebApply(t *testing.T) {
+	s, _, _ := setupStore(t)
+	a := createFixture(t, s)
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	r := httptest.NewRequest("POST", "http://unix/v1/accounts/"+a.ID+"/plan", strings.NewReader(fmt.Sprintf(`{"input":{"plan":"gold","expected_revision":%d,"reason":"upgrade"},"actor":"operator"}`, a.Revision)))
+	r.Header.Set("Content-Type", "application/json")
+	handler(s).ServeHTTP(w, r)
+	if w.Code != 200 || time.Until(w.until) < webApplyTimeout {
+		t.Fatalf("%d %s, written until %v from now", w.Code, w.Body, time.Until(w.until))
 	}
 }
 

@@ -38,6 +38,8 @@ import { contactHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useRecentMoves } from "@/move/MoveHistory";
 import { useShell } from "@/shell/context";
 import { LimitsSection } from "@/websites/LimitsSection";
+import { PlanSection } from "@/websites/PlanSection";
+import { readPlansRoute, setPlanRoute } from "@/lib/plans-api";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
@@ -700,7 +702,7 @@ function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
 // The Settings tab: PHP version, PHP settings, Limits, then Suspend and Delete. The folder notice
 // shows only when the website's folder was changed from inside the hosting
 // account.
-export function SiteActions(props: SiteActionsProps) {
+export function SiteActions(props: SiteActionsProps & { onPlanChanged?: SiteActionsProps["onChanged"] }) {
   const { site, onPatch, onReload, announcer } = props;
   const s = useSiteActions(props);
   const { viewer } = useShell();
@@ -716,6 +718,8 @@ export function SiteActions(props: SiteActionsProps) {
     phpSettings: viewer.can(phpSettingsRoutes.read),
     // Limits are part of the hosting account's plan: admins only.
     limits: viewer.can("POST /api/v1/accounts/{id}/plan"),
+    // Putting a website on a plan: admins only in the panel.
+    plan: viewer.can(readPlansRoute) && viewer.can(setPlanRoute),
     state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
     delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
   };
@@ -792,8 +796,12 @@ export function SiteActions(props: SiteActionsProps) {
 
     {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={({ revision }) => onPatch({ revision })} onReload={onReload} announcer={announcer} />}
 
-    {/* Discard the account's open form and its outcome when only the database remains. */}
-    {can.limits && <LimitsSection key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => onPatch({ revision, limits })} onReload={onReload} announcer={announcer} />}
+    {can.plan && !s.partly && <PlanSection site={site} onChanged={props.onPlanChanged ?? props.onChanged} onReload={onReload} announcer={announcer} />}
+
+    {/* Discard the account's open form and its outcome when only the database remains.
+        New limits can part the website from its plan, or bring it back, and only the
+        server compares them: the website is read again. */}
+    {can.limits && <LimitsSection key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => { onPatch({ revision, limits }); if (site.plan) onReload(); }} onReload={onReload} announcer={announcer} />}
 
     {(can.state || can.delete) && <section className={`${sectionClass} divide-y divide-border`} aria-label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} data-testid="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <div data-testid="site-action-state">

@@ -441,21 +441,23 @@ function quotaForRequest(value?: string): number | undefined {
   return mib === defaultQuotaMiB ? undefined : mib;
 }
 
-export async function createWordPressSite(input: WordPressInput, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {
+// options.plan is a plan's ID: it sets the disk limit and the other limits,
+// so no quota_mib goes with it.
+export async function createWordPressSite(input: WordPressInput, options: { signal?: AbortSignal; plan?: string } = {}): Promise<WebsiteJob> {
   const problems = checkWordPressInput(input);
   const fields = Object.keys(problems) as WordPressField[];
   if (fields.length) throw new WordPressApiError(422, whatFailed.create, problems[fields[0]] ?? "", "Fix the marked fields, then press Create website again.", `not sent: ${fields.join(", ")} failed the panel's checks`);
   const csrf = await csrfToken(options.signal);
   // The title is sent trimmed, as the server would store it.
   const body = { domain: input.domain, title: input.title.trim(), admin_user: input.admin_user, admin_email: input.admin_email, admin_password: input.admin_password,
-    php_version: input.php_version, quota_mib: quotaForRequest(input.quota_mib) };
+    php_version: input.php_version, ...(options.plan ? { plan: options.plan } : { quota_mib: quotaForRequest(input.quota_mib) }) };
   const url = "/api/v1/websites/wordpress";
   const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
   if (!job || job.domain !== input.domain || job.kind !== "wordpress") throw unexpected("create", `POST ${url}`);
   return job;
 }
 
-export async function createPhpSite(input: PhpSiteInput, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {
+export async function createPhpSite(input: PhpSiteInput, options: { signal?: AbortSignal; plan?: string } = {}): Promise<WebsiteJob> {
   const problems = checkPhpSiteInput(input);
   const fields = Object.keys(problems) as PhpSiteField[];
   if (fields.length) throw new WordPressApiError(422, whatFailed.create, problems[fields[0]] ?? "", "Fix the marked fields, then press Create website again.", `not sent: ${fields.join(", ")} failed the panel's checks`);
@@ -463,7 +465,7 @@ export async function createPhpSite(input: PhpSiteInput, options: { signal?: Abo
   // Send the password only with a database.
   const database = input.database === "create" ? "create" : "none";
   const body = { domain: input.domain, php_version: input.php_version, database, database_password: database === "create" ? input.database_password : "",
-    quota_mib: quotaForRequest(input.quota_mib) };
+    ...(options.plan ? { plan: options.plan } : { quota_mib: quotaForRequest(input.quota_mib) }) };
   const url = "/api/v1/websites/php";
   const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
   if (!job || job.domain !== input.domain || job.kind !== "php") throw unexpected("create", `POST ${url}`);

@@ -1,0 +1,144 @@
+package plans
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var starter = Limits{DiskMiB: 2048, Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}
+
+func open(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "plans"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestCreateUpdateDelete(t *testing.T) {
+	s := open(t)
+	empty, err := s.Read()
+	if err != nil || empty.Revision != 0 || empty.Plans == nil || len(empty.Plans) != 0 {
+		t.Fatalf("empty = %+v, %v", empty, err)
+	}
+	p, saved, err := s.Create("Starter", starter, 0)
+	if err != nil || saved.Revision != 1 || !isID(p.ID) {
+		t.Fatalf("create = %+v %+v %v", p, saved, err)
+	}
+	if _, _, err := s.Create("Big", starter, 0); !errors.Is(err, ErrStale) {
+		t.Fatalf("stale create: %v", err)
+	}
+	var field *FieldError
+	if _, _, err := s.Create("STARTER", starter, 1); !errors.As(err, &field) || field.Field != "name" {
+		t.Fatalf("same name in another case: %v", err)
+	}
+	bigger := starter
+	bigger.MemoryMiB = 2048
+	q, saved, err := s.Update(p.ID, "Basic", bigger, 1)
+	if err != nil || q.Name != "Basic" || q.ID != p.ID || saved.Revision != 2 || len(q.Earlier) != 1 || q.Earlier[0] != starter {
+		t.Fatalf("update = %+v %v", q, err)
+	}
+	// A website that still carries the old name is on the plan, and no
+	// other plan may take that name.
+	if got, ok := Named(saved.Plans, "starter"); !ok || got.ID != p.ID {
+		t.Fatal("the former name lost the plan")
+	}
+	if _, _, err := s.Create("Starter", starter, 2); !errors.As(err, &field) {
+		t.Fatalf("former name taken by another: %v", err)
+	}
+	if _, err := s.Delete("00000000000000000000000000000000", 2); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("delete unknown: %v", err)
+	}
+	saved, err = s.Delete(p.ID, 2)
+	if err != nil || len(saved.Plans) != 0 || saved.Revision != 3 {
+		t.Fatalf("delete = %+v %v", saved, err)
+	}
+	info, err := os.Stat(s.Path())
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("file mode %v %v", info.Mode(), err)
+	}
+}
+
+func TestRefusals(t *testing.T) {
+	for _, name := range []string{"", " x", "x ", "Default", "CUSTOM", "a\nb", "a\u202eb", strings.Repeat("a", 65), strings.Repeat("a", 32)} {
+		if ValidateName(name) == nil {
+			t.Errorf("name %q was taken", name)
+		}
+	}
+	for _, name := range []string{"Starter", "Größe 2", "خطة"} {
+		if err := ValidateName(name); err != nil {
+			t.Errorf("name %q: %v", name, err)
+		}
+	}
+	for field, change := range map[string]func(*Limits){
+		"disk_mib":          func(l *Limits) { l.DiskMiB = 1023 },
+		"processes":         func(l *Limits) { l.Processes = 4097 },
+		"memory_mib":        func(l *Limits) { l.MemoryMiB = 255 },
+		"cpu_percent":       func(l *Limits) { l.CPUPercent = 9 },
+		"io_mib_per_second": func(l *Limits) { l.IOMiBPerSecond = 0 },
+		"iops":              func(l *Limits) { l.IOPS = 99 },
+	} {
+		l := starter
+		change(&l)
+		var got *FieldError
+		if err := ValidateLimits(l); !errors.As(err, &got) || got.Field != field {
+			t.Errorf("%s: %v", field, err)
+		}
+	}
+}
+
+func TestTheListIsBounded(t *testing.T) {
+	s := open(t)
+	for i := range MaxPlans {
+		if _, _, err := s.Create("Plan "+strings.Repeat("x", i+1), starter, uint64(i)); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if _, _, err := s.Create("One more", starter, MaxPlans); !errors.Is(err, ErrFull) {
+		t.Fatalf("past the bound: %v", err)
+	}
+}
+
+func TestADamagedFileIsKept(t *testing.T) {
+	s := open(t)
+	for _, raw := range []string{"{", `{"version":2,"revision":1,"plans":[]}`, `{"version":1,"revision":1,"plans":[],"more":1}`, `{"version":1,"revision":1,"plans":[{"id":"x","name":"a","limits":{}}]}`} {
+		if err := os.WriteFile(s.Path(), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Read(); !errors.Is(err, ErrUnreadable) {
+			t.Errorf("%s: %v", raw, err)
+		}
+		if _, _, err := s.Create("Starter", starter, 0); !errors.Is(err, ErrUnreadable) {
+			t.Errorf("%s: create %v", raw, err)
+		}
+		if got, _ := os.ReadFile(s.Path()); string(got) != raw {
+			t.Errorf("the damaged file changed: %s", got)
+		}
+	}
+}
+
+func TestCompare(t *testing.T) {
+	old := starter
+	p := Plan{Limits: old, Earlier: []Limits{{DiskMiB: 1024, Processes: 100, MemoryMiB: 512, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}}}
+	with := func(change func(*Limits)) Limits { l := old; change(&l); return l }
+	for name, c := range map[string]struct {
+		now  Limits
+		want Standing
+	}{
+		"the plan's":             {old, Same},
+		"the earlier limits":     {p.Earlier[0], Earlier},
+		"only the disk changed":  {with(func(l *Limits) { l.DiskMiB = 1024 }), Earlier},
+		"memory set by hand":     {with(func(l *Limits) { l.MemoryMiB = 4096 }), Own},
+		"disk grown by hand":     {with(func(l *Limits) { l.DiskMiB = 9000 }), Own},
+		"no disk speed reported": {speedless(old), Same},
+		"old, no speed reported": {speedless(p.Earlier[0]), Earlier},
+	} {
+		if got := p.Compare(c.now); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}

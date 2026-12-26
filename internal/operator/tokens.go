@@ -78,6 +78,7 @@ var websitesTokenRoutes = []struct{ method, path string }{
 	{http.MethodPost, "/api/v1/websites/sites/{id}/delete"},
 	{http.MethodGet, "/api/v1/websites/jobs/{id}"},
 	{http.MethodPost, "/api/v1/websites/wordpress"},
+	{http.MethodPost, "/api/v1/websites/sites/{id}/plan"},
 }
 
 // signInTokenRoutes are the requests a websites_sign_in token may make on

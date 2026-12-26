@@ -18,6 +18,7 @@ import (
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/hostpkgs"
 	"sifruno/internal/operator"
+	"sifruno/internal/plans"
 	"sifruno/internal/sites"
 	"sifruno/internal/trail"
 )
@@ -48,7 +49,8 @@ func openStores(t *testing.T, dir string) (*trail.Store, *sites.Store) {
 
 // openOthers opens the stores whose folders come back on a new server
 // (docs/installation.md, "Rebuild on a new server") and closes them again.
-func openOthers(t *testing.T, dir string) {
+// It returns the host's plans.
+func openOthers(t *testing.T, dir string) *plans.Store {
 	t.Helper()
 	access, err := operator.Open(filepath.Join(dir, "operator"))
 	if err != nil {
@@ -69,6 +71,11 @@ func openOthers(t *testing.T, dir string) {
 	if _, err := hostpkgs.Open(filepath.Join(dir, "packages.json")); err != nil {
 		t.Fatal(err)
 	}
+	named, err := plans.Open(filepath.Join(dir, "plans"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return named
 }
 
 func unpack(t *testing.T, packed, to string) []string {
@@ -129,7 +136,10 @@ func TestPackedStateOpensAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	openOthers(t, dir)
+	starter, _, err := openOthers(t, dir).Create("Starter", plans.Limits{DiskMiB: 5120, Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, content := range map[string]string{
 		"packages.json":                   `{}`,
 		"operator/customers.json":         `{"version":1,"customers":[]}`,
@@ -204,7 +214,7 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := unpack(t, keep, dir)
-	for _, want := range []string{"packages.json", "operator/.sifruno-state", "operator/access.key", "operator/customers.json", "sites/sites.db", "trail/key", "trail/events.jsonl"} {
+	for _, want := range []string{"packages.json", "plans/plans.json", "operator/.sifruno-state", "operator/access.key", "operator/customers.json", "sites/sites.db", "trail/key", "trail/events.jsonl"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s is not in the copy", want)
 		}
@@ -220,7 +230,9 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		t.Fatalf("the panel's key differs: %v", err)
 	}
 	// The panel starts with it: no store refuses its folder.
-	openOthers(t, dir)
+	if saved, err := openOthers(t, dir).Read(); err != nil || len(saved.Plans) != 1 || saved.Plans[0].ID != starter.ID {
+		t.Fatalf("the plans: %+v %v", saved, err)
+	}
 	_, again := openStores(t, dir)
 	defer again.Close()
 	items, err := again.List()

@@ -11,6 +11,7 @@ import { formatBytes } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkArchiveFile } from "@/lib/migration-archive";
 import { groupNotes, moveSteps, notePart } from "@/lib/move-page";
+import { PlanChoice } from "@/websites/PlanChoice";
 import { MoveStage, NoteGroups, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
 import { acts, useBackupMove } from "@/move-state";
 
@@ -24,7 +25,7 @@ const how = <p>In cPanel, open Backup, then Download a Full Account Backup. Only
 
 export function MoveFromBackup({ onBack }: { onBack: () => void }) {
   const move = useBackupMove();
-  const { progress, source, busy, problem, ended, php } = move;
+  const { progress, source, busy, problem, ended, php, plan } = move;
   const [file, setFile] = useState<File>();
   const [touched, setTouched] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -83,6 +84,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
         {source.php_plan && <><dt className="text-muted-foreground">PHP</dt><dd data-testid="move-backup-php">PHP {source.php_plan.php}{a.php_source && ` (${a.php_source} in the file)`}{!source.php_plan.php_installed && ", not on this server yet"}</dd></>}
         <dt className="text-muted-foreground">File kept until</dt><dd>{dateLabel(source.expires_at)}</dd>
       </dl>
+      <PlanChoice id="move-backup-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy)} none="The website gets the server’s usual limits and the disk its files need." />
       {source.php_plan && !source.php_plan.php_installed && <PhpChoiceField id="move-backup-php" plan={source.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />}
       {a.not_carried.length > 0 && <details className="text-sm" data-testid="move-backup-not-carried">
         <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What will not move, or moves differently ({a.not_carried.length})</summary>

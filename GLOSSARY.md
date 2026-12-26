@@ -26,6 +26,10 @@ _Avoid_: profile; bare "account" for a **Hosting account**
 
 ## Websites
 
+**Plan**:
+A named set of limits (disk, processes, memory, CPU, disk speed) an **Admin** gives **Websites**. A Website on no plan is "Custom".
+_Avoid_: package
+
 **Website**:
 A site the **Panel** hosts, with its files, **Databases**, **Domains** and **Certificates**, running as one **Hosting account**.
 _Avoid_: site, vhost, app

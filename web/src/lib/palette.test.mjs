@@ -4,7 +4,7 @@
 // named by what is typed beats a page found only by its search words, while
 // what people type for the panel's own pages still opens those first. Also
 // the customer's search for its website's PHP settings, and the words for
-// plans and packages, which Sifruno does not have. Synthetic data only.
+// plans and packages. Synthetic data only.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -236,20 +236,20 @@ test("a customer finds its website's PHP settings, read only, on the website's S
 
 // ---- Plans and packages ------------------------------------------------------------
 
-test("plans and packages: nothing is found, and the empty list says where a website's limits are", () => {
-  for (const query of ["plan", "plans", "package", "packages", "hosting plan", "change package"]) {
-    assert.deepEqual(shown(adminGroups(query), query).map((c) => c.label), [], query);
+test("plans and packages: an admin finds Plans; a customer finds nothing and is told where its plan is", () => {
+  for (const query of ["plan", "plans", "package", "packages", "hosting plan"]) {
+    assert.match(shown(adminGroups(query), query).map((c) => c.label).join(), /Plans/, query);
+    assert.deepEqual(shown(customerGroups(query, [shop]), query).map((c) => c.label), [], query);
     assert.equal(palette.asksForPlans(query), true, query);
   }
   for (const query of ["", "limits", "planet", "php", "explanation"]) assert.equal(palette.asksForPlans(query), false, query);
   const admin = palette.plansHelp(false, "");
-  assert.match(admin, /no hosting plans or packages/);
+  assert.match(admin, /Plans are under Customers, Plans\./);
   assert.match(admin, /Settings tab, under Limits/);
   assert.match(admin, /“limits”/);
   const customer = palette.plansHelp(true, "Only Example Hosting (your host) can change them.");
-  assert.equal(customer, "There are no hosting plans or packages here. Your website’s limits are on its Overview. Only Example Hosting (your host) can change them.");
-  // A customer's own search finds nothing for them either.
-  assert.deepEqual(shown(customerGroups("package", [shop]), "package").map((c) => c.label), []);
+  assert.equal(customer, "Your website’s plan and limits are on its Overview. Only Example Hosting (your host) can change them.");
+  assert.equal(palette.asksForPlans("change package"), true);
 });
 
 test("the tools' names keep the glossary's words", () => {

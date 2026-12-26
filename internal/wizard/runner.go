@@ -427,7 +427,11 @@ func (j *run) account(ctx context.Context) (string, *stepError) {
 		if err == nil {
 			j.accountID, j.revision = a.ID, a.Revision
 			j.job.Username = a.Username
-			return "Created the hosting account " + a.Username + ".", nil
+			on, failure := j.putOnPlan(ctx, a, j.in.Plan)
+			if failure != nil {
+				return "", failure
+			}
+			return "Created the hosting account " + a.Username + on + ".", nil
 		}
 		last = err
 		if !errors.Is(err, hostaccounts.ErrConflict) || ctx.Err() != nil {
@@ -448,6 +452,43 @@ func (j *run) account(ctx context.Context) (string, *stepError) {
 	default:
 		return "", j.brokerFailure(last)
 	}
+}
+
+// planSetter is the broker's plan operation, which the broker client that
+// the runner is given has.
+type planSetter interface {
+	SetPlan(context.Context, string, hostaccounts.PlanInput, string) (hostaccounts.Account, error)
+}
+
+// putOnPlan gives the account just made the plan's name and limits, and
+// answers the words that say so; "" without a plan. It runs inside the
+// account step, so a failure removes the account with the job's undo.
+func (j *run) putOnPlan(ctx context.Context, a hostaccounts.Account, plan *Plan) (string, *stepError) {
+	if plan == nil {
+		return "", nil
+	}
+	failed := &stepError{why: "The hosting account was made, but the plan " + plan.Name + " could not be put on it.", next: "Try again. If it happens again, check the account service's log (journalctl -u sifruno-broker), or leave the plan out."}
+	broker, ok := j.runner.accounts.(planSetter)
+	if !ok {
+		failed.technical = "no plan operation"
+		return "", failed
+	}
+	limits := plan.Limits
+	// A broker that does not report disk speed would refuse it.
+	if a.Limits.IOMiBPerSecond == 0 && a.Limits.IOPS == 0 {
+		limits.IOMiBPerSecond, limits.IOPS = 0, 0
+	}
+	reason, _ := j.reasons()
+	if j.migration != nil {
+		reason = migrateReason
+	}
+	changed, err := broker.SetPlan(ctx, a.ID, hostaccounts.PlanInput{Plan: plan.Name, Limits: limits, ExpectedRevision: j.revision, Reason: reason}, j.actor)
+	if err != nil {
+		failed.technical = j.technical(err)
+		return "", failed
+	}
+	j.revision = changed.Revision
+	return " on the plan " + plan.Name, nil
 }
 
 // checkAccounts is the advice when the broker may have made an account the

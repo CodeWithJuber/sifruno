@@ -22,12 +22,16 @@ const WEBSITE_STALE = 'This website changed after the page loaded it, so nothing
 const WEBSITE_NOT_FOUND = 'That website was not found. It may have been removed, or it was not made with New website.';
 const NO_REVISION = "expected_revision must be the revision the website's entry had.";
 
+/** The mock panel's plans, by name, each with its disk limit in MiB. */
+const PLANS = ['Starter' => 5120, 'Business' => 20480];
+
 /** The keys each POST takes, as wizardFields spells them: true for a whole number. */
 const FIELDS = [
-    'wordpress' => ['domain' => false, 'title' => false, 'admin_user' => false, 'admin_email' => false, 'admin_password' => false, 'php_version' => false, 'quota_mib' => true],
+    'wordpress' => ['domain' => false, 'title' => false, 'admin_user' => false, 'admin_email' => false, 'admin_password' => false, 'php_version' => false, 'quota_mib' => true, 'plan' => false],
     'state' => ['state' => false, 'expected_revision' => true],
     'php' => ['php_version' => false, 'expected_revision' => true],
     'disk' => ['quota_mib' => true, 'expected_revision' => true],
+    'plan' => ['plan' => false, 'expected_revision' => true, 'expected_plans_revision' => true],
     'delete' => ['confirm_domain' => false, 'expected_revision' => true],
     'sign-in-link' => [],
     'customer-login' => ['username' => false, 'name' => false, 'email' => false],
@@ -107,7 +111,7 @@ function handle(array &$state, string $method, string $path, string $token): arr
     }
     if ($path === '/api/v1/websites/wordpress') {
         $route = 'wordpress';
-    } elseif (preg_match('#^/api/v1/websites/sites/[a-f0-9]{32}/(state|php|disk|delete|sign-in-link|customer-login)$#', $path, $m) === 1) {
+    } elseif (preg_match('#^/api/v1/websites/sites/[a-f0-9]{32}/(state|php|disk|plan|delete|sign-in-link|customer-login)$#', $path, $m) === 1) {
         $route = $m[1];
     } else {
         return [405, ['Allow: GET, HEAD'], ''];
@@ -121,6 +125,7 @@ function handle(array &$state, string $method, string $path, string $token): arr
         'state' => setState($state, $path, $in),
         'php' => setPhp($state, $path, $in),
         'disk' => setDisk($state, $path, $in),
+        'plan' => setPlan($state, $path, $in),
         'delete' => deleteSite($state, $path, $in),
         'sign-in-link' => signInLink($state, $path),
         'customer-login' => customerLogin($state, $path, $in),
@@ -242,6 +247,13 @@ function startWordPress(array &$state, array $in): array
         }
     }
     $id = bin2hex(random_bytes(16));
+    $plan = $in['plan'];
+    if ($plan !== '' && !isset(PLANS[$plan])) {
+        return unknownPlan($plan);
+    }
+    if ($plan !== '') {
+        $in['quota_mib'] = PLANS[$plan];
+    }
     $now = gmdate('Y-m-d\TH:i:s\Z');
     $steps = [];
     foreach (['account' => 'Create the hosting account', 'web' => 'Put the site live with PHP', 'ssl' => 'Turn on https', 'database' => 'Create the database', 'wordpress' => 'Install WordPress'] as $name => $title) {
@@ -251,10 +263,10 @@ function startWordPress(array &$state, array $in): array
         'id' => $id, 'kind' => 'wordpress', 'domain' => $domain, 'username' => '', 'php_version' => $in['php_version'],
         'state' => 'running', 'steps' => $steps, 'error' => null, 'result' => null, 'actor' => 'local-operator',
         'created_at' => $now, 'updated_at' => $now,
-        'admin_user' => $in['admin_user'], 'quota_mib' => $in['quota_mib'] > 0 ? $in['quota_mib'] : 1024,
+        'admin_user' => $in['admin_user'], 'quota_mib' => $in['quota_mib'] > 0 ? $in['quota_mib'] : 1024, 'plan' => $plan,
     ];
     $job = $state['jobs'][$id];
-    unset($job['admin_user'], $job['quota_mib']);
+    unset($job['admin_user'], $job['quota_mib'], $job['plan']);
     return [202, ['Content-Type: application/json'], json_encode(['job' => $job], JSON_UNESCAPED_SLASHES)];
 }
 
@@ -294,14 +306,14 @@ function advance(array &$state, array $job): array
     $state['sites'][$account] = [
         'account_id' => $account, 'username' => $username, 'domain' => $job['domain'], 'state' => 'active',
         'php_version' => $job['php_version'], 'quota_mib' => $job['quota_mib'] ?? 1024, 'created_at' => $job['created_at'], 'revision' => 1,
-    ];
+    ] + (($job['plan'] ?? '') !== '' ? ['plan' => ['name' => $job['plan'], 'standing' => 'same']] : []);
     $state['jobs'][$job['id']] = $job;
     return publicJob($job);
 }
 
 function publicJob(array $job): array
 {
-    unset($job['admin_user'], $job['quota_mib'], $job['release']);
+    unset($job['admin_user'], $job['quota_mib'], $job['plan'], $job['release']);
     return $job;
 }
 
@@ -353,6 +365,33 @@ function setPhp(array &$state, string $path, array $in): array
     $site['revision']++;
     $state['sites'][$id] = $site;
     return json200(website($site) + ['quota_mib' => $site['quota_mib'] ?? 1024, 'php_versions' => ['8.1', '8.2', '8.3', '8.4']]);
+}
+
+function unknownPlan(string $plan): array
+{
+    return humaError(422, 'There is no plan "' . $plan . '" on this server. Nothing changed. The plans are under Customers, Plans.');
+}
+
+/** The panel's plan change: the plan's disk limit, and its name. */
+function setPlan(array &$state, string $path, array $in): array
+{
+    $id = explode('/', $path)[5];
+    if (!isset($state['sites'][$id])) {
+        return humaError(404, WEBSITE_NOT_FOUND);
+    }
+    bumpIfAsked($state, $id);
+    $site = $state['sites'][$id];
+    if ($in['expected_revision'] !== $site['revision']) {
+        return humaError(409, WEBSITE_STALE);
+    }
+    if (!isset(PLANS[$in['plan']])) {
+        return unknownPlan($in['plan']);
+    }
+    $site['plan'] = ['name' => $in['plan'], 'standing' => 'same'];
+    $site['quota_mib'] = PLANS[$in['plan']];
+    $site['revision']++;
+    $state['sites'][$id] = $site;
+    return json200(website($site) + ['quota_mib' => $site['quota_mib'], 'php_versions' => ['8.1', '8.2', '8.3', '8.4']]);
 }
 
 /** The panel's disk change: the quota can only grow. */
@@ -419,7 +458,7 @@ function website(array $site): array
         'https' => ['on' => false, 'not_after' => ''], 'php_version' => $site['php_version'], 'wordpress_version' => '6.8.3',
         'url' => 'http://' . $site['domain'] . '/', 'admin_url' => 'http://' . $site['domain'] . '/wp-admin/',
         'created_at' => $site['created_at'], 'revision' => $site['revision'], 'site_folder_changed' => false,
-    ];
+    ] + (isset($site['plan']) ? ['plan' => $site['plan']] : []);
 }
 
 /**

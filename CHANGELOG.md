@@ -14,7 +14,8 @@
   asks again when others are in the way by the time of the answer. It stops
   when the Git server shows another host key. Customers can do it for their
   own websites. With "Deploy new commits automatically" on, the panel looks
-  at the branch every five minutes and deploys a new commit by itself; such
+  at the branch every five minutes, less often after a look that took long or
+  failed, and deploys a new commit by itself; such
   a deploy never replaces a file it would have to ask about, and the page
   says that the commit waits. The Git host needs no webhook and no way to
   reach the panel. Git runs as the website's user, never as root, in the file

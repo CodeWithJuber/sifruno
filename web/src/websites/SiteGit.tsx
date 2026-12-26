@@ -14,18 +14,20 @@ import type { StatusTone } from "@/components/ui/status-light";
 import { Switch } from "@/components/ui/switch";
 import { ProblemAlert } from "@/components/problem-alert";
 import { formatDateTime, formatNumber, formatRelative } from "@/lib/format";
+import { pollWhileUsed } from "@/lib/resource-use";
 import {
-  automaticHint, automaticWaits, blankSource, cleanSource, connectGit, deployGit, deployLeftOut, deploySummary, disconnectGit, getSiteGit, gitRoute, GitApiError, gitSourceProblems, inTheWay,
+  automaticHint, automaticUnavailable, automaticWaits, blankSource, cleanSource, connectGit, deployGit, deployLeftOut, deploySummary, disconnectGit, getSiteGit, gitRoute, GitApiError, gitSourceProblems, inTheWay,
   keySteps, needsKey, replacingMeans, sameSource, setGitAutomatic, shortCommit,
 } from "@/lib/site-git";
 import type { GitAutomatic, GitDeployed, GitProblems, GitRun, GitSource, SiteGit as SiteGitState } from "@/lib/site-git";
 import type { Website } from "@/lib/websites-api";
+import { serverWordsForCustomer } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { Outcome } from "../WebsitesPage";
 import { BusyButton } from "./busy-button";
 import { CopyFact } from "./CopyFact";
 import type { Problem } from "./state";
-import { useAnnouncer, useChange, useRead } from "./state";
+import { useAnnouncer, useChange, useHostName, useRead } from "./state";
 
 // Deploy from Git, a section of a website's Files page: connect one branch
 // of a repository, show the key a private one needs, deploy on a press or
@@ -44,6 +46,7 @@ const readAgainMs = 30_000;
 export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () => void }) {
   const ids = useId();
   const { viewer } = useShell();
+  const hostName = useHostName();
   const read = useRead<SiteGitState>(undefined, (signal) => getSiteGit(site.account_id, { signal }), "The Git settings could not be loaded.");
   const { text: announcement, announcer } = useAnnouncer();
   const change = useChange<Change>(announcer);
@@ -69,14 +72,13 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
     asked.current = Boolean(stopped);
   }, [stopped, run]);
 
-  // While automatic deploys are on, the page follows them; the list above is
-  // read again when one put files in place.
+  // While automatic deploys are on, the page follows them as long as someone
+  // is at it; the list above is read again when one put files in place.
   const automatic = Boolean(git?.automatic.on);
   const retry = read.retry;
   useEffect(() => {
     if (!automatic || change.busy) return;
-    const timer = window.setInterval(() => { if (!document.hidden) retry(); }, readAgainMs);
-    return () => window.clearInterval(timer);
+    return pollWhileUsed(retry, { every: readAgainMs, target: window, visible: () => document.visibilityState === "visible" });
   }, [automatic, change.busy, retry]);
   const deployed = git?.last?.deployed;
   const lastDeployed = useRef<string>(undefined);
@@ -170,7 +172,9 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
       </dl>
       {needsKey(git.source) && <PublicKey git={git} />}
       <LastDeploy git={git} />
-      {(git.automatic.available || git.automatic.on) && <Automatic auto={git.automatic} saving={change.busy === "automatic"} disabled={!may("automatic") || Boolean(change.busy)} problem={change.failed("automatic")} onChange={setAutomatic} />}
+      {git.automatic.available
+        ? <Automatic auto={git.automatic} suspended={site.state === "suspended"} saving={change.busy === "automatic"} disabled={!may("automatic")} locked={Boolean(change.busy)} problem={change.failed("automatic")} onChange={setAutomatic} />
+        : <p className="text-sm text-muted-foreground" data-testid="git-automatic-unavailable">{automaticUnavailable(viewer.restricted, hostName)}</p>}
     </>}
 
     <div role="status" className="text-sm text-muted-foreground empty:hidden" data-testid="git-busy">{change.busy === "deploy" ? "Fetching the branch and putting its files in place. A large repository takes some minutes. The deploy goes on when you leave this page." : ""}</div>
@@ -258,23 +262,27 @@ function LastDeploy({ git }: { git: SiteGitState }) {
 }
 
 // The switch for automatic deploys, when the panel last looked, and what
-// stops it: files in the way, or a failure it tries again after.
-function Automatic({ auto, saving, disabled, problem, onChange }: { auto: GitAutomatic; saving: boolean; disabled: boolean; problem?: Problem; onChange: (on: boolean) => void }) {
+// stops it: files in the way, or a failure it tries again after. locked is
+// for the time of a change: the switch keeps the keyboard's focus then.
+function Automatic({ auto, suspended, saving, disabled, locked, problem, onChange }: { auto: GitAutomatic; suspended: boolean; saving: boolean; disabled: boolean; locked: boolean; problem?: Problem; onChange: (on: boolean) => void }) {
   const ids = useId();
+  const { viewer } = useShell();
+  const hostName = useHostName();
+  const why = auto.problem && (viewer.restricted ? serverWordsForCustomer(auto.problem.detail, hostName) : auto.problem.detail);
   return <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3" data-testid="git-automatic" data-on={String(auto.on)}>
     <Field orientation="horizontal" data-disabled={disabled ? true : undefined} className="gap-3">
       <FieldContent>
         <FieldLabel htmlFor={`${ids}-switch`}>Deploy new commits automatically</FieldLabel>
-        <FieldDescription id={`${ids}-hint`} data-testid="git-automatic-hint">{automaticHint(auto)}</FieldDescription>
+        <FieldDescription id={`${ids}-hint`} data-testid="git-automatic-hint">{automaticHint(auto, suspended)}</FieldDescription>
       </FieldContent>
-      <Switch id={`${ids}-switch`} checked={saving ? !auto.on : auto.on} disabled={disabled} aria-busy={saving} aria-describedby={`${ids}-hint`} onCheckedChange={onChange} data-testid="git-automatic-switch" />
+      <Switch id={`${ids}-switch`} checked={saving ? !auto.on : auto.on} disabled={disabled} readOnly={locked} aria-busy={saving} aria-describedby={`${ids}-hint`} onCheckedChange={(on) => { if (!locked) onChange(on); }} data-testid="git-automatic-switch" />
     </Field>
     {auto.waiting && <Alert variant="warning" data-testid="git-automatic-waiting">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>A new commit waits for you</AlertTitle>
       <AlertDescription>{automaticWaits(auto.waiting)}</AlertDescription>
     </Alert>}
-    {auto.problem && <ProblemAlert problem={{ what: `Automatic deploys have failed since ${formatDateTime(auto.problem.since)}`, why: `${auto.problem.detail} The panel goes on trying by itself, at least once an hour.`, next: "", technical: auto.problem.technical, status: 0 }} testId="git-automatic-problem" />}
+    {auto.problem && <ProblemAlert problem={{ what: `Automatic deploys have failed since ${formatDateTime(auto.problem.since)}`, why: `${why} The panel goes on trying by itself, at least once an hour.`, next: "", technical: auto.problem.technical, status: 0 }} testId="git-automatic-problem" />}
     {problem && <ProblemAlert problem={problem} testId="git-automatic-change-problem" />}
   </div>;
 }

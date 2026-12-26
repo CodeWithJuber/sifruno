@@ -1,6 +1,7 @@
 import { formatNumber, formatRelative } from "./format";
 import { validSession } from "./sites-api";
 import { validAccountId } from "./websites-api";
+import { hostLabel } from "./your-host";
 
 // Deploy from Git, on a website's Files page: the website takes its files
 // from one branch of a Git repository. The server does the work as the
@@ -226,9 +227,17 @@ export function replacingMeans(run: GitRun): string {
 }
 
 // Automatic deploys, under their switch.
-export function automaticHint(a: GitAutomatic): string {
+export function automaticHint(a: GitAutomatic, suspended = false): string {
+  if (a.on && suspended) return "This website is suspended, so nothing is deployed. Automatic deploys go on once it is active again.";
   if (!a.on) return `The panel looks at the branch every ${a.minutes} minutes and deploys a new commit by itself. It never replaces a file that did not come from Git, or that was changed on the website: it waits for you instead.`;
-  return a.checked === "" ? "The panel looks at the branch in a moment." : `Last looked at the branch ${formatRelative(a.checked)}. It looks every ${a.minutes} minutes.`;
+  return `${a.checked === "" ? "No look at the branch has finished yet." : `Last looked at the branch ${formatRelative(a.checked)}.`} The panel looks every ${a.minutes} minutes, and less often after a look that took long or failed.`;
+}
+
+// In the switch's place when the panel could not read its list of websites
+// that deploy by themselves: then none of them does.
+export function automaticUnavailable(restricted: boolean, hostName?: string): string {
+  const what = "Automatic deploys do not run at the moment, so a new commit needs Deploy now.";
+  return restricted ? `${what} Ask ${hostLabel(hostName)} to look at it.` : `${what} The panel could not read its list of the websites that use them: its log on the server says why (journalctl -u sifruno).`;
 }
 
 // The new commit that waits for a person, and why.

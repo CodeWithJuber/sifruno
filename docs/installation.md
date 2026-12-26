@@ -372,7 +372,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 | Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
-| Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys and cron jobs | By hand. `accounts.json` in the copy lists them |
+| Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs and automatic Git deploys | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page |
 
 **Not brought back:** the history of each website's CPU and memory use, DNS zones with their DNSSEC keys, the PowerDNS key, mail, database users other than each website's own, certificates (they are asked for again once DNS points at the new server), open sign-ins, tokens for the WHM-compatible API, the reasons kept for suspended websites, the results of earlier backups and moves, the firewall, SSH and other system settings, and everything changed since the last copy or backup. A passkey works again only if the panel keeps its host name; the password and code always work.
 
@@ -400,7 +400,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact php-limits alerts outmail plans git-deploys activity packages.json; do
+   for name in operator host-contact php-limits alerts outmail plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

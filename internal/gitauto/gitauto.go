@@ -36,6 +36,9 @@ const (
 	Interval = 5 * time.Minute
 	// maxInterval is how far the looks go apart while they fail.
 	maxInterval = time.Hour
+	// rest is how many times as long as a look took the website waits for the
+	// next one, so that one whose looks are slow leaves the workers to others.
+	rest = 4
 	// workers is how many websites are looked at or deployed at once, so one
 	// large deploy does not hold up every other website.
 	workers = 2
@@ -211,7 +214,8 @@ func (r *Runner) Changed(id, seen string) {
 	if e := r.sites[id]; e != nil {
 		e.change++
 		e.Seen, e.Waiting, e.Problem = seen, nil, nil
-		r.later(e, false)
+		e.checked = time.Time{}
+		r.later(e, false, 0)
 		r.keep()
 	}
 }
@@ -222,16 +226,16 @@ func (r *Runner) Deployed(id string, run hostaccounts.GitRun) {
 	defer r.mu.Unlock()
 	if e := r.sites[id]; e != nil {
 		e.change++
-		r.took(e, run)
+		r.took(e, run, 0)
 		r.keep()
 	}
 }
 
-// took takes a deploy's answer.
-func (r *Runner) took(e *entry, run hostaccounts.GitRun) {
+// took takes a deploy's answer; spent is how long the deploy ran.
+func (r *Runner) took(e *entry, run hostaccounts.GitRun, spent time.Duration) {
 	e.checked, e.Problem = r.config.Now(), nil
-	r.later(e, false)
-	if run.Same {
+	r.later(e, false, spent)
+	if run.Same || e.Waiting.asks(run) {
 		return
 	}
 	e.Seen, e.Waiting = run.Commit, nil
@@ -240,9 +244,15 @@ func (r *Runner) took(e *entry, run hostaccounts.GitRun) {
 	}
 }
 
-// later sets the next look: after Interval, and after a failure twice as
-// long as the time before, up to maxInterval.
-func (r *Runner) later(e *entry, failed bool) {
+// asks reports whether run ended in the question that is waiting already.
+func (w *Waiting) asks(run hostaccounts.GitRun) bool {
+	return w != nil && !run.Placed && w.Commit == run.Commit && w.Taken == run.Taken && w.Edited == run.Edited
+}
+
+// later sets the next look: after Interval, after a failure twice as long
+// as the time before, and never sooner than rest times what this look took;
+// all up to maxInterval.
+func (r *Runner) later(e *entry, failed bool, spent time.Duration) {
 	wait := Interval
 	if !failed {
 		e.fails = 0
@@ -250,7 +260,7 @@ func (r *Runner) later(e *entry, failed bool) {
 		wait = min(Interval<<min(e.fails, 8), maxInterval)
 		e.fails++
 	}
-	e.next = r.config.Now().Add(wait)
+	e.next = r.config.Now().Add(max(wait, min(rest*spent, maxInterval)))
 }
 
 func (r *Runner) now() time.Time { return r.config.Now().UTC().Truncate(time.Second) }
@@ -291,7 +301,7 @@ func (r *Runner) look(ctx context.Context) bool {
 		return false
 	}
 	e.busy = true
-	seen, domain, change := e.Seen, e.Domain, e.change
+	seen, domain, change, waiting := e.Seen, e.Domain, e.change, e.Waiting
 	r.mu.Unlock()
 
 	within, cancel := context.WithTimeout(ctx, deployTime)
@@ -300,7 +310,7 @@ func (r *Runner) look(ctx context.Context) bool {
 	if err == nil && status.Run == nil {
 		err = hostaccounts.ErrUnavailable
 	}
-	if ctx.Err() == nil && err == nil && !status.Run.Same && r.config.Deployed != nil {
+	if ctx.Err() == nil && err == nil && !status.Run.Same && !waiting.asks(*status.Run) && r.config.Deployed != nil {
 		r.config.Deployed(id, domain, status.Run.Placed)
 	}
 
@@ -310,16 +320,16 @@ func (r *Runner) look(ctx context.Context) bool {
 	if ctx.Err() != nil || r.sites[id] != e || e.change != change {
 		return true
 	}
-	before := e.Site
+	before, spent := e.Site, r.config.Now().Sub(now)
 	var refused *hostaccounts.FileError
 	switch {
 	case err == nil:
-		r.took(e, *status.Run)
+		r.took(e, *status.Run, spent)
 	case errors.Is(err, hostaccounts.ErrNotFound), errors.As(err, &refused) && refused.Code == sitefiles.ErrGitNotConnected:
 		// The website is gone, or its Git settings are.
 		if err := r.drop(id); err != nil {
 			r.config.Log("automatic Git deploys: " + err.Error())
-			r.later(e, true)
+			r.later(e, true, spent)
 		}
 		return true
 	case refused != nil && refused.Code != sitefiles.ErrGitBusy:
@@ -331,11 +341,11 @@ func (r *Runner) look(ctx context.Context) bool {
 			}
 			e.Problem = &Problem{Code: refused.Code, Detail: refused.Detail, Since: since}
 		}
-		r.later(e, true)
+		r.later(e, true, spent)
 	default:
 		// Suspended, busy, or the account service did not answer: nothing is
 		// known about the branch, so nothing is said.
-		r.later(e, false)
+		r.later(e, false, spent)
 	}
 	if e.Site != before {
 		r.keep()

@@ -10,7 +10,8 @@ const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const formatURL = moduleURL(read("./format.ts"));
 const sitesURL = moduleURL('export const validSession = (v) => typeof v === "object" && v !== null && typeof v.csrf_token === "string";');
 const websitesURL = moduleURL('export const validAccountId = (v) => /^[a-f0-9]{32}$/.test(v);');
-const g = await import(moduleURL(read("./site-git.ts").replace('"./format"', JSON.stringify(formatURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./websites-api"', JSON.stringify(websitesURL))));
+const yourHostURL = moduleURL(read("./your-host.ts"));
+const g = await import(moduleURL(read("./site-git.ts").replace('"./format"', JSON.stringify(formatURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./websites-api"', JSON.stringify(websitesURL)).replace('"./your-host"', JSON.stringify(yourHostURL))));
 const routes = JSON.parse(read("./customer-routes.json"));
 
 const id = "a".repeat(32);
@@ -122,8 +123,12 @@ test("automatic deploys: what the server says, and the words", () => {
     assert.equal(parse(bad), undefined, JSON.stringify(bad));
   }
   assert.match(g.automaticHint(manual), /^The panel looks at the branch every 5 minutes and deploys a new commit by itself\. It never replaces a file that did not come from Git/);
-  assert.equal(g.automaticHint(automatic({ checked: "" })), "The panel looks at the branch in a moment.");
-  assert.match(g.automaticHint(automatic({ checked: new Date(Date.now() - 120_000).toISOString() })), /^Last looked at the branch 2 minutes ago\. It looks every 5 minutes\.$/);
+  assert.equal(g.automaticHint(automatic({ checked: "" })), "No look at the branch has finished yet. The panel looks every 5 minutes, and less often after a look that took long or failed.");
+  assert.match(g.automaticHint(automatic({ checked: new Date(Date.now() - 120_000).toISOString() })), /^Last looked at the branch 2 minutes ago\. The panel looks every 5 minutes, and less often/);
+  assert.match(g.automaticHint(automatic({ checked: "" }), true), /^This website is suspended, so nothing is deployed\./);
+  assert.match(g.automaticHint(manual, true), /^The panel looks at the branch every 5 minutes/);
+  assert.match(g.automaticUnavailable(false), /needs Deploy now\. The panel could not read its list/);
+  assert.match(g.automaticUnavailable(true, "Example Hosting"), /needs Deploy now\. Ask Example Hosting \(your host\) to look at it\.$/);
   assert.equal(g.automaticWaits(waiting), "Commit bbbbbbb was not deployed: 1 file is already there and did not come from Git. Press Deploy now to see them and choose.");
   assert.equal(g.automaticWaits({ ...waiting, taken: 2, edited: 1 }), "Commit bbbbbbb was not deployed: 2 files are already there and did not come from Git, and 1 file was changed on the website. Press Deploy now to see them and choose.");
 });

@@ -154,7 +154,7 @@ var gitErrorText = map[string]struct {
 }{
 	sitefiles.ErrGitMissing:      {503, "Git is not installed on this server, so nothing was deployed. Ask whoever runs this server to install it: dnf install git-core openssh-clients."},
 	sitefiles.ErrGitNotConnected: {409, "No repository is set for this website, so there is nothing to deploy. Reload the page and connect one first."},
-	sitefiles.ErrGitBusy:         {409, "A deploy of this website is still running, so nothing was changed. Wait for it to finish, then reload the page."},
+	sitefiles.ErrGitBusy:         {409, "The panel is working with this website's repository already, for a deploy or to look for new commits, so nothing was changed. Wait a minute, then reload the page and try again."},
 	sitefiles.ErrGitAccess:       {422, "The Git host says there is no such repository, or it is private, so nothing was deployed. Check the address. For a private repository use its SSH address (git@…) and add the key from this page to it as a deploy key."},
 	sitefiles.ErrGitKeyRefused:   {422, "The Git host did not accept this website's key, so nothing was deployed. Add the key from this page to the repository as a deploy key (reading is enough), then deploy again."},
 	sitefiles.ErrGitNoBranch:     {422, "The repository has no branch with that name, so nothing was deployed. Check the branch's name; it is often main or master."},

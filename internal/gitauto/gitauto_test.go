@@ -32,6 +32,7 @@ type host struct {
 	mu       sync.Mutex
 	tip      string
 	inTheWay int
+	always   bool // answers in full also when tip is what the panel has
 	err      error
 	calls    []call
 	during   func()
@@ -50,7 +51,7 @@ func (h *host) DeployGit(ctx context.Context, id string, in hostaccounts.GitDepl
 	if h.err != nil {
 		return hostaccounts.GitStatus{}, h.err
 	}
-	run := &hostaccounts.GitRun{Commit: h.tip, Same: h.tip == in.Unless}
+	run := &hostaccounts.GitRun{Commit: h.tip, Same: h.tip == in.Unless && !h.always}
 	if !run.Same {
 		run.Taken, run.Placed = h.inTheWay, h.inTheWay == 0
 	}
@@ -213,6 +214,50 @@ func TestFailedLooksGoFurtherApart(t *testing.T) {
 	}
 }
 
+// A deploy that stopped half way is looked at in full each time, so its
+// question comes again: it is told once, and waits since then.
+func TestAskedAgainIsToldOnce(t *testing.T) {
+	f := newFixture(t)
+	if err := f.TurnOn(siteA, "a.example.com", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.host.inTheWay, f.host.always = 3, true
+	f.round()
+	since := f.site(t, siteA).Waiting.Since
+	f.now = f.now.Add(Interval)
+	f.round()
+	if w := f.site(t, siteA).Waiting; w == nil || !w.Since.Equal(since) || len(f.deployed) != 1 {
+		t.Fatalf("asked again: %+v %v", w, f.deployed)
+	}
+	f.host.inTheWay = 2
+	f.now = f.now.Add(Interval)
+	f.round()
+	if w := f.site(t, siteA).Waiting; w == nil || w.Taken != 2 || !w.Since.Equal(f.now) || len(f.deployed) != 2 {
+		t.Fatalf("another question: %+v %v", w, f.deployed)
+	}
+}
+
+// A website whose looks are slow, with an answer or without one, leaves the
+// workers to the others for four times as long.
+func TestSlowLooksLeaveRoom(t *testing.T) {
+	for _, err := range []error{nil, hostaccounts.ErrUnavailable} {
+		f := newFixture(t)
+		if err := f.TurnOn(siteA, "a.example.com", one); err != nil {
+			t.Fatal(err)
+		}
+		for spent, wait := range map[time.Duration]time.Duration{time.Minute: Interval, 6 * time.Minute: 24 * time.Minute, 16 * time.Minute: maxInterval} {
+			f.host.err, f.host.during = err, func() { f.now = f.now.Add(spent) }
+			f.round()
+			f.host.during = nil
+			f.now = f.now.Add(wait - time.Second)
+			if f.round() != 0 {
+				t.Errorf("%v: a look sooner than %v after one of %v", err, wait, spent)
+			}
+			f.now = f.now.Add(time.Second)
+		}
+	}
+}
+
 func TestForgetsWhatIsGone(t *testing.T) {
 	for _, err := range []error{hostaccounts.ErrNotFound, &hostaccounts.FileError{Code: sitefiles.ErrGitNotConnected}} {
 		f := newFixture(t)
@@ -249,8 +294,8 @@ func TestChangesWinOverALook(t *testing.T) {
 	f.host.tip = two
 	f.host.during = func() { f.Changed(siteA, "") }
 	f.round()
-	if s := f.site(t, siteA); s.Seen != "" {
-		t.Errorf("the settings changed during the look: %+v", s)
+	if s, checked, _ := f.Get(siteA); s.Seen != "" || !checked.IsZero() {
+		t.Errorf("the settings changed during the look: %+v, looked at %v", s, checked)
 	}
 	f.now = f.now.Add(Interval)
 	f.host.during = func() {

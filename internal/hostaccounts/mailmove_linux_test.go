@@ -276,7 +276,7 @@ func TestTrainingSamples(t *testing.T) {
 		if forgot := p.ForgetTrainingSamples(ctx, "info@fixture.test", key, []string{"s0"}); (listed == nil) == (forgot == nil) || listed != nil && listed != ErrUnavailable || forgot != nil && forgot != ErrUnavailable {
 			t.Errorf("%s: %v %v", name, listed, forgot)
 		}
-		box.samples = want[:1]
+		box.samples = slices.Clone(want[:1])
 	}
 	f.hook = nil
 	box.appPasswords = nil

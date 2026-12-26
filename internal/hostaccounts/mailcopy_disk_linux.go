@@ -76,16 +76,8 @@ type mailCopySamples struct {
 	Before []string `json:"before"`
 }
 
-// Copy opens the folder of a mailbox that a move made here.
-func (d mailMoveDir) Copy(accountID, name string) (*mailCopyFolder, error) {
-	dir, err := d.open(accountID, name, true)
-	if err != nil {
-		return nil, err
-	}
-	return &mailCopyFolder{dir: dir, path: filepath.Join(d.state, mailMoveFolder, accountID, name)}, nil
-}
-
-// FindCopy opens it if there is one, and makes nothing.
+// FindCopy opens the folder of a mailbox that a move made here, nil when
+// there is none. It makes none.
 func (d mailMoveDir) FindCopy(accountID, name string) (*mailCopyFolder, error) {
 	dir, err := d.open(accountID, name, false)
 	if errors.Is(err, fs.ErrNotExist) {

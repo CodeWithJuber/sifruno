@@ -301,6 +301,10 @@ type store struct {
 	// moveFiles keeps the copy keys of mailboxes moved here from an old
 	// server (store_mailmove.go; nil: off; the broker always sets it).
 	moveFiles mailMoveFiles
+	// copies is the copying of old mail into them, one at a time and outside
+	// every lock of the store (store_mailcopy.go; off until the broker
+	// sets it).
+	copies mailCopies
 	// emailWake asks the follower to put mailboxes right (emailFollower;
 	// nil: none runs).
 	emailWake func()
@@ -1631,6 +1635,9 @@ func (s *store) setState(ctx context.Context, id string, in StateInput, actor st
 	a, err := s.setAccountState(ctx, id, in, actor)
 	if err != nil && !errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrRecovery) {
 		return Account{}, err
+	}
+	if in.State != "active" {
+		s.copies.end(id, "", CopyEmailOff)
 	}
 	if s.emailFollowsState(ctx, id, actor) != nil && err == nil {
 		a.MailboxesPending = true

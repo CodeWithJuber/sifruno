@@ -15,8 +15,12 @@ import (
 func testCopyFolder(t *testing.T) (mailMoveDir, *mailCopyFolder) {
 	t.Helper()
 	d := mailMoveDir{state: t.TempDir(), owner: os.Geteuid()}
-	f, err := d.Copy(strings.Repeat("a", 32), "info")
-	if err != nil {
+	id := strings.Repeat("a", 32)
+	if err := d.SaveKey(id, "info", copyKey{ID: "k", Secret: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := d.FindCopy(id, "info")
+	if err != nil || f == nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.dir.Close() })

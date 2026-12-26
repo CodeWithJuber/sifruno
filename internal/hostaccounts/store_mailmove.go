@@ -186,7 +186,7 @@ func (s *store) putMailMove(r mailMoveRecord) error {
 // mailMoveForget drops what is kept of the move of one mailbox, or with name
 // "" of all the account's, after the mailbox went. What is left when it fails
 // is harmless, a key to a mailbox that is gone, so that the change it follows
-// does not fail with it.
+// does not fail with it. A copy of old mail into it ends first.
 func (s *store) mailMoveForget(id, domain, name string) {
 	r, err := mailMoveRecord{AccountID: id}, error(nil)
 	if name != "" {
@@ -196,6 +196,8 @@ func (s *store) mailMoveForget(id, domain, name string) {
 	if err == nil {
 		err = s.putMailMove(r)
 	}
+	// After the record, without which none begins.
+	s.copies.end(id, name, map[bool]string{true: CopyEmailOff, false: CopyMailboxGone}[name == ""])
 	if s.moveFiles != nil {
 		err = errors.Join(err, s.moveFiles.Forget(id, name))
 	}
@@ -247,27 +249,21 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, forms
 	}()
 	ctx, cancel := context.WithTimeout(ctx, mailMoveSourceTimeout)
 	defer cancel()
-	command, err := cpsource.DomainUserDataCommand(domain)
+	user, home, err := s.oldOwner(ctx, m, domain)
+	if errors.Is(err, cpsource.ErrNoDomain) {
+		return oldMail{}, &MigrationError{Step: "mail_domain", Detail: "The old server has no account with the domain " + domain + "."}
+	}
+	if err != nil {
+		return oldMail{}, err
+	}
+	out := oldMail{host: m.Host, user: user, others: []OldMailDomain{}}
+
+	command, err := cpsource.MailboxesCommand(user)
 	if err != nil {
 		return oldMail{}, ErrInvalid
 	}
 	raw, err := s.remote(ctx, m, command, nil, "cpanel_tool")
 	if err != nil {
-		return oldMail{}, err
-	}
-	user, home, err := cpsource.ParseOwner(raw)
-	if errors.Is(err, cpsource.ErrNoDomain) {
-		return oldMail{}, &MigrationError{Step: "mail_domain", Detail: "The old server has no account with the domain " + domain + "."}
-	}
-	if err != nil {
-		return oldMail{}, &MigrationError{Step: "cpanel_output", Detail: "The old server's details of the domain could not be read (whmapi1 domainuserdata)."}
-	}
-	out := oldMail{host: m.Host, user: user, others: []OldMailDomain{}}
-
-	if command, err = cpsource.MailboxesCommand(user); err != nil {
-		return oldMail{}, ErrInvalid
-	}
-	if raw, err = s.remote(ctx, m, command, nil, "cpanel_tool"); err != nil {
 		return oldMail{}, err
 	}
 	all, account, err := cpsource.ParseMailboxes(raw)
@@ -323,6 +319,24 @@ func (s *store) readOldMail(ctx context.Context, migration, domain string, forms
 	return out, nil
 }
 
+// oldOwner is the old server's account that has the domain, and its home. The
+// error is cpsource.ErrNoDomain when none has.
+func (s *store) oldOwner(ctx context.Context, m migrationRecord, domain string) (user, home string, err error) {
+	command, err := cpsource.DomainUserDataCommand(domain)
+	if err != nil {
+		return "", "", ErrInvalid
+	}
+	raw, err := s.remote(ctx, m, command, nil, "cpanel_tool")
+	if err != nil {
+		return "", "", err
+	}
+	user, home, err = cpsource.ParseOwner(raw)
+	if err != nil && !errors.Is(err, cpsource.ErrNoDomain) {
+		err = &MigrationError{Step: "cpanel_output", Detail: "The old server's details of the domain could not be read (whmapi1 domainuserdata)."}
+	}
+	return user, home, err
+}
+
 // oldMailFile runs a command on the old account's files. Its failure is no
 // error, since the file may not be there, and nothing it printed goes into an
 // error: only what ssh itself says when it did not get to run it.
@@ -357,20 +371,24 @@ func (s *store) mailMove(ctx context.Context, id string) (MailMove, error) {
 		return MailMove{}, ErrUnavailable
 	}
 	if len(r.Mailboxes) == 0 || s.mail == nil {
-		return r.view(), nil
+		return s.mailMoveView(id, r), nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, mailMoveCheckTimeout)
+	wait := mailMoveCheckTimeout
+	if s.mailCopyRuns() {
+		wait = mailCopyBusyRead
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	select {
 	case s.emailReads <- struct{}{}:
 		defer func() { <-s.emailReads }()
 	case <-ctx.Done():
-		return r.view(), nil
+		return s.mailMoveView(id, r), nil
 	}
 	if _, accounts, err := s.hostedEmail(ctx, r.Domain); err == nil || errors.Is(err, ErrEmailNotHosted) {
 		r.live(accounts)
 	}
-	return r.view(), nil
+	return s.mailMoveView(id, r), nil
 }
 
 // mailMoveReady is the account of a look or a move, active, at the caller's
@@ -549,7 +567,7 @@ func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput,
 			return MailMove{}, &MailboxError{err, pick.Name}
 		}
 	}
-	return move.view(), nil
+	return s.mailMoveView(id, move), nil
 }
 
 // randomMailPassword is a password nobody is told.

@@ -1265,7 +1265,7 @@ func (f *emailFollower) follow(ctx context.Context, s *store) bool {
 		if e == nil {
 			s.emailMu.Lock()
 			if _, e = s.mailboxesFollow(ctx, one); e == nil {
-				e = s.mailMoveFollow(ctx, one)
+				e = errors.Join(s.mailMoveFollow(ctx, one), s.mailCopyFollow(ctx, one))
 			}
 			s.emailMu.Unlock()
 		}

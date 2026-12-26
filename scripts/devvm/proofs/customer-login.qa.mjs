@@ -254,7 +254,7 @@ try {
     if (saved.status === 200 && JSON.parse(saved.text).password) await call(admin, "POST", "/api/v1/websites/backup-storage/password-saved", {});
     const files = `/api/v1/websites/sites/${siteA.account_id}/files`;
     const page = "public_html/hello.html";
-    const write = async (text, path = page) => (await call(cust, "POST", `${files}/save`, { path, content: text, expected_version: (await read(path)).version ?? "" })).status;
+    const write = async (text, path = page) => (await call(cust, "POST", `${files}/save`, { path, content: text, expected_version: (await read(path)).file?.version ?? "" })).status;
     const read = async (path = page) => { const got = await call(cust, "GET", `${files}/content?path=${encodeURIComponent(path)}`); return got.status === 200 ? JSON.parse(got.text) : {}; };
     check("the customer writes a page", (await write("the good page\n")) === 200);
     const album = "public_html/an album (old)", inAlbum = `${album}/first & last.html`;

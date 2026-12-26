@@ -168,17 +168,20 @@ func (c *mailCopies) ask(id string) *liveCopy {
 }
 
 // end ends a copy at once, for problem, and waits until it has: that of the
-// mailbox name, with "" any of the account's, and with id "" any at all.
-func (c *mailCopies) end(id, name, problem string) {
+// mailbox name, with "" any of the account's, and with id "" any at all. It
+// says whether none of these runs any more.
+func (c *mailCopies) end(id, name, problem string) bool {
 	l := c.running()
 	if l == nil || id != "" && l.account != id || name != "" && l.name != name {
-		return
+		return true
 	}
 	l.cancel(copyStop(problem))
 	select {
 	case <-l.ended:
+		return true
 	case <-time.After(mailCopyEndTimeout):
 		logCopy(l.account, "end the copy for "+problem, errCopyRuns)
+		return false
 	}
 }
 
@@ -255,7 +258,9 @@ func (s *store) mailMoveView(id string, r mailMoveRecord) MailMove {
 		} else if b != nil {
 			out.Mailboxes[i].Copy = &b.Copy
 		}
-		out.Mailboxes[i].CopyUntil = s.mailCopyUntil(id, e.Name)
+		if e.Finish == "" {
+			out.Mailboxes[i].CopyUntil = s.mailCopyUntil(id, e.Name)
+		}
 	}
 	return out
 }
@@ -487,7 +492,7 @@ func (s *store) copyOf(live *liveCopy, in MailCopyInput) (*copying, mailMoveReco
 	}
 	move.live(m.accounts)
 	i := move.index(in.Name)
-	if i < 0 || move.Mailboxes[i].State != MovedReady {
+	if i < 0 || move.Mailboxes[i].State != MovedReady || move.Mailboxes[i].Finish != "" {
 		return nil, none, ErrMailCopyNotReady
 	}
 	old, err := s.migration(in.Migration, true)

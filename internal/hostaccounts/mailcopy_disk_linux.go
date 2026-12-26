@@ -355,6 +355,27 @@ func (f *mailCopyFolder) forget() error {
 	return nil
 }
 
+// keepReport removes everything but the books, which hold the report. It goes
+// by what is there: a write that was cut off leaves a file of its own.
+func (f *mailCopyFolder) keepReport() error {
+	all, err := os.ReadDir(f.path)
+	if err != nil {
+		return err
+	}
+	for _, one := range all {
+		if one.Name() == copyBooks {
+			continue
+		}
+		if err = f.before("remove " + one.Name()); err != nil {
+			return err
+		}
+		if err = os.RemoveAll(filepath.Join(f.path, one.Name())); err != nil {
+			return err
+		}
+	}
+	return f.dir.Sync()
+}
+
 // ---- The stage --------------------------------------------------------------
 
 func (f *mailCopyFolder) stage() string { return filepath.Join(f.path, copyStage) }

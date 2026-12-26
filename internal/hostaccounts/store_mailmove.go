@@ -46,6 +46,7 @@ type mailMoveEntry struct {
 	State    string `json:"state"`
 	Password string `json:"password"`
 	Problem  string `json:"problem,omitempty"`
+	Finish   string `json:"finish,omitempty"`
 }
 
 // again is whether the move may set the mailbox's password once more: it is
@@ -59,7 +60,7 @@ func (e mailMoveEntry) needsNew() bool {
 }
 
 func (e mailMoveEntry) view() MovedMailbox {
-	return MovedMailbox{Name: e.Name, State: e.State, Password: e.Password, Problem: e.Problem, Again: e.again()}
+	return MovedMailbox{Name: e.Name, State: e.State, Password: e.Password, Problem: e.Problem, Again: e.again(), Finish: e.Finish}
 }
 
 func (r mailMoveRecord) valid() bool {

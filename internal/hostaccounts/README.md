@@ -2180,17 +2180,17 @@ next run of `install.sh` adds the right and keeps the key.
 
 A website that came from a cPanel server over SSH (Migration, below) can have
 its old mailboxes here with the passwords people already have
-(`mailmove.go`, `store_mailmove.go`), and then their old mail (Old mail,
-below). The panel offers it to administrators only.
+(`mailmove.go`, `store_mailmove.go`), then their old mail (Old mail, below),
+and in the end the keys that this takes go (Finishing, below). The panel offers it to administrators only.
 
 | `/v1/accounts/{id}/mail-move` | Input | Answer |
 | --- | --- | --- |
-| `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds), and `copy_until`, when its copy key ends |
+| `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds), and `copy_until`, when its copy key ends, until it is finished |
 | `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have |
 | `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
 | `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, and `up_to` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
-| `POST /finish` | `expected_revision`, `names` (1 to 100) | not built yet: ends the move of these mailboxes, whose keys for old mail go (`mailfinish.go`); as `GET`, where each has `finish` (`begun`, `done`) |
+| `POST /finish` | `expected_revision`, `names` (1 to 100) | ends the move of these mailboxes: their copy keys go; as `GET`, where each has `finish` (`begun`, `done`) |
 | `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
 
 `/look` and `/mailboxes` need an active account whose email is on, and an open migration
@@ -2223,7 +2223,8 @@ What is particular about it:
   those taught the spam filter, and remove itself. Only the mailbox itself can
   make one, so it cannot be made later. It is kept in
   `<state>/mailmove/<account id>/<name>/key` (root, 0700 and 0600) for the copy
-  of the old mail, with the end Stalwart was given for it (`copy_until`).
+  of the old mail, with the end Stalwart was given for it (`copy_until`). One
+  that cannot be kept there is removed at Stalwart again.
 - The record (bucket `hostbroker-mailmove-v1`) keeps Stalwart's id of each
   mailbox the move made, and the move sets a password in no other: not in one
   of the same name made since, and not in one a person has given a password.
@@ -2315,6 +2316,43 @@ it. A copy that is not `done` leaves it as it was.
 What is kept is beside the key: `copy`, `copied`, `intent` and `samples`, root's
 alone. An older broker leaves these files as they are. Each `problem` is
 explained in `mailcopy.go`; the log has more on `failed` and `unsaved`.
+
+### Finishing
+
+`POST /finish` ends the move of mailboxes, once the domain's new mail arrives
+here (`mailfinish.go`, `store_mailfinish.go`). It needs neither the old server nor
+an open migration. The mailboxes, their mail and their passwords stay as they
+are. What can be refused is refused before the first mailbox: one that no move
+brought, or that is not `ready` (409 `mail_copy_not_ready`), one that is being
+copied (409 `mail_copy_busy`; the others can be finished meanwhile), and a
+suspended website, whose keys cannot remove themselves. Then each in turn:
+
+1. The record says `begun`, and nothing is copied into the mailbox any more.
+2. A last batch that got no answer is looked for in the mailbox, as the next
+   copy would, so that the report counts it. If nobody can say, or another
+   mailbox is being copied, it stays among those that were found and are not
+   counted as copied.
+3. What the copy taught the spam filter is taken back, which needs the key.
+4. The key removes itself. Neither the broker's API key nor anyone else but the
+   mailbox may do it. The broker then signs in with it: only when Stalwart
+   answers 401 is it gone. An error, no answer, and the 403 of a mailbox that is
+   shut leave it open, with 503 `mail_finish_key` and the `mailbox`.
+5. Its file and what is kept for copying go. `copy` stays, which is the report.
+6. The record says `done`.
+
+A broker that is stopped anywhere in between leaves `begun`, and asking again
+does the steps once more. The key's file is there for as long as the key may
+open something. `TestMailFinishCutOffAnywhere` cuts before each write and each
+change at Stalwart, also with the change made and its answer lost. When this
+server's disk fails, the answer is 503 `mail_move_unsaved`.
+
+A key also counts as gone when it was refused from the start: it ended, or its
+mailbox is gone. What is kept for a mailbox that was deleted, or made anew under
+its name, is removed, and nothing is asked of the new one. A finished mailbox
+cannot be copied into again, nor brought again until it is deleted.
+
+One key can stay behind: when the answer to its making was lost, nobody here has
+its secret, and it ends after its 30 days.
 
 ## Migration
 

@@ -20,7 +20,7 @@ import { PasswordField, SizeField, sizeOf } from "./parts";
 
 interface Common { email: WebsiteEmail; busy: boolean; problem?: Problem; onClose: () => void }
 
-function Shell({ title, description, busy, problem, onClose, onSubmit, confirm, busyLabel, cancel = "Cancel", danger, disabled, testId, children }: {
+export function Shell({ title, description, busy, problem, onClose, onSubmit, confirm, busyLabel, cancel = "Cancel", danger, disabled, testId, children }: {
   title: ReactNode; description: ReactNode; busy: boolean; problem?: Problem; onClose: () => void; onSubmit: () => void;
   confirm: string; busyLabel: string; cancel?: string; danger?: boolean; disabled?: boolean; testId: string; children?: ReactNode;
 }) {

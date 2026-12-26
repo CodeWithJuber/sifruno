@@ -1,0 +1,260 @@
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { HardDrive } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Progress } from "@/components/ui/progress";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { dateLabel } from "@/lib/api";
+import { boxNotes, checkChoices, madeWords, othersWords, staysWords, ticked, toBring, unfinishedWords, unreadableMail } from "@/lib/mail-move";
+import type { Choices, MailMoveLook, MovedMailbox, OldMailbox } from "@/lib/mail-move";
+import { checkSourceHost, checkSourcePort } from "@/lib/migration-api";
+import { problemBody } from "@/lib/move-page";
+import { address } from "@/lib/website-email-api";
+import type { WebsiteEmail } from "@/lib/website-email-api";
+import { AddKeyLine, SSHAddressFields, StopConfirm, focusFirst } from "@/MoveParts";
+import { Outcome } from "@/WebsitesPage";
+import { BusyButton } from "@/websites/busy-button";
+import type { Announcer } from "@/websites/state";
+import { MovedPasswordDialog, MovedSizeDialog } from "./mail-move-dialogs";
+import { useMailMove } from "./mail-move-state";
+import { panel, sizeOf } from "./parts";
+
+// "Bring mailboxes from the old server", for an admin, on the Email page of
+// a website that was moved here from cPanel: connect to the old server over
+// SSH, look which mailboxes it has, tick them, and they are made here with
+// their old passwords. Their old mail is not copied yet, and the card says
+// so and offers nothing for it. For another website it is one line that
+// opens the card, since the panel keeps no more than its newest moves and a
+// website may have come from cPanel in another way.
+
+const mbOf = (bytes: number) => sizeOf(bytes / (1024 * 1024));
+
+// The mailboxes that were brought, and what is still missing. writesMx: the
+// button further down the page would point the domain's MX record here.
+function Made({ mailboxes, domain, writesMx, connected }: { mailboxes: MovedMailbox[]; domain: string; writesMx: boolean; connected: boolean }) {
+  const heading = madeWords(mailboxes), open = mailboxes.filter((m) => m.state !== "ready");
+  const one = mailboxes.length - open.length === 1;
+  return <>
+    {heading && <Alert variant="info" data-testid="mail-move-made">
+      <AlertTitle>{heading}</AlertTitle>
+      <AlertDescription className="flex flex-col gap-2 text-foreground">
+        <div><strong>{one ? "Its" : "Their"} old mail is not here yet</strong>, and new mail still arrives on the old server for as long as the domain's MX record points there.</div>
+        <div data-testid="mail-move-not-yet">Sifruno cannot copy old mail yet. Until it can, leave the MX record as it is{writesMx && " (Write these records, further down, would change it)"} and keep the account on the old server.</div>
+      </AlertDescription>
+    </Alert>}
+    {open.length > 0 && <Alert variant="warning" data-testid="mail-move-unfinished">
+      <AlertTitle>{open.length === 1 ? "One mailbox is not finished" : `${open.length} mailboxes are not finished`}</AlertTitle>
+      <AlertDescription className="text-foreground">
+        <ul role="list" className="flex flex-col gap-2">{open.map((m) => <li key={m.name} data-name={m.name}><bdi translate="no" className="font-medium wrap-anywhere">{address(m.name, domain)}</bdi>: {unfinishedWords(m, connected)}</li>)}</ul>
+      </AlertDescription>
+    </Alert>}
+  </>;
+}
+
+// What a person should know about the old server's mail before they choose.
+function LookNotes({ look }: { look: MailMoveLook }) {
+  const mdbox = unreadableMail(look, "mdbox"), both = unreadableMail(look, "both");
+  const names = (list: string[]) => <bdi translate="no" className="wrap-anywhere">{list.join(", ")}</bdi>;
+  return <>
+    {look.passwords_unread && toBring(look).length > 0 && <Alert variant="warning" data-testid="mail-move-no-passwords">
+      <AlertTitle>The old passwords cannot come along</AlertTitle>
+      <AlertDescription className="text-foreground">The old server has no list of passwords for <bdi translate="no">{look.domain}</bdi>, or did not let Sifruno read it. Set a new password for each mailbox you bring.</AlertDescription>
+    </Alert>}
+    {mdbox.length > 0 && <Alert variant="warning" data-testid="mail-move-mdbox">
+      <AlertTitle>Sifruno cannot read this mail</AlertTitle>
+      <AlertDescription className="text-foreground">The old server keeps the mail of {names(mdbox)} in a form Sifruno cannot read (mdbox). In WHM, open Mailbox Conversion, convert the account to maildir, then press Look again. The mailboxes themselves can come along before that.</AlertDescription>
+    </Alert>}
+    {both.length > 0 && <Alert variant="warning" data-testid="mail-move-both-forms">
+      <AlertTitle>This mail is there in two forms</AlertTitle>
+      <AlertDescription className="text-foreground">The old server has mail of {names(both)} both as maildir and as mdbox. One of the two is out of date, and nothing says which. The mailboxes can come along; read their old mail on the old server.</AlertDescription>
+    </Alert>}
+  </>;
+}
+
+// The addresses that stay as they are: here already, not possible here, of
+// another domain, or the account's own mailbox.
+function Stays({ look }: { look: MailMoveLook }) {
+  const boxes = look.mailboxes.filter((box) => staysWords(box) !== "");
+  if (boxes.length + look.others.length === 0 && look.account_bytes === 0) return null;
+  return <div className="flex flex-col gap-1 text-sm" data-testid="mail-move-stays">
+    <p className="font-medium">What does not come along</p>
+    <ul className="flex list-disc flex-col gap-1 ps-5 marker:text-muted-foreground">
+      {boxes.map((box) => <li key={box.name} data-name={box.name} className="wrap-anywhere"><bdi translate="no">{address(box.name, look.domain)}</bdi> {staysWords(box)}</li>)}
+      {look.others.map((other) => <li key={other.domain} data-domain={other.domain} className="wrap-anywhere">{othersWords(other)}</li>)}
+      {look.account_bytes > 0 && <li data-testid="mail-move-main-account">The hosting account's own mailbox (Main Account in cPanel) holds {mbOf(look.account_bytes)}. It has no address of its own and stays on the old server.</li>}
+    </ul>
+  </div>;
+}
+
+function Choose({ look, choices, missing, busy, onTick, onTickAll, onSize, onPassword }: {
+  look: MailMoveLook; choices: Choices; missing: string[]; busy: boolean;
+  onTick: (name: string, on: boolean) => void; onTickAll: (on: boolean) => void; onSize: (box: OldMailbox) => void; onPassword: (box: OldMailbox) => void;
+}) {
+  const rows = toBring(look), count = ticked(look, choices).length;
+  return <Table data-testid="mail-move-boxes">
+    <TableHeader><TableRow>
+      <TableHead scope="col" className="w-8"><Checkbox checked={count > 0 && count === rows.length} indeterminate={count > 0 && count < rows.length} disabled={busy} onCheckedChange={() => onTickAll(count < rows.length)} aria-label="Bring all of them" data-testid="mail-move-tick-all" /></TableHead>
+      <TableHead scope="col">Address</TableHead>
+      <TableHead scope="col" className="hidden sm:table-cell">Used there</TableHead>
+      <TableHead scope="col" className="hidden sm:table-cell">Size here</TableHead>
+      <TableHead scope="col" className="hidden sm:table-cell">Password</TableHead>
+      <TableHead scope="col"><span className="sr-only">Change the size</span></TableHead>
+    </TableRow></TableHeader>
+    <TableBody>{rows.map((box) => {
+      const choice = choices[box.name], full = address(box.name, look.domain);
+      const password = box.password === "old" ? "Stays the same" : choice.password ? "New one set" : "Needs a new password";
+      const lacks = missing.includes(box.name);
+      return <TableRow key={box.name} data-testid="mail-move-box" data-name={box.name} data-state={choice.ticked ? "selected" : undefined}>
+        <TableCell className="align-top"><Checkbox className="mt-0.5" checked={choice.ticked} disabled={busy} onCheckedChange={(on) => onTick(box.name, on)} aria-label={`Bring ${full}`} data-testid="mail-move-tick" /></TableCell>
+        <TableCell className="align-top whitespace-normal">
+          <div className="flex flex-col gap-1">
+            <bdi translate="no" className="wrap-anywhere">{full}</bdi>
+            <span className="text-xs text-muted-foreground sm:hidden">{mbOf(box.used_bytes)} used there, {sizeOf(choice.size_mb)} here. Password: {password.toLowerCase()}.</span>
+            {boxNotes(box, choice.size_mb, look.passwords_unread).map((note) => <span key={note} className="text-xs text-muted-foreground">{note}</span>)}
+            {box.password === "new" && <div><Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" disabled={busy} onClick={() => onPassword(box)} aria-describedby={lacks ? `lacks-${box.name}` : undefined} id={`moved-password-${box.name}`} data-testid="mail-move-password">{choice.password ? "Change the new password" : "Set a password"}<span className="sr-only"> for {full}</span></Button></div>}
+            {lacks && <span id={`lacks-${box.name}`} className="text-sm text-destructive" data-testid="mail-move-lacks">Set a password for it, or untick it.</span>}
+          </div>
+        </TableCell>
+        <TableCell className="hidden align-top tabular-nums sm:table-cell">{mbOf(box.used_bytes)}</TableCell>
+        <TableCell className="hidden align-top tabular-nums sm:table-cell">{sizeOf(choice.size_mb)}</TableCell>
+        <TableCell className="hidden align-top whitespace-normal sm:table-cell">{password}</TableCell>
+        <TableCell className="text-end align-top"><Button type="button" variant="ghost" size="icon-sm" className="-my-1 pointer-coarse:size-11" disabled={busy} title="Change size" onClick={() => onSize(box)} data-testid="mail-move-size"><HardDrive aria-hidden="true" /><span className="sr-only">Change the size of {full} here</span></Button></TableCell>
+      </TableRow>;
+    })}</TableBody>
+  </Table>;
+}
+
+const Waiting = ({ children }: { children: ReactNode }) =>
+  <p role="status" className="flex items-center gap-2 text-sm" data-testid="mail-move-waiting"><progress className="wizard-spinner" aria-hidden="true" />{children}</p>;
+
+export function MailMoveCard({ email, reload, announcer, onAllowance }: { email: WebsiteEmail; reload: () => void; announcer: Announcer; onAllowance?: () => void }) {
+  const move = useMailMove({ email, reload, announcer });
+  const { record, made, source, look, choices, busy, failure, progress, stage } = move;
+  // What the person typed; the old server's name is filled in when it is
+  // known, until they change it.
+  const [typed, setTyped] = useState<string>();
+  const [port, setPort] = useState("22");
+  const [touched, setTouched] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const [open, setOpen] = useState<{ kind: "size" | "password"; box: OldMailbox }>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const host = typed ?? record.data?.source_host ?? "";
+  const hostProblem = checkSourceHost(host), portProblem = checkSourcePort(port);
+
+  // A new step takes focus to the card's heading, except the first one shown.
+  const last = useRef(stage);
+  useEffect(() => {
+    if (last.current === stage) return;
+    last.current = stage;
+    setTouched(false); setChecked(false);
+    heading.current?.focus();
+  }, [stage]);
+
+  const offered = record.data?.offered || record.problem !== undefined;
+  if (!record.data && !record.problem) return null;
+  if (!offered && stage === "closed") return <div>
+    <Button type="button" variant="link" className="px-0 pointer-coarse:min-h-11" onClick={move.ask} data-testid="mail-move-ask">Bring mailboxes from a cPanel server</Button>
+    {move.notice && <Outcome text={move.notice} testId="mail-move-notice" />}
+  </div>;
+
+  const connect = (event: FormEvent) => {
+    event.preventDefault();
+    setTouched(true);
+    if (hostProblem || portProblem) { focusFirst(Boolean(hostProblem) && "mail-move-host", Boolean(portProblem) && "mail-move-port"); return; }
+    void move.connect(host, Number(port));
+  };
+  const check = look && checkChoices(email, look, choices, sizeOf);
+  const count = look ? ticked(look, choices).length : 0;
+  const bring = () => {
+    setChecked(true);
+    if (!check || check.problem) return;
+    if (check.no_password.length > 0) { focusFirst(`moved-password-${check.no_password[0]}`); return; }
+    setChecked(false);
+    void move.bring().then((ok) => { if (ok) heading.current?.focus(); });
+  };
+  // The button that goes on from a failure, by what the server said. A form
+  // with a problem has its own.
+  const goOn = (): { onRetry?: () => void; retryLabel?: string } => {
+    if (!failure || failure.problem.code === "stopped") return {};
+    if (failure.step === "open") return failure.problem.status === 404 ? {} : { onRetry: move.ask };
+    if (!source) return {};
+    if (failure.problem.code === "changed") return { onRetry: () => void move.lookAgain(), retryLabel: "Look again" };
+    switch (failure.step) {
+      case "look": return { onRetry: () => void move.lookAgain() };
+      case "confirm": return { onRetry: () => void move.confirm() };
+      case "bring": return { onRetry: bring };
+      case "disconnect": return { onRetry: () => void move.disconnect() };
+    }
+    return {};
+  };
+  const problem = failure && <ProblemAlert problem={{ ...failure.problem, why: problemBody(failure.problem.what, failure.problem.why) }} testId="mail-move-problem" {...goOn()} />;
+  const disconnect = source && <StopConfirm label="Disconnect" title="Disconnect from the old server?" busy={Boolean(busy)} onStop={() => void move.disconnect()} testId="mail-move-disconnect"
+    what={`Sifruno's key is deleted, here and on ${source.host}. The mailboxes that are here stay. To bring more later, connect again.`} />;
+  const rows = look ? toBring(look) : [];
+
+  return <section id="email-bring" aria-labelledby="email-bring-heading" className={panel} data-testid="mail-move" data-stage={stage}>
+    <h2 id="email-bring-heading" ref={heading} tabIndex={-1} className="outline-none">Bring mailboxes from the old server</h2>
+    {record.problem && <ProblemAlert problem={record.problem} onRetry={record.retry} testId="mail-move-record-problem" />}
+    <Made mailboxes={made} domain={email.domain} connected={stage === "choose"} writesMx={email.live && email.dns.state === "hosted" && email.records.some((r) => r.type === "MX" && r.state !== "ok" && !r.blocked)} />
+    {move.notice && <Outcome text={move.notice} testId="mail-move-notice" />}
+
+    {!email.live && <p className="text-sm" data-testid="mail-move-suspended">This website is suspended or not set up yet, so no mailbox can be made here. Resume it first.</p>}
+    {!email.live && source && <div>{disconnect}</div>}
+
+    {record.data && email.live && stage === "closed" && <>
+      {made.length === 0 && <p className="text-sm wrap-anywhere" data-testid="mail-move-lead">The mailboxes of <bdi translate="no">{email.domain}</bdi> on {record.data.source_host ? <bdi translate="no">{record.data.source_host}</bdi> : "the old server"} can be made here, with the passwords people use now. The old server keeps everything. Sifruno cannot copy the old mail yet, so that stays there.</p>}
+      {problem}
+      {busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting>
+        : <div><Button type="button" variant={made.length > 0 ? "outline" : "default"} onClick={move.ask} data-testid="mail-move-open">{made.length > 0 ? "Connect again" : "Connect"}</Button></div>}
+    </>}
+
+    {email.live && stage === "connect" && (busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting> : <>
+      <p className="text-sm">Connect to the old cPanel server over SSH. Next you run one line there as root.</p>
+      <form noValidate onSubmit={connect} className="flex flex-col gap-6" data-testid="mail-move-connect-form">
+        <SSHAddressFields id="mail-move" host={host} port={port} onHost={setTyped} onPort={setPort} touched={touched} />
+        {problem}
+        <div className="flex flex-wrap gap-2">
+          <BusyButton type="submit" busy={busy === "connect"} busyLabel="Connecting…" data-testid="move-connect">{failure?.step === "connect" ? "Try again" : "Connect"}</BusyButton>
+          <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={move.dismiss} data-testid="mail-move-back">Cancel</Button>
+        </div>
+      </form>
+    </>)}
+
+    {email.live && stage === "confirm" && source && <AddKeyLine source={source} fingerprint={move.fingerprint} onFingerprint={move.setFingerprint} busy={Boolean(busy)} none="Press Disconnect." problem={problem} stop={disconnect} onConfirm={() => void move.confirm()} />}
+
+    {email.live && stage === "looking" && <Waiting>Looking at the old server's mailboxes. This can take a minute.</Waiting>}
+
+    {email.live && stage === "choose" && source && look && <>
+      <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="mail-move-connected">Connected to <bdi translate="no">{source.host}</bdi> (hosting account <bdi translate="no">{look.source_user}</bdi>), until {dateLabel(source.expires_at)}.</p>
+      <LookNotes look={look} />
+      {rows.length > 0 && <>
+        <Choose look={look} choices={choices} missing={checked && check ? check.no_password : []} busy={Boolean(busy)}
+          onTick={(name, on) => move.choose(name, { ticked: on })} onTickAll={move.chooseAll} onSize={(box) => setOpen({ kind: "size", box })} onPassword={(box) => setOpen({ kind: "password", box })} />
+        <p className="text-sm" data-testid="mail-move-from-now">From then on, mail that websites on this server send to these addresses arrives here. Mail from elsewhere still arrives on the old server.</p>
+      </>}
+      {rows.length === 0 && <p className="text-sm" data-testid="mail-move-none">{look.mailboxes.length === 0 ? <>The old server has no mailboxes of <bdi translate="no">{look.domain}</bdi>.</> : "Nothing is left to bring."} Press Disconnect to remove Sifruno's key from the old server.</p>}
+      <Stays look={look} />
+      {check?.problem && (checked || check.allowance) && rows.length > 0 && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-destructive" data-testid="mail-move-does-not-fit">{check.problem}
+        {check.allowance && onAllowance && <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={onAllowance} data-testid="mail-move-allowance">Change allowance</Button>}</div>}
+      {problem}
+      {busy === "look" && <Waiting>Looking again. This can take a minute.</Waiting>}
+      {progress && <div className="flex flex-col gap-2" data-testid="mail-move-progress">
+        <p role="status" className="text-sm">Making mailboxes: {progress.done} of {progress.total} are here. Keep this page open.</p>
+        <Progress value={progress.done} max={progress.total} aria-label="Mailboxes made" />
+      </div>}
+      <div className="flex flex-wrap gap-2">
+        {rows.length > 0 && <BusyButton type="button" busy={busy === "bring"} busyLabel="Making them…" disabled={Boolean(busy)} onClick={bring} data-testid="mail-move-bring">{count === 0 ? "Bring mailboxes" : count === 1 ? "Bring 1 mailbox" : `Bring ${count} mailboxes`}</BusyButton>}
+        <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void move.lookAgain()} data-testid="mail-move-look">Look again</Button>
+        {disconnect}
+      </div>
+    </>}
+
+    {open?.kind === "size" && choices[open.box.name] && <MovedSizeDialog box={open.box} domain={email.domain} choice={choices[open.box.name]} onClose={() => setOpen(undefined)}
+      onSave={(size_mb) => { move.choose(open.box.name, { size_mb }); setOpen(undefined); }} />}
+    {open?.kind === "password" && choices[open.box.name] && <MovedPasswordDialog box={open.box} domain={email.domain} choice={choices[open.box.name]} onClose={() => setOpen(undefined)}
+      onSave={(password) => { move.choose(open.box.name, { password, ticked: true }); setOpen(undefined); }} />}
+  </section>;
+}

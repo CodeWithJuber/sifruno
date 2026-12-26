@@ -1,0 +1,189 @@
+// The card "Bring mailboxes from the old server" (mail-move.ts): it reads
+// the server's answers strictly, starts from the right ticks, counts what
+// fits, sends what a person chose in batches, and says of every address and
+// every refusal what happened and what to do. The answers have the Go
+// handler's shape (internal/api/website_email_move.go). No browser, no
+// server.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+const urls = new Map();
+// A module of lib/ with the modules it imports from there.
+function moduleURL(name) {
+  if (!urls.has(name)) {
+    const source = stripTypeScriptTypes(read(`./${name}.ts`), { mode: "transform" }).replaceAll(/from "\.\/([a-z-]+)"/g, (_, other) => `from ${JSON.stringify(moduleURL(other))}`);
+    urls.set(name, `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  }
+  return urls.get(name);
+}
+const m = await import(moduleURL("mail-move"));
+
+const id = "0123456789abcdef0123456789abcdef", migration = "f".repeat(32);
+const MiB = 1024 * 1024;
+const size = (mb) => `${mb / 1024} GiB`;
+const record = (mailboxes = [], change = {}) => ({ $schema: "x", account_id: id, revision: 7, domain: "shop.test", offered: true, source_host: "old.example.net", mailboxes, ...change });
+const box = (name, change = {}) => ({ name, status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", ...change });
+const answer = (mailboxes, change = {}) => ({ domain: "shop.test", source_host: "old.example.net", source_user: "shop", mailboxes, others: [], account_bytes: 0, passwords_unread: false, ...change });
+const look = (mailboxes, change) => m.parseMailMoveLook(answer(mailboxes, change));
+const email = (change = {}) => ({ allowance_mb: 20 * 1024, mailboxes: [], forwarders: [], ...change });
+const session = { authenticated: true, csrf_token: "c".repeat(43), expires_at: "2026-12-25T10:15:00Z" };
+
+function server(...answers) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, body: init.body && JSON.parse(init.body), csrf: init.headers["X-CSRF-Token"] });
+    const next = answers.shift() ?? [500, {}];
+    if (next === "cut") throw new TypeError("fetch failed");
+    return new Response(JSON.stringify(next[1]), { status: next[0], headers: { "Content-Type": "application/json" } });
+  };
+  return calls;
+}
+
+test("the record is read strictly", async () => {
+  const calls = server([200, record([{ name: "info", state: "ready", password: "old" }, { name: "sales", state: "needs_password", password: "old", problem: "hash_refused", again: true }])]);
+  const move = await m.getMailMove(id);
+  assert.equal(calls[0].url, `/api/v1/websites/sites/${id}/email/move`);
+  assert.deepEqual(move.mailboxes, [{ name: "info", state: "ready", password: "old", problem: "", again: false }, { name: "sales", state: "needs_password", password: "old", problem: "hash_refused", again: true }]);
+  // Neither host nor mailboxes: a website that did not come from cPanel.
+  assert.equal(m.parseMailMove(record([], { source_host: undefined, offered: false })).source_host, "");
+  for (const wrong of [null, [], {}, record([{ name: "info", state: "done", password: "old" }]), record([{ name: "", state: "ready", password: "old" }]), record([], { offered: undefined }), record([], { account_id: "x" }), record(undefined, { mailboxes: null })])
+    assert.equal(m.parseMailMove(wrong), undefined, JSON.stringify(wrong));
+  server([200, record([], { account_id: "a".repeat(32) })]);
+  await assert.rejects(m.getMailMove(id), /could not be loaded/);
+  server([503, { status: 503, detail: "Older.", next: "Restart it." }]);
+  await assert.rejects(m.getMailMove(id), (error) => error.why === "Older." && error.next === "Restart it." && error.status === 503);
+});
+
+test("a look is read strictly", () => {
+  const got = look([box("info"), box("alt", { password: "new", suspended: true, format: "mdbox" })], { others: [{ domain: "shop2.test", mailboxes: 4 }], account_bytes: 9 });
+  assert.deepEqual(got.mailboxes[0], { name: "info", status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", suspended: false, format: "" });
+  assert.deepEqual([got.mailboxes[1].suspended, got.mailboxes[1].format, got.others, got.account_bytes], [true, "mdbox", [{ domain: "shop2.test", mailboxes: 4 }], 9]);
+  for (const wrong of [box("info", { status: "maybe" }), box("info", { password: "hash" }), box("info", { used_bytes: -1 }), box(""), box("info", { format: "mbox" })]) assert.equal(m.parseMailMoveLook(answer([wrong])), undefined, JSON.stringify(wrong));
+  assert.equal(m.parseMailMoveLook(answer([], { passwords_unread: "no" })), undefined);
+});
+
+test("what comes along with its old password starts ticked, and choices stay after another look", () => {
+  const first = look([box("info"), box("locked", { password: "new", size_mb: 50 }), box("here", { status: "mailbox" })]);
+  const choices = m.choicesOf(first, {});
+  assert.deepEqual(choices, { info: { ticked: true, size_mb: 1024, password: "" }, locked: { ticked: false, size_mb: 50, password: "" } });
+  const own = { info: { ticked: false, size_mb: 2048, password: "" }, locked: { ticked: true, size_mb: 50, password: "a new one" } };
+  assert.deepEqual(m.choicesOf(first, own), own);
+  // Its old password can come along after all: the typed one is not sent.
+  assert.deepEqual(m.choicesOf(look([box("locked")]), own), { locked: { ticked: true, size_mb: 50, password: "" } });
+  // A mailbox may be named like something every object has.
+  assert.deepEqual(m.choicesOf(look([box("constructor")]), {}).constructor, { ticked: true, size_mb: 1024, password: "" });
+});
+
+test("a look follows what has happened here since", () => {
+  const seen = look([box("new"), box("made"), box("cut", { status: "free" }), box("own"), box("pass"), box("gone", { status: "moved" }), box("kept"), box("x y", { status: "name" })]);
+  const now = m.lookNow(seen, email({ mailboxes: [{ name: "own", quota_mb: 1 }, { name: "cut", quota_mb: 1 }, { name: "kept", quota_mb: 1 }], forwarders: [{ name: "pass" }] }),
+    [{ name: "made", state: "ready", password: "old", problem: "", again: false }, { name: "cut", state: "needs_password", password: "old", problem: "interrupted", again: true }, { name: "kept", state: "needs_password", password: "old", problem: "interrupted", again: false }]);
+  assert.deepEqual(now.mailboxes.map((b) => [b.name, b.status]), [["new", "free"], ["made", "moved"], ["cut", "unfinished"], ["own", "mailbox"], ["pass", "forwarder"], ["gone", "free"], ["kept", "mailbox"], ["x y", "name"]]);
+});
+
+test("what does not fit is said before anything is sent", () => {
+  const two = look([box("a", { size_mb: 12 * 1024 }), box("b", { size_mb: 12 * 1024 })]);
+  const check = (e, l, own = {}) => m.checkChoices(e, l, m.choicesOf(l, own), size);
+  assert.deepEqual(check(email(), two), { no_password: [], problem: "The mailboxes need 24 GiB and this website may use 20 GiB. Raise the email allowance, or make some smaller.", allowance: true });
+  assert.equal(check(email({ allowance_mb: 24 * 1024 }), two).problem, "", "exactly all of it fits");
+  assert.match(check(email({ allowance_mb: 24 * 1024, mailboxes: [{ name: "old", quota_mb: 1024 }] }), two).problem, /^With these, the mailboxes need 25 GiB/);
+  // One that is brought again is in the count already.
+  const again = look([box("a", { status: "unfinished", size_mb: 1024 })]);
+  assert.equal(check(email({ allowance_mb: 1024, mailboxes: [{ name: "a", quota_mb: 1024 }] }), again).problem, "");
+  assert.equal(check(email(), look([box("a", { password: "new" })])).problem, "Tick at least one mailbox.");
+  const many = Array.from({ length: 99 }, (_, i) => ({ name: `m${i}`, quota_mb: 1 }));
+  assert.equal(check(email({ allowance_mb: 1e6, mailboxes: many }), look([box("a")])).problem, "");
+  assert.match(check(email({ allowance_mb: 1e6, mailboxes: many }), look([box("a"), box("b")])).problem, /at most 100 mailboxes, and with these it would have 101/);
+  const lacking = look([box("a", { password: "new" }), box("b", { password: "new" }), box("c", { password: "new" })]);
+  assert.deepEqual(check(email(), lacking, { a: { ticked: true, size_mb: 50, password: "" }, b: { ticked: true, size_mb: 50, password: "long enough" } }).no_password, ["a"]);
+});
+
+test("the ticked mailboxes are sent ten at a time, a new password only where one is needed", async () => {
+  const seen = look([...Array.from({ length: 11 }, (_, i) => box(`m${i}`)), box("left"), box("locked", { password: "new" })]);
+  const parts = m.batches(seen, m.choicesOf(seen, { left: { ticked: false, size_mb: 1, password: "" }, m0: { ticked: true, size_mb: 77, password: "never" }, locked: { ticked: true, size_mb: 50, password: "a new one" } }));
+  assert.deepEqual(parts.map((p) => p.length), [10, 2]);
+  assert.deepEqual(parts[0][0], { name: "m0", size_mb: 77, password: "old" });
+  assert.deepEqual(parts[1], [{ name: "m10", size_mb: 1024, password: "old" }, { name: "locked", size_mb: 50, password: "new", new_password: "a new one" }]);
+  const calls = server([200, session], [200, record([{ name: "m0", state: "ready", password: "old" }], { revision: 8 })]);
+  const made = await m.bringMailboxes(id, 7, migration, parts[1]);
+  assert.equal(made.revision, 8);
+  assert.deepEqual([calls[1].url, calls[1].csrf, calls[1].body], [`/api/v1/websites/sites/${id}/email/move/mailboxes`, session.csrf_token, { expected_revision: 7, migration, mailboxes: parts[1] }]);
+  const looked = server([200, session], [200, answer([box("info")])]);
+  assert.equal((await m.lookMailMove(id, 7, migration)).mailboxes.length, 1);
+  assert.deepEqual([looked[1].url, looked[1].body], [`/api/v1/websites/sites/${id}/email/move/look`, { expected_revision: 7, migration }]);
+});
+
+test("a refusal keeps the server's words and its code, and no password", async () => {
+  const problem = async (work, what = "It failed.") => { try { await work(); } catch (error) { return m.mailMoveProblem(error, what); } assert.fail("it did not fail"); };
+  const secret = [{ name: "a", size_mb: 50, password: "new", new_password: "S3cret-typed-here" }];
+  for (const code of ["ended", "changed", "stopped"]) {
+    server([200, session], [409, { status: 409, title: "Conflict", detail: "Why.", next: "Next.", technical: "tech", code }]);
+    const got = await problem(() => m.bringMailboxes(id, 7, migration, secret));
+    assert.deepEqual([got.what, got.why, got.next, got.status, got.code], ["It failed.", "Why.", "Next.", 409, code]);
+    assert.match(got.technical, /returned HTTP 409 \(Conflict\)\ntech/);
+    assert.ok(!JSON.stringify(got).includes("S3cret"));
+  }
+  server([200, session], [409, { status: 409, detail: "Why.", next: "Next.", code: "constructor" }]);
+  assert.equal((await problem(() => m.lookMailMove(id, 7, migration))).code, "");
+  // No answer to a change is not a no.
+  server([200, session], "cut");
+  const lost = await problem(() => m.bringMailboxes(id, 7, migration, secret));
+  assert.deepEqual([lost.code, lost.why, lost.next], ["stopped", "The server's answer did not arrive, so the panel cannot tell which mailboxes were made.", "Look at the list of mailboxes, then bring the ones that are missing."]);
+  assert.ok(!JSON.stringify(lost).includes("S3cret"));
+  server([200, session], [200, { half: true }]);
+  assert.equal((await problem(() => m.bringMailboxes(id, 7, migration, secret))).code, "stopped");
+  // Nothing was sent without a session.
+  server("cut");
+  assert.equal((await problem(() => m.bringMailboxes(id, 7, migration, secret))).code, "");
+  server([401, {}]);
+  assert.equal((await problem(() => m.bringMailboxes(id, 7, migration, secret))).next, "Sign in again, then open this page again.");
+  assert.equal(m.mailMoveProblem(new TypeError("x"), "It failed.").why, "Something unexpected went wrong in the panel.");
+});
+
+test("the words for what was made", () => {
+  const ready = (n, password) => Array.from({ length: n }, () => ({ state: "ready", password }));
+  assert.equal(m.madeWords([]), "");
+  assert.equal(m.madeWords([{ state: "needs_password", password: "old" }]), "");
+  assert.equal(m.madeWords(ready(1, "old")), "1 mailbox is here, with its old password");
+  assert.equal(m.madeWords([...ready(3, "old"), { state: "making", password: "old" }]), "3 mailboxes are here, with their old passwords");
+  assert.equal(m.madeWords(ready(1, "new")), "1 mailbox is here, with a new password");
+  assert.equal(m.madeWords([...ready(2, "old"), ...ready(1, "new")]), "3 mailboxes are here: 2 with their old passwords, 1 with a new one");
+  const words = (change) => m.unfinishedWords({ name: "a", state: "needs_password", password: "old", problem: "interrupted", again: true, ...change });
+  assert.match(words(), /^Making it was cut off.*Set a password for it in the list above, or connect to the old server and bring it again\.$/);
+  assert.match(words({ again: false }), /or delete it there and bring it again\.$/);
+  assert.match(m.unfinishedWords({ name: "a", state: "needs_password", password: "old", problem: "interrupted", again: true }, true), /in the list above, or bring it again below\.$/);
+  assert.match(words({ problem: "hash_refused" }), /^The mail server did not take its old password/);
+  assert.match(words({ state: "making" }), /Reload the page in a minute/);
+});
+
+test("every address says why it stays, or what to know before it comes", () => {
+  const one = (change) => look([box("info", change)]).mailboxes[0];
+  assert.equal(m.staysWords(one({})), "");
+  assert.equal(m.staysWords(one({ status: "unfinished" })), "");
+  assert.equal(m.staysWords(one({ status: "moved" })), "", "it came along");
+  assert.equal(m.staysWords(one({ status: "mailbox" })), "exists here already. Its mail is not touched.");
+  for (const status of ["forwarder", "name"]) assert.match(m.staysWords(one({ status })), /\.$/, status);
+  assert.deepEqual(m.boxNotes(one({}), 1024, false), []);
+  assert.deepEqual(m.boxNotes(one({ password: "new" }), 1024, false), ["Its old password is in a form that cannot come along."]);
+  assert.deepEqual(m.boxNotes(one({ password: "new" }), 1024, true), [], "said once for all of them");
+  assert.match(m.boxNotes(one({ password: "new", suspended: true }), 1024, true)[0], /suspended on the old server/);
+  assert.match(m.boxNotes(one({ status: "unfinished" }), 1024, false)[0], /Bring it again/);
+  assert.match(m.boxNotes(one({}), 99, false)[0], /holds more on the old server/);
+  assert.equal(m.othersWords({ domain: "shop2.test", mailboxes: 4 }), "4 addresses of shop2.test stay on the old server. To bring them, first add shop2.test as a website here, then open its Email page.");
+  assert.match(m.othersWords({ domain: "shop2.test", mailboxes: 1 }), /^1 address of shop2\.test stays .* bring it,/);
+  const forms = look([box("a", { format: "mdbox" }), box("b", { format: "both" }), box("c", { format: "mdbox", status: "mailbox" })]);
+  assert.deepEqual([m.unreadableMail(forms, "mdbox"), m.unreadableMail(forms, "both")], [["a@shop.test"], ["b@shop.test"]]);
+  assert.match(m.disconnectedWords({ removed_from_source: true, detail: "x" }), /no longer accepts Sifruno's key/);
+  assert.match(m.disconnectedWords({ removed_from_source: false, detail: "Remove the line yourself." }), /deleted its key\. Remove the line yourself\.$/);
+});
+
+test("the card offers nothing for the old mail, and says so", () => {
+  const card = read("../email/MailMoveCard.tsx");
+  assert.match(card, /\{one \? "Its" : "Their"\} old mail is not here yet/);
+  assert.match(card, /new mail still arrives on the old server/);
+  assert.match(card, /leave the MX record as it is/);
+  assert.doesNotMatch(card, /Copy the mail|Copy new mail|Switch the domain/i);
+});

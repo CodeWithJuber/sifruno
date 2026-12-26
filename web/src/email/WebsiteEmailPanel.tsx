@@ -16,6 +16,7 @@ import { Outcome } from "@/WebsitesPage";
 import { useAnnouncer, useChange, useHostName } from "@/websites/state";
 import { AllowanceDialog, CatchAllDialog, DeleteForwarderDialog, DeleteMailboxDialog, DisableDialog, ForwarderDialog, NewMailboxDialog, PasswordDialog, SizeDialog } from "./dialogs";
 import { CatchAll, Forwarders, MissingAddresses } from "./forwarders";
+import { MailMoveCard } from "./MailMoveCard";
 import { panel, sizeOf } from "./parts";
 import { MailRecords } from "./records";
 
@@ -86,6 +87,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
       {off && <div className="flex flex-col gap-3 text-sm" data-testid="email-off">
         <p className="wrap-anywhere">Email is not on for <bdi translate="no">{email.domain}</bdi>: it has no mailboxes here, and this server takes no mail for it. Leave the domain's MX record where it is until email is on.</p>
         {!allows("enable") && <p className="text-muted-foreground" data-testid="email-ask-to-enable">To have mailboxes here, ask {hostName ?? "your host"} to turn email on for this website.</p>}
+        {allows("enable") && allows("move/mailboxes") && <p className="text-muted-foreground" data-testid="email-off-move">Are its mailboxes on a cPanel server now? Once email is on, this page can make them here with their old passwords.</p>}
         {allows("enable") && email.live && <div><Button disabled={busy} onClick={() => show({ kind: "allowance" })} data-testid="open-enable-email">Turn on email</Button></div>}
       </div>}
       {!off && <>
@@ -124,6 +126,8 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
           </Table>}
       </>}
     </section>
+
+    {!off && allows("move/mailboxes") && <MailMoveCard email={email} reload={reload} announcer={announcer} onAllowance={allows("allowance") ? () => show({ kind: "allowance" }) : undefined} />}
 
     {!off && <Forwarders email={email} busy={busy} host={view === "customer" ? hostName ?? "your host" : undefined} removes={removes} allows={allows}
       onNew={() => show({ kind: "forward" })} onChange={(forwarder) => show({ kind: "forward-change", forwarder })} onDelete={(forwarder) => show({ kind: "forward-delete", forwarder })} />}

@@ -25,7 +25,7 @@ import (
 // WebsiteMailCopy is a copy that is on, or waits.
 type WebsiteMailCopy struct {
 	Mailboxes []string   `json:"mailboxes" doc:"The mailboxes still to copy, the next one first."`
-	Waiting   string     `json:"waiting,omitempty" enum:"turn,connection,suspended,retry" doc:"Why nothing is copied now. turn: another website's mail is. connection: the connection to the old server has ended. suspended: the website is. retry: problem is in the way, and it is tried again at retry_at. Absent: it is at the first mailbox, or about to be."`
+	Waiting   string     `json:"waiting,omitempty" enum:"turn,connection,suspended,retry" doc:"Why nothing is copied now. turn: another website's mail is. connection: the connection to the old server has ended, or the backup file that it was from is deleted. suspended: the website is. retry: problem is in the way, and it is tried again at retry_at. Absent: it is at the first mailbox, or about to be."`
 	Problem   string     `json:"problem,omitempty" doc:"A mailbox's own problem codes, or busy, changing, no_answer, old_service or recovery."`
 	RetryAt   *time.Time `json:"retry_at,omitempty"`
 	Stopping  bool       `json:"stopping,omitempty" doc:"Stop was pressed, and the last messages are on their way. With problem, the account service has not confirmed it yet and is asked again."`
@@ -183,10 +183,10 @@ func registerWebsiteMailCopy(a huma.API, o Options,
 // knows.
 func openConnection(ctx context.Context, migrations hostaccounts.MigrationService, id string) error {
 	m, err := migrations.GetMigration(ctx, id)
-	const again = "Connect to the old server again. What was copied stays."
+	const again = "Connect again. What was copied stays."
 	switch {
 	case errors.Is(err, hostaccounts.ErrNotFound), err == nil && !time.Now().Before(m.ExpiresAt):
-		return emailMoveProblem(http.StatusConflict, emailMoveEnded, "The connection to the old server has ended (it lasts 24 hours).", again, nil)
+		return emailMoveProblem(http.StatusConflict, emailMoveEnded, "The connection to the old server has ended, or what this server had unpacked of the backup file is deleted. Both last 24 hours at most.", again, nil)
 	case errors.Is(err, hostaccounts.ErrInvalid), err == nil && m.Via != hostaccounts.ViaMailFile && (m.Via != "" && m.Via != hostaccounts.ViaWHM || m.Pinned == ""):
 		return emailMoveProblem(http.StatusUnprocessableEntity, "", "This is no confirmed connection to a cPanel server and no backup file uploaded for this website, and mail comes from one of these only.", again, err)
 	case err != nil:

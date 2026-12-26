@@ -113,10 +113,17 @@ test("a copy over a connection after one from a file is told as what it is, and 
   assert.equal(c.staysThere(copy("stopped", { last_from_file: true, up_to: at, problem: "asked" })), "1 message could not be copied.", "it may be one that the old server could not hand over");
   // What comes next is a newer file as before, and what is on says which it is.
   const both = move([box("info", over("stopped", { problem: "old_server" })), box("sales", copy("done", { from_file: true, last_from_file: true, newest, changed_at: earlier })), box("new")]);
-  assert.ok(c.newerIsFile(both) && !c.lastFromFile(both));
-  assert.ok(!c.lastFromFile(move([])) && !c.lastFromFile(move([box("info")])) && c.lastFromFile(move([box("a", copy("done", { changed_at: earlier })), box("b", copy("running", { last_from_file: true }))])));
+  assert.ok(c.newerIsFile(both));
+  // What ended under a copy, only the mailbox that it was at can say.
+  const ended = (last_from_file, change = {}) => copy("stopped", { problem: "connection_ended", last_from_file, ...change }), held = (...copies) => move(copies.map((one, i) => box(`box${i}`, one)), job(["box0"], { waiting: "connection" }));
+  assert.deepEqual([held(ended(true)), held(ended(false)), held(ended(false, { changed_at: earlier }), ended(true)), held(ended(true, { changed_at: earlier }), ended(false))].map(c.endedFromFile), [true, false, true, false]);
+  for (const none of [held(), held(undefined), held(copy("done")), held(copy("done", { last_from_file: true })), held(ended(true, { changed_at: earlier }), copy("done"))]) {
+    assert.equal(c.endedFromFile(none), undefined);
+    const { words, next } = c.jobWords(none.copy, c.endedFromFile(none));
+    assert.equal(`${words} ${next}`, "The copy waits, because what it was to come from is not connected any more. What was copied stays. Connect to the old server, or with a backup file. The copy then goes on where it was.");
+  }
   const part = read("../email/MailCopyPart.tsx");
-  assert.match(part, /job && jobWords\(job, lastFromFile\(move\)\);/);
+  assert.match(part, /job && jobWords\(job, endedFromFile\(move\)\);/);
   assert.match(part, /box\.copy\?\.last_from_file \? "These messages are not here\. Save what someone still needs from the old server/);
 });
 
@@ -323,7 +330,7 @@ test("every cause has words of its own, and what to do next where a person has t
 });
 
 test("the copy as a whole says what it does or waits for", () => {
-  const words = (change) => c.jobWords(job(["info"], change));
+  const words = (change) => c.jobWords(job(["info"], change), false);
   assert.match(words({}).words, /You can close this page/);
   assert.deepEqual([words({}).wait, words({ waiting: "turn" }).wait, words({ waiting: "connection" }).wait], ["", "info", "warning"]);
   // That it waits, and not for whom.
@@ -343,7 +350,7 @@ test("a screen reader hears the start, a wait and the end, and no numbers that g
   const on = (change, copied = 4) => move([box("info", copy("running", { copied }))], job(["info"], change));
   assert.match(c.copyNews(move([box("info")]), on({})), /^The old mail is being copied\./);
   assert.equal(c.copyNews(on({}), on({}, 5)), "");
-  assert.match(c.copyNews(on({}), on({ waiting: "connection" })), /connection to the old server has ended\..*Connect to the old server again/);
+  assert.match(c.copyNews(on({}), on({ waiting: "connection" })), /what it was to come from is not connected any more\..*Connect to the old server, or with a backup file/);
   assert.match(c.copyNews(on({ waiting: "connection" }), on({})), /^The old mail is being copied\./);
   const retry = c.copyNews(on({}), on({ waiting: "retry", problem: "old_server", retry_at: at }));
   assert.match(retry, /The old server does not answer/);

@@ -114,7 +114,7 @@ func TestWebsiteMailFile(t *testing.T) {
 	<-f.b.copying
 	f.read(f.post("move/stop", `{}`))
 	f.b.connection.ExpiresAt = time.Now().Add(-time.Minute)
-	f.refused(f.post("move/copy", f.body(`["info"]`)), 409, "ended", "The connection to the old server has ended", "Connect to the old server again.")
+	f.refused(f.post("move/copy", f.body(`["info"]`)), 409, "ended", "The connection to the old server has ended, or what this server had unpacked of the backup file is deleted.", "Connect again.")
 	f.b.connection = hostaccounts.Migration{ID: testMove, Via: hostaccounts.ViaArchive, ExpiresAt: time.Now().Add(time.Hour)}
 	f.refused(f.post("move/copy", f.body(`["info"]`)), 422, "", "This is no confirmed connection to a cPanel server and no backup file uploaded for this website", "Connect")
 }

@@ -115,10 +115,13 @@ export const fileAlone = (m: MovedMailbox) => m.copy !== undefined && m.copy.fro
 // to ask again: it has more than any file.
 export const newerIsFile = (move: Pick<MailMove, "mailboxes">, unpacked?: boolean): boolean =>
   !openBoxes(move).some(wasReached) && (unpacked ?? openBoxes(move).some(fileAlone));
-// Whether the copy that is on, or was the last, is from one. The mailbox that it
-// was at last says so.
-export const lastFromFile = (move: Pick<MailMove, "mailboxes">): boolean =>
-  move.mailboxes.reduce<MailCopy | undefined>((last, { copy }) => copy && !(last && Date.parse(last.changed_at) > Date.parse(copy.changed_at)) ? copy : last, undefined)?.last_from_file === true;
+// Whether what ended under a copy that waits for a connection was a backup file.
+// The mailbox that it cut off says so. undefined: it had begun none then, so
+// nothing does.
+export function endedFromFile(move: Pick<MailMove, "mailboxes">): boolean | undefined {
+  const last = move.mailboxes.reduce<MailCopy | undefined>((last, { copy }) => copy && !(last && Date.parse(last.changed_at) > Date.parse(copy.changed_at)) ? copy : last, undefined);
+  return last?.problem === "connection_ended" ? last.last_from_file : undefined;
+}
 
 // Whether anything is being copied, or waits to be. A mailbox can still run
 // without a copy that is on: after Stop, or while the panel forgot it.
@@ -309,16 +312,17 @@ export const doubledWords = (copy: MailCopy | undefined): string => !copy?.doubl
 
 // What the copy as a whole does now. wait: it cannot go on by itself, or not
 // yet for a cause that a person may have to deal with.
-// file: it is from a backup file (lastFromFile).
+// file: what it waits for was a backup file (endedFromFile).
 export interface JobWords { words: string; next: string; wait: "" | "info" | "warning" }
-export function jobWords(job: CopyJob, file = false): JobWords {
+export function jobWords(job: CopyJob, file?: boolean): JobWords {
   if (job.stopping) return job.problem
     ? { words: "Stop was pressed, and the account service on this server has not confirmed it yet. Sifruno asks it again until it does.", next: copyCause(job.problem).next, wait: "warning" }
     : { words: "The copy is stopping: the last messages are on their way.", next: "", wait: "" };
   const { why, next } = copyCause(job.problem);
   switch (job.waiting) {
     case "turn": return { words: "This copy waits until another website's mail is copied. It begins by itself then.", next: "", wait: "info" };
-    case "connection": if (file) return { words: "The copy waits, because what this server had unpacked of the backup file is deleted. What was copied stays.", next: "Connect with the backup file again, or to the old server. The copy then goes on where it was.", wait: "warning" };
+    case "connection": if (file === undefined) return { words: "The copy waits, because what it was to come from is not connected any more. What was copied stays.", next: "Connect to the old server, or with a backup file. The copy then goes on where it was.", wait: "warning" };
+      if (file) return { words: "The copy waits, because what this server had unpacked of the backup file is deleted. What was copied stays.", next: "Connect with the backup file again, or to the old server. The copy then goes on where it was.", wait: "warning" };
       return { words: "The copy waits, because the connection to the old server has ended. What was copied stays.", next: "Connect to the old server again. The copy then goes on where it was.", wait: "warning" };
     case "suspended": return { words: "The copy waits while this website is suspended. What was copied stays.", next: "Resume the website. The copy then goes on by itself.", wait: "warning" };
     case "retry": return { words: `The copy waits. ${why} Sifruno tries again by itself${job.retry_at ? `, next at ${formatDateTime(job.retry_at, "auto")}` : ""}.`, next, wait: "warning" };
@@ -335,7 +339,7 @@ export function copyNews(before: MailMove, after: MailMove, first?: LookFirst): 
   const left = notToTheEnd(after).filter((m) => copyLine(m, is).attention && !before.mailboxes.some((b) => b.name === m.name && b.copy?.state === "stopped" && b.copy.problem === m.copy?.problem));
   const boxes = is ? left.map((m) => boxWords(m, after, first)) : [];
   if (!is || was && was.waiting === is.waiting && was.problem === is.problem && was.stopping === is.stopping || was?.waiting === "retry" && is.waiting === "" && !is.stopping) return sentence(...boxes);
-  const { words, next } = jobWords({ ...is, retry_at: "" }, lastFromFile(after));
+  const { words, next } = jobWords({ ...is, retry_at: "" }, endedFromFile(after));
   return sentence(...boxes, words, next);
 }
 

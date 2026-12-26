@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes, formatNumber } from "@/lib/format";
-import { allCopiedWords, byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, getCopyReport, jobWords, lastFromFile, mailCopyFailed, messageDetails, newerIsFile, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
+import { allCopiedWords, byReason, copyable, copyLabel, copyLine, doubledWords, endedFromFile, folderReason, getCopyReport, jobWords, mailCopyFailed, messageDetails, newerIsFile, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
 import type { CopyReport } from "@/lib/mail-copy";
 import { allFinished, keyEnds } from "@/lib/mail-finish";
 import { mailMoveProblem } from "@/lib/mail-move";
@@ -88,7 +88,7 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
   const open = openBoxes(move), rest = open.some(toBeCopied), ended = allFinished(move), ends = keyEnds(move), file = look ? look.file !== undefined : newerIsFile(move);
   const finished = !on && !rest && open.some((m) => m.copy?.state === "done"), begun = open.some((m) => m.copy);
   // While Stop is not confirmed its problem says what the copy does.
-  const status = failure?.step === "stop" ? undefined : busy === "copy" && job?.waiting === "connection" ? { words: "The connection is open again. The copy goes on over it…", next: "", wait: "" as const } : job && jobWords(job, lastFromFile(move));
+  const status = failure?.step === "stop" ? undefined : busy === "copy" && job?.waiting === "connection" ? { words: "The connection is open again. The copy goes on over it…", next: "", wait: "" as const } : job && jobWords(job, endedFromFile(move));
   const shown = boxes.find((m) => m.name === detail);
   const start = (list: string[]) => {
     setChecked(list.length === 0);

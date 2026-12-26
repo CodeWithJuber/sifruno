@@ -503,7 +503,7 @@ func (rd *reader) home(rel string, h *tar.Header, body io.Reader) error {
 		if path.Base(rel) == ".htaccess" && (rel == ".htaccess" || first == "public_html") {
 			return &HardLinkError{Name: rel}
 		}
-		rd.skip("file", "A second name (hard link) for another file was not copied; the file itself was.", rel)
+		rd.skip("file", "A second name (hard link) of another file was not copied. If the website needs it, copy that file from the old server.", rel)
 	default:
 		rd.skip("file", "A device, pipe or other special file was not copied.", rel)
 	}

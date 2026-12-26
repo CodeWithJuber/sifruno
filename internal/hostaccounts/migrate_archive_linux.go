@@ -238,14 +238,21 @@ func inHome(name string) (string, bool) {
 
 // homeHtaccess keeps what the tier check reads, as the SSH path's
 // htaccessArgs does: the folders of public_html, the .htaccess files of
-// the home and of public_html's tree, and public_html's .user.ini.
+// the home and of public_html's tree, and public_html's .user.ini; and of a
+// DirectAdmin home the .htaccess files of domains/ and of each domain's own
+// folder, above where its website was (aboveWebsite).
 func homeHtaccess(name string, dir bool) (string, bool) {
 	rest, ok := inHome(name)
 	if !ok {
 		return "", false
 	}
+	parts := strings.Split(rest, "/")
+	above := parts[0] == "domains" && len(parts) <= 3
+	if above && !dir && parts[len(parts)-1] == ".htaccess" {
+		return rest, true
+	}
 	if dir {
-		return rest, rest == "." || rest == "public_html" || strings.HasPrefix(rest, "public_html/")
+		return rest, above && len(parts) <= 2 || rest == "." || rest == "public_html" || strings.HasPrefix(rest, "public_html/")
 	}
 	return rest, (path.Base(rest) == ".htaccess" && (rest == ".htaccess" || strings.HasPrefix(rest, "public_html/"))) || rest == "public_html/.user.ini"
 }

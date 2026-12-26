@@ -483,3 +483,61 @@ func TestAStoredPersonMustBeACustomers(t *testing.T) {
 		}
 	}
 }
+
+// A sign-in that was checked just before its login was reset, turned off or
+// removed gets no session after it, and one saved before is not restored.
+func TestASessionStartedLate(t *testing.T) {
+	f := peopleFixture(t)
+	ali := f.add(t, "bakery.ali", "")
+	late := func(username string) int {
+		r := httptest.NewRequest("POST", "http://127.0.0.1:8080/api/v1/session/login", nil)
+		r.RemoteAddr = "127.0.0.1:12345"
+		w := httptest.NewRecorder()
+		f.m.startSession(w, r, username, true, false)
+		if (w.Code == 200) != (len(w.Result().Cookies()) != 0) {
+			t.Fatalf("%d with cookies %v", w.Code, w.Result().Cookies())
+		}
+		return w.Code
+	}
+	if late(ali.name) != 200 {
+		t.Fatal("a session of a login that signs in")
+	}
+	if err := f.m.saveSessions(); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(filepath.Join(f.m.dir, savedSessionsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := func() int {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(f.m.dir, savedSessionsFile), saved, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m, err := Open(f.m.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, a := range m.active {
+			if a.username == ali.name {
+				n++
+			}
+		}
+		return n
+	}
+	if n := restored(); n != 2 {
+		t.Fatalf("%d sessions restored, want 2", n)
+	}
+	f.asAdmin("bakery/state", `{"disabled":true}`)
+	if late("bakery") != 409 || late(ali.name) != 409 || restored() != 0 {
+		t.Fatal("a session of a customer that is turned off")
+	}
+	f.asAdmin("bakery/state", `{"disabled":false}`)
+	if w := f.asAdmin("bakery.ali/setup-link", `{}`); w.Code != 200 || late(ali.name) != 409 || restored() != 0 {
+		t.Fatal("a session of a login that was reset")
+	}
+	if w := f.asAdmin("bakery.ali/delete", `{}`); w.Code != 200 || late(ali.name) != 409 || restored() != 0 {
+		t.Fatal("a session of a login that was removed")
+	}
+}

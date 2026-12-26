@@ -146,7 +146,15 @@ fixed, typed operations; adapters that run in the panel only read.
    carried.
    - The default domain (`backup/user.conf`) is the website:
      `domains/DOMAIN/public_html` becomes `public_html`, and the old path
-     stays as a link to it, so paths in PHP files and cron jobs still work.
+     stays as a link to it, so full paths in PHP files and cron jobs still
+     work. It cannot stay the real folder: this panel serves `public_html`
+     and takes none that is a link. A relative link that left it is written
+     anew for the new place; PHP code is not rewritten, and the plan says to
+     check it when the domain's folder holds anything DirectAdmin does not
+     put there.
+   - An `.htaccess` in `domains/` or the domain's folder applied to the old
+     website, so the site moves as Compat or not at all, as with one in a
+     cPanel home.
      Other domains' files come along in `domains/`, and the plan says they
      are not set up as websites. `backup/home.tar.gz` (the rest of the
      home) is unpacked into the home.

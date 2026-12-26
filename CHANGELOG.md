@@ -11,7 +11,9 @@
   (email, FTP, DNS, other domains as websites) and that the file names no PHP
   version. A `.tar.zst` is refused with how to make a `.tar.gz`. The layout
   comes from public pages: no backup from a real DirectAdmin server has been
-  read yet.
+  read yet. Before going back to a release without this, finish or stop each
+  move from a DirectAdmin backup file: an older release cannot read its
+  record, and every move there fails until it is gone.
 - A release file carries Sifruno's licence and those of the Go modules and
   npm packages it was built from: `LICENSE`, `NOTICE`, `LICENSES/` and
   `third-party/`, with a list in `third-party/index.json`.

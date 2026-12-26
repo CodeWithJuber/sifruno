@@ -202,7 +202,7 @@ export const ttlWords = "A day before the change, set the time to live (TTL) of 
 
 // Said before the change: what still arrives on the old server and will not
 // arrive here. look is the last one through the old server's mailboxes, if
-// there was one. The forwarders that it read are named apart (notHereWords in
+// there was one. The forwarders that it read are named apart (notHere in
 // old-forwards.ts).
 export function refusedWords(email: Pick<WebsiteEmail, "catch_all">, look: Pick<MailMoveLook, "domain" | "mailboxes" | "forwarding"> | undefined): string {
   const left = look?.mailboxes.filter((box) => box.status === "free" || box.status === "name").length, others = notRead(look);

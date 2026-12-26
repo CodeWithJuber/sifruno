@@ -12,7 +12,8 @@ import { toCopyAgain } from "@/lib/mail-copy";
 import { arrivalTechnical, arrivalWords, cameAt, dayWords, finishArrival, finishBoxes, finishEnds, hereWords, lands, lookedUpLongAgo, mxFix, mxFixWords, mxToCopy, notAllNew, notFollowed, nothingLeft, refusedWords, ttlWords } from "@/lib/mail-finish";
 import type { Boxes } from "@/lib/mail-finish";
 import type { MailMove, MailMoveLook } from "@/lib/mail-move";
-import { notHereWords } from "@/lib/old-forwards";
+import { notHere } from "@/lib/old-forwards";
+import type { NotHere } from "@/lib/old-forwards";
 import { address } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
 import { BusyButton } from "@/websites/busy-button";
@@ -40,6 +41,19 @@ function Step({ n, title, done = false, testId, children }: { n: number; title: 
 
 const Next = ({ children }: { children: ReactNode }) => <p className="text-foreground wrap-anywhere"><span className="font-medium">Next step:</span> {children}</p>;
 
+// What changes for whom, as sentences or, when it is much, as a list. A
+// paragraph names its colour: the dialog and the step make theirs grey.
+function NotHereText({ of: { first, lead, list, rest }, testId }: { of: NotHere; testId: string }) {
+  if (!first && !lead && !rest) return null;
+  if (list.length === 0) return <p className="text-foreground wrap-anywhere" data-testid={testId}>{[first, rest].filter(Boolean).join(" ")}</p>;
+  return <div className="flex flex-col gap-1 text-foreground wrap-anywhere" data-testid={testId}>
+    {first && <p className="text-foreground">{first}</p>}
+    <p className="text-foreground">{lead}</p>
+    <ul className="flex list-disc flex-col gap-1 ps-5">{list.map((line) => <li key={line}>{line}</li>)}</ul>
+    {rest && <p className="text-foreground">{rest}</p>}
+  </div>;
+}
+
 // Goes to the button that writes the records, further down the page.
 function toRecords() {
   const target = document.getElementById("email-write-records") ?? document.getElementById("email-records-heading");
@@ -51,7 +65,7 @@ function PointHere({ n, email, look: seen, arriving }: { n: number; email: Websi
   const { arrival, at, known, problem, looking, look } = arriving;
   const found = arrival && arrivalWords(arrival, email.domain), technical = arrival ? arrivalTechnical(arrival) : "", fix = arrival ? mxFix(email, arrival) : "", record = mxToCopy(email);
   // Without a look the general sentence says all that is known.
-  const forwarders = seen ? notHereWords(seen, email, known !== undefined && found?.where === "here") : "";
+  const forwarders = seen && notHere(seen, email, known !== undefined && found?.where === "here");
   return <Step n={n} title="Point the domain's mail to this server" done={known !== undefined && found?.where === "here"} testId="mail-step-mx">
     {(looking || !arrival && !problem) && <LookingUp />}
     {found && at && <p className="text-foreground wrap-anywhere" data-testid="mail-arrival" data-where={known ? found.where : "unknown"}>
@@ -60,7 +74,7 @@ function PointHere({ n, email, look: seen, arriving }: { n: number; email: Websi
     </p>}
     {found?.next && <Next>{found.next}</Next>}
     {(problem || found?.where !== "here") && <p className="text-foreground wrap-anywhere" data-testid="mail-refused">{refusedWords(email, seen)}</p>}
-    {forwarders && <p className="text-foreground wrap-anywhere" data-testid="mail-forwarders-missing">{forwarders}</p>}
+    {forwarders && <NotHereText of={forwarders} testId="mail-forwarders-missing" />}
     {fix && <div className="flex flex-col gap-2" data-testid="mail-mx-fix" data-fix={fix}>
       {fix !== "waits" && found?.where !== "here" && <p data-testid="mail-ttl">{ttlWords}</p>}
       <p className="text-foreground">{mxFixWords[fix]}</p>
@@ -94,7 +108,7 @@ function FinishDialog({ email, move, look, arriving, copyOn, connected, busy, pr
   const names = chosen.map((box) => box.name), disconnect = connected && (close ?? nothingLeft(move, names));
   const { known, at, looking } = arriving, mail = finishArrival(known, email.domain), loses = mail.alarm && !looking || chosen.some((box) => box.loses);
   const again = copyOn || toCopyAgain(move).length > 0, lookedUp = known && at ? ` Looked up at ${formatDateTime(at, "auto")}.` : "";
-  const forwarders = notHereWords(look, email, known !== undefined && lands(known) === "here");
+  const forwarders = notHere(look, email, known !== undefined && lands(known) === "here");
   return <Shell title="Finish the move?" description={finishEnds} busy={busy} problem={problem} onClose={onClose} onSubmit={() => onFinish({ names, disconnect })}
     confirm={loses ? "Finish anyway" : "Finish"} busyLabel="Finishing…" cancel="Not yet" danger={loses} disabled={names.length === 0 || looking} testId="mail-finish-dialog">
     <ul role="list" className="flex max-h-72 flex-col divide-y divide-border overflow-y-auto rounded-lg border border-border" data-testid="mail-finish-boxes">{boxes.map((box, i) => {
@@ -113,7 +127,7 @@ function FinishDialog({ email, move, look, arriving, copyOn, connected, busy, pr
       : mail.alarm ? <Alert variant="warning" data-testid="mail-finish-arrival"><AlertDescription className="text-foreground wrap-anywhere">{mail.words}{lookedUp}</AlertDescription></Alert>
       : <p className="wrap-anywhere" data-testid="mail-finish-arrival">{mail.words}{lookedUp}</p>}
     {arriving.problem && <div><BusyButton type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" busy={looking} busyLabel="Looking…" disabled={busy} onClick={() => void arriving.look(true)} data-testid="mail-finish-look">Look again</BusyButton></div>}
-    {forwarders && <p className="text-foreground wrap-anywhere" data-testid="mail-finish-forwarders">{forwarders}</p>}
+    <NotHereText of={forwarders} testId="mail-finish-forwarders" />
     <p className="text-foreground" data-testid="mail-finish-day">{dayWords(again)}</p>
     {connected && <label className="flex items-start gap-3"><Checkbox className="mt-0.5" checked={disconnect} disabled={busy} onCheckedChange={setClose} data-testid="mail-finish-disconnect" />
       <span>Also close the connection to the old server. Sifruno's key is then taken away there.</span></label>}

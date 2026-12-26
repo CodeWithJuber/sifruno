@@ -347,23 +347,38 @@ function changes(there: There, here: Here): string[] {
 }
 
 // What a person should know of the old server's forwarders before new mail
-// arrives here, or once it does (arrives), "" when nothing changes for
+// arrives here, or once it does (arrives): nothing when nothing changes for
 // anybody. there is the last look of this visit. Without one, or with an
 // account service here that is older than all this, nobody has looked.
-export function notHereWords(there: There | undefined, here: Here, arrives = false): string {
-  if (!there) return `Whether the old server has forwarders that are not here was not looked up since this page was opened. The card shows them once it is connected, and cPanel there has them under ${inCpanel("forwarders")}.`;
-  if (!there.forwarding) return `The old server's forwarders and default address were not looked up, because the account service on this server is older than this panel. cPanel there has them under ${inCpanel("forwarders", "default")}.`;
+//
+// first is the sentences up to the changes, two of them at the most among
+// them. More are a list with a lead of its own; rest comes after it.
+export interface NotHere { first: string; lead: string; list: string[]; rest: string }
+const onlyFirst = (first: string): NotHere => ({ first, lead: "", list: [], rest: "" });
+// An address keeps its first letter.
+const asLine = (change: string) => `${change.replace(/^(mail|the) /, (word) => word[0].toUpperCase() + word.slice(1))}.`;
+
+export function notHere(there: There | undefined, here: Here, arrives = false): NotHere {
+  if (!there) return onlyFirst(`Whether the old server has forwarders that are not here was not looked up since this page was opened. The card shows them once it is connected, and cPanel there has them under ${inCpanel("forwarders")}.`);
+  if (!there.forwarding) return onlyFirst(`The old server's forwarders and default address were not looked up, because the account service on this server is older than this panel. cPanel there has them under ${inCpanel("forwarders", "default")}.`);
   const { unread, forwarders } = there.forwarding, fallback = here.catch_all ? "" : fallbackThere(there), unsure = fallback !== "" && unread.includes("domain");
   const gone = new Set(forwarders.filter((f) => dead(f) || arrivesAt(f.name, here) !== "").map((f) => f.name));
   const left = oldRows(there, here).filter((row) => row.name !== "" && ["free", "needs", "stays"].includes(row.status) && !gone.has(row.name)).map((row) => address(row.name, here.domain));
   const one = left.length === 1, once = arrives ? "" : " once new mail arrives here", is = arrives ? "is" : "will be";
   const fate = here.catch_all ? `${arrives ? "goes" : "will go"} to the catch-all ${here.catch_all}` : `${is} refused`;
   const others = changes(there, here), unknown = unread.filter((part) => !(unsure && part === "domain"));
-  return say(
-    left.length > 0 ? `${forwardersWord(left.length)} of the old server ${one ? "is" : "are"} not here: ${few(left)}. Mail to ${one ? "it" : "them"} ${fate}${once}.` : "",
-    others.length > 0 ? `${arrives ? "Here," : left.length > 0 ? "Then" : "Once new mail arrives here,"} ${others.length < 3 ? others.join(", and ") : `${others.slice(0, -1).join("; ")}; and ${others[others.length - 1]}`}.` : "",
-    !fallback ? "" : unsure ? `Mail to addresses that do not exist ${is} refused here. On the old server it goes to ${fallback}, unless a domain forwarder sends it elsewhere: the old server did not show that, so look in cPanel there, under ${inCpanel("domain")}.`
-      : `Mail to addresses that do not exist goes to ${fallback} on the old server, and ${is} refused here.`,
-    unknown.length > 0 ? `The old server did not show ${and(unknown.map((part) => partWords[part]))}, so nobody can tell from here what else changes. Look in cPanel there, under ${inCpanel(...unknown)}.` : "",
-  );
+  const listed = others.length > 2, when = arrives ? "Here" : left.length > 0 ? "Then" : "Once new mail arrives here";
+  return {
+    first: say(
+      left.length > 0 ? `${forwardersWord(left.length)} of the old server ${one ? "is" : "are"} not here: ${few(left)}. Mail to ${one ? "it" : "them"} ${fate}${once}.` : "",
+      others.length > 0 && !listed ? `${when === "Then" ? when : `${when},`} ${others.join(", and ")}.` : "",
+    ),
+    lead: listed ? `${when}:` : "",
+    list: listed ? others.map(asLine) : [],
+    rest: say(
+      !fallback ? "" : unsure ? `Mail to addresses that do not exist ${is} refused here. On the old server it goes to ${fallback}, unless a domain forwarder sends it elsewhere: the old server did not show that, so look in cPanel there, under ${inCpanel("domain")}.`
+        : `Mail to addresses that do not exist goes to ${fallback} on the old server, and ${is} refused here.`,
+      unknown.length > 0 ? `The old server did not show ${and(unknown.map((part) => partWords[part]))}, so nobody can tell from here what else changes. Look in cPanel there, under ${inCpanel(...unknown)}.` : "",
+    ),
+  };
 }

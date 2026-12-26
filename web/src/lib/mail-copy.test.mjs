@@ -351,13 +351,20 @@ test("the report names folder, date, size and reason, and never a subject", asyn
   assert.equal(calls[0].url, `/api/v1/websites/sites/${id}/email/move/report/info`);
   assert.deepEqual(got.not_copied[1], { folder: "Old", date: "", bytes: 0, reason: "empty" });
   assert.deepEqual(c.byReason(got.not_copied).map((g) => [g.why, g.messages.map((x) => x.folder)]), [["Larger than 50\u00a0MiB, the most the mail server here takes for one message", ["INBOX", "Sent"]], ["Its file on the old server is empty", ["Old"]]]);
-  const words = ["too_large", "name_too_long", "odd_place", "empty", "compressed", "unreadable", "refused"].map(c.messageReason);
-  assert.equal(new Set(words).size, 7);
+  const words = ["too_large", "name_too_long", "odd_place", "empty", "compressed", "unreadable", "refused", "not_in_file"].map(c.messageReason);
+  assert.equal(new Set(words).size, 8);
   for (const unknown of ["quite_new", "constructor"]) {
     assert.ok(!words.includes(c.messageReason(unknown)));
     assert.equal(c.messageReason(unknown), "It could not be copied");
     assert.equal(c.folderReason(unknown), "it could not be made here");
   }
+  // What a backup file only names has no size, and there is a way to get it.
+  const [large, named] = c.byReason([{ folder: "INBOX", date: at, bytes: 60e6, reason: "too_large" }, { folder: "Sent", date: at, bytes: 0, reason: "not_in_file" }]);
+  assert.deepEqual([large.next, named.next], ["", "Connect to the old server over SSH or with the WHM login, and copy again."]);
+  assert.match(named.why, /^The backup file only names it: its text is in a part of the file that Sifruno does not read/);
+  assert.match(c.messageDetails(large.messages[0]), /2026, 57\u00a0MiB$/);
+  assert.match(c.messageDetails(named.messages[0]), /2026$/);
+  assert.match(c.messageDetails(got.not_copied[1]), /^Date not known, 0\u00a0B/);
   assert.equal(new Set(["too_deep", "name_unusable", "too_many", "folder_refused"].map(c.folderReason)).size, 4);
   for (const wrong of [null, { ...report, not_copied: null }, { ...report, folders: [{ folder: "a" }] }, { ...report, not_copied: [{ folder: "a", bytes: -1, reason: "empty" }] }, { ...report, unfetched: -1 }]) assert.equal(c.parseCopyReport(wrong), undefined);
   // Messages the old server listed and never handed over have no line of their own.

@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import { formatBytes, formatDateTime, formatNumber } from "@/lib/format";
-import { byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, fromFile, getCopyReport, jobWords, lastFromFile, mailCopyFailed, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
+import { formatBytes, formatNumber } from "@/lib/format";
+import { byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, fromFile, getCopyReport, jobWords, lastFromFile, mailCopyFailed, messageDetails, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
 import type { CopyReport } from "@/lib/mail-copy";
 import { allFinished, keyEnds } from "@/lib/mail-finish";
 import { mailMoveProblem } from "@/lib/mail-move";
@@ -55,11 +55,12 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
           : !report ? <p role="status" className="flex items-center gap-2"><progress className="wizard-spinner" aria-hidden="true" />Loading the list…</p>
           : <>
             {named > count && <p data-testid="mail-copy-report-first">The first {formatNumber(count)} of {formatNumber(named)} are listed.</p>}
-            {byReason(report.not_copied).map(({ why, messages }) => <div key={why} className="flex flex-col gap-1" data-testid="mail-copy-reason">
+            {byReason(report.not_copied).map(({ why, next, messages }) => <div key={why} className="flex flex-col gap-1" data-testid="mail-copy-reason">
               <h3 className="font-medium">{why}</h3>
+              {next && <p data-testid="mail-copy-reason-next"><span className="font-medium">Next step:</span> {next}</p>}
               <ul role="list" className="flex flex-col divide-y divide-border">{messages.map((m, i) => <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-4 py-1.5">
                 <bdi translate="no" className="min-w-0 wrap-anywhere">{m.folder}</bdi>
-                <span className="text-muted-foreground tabular-nums">{m.date ? formatDateTime(m.date, "date") : "Date not known"}, {formatBytes(m.bytes)}</span>
+                <span className="text-muted-foreground tabular-nums">{messageDetails(m)}</span>
               </li>)}</ul>
             </div>)}
             {unfetched > 0 && <p data-testid="mail-copy-unfetched">{unfetchedWords(unfetched)}</p>}

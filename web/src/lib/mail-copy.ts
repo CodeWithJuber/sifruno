@@ -338,6 +338,11 @@ const messageReasons: Record<string, string> = {
   compressed: "The old server keeps it compressed, in a form Sifruno cannot read",
   unreadable: "Its file could not be read",
   refused: "The mail server here did not take it",
+  not_in_file: "The backup file only names it: its text is in a part of the file that Sifruno does not read, such as another domain's mail",
+};
+// What brings it all the same, where there is something.
+const messageSteps: Record<string, string> = {
+  not_in_file: "Connect to the old server over SSH or with the WHM login, and copy again.",
 };
 const folderReasons: Record<string, string> = {
   too_deep: "it lies more than ten folders deep",
@@ -348,18 +353,21 @@ const folderReasons: Record<string, string> = {
 const known = (words: Record<string, string>, reason: string) => Object.hasOwn(words, reason) ? words[reason] : undefined;
 
 export const messageReason = (reason: string) => known(messageReasons, reason) ?? "It could not be copied";
+// Of a message that is only named nobody knows the size.
+export const messageDetails = (m: NotCopied) => `${m.date ? formatDateTime(m.date, "date") : "Date not known"}${m.reason === "not_in_file" ? "" : `, ${formatBytes(m.bytes)}`}`;
 export const folderReason = (reason: string) => known(folderReasons, reason) ?? "it could not be made here";
 
 export const unfetchedWords = (n: number): string => n === 1
   ? "The old server listed 1 message that it did not hand over, though it was asked twice. It may have been deleted or moved there in the meantime. Copy again to try it once more."
   : `The old server listed ${messages(n)} that it did not hand over, though it was asked twice. They may have been deleted or moved there in the meantime. Copy again to try them once more.`;
 
-// The messages by reason, in the order in which the reasons come.
-export function byReason(notCopied: readonly NotCopied[]): { why: string; messages: NotCopied[] }[] {
+// The messages by reason, in the order in which the reasons come. next: what to
+// do, "" when nothing here helps.
+export function byReason(notCopied: readonly NotCopied[]): { why: string; next: string; messages: NotCopied[] }[] {
   const groups = new Map<string, NotCopied[]>();
   for (const m of notCopied) {
     const why = messageReason(m.reason);
     groups.set(why, [...groups.get(why) ?? [], m]);
   }
-  return [...groups].map(([why, messages]) => ({ why, messages }));
+  return [...groups].map(([why, messages]) => ({ why, next: known(messageSteps, messages[0].reason) ?? "", messages }));
 }

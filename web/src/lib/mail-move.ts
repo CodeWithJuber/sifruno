@@ -71,6 +71,9 @@ export interface OldMailbox {
   suspended: boolean;
   // How the old server keeps its mail, when Sifruno cannot read that.
   format: "" | "mdbox" | "both";
+  // How many of its messages a backup file only names: their text is in a part
+  // of the file that Sifruno does not read.
+  missing: number;
 }
 export interface MailMoveLook {
   domain: string;
@@ -181,10 +184,10 @@ function parseForwarding(v: unknown): OldForwarding {
 export function parseMailMoveLook(v: unknown): MailMoveLook | undefined {
   if (!object(v) || !text(v.domain) || !text(v.source_host) || !text(v.source_user, 64) || !whole(v.account_bytes) || typeof v.passwords_unread !== "boolean") return undefined;
   const mailboxes = list(v.mailboxes, 5000, (m): OldMailbox | undefined => {
-    const format = m.format ?? "", suspended = m.suspended ?? false, problem = m.problem ?? "";
+    const format = m.format ?? "", suspended = m.suspended ?? false, problem = m.problem ?? "", missing = m.missing ?? 0;
     return text(m.name, 64) && m.name !== "" && one(m.status, ["free", "unfinished", "moved", "mailbox", "forwarder", "name"]) && whole(m.used_bytes) && whole(m.quota_bytes) && whole(m.size_mb)
-      && one(m.password, ["old", "new"]) && one(problem, ["", "interrupted", "hash_refused"]) && typeof suspended === "boolean" && one(format, ["", "mdbox", "both"])
-      ? { name: m.name, status: m.status, used_bytes: m.used_bytes, quota_bytes: m.quota_bytes, size_mb: m.size_mb, password: m.password, problem, suspended, format } : undefined;
+      && one(m.password, ["old", "new"]) && one(problem, ["", "interrupted", "hash_refused"]) && typeof suspended === "boolean" && one(format, ["", "mdbox", "both"]) && whole(missing)
+      ? { name: m.name, status: m.status, used_bytes: m.used_bytes, quota_bytes: m.quota_bytes, size_mb: m.size_mb, password: m.password, problem, suspended, format, missing } : undefined;
   });
   const others = list(v.others ?? [], 5000, (o) => text(o.domain) && o.domain !== "" && whole(o.mailboxes) ? { domain: o.domain, mailboxes: o.mailboxes } : undefined);
   const from = object(v.file) ? v.file : undefined, newest = from?.newest ?? "", left_out = from?.left_out ?? 0;
@@ -460,6 +463,7 @@ export function boxNotes(box: OldMailbox, size_mb: number, unread: boolean): str
   if (box.password === "new" && box.suspended) notes.push("Sign-in to it is suspended on the old server, so its old password cannot come along.");
   else if (box.password === "new" && !unread && !unfinished) notes.push("Its old password is in a form that cannot come along.");
   if (box.used_bytes > size_mb * 1024 * 1024) notes.push("It holds more on the old server than it may hold here.");
+  if (box.missing > 0) notes.push(`${box.missing === 1 ? "The backup file only names 1 of its messages: the text of it is" : `The backup file only names ${formatNumber(box.missing)} of its messages: their text is`} in a part of the file that Sifruno does not read, such as another domain's mail. A copy from the old server over SSH or with the WHM login brings ${box.missing === 1 ? "it" : "them"}.`);
   return notes;
 }
 
@@ -478,7 +482,7 @@ export const othersWords = (other: { domain: string; mailboxes: number }) =>
 export const fileWords = (file: { newest: string }): string => file.newest === "" ? "It has no mail of this domain."
   : `The newest message in it is from ${formatDateTime(file.newest)}. Mail that came to the old server after the backup was made is not in it.`;
 export const leftOutWords = (n: number): string => n === 0 ? ""
-  : `${n === 1 ? "1 entry among its mail was" : `${formatNumber(n)} entries among its mail were`} left out. That happens to links that lead to no message of the same mailbox, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.`;
+  : `${n === 1 ? "1 entry among its mail was" : `${formatNumber(n)} entries among its mail were`} left out. That happens to links that are no messages of their own, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.`;
 
 // What closing the connection did with its key, or with what was unpacked of a
 // backup file (file), which left no key anywhere.

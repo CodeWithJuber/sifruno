@@ -59,10 +59,10 @@ test("the record is read strictly", async () => {
 
 test("a look is read strictly", () => {
   const got = look([box("info"), box("alt", { password: "new", suspended: true, format: "mdbox" })], { others: [{ domain: "shop2.test", mailboxes: 4 }], account_bytes: 9 });
-  assert.deepEqual(got.mailboxes[0], { name: "info", status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", problem: "", suspended: false, format: "" });
+  assert.deepEqual(got.mailboxes[0], { name: "info", status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", problem: "", suspended: false, format: "", missing: 0 });
   assert.deepEqual(look([box("info", { status: "unfinished", password: "new", problem: "hash_refused" })]).mailboxes[0].problem, "hash_refused");
   assert.deepEqual([got.mailboxes[1].suspended, got.mailboxes[1].format, got.others, got.account_bytes], [true, "mdbox", [{ domain: "shop2.test", mailboxes: 4 }], 9]);
-  for (const wrong of [box("info", { status: "maybe" }), box("info", { password: "hash" }), box("info", { used_bytes: -1 }), box(""), box("info", { format: "mbox" }), box("info", { problem: "cut off" })]) assert.equal(m.parseMailMoveLook(answer([wrong])), undefined, JSON.stringify(wrong));
+  for (const wrong of [box("info", { status: "maybe" }), box("info", { password: "hash" }), box("info", { used_bytes: -1 }), box(""), box("info", { format: "mbox" }), box("info", { problem: "cut off" }), box("info", { missing: -1 })]) assert.equal(m.parseMailMoveLook(answer([wrong])), undefined, JSON.stringify(wrong));
   assert.equal(m.parseMailMoveLook(answer([], { passwords_unread: "no" })), undefined);
 });
 
@@ -76,7 +76,7 @@ test("a look into a backup file says up to when its mail goes, and what was left
   assert.equal(m.fileWords({ newest: "" }), "It has no mail of this domain.");
   assert.equal(m.leftOutWords(0), "");
   // All that the server counts there (cpmove's Mail.LeftOut), and not links alone.
-  const why = "That happens to links that lead to no message of the same mailbox, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.";
+  const why = "That happens to links that are no messages of their own, to special files, and to what lies too deep or in a folder whose name no mailbox can have. If a message is missing here, that can be why.";
   assert.equal(m.leftOutWords(1), `1 entry among its mail was left out. ${why}`);
   assert.equal(m.leftOutWords(1200), `1,200 entries among its mail were left out. ${why}`);
   // Nothing on an old server was taken away, so no word of it.
@@ -317,6 +317,10 @@ test("every address says why it stays, or what to know before it comes", () => {
   assert.deepEqual(m.boxNotes(one({ status: "unfinished", password: "new", problem: "interrupted" }), 1024, false), ["It is here, but was not finished. Set a new password, then bring it again."]);
   assert.deepEqual(m.boxNotes(one({ status: "unfinished", password: "new", problem: "hash_refused" }), 1024, false), ["It is here, but the mail server did not take its old password. Set a new one, then bring it again."]);
   assert.match(m.boxNotes(one({}), 99, false)[0], /holds more on the old server/);
+  // Messages that a backup file only names: what happened, why, and what brings them.
+  const why = "in a part of the file that Sifruno does not read, such as another domain's mail. A copy from the old server over SSH or with the WHM login brings";
+  assert.deepEqual(m.boxNotes(one({ missing: 1 }), 1024, false), [`The backup file only names 1 of its messages: the text of it is ${why} it.`]);
+  assert.deepEqual(m.boxNotes(one({ missing: 1200 }), 1024, false), [`The backup file only names 1,200 of its messages: their text is ${why} them.`]);
   assert.equal(m.othersWords({ domain: "shop2.test", mailboxes: 4 }), "4 addresses of shop2.test stay on the old server. To bring them, first add shop2.test as a website here, then open its Email page.");
   assert.match(m.othersWords({ domain: "shop2.test", mailboxes: 1 }), /^1 address of shop2\.test stays .* bring it,/);
   const forms = look([box("a", { format: "mdbox" }), box("b", { format: "both" }), box("c", { format: "mdbox", status: "mailbox" })]);

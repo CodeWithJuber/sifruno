@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,11 +22,20 @@ import (
 type planBroker struct {
 	*toolsBroker
 	planErr error
+	webDone func() // called after a web change
 }
 
-func (b *planBroker) SetPlan(_ context.Context, id string, in hostaccounts.PlanInput, _ string) (hostaccounts.Account, error) {
-	if b.planErr != nil {
-		return hostaccounts.Account{}, b.planErr
+func (b *planBroker) SetWeb(ctx context.Context, id string, in hostaccounts.WebInput, actor string) (hostaccounts.WebResult, error) {
+	res, err := b.toolsBroker.SetWeb(ctx, id, in, actor)
+	if b.webDone != nil {
+		b.webDone()
+	}
+	return res, err
+}
+
+func (b *planBroker) SetPlan(ctx context.Context, id string, in hostaccounts.PlanInput, _ string) (hostaccounts.Account, error) {
+	if err := cmp.Or(b.planErr, ctx.Err()); err != nil {
+		return hostaccounts.Account{}, err
 	}
 	return b.changed(fmt.Sprintf("plan %s %q %+v rev=%d", id, in.Plan, in.Limits, in.ExpectedRevision), id, in.ExpectedRevision, func(a *hostaccounts.Account) {
 		a.Plan = in.Plan
@@ -177,16 +187,58 @@ func TestPlanNeverSetsTheDiskBelowWhatIsUsed(t *testing.T) {
 	}
 }
 
+// Once the disk limit is the plan's, no answer may say that nothing changed,
+// and only a refusal may say that the rest was not applied.
 func TestPlanHalfAppliedSaysSo(t *testing.T) {
-	p := newPlansTest(t)
-	id := p.site(t, "half.example")
-	p.plan(t, "Starter", 2048, 1024)
-	p.broker.planErr = hostaccounts.ErrConflict
-	w := p.put(t, id, "Starter")
-	if w.Code != 409 || !strings.Contains(problemDetail(t, w), "The disk limit is now 2048 MiB") {
-		t.Fatalf("%d %s", w.Code, w.Body)
+	for _, c := range []struct {
+		err    error
+		status int
+		known  bool
+	}{
+		{hostaccounts.ErrConflict, 409, true},
+		{hostaccounts.ErrInvalid, 422, true},
+		{hostaccounts.ErrWebRejected, 422, true},
+		{hostaccounts.ErrNotFound, 404, true},
+		{hostaccounts.ErrRecovery, 503, false},
+		{hostaccounts.ErrUnavailable, 503, false},
+	} {
+		t.Run(c.err.Error(), func(t *testing.T) {
+			p := newPlansTest(t)
+			id := p.site(t, "half.example")
+			p.plan(t, "Starter", 2048, 1024)
+			p.broker.planErr = c.err
+			w := p.put(t, id, "Starter")
+			words := problemDetail(t, w)
+			if w.Code != c.status || !strings.HasPrefix(words, "The disk limit is now 2048 MiB, as the plan Starter has it") || !strings.Contains(words, "Reload the page") {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			if strings.Contains(strings.ToLower(words), "nothing changed") || strings.Contains(words, "was not applied") != c.known || strings.Contains(words, "cannot tell whether the rest") == c.known {
+				t.Fatalf("%s", words)
+			}
+			if a := p.account(t, id); a.Web.QuotaMiB != 2048 || a.Plan != "default" {
+				t.Fatalf("account %+v", a)
+			}
+		})
 	}
-	if a := p.account(t, id); a.Web.QuotaMiB != 2048 || a.Plan != "default" {
+}
+
+// A browser that gives up after the disk limit changed does not keep the
+// website from getting the rest of the plan.
+func TestPlanIsFinishedForABrowserThatLeft(t *testing.T) {
+	p := newPlansTest(t)
+	id := p.site(t, "left.example")
+	p.plan(t, "Starter", 2048, 1024)
+	ctx, leave := context.WithCancel(context.Background())
+	p.broker.webDone = leave
+	b, _ := json.Marshal(map[string]any{"plan": "Starter", "expected_revision": p.account(t, id).Revision})
+	r := httptest.NewRequest("POST", "http://127.0.0.1:8080/api/v1/websites/sites/"+id+"/plan", strings.NewReader(string(b))).WithContext(ctx)
+	r.RemoteAddr = "127.0.0.1:14000"
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "http://127.0.0.1:8080")
+	r.Header.Set("X-CSRF-Token", p.csrf)
+	r.AddCookie(p.cookie)
+	p.handler.ServeHTTP(httptest.NewRecorder(), r)
+	if a := p.account(t, id); ctx.Err() == nil || a.Web.QuotaMiB != 2048 || a.Plan != "Starter" {
 		t.Fatalf("account %+v", a)
 	}
 }

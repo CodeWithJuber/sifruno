@@ -383,7 +383,9 @@ func setWebsitePlan(ctx context.Context, o Options, in *websitePlanInput) (*webs
 	case account.State == "recovery_required":
 		return nil, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 	}
-	ctx, cancel := context.WithTimeout(ctx, websiteChangeLimit)
+	// A browser that stops waiting does not stop a plan between its two
+	// changes: only the disk limit would then follow it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), websiteChangeLimit)
 	defer cancel()
 	finish := func(a hostaccounts.Account, quota int) *websiteOutput {
 		site.Revision, site.Limits, site.Plan = a.Revision, websiteLimits(a.Limits), websitePlanOf(ctx, saved.Plans, a)
@@ -419,17 +421,37 @@ func setWebsitePlan(ctx context.Context, o Options, in *websitePlanInput) (*webs
 	}
 	changed, err := o.Accounts.SetPlan(ctx, account.ID, hostaccounts.PlanInput{Plan: plan.Name, Limits: limits, ExpectedRevision: revision, Reason: websitePlanReason}, siteActor(ctx))
 	if err != nil {
-		var problem *huma.ErrorModel
-		if wrapped := websiteChangeError(err, "The web server's configuration test failed with the plan's limits."); diskChanged && errors.As(wrapped, &problem) {
-			// The disk limit is changed already: say so.
-			problem.Detail = fmt.Sprintf("The disk limit is now %d MiB, as the plan %s has it, but the rest of the plan was not applied. %s", quota, plan.Name, problem.Detail)
-			return nil, problem
+		if diskChanged {
+			return nil, planHalfDone(err, plan.Name, quota)
 		}
 		return nil, websiteChangeError(err, "The web server's configuration test failed with the plan's limits, so the website kept its limits.")
 	}
 	changed.Web = account.Web
 	changed.Web.QuotaMiB = quota
 	return finish(changed, quota), nil
+}
+
+// planHalfDone explains a failed second change of a plan. The disk limit is
+// the plan's already, so no answer says that nothing changed: a refusal is
+// certain about the rest, and for anything else the panel cannot tell.
+func planHalfDone(err error, plan string, quota int) error {
+	disk := fmt.Sprintf("The disk limit is now %d MiB, as the plan %s has it", quota, plan)
+	const again = " Reload the page, then put the website on the plan again."
+	const unknown = "so the panel cannot tell whether the rest of the plan was applied."
+	switch {
+	case errors.Is(err, hostaccounts.ErrWebRejected):
+		return huma.Error422UnprocessableEntity(disk+", but the rest of the plan was not applied: the web server's configuration test failed with the plan's limits. Check the web server's configuration on the server."+again, technical(err))
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return huma.Error409Conflict(disk+", but the rest of the plan was not applied: the hosting account was busy with another change, or its folders were changed."+again, technical(err))
+	case errors.Is(err, hostaccounts.ErrInvalid):
+		return huma.Error422UnprocessableEntity(disk+", but the rest of the plan was not applied: the server refused the plan's limits as invalid."+again, technical(err))
+	case errors.Is(err, hostaccounts.ErrNotFound):
+		return huma.Error404NotFound(disk+", but the rest of the plan was not applied: the website is no longer on the server. Reload the page.", technical(err))
+	case errors.Is(err, hostaccounts.ErrRecovery):
+		return huma.Error503ServiceUnavailable(disk+". The hosting account has an unfinished change, "+unknown+" The server refuses every other change until someone has checked it. Reload the page to see the website as it is now.", technical(err))
+	default:
+		return huma.Error503ServiceUnavailable(disk+". The server did not answer after that, "+unknown+" Reload the page to see the website as it is now.", technical(err))
+	}
 }
 
 func unknownPlan(ref string) string {

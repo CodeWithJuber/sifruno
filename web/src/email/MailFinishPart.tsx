@@ -8,8 +8,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDateTime } from "@/lib/format";
-import { toCopyAgain } from "@/lib/mail-copy";
-import { arrivalTechnical, arrivalWords, cameAt, dayWords, finishArrival, finishBoxes, finishEnds, hereWords, lands, lookedUpLongAgo, mxFix, mxFixWords, mxToCopy, notAllNew, notFollowed, nothingLeft, refusedWords, ttlWords } from "@/lib/mail-finish";
+import { newerIsFile, toCopyAgain } from "@/lib/mail-copy";
+import { arrivalTechnical, arrivalWords, cameAt, dayWords, finishArrival, finishBoxes, finishEnds, hereWords, lands, lookedUpLongAgo, mxFix, mxFixWords, mxToCopy, newMailWords, notAllNew, notFollowed, nothingLeft, refusedWords, ttlWords } from "@/lib/mail-finish";
 import type { Boxes } from "@/lib/mail-finish";
 import type { MailMove, MailMoveLook } from "@/lib/mail-move";
 import { notHere } from "@/lib/old-forwards";
@@ -100,11 +100,11 @@ const LookingUp = () => <p role="status" className="flex items-center gap-2"><pr
 
 export interface FinishChoice { names: string[]; disconnect: boolean }
 
-function FinishDialog({ email, move, look, arriving, copyOn, connected, file, busy, problem, onClose, onFinish }: {
-  email: WebsiteEmail; move: MailMove; look?: MailMoveLook; arriving: MailArriving; copyOn: boolean; connected: boolean; file: boolean; busy: boolean; problem?: Problem; onClose: () => void; onFinish: (choice: FinishChoice) => void;
+function FinishDialog({ email, move, look, arriving, copyOn, unpacked, file, busy, problem, onClose, onFinish }: {
+  email: WebsiteEmail; move: MailMove; look?: MailMoveLook; arriving: MailArriving; copyOn: boolean; unpacked?: boolean; file: boolean; busy: boolean; problem?: Problem; onClose: () => void; onFinish: (choice: FinishChoice) => void;
 }) {
   const [own, setOwn] = useState<Record<string, boolean>>({});
-  const [close, setClose] = useState<boolean>();
+  const [close, setClose] = useState<boolean>(), connected = unpacked !== undefined;
   const boxes = finishBoxes(move), chosen = boxes.filter((box) => own[box.name] ?? (box.ticked || boxes.length === 1));
   const names = chosen.map((box) => box.name), disconnect = connected && (close ?? nothingLeft(move, names));
   const { known, at, looking } = arriving, mail = finishArrival(known, email.domain), loses = mail.alarm && !looking || chosen.some((box) => box.loses);
@@ -131,21 +131,21 @@ function FinishDialog({ email, move, look, arriving, copyOn, connected, file, bu
     <NotHereText of={forwarders} testId="mail-finish-forwarders" />
     <p className="text-foreground" data-testid="mail-finish-day">{dayWords(again, file)}</p>
     {connected && <label className="flex items-start gap-3"><Checkbox className="mt-0.5" checked={disconnect} disabled={busy} onCheckedChange={setClose} data-testid="mail-finish-disconnect" />
-      <span>{file ? "Also delete what this server unpacked of the backup file, with the scrambled old passwords in it." : "Also close the connection to the old server. Sifruno's key is then taken away there."}</span></label>}
+      <span>{unpacked ? "Also delete what this server unpacked of the backup file, with the scrambled old passwords in it." : "Also close the connection to the old server. Sifruno's key is then taken away there."}</span></label>}
   </Shell>;
 }
 
 // look: the last one through the old server's mailboxes and forwarders, if
 // there was one.
-// connected: a connection to the old server is open, that Finish can close.
-// copying.connection is one that mail can come over. file: that is what was
-// unpacked of a backup file, or the last copies were from one.
-export function MailFinishPart({ email, move, look, boxes, arriving, copying, connected, file, busy, finishing, problem, onFinish, onDismiss }: {
-  email: WebsiteEmail; move: MailMove; look?: MailMoveLook; boxes: Boxes; arriving: MailArriving; copying: MailCopying; connected: boolean; file: boolean; busy: boolean; finishing: boolean; problem?: Problem;
+// unpacked: set while a connection is open that Finish can close, and true if
+// that is what was unpacked of a backup file. copying.connection is one that
+// mail can come over.
+export function MailFinishPart({ email, move, look, boxes, arriving, copying, unpacked, busy, finishing, problem, onFinish, onDismiss }: {
+  email: WebsiteEmail; move: MailMove; look?: MailMoveLook; boxes: Boxes; arriving: MailArriving; copying: MailCopying; unpacked?: boolean; busy: boolean; finishing: boolean; problem?: Problem;
   onFinish: (choice: FinishChoice) => Promise<boolean>; onDismiss: () => void;
 }) {
   const [asking, setAsking] = useState(false);
-  const { here, rest, stuck, begun } = boxes, old = hereWords(boxes, move.domain), names = toCopyAgain(move), came = cameAt(move), cut = notAllNew(move);
+  const { here, rest, stuck, begun } = boxes, old = hereWords(boxes, move.domain), names = toCopyAgain(move), came = cameAt(move), cut = notAllNew(move), file = newerIsFile(move, unpacked);
   const ask = () => {
     onDismiss(); setAsking(true);
     // What the dialog says of new mail is not to be an old answer.
@@ -174,8 +174,7 @@ export function MailFinishPart({ email, move, look, boxes, arriving, copying, co
         <p>Once new mail arrives here, open cPanel there, then Email Routing, and set <bdi translate="no" className="wrap-anywhere">{move.domain}</bdi> to Remote Mail Exchanger. Otherwise the websites on the old server go on delivering its mail there. Sifruno cannot see whether this was done.</p>
       </Step>
       <Step n={4} title="Copy new mail" testId="mail-step-new">
-        {file ? <p data-testid="mail-new-file">Once new mail arrives here, make a new backup in cPanel on the old server. {connected ? "Press Disconnect further down, connect with that file" : "Connect with that file further down"}, and copy again. Only what is not here yet is added. Do it once more after a day, before you finish.</p>
-          : <p>Once new mail arrives here, copy what came to the old server until then. Do it once more after a day, before you finish.</p>}
+        <p data-testid={file ? "mail-new-file" : "mail-new-server"}>{newMailWords(file, unpacked)}</p>
         {came && !copying.on && <p className="text-foreground" data-testid="mail-came">{came}</p>}
         {cut && !copying.on && <p className="text-foreground wrap-anywhere" data-testid="mail-new-cut">{cut}</p>}
         {copying.on ? <p data-testid="mail-new-on">Mail is being copied, or waits to be. The list above says how far it is.</p>
@@ -186,7 +185,7 @@ export function MailFinishPart({ email, move, look, boxes, arriving, copying, co
       </Step>
       <Step n={5} title="Finish" testId="mail-step-finish">{finish}</Step>
     </ol>}
-    {asking && <FinishDialog email={email} move={move} look={look} arriving={arriving} copyOn={copying.on} connected={connected} file={file} busy={finishing} problem={problem} onClose={() => { setAsking(false); onDismiss(); }}
+    {asking && <FinishDialog email={email} move={move} look={look} arriving={arriving} copyOn={copying.on} unpacked={unpacked} file={file} busy={finishing} problem={problem} onClose={() => { setAsking(false); onDismiss(); }}
       onFinish={(choice) => void onFinish(choice).then((ok) => { if (ok) setAsking(false); })} />}
   </section>;
 }

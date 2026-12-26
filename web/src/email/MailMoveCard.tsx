@@ -13,7 +13,7 @@ import { dateLabel } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { boxNotes, checkChoices, fileWords, leftOutWords, madeWords, othersWords, staysWords, ticked, toBring, unfinishedHeading, unfinishedWords, unreadableMail } from "@/lib/mail-move";
-import { fromFile, readyBoxes, toBeCopied } from "@/lib/mail-copy";
+import { newerIsFile, readyBoxes, toBeCopied } from "@/lib/mail-copy";
 import { allFinished, lands, stepsOf } from "@/lib/mail-finish";
 import type { Choices, MailMoveLook, MovedMailbox, OldMailbox } from "@/lib/mail-move";
 import { archiveElsewhere, checkArchiveFile } from "@/lib/migration-archive";
@@ -75,7 +75,8 @@ function Made({ mailboxes, domain, next, ended, connected }: { mailboxes: MovedM
 }
 
 // What a person should know about the old server's mail before they choose.
-function LookNotes({ look }: { look: MailMoveLook }) {
+// newer: newer mail comes with a newer backup file (newerIsFile).
+function LookNotes({ look, newer }: { look: MailMoveLook; newer: boolean }) {
   const mdbox = unreadableMail(look, "mdbox"), both = unreadableMail(look, "both");
   const names = (list: string[]) => <bdi translate="no" className="wrap-anywhere">{list.join(", ")}</bdi>;
   return <>
@@ -85,7 +86,7 @@ function LookNotes({ look }: { look: MailMoveLook }) {
     </Alert>}
     {mdbox.length > 0 && <Alert variant="warning" data-testid="mail-move-mdbox">
       <AlertTitle>Sifruno cannot read this mail</AlertTitle>
-      <AlertDescription className="text-foreground">The old server keeps the mail of {names(mdbox)} in a form Sifruno cannot read (mdbox). In WHM{look.file && " there"}, open Mailbox Conversion, convert the account to maildir, {look.file ? "make a new backup, and connect with that file" : "then press Look again"}. The mailboxes themselves can come along before that, and their mail can be copied after it.</AlertDescription>
+      <AlertDescription className="text-foreground">The old server keeps the mail of {names(mdbox)} in a form Sifruno cannot read (mdbox). In WHM{look.file && " there"}, open Mailbox Conversion, convert the account to maildir, {!look.file ? "then press Look again" : newer ? "make a new backup, and connect with that file" : "then connect to the old server"}. The mailboxes themselves can come along before that, and their mail can be copied after it.</AlertDescription>
     </Alert>}
     {both.length > 0 && <Alert variant="warning" data-testid="mail-move-both-forms">
       <AlertTitle>This mail is there in two forms</AlertTitle>
@@ -159,9 +160,9 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   // known, until they change it.
   const [typed, setTyped] = useState<string>();
   const [port, setPort] = useState("22");
-  // Who copied from a backup file last comes back with a newer one.
+  // Who has only a backup file comes back with a newer one.
   const [chosen, setWay] = useState<Way>();
-  const way = chosen ?? (record.data && fromFile(record.data) ? "file" : "whm");
+  const way = chosen ?? (record.data && newerIsFile(record.data) ? "file" : "whm");
   const [file, setFile] = useState<File>();
   const [touched, setTouched] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -295,7 +296,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     {email.hosted && record.problem && <ProblemAlert problem={record.problem} onRetry={record.retry} testId="mail-move-record-problem" />}
     <Made mailboxes={made} domain={email.domain} connected={stage === "choose"} next={steps !== undefined} ended={record.data !== undefined && allFinished(record.data)} />
     {email.hosted && record.data && <MailCopyPart move={record.data} look={look} usable={usable} copying={move.copying} />}
-    {record.data && steps && <MailFinishPart email={email} move={record.data} look={move.lastLook} boxes={steps} arriving={arriving} copying={move.copying} connected={source !== undefined} file={source ? unpacked : fromFile(record.data)}
+    {record.data && steps && <MailFinishPart email={email} move={record.data} look={move.lastLook} boxes={steps} arriving={arriving} copying={move.copying} unpacked={source && unpacked}
       busy={Boolean(busy || move.copying.busy)} finishing={busy === "finish"} problem={failure?.step === "finish" ? failure.problem : undefined} onDismiss={move.dismissFinish}
       onFinish={({ names, disconnect }) => move.finish(names, disconnect, arriving.known).then((ok) => { if (ok) window.requestAnimationFrame(() => heading.current?.focus()); return ok; })} />}
     {move.notice && <Outcome text={move.notice} testId="mail-move-notice" />}
@@ -342,7 +343,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
         {look.file.left_out > 0 && <p data-testid="mail-move-left-out">{leftOutWords(look.file.left_out)}</p>}
         <p className="text-muted-foreground">Sifruno keeps what it took out of the file until {dateLabel(source.expires_at)}, or until you press Disconnect.</p>
       </div> : <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="mail-move-connected">Connected to <bdi translate="no">{source.host}</bdi> (hosting account <bdi translate="no">{look.source_user}</bdi>), until {dateLabel(source.expires_at)}.</p>}
-      <LookNotes look={look} />
+      <LookNotes look={look} newer={!record.data || newerIsFile(record.data, unpacked)} />
       {rows.length > 0 && <>
         <Choose look={look} choices={choices} missing={checked && check ? check.no_password : []} busy={Boolean(busy)}
           onTick={(name, on) => move.choose(name, { ticked: on })} onTickAll={move.chooseAll} onSize={(box) => setOpen({ kind: "size", box })} onPassword={(box) => setOpen({ kind: "password", box })} />

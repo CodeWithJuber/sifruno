@@ -10,7 +10,7 @@
 // such as Email Routing on the old server, never gets a tick.
 
 import { formatDateTime, formatNumber } from "./format";
-import { and, boxesCopiedAgain, cameWords, cannotGoOn, change, itsNewest, messages, named, newestWords, openBoxes, readyBoxes, sentence, staysThere } from "./mail-copy";
+import { and, boxesCopiedAgain, cameWords, cannotGoOn, change, fileAlone, itsNewest, messages, named, newestWords, openBoxes, readyBoxes, sentence, staysThere } from "./mail-copy";
 import { list, moveRoute, object, text, unexpected, whole } from "./mail-move";
 import type { MailMove, MailMoveLook, MovedMailbox } from "./mail-move";
 import { notRead } from "./old-forwards";
@@ -223,10 +223,6 @@ export interface Boxes { here: MovedMailbox[]; rest: MovedMailbox[]; stuck: Move
 
 const notReady = (move: MailMove) => move.mailboxes.filter((m) => m.state !== "ready");
 const isHere = (m: MovedMailbox) => m.copy !== undefined && (m.copy.state === "done" || m.copy.up_to !== "" || m.copy.later);
-// All of it that is here came from a backup file, so nothing says up to when
-// it has what arrived on the old server. A copy over a connection changes that
-// once it got to the end, and not before.
-const fileAlone = (m: MovedMailbox) => m.copy !== undefined && m.copy.from_file && m.copy.up_to === "";
 
 // undefined while there is no step to take: no old mail is here yet, and some
 // can come; or every move is finished.
@@ -273,9 +269,17 @@ export function notAllNew(move: MailMove): string {
 // Said where a person decides to finish, whatever DNS says at that moment: it
 // says it to this server, and others may still hold the old answer. again: new
 // mail can still be copied.
-// file: it comes from a backup file.
+// file: it comes with a newer backup file (newerIsFile).
 export const dayWords = (again: boolean, file = false): string =>
   `Other mail servers may go on delivering to the old server for up to a day after the MX record changed. ${again && file ? "Make one more backup there after that day, copy what is new out of it, and finish the move after that." : again ? "Copy new mail once more after that day, and finish the move after that." : "Sifruno can no longer copy what arrives there: read it there before you close the old account."}`;
+
+// The step that copies new mail, before its button. file: as for dayWords.
+// unpacked: what is connected is a backup file; undefined: nothing is.
+export function newMailWords(file: boolean, unpacked?: boolean): string {
+  const again = "Do it once more after a day, before you finish.";
+  if (file) return `Once new mail arrives here, make a new backup in cPanel on the old server. ${unpacked === undefined ? "Connect with that file further down" : "Press Disconnect further down, connect with that file"}, and copy again. Only what is not here yet is added. ${again}`;
+  return sentence("Once new mail arrives here, copy what came to the old server until then.", again, unpacked ? "Connected now is a backup file, which has only what came before it was made. For what came later, press Disconnect further down and connect to the old server." : "");
+}
 
 // Said once, where new mail is copied.
 export const notFollowed = "What someone deletes, moves or reads on the old server after the first copy stays as it is here. What someone deleted here does not come back.";

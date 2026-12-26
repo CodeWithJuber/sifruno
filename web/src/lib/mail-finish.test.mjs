@@ -387,9 +387,14 @@ test("what came from a backup file goes up to its newest message, and no further
   assert.equal(f.dayWords(true, true), "Other mail servers may go on delivering to the old server for up to a day after the MX record changed. Make one more backup there after that day, copy what is new out of it, and finish the move after that.");
   assert.equal(f.dayWords(false, true), f.dayWords(false));
   // The step says how newer mail comes, and closing says nothing of a key there.
+  assert.match(f.newMailWords(true), /make a new backup in cPanel on the old server\. Connect with that file further down, and copy again\. Only what is not here yet is added\. Do it once more after a day/);
+  assert.match(f.newMailWords(true, true), /make a new backup in cPanel on the old server\. Press Disconnect further down, connect with that file, and copy again\./);
+  // A connection worked before: then it is not a file that has what is newer.
+  assert.equal(f.newMailWords(false), "Once new mail arrives here, copy what came to the old server until then. Do it once more after a day, before you finish.");
+  assert.equal(f.newMailWords(false, false), f.newMailWords(false));
+  assert.equal(f.newMailWords(false, true), `${f.newMailWords(false)} Connected now is a backup file, which has only what came before it was made. For what came later, press Disconnect further down and connect to the old server.`);
   const part = read("../email/MailFinishPart.tsx");
-  assert.match(part, /make a new backup in cPanel on the old server\. \{connected \? "Press Disconnect further down, connect with that file" : "Connect with that file further down"\}, and copy again\. Only what is not here yet is added\./);
-  assert.match(part, /\{file \? "Also delete what this server unpacked of the backup file, with the scrambled old passwords in it\." : "Also close the connection to the old server\. Sifruno's key/);
+  assert.match(part, /\{unpacked \? "Also delete what this server unpacked of the backup file, with the scrambled old passwords in it\." : "Also close the connection to the old server\. Sifruno's key/);
 });
 
 test("a copy over a connection that is on or did not get to the end takes no warning about the file away", () => {

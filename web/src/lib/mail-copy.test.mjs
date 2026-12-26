@@ -85,7 +85,7 @@ test("a copy from a backup file speaks of the file, and claims nothing of the ol
   // One from the file, one over a connection: neither is said for both.
   assert.match(c.cameWords(move([box("info", file("done", { later: true, added: 0 })), box("sales", copy("done", { later: true, up_to: at }))])), /^Nothing new for info@shop\.test and sales@shop\.test\. /);
   assert.equal(c.cameWords(move([box("info", file("done"))])), "", "the first file");
-  assert.ok(c.fromFile(move([box("info", file("done")), box("sales")])) && !c.fromFile(move([box("info", copy("done"))])) && !c.fromFile(move([box("info", file("done"), { finish: "done" })])));
+  assert.ok(c.newerIsFile(move([box("info", file("done")), box("sales")])) && !c.newerIsFile(move([box("info", copy("done"))])) && !c.newerIsFile(move([box("info", file("done"), { finish: "done" })])));
   // Every cause that names the old server's doing has its own words, and what
   // to do leads to a file.
   for (const problem of ["connection_ended", "old_mailbox", "mdbox"]) {
@@ -113,11 +113,42 @@ test("a copy over a connection after one from a file is told as what it is, and 
   assert.equal(c.staysThere(copy("stopped", { last_from_file: true, up_to: at, problem: "asked" })), "1 message could not be copied.", "it may be one that the old server could not hand over");
   // What comes next is a newer file as before, and what is on says which it is.
   const both = move([box("info", over("stopped", { problem: "old_server" })), box("sales", copy("done", { from_file: true, last_from_file: true, newest, changed_at: earlier })), box("new")]);
-  assert.ok(c.fromFile(both) && !c.lastFromFile(both));
+  assert.ok(c.newerIsFile(both) && !c.lastFromFile(both));
   assert.ok(!c.lastFromFile(move([])) && !c.lastFromFile(move([box("info")])) && c.lastFromFile(move([box("a", copy("done", { changed_at: earlier })), box("b", copy("running", { last_from_file: true }))])));
   const part = read("../email/MailCopyPart.tsx");
   assert.match(part, /job && jobWords\(job, lastFromFile\(move\)\);/);
   assert.match(part, /box\.copy\?\.last_from_file \? "These messages are not here\. Save what someone still needs from the old server/);
+});
+
+test("where the old server was reached once, nobody is sent for a newer backup file", () => {
+  const newest = "2026-12-20T08:00:00Z", file = { from_file: true, last_from_file: true, newest, not_copied: 0, copied: 10 };
+  const alone = copy("done", file), older = copy("done", { ...file, up_to: at, later: true }), server = copy("done", { up_to: at }), over = copy("done", { from_file: true, newest, later: true, up_to: at });
+  // By what is here, by a file that is connected, and by a connection to the old server.
+  const next = (...copies) => { const of = move(copies.map((one, i) => box(`box${i}`, one))); return [c.newerIsFile(of), c.newerIsFile(of, true), c.newerIsFile(of, false)]; };
+  assert.deepEqual(next(alone), [true, true, false]);
+  assert.deepEqual(next(undefined), [false, true, false], "nothing was copied yet");
+  for (const copies of [[older], [server], [copy("stopped", { up_to: at, later: true })], [over], [alone, older], [alone, server]]) assert.deepEqual(next(...copies), [false, false, false], JSON.stringify(copies));
+  assert.ok(c.newerIsFile(move([box("info", older, { finish: "done" }), box("sales", alone)])), "a move that is finished asks for nothing");
+  // What can still be missing: never what came before up_to.
+  const said = (...copies) => c.allCopiedWords(move(copies.map((one, i) => box(`box${i}`, one)))).replace(/^This copy is finished\. (.*) is not here yet: the steps below say what comes next\.$/, "$1");
+  assert.equal(said(alone, alone), "Mail that arrived on the old server after the backup was made");
+  assert.equal(said(server, server), "Mail that arrived on the old server after it");
+  for (const copies of [[older], [alone, older], [alone, server], [older, server]]) assert.equal(said(...copies), "What is newer on the old server", JSON.stringify(copies));
+  // A file that does not have its mail does not lead to another file then.
+  const words = (of) => { const l = c.copyLine(box("info", of)); return `${l.words} ${l.next}`; };
+  for (const problem of ["old_mailbox", "mdbox"]) {
+    const stopped = { from_file: true, last_from_file: true, newest, problem };
+    assert.match(words(copy("stopped", stopped)), /with (it|a backup file that has it)\. Then copy it again/, problem);
+    assert.match(words(copy("stopped", { ...stopped, up_to: at })), /backup file .* Its mail came from the old server itself before: connect to that again\. Then copy it again/, problem);
+  }
+  // The three places go by one rule.
+  const card = read("../email/MailMoveCard.tsx"), part = read("../email/MailCopyPart.tsx"), steps = read("../email/MailFinishPart.tsx");
+  assert.match(card, /chosen \?\? \(record\.data && newerIsFile\(record\.data\) \? "file" : "whm"\)/);
+  assert.match(card, /<LookNotes look=\{look\} newer=\{!record\.data \|\| newerIsFile\(record\.data, unpacked\)\} \/>/);
+  assert.match(card, /unpacked=\{source && unpacked\}/);
+  assert.match(part, /file = look \? look\.file !== undefined : newerIsFile\(move\);/);
+  assert.match(part, /\{allCopiedWords\(move\)\}/);
+  assert.match(steps, /file = newerIsFile\(move, unpacked\);/);
 });
 
 test("a copy that outlived the panel's restart goes on, and does not wait for itself", () => {

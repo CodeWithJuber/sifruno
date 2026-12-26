@@ -103,9 +103,18 @@ export const readyBoxes = (move: Pick<MailMove, "mailboxes">) => move.mailboxes.
 // Those that old mail can still come to: their move was not ended.
 export const openBoxes = (move: Pick<MailMove, "mailboxes">) => readyBoxes(move).filter((m) => m.finish === "");
 
-// Whether the mail that is here came from a backup file: then what comes next is
-// a newer file, and not the old server.
-export const fromFile = (move: Pick<MailMove, "mailboxes">) => openBoxes(move).some((m) => m.copy?.from_file);
+// Whether a copy over a connection to the old server got to the end once.
+const wasReached = (m: MovedMailbox) => m.copy !== undefined && m.copy.up_to !== "";
+// All of it that is here came from a backup file, so nothing says up to when
+// it has what arrived on the old server. A copy over a connection changes that
+// once it got to the end, and not before.
+export const fileAlone = (m: MovedMailbox) => m.copy !== undefined && m.copy.from_file && !wasReached(m);
+// Whether newer mail comes with a newer backup file, and not from the old server
+// itself. unpacked: what is connected is a file; undefined: nothing is, and the
+// mail that is here tells. Where the old server was reached once it is the one
+// to ask again: it has more than any file.
+export const newerIsFile = (move: Pick<MailMove, "mailboxes">, unpacked?: boolean): boolean =>
+  !openBoxes(move).some(wasReached) && (unpacked ?? openBoxes(move).some(fileAlone));
 // Whether the copy that is on, or was the last, is from one. The mailbox that it
 // was at last says so.
 export const lastFromFile = (move: Pick<MailMove, "mailboxes">): boolean =>
@@ -173,7 +182,9 @@ const accountLog = "The account service's log on this server says more (journalc
 // Why a copy stopped, or cannot go on now, and what to do about it. The words
 // are the account service's (internal/hostaccounts/mailcopy.go) and the
 // runner's (internal/mailmove/runner.go). file: the copy was from a backup file.
-export function copyCause(problem: string, first?: LookFirst, file = false): { why: string; next: string } {
+// reached: the old server itself gave this mailbox's mail before.
+export function copyCause(problem: string, first?: LookFirst, file = false, reached = false): { why: string; next: string } {
+  if (file && reached && ["old_mailbox", "mdbox"].includes(problem)) return { why: copyCause(problem, first, file).why, next: "Its mail came from the old server itself before: connect to that again." };
   if (file) switch (problem) {
     case "connection_ended": return { why: "What this server had unpacked of the backup file was deleted in the middle.", next: "Connect with the file again, further down." };
     case "old_mailbox": return { why: "The backup file has no mail folder for this mailbox.", next: "Connect with a backup file that has it." };
@@ -211,6 +222,14 @@ export function copyCause(problem: string, first?: LookFirst, file = false): { w
   return { why: "Something went wrong for which this page has no words.", next: accountLog };
 }
 
+// Once all of it is copied: what can still be missing. After a file and a
+// connection nothing simple says since when.
+export function allCopiedWords(move: MailMove): string {
+  const copies = openBoxes(move).filter((m) => m.copy), files = copies.filter((m) => m.copy?.last_from_file);
+  const newer = files.length === 0 ? "Mail that arrived on the old server after it" : files.length === copies.length && files.every(fileAlone) ? "Mail that arrived on the old server after the backup was made" : "What is newer on the old server";
+  return `This copy is finished. ${newer} is not here yet: the steps below say what comes next.`;
+}
+
 // "4,200 of 10,000 messages copied, 5,797 left. 3 cannot be copied." Nothing
 // before the old server's list was read.
 export function countWords(copy: MailCopy | undefined): string {
@@ -236,7 +255,7 @@ export function copyLine(m: MovedMailbox, job: CopyJob | undefined, first?: Look
   if (!copy) return line("none", "Not copied yet.");
   if (copy.state === "done") return line("done", doneWords(copy));
   if (copy.state === "paused") return line("stopped", sentence("The copy was stopped.", counts));
-  const { why, next } = copyCause(copy.problem, first, copy.last_from_file);
+  const { why, next } = copyCause(copy.problem, first, copy.last_from_file, wasReached(m));
   const again = final.includes(copy.problem) ? "" : copy.problem === "mdbox" ? "Then copy it again." : `${next ? "Then copy" : "Copy"} it again: it goes on where it was.`;
   return line("stopped", sentence(why, counts), sentence(next, again), !["", "asked"].includes(copy.problem));
 }

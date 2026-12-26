@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { formatBytes, formatNumber } from "@/lib/format";
-import { byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, fromFile, getCopyReport, jobWords, lastFromFile, mailCopyFailed, messageDetails, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
+import { allCopiedWords, byReason, copyable, copyLabel, copyLine, doubledWords, folderReason, getCopyReport, jobWords, lastFromFile, mailCopyFailed, messageDetails, newerIsFile, openBoxes, readyBoxes, toBeCopied, trashWords, unfetchedWords } from "@/lib/mail-copy";
 import type { CopyReport } from "@/lib/mail-copy";
 import { allFinished, keyEnds } from "@/lib/mail-finish";
 import { mailMoveProblem } from "@/lib/mail-move";
@@ -85,7 +85,7 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
   if (boxes.length === 0 && !on) return null;
 
   const job = move.copy, free = new Set(copyable(move).map((m) => m.name));
-  const open = openBoxes(move), rest = open.some(toBeCopied), ended = allFinished(move), ends = keyEnds(move), file = look ? look.file !== undefined : fromFile(move);
+  const open = openBoxes(move), rest = open.some(toBeCopied), ended = allFinished(move), ends = keyEnds(move), file = look ? look.file !== undefined : newerIsFile(move);
   const finished = !on && !rest && open.some((m) => m.copy?.state === "done"), begun = open.some((m) => m.copy);
   // While Stop is not confirmed its problem says what the copy does.
   const status = failure?.step === "stop" ? undefined : busy === "copy" && job?.waiting === "connection" ? { words: "The connection is open again. The copy goes on over it…", next: "", wait: "" as const } : job && jobWords(job, lastFromFile(move));
@@ -108,7 +108,7 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
         <div>{status.words}</div>
         {status.next && <div><span className="font-medium">Next step:</span> {status.next}</div>}
       </AlertDescription></Alert>)}
-    {finished && usable && <p className="text-sm" data-testid="mail-copy-finished">This copy is finished. Mail that arrived on the old server after {fromFile(move) ? "the backup was made" : "it"} is not here yet: the steps below say what comes next.</p>}
+    {finished && usable && <p className="text-sm" data-testid="mail-copy-finished">{allCopiedWords(move)}</p>}
     {ended && <p className="text-sm" data-testid="mail-copy-ended">The move of {boxes.length === 1 ? "this mailbox" : "these mailboxes"} is finished. No more old mail can be copied into {boxes.length === 1 ? "it" : "them"}.</p>}
     {ends && <Alert variant="warning" data-testid="mail-copy-until"><AlertDescription className="text-foreground wrap-anywhere">{ends}</AlertDescription></Alert>}
     {(finished || ended || usable && free.size > 0 && !on) && <p className="text-sm" data-testid="mail-copy-trash">{finished || ended ? trashWords.after : trashWords.before}</p>}

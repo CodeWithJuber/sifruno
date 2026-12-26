@@ -198,7 +198,7 @@ test("a move holds the server's one slot until its key step has ended, as migrat
 test("a refused start is told apart by the status and the server's own words", () => {
   assert.equal(q.startRefusal(409, "Another website is being created right now. Wait for it to finish, then try again."), "busy");
   assert.equal(q.startRefusal(409, "That connection to the old server has ended (it lasts 24 hours). Connect to the old server again."), "ended");
-  assert.equal(q.startRefusal(409, "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted. Press Stop and remove the key, then connect with the WHM login again."), "login");
+  assert.equal(q.startRefusal(409, "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted. Sign in to WHM again, then start the move."), "login");
   assert.equal(q.startRefusal(409, "This server already has an account named alpha."), "other");
   assert.equal(q.startRefusal(503, "Another website is being created right now."), "other");
   assert.equal(q.startRefusal(401, ""), "signed-out");

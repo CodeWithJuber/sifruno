@@ -229,7 +229,7 @@ export function idsToRead(q: { items: readonly { job?: string }[] }, jobs: Reado
 // conflict as 409 with its text as the detail; there is no code):
 // - busy: runner.go:238, the one slot is taken; the list waits and asks again;
 // - ended: migrate.go:366, the broker no longer knows the connection;
-// - login: migrate.go:374, the panel restarted and lost the WHM login;
+// - login: migrate.go:377, the panel restarted and lost the WHM login;
 // - signed-out: the panel's own sign-in ended (401).
 export type StartRefusal = "busy" | "ended" | "login" | "signed-out" | "other";
 export function startRefusal(status: number, detail: string): StartRefusal {

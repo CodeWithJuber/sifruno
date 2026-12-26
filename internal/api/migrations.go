@@ -276,7 +276,7 @@ type migrationProblem struct {
 	huma.ErrorModel
 	Next      string `json:"next"`
 	Technical string `json:"technical,omitempty"`
-	Code      string `json:"code,omitempty" doc:"Names a refusal the page acts on (website_email_move.go)."`
+	Code      string `json:"code,omitempty" doc:"Names a refusal the page acts on (website_email_move.go), such as signed_out: sign in to WHM again."`
 }
 
 func newMigrationProblem(status int, why, next, technical string) *migrationProblem {
@@ -301,6 +301,28 @@ func migrationBrokerError(err error) error {
 		return newMigrationProblem(http.StatusConflict, "Too many connections to old servers are open (16 at most), or this one changed meanwhile.", "Finish a move or press Stop and remove the key on another one, then press Try again. One whose page is gone ends by itself after 24 hours.", "")
 	}
 	return newMigrationProblem(http.StatusServiceUnavailable, "The account service, which holds the migration key, is not answering.", "Check that the sifruno-broker service is running on this server, then press Try again.", "")
+}
+
+// migrationAccountsError is migrationBrokerError for the list of hosting
+// accounts. Without the WHM login, or with one that WHM takes no more, the
+// connection and its key are as good as before: the code tells the page to ask
+// for the login alone (signInWHM).
+func migrationAccountsError(err error) error {
+	var failed *hostaccounts.MigrationError
+	if !errors.As(err, &failed) {
+		return migrationBrokerError(err)
+	}
+	e := wizard.ExplainMigration(failed, "sign in to WHM again")
+	switch failed.Step {
+	case "whm_session":
+		e.Next = "Sign in to WHM again."
+	case "whm_login", "whm_tls":
+	default:
+		return migrationBrokerError(err)
+	}
+	p := newMigrationProblem(http.StatusUnprocessableEntity, e.Why, e.Next, e.Technical)
+	p.Code = emailMoveSignedOut
+	return p
 }
 
 func registerMigrations(a huma.API, o Options) {
@@ -392,7 +414,7 @@ func registerMigrations(a huma.API, o Options) {
 			items, err = b.MigrationAccounts(ctx, in.ID)
 		}
 		if err != nil {
-			return nil, migrationBrokerError(err)
+			return nil, migrationAccountsError(err)
 		}
 		out := &migrationAccountsOutput{}
 		out.Body.Accounts = migrationAccounts(items)

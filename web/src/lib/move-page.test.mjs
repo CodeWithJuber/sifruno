@@ -135,6 +135,21 @@ test("stopping a move says where its key went", () => {
   assert.equal(page.stoppedMessage({ removed_from_source: false, detail: "Remove its line from /root/.ssh/authorized_keys there." }), "Stopped. This server deleted the move's key. Remove its line from /root/.ssh/authorized_keys there.");
 });
 
+// The codes and words are the server's: migrationAccountsError (internal/api/migrations.go) and StartMigration (internal/wizard/migrate.go).
+test("only a missing WHM login asks to sign in again, and only a 404 ends the connection", () => {
+  const error = (status, detail = "", problem = {}) => ({ status, detail, problem });
+  const lost = "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted. Sign in to WHM again, then start the move.";
+  assert.ok(read("../../../internal/wizard/migrate.go").includes(lost), "the server's own words");
+  assert.ok(page.needsWHMLogin(error(422, "This panel no longer holds the WHM login for this connection.", { code: "signed_out" })), "the list says it with its code");
+  assert.ok(page.needsWHMLogin(error(409, lost)), "a refused start in its text");
+  for (const other of [error(422, lost), error(409, "This server already has an account named alpha."), error(422, "", { code: "changed" }), error(401), error(404), new Error("x"), undefined, null, "x"]) assert.equal(page.needsWHMLogin(other), false);
+  assert.deepEqual(page.signInProblem({ what: "The move was not started.", why: lost, next: "Do what the message says, then press Try again." }),
+    { what: "The move was not started.", why: "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted.", next: "Sign in to WHM again, then start the move." });
+  assert.deepEqual(page.signInProblem({ why: "Refused.", next: "Sign in to WHM again." }), { why: "Refused.", next: "Sign in to WHM again." });
+  assert.ok(page.connectionOver(error(404)));
+  for (const other of [error(422), error(503), error(0), undefined]) assert.equal(page.connectionOver(other), false);
+});
+
 // The maintainer's error on a real server (base e08b136): the heading from runner.go's stepWhat, the body from migrate.go's ExplainMigration.
 const sourceWhat = "The website on the old server cannot be moved as it is.";
 const sourceWhy = "The old server's account cannot be moved as it is. a database name lacks the account's prefix: the database \"becoming_backup-5.26.2024_17-48-04_thinkli1.tar\" does not carry the account's becoming_ prefix. Rename it on the old server to start with the account's name and _ first.";

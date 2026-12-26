@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -22,9 +23,11 @@ var testSourceID = strings.Repeat("e", 32)
 // migrationSpy is the broker's migration surface: one old server, whose
 // host key the admin confirms, with one account.
 type migrationSpy struct {
+	logins   *whmsource.Sessions // the panel's, for a test that restarts it
 	pinned   bool
 	finished int
 	via      string
+	host     string
 	removed  bool
 	// accountsErr is what listing the old server's accounts answers.
 	accountsErr error
@@ -39,7 +42,7 @@ type migrationSpy struct {
 }
 
 func (m *migrationSpy) view() hostaccounts.Migration {
-	v := hostaccounts.Migration{ID: testSourceID, Host: "old.example.test", Port: 22, PublicKey: "restrict ssh-ed25519 AAAA sifruno-migration-" + testSourceID,
+	v := hostaccounts.Migration{ID: testSourceID, Host: cmp.Or(m.host, "old.example.test"), Port: 22, PublicKey: "restrict ssh-ed25519 AAAA sifruno-migration-" + testSourceID,
 		InstallCommand: "echo 'restrict ssh-ed25519 AAAA' >> /root/.ssh/authorized_keys", HostKeys: []hostaccounts.MigrationHostKey{{Type: "ssh-ed25519", Fingerprint: "SHA256:abc"}}}
 	if m.pinned {
 		v.Pinned = "SHA256:abc"
@@ -52,7 +55,7 @@ func (m *migrationSpy) OpenMigration(_ context.Context, in hostaccounts.Migratio
 	if in.Host == "bad host" {
 		return hostaccounts.Migration{}, hostaccounts.ErrInvalid
 	}
-	m.via = in.Via
+	m.via, m.host = in.Via, in.Host
 	return m.view(), nil
 }
 func (m *migrationSpy) OpenArchiveMigration(_ context.Context, in hostaccounts.MigrationArchiveInput, body io.Reader, _ string) (hostaccounts.Migration, error) {
@@ -144,6 +147,7 @@ func migrationFixture(t *testing.T) (siteFixture, *wizard.Runner, *migrationSpy)
 	spy := &migrationSpy{}
 	runner := wizard.New(broker, wizardDatabaseSpy{}, store, nil)
 	logins := whmsource.NewSessions()
+	spy.logins = logins
 	runner.EnableMigrations(wizard.MigrationOptions{Broker: spy, Databases: hashSpy{}, Connect: "127.0.0.1:80", Address: "203.0.113.7", WHM: logins,
 		Verify: func(context.Context, migrateverify.Options) (migrateverify.Report, error) {
 			return migrateverify.Report{CutoverAllowed: true, Verdict: "CUTOVER ALLOWED", Counts: migrateverify.Counts{PagesCompared: 1, PagesPass: 1}}, nil
@@ -402,6 +406,35 @@ func TestConnectWithTheWHMLogin(t *testing.T) {
 	if w = websiteRequest(f.handler, "GET", "/api/v1/websites/migrations/sources/"+testSourceID+"/accounts", nil, cookie, ""); w.Code != 200 || len(whm.CallList()) != before+2 || !strings.Contains(w.Body.String(), `"php_source":"ea-php82"`) {
 		t.Fatalf("accounts through WHM: %d %s", w.Code, w.Body.String())
 	}
+	// Without the login, or with one WHM takes no more, the answer's code tells
+	// the page to ask for the login alone: the connection stays.
+	list := "/api/v1/websites/migrations/sources/" + testSourceID + "/accounts"
+	signedOut := func(when, why, next string) {
+		t.Helper()
+		var p struct{ Code, Detail, Next string }
+		w := websiteRequest(f.handler, "GET", list, nil, cookie, "")
+		if w.Code != 422 || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.Code != "signed_out" || !strings.Contains(p.Detail, why) || !strings.Contains(p.Next, next) || strings.Contains(p.Next, "Stop and remove") {
+			t.Fatalf("%s: %d %s", when, w.Code, w.Body.String())
+		}
+	}
+	good := whm.Password
+	whm.Password = "changed-there-since"
+	signedOut("a login WHM refuses", "refused the login", "then sign in to WHM again")
+	whm.Password = good
+	spy.logins.Forget(testSourceID)
+	signedOut("after a restart", "no longer holds the WHM login", "Sign in to WHM again")
+	if w = websiteRequest(f.handler, "POST", "/api/v1/websites/migrations/sources/"+testSourceID+"/login", map[string]any{"password": whm.Password, "port": whm.Address().Port, "tls_fingerprint": whm.Fingerprint()}, cookie, csrf); w.Code != 200 {
+		t.Fatalf("sign in again: %d %s", w.Code, w.Body.String())
+	}
+	if w = websiteRequest(f.handler, "GET", list, nil, cookie, ""); w.Code != 200 || !strings.Contains(w.Body.String(), whmtest.User) {
+		t.Fatalf("accounts after signing in again: %d %s", w.Code, w.Body.String())
+	}
+	// Any other failure asks for no login.
+	whm.Broken = "LD_Preload detected, refusing to run"
+	if w = websiteRequest(f.handler, "GET", list, nil, cookie, ""); w.Code != 422 || strings.Contains(w.Body.String(), "signed_out") {
+		t.Fatalf("a broken WHM: %d %s", w.Code, w.Body.String())
+	}
+	whm.Broken = ""
 	// Stopping removes the key over SSH, then its file through WHM, and
 	// forgets the login.
 	spy.removed = true

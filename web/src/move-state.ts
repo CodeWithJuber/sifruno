@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { acceptMigration, cancelSource, certificateToConfirm, clearStaleKey, confirmFingerprint, connectWHM, getMigrationJob, getSource, installKey, listSites, listSourceAccounts, listStaleKeys, openSource, preferredHostKey, readyMigration, startMigration, uploadArchive, verifyMigration } from "@/lib/migration-api";
+import { acceptMigration, cancelSource, certificateToConfirm, clearStaleKey, confirmFingerprint, connectWHM, getMigrationJob, getSource, installKey, listSites, listSourceAccounts, listStaleKeys, openSource, preferredHostKey, readyMigration, signInWHM, startMigration, uploadArchive, verifyMigration } from "@/lib/migration-api";
 import { adoptJobs, busyRetryMs, checkBeforeStart, drives, droppedConnection, idsToRead, nextIndex, queueStorageKey, readDelay, readFailure, readQueue, runningIndex, sameHostKey, startRefusal, stopQueue, storeQueue } from "@/lib/move-queue";
 import type { JobRead, MoveQueue, QueueItem, QueueProblem } from "@/lib/move-queue";
 import type { MigrationSource, RootLogin, SourceAccount, StaleKey, WHMCertificate, WHMLogin } from "@/lib/migration-api";
@@ -8,7 +8,7 @@ import type { ArchiveSource } from "@/lib/migration-archive";
 import { phpChoiceFor } from "@/lib/migration-php";
 import type { PhpChoice } from "@/lib/migration-php";
 import type { ServerSite, TypedDatabaseFields } from "@/lib/migration-server";
-import { stoppedMessage } from "@/lib/move-page";
+import { connectionOver, needsWHMLogin, stoppedMessage } from "@/lib/move-page";
 import { listWebsiteJobs, WordPressApiError } from "@/lib/wordpress-api";
 import type { WebsiteJob } from "@/lib/wordpress-api";
 import { problemFrom } from "@/NewWebsite";
@@ -30,6 +30,7 @@ export const acts = {
   ssh: { doing: "Connecting to the old server…", failed: "Sifruno could not connect to the old server." },
   confirm: { doing: "Confirming the SSH key…", failed: "The fingerprint was not confirmed." },
   accounts: { doing: "Listing the hosting accounts…", failed: "The old server's hosting accounts could not be listed." },
+  signIn: { doing: "Signing in to WHM…", failed: "Sifruno could not sign in to WHM." },
   sites: { doing: "Reading the websites…", failed: "The old server's websites could not be listed." },
   addKey: { doing: "Adding the key…", failed: "Sifruno could not add its key on the old server." },
   start: { doing: "Starting the move…", failed: "The move was not started." },
@@ -76,14 +77,15 @@ export function useMoveAddress() {
 // ---- A cPanel server, with the WHM login or over SSH --------------------------
 
 export type CPanelWay = "whm" | "ssh";
-export type CPanelStage = "connect" | "confirm" | "choose";
+export type CPanelStage = "connect" | "confirm" | "signin" | "choose";
 
 // The steps of a move from a cPanel server. The WHM login is not kept
 // here: the screen holds it until it is sent and clears it once the
 // connection is made (sent), as before; the panel's server holds it in
 // memory for this move only (D-0005). Without WHM, the admin adds the key
 // line on the old server themselves. resumeId opens a Source this browser
-// had open before a reload.
+// had open before a reload. When the panel no longer has the login, after a
+// restart, the connection stays and the person signs in again (signin).
 export function useCPanelMove(resumeId: string | undefined) {
   const navigate = useNavigate();
   const { busy, problem, retry, run, clear } = useMoveRun();
@@ -99,6 +101,26 @@ export function useCPanelMove(resumeId: string | undefined) {
   const [php, setPhp] = useState<PhpChoice>("install");
   const [ended, setEnded] = useState("");
 
+  // signedOut: the sign-in step was reached because the panel lost the login,
+  // and nobody has tried to sign in yet.
+  const [signedOut, setSignedOut] = useState(false);
+  const askLogin = useCallback(() => { setAccounts(undefined); setReview(undefined); setSignedOut(true); setStage("signin"); }, []);
+
+  // Lists the hosting accounts of a connection whose SSH key is confirmed.
+  // Without the WHM login the step is to sign in again; a connection that is
+  // over is left, since only a new one helps.
+  const list = useCallback(async (opened: MigrationSource) => {
+    setReview(undefined);
+    try {
+      setAccounts(await listSourceAccounts(opened.id));
+    } catch (error) {
+      if (needsWHMLogin(error)) askLogin();
+      else if (connectionOver(error)) { setSource(undefined); setAccounts(undefined); setStage("connect"); }
+      throw error;
+    }
+    setStage("choose");
+  }, [askLogin]);
+
   // Back to the step the Source had reached: confirmed sources list their
   // hosting accounts; others ask for the SSH key again.
   const resumed = useRef(false);
@@ -109,20 +131,29 @@ export function useCPanelMove(resumeId: string | undefined) {
       const opened = await getSource(resumeId);
       if (opened.via === "server" || opened.via === "mail_file") throw new Error("not a cPanel move");
       setSource(opened); setWay(opened.via === "whm" ? "whm" : "ssh");
-      if (opened.pinned_fingerprint) { setFingerprint(opened.pinned_fingerprint); setAccounts(await listSourceAccounts(opened.id)); setStage("choose"); return; }
+      if (opened.pinned_fingerprint) {
+        setFingerprint(opened.pinned_fingerprint);
+        // A list that failed otherwise can be asked for again: over SSH beside
+        // the key line, which may not have been run there yet.
+        try { await list(opened); } catch (error) { if (!needsWHMLogin(error) && !connectionOver(error)) setStage(opened.via === "whm" ? "choose" : "confirm"); throw error; }
+        return;
+      }
       setFingerprint(opened.via === "whm" ? preferredHostKey(opened.host_keys)?.fingerprint ?? "" : ""); setStage("confirm");
     });
-  }, [resumeId, run]);
+  }, [resumeId, run, list]);
 
   const startMove = (account: SourceAccount) => {
     if (!source) return;
     void run(acts.start, async () => {
-      const job = await startMigration(source.id, account.user, { php: phpChoiceFor(account.php_plan, php) });
+      const job = await startMigration(source.id, account.user, { php: phpChoiceFor(account.php_plan, php) }).catch((error: unknown) => {
+        if (needsWHMLogin(error)) askLogin();
+        throw error;
+      });
       void navigate({ to: "/websites/move/$jobId", params: { jobId: job.id } });
     });
   };
   return {
-    way, stage, certificate, source, fingerprint, accounts, review, php, ended, busy, problem, retry,
+    way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, ended, busy, problem, retry,
     setFingerprint, setPhp,
     switchWay: (next: CPanelWay) => { setWay(next); clear(); setCertificate(undefined); },
     // Sends the WHM login once. A certificate this server does not trust
@@ -144,6 +175,22 @@ export function useCPanelMove(resumeId: string | undefined) {
       });
     },
     dismissCertificate: () => setCertificate(undefined),
+    // Gives the open connection its WHM login back, sent once as above.
+    signIn: (login: WHMLogin, kind: Parameters<typeof connectWHM>[1], sent: () => void) => {
+      if (!source) return;
+      setCertificate(undefined); setSignedOut(false);
+      void run(acts.signIn, async () => {
+        try {
+          const opened = await signInWHM(source.id, login, kind);
+          sent(); setSource(opened);
+          await list(opened);
+        } catch (error) {
+          const unconfirmed = certificateToConfirm(error);
+          if (!unconfirmed) { if (connectionOver(error)) { setSource(undefined); setStage("connect"); } throw error; }
+          setCertificate(unconfirmed);
+        }
+      });
+    },
     connectSSH: (host: string, port: number) => void run(acts.ssh, async () => {
       setSource(await openSource(host, port)); setFingerprint(""); setStage("confirm");
     }),
@@ -153,11 +200,10 @@ export function useCPanelMove(resumeId: string | undefined) {
         const pinned = await confirmFingerprint(source.id, fingerprint);
         setSource(pinned);
         // The WHM path listed the hosting accounts already, through WHM.
-        if (!accounts) setAccounts(await listSourceAccounts(pinned.id));
-        setStage("choose");
+        if (accounts) setStage("choose"); else await list(pinned);
       });
     },
-    reload: () => { if (source) void run(acts.accounts, async () => { setReview(undefined); setAccounts(await listSourceAccounts(source.id)); }); },
+    reload: () => { if (source) void run(acts.accounts, () => list(source)); },
     // A hosting account whose PHP version this server does not have is
     // shown with the choice first; any other moves at once.
     choose: (account: SourceAccount) => {
@@ -174,7 +220,7 @@ export function useCPanelMove(resumeId: string | undefined) {
       if (!source) return;
       void run(acts.stop, async () => {
         setEnded(stoppedMessage(await cancelSource(source.id)));
-        setSource(undefined); setAccounts(undefined); setReview(undefined); setStage("connect");
+        setSource(undefined); setAccounts(undefined); setReview(undefined); setCertificate(undefined); setStage("connect");
       });
     },
   };

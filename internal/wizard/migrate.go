@@ -374,7 +374,7 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 	case source.Via != hostaccounts.ViaServer && in.Database != nil:
 		return Job{}, refuse(ErrInvalid, "A database is typed in only for a website on another Linux server; a cPanel account's databases are read from the account.")
 	case source.Via == hostaccounts.ViaWHM && !o.WHM.Has(in.Source):
-		return Job{}, refuse(ErrConflict, "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted. Press Stop and remove the key, then connect with the WHM login again.")
+		return Job{}, refuse(ErrConflict, "This panel no longer holds the WHM login for that connection: it keeps it in memory only, and the panel restarted. Sign in to WHM again, then start the move.")
 	case source.Via == hostaccounts.ViaServer && !validDomain(in.Site):
 		return Job{}, refuse(ErrInvalid, "site must be the domain of the website on the old server, as its web server names it.")
 	case source.Via != hostaccounts.ViaServer && in.Site != "":

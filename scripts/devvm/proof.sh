@@ -81,8 +81,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 certificate, and the mailboxes come and their mail is copied.
                 The panel is started again meanwhile, so that it has no login
                 any more: the copy goes on, and signing in to WHM again gives
-                the login back to the same connection. After one more start
-                Copy new mail and Finish need no login.
+                the login back to the same connection. After another start
+                the page that moves a website asks for the login too, and
+                after one more Copy new mail and Finish need no login.
                 With file, a shorter run for when nobody can sign in to the
                 old server: a backup file of the account, made by GNU tar in
                 the layout cPanel documents, is uploaded on the page. Half a

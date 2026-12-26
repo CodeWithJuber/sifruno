@@ -429,6 +429,26 @@ try {
     await allCopied();
     guestChecks("", "copied", id, connection);
 
+    console.log("## The page that moves a website asks for the login again too");
+    const card = page.url(), mover = page.locator('[data-testid="move-website"]'), moverAt = (stage) => page.locator(`[data-testid="move-website"][data-stage="${stage}"]`).waitFor({ timeout: 180_000 });
+    await page.goto("about:blank");
+    guestChecks("", "restart");
+    await page.goto(new URL(`/websites/move?from=cpanel&source=${connection}`, card).href);
+    await moverAt("signin");
+    const asks = (await mover.innerText()).replace(/\s+/g, " ");
+    check("it says why, names the server, and asks for no address", asks.includes("This panel no longer holds the WHM login") && asks.includes(address) && !asks.includes("Press Stop and remove the key, then connect with the WHM login") && !await there("move-whm-address"), asks);
+    await shoot("move-signed-out");
+    await by("move-whm-secret").fill(whm.token);
+    await by("move-whm-connect").click();
+    await by("move-certificate").waitFor();
+    check("before the login is sent it shows WHM's certificate", (await words("move-certificate-fingerprint")) === whm.certificate, await words("move-certificate"));
+    await by("move-certificate-trust").click();
+    await moverAt("choose");
+    check("then it lists the hosting accounts, over the connection it had", (await by("move-accounts").innerText()).includes(domain) && new URL(page.url()).searchParams.get("source") === connection, page.url());
+    guestChecks("", "signed-in", connection);
+    await shoot("move-signed-in-again");
+    await page.goto(card);
+
     console.log("## New mail comes to the old server, and the panel has no login once more");
     guestChecks("", "new-mail", id);
     await restart("before the new mail");

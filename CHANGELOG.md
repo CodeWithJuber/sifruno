@@ -384,6 +384,15 @@
 
 ### Fixed
 
+- "Move a website here" asks for the WHM login again after a panel restart.
+  The panel keeps that login in memory only, so a restart loses it. The page
+  then said "Press Stop and remove the key" on a form without that button.
+  It now has a step to sign in to WHM again for the connection that is open,
+  and goes on to the list of accounts: nothing is made or closed on the old
+  server. The same step comes when WHM refuses the login it took before, and
+  when a move cannot start for want of it. The server names it with the code
+  `signed_out` in the answer to `GET .../sources/{id}/accounts`. (Needs human
+  review: credentials.)
 - A website moves from a cPanel backup file whose account holds many
   messages. Mail does not move, but each message counted as one of the
   100,000 files a website may have, so a backup with that many was refused

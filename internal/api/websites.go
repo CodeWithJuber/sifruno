@@ -48,6 +48,9 @@ type Website struct {
 	// Usage comes from the broker's usage read (site_tools.go), in the list
 	// only.
 	Usage *WebsiteUsage `json:"usage,omitempty" doc:"Disk use and this month's traffic. In the list only, and left out when the account service could not say within a few seconds."`
+	// AtLimit comes from the panel's own readings (resource_use.go), in the
+	// list only.
+	AtLimit *WebsiteAtLimit `json:"at_limit,omitempty" doc:"Whether the website was at its CPU or memory limit within the last hour. In the list only; left out when it was not."`
 	// Plan comes from the panel's own list of plans (internal/plans) and
 	// the account's Plan text.
 	Plan *WebsitePlan `json:"plan,omitempty" doc:"The plan the website is on. Left out when it is on none (Custom), or for a partly deleted website."`
@@ -742,6 +745,13 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 		for i := range sites {
 			if sites[i].State != partlyDeleted {
 				sites[i].Usage = usage[sites[i].AccountID]
+			}
+		}
+	}
+	for i := range sites {
+		if o.ResourceUse != nil && sites[i].State != partlyDeleted {
+			if cpu, memory := o.ResourceUse.Marks(sites[i].AccountID); cpu || memory {
+				sites[i].AtLimit = &WebsiteAtLimit{CPU: cpu, Memory: memory}
 			}
 		}
 	}

@@ -203,6 +203,13 @@ test("the card offers both ways to connect as the page that moves a website does
   assert.doesNotMatch(card + state + read("../MoveParts.tsx"), /(local|session)Storage/);
 });
 
+test("without the WHM login the connection stays, and a copy keeps it when someone signs in again", () => {
+  const state = read("../email/mail-move-state.ts");
+  assert.match(state, /if \(problem\.code === "signed_out"\) setSignedOut\(true\);/);
+  assert.match(state, /if \(!migration \|\| !all && isCopying\.current\) return "";/);
+  assert.match(state, /if \(opened\.via === "server"\) \{ leave\(\); return; \}/, "that is no cPanel server");
+});
+
 test("the look and bringing wait longer than the server does, which asks WHM first", () => {
   const minutes = (name) => Number(read("./mail-move.ts").match(new RegExp(`const ${name} = (\\d+) \\* 60 \\* 1000;`))?.[1]);
   const seconds = (file, name) => { const [, n, unit] = read(`../../../${file}`).match(new RegExp(`${name}\\s*=[^\\n]*?(\\d+) ?\\* ?time\\.(Second|Minute)`)); return Number(n) * (unit === "Minute" ? 60 : 1); };

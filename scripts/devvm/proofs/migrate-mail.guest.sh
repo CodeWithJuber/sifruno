@@ -954,6 +954,11 @@ assert all(set(m) == {"folder", "date", "bytes", "reason"} for m in left)' "$WOR
     site_user="$(ask "" | python3 -c 'import json,sys; print(next(a["username"] for a in json.load(sys.stdin)["items"] if a["id"]==sys.argv[1]))' "$id")"
     step "Stop, while 1,500 more messages are copied"
     check "no copy runs" test -z "$(units)"
+    # The broker answers one request at a time from its records, and its list of
+    # accounts looks at each website's folders. The panel asks for that list
+    # while the time of the answers is taken, so websites that another proof left
+    # here make them slower.
+    echo "  websites on this server: $(ask "" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["items"]))')"
     old_mail info more
     watch_program
     php_looks "$site_user" "$id"

@@ -66,6 +66,21 @@ test("a look is read strictly", () => {
   assert.equal(m.parseMailMoveLook(answer([], { passwords_unread: "no" })), undefined);
 });
 
+test("a look into a backup file says up to when its mail goes, and what was left out", () => {
+  const newest = "2026-12-20T08:00:00Z", of = (file, change = {}) => m.parseMailMoveLook(answer([box("info")], { source_host: "", file, ...change }));
+  assert.deepEqual(of({ newest, left_out: 2 }).file, { newest, left_out: 2 });
+  assert.deepEqual(of({}).file, { newest: "", left_out: 0 });
+  assert.ok(!("file" in look([box("info")])), "a look at the old server");
+  for (const wrong of [{ newest: 5 }, { left_out: -1 }]) assert.equal(of(wrong), undefined, JSON.stringify(wrong));
+  assert.match(m.fileWords({ newest }), /^The newest message in it is from .*2026.*\. Mail that came to the old server after the backup was made is not in it\.$/);
+  assert.equal(m.fileWords({ newest: "" }), "It has no mail of this domain.");
+  assert.equal(m.leftOutWords(0), "");
+  assert.match(m.leftOutWords(1), /^1 link or special file among its mail was left out: /);
+  assert.match(m.leftOutWords(1200), /^1,200 links and special files among its mail were left out: .* If a message is missing here, that can be why\.$/);
+  // Nothing on an old server was taken away, so no word of it.
+  assert.equal(m.disconnectedWords({ removed_from_source: true, detail: "What was unpacked was deleted." }, true), "Disconnected. What was unpacked was deleted.");
+});
+
 test("what comes along with its old password starts ticked, and choices stay after another look", () => {
   const first = look([box("info"), box("locked", { password: "new", size_mb: 50 }), box("here", { status: "mailbox" })]);
   const choices = m.choicesOf(first, {});
@@ -186,7 +201,9 @@ test("without the WHM login the card asks for it again, and mail goes on over th
   assert.equal(m.lookFirst("whm", { looked: true, signedOut: false }), "look");
   assert.equal(m.lookFirst("whm", { looked: true, signedOut: true }), "sign_in");
   assert.equal(m.lookFirst("whm", { looked: false, signedOut: false }), undefined, "neither is on the page");
-  for (const via of ["", undefined]) assert.equal(m.lookFirst(via, { looked: true, signedOut: false }), undefined);
+  for (const via of ["", "mail_file", undefined]) assert.equal(m.lookFirst(via, { looked: true, signedOut: false }), undefined);
+  // A look does not change what came from backup files alone, so none is asked for.
+  for (const signedOut of [false, true]) assert.equal(m.lookFirst("whm", { looked: true, signedOut, files: true }), undefined);
 });
 
 test("with the WHM login one key is confirmed with one button; over SSH a person picks the one the old server prints", () => {
@@ -198,7 +215,7 @@ test("with the WHM login one key is confirmed with one button; over SSH a person
   assert.equal(m.keyToConfirm(source({ host_keys: [] })), "");
 });
 
-test("the card offers both ways to connect as the page that moves a website does, and keeps no login", () => {
+test("the card offers the ways to connect as the page that moves a website does, and keeps no login", () => {
   const card = read("../email/MailMoveCard.tsx"), page = read("../MoveWebsite.tsx"), state = read("../email/mail-move-state.ts");
   for (const words of ["No WHM login? Use SSH", "Use the WHM login instead"]) for (const file of [card, page]) assert.ok(file.includes(words), words);
   for (const part of ["WHMLoginForm", "ConfirmHostKey", "AddKeyLine", "SSHAddressFields"]) for (const file of [card, page]) assert.ok(file.includes(`<${part} `), part);
@@ -224,6 +241,10 @@ test("signing in again gives the open connection its login, and makes and closes
   assert.match(form, /<WHMLoginForm form=\{whm\} server=\{source\.host\}[^\n]*move\.signIn\(login, whm\.secret, whm\.empty\)[^\n]*>\{disconnect\}<\/WHMLoginForm>/);
   assert.doesNotMatch(form, /connectForm|switchWay|move\.connect/);
   assert.match(state, /if \(opened\.via === "server"\) \{ leave\(\); return; \}/, "that is no cPanel server");
+  // What an upload brought is looked through at once.
+  assert.match(state, /void lookThrough\(received\.id\);/);
+  // The guard of an upload would ask before the connection goes into the address.
+  assert.match(state, /if \(!received \|\| upload\) return;\n[\s\S]{0,60}take\(received\);/);
 });
 
 test("the look and bringing wait longer than the server does, which asks WHM first", () => {

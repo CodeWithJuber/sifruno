@@ -103,6 +103,10 @@ export const readyBoxes = (move: Pick<MailMove, "mailboxes">) => move.mailboxes.
 // Those that old mail can still come to: their move was not ended.
 export const openBoxes = (move: Pick<MailMove, "mailboxes">) => readyBoxes(move).filter((m) => m.finish === "");
 
+// Whether the last copies were from a backup file: then what comes next is a
+// newer file, and not the old server.
+export const fromFile = (move: Pick<MailMove, "mailboxes">) => openBoxes(move).some((m) => m.copy?.from_file);
+
 // Whether anything is being copied, or waits to be. A mailbox can still run
 // without a copy that is on: after Stop, or while the panel forgot it.
 export const copyIsOn = (move: MailMove) => move.copy !== undefined || move.mailboxes.some((m) => m.copy?.state === "running");
@@ -164,8 +168,15 @@ const accountLog = "The account service's log on this server says more (journalc
 
 // Why a copy stopped, or cannot go on now, and what to do about it. The words
 // are the account service's (internal/hostaccounts/mailcopy.go) and the
-// runner's (internal/mailmove/runner.go).
-export function copyCause(problem: string, first?: LookFirst): { why: string; next: string } {
+// runner's (internal/mailmove/runner.go). file: the copy was from a backup file.
+export function copyCause(problem: string, first?: LookFirst, file = false): { why: string; next: string } {
+  if (file) switch (problem) {
+    case "connection_ended": return { why: "What this server had unpacked of the backup file was deleted in the middle.", next: "Connect with the file again, further down." };
+    case "old_mailbox": return { why: "The backup file has no mail folder for this mailbox.", next: "Connect with a backup file that has it." };
+    case "mdbox": return { why: "Its mail in the backup file is in a form Sifruno cannot read (mdbox).", next: "In WHM on the old server, open Mailbox Conversion and convert the account to maildir. Make a new backup after that, and connect with it." };
+    case "both_forms": return { why: "The backup file has its mail both as maildir and as mdbox. One of the two is out of date, and nothing says which.", next: "Read its old mail on the old server." };
+    case "too_many": return { why: `The backup file has more than ${formatNumber(500000)} messages of it, more than Sifruno copies.`, next: "Copy it with a mail program that has both accounts." };
+  }
   switch (problem) {
     case "": case "asked": return { why: "The copy was stopped.", next: "" };
     case "interrupted": return { why: "The account service on this server was restarted in the middle.", next: "" };
@@ -216,28 +227,34 @@ export function copyLine(m: MovedMailbox, job: CopyJob | undefined, first?: Look
   const at = job ? job.mailboxes.indexOf(m.name) : -1;
   // The record may be the last copy's until this one begins.
   if (copy?.state === "running" || at === 0 && job?.waiting === "" && !job.stopping)
-    return line("runs", copy?.state === "running" && copy.found === 0 ? "The old server's list of messages is being read." : copy?.state === "done" ? "Looking for mail that is new on the old server." : counts || "The copy begins.");
+    return line("runs", copy?.state === "running" && copy.found === 0 ? copy.from_file ? "The list of messages in the backup file is being read." : "The old server's list of messages is being read." : copy?.state === "done" ? "Looking for mail that is not here yet." : counts || "The copy begins.");
   if (at >= 0) return line("waits", sentence(at === 0 || job?.stopping ? "" : "Its turn comes after the ones before it.", copy?.state === "done" ? "" : counts) || (copy?.state === "done" ? doneWords(copy) : "Not copied yet."));
   if (!copy) return line("none", "Not copied yet.");
   if (copy.state === "done") return line("done", doneWords(copy));
   if (copy.state === "paused") return line("stopped", sentence("The copy was stopped.", counts));
-  const { why, next } = copyCause(copy.problem, first);
+  const { why, next } = copyCause(copy.problem, first, copy.from_file);
   const again = final.includes(copy.problem) ? "" : copy.problem === "mdbox" ? "Then copy it again." : `${next ? "Then copy" : "Copy"} it again: it goes on where it was.`;
   return line("stopped", sentence(why, counts), sentence(next, again), !["", "asked"].includes(copy.problem));
 }
 
 export function doneWords(copy: MailCopy): string {
-  if (copy.found === 0) return "The old server had no mail of it.";
+  if (copy.found === 0) return copy.from_file ? "The backup file has no mail of it." : "The old server had no mail of it.";
   const when = formatDateTime(copy.changed_at), came = copiedAgain(copy) ? copy.added === 0 ? "The last copy found nothing new." : `The last copy brought ${messages(copy.added)}.` : "";
+  if (copy.from_file && copy.not_copied === 0) return sentence(`${copy.found === 1 ? "The one message that the backup file has of it was" : `All ${messages(copy.found)} that the backup file has of it were`} copied by ${when}.`, itsNewest(copy), came);
   if (copy.not_copied === 0) return sentence(`${copy.found === 1 ? "Its one message was" : `All ${messages(copy.found)} were`} copied by ${when}.`, came);
-  return sentence(`${messages(copy.copied)} ${copy.copied === 1 ? "was" : "were"} copied by ${when}.`, came, staysThere(copy));
+  return sentence(`${messages(copy.copied)} ${copy.copied === 1 ? "was" : "were"} copied by ${when}.`, itsNewest(copy), came, staysThere(copy));
 }
-export const staysThere = (copy: MailCopy): string => copy.not_copied === 0 ? "" : `${messages(copy.not_copied)} could not be copied and ${copy.not_copied === 1 ? "stays" : "stay"} on the old server.`;
+// Up to when a backup file goes, as far as anything says that: for one mailbox,
+// and for all of them.
+export const itsNewest = (copy: MailCopy): string => copy.newest && `Its newest message in the file is from ${formatDateTime(copy.newest)}.`;
+export const newestWords = (newest: string): string => newest && `The newest message in it is from ${formatDateTime(newest)}.`;
+export const staysThere = (copy: MailCopy): string => copy.not_copied === 0 ? "" : copy.from_file ? `${messages(copy.not_copied)} in the backup file could not be copied.` : `${messages(copy.not_copied)} could not be copied and ${copy.not_copied === 1 ? "stays" : "stay"} on the old server.`;
 
 // Whether added is what is new since an earlier copy. The numbers do not tell:
 // everything can be new, in a mailbox that was empty the first time.
-export const copiedAgain = (copy: MailCopy) => copy.state === "done" && copy.up_to !== "" && copy.later;
-const copiedOnce = (copy: MailCopy) => copy.state === "done" && copy.up_to !== "" && !copy.later;
+const toTheEnd = (copy: MailCopy) => copy.state === "done" && (copy.up_to !== "" || copy.from_file);
+export const copiedAgain = (copy: MailCopy) => toTheEnd(copy) && copy.later;
+const copiedOnce = (copy: MailCopy) => toTheEnd(copy) && !copy.later;
 
 // The mailboxes whose last copy was a later one that got to the end.
 export const boxesCopiedAgain = (move: MailMove) => openBoxes(move).filter((m) => m.copy && copiedAgain(m.copy));
@@ -247,13 +264,15 @@ export const boxesCopiedAgain = (move: MailMove) => openBoxes(move).filter((m) =
 // finish the move on the word that the old server has nothing new, so it is
 // said only when this is so for every mailbox whose move is not finished. Those
 // copied for the first time are named: nobody looked yet what is new for them.
+// A copy from a backup file says nothing of the old server, only of the file.
 export function cameWords(move: MailMove, when = ""): string {
   const again = boxesCopiedAgain(move), added = again.reduce((sum, m) => sum + (m.copy?.added ?? 0), 0);
   if (again.length === 0) return "";
-  const every = move.mailboxes.every((m) => m.finish === "done" || again.includes(m));
-  const found = added > 0 ? `The last copy brought ${formatNumber(added)} new ${added === 1 ? "message" : "messages"}` : every ? "Nothing new on the old server" : `Nothing new for ${named(again, move.domain)}`;
+  const file = again.filter((m) => m.copy?.from_file), every = move.mailboxes.every((m) => m.finish === "done" || again.includes(m)) && (file.length === 0 || file.length === again.length);
+  const newest = file.map((m) => m.copy?.newest ?? "").reduce((last, time) => time && (!last || Date.parse(time) > Date.parse(last)) ? time : last, "");
+  const found = added > 0 ? `The last copy brought ${formatNumber(added)} new ${added === 1 ? "message" : "messages"}` : every ? file.length > 0 ? "The backup file has nothing that is not here already" : "Nothing new on the old server" : `Nothing new for ${named(again, move.domain)}`;
   const once = openBoxes(move).filter((m) => m.copy && copiedOnce(m.copy)), count = (boxes: MovedMailbox[]) => messages(boxes.reduce((sum, m) => sum + (m.copy?.copied ?? 0), 0));
-  return sentence(`${found}${when && ` (looked at ${when})`}.`,
+  return sentence(`${found}${when && file.length === 0 ? ` (looked at ${when})` : ""}.`, newest && `The newest message in the backup file is from ${formatDateTime(newest)}.`,
     once.length === 0 ? "" : `Copied for the first time: ${once.length > 3 ? `${once.length} mailboxes (${count(once)})` : and(once.map((m) => `${address(m.name, move.domain)} (${count([m])})`))}.`);
 }
 
@@ -263,15 +282,17 @@ export const doubledWords = (copy: MailCopy | undefined): string => !copy?.doubl
 
 // What the copy as a whole does now. wait: it cannot go on by itself, or not
 // yet for a cause that a person may have to deal with.
+// file: it was from a backup file as far as it got.
 export interface JobWords { words: string; next: string; wait: "" | "info" | "warning" }
-export function jobWords(job: CopyJob): JobWords {
+export function jobWords(job: CopyJob, file = false): JobWords {
   if (job.stopping) return job.problem
     ? { words: "Stop was pressed, and the account service on this server has not confirmed it yet. Sifruno asks it again until it does.", next: copyCause(job.problem).next, wait: "warning" }
     : { words: "The copy is stopping: the last messages are on their way.", next: "", wait: "" };
   const { why, next } = copyCause(job.problem);
   switch (job.waiting) {
     case "turn": return { words: "This copy waits until another website's mail is copied. It begins by itself then.", next: "", wait: "info" };
-    case "connection": return { words: "The copy waits, because the connection to the old server has ended. What was copied stays.", next: "Connect to the old server again. The copy then goes on where it was.", wait: "warning" };
+    case "connection": if (file) return { words: "The copy waits, because what this server had unpacked of the backup file is deleted. What was copied stays.", next: "Connect with the backup file again, or to the old server. The copy then goes on where it was.", wait: "warning" };
+      return { words: "The copy waits, because the connection to the old server has ended. What was copied stays.", next: "Connect to the old server again. The copy then goes on where it was.", wait: "warning" };
     case "suspended": return { words: "The copy waits while this website is suspended. What was copied stays.", next: "Resume the website. The copy then goes on by itself.", wait: "warning" };
     case "retry": return { words: `The copy waits. ${why} Sifruno tries again by itself${job.retry_at ? `, next at ${formatDateTime(job.retry_at, "auto")}` : ""}.`, next, wait: "warning" };
   }
@@ -287,7 +308,7 @@ export function copyNews(before: MailMove, after: MailMove, first?: LookFirst): 
   const left = notToTheEnd(after).filter((m) => copyLine(m, is).attention && !before.mailboxes.some((b) => b.name === m.name && b.copy?.state === "stopped" && b.copy.problem === m.copy?.problem));
   const boxes = is ? left.map((m) => boxWords(m, after, first)) : [];
   if (!is || was && was.waiting === is.waiting && was.problem === is.problem && was.stopping === is.stopping || was?.waiting === "retry" && is.waiting === "" && !is.stopping) return sentence(...boxes);
-  const { words, next } = jobWords({ ...is, retry_at: "" });
+  const { words, next } = jobWords({ ...is, retry_at: "" }, fromFile(after));
   return sentence(...boxes, words, next);
 }
 

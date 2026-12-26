@@ -99,8 +99,8 @@ const LookingUp = () => <p role="status" className="flex items-center gap-2"><pr
 
 export interface FinishChoice { names: string[]; disconnect: boolean }
 
-function FinishDialog({ email, move, look, arriving, copyOn, connected, busy, problem, onClose, onFinish }: {
-  email: WebsiteEmail; move: MailMove; look?: MailMoveLook; arriving: MailArriving; copyOn: boolean; connected: boolean; busy: boolean; problem?: Problem; onClose: () => void; onFinish: (choice: FinishChoice) => void;
+function FinishDialog({ email, move, look, arriving, copyOn, connected, file, busy, problem, onClose, onFinish }: {
+  email: WebsiteEmail; move: MailMove; look?: MailMoveLook; arriving: MailArriving; copyOn: boolean; connected: boolean; file: boolean; busy: boolean; problem?: Problem; onClose: () => void; onFinish: (choice: FinishChoice) => void;
 }) {
   const [own, setOwn] = useState<Record<string, boolean>>({});
   const [close, setClose] = useState<boolean>();
@@ -128,18 +128,19 @@ function FinishDialog({ email, move, look, arriving, copyOn, connected, busy, pr
       : <p className="wrap-anywhere" data-testid="mail-finish-arrival">{mail.words}{lookedUp}</p>}
     {arriving.problem && <div><BusyButton type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" busy={looking} busyLabel="Looking…" disabled={busy} onClick={() => void arriving.look(true)} data-testid="mail-finish-look">Look again</BusyButton></div>}
     <NotHereText of={forwarders} testId="mail-finish-forwarders" />
-    <p className="text-foreground" data-testid="mail-finish-day">{dayWords(again)}</p>
+    <p className="text-foreground" data-testid="mail-finish-day">{dayWords(again, file)}</p>
     {connected && <label className="flex items-start gap-3"><Checkbox className="mt-0.5" checked={disconnect} disabled={busy} onCheckedChange={setClose} data-testid="mail-finish-disconnect" />
-      <span>Also close the connection to the old server. Sifruno's key is then taken away there.</span></label>}
+      <span>{file ? "Also delete what this server unpacked of the backup file, with the scrambled old passwords in it." : "Also close the connection to the old server. Sifruno's key is then taken away there."}</span></label>}
   </Shell>;
 }
 
 // look: the last one through the old server's mailboxes and forwarders, if
 // there was one.
 // connected: a connection to the old server is open, that Finish can close.
-// copying.connection is one that mail can come over.
-export function MailFinishPart({ email, move, look, boxes, arriving, copying, connected, busy, finishing, problem, onFinish, onDismiss }: {
-  email: WebsiteEmail; move: MailMove; look?: MailMoveLook; boxes: Boxes; arriving: MailArriving; copying: MailCopying; connected: boolean; busy: boolean; finishing: boolean; problem?: Problem;
+// copying.connection is one that mail can come over. file: that is what was
+// unpacked of a backup file, or the last copies were from one.
+export function MailFinishPart({ email, move, look, boxes, arriving, copying, connected, file, busy, finishing, problem, onFinish, onDismiss }: {
+  email: WebsiteEmail; move: MailMove; look?: MailMoveLook; boxes: Boxes; arriving: MailArriving; copying: MailCopying; connected: boolean; file: boolean; busy: boolean; finishing: boolean; problem?: Problem;
   onFinish: (choice: FinishChoice) => Promise<boolean>; onDismiss: () => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -156,7 +157,7 @@ export function MailFinishPart({ email, move, look, boxes, arriving, copying, co
   const going = here.length + rest.length + stuck.length > 0;
   const finish = <>
     {going && <>
-      <p className="text-foreground" data-testid="mail-step-day">{dayWords(copying.on || names.length > 0)}</p>
+      <p className="text-foreground" data-testid="mail-step-day">{dayWords(copying.on || names.length > 0, file)}</p>
       <p>Finishing removes Sifruno's keys for copying. Mail that is still on the old server after that can no longer be copied.</p>
     </>}
     {begun.length > 0 && <Alert variant="warning" data-testid="mail-finish-begun"><AlertDescription className="text-foreground">Finishing the move did not get to the end for {begun.length === 1 ? <bdi translate="no" className="wrap-anywhere">{address(begun[0].name, move.domain)}</bdi> : `${begun.length} mailboxes`}. Press Finish again.</AlertDescription></Alert>}
@@ -172,18 +173,19 @@ export function MailFinishPart({ email, move, look, boxes, arriving, copying, co
         <p>Once new mail arrives here, open cPanel there, then Email Routing, and set <bdi translate="no" className="wrap-anywhere">{move.domain}</bdi> to Remote Mail Exchanger. Otherwise the websites on the old server go on delivering its mail there. Sifruno cannot see whether this was done.</p>
       </Step>
       <Step n={4} title="Copy new mail" testId="mail-step-new">
-        <p>Once new mail arrives here, copy what came to the old server until then. Do it once more after a day, before you finish.</p>
+        {file ? <p data-testid="mail-new-file">Once new mail arrives here, make a new backup in cPanel on the old server. {connected ? "Press Disconnect further down, connect with that file" : "Connect with that file further down"}, and copy again. Only what is not here yet is added. Do it once more after a day, before you finish.</p>
+          : <p>Once new mail arrives here, copy what came to the old server until then. Do it once more after a day, before you finish.</p>}
         {came && !copying.on && <p className="text-foreground" data-testid="mail-came">{came}</p>}
         {cut && !copying.on && <p className="text-foreground wrap-anywhere" data-testid="mail-new-cut">{cut}</p>}
         {copying.on ? <p data-testid="mail-new-on">Mail is being copied, or waits to be. The list above says how far it is.</p>
           : names.length === 0 ? <p data-testid="mail-new-none">No more mail can be copied. The list above says why.</p>
           : copying.connection ? <div><BusyButton type="button" variant={arriving.known && lands(arriving.known) === "here" ? "default" : "outline"} busy={copying.busy === "copy"} busyLabel="Starting…" disabled={busy} onClick={copyNew} data-testid="mail-copy-new">Copy new mail</BusyButton></div>
-          : <p data-testid="mail-new-connect">Connect to the old server first, further down. The button is here once it is connected.</p>}
+          : <p data-testid="mail-new-connect">{file ? "Connect with the new backup file first, or to the old server, further down." : "Connect to the old server first, further down."} The button is here once it is connected.</p>}
         <p className="text-muted-foreground" data-testid="mail-not-followed">{notFollowed}</p>
       </Step>
       <Step n={5} title="Finish" testId="mail-step-finish">{finish}</Step>
     </ol>}
-    {asking && <FinishDialog email={email} move={move} look={look} arriving={arriving} copyOn={copying.on} connected={connected} busy={finishing} problem={problem} onClose={() => { setAsking(false); onDismiss(); }}
+    {asking && <FinishDialog email={email} move={move} look={look} arriving={arriving} copyOn={copying.on} connected={connected} file={file} busy={finishing} problem={problem} onClose={() => { setAsking(false); onDismiss(); }}
       onFinish={(choice) => void onFinish(choice).then((ok) => { if (ok) setAsking(false); })} />}
   </section>;
 }

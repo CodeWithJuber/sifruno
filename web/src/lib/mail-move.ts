@@ -7,6 +7,7 @@
 // themselves never reach this page, scrambled or not; a new one that a
 // person types is sent once and is in no message this module makes.
 
+import { formatDateTime, formatNumber } from "./format";
 import { preferredHostKey } from "./migration-api";
 import type { MigrationSource } from "./migration-api";
 import { address, givenMb, maxMailboxes } from "./website-email-api";
@@ -30,7 +31,11 @@ export interface MovedMailbox { name: string; state: "making" | "ready" | "needs
 // messages the last copy brought; it says nothing while up_to is "". later: a
 // copy got to the end before that one, so these are new since then. Without it
 // they are the first copy's, or an older account service did not say.
-export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; added: number; later: boolean; up_to: string; changed_at: string }
+// from_file: the last copy was from a backup file and not from the old server,
+// so up_to is as the last one from there left it. newest: the date of the
+// newest message that the file has of this mailbox, "" when it has none. What
+// came to the old server later is not in it.
+export interface MailCopy { state: "running" | "paused" | "stopped" | "done"; problem: string; found: number; copied: number; not_copied: number; doubled: number; added: number; later: boolean; up_to: string; from_file: boolean; newest: string; changed_at: string }
 // The copy that is on, or waits: the mailboxes still to copy, the next one
 // first. waiting "": it is at the first one, or about to be. With stopping,
 // problem says that the account service has not confirmed the stop.
@@ -75,6 +80,9 @@ export interface MailMoveLook {
   passwords_unread: boolean;
   // Missing when this server's Sifruno is older than it.
   forwarding?: OldForwarding;
+  // Set when the look was into a backup file, which then has all this, and not
+  // the old server.
+  file?: { newest: string; left_out: number };
 }
 
 // Where the mail of the domain's other addresses goes on the old server
@@ -118,9 +126,9 @@ const reason = (v: unknown): v is string => v === "" || text(v, 40) && /^[a-z][a
 // card and its Stop away. What is left is never shown below 0 (mail-copy.ts).
 function parseMailCopy(v: unknown): MailCopy | undefined {
   if (!object(v)) return undefined;
-  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0, added = v.added ?? 0, later = v.later ?? false, up_to = v.up_to ?? "";
-  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && whole(added) && typeof later === "boolean" && text(up_to, 40) && text(changed_at, 40)
-    ? { state, problem, found, copied, not_copied, doubled, added, later, up_to, changed_at } : undefined;
+  const { state, found, copied, not_copied, changed_at } = v, problem = v.problem ?? "", doubled = v.doubled ?? 0, added = v.added ?? 0, later = v.later ?? false, up_to = v.up_to ?? "", from_file = v.from_file ?? false, newest = v.newest ?? "";
+  return one(state, ["running", "paused", "stopped", "done"]) && reason(problem) && whole(found) && whole(copied) && whole(not_copied) && whole(doubled) && whole(added) && typeof later === "boolean" && text(up_to, 40) && typeof from_file === "boolean" && text(newest, 40) && text(changed_at, 40)
+    ? { state, problem, found, copied, not_copied, doubled, added, later, up_to, from_file, newest, changed_at } : undefined;
 }
 
 // A Stop for a copy that the panel does not know of names no mailbox.
@@ -177,7 +185,9 @@ export function parseMailMoveLook(v: unknown): MailMoveLook | undefined {
       ? { name: m.name, status: m.status, used_bytes: m.used_bytes, quota_bytes: m.quota_bytes, size_mb: m.size_mb, password: m.password, problem, suspended, format } : undefined;
   });
   const others = list(v.others ?? [], 5000, (o) => text(o.domain) && o.domain !== "" && whole(o.mailboxes) ? { domain: o.domain, mailboxes: o.mailboxes } : undefined);
-  return mailboxes && others ? { domain: v.domain, source_host: v.source_host, source_user: v.source_user, mailboxes, others, account_bytes: v.account_bytes, passwords_unread: v.passwords_unread, ...(v.forwarding !== undefined && { forwarding: parseForwarding(v.forwarding) }) } : undefined;
+  const from = object(v.file) ? v.file : undefined, newest = from?.newest ?? "", left_out = from?.left_out ?? 0;
+  if (!text(newest, 40) || !whole(left_out)) return undefined;
+  return mailboxes && others ? { ...(from && { file: { newest, left_out } }), domain: v.domain, source_host: v.source_host, source_user: v.source_user, mailboxes, others, account_bytes: v.account_bytes, passwords_unread: v.passwords_unread, ...(v.forwarding !== undefined && { forwarding: parseForwarding(v.forwarding) }) } : undefined;
 }
 
 // ---- Asking the server --------------------------------------------------------
@@ -281,14 +291,18 @@ export function stageOf({ source, asked, signedOut, looked, looking }: { source:
 
 // What to press before mail is copied again of a mailbox that was not found on
 // the old server. Over SSH every copy asks whose the domain is. With the WHM
-// login only a look does, and signing in again ends in one.
+// login only a look does, and signing in again ends in one. files: the mailboxes
+// came from backup files alone, and no look at a server changes whose they are.
 export type LookFirst = "look" | "sign_in" | undefined;
-export const lookFirst = (via: MigrationSource["via"] | undefined, { looked, signedOut }: { looked: boolean; signedOut: boolean }): LookFirst =>
-  via !== "whm" ? undefined : signedOut ? "sign_in" : looked ? "look" : undefined;
+export const lookFirst = (via: MigrationSource["via"] | undefined, { looked, signedOut, files = false }: { looked: boolean; signedOut: boolean; files?: boolean }): LookFirst =>
+  via !== "whm" || files ? undefined : signedOut ? "sign_in" : looked ? "look" : undefined;
 
 // The connection that old mail can come over: one that a look got through.
 // Without the WHM login nobody can look, and mail comes over SSH all the same.
 export const copyOver = (source: string | undefined, { looked, signedOut }: { looked: boolean; signedOut: boolean }) => looked || signedOut ? source : undefined;
+
+// Whether a look can be made at once, without a key to confirm.
+export const canLook = (source: Pick<MigrationSource, "pinned_fingerprint" | "via">) => source.pinned_fingerprint !== "" || source.via === "mail_file";
 
 // The key that is confirmed already, or else the one to confirm with one
 // button: with the WHM login nobody has to look for it on the old server.
@@ -444,7 +458,15 @@ export function unreadableMail(look: MailMoveLook, format: "mdbox" | "both"): st
 export const othersWords = (other: { domain: string; mailboxes: number }) =>
   `${other.mailboxes === 1 ? "1 address" : `${other.mailboxes} addresses`} of ${other.domain} ${other.mailboxes === 1 ? "stays" : "stay"} on the old server. To bring ${other.mailboxes === 1 ? "it" : "them"}, first add ${other.domain} as a website here, then open its Email page.`;
 
-// What closing the connection did with its key.
-export const disconnectedWords = (result: { removed_from_source: boolean; detail: string }) => result.removed_from_source
+// What a look into a backup file found, before anything is chosen: up to when
+// its mail goes, and what was not taken.
+export const fileWords = (file: { newest: string }): string => file.newest === "" ? "It has no mail of this domain."
+  : `The newest message in it is from ${formatDateTime(file.newest)}. Mail that came to the old server after the backup was made is not in it.`;
+export const leftOutWords = (n: number): string => n === 0 ? ""
+  : `${n === 1 ? "1 link or special file" : `${formatNumber(n)} links and special files`} among its mail ${n === 1 ? "was" : "were"} left out: Sifruno takes only plain files from a backup file. If a message is missing here, that can be why.`;
+
+// What closing the connection did with its key, or with what was unpacked of a
+// backup file (file), which left no key anywhere.
+export const disconnectedWords = (result: { removed_from_source: boolean; detail: string }, file = false) => file ? `Disconnected. ${result.detail}`.trim() : result.removed_from_source
   ? "Disconnected. The old server no longer accepts Sifruno's key, and this server deleted its copy."
   : `Disconnected. This server deleted its key. ${result.detail}`.trim();

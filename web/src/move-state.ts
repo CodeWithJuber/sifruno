@@ -107,7 +107,7 @@ export function useCPanelMove(resumeId: string | undefined) {
     resumed.current = true;
     void run(acts.resume, async () => {
       const opened = await getSource(resumeId);
-      if (opened.via === "server") throw new Error("not a cPanel move");
+      if (opened.via === "server" || opened.via === "mail_file") throw new Error("not a cPanel move");
       setSource(opened); setWay(opened.via === "whm" ? "whm" : "ssh");
       if (opened.pinned_fingerprint) { setFingerprint(opened.pinned_fingerprint); setAccounts(await listSourceAccounts(opened.id)); setStage("choose"); return; }
       setFingerprint(opened.via === "whm" ? preferredHostKey(opened.host_keys)?.fingerprint ?? "" : ""); setStage("confirm");

@@ -34,16 +34,16 @@ export function OldForwardersPart({ email, look, forwards, busy, making, first }
   const heading = useRef<HTMLHeadingElement>(null);
   const { rows, chosen, refused, problem, progress, said } = forwards, { forwarding } = look;
   if (!forwarding) return null;
-  const can = rows.filter((row) => canMake(row, email)), ticked = new Set(chosen.map((row) => row.name)), extra = extraWords(look), unread = unreadWords(forwarding);
+  const can = rows.filter((row) => canMake(row, email)), ticked = new Set(chosen.map((row) => row.name)), extra = extraWords(look), unread = unreadWords(forwarding, look.file !== undefined);
   const check = can.length > 0 ? checkRows(chosen, email) : "", off = email.forwarders_off && rows.some((row) => row.name !== "" && row.status === "free");
   const make = () => void forwards.make().then((ok) => { if (ok) window.requestAnimationFrame(() => heading.current?.focus()); });
   return <section aria-labelledby="old-forwards-heading" className="flex flex-col gap-4 border-t border-border pt-5" data-testid="old-forwards">
     <h3 id="old-forwards-heading" ref={heading} tabIndex={-1} className="font-medium outline-none">Forwarders on the old server</h3>
     {said && <Outcome text={said} testId="old-forwards-said" />}
     {nothingThere(look) ? <p className="text-sm wrap-anywhere" data-testid="old-forwards-none">The old server has no forwarders for <bdi translate="no">{look.domain}</bdi>, and it refuses mail to addresses that do not exist. There is nothing to make here.</p>
-      : rows.length > 0 && <p className="text-sm text-muted-foreground wrap-anywhere">Where mail to other addresses of <bdi translate="no">{look.domain}</bdi> goes there.{can.length > 0 && " Tick what you want here too."} Nothing on the old server changes.</p>}
+      : rows.length > 0 && <p className="text-sm text-muted-foreground wrap-anywhere">Where mail to other addresses of <bdi translate="no">{look.domain}</bdi> goes there.{can.length > 0 && " Tick what you want here too."} {look.file ? "This is as it was when the backup was made." : "Nothing on the old server changes."}</p>}
     {unread && (unreadMatters(forwarding) ? <Alert variant="warning" data-testid="old-forwards-unread">
-      <AlertTitle>The old server did not show all of it</AlertTitle>
+      <AlertTitle>{look.file ? "The backup file does not show all of it" : "The old server did not show all of it"}</AlertTitle>
       <AlertDescription className="text-foreground">{unread}</AlertDescription>
     </Alert> : <p className="text-sm" data-testid="old-forwards-unread">{unread}</p>)}
     {off && <Alert variant="info" data-testid="old-forwards-off">

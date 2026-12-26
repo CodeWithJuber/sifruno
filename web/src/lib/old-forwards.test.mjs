@@ -247,6 +247,18 @@ test("what was not read is never said to be none", () => {
   assert.equal(o.nothingThere(there(forwarding([f("a", ["a@b.test"])]))), false);
 });
 
+test("a backup file does not show all of it either, and nobody is told that the old server hid it", () => {
+  const file = { ...there(forwarding([], { unread: ["autoresponders", "lists"] })), file: { newest: "", left_out: 0 } };
+  assert.equal(o.unreadWords(file.forwarding, true), "Sifruno could not read the domain's autoresponders and mailing lists out of the backup file, so nobody can tell from here whether there are any. Look in cPanel on the old server, under Email.");
+  const words = notHereWords(file, here());
+  assert.match(words, /Sifruno could not read the domain's autoresponders and mailing lists out of the backup file, so nobody can tell from here what else changes\./);
+  assert.doesNotMatch(words, /did not show/);
+  // Nor what a domain forwarder would change.
+  const unsure = { ...there(forwarding([], { unread: ["domain"], default: { status: "free", name: "info", to: [] } })), file: { newest: "", left_out: 0 } };
+  assert.match(o.oldRows(unsure, here({ mailboxes: named("info") })).find((one) => one.name === "").note, /The backup file does not say whether a domain forwarder sends this mail elsewhere instead\. Before you make it here, look in cPanel on the old server, under /);
+  assert.match(notHereWords(unsure, here()), /unless a domain forwarder sends it elsewhere: the backup file does not say that, so look in cPanel there/);
+});
+
 test("what there is no such thing for here is named", () => {
   const words = o.extraWords(there(forwarding([], { domain_to: "new.test", autoresponders: ["away"], lists: ["news", "team"] })));
   assert.equal(words.length, 3);
@@ -424,5 +436,5 @@ test("with no mailbox left the card says that forwarders are, and does not send 
   const [line] = read("../email/MailMoveCard.tsx").match(/.*data-testid="mail-move-none".*/);
   assert.match(line, /"No mailbox is left to bring\."/);
   assert.match(line, /\{move\.forwards\.chosen\.length > 0 && "What can come along besides is below\. "\}/);
-  assert.match(line, /: move\.forwards\.chosen\.length === 0 && "Press Disconnect/);
+  assert.match(line, /: move\.forwards\.chosen\.length === 0 && \(look\.file \? "Press Disconnect to delete what was unpacked of the file\." : "Press Disconnect/);
 });

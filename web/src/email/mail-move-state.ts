@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { batches, bringMailboxes, broughtWords, choicesOf, copyOver, disconnectedWords, getMailMove, keyToConfirm, lookFirst, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade, stageOf } from "@/lib/mail-move";
+import { batches, bringMailboxes, broughtWords, canLook, choicesOf, copyOver, disconnectedWords, getMailMove, keyToConfirm, lookFirst, lookMailMove, lookOf, mailMoveFailed, mailMoveProblem, notMade, stageOf } from "@/lib/mail-move";
 import type { Choice, Choices, MailMove, MailMoveProblem, Seen } from "@/lib/mail-move";
-import { cancelSource, certificateToConfirm, confirmFingerprint, connectWHM, getSource, openSource, signInWHM } from "@/lib/migration-api";
+import { cancelSource, certificateToConfirm, confirmFingerprint, connectWHM, getSource, openSource, signInWHM, uploadMailFile } from "@/lib/migration-api";
 import type { MigrationSource, WHMCertificate, WHMLogin } from "@/lib/migration-api";
 import { getWebsiteEmail } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
@@ -69,9 +69,12 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const [busy, setBusy] = useState<MailMoveStep>();
   const [failure, setFailure] = useState<{ step: MailMoveStep; problem: MailMoveProblem }>();
   const [progress, setProgress] = useState<{ done: number; total: number }>();
+  const [upload, setUpload] = useState<{ sent: number; total: number }>();
+  const sending = useRef<AbortController>(undefined);
+  const [received, setReceived] = useState<MigrationSource>();
   const [notice, setNotice] = useState("");
   const running = useRef(false), mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; sending.current?.abort(); }; }, []);
 
   // Another change of the page (a password set, a mailbox deleted) may have
   // settled one of the mailboxes that were brought.
@@ -153,7 +156,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       if (!mounted.current) return;
       // A move from another kind of server.
       if (opened.via === "server") { leave(); return; }
-      pinned = opened.pinned_fingerprint !== "";
+      pinned = canLook(opened);
       setSource(opened); setFingerprint(keyToConfirm(opened));
     });
     if (ok && pinned && usable) await lookThrough(migration);
@@ -174,7 +177,7 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const copying = useMailCopy({
     email, record: email.hosted ? record.data : undefined, order, replaceRecord, refresh: (known) => refresh(known, true), announcer, mounted,
     connection: usable ? copyOver(source?.id, { looked: look !== undefined, signedOut }) : undefined,
-    first: lookFirst(source?.via, { looked: look !== undefined, signedOut }),
+    first: lookFirst(source?.via, { looked: look !== undefined, signedOut, files: record.data?.source_host === "" }),
     held: busy !== undefined,
     ended: () => { leave(); setAsked(true); },
   });
@@ -185,15 +188,27 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
     take: (next) => { shown.current = next; replace(next); },
   });
 
-  // Closes the connection to the old server, and says what became of the key.
+  // Closes the connection to the old server, and says what became of the key;
+  // or deletes what was unpacked of a backup file.
   const closeSource = async (migration: string): Promise<string> => {
-    const words = await cancelSource(migration).then(disconnectedWords, (error: unknown) => {
+    const words = await cancelSource(migration).then((result) => disconnectedWords(result, source?.via === "mail_file"), (error: unknown) => {
       if (error instanceof WordPressApiError && error.status === 404) return "The connection had ended already.";
       throw error;
     });
     if (mounted.current) { leave(); setOwn({}); setAsked(false); }
     return words;
   };
+
+  // What an upload brought is taken once the page no longer guards that upload:
+  // its id goes into the address, which the guard would ask about. The website
+  // may have changed meanwhile, so the look is this render's.
+  useEffect(() => {
+    if (!received || upload) return;
+    setReceived(undefined);
+    take(received);
+    void lookThrough(received.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [received, upload]);
 
   return {
     copying, forwards, record, made, usable, source, look, lastLook, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
@@ -210,6 +225,25 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
       const opened = await openSource(host, port);
       if (mounted.current) take(opened);
     }),
+    // Uploads a backup file, and looks into what the server unpacked of it. A
+    // person who stopped the upload knows why it is not here.
+    upload, stopUpload: () => sending.current?.abort(),
+    sendFile: async (file: File) => {
+      const controller = sending.current = new AbortController();
+      let opened: MigrationSource | undefined;
+      await run("connect", async () => {
+        setUpload({ sent: 0, total: file.size });
+        try {
+          opened = await uploadMailFile(id, file, (sent, total) => { if (mounted.current) setUpload({ sent, total }); }, { signal: controller.signal });
+        } catch (error) {
+          if (!controller.signal.aborted) throw error;
+          if (mounted.current) setNotice("The upload was stopped. Nothing of the file was kept.");
+        } finally {
+          if (mounted.current) setUpload(undefined);
+        }
+      }, (problem) => ({ ...problem, what: "The backup file was not taken." }));
+      if (opened && mounted.current) setReceived(opened);
+    },
     connectWHM: (login: WHMLogin, kind: Parameters<typeof connectWHM>[1], sent: () => void) => withLogin("connect", async () => {
       const opened = (await connectWHM(login, kind)).source;
       if (!mounted.current) return;

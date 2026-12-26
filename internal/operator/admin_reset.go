@@ -101,7 +101,7 @@ func (m *Manager) saveAdminReset(w http.ResponseWriter, username string, link se
 
 // endAdminLocked ends everything a reset or removed admin has open: a setup
 // half done from an earlier link, whose authenticator secret is for that link
-// only, its sessions, and what it began in them. A setup half done from any
+// only, its sessions, what it began in them, and phpMyAdmin. A setup half done from any
 // other admin's link that has ended goes too. Called with adminMu held, after
 // the admins without that login are saved.
 func (m *Manager) endAdminLocked(username string) {
@@ -122,6 +122,7 @@ func (m *Manager) endAdminLocked(username string) {
 	}
 	m.mu.Unlock()
 	m.saveSoon()
+	m.endOutside(adminLogin(username))
 }
 
 // finishAdminReset gives a reset admin its new login and retires the link.

@@ -228,6 +228,11 @@ func (m *Manager) changePassword(w http.ResponseWriter, r *http.Request) {
 	for _, other := range ended {
 		delete(m.authenticatorPending, other)
 	}
+	if a.customer {
+		m.endOutside(customerLogin(a.username))
+	} else {
+		m.endOutside(adminLogin(a.username))
+	}
 	writeJSON(w, passwordChanged{OtherSessionsEnded: len(ended)})
 }
 

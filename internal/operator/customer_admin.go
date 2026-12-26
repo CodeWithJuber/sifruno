@@ -301,9 +301,17 @@ func (m *Manager) setCustomerWebsites(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 422, "invalid_websites", noWebsiteChosen)
 		return
 	}
+	lost := slices.ContainsFunc(next.Customers[i].Websites, func(id string) bool { return !slices.Contains(websites, id) })
 	next.Customers[i].Websites = websites
 	if !m.commitCustomersLocked(w, id, a, next) {
 		return
+	}
+	if lost {
+		// Its sessions meet the new list at the next request; phpMyAdmin
+		// asks the panel nothing.
+		for _, username := range next.with(next.Customers[i].Username) {
+			m.endOutside(customerLogin(username))
+		}
 	}
 	writeJSON(w, next.public(next.Customers[i], m.now()))
 }

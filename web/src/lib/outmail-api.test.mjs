@@ -129,3 +129,11 @@ test("a setup link is emailed with its secret, only from a panel that has an add
   assert.match(om.linkOutcome({ delivered: false, unknown: false }, "a@example.test").next, /copy the link/);
   assert.match(om.linkOutcome({ delivered: false, unknown: true }, "a@example.test").headline, /not known/);
 });
+
+test("an address is sent to in plain letters", () => {
+  assert.equal(om.plainAddress("name@example.com"), "name@example.com");
+  assert.equal(om.plainAddress("Name+a@Example.com"), "Name+a@Example.com");
+  assert.equal(om.plainAddress("name@m\u00fcnchen.example"), "name@xn--mnchen-3ya.example");
+  assert.equal(om.plainAddress("j\u00fcrgen@example.com"), undefined);
+  for (const domain of ["\u00fc b.example", "\u00fc/c.example", "\u00fc:25", "\u00fc?x.example", "\u00fc#.example", "\u00fc%2ex"]) assert.equal(om.plainAddress(`name@${domain}`), undefined, domain);
+});

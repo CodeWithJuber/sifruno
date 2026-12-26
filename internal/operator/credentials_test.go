@@ -3,6 +3,7 @@ package operator
 import (
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,8 @@ func TestAdminChangesItsPassword(t *testing.T) {
 	now = now.Add(30 * time.Second)
 	code := codeAt(t, secret, now)
 	const next = "a brand new long password"
+	var ended []string
+	m.SetLoginEnded(func(login string) { ended = append(ended, login) })
 
 	// Refused before any password is checked: no CSRF token, an API token,
 	// the access key's session, and a new password that breaks the rules.
@@ -77,9 +80,15 @@ func TestAdminChangesItsPassword(t *testing.T) {
 		t.Fatalf("wrong password %d %s, wrong code %d %s", wrongPassword.Code, wrongPassword.Body.String(), wrongCode.Code, wrongCode.Body.String())
 	}
 
+	if len(ended) != 0 {
+		t.Fatalf("a refused change ended %q", ended)
+	}
 	w := opRequest(h, "POST", passwordPath, changeBody(setupWords, code, next), cookie, csrf)
 	if w.Code != 200 || decodeBody[passwordChanged](t, w.Body.Bytes()).OtherSessionsEnded != 2 {
 		t.Fatalf("change: %d %s", w.Code, w.Body.String())
+	}
+	if !slices.Equal(ended, []string{"admin:admin"}) {
+		t.Fatalf("the new password ended %q", ended)
 	}
 	if sessionState(h, other) != signedOut || sessionState(h, setupCookie) != signedOut || sessionState(h, cookie) != signedIn || sessionState(h, keyCookie) != signedIn {
 		t.Fatal("only the admin's other sessions may end")
@@ -115,11 +124,13 @@ func TestCustomerChangesItsPassword(t *testing.T) {
 	clock.now = clock.now.Add(30 * time.Second)
 	code := codeAt(t, secret, clock.now)
 	const next = "the customer's new password"
+	var ended []string
+	m.SetLoginEnded(func(login string) { ended = append(ended, login) })
 	if w := opRequest(h, "POST", passwordPath, changeBody(customerPassword, code, next), adminCookie, adminCSRF); w.Code != 403 || problemCode(t, w.Body.Bytes()) != "viewing_as_customer" {
 		t.Fatalf("admin viewing as alice: %d %s", w.Code, w.Body.String())
 	}
 	w := opRequest(h, "POST", passwordPath, changeBody(customerPassword, code, next), cookie, session.CSRFToken)
-	if w.Code != 200 || decodeBody[passwordChanged](t, w.Body.Bytes()).OtherSessionsEnded != 1 {
+	if w.Code != 200 || decodeBody[passwordChanged](t, w.Body.Bytes()).OtherSessionsEnded != 1 || !slices.Equal(ended, []string{"customer:alice"}) {
 		t.Fatalf("change: %d %s", w.Code, w.Body.String())
 	}
 	// The admin's session, viewing as alice, is not alice's and stays.

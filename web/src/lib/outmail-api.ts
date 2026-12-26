@@ -114,6 +114,21 @@ export function linkOutcome(r: TestResult, to: string): { headline: string; next
 // The secret of a setup link, which shows the server that this page holds
 // it; undefined for a link without the panel's own address, which would open
 // nothing on another computer.
+// The address as the panel can send to it, which is only in plain letters
+// (ASCII): a domain in other letters has such a form (xn--…), and the browser
+// knows it. undefined: letters before the @ have none.
+export function plainAddress(address: string): string | undefined {
+  const at = address.lastIndexOf("@");
+  let domain = address.slice(at + 1);
+  if (/[^\x21-\x7e]/.test(domain)) {
+    // What ends or changes a host name in a URL would send it to another domain.
+    if (/[/\\:?#%[\]]/.test(domain)) return undefined;
+    try { domain = new URL(`http://${domain}`).hostname; } catch { return undefined; }
+  }
+  const plain = `${address.slice(0, at)}@${domain}`;
+  return /^[\x21-\x7e]+$/.test(plain) ? plain : undefined;
+}
+
 export function linkToken(link: string): string | undefined {
   const [address, token] = link.split("#");
   return address?.startsWith("https://") && token ? token : undefined;

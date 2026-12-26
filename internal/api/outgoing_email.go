@@ -236,12 +236,13 @@ func registerOutgoingEmail(a huma.API, o Options) {
 			defer cancel()
 			r := o.Outmail.Send(ctx, outmail.Message{To: in.Body.To, Subject: "Test email from Sifruno",
 				Text: "Test email from Sifruno on " + host + ". It shows that the panel can send through the saved account. Nothing needs attention because of this message.\n"})
+			noteEmailResult(ctx, r)
 			return &outgoingEmailTestOutput{Body: OutgoingEmailTest{At: time.Now().UTC(), Delivered: r.Delivered, Unknown: r.Kind == outmail.KindUnknown, Reason: r.Reason, Technical: r.Technical}}, nil
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "email-setup-link", Method: http.MethodPost, Path: setupLinkEmailPath, MaxBodyBytes: 1024, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Email a customer its setup link",
-		Description: "An admin's own session only, with Origin and the CSRF header; the body is username, token (what follows # in the setup link) and to, one address. Sends a message with fixed words through the saved account now, waiting at most 30 seconds for the mail server, and answers what happened. The panel keeps only a link's hash, so the caller must hold the link: one that no longer works, belongs to another login or is an admin's gets 404. No account saved, not one address, or a panel without an address of its own (a link would open nothing elsewhere): 422. The address and the link are neither kept nor written to Activity."},
+		Description: "An admin's own session only, with Origin and the CSRF header; the body is username, token (what follows # in the setup link) and to, one address. Sends a message with fixed words through the saved account now, waiting at most 30 seconds for the mail server, and answers what happened. The panel keeps only a link's hash, so the caller must hold the link: one that no longer works, belongs to another login or is an admin's gets 404. No account saved, not one address, a login whose sign-in is off (its link opens nothing), or a panel without an address of its own (a link would open nothing elsewhere): 422. The address and the link are neither kept nor written to Activity."},
 		func(ctx context.Context, in *setupLinkEmailInput) (*outgoingEmailTestOutput, error) {
 			if err := ready(ctx, o.Outmail != nil && o.Operator != nil); err != nil {
 				return nil, err
@@ -250,6 +251,9 @@ func registerOutgoingEmail(a huma.API, o Options) {
 				return nil, huma.Error422UnprocessableEntity("The link was not sent: enter one email address to send it to, such as customer@example.com.", &huma.ErrorDetail{Location: "body.to", Message: "outmail: not one address"})
 			}
 			link, waiting := o.Operator.CustomerLink(in.Body.Username, in.Body.Token)
+			if !waiting && o.Operator.CustomerOff(in.Body.Username) {
+				return nil, huma.Error422UnprocessableEntity("The link was not sent: sign-in is turned off for this login, or for the customer it belongs to, so a setup link opens nothing. Turn sign-in on, then make a new link from their row.")
+			}
 			if !waiting {
 				return nil, huma.Error404NotFound("The link was not sent, because it does not work any more: it was used, it ran out, or a newer one replaced it.")
 			}
@@ -265,6 +269,7 @@ func registerOutgoingEmail(a huma.API, o Options) {
 			ctx, cancel := context.WithTimeout(ctx, outmail.SendTimeout)
 			defer cancel()
 			r := o.Outmail.Send(ctx, outmail.Message{To: in.Body.To, Subject: "Set up your website panel login", Text: setupLinkText(link)})
+			noteEmailResult(ctx, r)
 			return &outgoingEmailTestOutput{Body: OutgoingEmailTest{At: time.Now().UTC(), Delivered: r.Delivered, Unknown: r.Kind == outmail.KindUnknown, Reason: r.Reason, Technical: r.Technical}}, nil
 		})
 
@@ -326,4 +331,17 @@ func registerOutgoingEmail(a huma.API, o Options) {
 			}
 			return email()
 		})
+}
+
+// noteEmailResult has Activity say what came of an email the panel was asked
+// to send: the request itself is answered 200 either way, since the answer
+// says why nothing went out.
+func noteEmailResult(ctx context.Context, r outmail.Result) {
+	switch {
+	case r.Delivered:
+	case r.Kind == outmail.KindUnknown:
+		noteActivityVariant(ctx, "unknown")
+	default:
+		noteActivityVariant(ctx, "not-sent")
+	}
 }

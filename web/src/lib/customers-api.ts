@@ -84,7 +84,7 @@ export function checkName(value: string): string | undefined {
 
 // A contact email: optional, trimmed, one address of the form local@domain
 // with no spaces, at most 254 characters. Whether it receives mail is the
-// admin's to know: the panel sends none.
+// admin's to know: the panel does not check.
 export function checkEmail(value: string): string | undefined {
   const email = value.trim();
   if (!email) return undefined;

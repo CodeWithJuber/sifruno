@@ -525,6 +525,7 @@ func run() error {
 	var sitePhpMyAdmin api.PhpMyAdmin
 	if pma != nil {
 		sitePhpMyAdmin = pma
+		access.SetLoginEnded(pma.EndFor)
 	}
 	// A nil interface, not a nil *dbhost.LocalService: the API reads nil as
 	// "databases are not set up".

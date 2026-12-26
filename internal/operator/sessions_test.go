@@ -45,7 +45,7 @@ func TestManagementInventoryRevokeReplayAndCurrentProtection(t *testing.T) {
 	b, _ := signIn(t, h, key, nil)
 	c, _ := signIn(t, h, key, nil)
 	v := inventoryFor(t, h, a)
-	if len(v.Items) != 3 || v.Capacity != 128 || v.IdleSeconds != 1800 || v.KeptIdleSeconds != 86400 {
+	if len(v.Items) != 3 || v.Capacity != maxSessions || v.IdleSeconds != 1800 || v.KeptIdleSeconds != 86400 {
 		t.Fatal("inventory bounds")
 	}
 	seen := map[string]bool{}

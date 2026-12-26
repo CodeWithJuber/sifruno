@@ -4,7 +4,8 @@ This package provides an immutable authorization policy, an in-memory revisioned
 authority and a [caller-owned durable store](store.md). It is not connected to
 HTTP, the local operator session or the host-account broker. It does
 not provide tenant authentication, credential revocation, production multiuser
-isolation, or vendor compatibility certification.
+isolation, or vendor compatibility certification. Who owns what now lives in the
+operator's customer file, `customers.json` ([internal/operator](../operator/README.md)).
 
 ## Trust contract
 

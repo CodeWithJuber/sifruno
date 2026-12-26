@@ -10,7 +10,7 @@ _Avoid_: owner, operator, local operator, root
 
 **Customer**:
 A person or business whose **Websites** an **Admin** hosts on the **Server**.
-_Avoid_: client, user, account, reseller
+_Avoid_: client, user, account
 
 **Customer login**:
 A **Customer**'s own sign-in to the **Panel**, limited to that Customer's **Websites**.
@@ -20,8 +20,12 @@ _Avoid_: customer account, user
 Someone who signs in for a **Customer** beside its own **Customer login**, with a login of their own, such as `bakery.ali`. They reach the same **Websites**.
 _Avoid_: sub-user, sub-account, team member, collaborator
 
+**Reseller**:
+A **Customer** an **Admin** lets have customers of its own: it gives each a **Customer login** for some of its own **Websites**, and looks after those logins. A reseller's customer is a **Customer** like any other.
+_Avoid_: sub-admin, partner, agency (except as an example)
+
 **Your host**:
-What the **Panel** calls the **Admin**'s side when it speaks to a **Customer**: the person or business that gave the Customer its **Customer login** and can change what the Customer cannot.
+What the **Panel** calls the **Admin**'s side when it speaks to a **Customer**: the person or business that gave the Customer its **Customer login** and can change what the Customer cannot. A **Reseller** is the host of its own customers, and the Admin is its host.
 _Avoid_: whoever runs this server, whoever gave you this login, your hosting provider, the server's owner
 
 **Account**:

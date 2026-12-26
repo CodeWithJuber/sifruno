@@ -462,6 +462,23 @@
   `people` and `of`, a person's session `person`. While a person exists, an
   older release does not start: `docs/installation.md` says what to do before
   going back. (Needs human review: sign-in, permissions.)
+- A customer can be a reseller. On Customers, "Make a reseller" in a login's
+  menu says how many customers it may have, 1 to 100. The reseller signs in as
+  before and has a Customers page: it gives its customers logins for its own
+  websites, sends each a setup link, changes their websites, name and email,
+  resets a sign-in, turns one off or on, and removes it. Its customers see
+  their websites only, and it sees no other customer. It does not make,
+  suspend or delete websites, or choose plans. The admin's list says who is a
+  reseller and who is under one, and its search finds them together. A website
+  one of a reseller's customers has cannot be taken from the reseller, and a
+  reseller with customers cannot be removed: the panel names the customer to
+  change first. Turning a reseller off does not stop its customers; the dialog
+  says so. New routes: POST `/api/v1/session/customers/{username}/reseller`,
+  and `/api/v1/session/my-customers` with its `/{username}/websites`,
+  `/profile`, `/state`, `/setup-link` and `/delete`; a customer login gains
+  `reseller` and `under`, a reseller's session `reseller`. While a reseller
+  exists, an older release does not start: `docs/installation.md` says what to
+  do before going back. (Needs human review: sign-in, permissions.)
 
 ### Changed
 

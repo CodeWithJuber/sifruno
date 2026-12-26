@@ -15,11 +15,13 @@
 #                                          socket: the program and its unit, Stop, and a
 #                                          broker that is killed while it copies
 #   migrate-mail.guest.sh new-mail ID      afterwards a message comes to info on the old
-#                                          server, and a mail program deletes one here that
-#                                          was copied from there; the copy keys still work
-#   migrate-mail.guest.sh brought ID ADDED CONNECTION
+#                                          server and one to former, which had none, and a
+#                                          mail program deletes one of info's here that was
+#                                          copied from there; the copy keys still work
+#   migrate-mail.guest.sh brought ID ADDED
 #                                          what "Copy new mail" made of that: ADDED is how
-#                                          many messages it has to have brought, 1 or 0
+#                                          many messages it has to have brought to info and
+#                                          to former each, 1 or 0; to sales it is always 0
 #   migrate-mail.guest.sh old-dns ID       this server takes the domain's zone, in which its
 #                                          mail still goes to the old server
 #   migrate-mail.guest.sh mx old|here      where the domain's mail goes, for the resolver
@@ -52,7 +54,8 @@
 #            /etc/shadow and /etc and a pipe
 #   sales    a password that is easy to guess, kept as MD5 crypt, as an old
 #            account has it; one read message in its Maildir, three in Junk
-#   former   suspended: "!!" before its hash, so nobody can sign in there
+#   former   suspended: "!!" before its hash, so nobody can sign in there; no
+#            mail until new-mail puts one message in
 #   old      of a second domain of the account, which stays
 #   desk     made only when another asks for it, with six messages
 # and the account's own mailbox, which cPanel calls Main Account.
@@ -818,7 +821,7 @@ assert all(set(m) == {"folder", "date", "bytes", "reason"} for m in left)' "$WOR
   new-mail)
     id="$2"
     domain="$(kept domain)"
-    step "A message comes to the old server, and one that was copied is deleted here"
+    step "A message comes to info and one to former on the old server, and one that was copied is deleted here"
     # It is one of the inbox's that the old server still has.
     grep '^INBOX' "$WORK/info.old" | cut -f 2 > "$WORK/inbox"
     imap_as "info@$domain" "$WORK/old/info" "$WORK/inbox" > "$WORK/deleted" <<'PY' || fail "a mail program deletes a message"
@@ -841,20 +844,27 @@ PY
     check "and is still on the old server" grep -qFf "$WORK/deleted" "$WORK/info.old"
     date +%s > "$WORK/since"
     sleep 1
-    echo "  on the old server: $(old_mail info late)"
+    echo "  on the old server, for info: $(old_mail info late), and for former: $(old_mail former late)"
     for name in info sales former; do check "the copy key of $name still opens the mailbox" key_opens "$name"; done
     step
     ;;
   brought)
     id="$2"
     step "What the copy after that brought"
-    drive "$id" "$4" state | tee "$WORK/driven" | sed 's/^/  /'
-    check "it is done, and says that it added $3" test "$(fact 1 state)/$(fact 1 added)" = "done/$3"
-    check "and that all mail from before it began is here" python3 -c '
-import datetime, sys
-at = datetime.datetime.strptime(sys.argv[1][:19] + "+0000", "%Y-%m-%dT%H:%M:%S%z")
-sys.exit(not at.timestamp() >= int(open(sys.argv[2]).read()))' "$(fact 1 up_to)" "$WORK/since"
+    ask "$id/mail-move" > "$WORK/brought"
+    # former had no mail at its first copy, so all it has now is new.
+    for expected in "info $3" "former $3" "sales 0"; do
+      read -r name added <<<"$expected"
+      check "$name: it is done, and says that it added $added since a copy before, up to a time after the new mail came" python3 -c '
+import datetime, json, sys
+copy = next(m for m in json.load(open(sys.argv[1]))["mailboxes"] if m["name"] == sys.argv[2])["copy"]
+at = datetime.datetime.strptime(copy["up_to"][:19] + "+0000", "%Y-%m-%dT%H:%M:%S%z")
+assert copy["state"] == "done" and copy["added"] == int(sys.argv[3]) and copy["later"] is True
+assert at.timestamp() >= int(open(sys.argv[4]).read())' "$WORK/brought" "$name" "$added" "$WORK/since"
+    done
+    python3 -c 'import json, sys; [print("  " + m["name"] + ": " + json.dumps(m.get("copy"))) for m in json.load(open(sys.argv[1]))["mailboxes"]]' "$WORK/brought"
     same info 2
+    same former 0
     check "the message that was deleted here did not come back" bash -c "test -s '$WORK/deleted' && ! grep -qFf '$WORK/deleted' '$WORK/info.here'"
     step
     ;;
@@ -872,7 +882,7 @@ sys.exit(not at.timestamp() >= int(open(sys.argv[2]).read()))' "$(fact 1 up_to)"
     case "${2:-}" in old) want="mail.$domain" ;; here) want="$(mail_host)" ;; *) exit 2 ;; esac
     now="$(seen MX "$domain")"
     echo "  the panel's resolver says: $domain MX $now; mail.$domain A $(seen A "mail.$domain")"
-    check "the domain's new mail goes to $want, and nowhere else" test "$now" = "10 $want."
+    check "for the panel's resolver $want is the domain's only mail server" test "$now" = "10 $want."
     if [ "$2" = old ]; then check "which is the old server" test "$(seen A "mail.$domain")" = "$(kept address)"; fi
     ;;
   finished)
@@ -962,7 +972,7 @@ PY
     rm -rf -- "$WORK"
     ;;
   *)
-    echo "usage: migrate-mail.guest.sh start DIR PORT | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED CONNECTION | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | disconnected ID | deleted ID | finish" >&2
+    echo "usage: migrate-mail.guest.sh start DIR PORT | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | disconnected ID | deleted ID | finish" >&2
     exit 2
     ;;
 esac

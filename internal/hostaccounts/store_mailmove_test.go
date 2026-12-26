@@ -454,6 +454,30 @@ func TestMailMoveOfAHashThatOpensTheMailbox(t *testing.T) {
 	if i < 0 || p.mail.calls[i+1] != "x:Account/set" {
 		t.Fatal(p.mail.calls)
 	}
+	// Its old password would only be refused again: a new one is asked for,
+	// also after a try with one was cut off.
+	asksForNew := func(problem string) {
+		t.Helper()
+		if l := p.look(t); !strings.Contains(statusOf(l), "info unfinished new, ") || l.Mailboxes[2].Problem != problem || !l.valid() {
+			t.Errorf("%s, %+v", statusOf(l), l.Mailboxes[2])
+		}
+		var one *MailboxError
+		if _, err := p.bring(keep("info")); !errors.Is(err, ErrMailMoveChanged) || !errors.As(err, &one) || one.Name != "info" {
+			t.Error(err)
+		}
+	}
+	asksForNew(MovedHashRefused)
+	p.mail.hook = func(method string, _ map[string]any) (string, any, bool) {
+		return "error", map[string]any{"type": "serverFail"}, method == "x:AppPassword/set"
+	}
+	if _, err := p.bring(BringMailbox{"info", 200, "new", testMailPassword}); !errors.Is(err, ErrMailMoveStopped) {
+		t.Fatal(err)
+	}
+	p.mail.hook = nil
+	asksForNew(MovedInterrupted)
+	if _, err := p.bring(BringMailbox{"info", 200, "new", testMailPassword}); err != nil || !p.opens("info", testMailPassword) || !strings.HasPrefix(p.moved(t), "info ready new") {
+		t.Fatal(err, p.moved(t))
+	}
 	// An answer that says neither yes nor no counts as yes.
 	p = moveFixture(t)
 	p.mail.signIn = func(_, password string) int {
@@ -677,11 +701,12 @@ func TestMailMoveLeavesOtherPasswordsAlone(t *testing.T) {
 		}
 		enableEmailFixture(t, p.s, b, 100)
 		createBox(t, p.s, b, "info", 50)
-		if _, err := p.bring(keep("info")); err != nil {
+		const fresh = "Another-password-typed-1"
+		if _, err := p.bring(BringMailbox{"info", 200, "new", fresh}); err != nil {
 			t.Fatal(err)
 		}
 		for _, box := range p.mail.accounts {
-			if want := map[bool]string{true: testMailPassword, false: oldPasswordOf("info")}[box.domain == p.mail.domainID("other.test")]; !p.mail.opens(box, want) {
+			if want := map[bool]string{true: testMailPassword, false: fresh}[box.domain == p.mail.domainID("other.test")]; !p.mail.opens(box, want) {
 				t.Error("the wrong mailbox changed")
 			}
 		}

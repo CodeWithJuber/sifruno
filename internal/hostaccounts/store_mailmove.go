@@ -52,6 +52,12 @@ type mailMoveEntry struct {
 // this very mailbox, and no person has set one for it.
 func (e mailMoveEntry) again() bool { return e.MailID != "" && e.State != MovedReady }
 
+// needsNew is whether only a new password can finish it: the mail server did
+// not take the old one and would not the next time, or a new one was chosen.
+func (e mailMoveEntry) needsNew() bool {
+	return e.Problem == MovedHashRefused || e.Password == PasswordNew
+}
+
 func (e mailMoveEntry) view() MovedMailbox {
 	return MovedMailbox{Name: e.Name, State: e.State, Password: e.Password, Problem: e.Problem, Again: e.again()}
 }
@@ -414,7 +420,10 @@ func (s *store) lookMailMove(ctx context.Context, id string, in MailMoveLookInpu
 		case !validMailboxName(b.Name):
 			box.Status = OldMailboxName
 		case i >= 0 && moved.Mailboxes[i].again():
-			box.Status = OldMailboxUnfinished
+			box.Status, box.Problem = OldMailboxUnfinished, moved.Mailboxes[i].Problem
+			if moved.Mailboxes[i].needsNew() {
+				box.Password = PasswordNew
+			}
 		case i >= 0 && moved.Mailboxes[i].State == MovedReady:
 			box.Status = OldMailboxMoved
 		case m.hasAccount(b.Name):
@@ -495,6 +504,9 @@ func (s *store) bringMailboxes(ctx context.Context, id string, in MailMoveInput,
 	for _, pick := range in.Mailboxes {
 		total += uint64(pick.SizeMB)
 		if i := move.index(pick.Name); i >= 0 && move.Mailboxes[i].again() {
+			if pick.Password == PasswordOld && move.Mailboxes[i].needsNew() {
+				return MailMove{}, &MailboxError{ErrMailMoveChanged, pick.Name}
+			}
 			for _, a := range m.boxes {
 				if a.ID == move.Mailboxes[i].MailID {
 					total -= sizeMB(a.QuotaBytes)

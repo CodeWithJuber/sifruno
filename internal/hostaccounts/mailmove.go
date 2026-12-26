@@ -101,8 +101,9 @@ const (
 
 // OldMailbox is one address of the domain on the old server. QuotaBytes 0 is
 // no limit; SizeMB is the size proposed for it here. Password is PasswordOld
-// when that can come along. Suspended: nobody can sign in to it on the old
-// server. Format is "mdbox" when it is kept in a form Sifruno cannot read,
+// when that can come along. Problem is why an unfinished one is not finished,
+// as MovedMailbox's. Suspended: nobody can sign in to it on the old server.
+// Format is "mdbox" when it is kept in a form Sifruno cannot read,
 // and "both" when there is mail of both forms.
 type OldMailbox struct {
 	Name       string `json:"name"`
@@ -111,6 +112,7 @@ type OldMailbox struct {
 	QuotaBytes uint64 `json:"quota_bytes"`
 	SizeMB     uint32 `json:"size_mb"`
 	Password   string `json:"password"`
+	Problem    string `json:"problem,omitempty"`
 	Suspended  bool   `json:"suspended,omitempty"`
 	Format     string `json:"format,omitempty"`
 }
@@ -164,8 +166,8 @@ type BringMailbox struct {
 // it was made or because it was closed.
 var ErrMailMoveEnded = fmt.Errorf("%w: the connection to the old server has ended", ErrConflict)
 
-// ErrMailMoveChanged: the old server no longer has the address, or no longer
-// a password for it that can come along.
+// ErrMailMoveChanged: the old server no longer has the address, or its old
+// password cannot come along, or no longer.
 var ErrMailMoveChanged = fmt.Errorf("%w: the old server's mailboxes changed since the look", ErrConflict)
 
 // ErrMailMoveStopped: the mail server stopped answering while a mailbox was
@@ -224,9 +226,11 @@ func validMailMove(in MailMoveInput) bool {
 	return true
 }
 
+var movedProblems = []string{"", MovedInterrupted, MovedHashRefused}
+
 func (m MovedMailbox) valid() bool {
 	return validMailboxName(m.Name) && slices.Contains([]string{MovedMaking, MovedReady, MovedNeedsPassword}, m.State) &&
-		slices.Contains([]string{PasswordOld, PasswordNew}, m.Password) && slices.Contains([]string{"", MovedInterrupted, MovedHashRefused}, m.Problem) &&
+		slices.Contains([]string{PasswordOld, PasswordNew}, m.Password) && slices.Contains(movedProblems, m.Problem) &&
 		(m.State == MovedNeedsPassword) == (m.Problem != "") && !(m.State == MovedReady && m.Again)
 }
 
@@ -240,7 +244,7 @@ func (l MailMoveLook) valid() bool {
 	return validDomain(l.Domain) && l.SourceHost != "" && validUsername(l.SourceUser) && l.Mailboxes != nil && l.Others != nil &&
 		!slices.ContainsFunc(l.Mailboxes, func(b OldMailbox) bool {
 			return b.Name == "" || len(b.Name) > 256 || !utf8.ValidString(b.Name) || !slices.Contains(statuses, b.Status) || (b.Status != OldMailboxName) != validMailboxName(b.Name) ||
-				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || b.Format != "" && b.Format != "mdbox" && b.Format != "both"
+				!validMailboxQuota(b.SizeMB) || b.Password != PasswordOld && b.Password != PasswordNew || !slices.Contains(movedProblems, b.Problem) || b.Problem != "" && b.Status != OldMailboxUnfinished || b.Format != "" && b.Format != "mdbox" && b.Format != "both"
 		}) &&
 		!slices.ContainsFunc(l.Others, func(d OldMailDomain) bool { return !validDomain(d.Domain) || d.Mailboxes < 1 })
 }

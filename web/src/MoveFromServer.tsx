@@ -14,7 +14,7 @@ import type { RootLogin } from "@/lib/migration-api";
 import { checkAccountName, checkPrivateKey, checkRootPassword, checkTypedDatabase, serverName, takesTypedDatabase, typedDatabaseFields } from "@/lib/migration-server";
 import type { SiteItem, TypedDatabase } from "@/lib/migration-server";
 import { groupNotes, moveSteps, notePart } from "@/lib/move-page";
-import { CopyBlock, FingerprintChoice, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, StopConfirm, focusFirst } from "@/MoveParts";
+import { CopyBlock, FingerprintChoice, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, SSHAddressFields, StopConfirm, focusFirst } from "@/MoveParts";
 import { acts, useServerMove } from "@/move-state";
 import { TechnicalDetails } from "@/NewWebsite";
 
@@ -138,22 +138,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
 
     {stage === "connect" && stage_({ title: "Connect to the old server over SSH", lead: "Apache or nginx with PHP-FPM, or OpenLiteSpeed (CyberPanel or DirectAdmin), signed in as root.", testId: "move-server-connect", children:
       <form noValidate onSubmit={connect} className="flex flex-col gap-6">
-        <FieldGroup className="sm:flex-row">
-          <Field data-invalid={touched && Boolean(hostProblem)} className="sm:flex-1">
-            <FieldLabel htmlFor="move-server-host">Old server</FieldLabel>
-            <FieldDescription id="move-server-host-help">Host name or IPv4 address</FieldDescription>
-            <Input id="move-server-host" name="host" value={host} onChange={(e) => setHost(e.target.value.trim())} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url" enterKeyHint="next"
-              aria-invalid={touched && Boolean(hostProblem)} aria-describedby={touched && hostProblem ? "move-server-host-help move-server-host-error" : "move-server-host-help"} data-testid="move-host" />
-            {touched && hostProblem && <FieldError id="move-server-host-error">{hostProblem}</FieldError>}
-          </Field>
-          <Field data-invalid={touched && Boolean(portProblem)} className="sm:max-w-32">
-            <FieldLabel htmlFor="move-server-port">SSH port</FieldLabel>
-            <FieldDescription id="move-server-port-help">Usually 22</FieldDescription>
-            <Input id="move-server-port" name="port" value={port} onChange={(e) => setPort(e.target.value.trim())} inputMode="numeric" autoComplete="off" enterKeyHint="go"
-              aria-invalid={touched && Boolean(portProblem)} aria-describedby={touched && portProblem ? "move-server-port-help move-server-port-error" : "move-server-port-help"} data-testid="move-port" />
-            {touched && portProblem && <FieldError id="move-server-port-error">{portProblem}</FieldError>}
-          </Field>
-        </FieldGroup>
+        <SSHAddressFields id="move-server" host={host} port={port} onHost={setHost} onPort={setPort} touched={touched} />
         {problem && <ProblemBox problem={problem} onRetry={retry} />}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={Boolean(busy)} data-testid="move-connect">{busy ? "Connecting…" : "Connect"}</Button>

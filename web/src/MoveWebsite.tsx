@@ -25,7 +25,7 @@ import { getWebsite } from "@/lib/websites-api";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { JobStep, WebsiteJob } from "@/lib/wordpress-api";
 import { MoveFromBackup } from "@/MoveFromBackup";
-import { CopyBlock, FingerprintChoice, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
+import { AddKeyLine, CopyBlock, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, SSHAddressFields, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
 import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { formatBytes } from "@/lib/format";
@@ -318,22 +318,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
 
     {stage === "connect" && way === "ssh" && stage_({ title: "Connect to the old server over SSH", lead: "Next you run one line there as root.", testId: "move-connect-ssh", children: <>
       <form noValidate onSubmit={submitSSH} className="flex flex-col gap-6">
-        <FieldGroup className="sm:flex-row">
-          <Field data-invalid={touched && Boolean(hostProblem)} className="sm:flex-1">
-            <FieldLabel htmlFor="move-host">Old server</FieldLabel>
-            <FieldDescription id="move-host-help">Host name or IPv4 address</FieldDescription>
-            <Input id="move-host" value={host} onChange={(e) => setHost(e.target.value.trim())} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url" enterKeyHint="next"
-              aria-invalid={touched && Boolean(hostProblem)} aria-describedby={touched && hostProblem ? "move-host-help move-host-error" : "move-host-help"} data-testid="move-host" />
-            {touched && hostProblem && <FieldError id="move-host-error">{hostProblem}</FieldError>}
-          </Field>
-          <Field data-invalid={touched && Boolean(portProblem)} className="sm:max-w-32">
-            <FieldLabel htmlFor="move-port">SSH port</FieldLabel>
-            <FieldDescription id="move-port-help">Usually 22</FieldDescription>
-            <Input id="move-port" value={port} onChange={(e) => setPort(e.target.value.trim())} inputMode="numeric" autoComplete="off" enterKeyHint="go"
-              aria-invalid={touched && Boolean(portProblem)} aria-describedby={touched && portProblem ? "move-port-help move-port-error" : "move-port-help"} data-testid="move-port" />
-            {touched && portProblem && <FieldError id="move-port-error">{portProblem}</FieldError>}
-          </Field>
-        </FieldGroup>
+        <SSHAddressFields id="move" host={host} port={port} onHost={setHost} onPort={setPort} touched={touched} />
         {problem && <ProblemBox problem={problem} />}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={Boolean(busy)} data-testid="move-connect">{connectLabel}</Button>
@@ -361,17 +346,8 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
       </form>
     </> })}
 
-    {stage === "confirm" && source && source.via !== "whm" && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, lead: "Run this line as root there, then confirm its SSH key.", testId: "move-confirm", children: <>
-      <CopyBlock id="move-install" label="1. Run this as root on the old server" value={source.install_command} />
-      <form onSubmit={confirm} className="flex flex-col gap-6">
-        <FingerprintChoice keys={source.host_keys} value={fingerprint} onChange={move.setFingerprint} label="2. Pick the old server's SSH key" />
-        {problem && <ProblemBox problem={problem} onRetry={retry} />}
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!fingerprint || Boolean(busy)} data-testid="move-confirm-fp"><ShieldCheck aria-hidden="true" data-icon="inline-start" />{busy ? "Checking…" : "The fingerprint matches"}</Button>
-          {stop}
-        </div>
-      </form>
-    </> })}
+    {stage === "confirm" && source && source.via !== "whm" && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, lead: "Run this line as root there, then confirm its SSH key.", testId: "move-confirm", children:
+      <AddKeyLine source={source} fingerprint={fingerprint} onFingerprint={move.setFingerprint} busy={Boolean(busy)} problem={problem && <ProblemBox problem={problem} onRetry={retry} />} stop={stop} onConfirm={() => move.confirm()} /> })}
 
     {stage === "choose" && source && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, lead: "Each hosting account keeps its name, files and databases.", testId: "move-choose", children: <>
       {problem && <ProblemBox problem={problem} onRetry={retry} />}

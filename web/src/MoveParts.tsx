@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode, Ref } from "react";
+import type { FormEvent, ReactNode, Ref } from "react";
 import { cn } from "cn";
-import { Check, Copy, TriangleAlert } from "lucide-react";
+import { Check, Copy, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Field, FieldContent, FieldDescription, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ProblemAlert } from "@/components/problem-alert";
-import type { HostKey } from "@/lib/migration-api";
+import { checkSourceHost, checkSourcePort } from "@/lib/migration-api";
+import type { HostKey, MigrationSource } from "@/lib/migration-api";
 import type { MovePhp, PhpChoice } from "@/lib/migration-php";
 import { problemBody } from "@/lib/move-page";
 import type { MoveStep, NoteGroup } from "@/lib/move-page";
@@ -17,8 +19,10 @@ import type { Problem } from "@/NewWebsite";
 // Parts the "Move a website here" pages share: one step of a move as a
 // card (step bar, title, one line, the form, How this works), the stop
 // confirmation, a problem with its next step, a line to copy, the old
-// server's SSH key to pick, the PHP choice for a website whose version
-// this server does not have yet, and what a move leaves out, by part.
+// server's SSH address and key to pick, the PHP choice for a website whose
+// version this server does not have yet, and what a move leaves out, by
+// part. The Email page connects to an old server with them too
+// (email/MailMoveCard.tsx).
 
 export const movePanel = "rounded-lg border border-border bg-card p-4 md:p-6";
 
@@ -155,12 +159,55 @@ export function CopyBlock({ id, label, value }: { id: string; label: string; val
   </div>;
 }
 
+// Where the old server answers over SSH: its name or address and the port.
+// The errors show once the person pressed the button (touched). id begins
+// the ids of the two inputs, which focusFirst goes to.
+export function SSHAddressFields({ id, host, port, onHost, onPort, touched }: { id: string; host: string; port: string; onHost: (value: string) => void; onPort: (value: string) => void; touched: boolean }) {
+  const hostProblem = touched ? checkSourceHost(host) : undefined, portProblem = touched ? checkSourcePort(port) : undefined;
+  return <FieldGroup className="sm:flex-row">
+    <Field data-invalid={Boolean(hostProblem)} className="sm:flex-1">
+      <FieldLabel htmlFor={`${id}-host`}>Old server</FieldLabel>
+      <FieldDescription id={`${id}-host-help`}>Host name or IPv4 address</FieldDescription>
+      <Input id={`${id}-host`} name="host" value={host} onChange={(e) => onHost(e.target.value.trim())} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url" enterKeyHint="next"
+        aria-invalid={Boolean(hostProblem)} aria-describedby={hostProblem ? `${id}-host-help ${id}-host-error` : `${id}-host-help`} data-testid="move-host" />
+      {hostProblem && <FieldError id={`${id}-host-error`}>{hostProblem}</FieldError>}
+    </Field>
+    <Field data-invalid={Boolean(portProblem)} className="sm:max-w-32">
+      <FieldLabel htmlFor={`${id}-port`}>SSH port</FieldLabel>
+      <FieldDescription id={`${id}-port-help`}>Usually 22</FieldDescription>
+      <Input id={`${id}-port`} name="port" value={port} onChange={(e) => onPort(e.target.value.trim())} inputMode="numeric" autoComplete="off" enterKeyHint="go"
+        aria-invalid={Boolean(portProblem)} aria-describedby={portProblem ? `${id}-port-help ${id}-port-error` : `${id}-port-help`} data-testid="move-port" />
+      {portProblem && <FieldError id={`${id}-port-error`}>{portProblem}</FieldError>}
+    </Field>
+  </FieldGroup>;
+}
+
+// The two things a person does on a cPanel server that is reached without a
+// WHM login: run one line there as root, which lets this server's key in,
+// and pick the SSH key that server prints. problem is what the caller shows
+// of a failure, stop its way out.
+export function AddKeyLine({ source, fingerprint, onFingerprint, busy, none, problem, stop, onConfirm }: {
+  source: MigrationSource; fingerprint: string; onFingerprint: (fingerprint: string) => void; busy: boolean; none?: string; problem?: ReactNode; stop: ReactNode; onConfirm: () => void;
+}) {
+  return <>
+    <CopyBlock id="move-install" label="1. Run this as root on the old server" value={source.install_command} />
+    <form onSubmit={(event: FormEvent) => { event.preventDefault(); onConfirm(); }} className="flex flex-col gap-6">
+      <FingerprintChoice keys={source.host_keys} value={fingerprint} onChange={onFingerprint} label="2. Pick the old server's SSH key" none={none} />
+      {problem}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={!fingerprint || busy} data-testid="move-confirm-fp"><ShieldCheck aria-hidden="true" data-icon="inline-start" />{busy ? "Checking…" : "The fingerprint matches"}</Button>
+        {stop}
+      </div>
+    </form>
+  </>;
+}
+
 // The old server's SSH keys as the panel read them, for the person to pick
 // the one the old server prints. Nothing is sent before one is confirmed.
-export function FingerprintChoice({ keys, value, onChange, label }: { keys: HostKey[]; value: string; onChange: (fingerprint: string) => void; label: string }) {
+export function FingerprintChoice({ keys, value, onChange, label, none = "Stop the move." }: { keys: HostKey[]; value: string; onChange: (fingerprint: string) => void; label: string; none?: string }) {
   return <RadioGroup value={value} onValueChange={(next) => onChange(String(next))} aria-labelledby="move-fp-legend" aria-describedby="move-fp-help">
     <div id="move-fp-legend" className="text-sm font-medium">{label}</div>
-    <p id="move-fp-help" className="text-sm">On the old server, run <code translate="no">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> and pick the same line. None matches? Stop the move.</p>
+    <p id="move-fp-help" className="text-sm">On the old server, run <code translate="no">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> and pick the same line. None matches? {none}</p>
     {keys.map((key) => <FieldLabel key={key.fingerprint} htmlFor={`fp-${key.type}`}>
       <Field orientation="horizontal">
         <RadioGroupItem value={key.fingerprint} id={`fp-${key.type}`} data-testid={`move-fp-${key.type}`} />

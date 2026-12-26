@@ -98,6 +98,45 @@ refused() {
   if [ "$status" -eq 1 ]; then pass "$what"; else fail "$what (exit $status: $(tail -1 <<<"$out"))"; fi
 }
 
+# absent WHAT WORDS PLACE...: no line of the file WORDS is in any of the places.
+# A place is a file, a folder with all in it, "journal" (this boot's) or
+# "old-log" (what the old server's sshd logged). A search that does not work, or
+# looks at nothing, is no proof: WHAT fails and says so. What was found is not
+# printed.
+absent() {
+  local what="$1" words="$2" place said="" out status
+  shift 2
+  [ -s "$words" ] || said="there is nothing to look for in $words"
+  for place in "$@"; do
+    out=""
+    case "$place" in
+      journal)
+        journalctl -b --no-pager -o cat 2>/dev/null | grep -qFf "$words" 2>/dev/null
+        status="${PIPESTATUS[*]}"
+        ;;
+      old-log)
+        podman exec "$CTR" cat /var/log/sshd-proof.log 2>/dev/null | grep -qFf "$words" 2>/dev/null
+        status="${PIPESTATUS[*]}"
+        ;;
+      *)
+        out="$(LC_ALL=C grep -rqFf "$words" -- "$place" 2>&1)"
+        status="0 $?"
+        # A file may go while grep looks. It says 2 then, as for an error, but
+        # what is gone holds nothing.
+        if [ "$status" = "0 2" ] && [ -d "$place" ] && ! grep -qv ': No such file or directory$' <<<"$out"; then status="0 1"; fi
+        if [ -f "$place" ] && [ ! -s "$place" ]; then out="it is empty" status=empty; fi
+        ;;
+    esac
+    case "$status" in
+      "0 1") ;;
+      *" 0") said="it is in $place" ;;
+      *) said="the search of $place did not work ($status) $(head -1 <<<"$out")" ;;
+    esac
+    [ -z "$said" ] || break
+  done
+  if [ -z "$said" ]; then pass "$what"; else fail "$what: $said"; fi
+}
+
 # standin DIR USER DOMAIN SECOND: writes what the stand-in answers, and the
 # secrets it answers with, to DIR.
 standin() {
@@ -299,7 +338,8 @@ OLD
 # OTHERS messages here are not from there.
 same() {
   local box="$1" others="$2"
-  old_list "$box" | grep -vFf "$WORK/deleted" > "$WORK/$box.old"
+  old_list "$box" > "$WORK/$box.list" || { fail "$box is read on the old server"; return; }
+  grep -vFf "$WORK/deleted" "$WORK/$box.list" > "$WORK/$box.old"
   client dump "$box@$(kept domain)" "$(password_of "$box")" > "$WORK/$box.here"
   tail -1 "$WORK/$box.here" | grep -qx end || { fail "$box is read here"; return; }
   if python3 - "$WORK/$box.old" "$WORK/$box.here" "$others" <<'PY'; then pass "$box: each message is here once, whole, in its folder, with its flags and date"; else fail "$box: each message is here once, whole, in its folder, with its flags and date"; fi
@@ -431,7 +471,13 @@ ask() { runuser -u sifpanel -- curl -s --max-time 60 --unix-socket "$SOCKET" "ht
 fact() { sed -n "$1p" "$WORK/driven" | python3 -c 'import json,sys; v=json.load(sys.stdin)
 for name in sys.argv[1].split("."): v = v.get(name) if isinstance(v, dict) else None
 print(v)' "$2" 2>/dev/null; }
-units() { systemctl list-units --all --plain --no-legend 'sifruno-mailcopy-*' | awk '{print $1}'; }
+# units: the units of sifruno-mailcopy, or that they are not known: most ask
+# for this to find that there is none.
+units() {
+  local all
+  all="$(systemctl list-units --all --plain --no-legend 'sifruno-mailcopy-*')" || { echo "systemctl does not say"; return; }
+  awk '{print $1}' <<<"$all"
+}
 
 # watch_program: notes in $WORK/program what root can see of each run of
 # sifruno-mailcopy, until it is ended.
@@ -540,7 +586,7 @@ PY
 # key that the mailbox had when it was brought. Its own word for a wrong
 # password is waited for: a key that works is refused much, but not that.
 # shellcheck disable=SC2317,SC2329 # called by the parts below
-key_opens() { client read "$1@$(kept domain)" "$WORK/key-$1" > "$WORK/said" 2>&1; [ "$?" -lt 2 ] && ! grep -q AUTHENTICATIONFAILED "$WORK/said"; }
+key_opens() { client read "$1@$(kept domain)" "$WORK/key-$1" > "$WORK/said" 2>&1; [ "$?" -lt 2 ] && [ "$(grep -c AUTHENTICATIONFAILED "$WORK/said")" = 0 ]; }
 # shellcheck disable=SC2317,SC2329 # called by the parts below
 key_refused() { client read "$1@$(kept domain)" "$WORK/key-$1" > "$WORK/said" 2>&1; [ "$?" -eq 1 ] && grep -q AUTHENTICATIONFAILED "$WORK/said"; }
 # keep_key ID NAME: notes the mailbox's copy key, to try it later.
@@ -550,7 +596,7 @@ keep_key() {
 }
 # cut_loose CONNECTION: the way to the old server is gone, on both ends.
 cut_loose() {
-  check "the old server's root has none of Sifruno's keys" in_ctr "! grep -q sifruno-migration /root/.ssh/authorized_keys"
+  check "the old server's root has none of Sifruno's keys" in_ctr "test \"\$(grep -c sifruno-migration /root/.ssh/authorized_keys)\" = 0"
   check "and this server keeps nothing of that connection" test ! -e "$STATE/migrate/$1"
 }
 
@@ -595,9 +641,14 @@ seen() { nsenter -t "$(pgrep -x sifruno | head -1)" -m -- dig +short +time=5 +tr
 # no_denials: SELinux denied nothing to what is ours since the proof began,
 # nor to systemd what it was to take from a service (mailCopyWire).
 no_denials() {
-  local denials
+  local all denials
   # shellcheck disable=SC2046 # a date and a time
-  denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $(kept started) 2>/dev/null | grep 'denied' | grep -E 'stalwart|sifruno|hostbroker|tcontext=[a-z_]+:system_r:(initrc|unconfined_service)_t' || true)"
+  if ! all="$(LC_ALL=C ausearch --input-logs -m AVC,USER_AVC -ts $(kept started) 2>&1)" && ! grep -qF '<no matches>' <<<"$all"; then
+    # It answers 1 also when it cannot search.
+    fail "the audit log is searched for what SELinux denied: $(tail -1 <<<"$all")"
+    return
+  fi
+  denials="$(grep 'denied' <<<"$all" | grep -E 'stalwart|sifruno|hostbroker|tcontext=[a-z_]+:system_r:(initrc|unconfined_service)_t')"
   [ -z "$denials" ] || printf '%s\n' "$denials" | head -5 | sed 's/^/  /'
   check "SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy" test "$(getenforce)/$denials" = "Enforcing/"
 }
@@ -609,11 +660,11 @@ nowhere() {
   local dir
   dir="$(kept dir)"
   check "the search finds the hashes where they are, on the old server" bash -c "podman exec $CTR cat '/home/$(kept user)/etc/$(kept domain)/shadow' | grep -qFf '$WORK/secrets'"
-  check "no password and no hash is in the broker's state" bash -c "! grep -rqsFf '$WORK/secrets' '$STATE' /run/sifruno-broker /etc/sifruno"
-  check "nor in the panel's state and log" bash -c "! grep -rqsFf '$WORK/secrets' '$dir'"
-  check "nor in the journal and the logs, the mail server's too" bash -c "! journalctl -b --no-pager -o cat | grep -qFf '$WORK/secrets' && ! grep -rqsFf '$WORK/secrets' /var/log"
-  check "nor in a temporary file" bash -c "! grep -rqsFf '$WORK/secrets' /tmp /var/tmp"
-  check "nor in what the old server logged" bash -c "! podman exec $CTR cat /var/log/sshd-proof.log | grep -qFf '$WORK/secrets'"
+  absent "no password and no hash is in the broker's state" "$WORK/secrets" "$STATE" /run/sifruno-broker /etc/sifruno
+  absent "nor in the panel's state and log" "$WORK/secrets" "$dir"
+  absent "nor in the journal and the logs, the mail server's too" "$WORK/secrets" journal /var/log
+  absent "nor in a temporary file" "$WORK/secrets" /tmp /var/tmp
+  absent "nor in what the old server logged" "$WORK/secrets" old-log
 }
 
 case "${1:-}" in
@@ -730,7 +781,7 @@ case "${1:-}" in
     echo "  the old server was asked, among $(grep -c . "$WORK/samples") lines of processes and control groups:"
     grep -oE '/usr/(sbin/runuser -u [a-z0-9]+ -- /usr/bin/(head|find) .*|local/cpanel/bin/uapi .*Email.*)' "$WORK/samples" | sort -u | head -4 | cut -c1-200 | sed 's/^/    /'
     cat "$WORK/given" >> "$WORK/secrets"
-    check "no password and no hash was in a process's arguments or in systemd-cgls" bash -c "test -s '$WORK/samples' && ! grep -qFf '$WORK/secrets' '$WORK/samples'"
+    absent "no password and no hash was in a process's arguments or in systemd-cgls" "$WORK/secrets" "$WORK/samples"
     nowhere
 
     check "each mailbox has a key for its old mail, root's alone" test "$(stat -c '%U:%G %a' "$STATE/mailmove/$id"/{info,sales,former}/key 2>/dev/null | sort -u)" = "root:root 600"
@@ -742,7 +793,7 @@ case "${1:-}" in
     refused "it cannot send mail" client submit "info@$domain" "$WORK/copy-key" "sales@$domain"
     check "the person sees the added message" bash -c "grep -qF 'an old message' <<<\"\$0\"" "$(client read "info@$domain" "$WORK/old/info")"
     check "with the person's own password the same three work" test "$(client add "info@$domain" "$WORK/old/info" --subject "a newer message")" = "add OK, read OK, delete OK"
-    check "the key is in no process's arguments and in no log" bash -c "! grep -qFf '$WORK/copy-key' '$WORK/samples' && ! journalctl -b --no-pager -o cat | grep -qFf '$WORK/copy-key' && ! grep -rqsFf '$WORK/copy-key' '$(kept dir)' /var/log"
+    absent "the key is in no process's arguments and in no log" "$WORK/copy-key" "$WORK/samples" journal "$(kept dir)" /var/log
     no_denials
     ;;
   copied)
@@ -811,9 +862,10 @@ assert all(set(m) == {"folder", "date", "bytes", "reason"} for m in left)' "$WOR
     printf '%s\n' "$seen" | cut -c1-300 | head -5 | sed 's/^/  /'
     check "the script ran as the website's user" test "$(stat -c %U "/home/$site_user/public_html/sifruno-proof.out")" = "$site_user"
     check "and saw neither the stage nor the unit's folder nor into the program" test "$(sort -u "$WORK/php")" = "looked and saw: nothing"
-    check "on this server the unit's folder holds nothing" test -z "$(ls -A /run/sifruno-mail 2>/dev/null)"
+    # shellcheck disable=SC2016 # the shell that check starts expands them
+    check "on this server the unit's folder holds nothing" bash -c '[ ! -e /run/sifruno-mail ] || { held="$(ls -A /run/sifruno-mail)" && [ -z "$held" ]; }'
     rm -f "/home/$site_user/public_html/sifruno-proof.php" "/home/$site_user/public_html/sifruno-proof.out"
-    check "the copy key is not in the program's arguments or environment, nor in any log" bash -c "test -s '$WORK/program' && ! grep -qFf '$WORK/copy-key' '$WORK/program' && ! journalctl -b --no-pager -o cat | grep -qFf '$WORK/copy-key' && ! grep -rqsFf '$WORK/copy-key' '$(kept dir)' /var/log"
+    absent "the copy key is not in the program's arguments or environment, nor in any log" "$WORK/copy-key" "$WORK/program" journal "$(kept dir)" /var/log
     nowhere
     no_denials
     step
@@ -839,7 +891,8 @@ box.logout()
 PY
     check "a mail program deleted one message that was copied" test "$(grep -cE '^[0-9a-f]{64}$' "$WORK/deleted")" = 1
     client dump "info@$domain" "$WORK/old/info" > "$WORK/info.here"
-    check "it is gone here" bash -c "tail -1 '$WORK/info.here' | grep -qx end && ! grep -qFf '$WORK/deleted' '$WORK/info.here'"
+    check "the mailbox is read here again" test "$(tail -1 "$WORK/info.here")" = end
+    absent "it is gone here" "$WORK/deleted" "$WORK/info.here"
     old_list info > "$WORK/info.old"
     check "and is still on the old server" grep -qFf "$WORK/deleted" "$WORK/info.old"
     date +%s > "$WORK/since"
@@ -865,7 +918,7 @@ assert at.timestamp() >= int(open(sys.argv[4]).read())' "$WORK/brought" "$name" 
     python3 -c 'import json, sys; [print("  " + m["name"] + ": " + json.dumps(m.get("copy"))) for m in json.load(open(sys.argv[1]))["mailboxes"]]' "$WORK/brought"
     same info 2
     same former 0
-    check "the message that was deleted here did not come back" bash -c "test -s '$WORK/deleted' && ! grep -qFf '$WORK/deleted' '$WORK/info.here'"
+    absent "the message that was deleted here did not come back" "$WORK/deleted" "$WORK/info.here"
     step
     ;;
   old-dns)
@@ -899,8 +952,8 @@ assert all(m["finish"] == "done" and "copy_until" not in m for m in boxes)' "$WO
       echo "    it says: $(tail -1 "$WORK/said")"
     done
     echo "  the broker keeps: $(cd "$STATE/mailmove/$id" 2>/dev/null && find . -mindepth 1 -type f | sort | paste -sd ' ' -)"
-    check "the broker keeps the reports of the copies, and nothing else" bash -c "test -z \"\$(find '$STATE/mailmove/$id' -mindepth 2 ! \\( -type f -name copy \\))\""
-    check "no copy key is anywhere in its state, in the panel's or in a log" bash -c "test -s '$WORK/keys' && ! grep -rqsFf '$WORK/keys' '$STATE' '$(kept dir)' /var/log && ! journalctl -b --no-pager -o cat | grep -qFf '$WORK/keys'"
+    check "the broker keeps the reports of the copies, and nothing else" test "$(cd "$STATE/mailmove/$id" && find . -mindepth 2 | sort | paste -sd ' ' -)" = "./former/copy ./info/copy ./sales/copy"
+    absent "no copy key is anywhere in its state, in the panel's or in a log" "$WORK/keys" "$STATE" "$(kept dir)" /var/log journal
     ask "$id/mail-move/report/info" > "$WORK/report"
     check "the report still names the two that were not copied" python3 -c '
 import json, sys

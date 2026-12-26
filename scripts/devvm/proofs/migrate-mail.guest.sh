@@ -152,13 +152,14 @@ step() {
   [ -z "${1:-}" ] || echo "# $1"
 }
 
-# start_broker: the broker of this checkout, as the installed one runs.
+# start_broker: the broker of this checkout, as the installed one runs, with
+# a folder for its socket that goes when it ends, also when it was killed.
 start_broker() {
   local ols_user
   ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
   systemctl stop sifruno-broker-proof 2>/dev/null
   systemctl reset-failed sifruno-broker-proof 2>/dev/null
-  systemd-run --quiet --unit sifruno-broker-proof --collect \
+  systemd-run --quiet --unit sifruno-broker-proof --collect --property=RuntimeDirectory=sifruno-broker --property=RuntimeDirectoryMode=0755 \
     "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"
   # The broker answers the panel's user alone, and hangs up on everybody else.
   for _ in $(seq 1 120); do runuser -u sifpanel -- curl -s -o /dev/null --max-time 10 --unix-socket "$SOCKET" http://unix/ && return; sleep 1; done
@@ -397,7 +398,7 @@ units() { systemctl list-units --all --plain --no-legend 'sifruno-mailcopy-*' | 
 # sifruno-mailcopy, until it is ended.
 watch_program() {
   cat > "$WORK/watch.py" <<'PY'
-import json, os, pwd, subprocess, time
+import json, os, subprocess, time
 seen = set()
 def read(pid, name):
     with open(f"/proc/{pid}/{name}", "rb") as f:
@@ -411,18 +412,18 @@ while True:
             uid = int(status["Uid"].split()[0])
             unit = read(pid, "cgroup").rsplit("/", 1)[1]
             mount = [line.split() for line in read(pid, "mountinfo").splitlines() if " /run/sifruno-mail " in line]
-            one = {"uid": uid, "user": pwd.getpwuid(uid).pw_name, "unit": unit, "args": read(pid, "cmdline"), "environment": read(pid, "environ"),
+            one = {"uid": uid, "unit": unit, "args": read(pid, "cmdline"), "environment": read(pid, "environ"),
                    "capabilities": status["CapEff"].strip(), "no_new_privileges": status["NoNewPrivs"].strip(), "groups": status["Groups"].split(),
                    "selinux": read(pid, "attr/current"), "folder": sorted(os.listdir(f"/proc/{pid}/root/run/sifruno-mail")), "mount": mount[0][5] if mount else ""}
             seen.add(pid)
             print(json.dumps(one), flush=True)
             shown = subprocess.run(["systemctl", "show", unit, "-p", "DynamicUser,MemoryMax,TasksMax,LimitCORE,RuntimeMaxUSec,IPAddressAllow,IPAddressDeny,RestrictAddressFamilies"], capture_output=True, text=True).stdout
             print(json.dumps({"unit": unit, "shown": shown.split()}), flush=True)
-        except (OSError, KeyError, ValueError, IndexError):
-            pass
+        except (OSError, IndexError):
+            pass # it has ended meanwhile
     time.sleep(0.02)
 PY
-  setsid nohup python3 "$WORK/watch.py" > "$WORK/program" 2> /dev/null < /dev/null &
+  setsid nohup python3 "$WORK/watch.py" > "$WORK/program" 2>&1 < /dev/null &
   echo "$!" > "$WORK/watcher"
 }
 # program_facts ID: says what watch_program saw, and whether that is right.
@@ -433,11 +434,11 @@ import json, pwd, re, sys
 lines = [json.loads(line) for line in open(sys.argv[1])]
 runs, shown = [one for one in lines if "uid" in one], {one["unit"]: dict(f.split("=", 1) for f in one["shown"] if "=" in f) for one in lines if "shown" in one}
 one = runs[-1]
-print(f"{len(runs)} runs, the last as {one['user']} ({one['uid']}) in {one['unit']}, SELinux {one['selinux']}, with {' '.join(one['folder'])} in its folder ({one['mount']})")
+print(f"{len(runs)} runs, the last as user {one['uid']} in {one['unit']}, SELinux {one['selinux']}, with {' '.join(one['folder'])} in its folder ({one['mount']})")
 print(f"its unit: {' '.join(f'{k}={v}' for k, v in sorted(shown.get(one['unit'], {}).items()))}")
-users = {account.pw_name for account in pwd.getpwall()}
+users = {account.pw_uid for account in pwd.getpwall()}
 for one in runs:
-    assert 61184 <= one["uid"] <= 65519 and one["user"] not in users, one["user"]
+    assert 61184 <= one["uid"] <= 65519 and one["uid"] not in users, one["uid"]
     assert re.fullmatch(r"sifruno-mailcopy-[0-9a-f]{16}\.service", one["unit"]), one["unit"]
     assert one["args"] == sys.argv[3], "its arguments"
     assert one["capabilities"] == "0" * 16 and one["no_new_privileges"] == "1", one["capabilities"]
@@ -482,11 +483,12 @@ PHP
   echo "$!" > "$WORK/looker"
 }
 
-# no_denials: SELinux denied nothing to what is ours since the proof began.
+# no_denials: SELinux denied nothing to what is ours since the proof began,
+# nor to systemd what it was to take from a service (mailCopyWire).
 no_denials() {
   local denials
   # shellcheck disable=SC2046 # a date and a time
-  denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $(kept started) 2>/dev/null | grep 'denied' | grep -E 'stalwart|sifruno|hostbroker' || true)"
+  denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $(kept started) 2>/dev/null | grep 'denied' | grep -E 'stalwart|sifruno|hostbroker|tcontext=[a-z_]+:system_r:(initrc|unconfined_service)_t' || true)"
   [ -z "$denials" ] || printf '%s\n' "$denials" | head -5 | sed 's/^/  /'
   check "SELinux is enforcing, and denied nothing to the mail server, the broker or sifruno-mailcopy" test "$(getenforce)/$denials" = "Enforcing/"
 }

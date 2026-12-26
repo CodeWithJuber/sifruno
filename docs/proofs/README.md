@@ -765,6 +765,7 @@ Not run: a real domain's zone file from a live cPanel or Cloudflare account, and
 
 Run 2026-12-25 and 2026-12-26 with `scripts/devvm/proof.sh migrate-cpanel` against the stand-in, not cPanel: a container with sshd, Apache, MariaDB and scripts that print the answers of cPanel's public documentation. Each move kept the old server's zone file with the website, for "Records from the old server" on its Domains and SSL page, and changed no DNS record.
 
+- Over root SSH (no word after `migrate-cpanel`): a move of a whole website with the page comparison, protected and closed folders, a directive that is refused, a database with a trigger whose copy is undone, a folder swapped for a link during the copy, a hard link to a root-only file, seven moves in a row, and API tokens refused. 200 checks passed, none failed: [ssh.txt](migrate-dns-vm/ssh.txt). Two runs before it did not count: one failed a page comparison by timeout while this machine was busy with tests, and one was cut off by a restart of the machine at its 198th check.
 - With the old server's WHM login (`whm`): WHM was asked for the zone, and the panel keeps it as WHM gave it. 75 checks passed, none failed: [whm.txt](migrate-dns-vm/whm.txt).
 - From a cPanel backup file (`archive`): the zone comes from the file. 82 checks passed, none failed: [backup-file.txt](migrate-dns-vm/backup-file.txt).
 - With the old certificate (`cert`): where the old server refuses the zone, the move finishes and a note says so and what to do. 98 checks passed, none failed: [certificate.txt](migrate-dns-vm/certificate.txt).

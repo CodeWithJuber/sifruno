@@ -293,6 +293,16 @@ class Fake(m.Jmap):
         self.kinds["Role"] = {"r1": {"id": "r1", "description": "User"}}
         self.kinds["Authentication"]["singleton"]["defaultUserRoleIds"] = {"r1": True}
         self.kinds["MtaRoute"] = {"m1": {"id": "m1", "@type": "Mx", "ipLookupStrategy": "v4ThenV6"}, "m2": {"id": "m2", "@type": "Local"}}
+        self.kinds["MtaVirtualQueue"] = {"q1": {"id": "q1", "name": "local", "threadsPerNode": 25}, "q2": {"id": "q2", "name": "remote", "threadsPerNode": 50}}
+        # Its own limits only where a kind has none yet.
+        empty = [kind for kind in ("MtaInboundThrottle", "MtaQueueQuota") if not self.kinds.get(kind)]
+        for kind, ident, value in (
+            ("MtaInboundThrottle", "s1", {"description": "Sender IP throttle", "key": {"remoteIp": True}, "match": {"match": {}, "else": "true"}, "rate": {"count": 5, "period": 1000}}),
+            ("MtaInboundThrottle", "s2", {"description": "Sender address to recipient throttle", "key": {"senderDomain": True, "rcpt": True}, "match": {"match": {}, "else": "true"}, "rate": {"count": 25, "period": 3600000}}),
+            ("MtaQueueQuota", "s1", {"description": "Global queue quota", "key": {}, "match": {"match": {}, "else": ""}, "messages": 100000, "size": 10 << 30}),
+        ):
+            if kind in empty:
+                self.kinds.setdefault(kind, {})[ident] = dict(value, id=ident, enable=True)
         self.kinds["SpamRule"] = {"s1": {"id": "s1"}}
         self.kinds["HttpLookup"] = {"h1": {"id": "h1", "enable": True}}
         self.kinds["Task"] = {}
@@ -388,9 +398,18 @@ print(json.dumps({"first": first, "second": second[0], "third": third, "early": 
     ["rcptDomain", "(source == 'unauthenticated' || source == 'dmarc_pass') && !is_local_domain(rcpt_domain)", 1000, 3600000],
   ]);
   assert.deepEqual(list("MtaInboundThrottle").map((t) => [Object.keys(t.key), t.match.else, t.rate.count, t.rate.period]), [
+    [["remoteIp"], "!contains(['127.0.0.1'], remote_ip)", 5, 1000],
     [["rcpt", "remoteIp"], "local_port == 25", 200, 3600000],
     [["rcptDomain", "remoteIp"], "local_port == 25 && contains(rcpt, '+')", 200, 3600000],
   ], "never by the address alone: anyone could then hold up a mailbox's mail");
+
+  // One website or one address cannot fill the queue all share.
+  assert.deepEqual(list("MtaQueueQuota").map((q) => [q.enable, Object.keys(q.key).join(), q.match?.else, q.messages, q.size]), [
+    [true, "", undefined, 100000, 10 * 2 ** 30],
+    [true, "senderDomain", "source == 'authenticated' && !is_empty(rcpt)", 20000, 2 ** 31],
+    [true, "rcpt", "!is_empty(rcpt)", null, 2 ** 30],
+  ]);
+  assert.deepEqual(list("MtaVirtualQueue").map((q) => [q.name, q.threadsPerNode]), [["local", 25], ["remote", 500]]);
 
   const own = list("Domain").find((d) => d.name === "panel.sifruno.internal");
   assert.equal(own.enable, false);
@@ -415,25 +434,27 @@ print(json.dumps({"first": first, "second": second[0], "third": third, "early": 
   for (const line of out.sets) assert.doesNotMatch(line, /^x:(Domain|Account|Certificate|DkimSignature)\/set .*"destroy"/);
 });
 
-test("setup turns off Stalwart's limit by sender and recipient, also on a server that is set up", () => {
+test("setup turns off Stalwart's limit by sender and recipient, also on a server that is set up, which gets the limits of a new one", () => {
   const { out } = python(String.raw`
+def limits():
+    return sorted([t["description"], t["match"]["else"], t["rate"], t["enable"]] for t in fake.kinds["MtaInboundThrottle"].values()) + \
+           sorted([q["description"], q["messages"], q["size"], q["enable"]] for q in fake.kinds["MtaQueueQuota"].values())
 rounds(); fake.start(); rounds()
-stock = {
-    "s1": {"id": "s1", "enable": True, "description": "Sender IP throttle", "key": {"remoteIp": True}, "rate": {"count": 5, "period": 1000}},
-    "s2": {"id": "s2", "enable": True, "description": "Sender address to recipient throttle", "key": {"senderDomain": True, "rcpt": True}, "rate": {"count": 25, "period": 3600000}},
-}
-fake.kinds.setdefault("MtaInboundThrottle", {}).update(stock)
+new = limits()
+fake.kinds["MtaInboundThrottle"].clear(); fake.kinds["MtaQueueQuota"].clear(); fake.start()
+stock = [l[0] for l in limits()]
 first = rounds()
-print(json.dumps({"first": first[0], "again": rounds(), "on": [fake.kinds["MtaInboundThrottle"][k]["enable"] for k in ("s1", "s2")]}))`);
-  assert.deepEqual(out, { first: [], again: [[], 0], on: [true, false] });
+off = fake.kinds["MtaInboundThrottle"]["s2"]["enable"]
+print(json.dumps({"stock": stock, "first": first[0], "again": rounds(), "off": off, "same": [l for l in limits() if l[-1]] == new}))`);
+  assert.deepEqual(out, { stock: ["Sender IP throttle", "Sender address to recipient throttle", "Global queue quota"], first: [], again: [[], 0], off: false, same: true });
 });
 
 test("setup keeps the server's own address clear of the limits for one sender outside", () => {
   const { out } = python(String.raw`
 fake.kinds["AllowedIp"] = {"a0": {"id": "a0", "address": "192.0.2.77", "reason": "the office"}}
-fake.kinds["MtaInboundThrottle"] = {"s1": {"id": "s1", "enable": True, "description": "Sender IP throttle", "match": {"match": {}, "else": "true"}}}
 def state():
-    return [sorted(a["address"] for a in fake.kinds["AllowedIp"].values()), fake.kinds["MtaInboundThrottle"]["s1"]["match"]["else"]]
+    return [sorted(a["address"] for a in fake.kinds["AllowedIp"].values()),
+            next(t for t in fake.kinds["MtaInboundThrottle"].values() if t["description"] == "Sender IP throttle")["match"]["else"]]
 options.own_ips = m.addresses("10.0.0.5,203.0.113.10")
 rounds(); fake.start(); rounds()
 said = {"behind NAT": state(), "again": rounds()[1]}
@@ -514,12 +535,12 @@ print(json.dumps({"new": new[1], "older": said(), "again": said(), "kept": key =
                   "has": sorted(p for p in role["enabledPermissions"] if "MailingList" in p),
                   "expn": fake.kinds["MtaExtensions"]["singleton"]["expn"], "limits": [len(fake.kinds[k]) for k in ("MtaOutboundThrottle", "MtaInboundThrottle")]}))`);
   assert.doesNotMatch(out.new, /role/, "a new server's role is not reported as a change");
-  assert.deepEqual(out.older, [[[], 5], "The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate\n"]);
+  assert.deepEqual(out.older, [[[], 6], "The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate\n"]);
   assert.deepEqual(out.again, [[[], 0], ""], "a second run changes nothing");
   assert.equal(out.kept, true, "the broker's key stays");
   assert.deepEqual(out.has, ["Create", "Destroy", "Get", "Query", "Update"].map((verb) => `sysMailingList${verb}`));
   assert.deepEqual(out.expn, { match: {}, else: "false" });
-  assert.deepEqual(out.limits, [2, 2]);
+  assert.deepEqual(out.limits, [2, 3]);
 });
 
 test("setup stops at a change Stalwart refuses, although the answer is HTTP 200", () => {

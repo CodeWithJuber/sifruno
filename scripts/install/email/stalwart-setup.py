@@ -55,7 +55,8 @@ FORWARDED = "Sifruno: messages an hour from outside passed on to one receiving d
 FLOOD = "Sifruno: messages an hour from one server outside to one address"
 TAGGED = "Sifruno: messages an hour from one server outside to the +word addresses of one domain"
 RECOVERY_PORT = 18099
-HOUR = 3600 * 1000
+SECOND = 1000
+HOUR = 3600 * SECOND
 DAY = 24 * HOUR
 
 # What the broker's role adds to the built-in User role. Stalwart lets a
@@ -238,6 +239,42 @@ def bring(jmap, kind, have, want):
     return bool(fields)
 
 
+# What can hold up mail on a new Stalwart 1.3.2, read from a fresh server. This
+# is one address with many websites behind it; Stalwart's numbers suit a
+# server for one organisation.
+#
+# Changed, for the reason that stands with each:
+#   25 messages an hour from one sender's domain to one address: off
+#   5 connections a second from one address: not for this server's own
+#   the bans below: never for this server's own address
+#   35 unknown addresses a day, then shut out: 200 an hour
+#   10 messages a connection: 1,000
+#   100,000 messages or 10 GiB in the queue: with a share for each website
+#     and each address
+#   50 messages leaving at a time: 500
+#
+# Kept, since no ordinary mail is lost or held up for long by them:
+#   5 connections a second from one server outside: it comes back by itself
+#   100 recipients a message: a mail server sends the rest in a second one, a
+#     mail program says so
+#   5 unknown addresses and 3 wrong passwords a connection, 5 seconds each
+#   100 wrong passwords a day from one address, then shut out for an hour: an
+#     office whose phone keeps an old password cannot reach its mailboxes for
+#     that long; mail from elsewhere goes on
+#   30 unreadable commands or 150 connections of over ten minutes a day, then
+#     shut out for a day: no mail server does either
+#   10 minutes and 250 MB a connection, 5 minutes of silence, 100 MB a message
+#     and 75 MB for a mailbox, 50 servers on the way (a loop)
+#   25 messages at a time into the mailboxes here, 16 bounces, 8 reports: a
+#     silent server holds up other bounces at most
+#   16 IMAP connections and 2,000 requests a minute for one mailbox, 8,192
+#     connections in all; the limits for HTTP, which only the broker uses
+# There is no limit on mail that leaves and no greylisting until one is set.
+#
+# Stalwart makes its own limits at its first normal start, and only for a kind
+# that has none yet. Those that count here are therefore set by name below, so
+# that a new server and one set up long ago have the same.
+
 # A new Stalwart takes 25 messages an hour from one sender's domain to one
 # address, on every port and over all sending servers together. That is
 # ordinary mail: Gmail's to a busy mailbox, a contact form's to the website's
@@ -252,17 +289,53 @@ PER_SENDER = "Sender address to recipient throttle"
 # protected no password from a website here: loopback never gets one.
 PER_SECOND = "Sender IP throttle"
 OWN_ADDRESS = "Sifruno: this server's own address"
+# All websites share one queue: 100,000 messages or 10 GiB. Once it is full,
+# Stalwart refuses everyone's mail, also mail that comes in, and a message
+# can wait three days. So one website has a fifth of it, about what leaves in
+# those days at 300 an hour, and one address a tenth of its size: mail for a
+# full mailbox waits in it as well. The rcpt in the first match is needed:
+# Stalwart 1.3.2 passes a rule over that has a sender's key and names none.
+WHOLE_QUEUE = "Global queue quota"
+WEBSITE_SHARE = "Sifruno: one website's mail in the queue"
+ADDRESS_SHARE = "Sifruno: mail in the queue for one address"
+# 50 messages leave at a time, and one waits up to five minutes for a server
+# that says nothing: 50 of those from one website held up everyone's. That
+# many more than one website sends in an hour cost about 40 MB of memory.
+SLOTS = 500
+
+
+def shares(jmap):
+    """The queue all share, and what one website or one address may take of it."""
+    for description, keys, match, messages, size in (
+        (WHOLE_QUEUE, (), None, 100000, 10 << 30),
+        (WEBSITE_SHARE, ("senderDomain",), "source == 'authenticated' && !is_empty(rcpt)", 20000, 2 << 30),
+        (ADDRESS_SHARE, ("rcpt",), "!is_empty(rcpt)", None, 1 << 30),
+    ):
+        want = {
+            "enable": True,
+            "description": description,
+            "key": {key: True for key in keys},
+            "messages": messages,
+            "size": size,
+        }
+        if match:
+            want["match"] = expression(match)
+        present = [q for q in jmap.all("MtaQueueQuota") if q.get("description") == description]
+        if present:
+            bring(jmap, "MtaQueueQuota", present[0], want)
+        else:
+            jmap.create("MtaQueueQuota", want)
+    for queue in jmap.all("MtaVirtualQueue"):
+        if queue.get("name") == "remote":
+            bring(jmap, "MtaVirtualQueue", queue, {"threadsPerNode": SLOTS})
 
 
 def own_limits(jmap, own_ips):
-    """Changes the limits a new Stalwart starts with where they would hold up
-    ordinary mail."""
-    here = ", ".join("'%s'" % ip for ip in ["127.0.0.1"] + own_ips)
+    """Turns off the limit that holds up ordinary mail, and keeps this server's
+    own address from being shut out."""
     for throttle in jmap.all("MtaInboundThrottle"):
         if throttle.get("description") == PER_SENDER:
             bring(jmap, "MtaInboundThrottle", throttle, {"enable": False})
-        elif throttle.get("description") == PER_SECOND:
-            bring(jmap, "MtaInboundThrottle", throttle, {"match": expression("!contains([%s], remote_ip)" % here)})
 
     # Entries the administrator made stay, and one of ours goes with the
     # address it names.
@@ -282,6 +355,7 @@ def converge(jmap, options):
     for kind, want in singletons(options).items():
         bring(jmap, kind, jmap.one(kind), want)
     own_limits(jmap, options.own_ips)
+    shares(jmap)
 
     # The service's own log goes to the journal, not to a folder of files.
     tracers = jmap.all("Tracer")
@@ -345,19 +419,21 @@ def converge(jmap, options):
     # could therefore hold up all mail for any mailbox. Mail for team+word@
     # reaches team@, and each word would count as an address of its own, so
     # those are counted together for a domain.
+    here = ", ".join("'%s'" % ip for ip in ["127.0.0.1"] + options.own_ips)
     throttles = [
-        ("MtaOutboundThrottle", THROTTLE, ("senderDomain",), "source == 'authenticated'", 300),
-        ("MtaOutboundThrottle", FORWARDED, ("rcptDomain",), "(source == 'unauthenticated' || source == 'dmarc_pass') && !is_local_domain(rcpt_domain)", 1000),
-        ("MtaInboundThrottle", FLOOD, ("rcpt", "remoteIp"), "local_port == 25", 200),
-        ("MtaInboundThrottle", TAGGED, ("rcptDomain", "remoteIp"), "local_port == 25 && contains(rcpt, '+')", 200),
+        ("MtaInboundThrottle", PER_SECOND, ("remoteIp",), "!contains([%s], remote_ip)" % here, 5, SECOND),
+        ("MtaOutboundThrottle", THROTTLE, ("senderDomain",), "source == 'authenticated'", 300, HOUR),
+        ("MtaOutboundThrottle", FORWARDED, ("rcptDomain",), "(source == 'unauthenticated' || source == 'dmarc_pass') && !is_local_domain(rcpt_domain)", 1000, HOUR),
+        ("MtaInboundThrottle", FLOOD, ("rcpt", "remoteIp"), "local_port == 25", 200, HOUR),
+        ("MtaInboundThrottle", TAGGED, ("rcptDomain", "remoteIp"), "local_port == 25 && contains(rcpt, '+')", 200, HOUR),
     ]
-    for kind, description, keys, match, count in throttles:
+    for kind, description, keys, match, count, period in throttles:
         throttle = {
             "enable": True,
             "description": description,
             "key": {key: True for key in keys},
             "match": expression(match),
-            "rate": {"count": count, "period": HOUR},
+            "rate": {"count": count, "period": period},
         }
         present = [t for t in jmap.all(kind) if t.get("description") == description]
         if present:

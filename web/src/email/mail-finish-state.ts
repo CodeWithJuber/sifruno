@@ -8,11 +8,13 @@ import type { Announcer } from "@/websites/state";
 
 // Where the domain's new mail arrives, for the steps of MailFinishPart.tsx:
 // looked up when they first show, again after the MX record in the zone on
-// this server changed, and whenever a person asks. An answer stays in sight
-// while the next one is on its way, with its time.
+// this server changed, and whenever a person asks. at is when the answer came,
+// by this browser's clock, which its age is measured with too. The last answer
+// stays in sight while the next one is on its way, or did not come, but
+// nothing is decided by it: known is the answer only while it holds.
 export function useMailArrival(email: WebsiteEmail, shown: boolean, announcer: Announcer) {
   const { account_id: id, domain } = email;
-  const [arrival, setArrival] = useState<MailArrival>();
+  const [last, setLast] = useState<{ arrival: MailArrival; at: Date }>();
   const [problem, setProblem] = useState<MailMoveProblem>();
   const [looking, setLooking] = useState(false);
   const running = useRef<AbortController>(null);
@@ -26,7 +28,7 @@ export function useMailArrival(email: WebsiteEmail, shown: boolean, announcer: A
     try {
       const next = await getMailArrival(id, { signal: mine.signal });
       if (mine.signal.aborted) return;
-      setArrival(next); setProblem(undefined);
+      setLast({ arrival: next, at: new Date() }); setProblem(undefined);
       if (say) { const { words, next: step } = arrivalWords(next, domain); announcer.say("mail-arrival", `${words} ${step}`.trim()); }
     } catch (error) {
       if (!mine.signal.aborted) setProblem(mailMoveProblem(error, mailFinishFailed.look));
@@ -40,6 +42,6 @@ export function useMailArrival(email: WebsiteEmail, shown: boolean, announcer: A
   useEffect(() => { if (shown) void look(); }, [shown, zone, look]);
   useEffect(() => () => running.current?.abort(), []);
 
-  return { arrival, problem, looking, look };
+  return { arrival: last?.arrival, at: last?.at, known: looking || problem ? undefined : last?.arrival, problem, looking, look };
 }
 export type MailArriving = ReturnType<typeof useMailArrival>;

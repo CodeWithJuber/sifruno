@@ -260,6 +260,13 @@ export function keyEnds(move: MailMove, now = new Date()): string {
     soon.length > 0 ? `Old mail can be copied into ${into(soon)} until ${formatDateTime(soon[0].copy_until)}: ${soon.length === 1 ? "then Sifruno's key for it ends" : "then the first of Sifruno's keys for it ends"}. Copy what is new and finish the move before that.` : "");
 }
 
+// Whether where new mail arrives is to be looked up again before a person
+// finishes the move. A clock that was set back makes an answer old too.
+export const lookedUpLongAgo = (at: Date | undefined, now = new Date()): boolean => {
+  const age = at ? now.getTime() - at.getTime() : NaN;
+  return !(age >= 0 && age <= 60_000);
+};
+
 // ---- Finish ---------------------------------------------------------------------
 
 // One mailbox in the dialog. ticked: its old mail is here, or cannot come, so
@@ -279,10 +286,11 @@ export function finishBoxes(move: MailMove): FinishBox[] {
   });
 }
 
-// What the dialog says of new mail, before the person decides. alarm: what
-// arrives elsewhere from now on is left behind.
+// What the dialog says of new mail, before the person decides. arrival is
+// undefined when the last look failed. alarm: what arrives elsewhere from now
+// on is left behind.
 export function finishArrival(arrival: MailArrival | undefined, domain: string): { words: string; alarm: boolean } {
-  if (!arrival) return { words: "Where new mail arrives now is not known.", alarm: true };
+  if (!arrival) return { words: "Where new mail arrives now is not known: it could not be looked up.", alarm: true };
   const { where, words } = arrivalWords(arrival, domain);
   return { words: sentence(words, where === "here" ? "If you have not copied new mail since the change, do that first: what came to the old server until then stays there."
     : where === "partly" || where === "elsewhere" ? "What arrives there after the last copy stays there: Sifruno cannot fetch it once the move is finished." : ""), alarm: where !== "here" };

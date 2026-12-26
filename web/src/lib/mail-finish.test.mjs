@@ -233,7 +233,23 @@ test("no step has a tick for what this server cannot see", () => {
   const part = read("../email/MailFinishPart.tsx"), steps = [...part.matchAll(/<Step n=\{(\w+)\} title="([^"]+)"([^>]*?)testId="([a-z-]+)">/g)].map(([, , title, rest, testId]) => [testId, title, /done=/.test(rest)]);
   assert.deepEqual(steps.sort(), [["mail-step-finish", "Finish", false], ["mail-step-mx", "Point the domain's mail to this server", true], ["mail-step-new", "Copy new mail", false], ["mail-step-old", "Copy the old mail", true], ["mail-step-routing", "Change Email Routing on the old server", false]]);
   assert.match(part, /testId="mail-step-routing">[\s\S]*?Once new mail arrives here, [\s\S]*?Remote Mail Exchanger[\s\S]*?Sifruno cannot see whether this was done\./);
-  assert.match(part, /done=\{found\?\.where === "here"\}/);
+  assert.match(part, /done=\{known !== undefined && found\?\.where === "here"\}/);
+});
+
+test("an answer from before is not taken for how it is now", () => {
+  // The age is this browser's own: the server's clock can be another.
+  const now = new Date("2026-12-20T12:00:00Z"), old = (seconds) => f.lookedUpLongAgo(new Date(now.getTime() - seconds * 1000), now);
+  assert.deepEqual([0, 59, 61, 3600, -1, -3600].map(old), [false, false, true, true, true, true]);
+  assert.ok(f.lookedUpLongAgo(undefined, now));
+  const state = read("../email/mail-finish-state.ts"), part = read("../email/MailFinishPart.tsx"), card = read("../email/MailMoveCard.tsx");
+  assert.match(state, /setLast\(\{ arrival: next, at: new Date\(\) \}\)/);
+  assert.match(state, /known: looking \|\| problem \? undefined : last\?\.arrival,/);
+  // The last answer is there to be read, with its time, and for nothing else.
+  assert.ok(!/arriving\.arrival/.test(part + card) && !/checked_at/.test(part + card + state));
+  assert.match(part, /finishArrival\(known, email\.domain\)/);
+  assert.match(part, /disabled=\{names\.length === 0 \|\| looking\}/);
+  assert.match(part, /The last answer, of \{formatDateTime\(at, "auto"\)\}, was: /);
+  assert.match(f.finishArrival(undefined, domain).words, /not known: it could not be looked up\.$/);
 });
 
 test("what the last copy found is said for all only when it was for all", () => {
@@ -306,7 +322,7 @@ test("the dialog says of each mailbox what is here and what stays behind", () =>
 test("the dialog says before what ends, and where new mail goes if not here", () => {
   assert.match(f.finishEnds, /removes its keys for copying old mail, and its lists of what was copied\. After that, mail that is still on the old server can no longer be copied\./);
   const to = (...of) => f.finishArrival(arrival(...of), domain);
-  assert.deepEqual(f.finishArrival(undefined, domain), { words: "Where new mail arrives now is not known.", alarm: true });
+  assert.deepEqual(f.finishArrival(undefined, domain), { words: "Where new mail arrives now is not known: it could not be looked up.", alarm: true });
   const here = to("here", [mx(host, 10, "points_here")]);
   assert.ok(!here.alarm && /If you have not copied new mail since the change, do that first/.test(here.words));
   for (const of of [["elsewhere", [mx("old.test", 10)]], ["partly_here", [mx(host, 10, "points_here"), mx("old.test", 20, "points_elsewhere")]], ["here", [mx(host, 10, "points_elsewhere")]]]) {

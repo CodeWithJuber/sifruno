@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDateTime } from "@/lib/format";
 import { toCopyAgain } from "@/lib/mail-copy";
-import { arrivalTechnical, arrivalWords, cameAt, finishArrival, finishBoxes, finishEnds, hereWords, mxFix, mxFixWords, mxToCopy, notAllNew, notFollowed, nothingLeft, ttlWords } from "@/lib/mail-finish";
+import { arrivalTechnical, arrivalWords, cameAt, finishArrival, finishBoxes, finishEnds, hereWords, lands, lookedUpLongAgo, mxFix, mxFixWords, mxToCopy, notAllNew, notFollowed, nothingLeft, ttlWords } from "@/lib/mail-finish";
 import type { Boxes } from "@/lib/mail-finish";
 import type { MailMove } from "@/lib/mail-move";
 import { address } from "@/lib/website-email-api";
@@ -47,11 +47,14 @@ function toRecords() {
 }
 
 function PointHere({ n, email, arriving }: { n: number; email: WebsiteEmail; arriving: MailArriving }) {
-  const { arrival, problem, looking, look } = arriving;
+  const { arrival, at, known, problem, looking, look } = arriving;
   const found = arrival && arrivalWords(arrival, email.domain), technical = arrival ? arrivalTechnical(arrival) : "", fix = arrival ? mxFix(email, arrival) : "", record = mxToCopy(email);
-  return <Step n={n} title="Point the domain's mail to this server" done={found?.where === "here"} testId="mail-step-mx">
-    {!arrival && !problem && <p role="status" className="flex items-center gap-2"><progress className="wizard-spinner" aria-hidden="true" />Looking up where new mail arrives…</p>}
-    {arrival && found && <p className="text-foreground wrap-anywhere" data-testid="mail-arrival" data-where={found.where}>{found.words} <span className="text-muted-foreground">Looked up at {formatDateTime(arrival.checked_at, "auto")}.</span></p>}
+  return <Step n={n} title="Point the domain's mail to this server" done={known !== undefined && found?.where === "here"} testId="mail-step-mx">
+    {(looking || !arrival && !problem) && <LookingUp />}
+    {found && at && <p className="text-foreground wrap-anywhere" data-testid="mail-arrival" data-where={known ? found.where : "unknown"}>
+      {known ? <>{found.words} <span className="text-muted-foreground">Looked up at {formatDateTime(at, "auto")}.</span></>
+        : <>{!looking && "Where new mail arrives now is not known. "}The last answer, of {formatDateTime(at, "auto")}, was: {found.words}</>}
+    </p>}
     {found?.next && <Next>{found.next}</Next>}
     {fix && <div className="flex flex-col gap-2" data-testid="mail-mx-fix" data-fix={fix}>
       {fix !== "waits" && found?.where !== "here" && <p data-testid="mail-ttl">{ttlWords}</p>}
@@ -73,6 +76,8 @@ function PointHere({ n, email, arriving }: { n: number; email: WebsiteEmail; arr
   </Step>;
 }
 
+const LookingUp = () => <p role="status" className="flex items-center gap-2"><progress className="wizard-spinner" aria-hidden="true" />Looking up where new mail arrives…</p>;
+
 export interface FinishChoice { names: string[]; disconnect: boolean }
 
 function FinishDialog({ email, move, arriving, copyOn, connected, busy, problem, onClose, onFinish }: {
@@ -82,9 +87,10 @@ function FinishDialog({ email, move, arriving, copyOn, connected, busy, problem,
   const [close, setClose] = useState<boolean>();
   const boxes = finishBoxes(move), chosen = boxes.filter((box) => own[box.name] ?? (box.ticked || boxes.length === 1));
   const names = chosen.map((box) => box.name), disconnect = connected && (close ?? nothingLeft(move, names));
-  const mail = finishArrival(arriving.arrival, email.domain), loses = mail.alarm || chosen.some((box) => box.loses);
+  const { known, at, looking } = arriving, mail = finishArrival(known, email.domain), loses = mail.alarm && !looking || chosen.some((box) => box.loses);
+  const lookedUp = known && at ? ` Looked up at ${formatDateTime(at, "auto")}.` : "";
   return <Shell title="Finish the move?" description={finishEnds} busy={busy} problem={problem} onClose={onClose} onSubmit={() => onFinish({ names, disconnect })}
-    confirm={loses ? "Finish anyway" : "Finish"} busyLabel="Finishing…" cancel="Not yet" danger={loses} disabled={names.length === 0} testId="mail-finish-dialog">
+    confirm={loses ? "Finish anyway" : "Finish"} busyLabel="Finishing…" cancel="Not yet" danger={loses} disabled={names.length === 0 || looking} testId="mail-finish-dialog">
     <ul role="list" className="flex max-h-72 flex-col divide-y divide-border overflow-y-auto rounded-lg border border-border" data-testid="mail-finish-boxes">{boxes.map((box, i) => {
       const id = `mail-finish-${i}`, full = <bdi translate="no" className="font-medium wrap-anywhere">{address(box.name, email.domain)}</bdi>;
       return <li key={box.name} className="flex items-start gap-3 p-3" data-testid="mail-finish-box" data-name={box.name} data-loses={String(box.loses)}>
@@ -97,9 +103,10 @@ function FinishDialog({ email, move, arriving, copyOn, connected, busy, problem,
     })}</ul>
     {names.length === 0 && <p role="alert" className="text-destructive">Tick at least one mailbox.</p>}
     {copyOn && <p data-testid="mail-finish-stops">Old mail is being copied now. That is stopped first.</p>}
-    {arriving.looking ? <p role="status" className="flex items-center gap-2"><progress className="wizard-spinner" aria-hidden="true" />Looking up where new mail arrives…</p>
-      : mail.alarm ? <Alert variant="warning" data-testid="mail-finish-arrival"><AlertDescription className="text-foreground wrap-anywhere">{mail.words}</AlertDescription></Alert>
-      : <p className="wrap-anywhere" data-testid="mail-finish-arrival">{mail.words}</p>}
+    {looking ? <LookingUp />
+      : mail.alarm ? <Alert variant="warning" data-testid="mail-finish-arrival"><AlertDescription className="text-foreground wrap-anywhere">{mail.words}{lookedUp}</AlertDescription></Alert>
+      : <p className="wrap-anywhere" data-testid="mail-finish-arrival">{mail.words}{lookedUp}</p>}
+    {arriving.problem && <div><BusyButton type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" busy={looking} busyLabel="Looking…" disabled={busy} onClick={() => void arriving.look(true)} data-testid="mail-finish-look">Look again</BusyButton></div>}
     {connected && <label className="flex items-start gap-3"><Checkbox className="mt-0.5" checked={disconnect} disabled={busy} onCheckedChange={setClose} data-testid="mail-finish-disconnect" />
       <span>Also close the connection to the old server. Sifruno's key is then taken away there.</span></label>}
   </Shell>;
@@ -116,8 +123,7 @@ export function MailFinishPart({ email, move, boxes, arriving, copying, connecte
   const ask = () => {
     onDismiss(); setAsking(true);
     // What the dialog says of new mail is not to be an old answer.
-    const { arrival, looking } = arriving;
-    if (!looking && (!arrival || Date.now() - Date.parse(arrival.checked_at) > 60_000)) void arriving.look();
+    if (!arriving.looking && (!arriving.known || lookedUpLongAgo(arriving.at))) void arriving.look();
   };
   const copyNew = () => void copying.copy(names).then((ok) => window.requestAnimationFrame(() => {
     if (ok) document.getElementById("email-copy-heading")?.focus();
@@ -144,7 +150,7 @@ export function MailFinishPart({ email, move, boxes, arriving, copying, connecte
         {cut && !copying.on && <p className="text-foreground wrap-anywhere" data-testid="mail-new-cut">{cut}</p>}
         {copying.on ? <p data-testid="mail-new-on">Mail is being copied, or waits to be. The list above says how far it is.</p>
           : names.length === 0 ? <p data-testid="mail-new-none">No more mail can be copied. The list above says why.</p>
-          : copying.connection ? <div><BusyButton type="button" variant={arriving.arrival && arrivalWords(arriving.arrival, move.domain).where === "here" ? "default" : "outline"} busy={copying.busy === "copy"} busyLabel="Starting…" disabled={busy} onClick={copyNew} data-testid="mail-copy-new">Copy new mail</BusyButton></div>
+          : copying.connection ? <div><BusyButton type="button" variant={arriving.known && lands(arriving.known) === "here" ? "default" : "outline"} busy={copying.busy === "copy"} busyLabel="Starting…" disabled={busy} onClick={copyNew} data-testid="mail-copy-new">Copy new mail</BusyButton></div>
           : <p data-testid="mail-new-connect">Connect to the old server first, further down. The button is here once it is connected.</p>}
         <p className="text-muted-foreground" data-testid="mail-not-followed">{notFollowed}</p>
       </Step>

@@ -369,7 +369,7 @@ test("what came from a backup file goes up to its newest message, and no further
   const words = (...boxes) => f.hereWords(f.stepsOf(move(boxes)), domain);
   assert.deepEqual(words(box("info", file())), { done: true, words: `The mail that the backup file has is here. The newest message in it is from ${day}. What came to the old server after the backup was made is not in it.` });
   // The newest of all of them is the newest in the file.
-  assert.ok(words(box("info", file({ newest: at })), box("sales", file({ not_copied: 2, copied: 8 }))).words.startsWith("The mail that the backup file has is here, but for 2 messages that could not be copied. The newest message in it is from Dec 20, 2026"));
+  assert.ok(words(box("info", file({ newest: at })), box("sales", file({ not_copied: 2, copied: 8 }))).words.startsWith("What could be copied out of the backup file is here. The newest message in it is from Dec 20, 2026"));
   assert.ok(words(box("info", copy("done")), box("sales", file())).words.startsWith("What had arrived on the old server before Dec 20, 2026, 10:05 AM is here. The mail that the backup file has of sales@shop.test is here. The newest message in it is from Dec 19"));
   // After a connection the old claim stays true, and is not made newer.
   assert.equal(words(box("info", copy("done", { from_file: true, newest: later }))).words, "What had arrived on the old server before Dec 20, 2026, 10:05 AM is here.");
@@ -410,6 +410,17 @@ test("a copy over a connection that is on or did not get to the end takes no war
     assert.match(f.notAllNew(mail), /^The last copy did not get to the end for info@shop\.test\./, what);
     assert.equal(f.cameAt(mail), "", what);
   }
+  // What it could not copy is the old server's. What a file left counts for the
+  // file, and can be the server's too.
+  const file = (change) => copy("done", { up_to: "", from_file: true, last_from_file: true, newest, copied: 8, ...change }), over = from("stopped", { problem: "old_server", copied: 8, not_copied: 1 });
+  const here = (...boxes) => f.hereWords(f.stepsOf(move(boxes)), domain).words, rest = `The newest message in it is from ${day}. ${warning}`;
+  assert.equal(here(box("info", over)), `The mail that the backup file has is here. ${rest} 1 message could not be copied and stays on the old server.`);
+  assert.equal(here(box("info", file({ not_copied: 2 }))), `What could be copied out of the backup file is here. ${rest} 2 messages could not be copied.`);
+  assert.equal(here(box("info", over), box("sales", file({ not_copied: 2 })), box("a", copy("done", { up_to: at, not_copied: 3 }))),
+    `What had arrived on the old server before Dec 20, 2026, 10:05 AM is here, but for 3 messages that could not be copied. What could be copied out of the backup file for info@shop.test and sales@shop.test is here. ${rest} 2 messages could not be copied. 1 message could not be copied and stays on the old server.`);
+  const dialog = (of) => f.finishBoxes(move([box("info", of)]))[0].words;
+  assert.match(dialog(over), /^The mail that the backup file has of it is here\. .* 1 message could not be copied and stays on the old server\.$/);
+  assert.match(dialog(file({ not_copied: 2 })), /^What could be copied of it out of the backup file is here\. .* What came later is not in it\. 2 messages could not be copied\.$/);
   // Once it did, all is here up to then, and the file is of no more interest.
   assert.equal(f.hereWords(f.stepsOf(move([box("info", copy("done", { later: true }))])), domain).words, "What had arrived on the old server before Dec 20, 2026, 10:05 AM is here.");
 });

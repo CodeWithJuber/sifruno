@@ -10,7 +10,7 @@
 // such as Email Routing on the old server, never gets a tick.
 
 import { formatDateTime, formatNumber } from "./format";
-import { and, boxesCopiedAgain, cameWords, cannotGoOn, change, fileAlone, itsNewest, messages, named, newestWords, openBoxes, readyBoxes, sentence, staysThere } from "./mail-copy";
+import { and, boxesCopiedAgain, cameWords, cannotGoOn, change, fileAlone, itsNewest, messages, named, newestWords, notCopiedWords, openBoxes, readyBoxes, sentence, staysThere } from "./mail-copy";
 import { list, moveRoute, object, text, unexpected, whole } from "./mail-move";
 import type { MailMove, MailMoveLook, MovedMailbox } from "./mail-move";
 import { notRead } from "./old-forwards";
@@ -245,11 +245,14 @@ const when = (time: string) => time && formatDateTime(time, "auto");
 // The first step: whether the old mail is here, and up to when.
 export function hereWords(boxes: Boxes, domain: string): { done: boolean; words: string } {
   const { here, rest, stuck, notReady: open } = boxes, file = here.filter(fileAlone), others = here.filter((m) => !fileAlone(m)), time = upTo(others);
-  const but = (of: MovedMailbox[]) => { const kept = of.reduce((sum, m) => sum + (m.copy?.not_copied ?? 0), 0); return kept > 0 ? `, but for ${messages(kept)} that could not be copied` : ""; };
+  const kept = (of: MovedMailbox[]) => of.reduce((sum, m) => sum + (m.copy?.not_copied ?? 0), 0), but = kept(others);
+  // Each mailbox has the count of its last copy. Over a connection that is what
+  // stays on the old server, and nothing of the file.
+  const files = kept(file.filter((m) => m.copy?.last_from_file)), servers = kept(file) - files;
   const newest = file.map((m) => m.copy?.newest ?? "").reduce((last, at) => at && (!last || Date.parse(at) > Date.parse(last)) ? at : last, "");
-  const words = sentence(others.length === 0 ? "" : `${time ? `What had arrived on the old server before ${when(time)} is here` : "The old mail is here"}${but(others)}.`,
-    file.length === 0 ? "" : `The mail that the backup file has${others.length > 0 ? ` of ${named(file, domain)}` : ""} is here${but(file)}.`, newestWords(newest),
-    file.length === 0 ? "" : "What came to the old server after the backup was made is not in it.");
+  const words = sentence(others.length === 0 ? "" : `${time ? `What had arrived on the old server before ${when(time)} is here` : "The old mail is here"}${but > 0 ? `, but for ${messages(but)} that could not be copied` : ""}.`,
+    file.length === 0 ? "" : `${files > 0 ? "What could be copied out of the backup file" : "The mail that the backup file has"}${others.length > 0 ? ` ${files > 0 ? "for" : "of"} ${named(file, domain)}` : ""} is here.`, newestWords(newest),
+    file.length === 0 ? "" : "What came to the old server after the backup was made is not in it.", notCopiedWords(files, true), notCopiedWords(servers, false));
   return { done: here.length > 0 && rest.length + stuck.length + open.length === 0, words: sentence(words,
     rest.length > 0 ? `Not yet the old mail of ${named(rest, domain)}: copy it first, in the list above.` : "",
     stuck.length > 0 ? `Sifruno cannot copy the old mail of ${named(stuck, domain)}: the list above says why, and what to do.` : "",
@@ -316,7 +319,7 @@ export function finishBoxes(move: MailMove): FinishBox[] {
     const { copy } = m, stays = copy ? staysThere(copy) : "", left = copy ? Math.max(0, copy.found - copy.copied - copy.not_copied) : 0;
     const box = (ticked: boolean, words: string, loses: boolean): FinishBox => ({ name: m.name, ticked, words: sentence(m.finish === "begun" ? "Finishing it did not get to the end the last time." : "", words, stays), loses: loses || stays !== "" });
     if (!isHere(m)) return box(m.finish === "begun" || cannotGoOn(m), cannotGoOn(m) ? "Its old mail could not be copied, or not all of it." : "Its old mail is not here yet.", true);
-    const here = copy && fileAlone(m) ? sentence(copy.found === 0 && copy.newest === "" ? "The backup file has no mail of it." : "The mail that the backup file has of it is here.", itsNewest(copy), "What came later is not in it.") : copy?.up_to ? `Old mail is here up to ${when(copy.up_to)}.` : `Its old mail was copied by ${when(copy?.changed_at ?? "")}.`;
+    const here = copy && fileAlone(m) ? sentence(copy.found === 0 && copy.newest === "" ? "The backup file has no mail of it." : `${copy.last_from_file && copy.not_copied > 0 ? "What could be copied of it out of the backup file" : "The mail that the backup file has of it"} is here.`, itsNewest(copy), "What came later is not in it.") : copy?.up_to ? `Old mail is here up to ${when(copy.up_to)}.` : `Its old mail was copied by ${when(copy?.changed_at ?? "")}.`;
     // A later copy that did not get to the end.
     const open = copy?.state !== "done";
     return box(true, sentence(here, open ? copy?.state === "running" ? "A copy of it is on and is stopped first." : `Its last copy did not get to the end${left > 0 ? `: ${messages(left)} ${left === 1 ? "is" : "are"} still to come` : ""}.` : ""), open);

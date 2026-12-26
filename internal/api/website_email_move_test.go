@@ -123,13 +123,13 @@ func TestWebsiteEmailMove(t *testing.T) {
 	// Nor does a stale page's or a malformed request reach the broker.
 	for body, code := range map[string]int{
 		strings.Replace(bringBody(site, "[]"), fmt.Sprintf(`:%d,`, site.Revision), `:99,`, 1): 409,
-		bringBody(site, `{"name":"info"}`):                                                                     422,
-		bringBody(site, `["info"]`):                                                                            422,
-		bringBody(site, `[{"name":"info","size_mb":"1","password":"old"}]`):                                    422,
-		bringBody(site, `[{"name":"info","size_mb":-1,"password":"old"}]`):                                     422,
-		bringBody(site, `[{"name":"info","size_mb":1,"password":"old","hash":"x"}]`):                           422,
-		bringBody(site, `[]`)[:40]:                                                                             400,
-		bringBody(site, `[{"name":"`+strings.Repeat("a", maxEmailMoveBody)+`","size_mb":1,"password":"old"}]`): 413,
+		bringBody(site, `{"name":"info"}`):                                           422,
+		bringBody(site, `["info"]`):                                                  422,
+		bringBody(site, `[{"name":"info","size_mb":"1","password":"old"}]`):          422,
+		bringBody(site, `[{"name":"info","size_mb":-1,"password":"old"}]`):           422,
+		bringBody(site, `[{"name":"info","size_mb":1,"password":"old","hash":"x"}]`): 422,
+		bringBody(site, `[]`)[:40]:                                                   400,
+		bringBody(site, `[{"name":"`+strings.Repeat("a", hostaccounts.MaxMailMoveRequest)+`","size_mb":1,"password":"old"}]`): 413,
 	} {
 		if w := websiteRequest(f.handler, "POST", sitePath(site, "email/move/mailboxes"), body, cookie, csrf); w.Code != code {
 			t.Errorf("%.120s: %d %s", body, w.Code, w.Body.String())
@@ -170,8 +170,10 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 		next   string // holds
 	}{
 		{"look", hostaccounts.ErrMailMoveEnded, 409, "ended", "The connection to the old server has ended (it lasts 24 hours).", "Connect again."},
-		{"mailboxes", box(hostaccounts.ErrMailMoveChanged), 409, "changed", "On the old server info@example.com is gone, or its password can no longer come along. No mailbox was made.", "Look again"},
+		{"mailboxes", box(hostaccounts.ErrMailMoveChanged), 409, "changed", "info@example.com is gone from the old server, or its old password cannot come along.", "Look again"},
 		{"mailboxes", box(hostaccounts.ErrMailMoveStopped), 503, "stopped", "The mail server stopped answering while it made info@example.com", "Wait a minute"},
+		{"mailboxes", box(hostaccounts.ErrMailMoveUnsaved), 503, "stopped", "This server could not write to its own disk while it made info@example.com, so that one is not finished. The ones before it are here.", "free disk space"},
+		{"mailboxes", hostaccounts.ErrMailMoveNotStarted, 503, "", "The mail server or the account service on this server did not answer.", "press Try again"},
 		{"mailboxes", box(hostaccounts.ErrMailboxTaken), 409, "changed", "info@example.com exists here already. It was not touched", "Look again"},
 		{"mailboxes", box(hostaccounts.ErrForwarderTaken), 409, "changed", "info@example.com is a forwarder here. It was not touched", "Look again"},
 		{"mailboxes", box(hostaccounts.ErrMailboxPasswordWeak), 422, "stopped", "The mail server refused the new password for info@example.com", "Choose a longer password"},
@@ -186,6 +188,7 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 		{"look", hostaccounts.ErrUnavailable, 503, "", "The mail server or the account service did not answer. Nothing was changed.", "press Try again"},
 		{"mailboxes", hostaccounts.ErrUnavailable, 503, "stopped", "The server did not confirm the change, so the panel cannot tell", "Look at the list of mailboxes"},
 		{"look", step("unreachable", ""), 422, "", "Sifruno could not reach the old server", "press Try again"},
+		{"mailboxes", step("no_answer", ""), 422, "", "The old server did not answer in time.", "not overloaded"},
 		{"look", step("key_refused", ""), 422, "", "The old server did not accept the migration key", "press Try again"},
 		{"look", step("cpanel_tool", ""), 422, "", "cPanel's own tools on the old server did not answer properly.", "cPanel support can help"},
 		{"look", step("mail_domain", "The old server has no account with the domain example.com."), 422, "", "The mailboxes could not be listed. The old server has no account with the domain example.com.", "Press Disconnect"},
@@ -200,6 +203,11 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 		var p struct{ Detail, Next, Technical, Code string }
 		if json.Unmarshal(w.Body.Bytes(), &p) != nil || w.Code != c.status || p.Code != c.code || !strings.HasPrefix(p.Detail, c.why) || !strings.Contains(p.Next, c.next) {
 			t.Errorf("%s %v: %d %s", c.action, c.err, w.Code, w.Body.String())
+		}
+		// The page sends many mailboxes in several requests, so a refusal of one
+		// says nothing about all of them.
+		if strings.Contains(strings.ToLower(p.Detail), "no mailbox was made") {
+			t.Errorf("%v speaks of more than its own request: %q", c.err, p.Detail)
 		}
 		if strings.Contains(p.Next, "WHM login") {
 			t.Errorf("%v: the card has no WHM login: %q", c.err, p.Next)

@@ -44,7 +44,7 @@ type WebsiteEmailMove struct {
 	Domain     string                      `json:"domain"`
 	Offered    bool                        `json:"offered" doc:"The website was moved here from a cPanel server, or mailboxes were. For another website the page only says that it can be done."`
 	SourceHost string                      `json:"source_host,omitempty" doc:"The old server, as far as it is known: where the mailboxes came from, or else the website."`
-	Mailboxes  []hostaccounts.MovedMailbox `json:"mailboxes" doc:"The mailboxes that were brought. ready: it has its password. needs_password: nobody knows its password; problem says why, and again that it may be brought again. making: the server is at it."`
+	Mailboxes  []hostaccounts.MovedMailbox `json:"mailboxes" doc:"The mailboxes that were brought. ready: it has its password. needs_password: it was not finished, and the server cannot tell which password it has; problem says why, and again that it may be brought again. making: the server is at it."`
 }
 
 type WebsiteEmailLookBody struct {
@@ -64,9 +64,6 @@ const (
 	emailMoveChanged = "changed" // look again
 	emailMoveStopped = "stopped" // read what is here, then bring the rest
 
-	// maxEmailMoveBody holds 20 mailboxes with a new password each.
-	maxEmailMoveBody = 32 << 10
-
 	emailMoveReload = "Reload the page, then try again."
 	emailMoveAgain  = "Press Look again to see the mailboxes as they are now."
 	emailMoveAnswer = "Wait a minute, then press Try again. If it keeps failing, check the stalwart and sifruno-broker services on this server."
@@ -75,7 +72,7 @@ const (
 // prepareEmailMoveJSON is prepareEmailJSON for the body that brings
 // mailboxes, which is a list and may hold passwords.
 func prepareEmailMoveJSON(w http.ResponseWriter, r *http.Request) bool {
-	if !prepareStrictJSONWithin(w, r, []wizardField{{name: "expected_revision", whole: true}, {name: "migration"}, {name: "mailboxes", objects: true}}, maxEmailMoveBody) {
+	if !prepareStrictJSONWithin(w, r, []wizardField{{name: "expected_revision", whole: true}, {name: "migration"}, {name: "mailboxes", objects: true}}, hostaccounts.MaxMailMoveRequest) {
 		return false
 	}
 	raw, err := io.ReadAll(r.Body)
@@ -98,9 +95,10 @@ func emailMoveProblem(status int, code, why, next string, err error) error {
 }
 
 // emailMoveError says what the broker's refusal means for the website with
-// domain. bring: mailboxes were being made, not only looked at.
+// domain. bring: mailboxes were being made, not only looked at. Unless its
+// code is stopped, such a refusal came before the first one, and whoever asked
+// for them says so, since the page sends many in several requests.
 func emailMoveError(err error, domain string, bring bool) error {
-	const none = " No mailbox was made."
 	box := "one of the mailboxes"
 	var named *hostaccounts.MailboxError
 	if errors.As(err, &named) {
@@ -119,7 +117,11 @@ func emailMoveError(err error, domain string, bring bool) error {
 	case errors.Is(err, hostaccounts.ErrMailMoveEnded):
 		return emailMoveProblem(http.StatusConflict, emailMoveEnded, "The connection to the old server has ended (it lasts 24 hours).", "Connect again. The mailboxes that are here stay.", nil)
 	case errors.Is(err, hostaccounts.ErrMailMoveChanged):
-		return emailMoveProblem(http.StatusConflict, emailMoveChanged, "On the old server "+box+" is gone, or its password can no longer come along."+none, emailMoveAgain, err)
+		return emailMoveProblem(http.StatusConflict, emailMoveChanged, box+" is gone from the old server, or its old password cannot come along.", emailMoveAgain, err)
+	case errors.Is(err, hostaccounts.ErrMailMoveNotStarted):
+		return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the account service on this server did not answer.", emailMoveAnswer, err)
+	case errors.Is(err, hostaccounts.ErrMailMoveUnsaved):
+		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "This server could not write to its own disk while it made "+box+", so that one is not finished. The ones before it are here.", "Check that this server has free disk space (df -h), then bring the others again.", err)
 	case errors.Is(err, hostaccounts.ErrMailMoveStopped):
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The mail server stopped answering while it made "+box+", so that one is not finished. The ones before it are here.", "Wait a minute, then bring the others again. Mail people already have here is not touched.", err)
 	case errors.Is(err, hostaccounts.ErrMailboxTaken), errors.Is(err, hostaccounts.ErrForwarderTaken):
@@ -127,13 +129,13 @@ func emailMoveError(err error, domain string, bring bool) error {
 		if errors.Is(err, hostaccounts.ErrForwarderTaken) {
 			what = " is a forwarder here."
 		}
-		return emailMoveProblem(http.StatusConflict, emailMoveChanged, box+what+" It was not touched, and no mailbox was made.", emailMoveAgain, err)
+		return emailMoveProblem(http.StatusConflict, emailMoveChanged, box+what+" It was not touched.", emailMoveAgain, err)
 	case errors.Is(err, hostaccounts.ErrMailboxPasswordWeak):
 		return emailMoveProblem(http.StatusUnprocessableEntity, emailMoveStopped, "The mail server refused the new password for "+box+" as easy to guess. The mailboxes before it are here.", "Choose a longer password that is not a common word, or generate one, then bring the others.", err)
 	case errors.Is(err, hostaccounts.ErrEmailAllowance):
-		return emailMoveProblem(http.StatusConflict, "", "The mailboxes need more than this website's email allowance."+none, "Raise the allowance, or make some of them smaller.", err)
+		return emailMoveProblem(http.StatusConflict, "", "The mailboxes need more than this website's email allowance.", "Raise the allowance, or make some of them smaller.", err)
 	case errors.Is(err, hostaccounts.ErrMailboxLimit):
-		return emailMoveProblem(http.StatusConflict, "", "A website may have at most 100 mailboxes, and with these it would have more."+none, "Bring fewer, or delete mailboxes nobody needs.", err)
+		return emailMoveProblem(http.StatusConflict, "", "A website may have at most 100 mailboxes, and with these it would have more.", "Bring fewer, or delete mailboxes nobody needs.", err)
 	case errors.Is(err, hostaccounts.ErrEmailOff):
 		return emailMoveProblem(http.StatusConflict, "", "This server does not host email.", "To host email here, run install.sh again on the server, as root, with --email --mail-host NAME.", err)
 	case errors.Is(err, hostaccounts.ErrEmailNotHosted):
@@ -144,9 +146,9 @@ func emailMoveError(err error, domain string, bring bool) error {
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return emailMoveProblem(http.StatusServiceUnavailable, "", websiteRecovery, "Check the account service's log on the server (journalctl -u sifruno-broker).", err)
 	case errors.Is(err, hostaccounts.ErrConflict):
-		return emailMoveProblem(http.StatusConflict, "", "The website changed after the page loaded it, or the server was busy with another change."+none, emailMoveReload, err)
+		return emailMoveProblem(http.StatusConflict, "", "The website changed after the page loaded it, or the server was busy with another change.", emailMoveReload, err)
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return emailMoveProblem(http.StatusUnprocessableEntity, "", "The server refused the request as it was sent. Mailboxes come over an SSH connection to a cPanel server only."+none, "Reload the page and connect again.", err)
+		return emailMoveProblem(http.StatusUnprocessableEntity, "", "The server refused the request as it was sent. Mailboxes come over an SSH connection to a cPanel server only.", "Reload the page and connect again.", err)
 	case bring:
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The server did not confirm the change, so the panel cannot tell which mailboxes were made.", "Look at the list of mailboxes, then bring the ones that are missing.", err)
 	}
@@ -182,7 +184,7 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 		return body
 	}
 	operation := func(id, method, path, summary, description string) huma.Operation {
-		return huma.Operation{OperationID: id, Method: method, Path: route + path, MaxBodyBytes: maxEmailMoveBody, BodyReadTimeout: 30 * time.Second,
+		return huma.Operation{OperationID: id, Method: method, Path: route + path, MaxBodyBytes: hostaccounts.MaxMailMoveRequest, BodyReadTimeout: 30 * time.Second,
 			SkipValidateBody: true, SkipValidateParams: true, Summary: summary, Description: description}
 	}
 
@@ -208,7 +210,7 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 
 	type lookOutput struct{ Body hostaccounts.MailMoveLook }
 	huma.Register(a, operation("look-website-email-move", http.MethodPost, "/look", "List the old server's mailboxes",
-		"Reads, over an open connection to the old cPanel server, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing. status: free, or unfinished (a move here was cut off) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. 409 with code ended when the connection is over."),
+		"Reads, over an open connection to the old cPanel server, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing. status: free, or unfinished (a move here did not finish it; problem says why) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. 409 with code ended when the connection is over."),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteEmailLookBody]) (*lookOutput, error) {
 			account, service, err := find(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {
@@ -222,7 +224,7 @@ func registerWebsiteEmailMove(a huma.API, o Options, emailSite func(ctx context.
 		})
 
 	huma.Register(a, operation("bring-website-mailboxes", http.MethodPost, "/mailboxes", "Make the old server's mailboxes here",
-		"Makes mailboxes of the website's domain with the passwords they have on the old server, or with a new one. Their mail is not copied. All that can be refused is refused before the first is made; 503 with code stopped when the mail server stopped in the middle: those made stay."),
+		"Makes mailboxes of the website's domain with the passwords they have on the old server, or with a new one. Their mail is not copied. All that can be refused is refused before the first is made, and then none was. Code stopped means that it ended in the middle, or that the answer was lost: those made stay."),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteEmailBringBody]) (*output, error) {
 			account, service, err := find(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {

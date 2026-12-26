@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | website-use | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -253,6 +253,10 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 another from Customers; the customer's own login turned off or
                 removed takes its people along. Screens in light and dark, left
                 to right and right to left, at 1280 and 390 px.
+  website-use   CPU and memory use of a website, on customer-login's panel
+                and broker with two PHP websites. Pages burn CPU and hold
+                memory; the panel's numbers rise and fall, say the CPU limit
+                was reached, and leave the other website near zero.
   installer-sshd
                 The installer's sshd pre-checks: on copies of the VM's sshd
                 configuration, someone must still be able to sign in with a
@@ -1185,7 +1189,7 @@ print(*[x.getsockname()[1] for x in s])')
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  customer-login | customer-people)
+  customer-login | customer-people | website-use)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""

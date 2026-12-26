@@ -99,6 +99,23 @@ case "${1:-}" in
   dig) dig +short +time=5 @127.0.0.1 "$2" "$3" ;;
   page) curl -s --max-time 20 -H "Host: $2" "http://127.0.0.1/${3:-}" ;;
   mail-host) mail_host ;;
+  hit)
+    # A page that runs for minutes (website-use): asked for and left running.
+    nohup curl -s --max-time 280 -o /dev/null -H "Host: $2" "http://127.0.0.1/$3" >/dev/null 2>&1 < /dev/null &
+    ;;
+  slice)
+    # website-use: the panel's user reads what the kernel counted for one
+    # website, and what runs in that slice. An unreadable file is said.
+    d="/sys/fs/cgroup/user.slice/user-$2.slice"
+    for f in cpu.stat memory.current memory.events memory.stat pids.current; do
+      if runuser -u sifpanel -- cat "$d/$f" >/dev/null 2>&1; then echo "readable $f"; else echo "unreadable $f"; fi
+    done
+    echo "cpu.max $(cat "$d/cpu.max" 2>/dev/null)"
+    find "$d" -name cgroup.procs -exec cat {} + 2>/dev/null | while read -r p; do
+      echo "process $(ps -o comm= -p "$p") in $(sed 's/^0:://' "/proc/$p/cgroup")"
+    done
+    echo "swap_kib $(awk '$1=="SwapTotal:"{print $2}' /proc/meminfo)"
+    ;;
   mail)
     secret="$(mktemp)"
     trap 'rm -f -- "$secret"' EXIT
@@ -144,7 +161,7 @@ case "${1:-}" in
     rm -rf -- "$STORE_HOME"/screens-* "$OLD" "$ASIDE"
     ;;
   *)
-    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | mail-host | mail ADDRESS [TO] | finish" >&2
+    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | hit DOMAIN PAGE | slice UID | mail-host | mail ADDRESS [TO] | finish" >&2
     exit 2
     ;;
 esac

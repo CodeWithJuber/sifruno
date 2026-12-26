@@ -113,6 +113,7 @@ Each of these runs on an AlmaLinux 9 server today. The scripts that prove them a
 - **Sign-in and customers:** admin sign-in with a password and an authenticator app; customers sign in to their own websites.
 - **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped service, told by email through an SMTP account you give the panel, by webhook, or both.
 - **WHMCS:** a provisioning module that creates, suspends, unsuspends and terminates accounts.
+- **FOSSBilling:** a server manager that does the same for [FOSSBilling](integrations/fossbilling/README.md) hosting orders.
 - **The plugins' rules:** the access rules WordPress plugins ship in `.htaccess` are applied to OpenLiteSpeed automatically.
 - **The panel over HTTPS** on its own name, with a Let's Encrypt certificate it renews by itself.
 
@@ -187,6 +188,7 @@ Then open `http://127.0.0.1:8080`. This private loopback panel installs no servi
 | `cmd/`, `internal/` | Go server, CLI, root broker and hosting packages |
 | `web/` | Panel UI (React, TypeScript, Tailwind, shadcn/ui) |
 | `integrations/whmcs/` | The WHMCS provisioning module |
+| `integrations/fossbilling/` | The FOSSBilling server manager |
 | `scripts/install/`, `scripts/devvm/` | The one-line installer (`get.sh`), the server installer and release build, and the dev VM with its proofs |
 | `deploy/cloudflare/` | The Cloudflare Worker behind `get.hostlelo.com` |
 | [docs/](docs/README.md) | Installation guide, brand guidelines and saved proof runs |

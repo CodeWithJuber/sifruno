@@ -10,7 +10,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | web-user | temporary-https | update-rollback | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | phpmyadmin | whmcs-module | panel-shell | panel-screens | customer-login | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -315,6 +315,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 store nor the management port; the mail host's certificate is
                 replaced without a restart; and an account is not deleted
                 while its email is hosted or Stalwart is stopped.
+  outgoing-email
+                Run email first: it installs Stalwart. The panel sends
+                through a mailbox there: a browser on this host is refused
+                with a wrong password, for the test message and for an alert
+                (MariaDB is stopped for the run), then sends both with the
+                right one; the VM checks that both arrived in the admin's
+                mailbox and that the password is in no log, process argument
+                or other file. Needs Node, Playwright's Chromium (or
+                SIFRUNO_PROOF_CHROME) and the web packages.
   update-rollback
                 Going back after an update with the real units: install.sh of
                 the release in artifacts/release (or SIFRUNO_RELEASE) updates
@@ -735,6 +744,51 @@ case "${1:-}" in
     "$HERE/vm.sh" ssh /opt/sifruno-proof/email.guest.sh | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
+    ;;
+  outgoing-email)
+    stage="$(mktemp -d)"
+    tunnel=""
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/outmail-$stamp"
+    trap 'if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh finish $guest" || true; rm -rf -- "$stage"' EXIT
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its operator key from a file.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    (umask 077 && printf 'Proof-%s\n' "$(python3 -c 'import secrets; print(secrets.token_hex(16))')" >"$stage/mail.password")
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0755 $guest" || true
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz state.tgz mail.password; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/email.client.py" /opt/sifruno-proof/email.client.py
+    "$HERE/vm.sh" put "$HERE/proofs/outgoing-email.guest.sh" /opt/sifruno-proof/outgoing-email.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/outgoing-email.guest.sh; chmod 0644 /opt/sifruno-proof/email.client.py; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    run="$OUT/outgoing-email-$stamp"
+    transcript="$run.txt"
+    "$HERE/vm.sh" forward "$port" &
+    tunnel=$!
+    {
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh start $guest $port" || touch "$stage/failed"
+      for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+      username="$("$HERE/vm.sh" ssh "cat $guest/username")"
+      recipient="$("$HERE/vm.sh" ssh "cat $guest/recipient")"
+      (cd "$REPO" && node scripts/devvm/proofs/outgoing-email.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" \
+        mail.proof.test 587 starttls "$username" "$stage/mail.password" "$recipient" \
+        "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh restart $guest $port")" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh check $guest" || touch "$stage/failed"
+    } 2>&1 | tee "$transcript"
+    echo "Transcript: $transcript (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
     ;;
   migrate-mail)
     mode="${2:-}"

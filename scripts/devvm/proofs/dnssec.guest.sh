@@ -15,6 +15,11 @@
 # as others trust the root's. Only the panel's own /etc/resolv.conf names
 # that resolver. Nothing outside the VM is asked, but for the package of
 # unbound when it is not installed yet; its service stays off.
+#
+# The DS record belongs at the registrar two days after the last of the name
+# servers' change and the signing. In most sections the resolver's memory is
+# emptied after each change at the registrar, as if two days had passed; in
+# section 9 it is not, and times to live of a minute stand for the two days.
 # Prints PASS/FAIL per check and what it read.
 set -uo pipefail
 
@@ -40,6 +45,9 @@ WORK="$(mktemp -d /root/dnssec.XXXXXX)"
 JAR="$WORK/cookies"
 CSRF=""
 looked=0
+stopped=0
+ns_ttl=300
+remember=""
 pids=()
 fails=0
 
@@ -76,20 +84,25 @@ change() {
   zone
   call POST "$SITE/dns/$1" "$(body change "{\"expected_revision\":$revision,\"expected_serial\":$serial${2:+,$2}}")"
 }
-# look: the panel asks DNS at most once in five seconds for a website.
-look() {
-  local left=$((looked + 6 - $(date +%s)))
-  [ "$left" -gt 0 ] && sleep "$left"
-  looked="$(date +%s)"
+# until_after START SECONDS: waits until so long after $(date +%s) was START.
+until_after() {
+  local left=$(($1 + $2 - $(date +%s)))
+  [ "$left" -le 0 ] || sleep "$left"
 }
-# checked WHAT WANT: what "Check the name servers" says of the two.
-checked() {
-  look
+# checked WHAT WANT: what "Check the name servers" says of the two. It may
+# be asked once in five seconds, and so may a stop, each by itself.
+dns_check() {
+  until_after "$looked" 6
+  looked="$(date +%s)"
   call GET "$SITE/dns-check"
+}
+checked() {
+  dns_check
   same "$1" "$(answer "d['name_servers']['state'] + ', ' + d['ds']['state']")" "$2"
 }
 stopping() { # stopping unsign|disable [TYPED]
-  look
+  until_after "$stopped" 6
+  stopped="$(date +%s)"
   change "$1" ${2:+"\"confirm_domain\":\"$2\""}
 }
 marked() { answer "any(e.get('location') == 'body.confirm_domain' for e in d.get('errors') or [])"; }
@@ -121,16 +134,42 @@ validated() {
 }
 # The registrar's side.
 registry() { pdnsutil --config-dir="$WORK/registry" "$@" > "$WORK/pdnsutil.log" 2>&1 || { fail "the registry: $*"; cat "$WORK/pdnsutil.log"; }; }
-forget() { unbound-control -c "$WORK/unbound.conf" flush_zone "$PARENT" >/dev/null && unbound-control -c "$WORK/unbound.conf" flush_infra all >/dev/null; }
+forget() {
+  [ -z "$remember" ] || return 0
+  unbound-control -c "$WORK/unbound.conf" flush_zone "$PARENT" >/dev/null && unbound-control -c "$WORK/unbound.conf" flush_infra all >/dev/null
+}
 registrar_ns() {
-  registry rrset replace "$PARENT" "$DOMAIN" NS 300 "$@"
+  registry rrset replace "$PARENT" "$DOMAIN" NS "$ns_ttl" "$@"
   registry zone rectify "$PARENT"
   forget
 }
-registrar_ds() { # registrar_ds [RECORD]: sets it, or removes what is there
-  if [ -n "${1:-}" ]; then registry rrset replace "$PARENT" "$DOMAIN" DS 300 "$1"; else registry rrset delete "$PARENT" "$DOMAIN" DS; fi
+registrar_ds() { # registrar_ds [RECORD...]: sets them, or removes what is there
+  if [ -n "${1:-}" ]; then registry rrset replace "$PARENT" "$DOMAIN" DS 300 "$@"; else registry rrset delete "$PARENT" "$DOMAIN" DS; fi
   registry zone rectify "$PARENT"
   forget
+}
+# strict yes|no: whether the resolver goes by the strongest kind of DS record
+# only. Its own default is no: one that fits is enough.
+strict() {
+  unbound-control -c "$WORK/unbound.conf" set_option harden-algo-downgrade: "$1" >/dev/null || fail "the resolver set to strict: $1"
+  forget
+}
+# no_ds_for SECONDS: how long others keep the registry's "no DS record".
+no_ds_for() {
+  registry rrset replace "$PARENT" "$PARENT" SOA 300 "registry.$PARENT. hostmaster.$PARENT. 1 10800 3600 604800 $1"
+  registry zone rectify "$PARENT"
+  forget
+}
+# ds_of TYPE FLAGS PROTOCOL ALGORITHM KEY: the DS record of the domain's key
+# with that digest type (RFC 4034, 5.1.4); its tag is the panel's.
+ds_of() {
+  python3 - "$DOMAIN" "${ds%% *}" "$@" <<'PY'
+import base64, hashlib, sys
+name, tag, kind, flags, protocol, algorithm, key = sys.argv[1:]
+owner = b''.join(bytes([len(p)]) + p.encode() for p in name.split('.')) + b'\0'
+data = owner + int(flags).to_bytes(2, 'big') + bytes([int(protocol), int(algorithm)]) + base64.b64decode(key)
+print(tag, algorithm, kind, {'1': hashlib.sha1, '2': hashlib.sha256, '4': hashlib.sha384}[kind](data).hexdigest())
+PY
 }
 panel_ds() { answer "'{key_tag} {algorithm} {digest_type} {digest}'.format(**d['keys'][0])"; }
 # server NAME ADDRESS ZONE FILE: a signed PowerDNS of its own, in the namespace.
@@ -201,7 +240,7 @@ if ! (
   exit 1
 fi
 cat > "$WORK/old.zone" <<ZONE
-\$TTL 300
+\$TTL 40
 @ IN SOA ns1.old.$PARENT. hostmaster.$DOMAIN. 1 10800 3600 604800 300
 @ IN NS ns1.old.$PARENT.
 @ IN NS ns2.old.$PARENT.
@@ -430,7 +469,106 @@ zone
 same "Recent changes say so" "$(answer "[r['action'] for r in d['recent'] if r['action'] in ('signed', 'unsigned')][:3]")" "['unsigned', 'signed', 'unsigned']"
 
 echo
-echo "## 9. Turning DNS hosting off, and taking it down"
+echo "## 9. The DS record too early, and by the rule: nothing is emptied by hand"
+three() { echo "$(visitor "www.$DOMAIN" A), $(visitor "$DOMAIN" MX), $(visitor "nothing.$DOMAIN" A)"; }
+change records '"name":"early","type":"A","ttl":60,"values":["198.51.100.30"]'
+same "a record with the shortest time to live the panel takes, a minute (HTTP 200)" "$code" 200
+change sign
+ds="$(panel_ds)"
+no_ds_for 2
+ns_ttl=40
+registrar_ns "ns1.old.$PARENT" "ns2.old.$PARENT"
+remember=1
+same "the domain is at its old host, the zone here is signed" "$(visitor "$DOMAIN" A) $(address "$DOMAIN")" "NOERROR $OLD"
+registrar_ns "$NS1" "$NS2"
+registrar_ds "$ds"
+sleep 3
+same "the DS record straight after the name servers: who remembers the old ones gets no A, no MX and no \"not there\"" "$(three)" "SERVFAIL, SERVFAIL, SERVFAIL"
+checked "the check: the DS record fits, but DNS gives no name servers" "not_checked, fits"
+remember=""
+registrar_ds
+stopping unsign
+same "back to a zone that is not signed (HTTP 200)" "$code" 200
+remember=1
+same "the resolver asks for a record of it, and keeps the answer" "$(visitor "early.$DOMAIN" A)" NOERROR
+asked="$(date +%s)"
+change sign
+ds="$(panel_ds)"
+registrar_ds "$ds"
+sleep 3
+got="$(delved "early.$DOMAIN" A)"
+if [[ "$got" != *validated* ]]; then pass "the DS record straight after the signing: who checks that answer refuses it ($got)"; else fail "the DS record straight after the signing ($got)"; fi
+validated "but for what was not asked before" "www.$DOMAIN" A
+until_after "$asked" 62
+validated "once its minute is over it is right" "early.$DOMAIN" A
+remember=""
+registrar_ds
+stopping unsign
+registrar_ns "ns1.old.$PARENT" "ns2.old.$PARENT"
+remember=1
+same "by the rule: the resolver has the old name servers" "$(address "www.$DOMAIN")" "$OLD"
+asked="$(date +%s)"
+registrar_ns "$NS1" "$NS2"
+until_after "$asked" 42
+same "their time over, it has an answer of the zone here that is not signed" "$(visitor "early.$DOMAIN" A)" NOERROR
+asked="$(date +%s)"
+change sign
+ds="$(panel_ds)"
+same "the zone is signed last: it works without the DS record" "$(visitor "www.$DOMAIN" A) $(address "early.$DOMAIN")" "NOERROR 198.51.100.30"
+until_after "$asked" 62
+registrar_ds "$ds"
+sleep 3
+validated "the longest time to live after that, the DS record goes in: all is right at once" "early.$DOMAIN" A "$DOMAIN" MX "nothing.$DOMAIN" A "$DOMAIN" A
+remember=""
+ns_ttl=300
+registrar_ns "$NS1" "$NS2"
+
+echo
+echo "## 10. More than one DS record, and one the panel cannot see yet"
+dnskey="$(dig +short +norecurse +nosplit @127.0.0.1 "$DOMAIN" DNSKEY)"
+# shellcheck disable=SC2086 # the parts of the key
+sha1="$(ds_of 1 $dnskey)" sha256="$(ds_of 2 $dnskey)" sha384="$(ds_of 4 $dnskey)"
+same "the DS record worked out here from the key is the panel's" "$sha256" "$ds"
+wrong() { local c="${1: -1}"; echo "${1%?}$([ "$c" = 0 ] && echo 1 || echo 0)"; }
+registrar_ds "$ds" "$old_ds"
+validated "the old host's beside the right one: this resolver takes either" "$DOMAIN" A
+checked "the check: one fits" "points_here, fits"
+same "and it says which does not" "$(answer "[r['key_tag'] for r in d['ds']['found'] if not r['fits']]")" "[${old_ds%% *}]"
+registrar_ds "$ds" "$(wrong "$sha384")"
+validated "a wrong SHA-384 one beside it: this resolver takes that too" "$DOMAIN" A
+strict yes
+same "a strict one goes by the SHA-384 one alone and refuses the domain" "$(visitor "$DOMAIN" A)" SERVFAIL
+strict no
+registrar_ds "$ds" "$(wrong "$sha1")"
+validated "a wrong SHA-1 one beside it: it is left out" "$DOMAIN" A
+checked "the check leaves it out too" "points_here, fits"
+same "and says so" "$(answer "[(r['digest_type'], r['fits'], r.get('ignored', False)) for r in d['ds']['found']]")" "[(2, True, False), (1, False, True)]"
+registrar_ds "$sha1" "$(wrong "$ds")"
+got="$(delved "$DOMAIN" A)"
+if [[ "$got" == *failed* ]]; then pass "a right SHA-1 one beside a wrong SHA-256 one does not count for delv ($got)"; else fail "a right SHA-1 one beside a wrong SHA-256 one ($got)"; fi
+echo "  this resolver, which is not strict, says: $(visitor "$DOMAIN" A)"
+dns_check
+same "and the check does not call that a fit" "$(answer "d['ds']['state']")" does_not_fit
+registrar_ds "$ds"
+checked "the right one alone" "points_here, fits"
+until_after "$stopped" 6
+change unsign
+refused "straight after a check, stopping is refused for the DS record, not for haste" 409 "has the DS record of this zone's key"
+stopped="$(date +%s)"
+registrar_ds
+no_ds_for 300
+checked "no DS record any more, and this server's resolver remembers that" "points_here, none"
+remember=1
+registrar_ds "$ds"
+stopping unsign
+same "a DS record entered a moment ago is not seen, so the look does not stop this (HTTP 200)" "$code" 200
+remember=""
+forget
+same "and the domain stops working: the look settles nothing, as the dialog says" "$(visitor "$DOMAIN" A)" SERVFAIL
+registrar_ds
+
+echo
+echo "## 11. Turning DNS hosting off, and taking it down"
 change sign
 stopping disable
 same "a signed zone without a DS record at the registrar is removed (HTTP 200)" "$code" 200

@@ -245,8 +245,10 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 record that does not fit, the DS record the panel shows,
                 records added, changed, imported and removed, a DS record
                 with a mistake, stopping with and without a DS record at the
-                registrar, and the private key looked for where it must not
-                be.
+                registrar, the DS record entered too early and by the
+                two-day rule (a minute stands for the two days), several DS
+                records at once, and the private key looked for where it
+                must not be. Takes about four minutes, most of it waiting.
   dns           DNS hosting with the real PowerDNS: this release's installer
                 steps for --dns run twice under enforcing SELinux (the second
                 changes nothing), PowerDNS answers on port 53 and its API on

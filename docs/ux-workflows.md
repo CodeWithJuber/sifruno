@@ -42,7 +42,9 @@ Admin
 - Ownership stays panel-side, in the operator's data. The broker's record does not change.
 - Existing installs: each login becomes a Customer with the same username and websites. A website on two logins keeps its access and is flagged for the Admin to choose an owner. Nobody is signed out.
 
-Later, and each needs the maintainer's decision first: named Plans, several logins for one Customer, Resellers.
+Built in Phase 2: named Plans (Customers, Plans; a plan is put on a website, and a change to a plan reaches a website only when an Admin applies it).
+
+Later, and each needs the maintainer's decision first: several logins for one Customer, Resellers.
 
 ## The Admin's menu and jobs
 

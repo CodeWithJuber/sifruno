@@ -741,15 +741,17 @@ func (c *copying) open() (err error) {
 		books = c.books
 	}
 	books.Actor = c.actor
+	if books.Copy.State == CopyDone {
+		// From here on, so also when this copy cannot write that it began and
+		// ends as CopyStopped, which the next one goes on from.
+		books.Copy.Added, books.Copy.Later = 0, true
+	}
 	c.books = books
 	size, _, err := c.folder.settle()
 	if err != nil {
 		return c.kept("settle the kept list", err)
 	}
 	if err = c.save(func(b *mailCopyBooks) {
-		if b.Copy.State == CopyDone {
-			b.Copy.Added = 0
-		}
 		b.KeptBytes, b.Copy.State, b.Copy.Problem = size, CopyRunning, ""
 	}); err != nil {
 		return c.kept("write the books", err)

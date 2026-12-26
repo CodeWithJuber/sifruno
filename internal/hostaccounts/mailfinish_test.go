@@ -27,11 +27,11 @@ func TestMailFinishAnswersAreChecked(t *testing.T) {
 	if (MovedMailbox{Name: "info", State: MovedReady, Password: PasswordOld, CopyUntil: new(time.Time)}).valid() {
 		t.Error("a key without an end is taken")
 	}
-	copied := MailCopy{State: CopyDone, Added: 12, UpTo: &at, StartedAt: at, ChangedAt: at}
+	copied := MailCopy{State: CopyDone, Added: 12, Later: true, UpTo: &at, StartedAt: at, ChangedAt: at}
 	if !copied.valid() {
 		t.Error("more were brought than the old server has now, which can be")
 	}
-	for name, change := range map[string]func(*MailCopy){"fewer than none": func(c *MailCopy) { c.Added = -1 }, "up to no time": func(c *MailCopy) { c.UpTo = new(time.Time) }} {
+	for name, change := range map[string]func(*MailCopy){"fewer than none": func(c *MailCopy) { c.Added = -1 }, "up to no time": func(c *MailCopy) { c.UpTo = new(time.Time) }, "a later one without the time of the first": func(c *MailCopy) { c.UpTo = nil }} {
 		c := copied
 		if change(&c); c.valid() {
 			t.Errorf("%s: %+v is taken", name, c)
@@ -39,7 +39,7 @@ func TestMailFinishAnswersAreChecked(t *testing.T) {
 	}
 	// What slice 2 wrote before there were these.
 	var before MailCopy
-	if json.Unmarshal([]byte(`{"state":"done","found":2,"copied":2,"not_copied":0,"started_at":"2026-12-26T03:00:00Z","changed_at":"2026-12-26T03:00:00Z"}`), &before) != nil || !before.valid() || before.UpTo != nil {
+	if json.Unmarshal([]byte(`{"state":"done","found":2,"copied":2,"not_copied":0,"started_at":"2026-12-26T03:00:00Z","changed_at":"2026-12-26T03:00:00Z"}`), &before) != nil || !before.valid() || before.UpTo != nil || before.Later {
 		t.Errorf("%+v", before)
 	}
 }

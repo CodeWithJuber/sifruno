@@ -91,6 +91,13 @@ type MailCopy struct {
 	// first time it is all of them. One that left the old server since is
 	// counted here and no longer in Copied.
 	Added int `json:"added"`
+	// Later: the copy had been CopyDone before the one that Added is about,
+	// so that Added is what is new since then. It is false for the first copy,
+	// however many requests that takes, and in a record from before there was
+	// this field. The counts do not tell: all that the old server lists now
+	// can be new, and the first copy counts a message that is there twice once
+	// in Added.
+	Later bool `json:"later"`
 	// UpTo is absent until the copy was CopyDone once. All mail that had
 	// arrived on the old server before UpTo is here or was counted in
 	// NotCopied. It is when the listing before the last one was asked for: one
@@ -162,7 +169,7 @@ func (c MailCopy) valid() bool {
 	return slices.Contains([]string{CopyRunning, CopyPaused, CopyStopped, CopyDone}, c.State) &&
 		(c.State == CopyStopped) == (c.Problem != "") && (c.Problem == "" || slices.Contains(copyProblems, c.Problem)) &&
 		c.Found >= 0 && c.Found <= maxCopiedMessages && c.Copied >= 0 && c.NotCopied >= 0 && c.Left() >= 0 && (c.State != CopyDone || c.Left() == 0) &&
-		c.Doubled >= 0 && c.Added >= 0 && (c.UpTo == nil || !c.UpTo.IsZero()) && !c.StartedAt.IsZero() && !c.ChangedAt.Before(c.StartedAt)
+		c.Doubled >= 0 && c.Added >= 0 && (c.UpTo == nil || !c.UpTo.IsZero()) && (!c.Later || c.State != CopyDone || c.UpTo != nil) && !c.StartedAt.IsZero() && !c.ChangedAt.Before(c.StartedAt)
 }
 
 var copyReasonPattern = regexp.MustCompile(`^[a-z][a-z_]{0,39}$`)

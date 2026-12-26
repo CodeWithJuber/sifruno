@@ -2188,7 +2188,7 @@ and in the end the keys that this takes go (Finishing, below). The panel offers 
 | `GET` | | the mailboxes a move made that are still here, each with its `state` (what the record says, when Stalwart does not answer within 5 seconds), and `copy_until`, when its copy key ends, until it is finished |
 | `POST /look` | `migration`, `expected_revision` | the old server's mailboxes of the account's own domain, with a size for each and whether its password can come along; how many other domains of the old account have |
 | `POST /mailboxes` | the same and `mailboxes`: 1 to 20 of `name`, `size_mb`, `password` (`old`, or `new` with `new_password`) | as `GET` |
-| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, and `up_to` (types in `mailcopy.go`) |
+| `POST /copy` | `migration`, `expected_revision`, `name` | copies that mailbox's old mail for up to 20 minutes; as `GET`, where its `copy` has the `state` (`running`, `paused`, `stopped`, `done`), the `problem` that stopped it, the counts `found`, `copied`, `not_copied`, `doubled` and `added`, `later`, and `up_to` (types in `mailcopy.go`) |
 | `POST /stop` | | as `GET`, once the running copy of the account has ended, or after 30 seconds |
 | `POST /finish` | `expected_revision`, `names` (1 to 100) | ends the move of these mailboxes: their copy keys go; as `GET`, where each has `finish` (`begun`, `done`) |
 | `GET /report/{name}` | | the first 100 messages that were not copied, with folder, date, size and reason, and the first 100 folders whose mail went into another one |
@@ -2273,7 +2273,10 @@ after five listings, and the next request goes on from there. One mailbox on thi
 
 What a later copy brought is `added`: the messages that came since the copy was
 last `done`, over as many requests as that took. One that was only moved on the
-old server is not among them. `up_to` is the time before which all old mail is
+old server is not among them. `later` says that there was such a copy before; it
+is false for the first, whose `added` is all of the old mail. The counts cannot
+say it: everything that is on the old server now may be new, when the mailbox was
+empty before or a mail program took its mail away. `up_to` is the time before which all old mail is
 here or in the report. It is when the listing before the last one was asked
 for, since one listing can miss a message that moves just then and the next has
 it. A copy that is not `done` leaves it as it was.

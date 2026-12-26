@@ -431,6 +431,81 @@ func TestMailCopySaysWhatItBrought(t *testing.T) {
 	check("nothing new again", "done found 11 copied 11 not 0", 0, len(asked))
 }
 
+// Whether what a copy added is new since an earlier one is written down. The
+// counts of these copies would say the opposite.
+func TestMailCopyLater(t *testing.T) {
+	empty := func(p *copyPeer) {
+		if err := filepath.WalkDir(p.old.dir, func(path string, e os.DirEntry, err error) error {
+			if err != nil || !e.Type().IsRegular() {
+				return err
+			}
+			return os.Remove(path)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	comes := func(p *copyPeer, n int) {
+		for i := range n {
+			p.old.put(t, fmt.Sprintf("new/170000010%d.M1P1.old", i), letter(fmt.Sprintf("new %d", i)))
+		}
+	}
+	check := func(p *copyPeer, label, want string, added int, later bool) {
+		t.Helper()
+		if got := p.copied(t); brief(&got) != want || got.Added != added || got.Later != later {
+			t.Errorf("%s: %s, %d of them added, later %v; %s", label, brief(&got), got.Added, got.Later, p.log)
+		}
+		p.restart()
+		if got := p.now(t); brief(got) != want || got.Added != added || got.Later != later {
+			t.Errorf("%s, after a restart: %s, %d of them added, later %v", label, brief(got), got.Added, got.Later)
+		}
+	}
+
+	p := copyFixture(t)
+	empty(p)
+	check(p, "the first finds nothing", "done found 0 copied 0 not 0", 0, false)
+	comes(p, 1)
+	check(p, "then one comes", "done found 1 copied 1 not 0", 1, true)
+
+	p = copyFixture(t)
+	check(p, "the first of seven", "done found 7 copied 7 not 0", 7, false)
+	empty(p) // by a mail program over POP3
+	comes(p, 2)
+	check(p, "all there is is new", "done found 2 copied 2 not 0", 2, true)
+	check(p, "nothing since", "done found 2 copied 2 not 0", 0, true)
+
+	p = copyFixture(t)
+	p.old.put(t, "new/1700000001.M1P1.old", letter("one"))
+	check(p, "the first, with one there twice", "done found 8 copied 8 not 0", 7, false)
+
+	// The first that is done is the first, whatever came before it, and one
+	// that stops is still about the same.
+	p = copyFixture(t)
+	away := func() error { return fmt.Errorf("after: %w", &MigrationError{Step: "unreachable"}) }
+	p.old.fetched = away
+	check(p, "the first stops", "stopped old_server found 7 copied 7 not 0", 7, false)
+	p.old.fetched = nil
+	check(p, "and is done", "done found 7 copied 7 not 0", 7, false)
+	p.old.fetched = away
+	comes(p, 1)
+	check(p, "a later one stops", "stopped old_server found 8 copied 8 not 0", 1, true)
+	p.old.fetched = nil
+	check(p, "and is done", "done found 8 copied 8 not 0", 1, true)
+
+	// Also one that can write only how it ended.
+	comes(p, 2)
+	tries := 0
+	p.s.copies.step = func(name string) error {
+		if name == "save copy" {
+			if tries++; tries == 1 {
+				return unix.ENOSPC
+			}
+		}
+		return nil
+	}
+	check(p, "a later one cannot begin", "stopped disk_full found 8 copied 8 not 0", 0, true)
+	check(p, "the next", "done found 9 copied 9 not 0", 1, true)
+}
+
 // Until when old mail can be copied is what the mail server was told of the
 // key, and is not made up for a key that was kept without it.
 func TestMailCopyUntil(t *testing.T) {

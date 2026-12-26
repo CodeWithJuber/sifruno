@@ -182,7 +182,7 @@ func registerWebsiteMailCopy(a huma.API, o Options,
 // not use.
 func openConnection(ctx context.Context, migrations hostaccounts.MigrationService, id string) error {
 	m, err := migrations.GetMigration(ctx, id)
-	const again = "Connect again. What was copied stays, and the copy goes on from there."
+	const again = "Connect to the old server again. What was copied stays."
 	switch {
 	case errors.Is(err, hostaccounts.ErrNotFound), err == nil && !time.Now().Before(m.ExpiresAt):
 		return emailMoveProblem(http.StatusConflict, emailMoveEnded, "The connection to the old server has ended (it lasts 24 hours).", again, nil)

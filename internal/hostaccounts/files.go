@@ -32,7 +32,8 @@ const FilesHelper = "/usr/local/lib/sifruno/bin/sifruno-files"
 // mode change; fileTransferTimeout an upload or a download, whose bytes
 // arrive or leave at the caller's pace, an extract, which may write
 // sitefiles.MaxExtractBytes, and a compress or a copy, which may read
-// sitefiles.MaxCompressBytes (the helper stops a compress or a copy itself
+// sitefiles.MaxCompressBytes, and a deploy from Git, which waits for another
+// server (the helper stops a compress, a copy or a deploy itself
 // after sitefiles.CompressTime, two minutes sooner, so that it can remove
 // what it wrote). Neither follows the caller, so a client that gives up does
 // not cut a delete in half.
@@ -72,6 +73,14 @@ type FileCompress = sitefiles.CompressResult
 // FileCopy says what a copy did (sitefiles.CopyResult): the files and
 // folders it made, their bytes, and the names it left out.
 type FileCopy = sitefiles.CopyResult
+
+// GitSource is where a website's files come from and where they go;
+// GitStatus is a website's Git settings, its public key and its last deploy
+// (sitefiles.GitStatus).
+type (
+	GitSource = sitefiles.GitSource
+	GitStatus = sitefiles.GitStatus
+)
 
 // FileText is a text file the editor opened: at most sitefiles.MaxTextBytes
 // of UTF-8 with no NUL byte.
@@ -140,6 +149,10 @@ var ErrFileFailed = errors.New("file operation failed")
 // leaves what it had not reached.
 type FileError struct {
 	Code string
+	// Detail is what git or ssh said about a failed Git operation, as plain
+	// text on one line; "" for the rest. It comes from the website's side:
+	// it is shown to people and nothing is decided from it.
+	Detail string
 }
 
 func (e *FileError) Error() string        { return "file operation failed: " + e.Code }
@@ -177,13 +190,27 @@ type FilesService interface {
 	// over a name that is there; a failure leaves nothing (sitefiles'
 	// copy).
 	CopyFiles(ctx context.Context, id string, in FileCopyInput, actor string) (FileCopy, error)
+	// GitStatus reads a website's Git settings and its last deploy.
+	GitStatus(ctx context.Context, id, actor string) (GitStatus, error)
+	// ConnectGit saves which repository a website takes its files from, and
+	// makes the website's own key when it has none. It uses no network and
+	// changes no file of the website.
+	ConnectGit(ctx context.Context, id string, in GitSource, actor string) (GitStatus, error)
+	// DeployGit fetches the branch as the site's user and puts its files in
+	// place. Without overwrite, a file in the way that did not come from
+	// Git, or was changed since, stops it before anything changes: Run says
+	// which.
+	DeployGit(ctx context.Context, id string, overwrite bool, actor string) (GitStatus, error)
+	// DisconnectGit forgets the settings and the key; the files stay.
+	DisconnectGit(ctx context.Context, id, actor string) (GitStatus, error)
 }
 
 // fileWrites are the operations that change the tenant's files: refused
 // for a suspended account and while a WordPress install or restore runs.
 func fileWrites(op string) bool {
 	switch op {
-	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract, sitefiles.OpCompress, sitefiles.OpCopy:
+	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract, sitefiles.OpCompress, sitefiles.OpCopy,
+		sitefiles.OpGitConnect, sitefiles.OpGitDeploy, sitefiles.OpGitDisconnect:
 		return true
 	}
 	return false
@@ -191,7 +218,7 @@ func fileWrites(op string) bool {
 
 // fileLimit is the operation's own time limit.
 func fileLimit(op string) time.Duration {
-	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract || op == sitefiles.OpCompress || op == sitefiles.OpCopy {
+	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract || op == sitefiles.OpCompress || op == sitefiles.OpCopy || op == sitefiles.OpGitDeploy {
 		return fileTransferTimeout
 	}
 	return fileTimeout

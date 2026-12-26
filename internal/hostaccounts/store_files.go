@@ -104,7 +104,9 @@ var errFileStream = errors.New("file helper stream stopped")
 // included: it puts folders in place by renaming them as well, and a copy
 // refused after placing some removes them again, which the broker cannot
 // tell from a refusal that came first. A compress puts one new file in
-// place and no folder, so it asks for none.
+// place and no folder, so it asks for none. A deploy from Git makes folders
+// with their files at once: it asks when it put files in place, or stopped
+// while it did.
 func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Request, body io.Reader, sink func(sitefiles.Answer) (io.Writer, error)) (sitefiles.Answer, error) {
 	if ctx == nil {
 		return sitefiles.Answer{}, ErrInvalid
@@ -135,7 +137,7 @@ func (s *store) askHelper(ctx context.Context, r record, req sitefiles.Request, 
 	}
 	// Set before the helper starts; cleared by a refusal read whole. Every
 	// return below has waited for the helper, so the wake comes after it.
-	wake := (req.Op == sitefiles.OpExtract || req.Op == sitefiles.OpCopy) && r.Web.enabled() && s.htaccessWake != nil
+	wake := (req.Op == sitefiles.OpExtract || req.Op == sitefiles.OpCopy || req.Op == sitefiles.OpGitDeploy) && r.Web.enabled() && s.htaccessWake != nil
 	defer func() {
 		if wake {
 			s.htaccessWake()
@@ -167,7 +169,10 @@ func (s *store) askHelper(ctx context.Context, r record, req sitefiles.Request, 
 		stop()
 		return sitefiles.Answer{}, ErrUnavailable
 	}
-	if a.Error != "" && a.Error != sitefiles.ErrFailed && req.Op != sitefiles.OpCopy {
+	if a.Error != "" && a.Error != sitefiles.ErrFailed && a.Error != sitefiles.ErrGitHalf && req.Op != sitefiles.OpCopy {
+		wake = false
+	}
+	if req.Op == sitefiles.OpGitDeploy && a.Error == "" && !a.Git.Run.Placed {
 		wake = false
 	}
 	if a.Error != "" {
@@ -175,7 +180,7 @@ func (s *store) askHelper(ctx context.Context, r record, req sitefiles.Request, 
 		// refused before reading the bytes ends when the bytes cannot be
 		// sent.
 		stop()
-		return sitefiles.Answer{}, &FileError{Code: a.Error}
+		return sitefiles.Answer{}, &FileError{Code: a.Error, Detail: a.Detail}
 	}
 	if sink != nil {
 		w, err := sink(a)

@@ -132,6 +132,35 @@ func (c *client) CopyFiles(ctx context.Context, id string, in FileCopyInput, act
 	return *a.Copy, nil
 }
 
+func (c *client) GitStatus(ctx context.Context, id, actor string) (GitStatus, error) {
+	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitStatus})
+}
+
+func (c *client) ConnectGit(ctx context.Context, id string, in GitSource, actor string) (GitStatus, error) {
+	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitConnect, Git: &in})
+}
+
+func (c *client) DeployGit(ctx context.Context, id string, overwrite bool, actor string) (GitStatus, error) {
+	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitDeploy, Overwrite: overwrite})
+}
+
+func (c *client) DisconnectGit(ctx context.Context, id, actor string) (GitStatus, error) {
+	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitDisconnect})
+}
+
+func (c *client) gitCall(ctx context.Context, id, actor string, req sitefiles.Request) (GitStatus, error) {
+	var raw json.RawMessage
+	if err := c.fileCall(ctx, id, actor, req, &raw, 64<<10); err != nil {
+		return GitStatus{}, err
+	}
+	// The answer is checked as the helper's is, strictly.
+	a, err := sitefiles.ParseAnswer(req, append(append([]byte(`{"git":`), bytes.TrimSpace(raw)...), '}'))
+	if err != nil {
+		return GitStatus{}, ErrUnavailable
+	}
+	return *a.Git, nil
+}
+
 // fileInputFor is a JSON route's input: exactly the operation's keys.
 func fileInputFor(req sitefiles.Request) map[string]any {
 	in := map[string]any{}
@@ -151,6 +180,14 @@ func fileInputFor(req sitefiles.Request) map[string]any {
 				names = []string{}
 			}
 			in[k] = names
+		case "url":
+			in[k] = req.Git.URL
+		case "branch":
+			in[k] = req.Git.Branch
+		case "folder":
+			in[k] = req.Git.Folder
+		case "into":
+			in[k] = req.Git.Into
 		}
 	}
 	return in
@@ -189,7 +226,7 @@ func (c *client) fileCall(ctx context.Context, id, actor string, req sitefiles.R
 	if err != nil || int64(len(b)) > fileBodyLimit(req.Op) {
 		return ErrInvalid
 	}
-	// An operation on the transfer limit (an extract, a compress, a copy) waits on the long
+	// An operation on the transfer limit (an extract, a compress, a copy, a deploy) waits on the long
 	// client: the slow one gives up before the broker does.
 	h := c.slow
 	if fileLimit(req.Op) > fileTimeout {
@@ -300,7 +337,7 @@ func (c *client) filePost(ctx context.Context, h *http.Client, id, op, contentTy
 		return resp, nil
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -312,14 +349,15 @@ func fileFailure(data []byte) error {
 	var failure struct {
 		Error  string `json:"error"`
 		Reason string `json:"reason"`
+		Detail string `json:"detail"`
 	}
 	if json.Unmarshal(data, &failure) != nil {
 		return ErrUnavailable
 	}
 	switch failure.Error {
 	case "file_failed":
-		if sitefiles.ErrorCode(failure.Reason) {
-			return &FileError{Code: failure.Reason}
+		if sitefiles.ErrorCode(failure.Reason) && sitefiles.ValidDetail(failure.Detail) {
+			return &FileError{Code: failure.Reason, Detail: failure.Detail}
 		}
 	case "invalid":
 		return ErrInvalid

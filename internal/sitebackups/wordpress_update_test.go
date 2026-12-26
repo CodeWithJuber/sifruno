@@ -92,6 +92,26 @@ func TestWordPressUpdateBacksUpFirst(t *testing.T) {
 	}
 }
 
+func TestWordPressUpdateNamesOnlyWhatWasUpdated(t *testing.T) {
+	for _, tc := range []struct {
+		parts   WordPressParts
+		version string
+		want    string
+	}{
+		{WordPressParts{Core: true}, "7.2", "WordPress was updated to 7.2"},
+		{WordPressParts{Core: true}, "", "WordPress was updated"},
+		{WordPressParts{Core: true, Plugins: []string{"a"}, Themes: []string{"b", "c"}}, "7.2", "WordPress was updated to 7.2, with 1 plugin and 2 themes"},
+		{WordPressParts{Plugins: []string{"a", "b"}}, "7.2", "2 plugins were updated"},
+		{WordPressParts{Plugins: []string{"a"}}, "7.2", "1 plugin was updated"},
+		{WordPressParts{Themes: []string{"b"}}, "", "1 theme was updated"},
+		{WordPressParts{Plugins: []string{"a"}, Themes: []string{"b"}}, "7.2", "1 plugin and 1 theme were updated"},
+	} {
+		if got := updatedWords(tc.parts, tc.version); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.parts, got, tc.want)
+		}
+	}
+}
+
 func TestWordPressUpdateStopsWithoutABackup(t *testing.T) {
 	b := &wpBroker{fakeBroker: &fakeBroker{configured: true, backupErr: &hostaccounts.BackupError{Step: "space", Detail: "no space left"}}}
 	home, _ := homes(200)

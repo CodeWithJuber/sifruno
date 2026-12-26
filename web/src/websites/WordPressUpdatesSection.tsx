@@ -24,10 +24,12 @@ import { problemFrom, useHostName } from "./state";
 // home page again (sitebackups.UpdateWordPress). The job runs in the
 // website's backup slot, so the page follows it on the website's backups
 // and shows its result here; leaving the page stops only the following.
+// onEnded: the job made a backup and changed the website's files, so the
+// page reads what it shows of both again.
 
 const sectionClass = "rounded-lg border border-border bg-card flex flex-col gap-3 p-4 md:p-5";
 
-export function WordPressUpdatesSection({ site, canUpdate }: { site: WebsiteDetail; canUpdate: boolean }) {
+export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: WebsiteDetail; canUpdate: boolean; onEnded: () => void }) {
   const ids = useId();
   const hostName = useHostName();
   const [answer, setAnswer] = useState<WordPressUpdates>();
@@ -35,7 +37,7 @@ export function WordPressUpdatesSection({ site, canUpdate }: { site: WebsiteDeta
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const running = useRef<AbortController | null>(null);
-  const update = useUpdate(site, hostName);
+  const update = useUpdate(site, hostName, onEnded);
   useEffect(() => () => running.current?.abort(), []);
   // Another website on the same page: what was found was for the last one.
   useEffect(() => { running.current?.abort(); setAnswer(undefined); setProblem(undefined); setSaid(""); }, [site.account_id]);
@@ -129,7 +131,7 @@ const lostResult: Problem = {
 
 // The update job: start it, then read the website's backups until the job
 // is done and its result is there.
-function useUpdate(site: WebsiteDetail, hostName: string | undefined) {
+function useUpdate(site: WebsiteDetail, hostName: string | undefined, onEnded: () => void) {
   const [confirm, setConfirm] = useState(false);
   const [phase, setPhase] = useState<"idle" | "starting" | "running">("idle");
   const [result, setResult] = useState<JobResult>();
@@ -151,6 +153,7 @@ function useUpdate(site: WebsiteDetail, hostName: string | undefined) {
       const last = backups.last_update;
       if (last && Date.parse(last.started_at) >= Date.parse(job.started_at)) setResult(last);
       else setProblem(lostResult);
+      onEnded();
       return;
     }
   };

@@ -88,6 +88,7 @@ async function shows(ready) {
 async function shoot(name) {
   for (const [width, height] of [[390, 844], [1440, 900]]) {
     await page.setViewportSize({ width, height });
+    await page.evaluate(() => scrollTo(0, 0)); // or the menu lands in the middle of the picture
     await sleep(600);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     check(`${name} fits at ${width} px`, wide <= 1, `${wide} px too wide`);
@@ -217,6 +218,11 @@ try {
   const done = await updateAll("update");
   const ran = guest("watch-stop").split("\n").filter(Boolean);
   check("the page says it finished and the home page answers as before", done.status === "succeeded" && done.words.includes("the home page answers as it did before"), done.words);
+  const core = found.some((line) => line.startsWith("WordPress "));
+  check("it names what was updated, and WordPress itself only if that was listed", core ? /WordPress was updated to \d/.test(done.words) : /\d+ (plugin|theme)s? (and \d+ themes? )?(was|were) updated/.test(done.words) && !done.words.includes("WordPress was updated"), done.words);
+  const backedUp = by("website-backup").filter({ hasText: "Backed up" });
+  await backedUp.waitFor({ timeout: within(60_000) }).catch(() => {});
+  check("the website's header says it is backed up now", await backedUp.count() === 1, oneLine(await by("website-backup").innerText()));
   check("the update's WP-CLI ran as the website's user, never as root or another", asUser(ran, new RegExp(`plugin update .*${plugin}`)), ran.join(" | ") || "no WP-CLI was seen");
   await shoot("updated");
   const backups = (await call("GET", `/api/v1/websites/sites/${id}/backups`)).json;

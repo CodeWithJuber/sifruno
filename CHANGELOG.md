@@ -71,6 +71,9 @@
 
 ### Fixed
 
+- "Update all" says what it updated. After an update of the plugins alone the
+  page said that WordPress was updated, with the version it already had. The
+  website's header also shows the backup made before the update without a reload.
 - A file upload that the website's disk quota stops, or whose name is taken,
   says so. The page often said only that the service was not available, because
   the server closed the connection while the file was still being sent. The same

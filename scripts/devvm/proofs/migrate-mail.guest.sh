@@ -14,6 +14,25 @@
 #                                          more old mail, copied through the broker's
 #                                          socket: the program and its unit, Stop, and a
 #                                          broker that is killed while it copies
+#   migrate-mail.guest.sh new-mail ID      afterwards a message comes to info on the old
+#                                          server, and a mail program deletes one here that
+#                                          was copied from there; the copy keys still work
+#   migrate-mail.guest.sh brought ID ADDED CONNECTION
+#                                          what "Copy new mail" made of that: ADDED is how
+#                                          many messages it has to have brought, 1 or 0
+#   migrate-mail.guest.sh old-dns ID       this server takes the domain's zone, in which its
+#                                          mail still goes to the old server
+#   migrate-mail.guest.sh mx old|here      where the domain's mail goes, for the resolver
+#                                          that the panel asks
+#   migrate-mail.guest.sh finished ID CONNECTION
+#                                          once the page has finished the move: the copy keys
+#                                          open nothing, nothing is kept but the reports,
+#                                          the mailboxes and their mail are as they were
+#   migrate-mail.guest.sh another          makes one more mailbox on the old server and
+#                                          prints its name
+#   migrate-mail.guest.sh another-copied ID CONNECTION
+#                                          it was brought and copied after the others were
+#                                          finished
 #   migrate-mail.guest.sh disconnected ID  what is left of the connection ID to the old
 #                                          server once the panel has disconnected
 #   migrate-mail.guest.sh deleted ID       what is left once the website is deleted
@@ -35,6 +54,7 @@
 #            account has it; one read message in its Maildir, three in Junk
 #   former   suspended: "!!" before its hash, so nobody can sign in there
 #   old      of a second domain of the account, which stays
+#   desk     made only when another asks for it, with six messages
 # and the account's own mailbox, which cPanel calls Main Account.
 set -uo pipefail
 
@@ -46,6 +66,10 @@ WORK=/root/migrate-mail
 # docker.io/library/almalinux:9.6, linux/amd64, pushed 2025-11-17.
 IMAGE=docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
 CTR=sifruno-mail-standin
+# The panel's name servers and the public address it was started with.
+NS1=ns1.proof.test
+NS2=ns2.proof.test
+ADDRESS=203.0.113.10
 # Where the release installs the program that copies old mail.
 HELPER=/usr/local/lib/sifruno/bin/sifruno-mailcopy
 fails=0
@@ -166,7 +190,7 @@ start_broker() {
   return 1
 }
 
-# old_mail BOX first|more: puts mail into a mailbox of the old server, as
+# old_mail BOX first|more|late|desk: puts mail into a mailbox of the old server, as
 # Dovecot keeps it there: one file for each message, lines ending with LF.
 old_mail() {
   podman exec -i "$CTR" python3 - "/home/$(kept user)/mail/$(kept domain)/$1" "$2" "$(kept user)" <<'PY'
@@ -225,6 +249,13 @@ elif part == "first":
     folder(".spam")
     for n in range(3):
         put(".spam", "cur", "S", int(time.time()) - 86400 - n, text(20))
+elif part == "late":
+    put("", "new", "", int(time.time()), text(20))
+elif part == "desk":
+    for name in ("", ".Sent"):
+        folder(name)
+        for n in range(3):
+            put(name, "cur", "S", int(time.time()) - 86400 * (n + 2), text(20))
 else:
     for n in range(1500):
         put(rand.choice(["", ".Sent"]), "cur", "S", 1735689600 + n * 20000, text(150))
@@ -261,10 +292,11 @@ OLD
 }
 
 # same BOX OTHERS: what the old server has of the mailbox and what a mail
-# program reads here are the same, and OTHERS messages here are not from there.
+# program reads here are the same, but for what new-mail deleted here, and
+# OTHERS messages here are not from there.
 same() {
   local box="$1" others="$2"
-  old_list "$box" > "$WORK/$box.old"
+  old_list "$box" | grep -vFf "$WORK/deleted" > "$WORK/$box.old"
   client dump "$box@$(kept domain)" "$(password_of "$box")" > "$WORK/$box.here"
   tail -1 "$WORK/$box.here" | grep -qx end || { fail "$box is read here"; return; }
   if python3 - "$WORK/$box.old" "$WORK/$box.here" "$others" <<'PY'; then pass "$box: each message is here once, whole, in its folder, with its flags and date"; else fail "$box: each message is here once, whole, in its folder, with its flags and date"; fi
@@ -304,6 +336,7 @@ password_of() { if [ "$1" = former ]; then echo "$WORK/given"; else echo "$WORK/
 #   leave  copies until 300 more are here and comes back, with the copy running
 #   state  prints how far it is
 #   end    copies until it is done, or stops for another reason than its time
+#   try    asks for a copy once, and prints the status and the error it got
 # Each prints the longest time that a question for the state took meanwhile.
 drive() {
   runuser -u sifpanel -- python3 - "$SOCKET" "$@" <<'PY'
@@ -354,6 +387,9 @@ def programs():
 began = state()
 if part == "state":
     say(**began)
+elif part == "try":
+    copy()
+    say(status=answers[0][0], error=answers[0][1].get("error"))
 elif part == "end":
     for _ in range(10):
         copy()
@@ -483,6 +519,76 @@ PHP
   echo "$!" > "$WORK/looker"
 }
 
+# imap_as USER PASSWORD_FILE: runs the Python on stdin, signed in as a mail
+# program with the connection box; the words after it are sys.argv[3:]. The
+# mail server's certificate is the one this server gave it.
+imap_as() {
+  { cat <<'PY'; cat; } | python3 - "$(mail_host)" "$@"
+import hashlib, imaplib, socket, ssl, sys
+real = socket.getaddrinfo
+socket.getaddrinfo = lambda host, *a, **k: real("127.0.0.1", *a, **k)
+tls = ssl.create_default_context(cafile="/etc/stalwart/tls/mail.pem")
+tls.verify_flags |= 0x80000 # X509_V_FLAG_PARTIAL_CHAIN: that certificate itself is trusted
+box = imaplib.IMAP4_SSL(sys.argv[1], 993, ssl_context=tls, timeout=120)
+box.login(sys.argv[2], open(sys.argv[3], encoding="utf-8").read().rstrip("\n"))
+PY
+}
+# key_opens NAME, key_refused NAME: whether the mail server takes the copy
+# key that the mailbox had when it was brought. Its own word for a wrong
+# password is waited for: a key that works is refused much, but not that.
+# shellcheck disable=SC2317,SC2329 # called by the parts below
+key_opens() { client read "$1@$(kept domain)" "$WORK/key-$1" > "$WORK/said" 2>&1; [ "$?" -lt 2 ] && ! grep -q AUTHENTICATIONFAILED "$WORK/said"; }
+# shellcheck disable=SC2317,SC2329 # called by the parts below
+key_refused() { client read "$1@$(kept domain)" "$WORK/key-$1" > "$WORK/said" 2>&1; [ "$?" -eq 1 ] && grep -q AUTHENTICATIONFAILED "$WORK/said"; }
+# keep_key ID NAME: notes the mailbox's copy key, to try it later.
+keep_key() {
+  python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["secret"])' "$STATE/mailmove/$1/$2/key" > "$WORK/key-$2"
+  { cat "$WORK/key-$2"; echo; } >> "$WORK/keys"
+}
+# cut_loose CONNECTION: the way to the old server is gone, on both ends.
+cut_loose() {
+  check "the old server's root has none of Sifruno's keys" in_ctr "! grep -q sifruno-migration /root/.ssh/authorized_keys"
+  check "and this server keeps nothing of that connection" test ! -e "$STATE/migrate/$1"
+}
+
+# zone ID PART...: asks the broker about the website's DNS zone, as the
+# panel's user.
+#   make NS1 NS2 ADDRESS   makes the zone
+#   set NAME TYPE VALUE    sets one record
+# shellcheck disable=SC2317,SC2329 # called by the parts below
+zone() {
+  runuser -u sifpanel -- python3 - "$SOCKET" "$@" <<'PY'
+import http.client, json, socket, sys
+path, account, part, *words = sys.argv[1:]
+
+class Broker(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(120)
+        self.sock.connect(path)
+
+def ask(method, where, input=None):
+    c = Broker("unix")
+    c.request(method, "/v1/accounts" + where, None if input is None else json.dumps({"input": input, "actor": "proof"}), {"Content-Type": "application/json"} if input else {})
+    r = c.getresponse()
+    answer = json.loads(r.read())
+    if r.status != 200:
+        sys.exit(f"{where}: {r.status} {answer.get('error')}")
+    return answer
+
+change = {"expected_revision": next(a for a in ask("GET", "")["items"] if a["id"] == account)["revision"]}
+if part == "make":
+    ask("POST", f"/{account}/dns/enable", {**change, "nameservers": words[:2], "address": words[2]})
+else:
+    name, kind, value = words
+    serial = ask("GET", f"/{account}/dns")["serial"]
+    ask("POST", f"/{account}/dns/records", {**change, "expected_serial": serial, "name": name, "type": kind, "ttl": 300, "values": [value]})
+PY
+}
+# seen TYPE NAME: what the panel's resolver answers, asked where the panel
+# runs, which has an /etc/resolv.conf of its own.
+seen() { nsenter -t "$(pgrep -x sifruno | head -1)" -m -- dig +short +time=5 +tries=2 "$1" "$2" | sort | paste -sd ' ' -; }
+
 # no_denials: SELinux denied nothing to what is ours since the proof began,
 # nor to systemd what it was to take from a service (mailCopyWire).
 no_denials() {
@@ -518,6 +624,10 @@ case "${1:-}" in
       fail "the mail server runs: run proof.sh email first, it sets it up"
       exit 1
     fi
+    if ! systemctl is-active --quiet pdns; then
+      fail "PowerDNS runs: run proof.sh dns first, it installs it"
+      exit 1
+    fi
     date '+%m/%d/%Y %H:%M:%S' > "$WORK/started"
     step "The stand-in for the old server"
     # An installed Sifruno holds the broker's state and socket: it is
@@ -535,6 +645,7 @@ case "${1:-}" in
     # is a common word, which other files may hold.
     cat "$WORK/old/info.hash" "$WORK/old/sales.hash" "$WORK/old/info" > "$WORK/secrets"
     { echo; tr -d '!' < "$WORK/old/former.hash"; } >> "$WORK/secrets"
+    : > "$WORK/deleted"
 
     podman rm -f "$CTR" >/dev/null 2>&1
     podman pull -q "$IMAGE" >/dev/null 2>&1
@@ -565,8 +676,12 @@ case "${1:-}" in
     cd "$dir" || exit 1
     tar -xzf dist.tgz && tar -xzf state.tgz && chown -R sifpanel:sifpanel "$dir" && chmod 0755 sifruno
     restorecon -R "$dir" 2>/dev/null
-    runuser -u sifpanel -- sh -c "cd $dir || exit 1; nohup ./sifruno --listen 127.0.0.1:$port --sites-listen '' --state ./state --ui ./dist \
-      --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf --dns-ip 203.0.113.10 --mail-host $(mail_host) >> panel.log 2>&1 &"
+    # The panel's own /etc/resolv.conf asks this server's PowerDNS first, as
+    # the world does once the domain's name servers are this server's. It
+    # refuses names of other zones, which the VM's resolver then answers.
+    { echo "nameserver 127.0.0.1"; cat /etc/resolv.conf; } > "$WORK/resolv.conf"
+    unshare --mount sh -c "mount --bind '$WORK/resolv.conf' /etc/resolv.conf && exec runuser -u sifpanel -- sh -c \"cd $dir || exit 1; nohup ./sifruno --listen 127.0.0.1:$port --sites-listen '' --state ./state --ui ./dist \
+      --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf --dns-ns1 $NS1 --dns-ns2 $NS2 --dns-ip $ADDRESS --mail-host $(mail_host) >> panel.log 2>&1 &\""
     for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 2; done
     check "the panel answers, with the mail host $(mail_host)" curl -fs -o /dev/null "http://127.0.0.1:$port/"
     # Every process and control group of this server, the stand-in's too,
@@ -611,9 +726,9 @@ case "${1:-}" in
     check "no password and no hash was in a process's arguments or in systemd-cgls" bash -c "test -s '$WORK/samples' && ! grep -qFf '$WORK/secrets' '$WORK/samples'"
     nowhere
 
-    key="$STATE/mailmove/$id/info/key"
     check "each mailbox has a key for its old mail, root's alone" test "$(stat -c '%U:%G %a' "$STATE/mailmove/$id"/{info,sales,former}/key 2>/dev/null | sort -u)" = "root:root 600"
-    python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1]))["secret"])' "$key" > "$WORK/copy-key"
+    for name in info sales former; do keep_key "$id" "$name"; done
+    cp "$WORK/key-info" "$WORK/copy-key"
     did="$(client add "info@$domain" "$WORK/copy-key" --subject "an old message")"
     echo "  with that key: $did"
     check "the key can add a message, and neither read nor delete one" test "$did" = "add OK, read refused, delete refused"
@@ -696,10 +811,135 @@ assert all(set(m) == {"folder", "date", "bytes", "reason"} for m in left)' "$WOR
     no_denials
     step
     ;;
+  new-mail)
+    id="$2"
+    domain="$(kept domain)"
+    step "A message comes to the old server, and one that was copied is deleted here"
+    # It is one of the inbox's that the old server still has.
+    grep '^INBOX' "$WORK/info.old" | cut -f 2 > "$WORK/inbox"
+    imap_as "info@$domain" "$WORK/old/info" "$WORK/inbox" > "$WORK/deleted" <<'PY' || fail "a mail program deletes a message"
+old = set(open(sys.argv[4]).read().split())
+box.select("INBOX")
+for uid in box.uid("SEARCH", "ALL")[1][0].split():
+    digest = hashlib.sha256(box.uid("FETCH", uid, "(BODY.PEEK[])")[1][0][1]).hexdigest()
+    if digest in old:
+        # This one alone: another may still have the mark of "client add".
+        box.uid("STORE", uid, "+FLAGS", "(\\Deleted)")
+        box.uid("EXPUNGE", uid)
+        print(digest)
+        break
+box.logout()
+PY
+    check "a mail program deleted one message that was copied" test "$(grep -cE '^[0-9a-f]{64}$' "$WORK/deleted")" = 1
+    client dump "info@$domain" "$WORK/old/info" > "$WORK/info.here"
+    check "it is gone here" bash -c "tail -1 '$WORK/info.here' | grep -qx end && ! grep -qFf '$WORK/deleted' '$WORK/info.here'"
+    old_list info > "$WORK/info.old"
+    check "and is still on the old server" grep -qFf "$WORK/deleted" "$WORK/info.old"
+    date +%s > "$WORK/since"
+    sleep 1
+    echo "  on the old server: $(old_mail info late)"
+    for name in info sales former; do check "the copy key of $name still opens the mailbox" key_opens "$name"; done
+    step
+    ;;
+  brought)
+    id="$2"
+    step "What the copy after that brought"
+    drive "$id" "$4" state | tee "$WORK/driven" | sed 's/^/  /'
+    check "it is done, and says that it added $3" test "$(fact 1 state)/$(fact 1 added)" = "done/$3"
+    check "and that all mail from before it began is here" python3 -c '
+import datetime, sys
+at = datetime.datetime.strptime(sys.argv[1][:19] + "+0000", "%Y-%m-%dT%H:%M:%S%z")
+sys.exit(not at.timestamp() >= int(open(sys.argv[2]).read()))' "$(fact 1 up_to)" "$WORK/since"
+    same info 2
+    check "the message that was deleted here did not come back" bash -c "test -s '$WORK/deleted' && ! grep -qFf '$WORK/deleted' '$WORK/info.here'"
+    step
+    ;;
+  old-dns)
+    id="$2"
+    domain="$(kept domain)"
+    step "The domain's zone is on this server, and its mail goes to the old one"
+    check "the broker makes the zone" zone "$id" make "$NS1" "$NS2" "$ADDRESS"
+    check "with the old server's mail server in it" zone "$id" set mail A "$(kept address)"
+    check "which gets the domain's mail" zone "$id" set @ MX "10 mail.$domain"
+    step
+    ;;
+  mx)
+    domain="$(kept domain)"
+    case "${2:-}" in old) want="mail.$domain" ;; here) want="$(mail_host)" ;; *) exit 2 ;; esac
+    now="$(seen MX "$domain")"
+    echo "  the panel's resolver says: $domain MX $now; mail.$domain A $(seen A "mail.$domain")"
+    check "the domain's new mail goes to $want, and nowhere else" test "$now" = "10 $want."
+    if [ "$2" = old ]; then check "which is the old server" test "$(seen A "mail.$domain")" = "$(kept address)"; fi
+    ;;
+  finished)
+    id="$2"
+    step "What is left once the move is finished"
+    ask "$id/mail-move" > "$WORK/finished"
+    check "the broker says of all three that the move is over" python3 -c '
+import json, sys
+boxes = json.load(open(sys.argv[1]))["mailboxes"]
+assert sorted(m["name"] for m in boxes) == ["former", "info", "sales"]
+assert all(m["finish"] == "done" and "copy_until" not in m for m in boxes)' "$WORK/finished"
+    for name in info sales former; do
+      check "the mail server refuses the copy key of $name" key_refused "$name"
+      echo "    it says: $(tail -1 "$WORK/said")"
+    done
+    echo "  the broker keeps: $(cd "$STATE/mailmove/$id" 2>/dev/null && find . -mindepth 1 -type f | sort | paste -sd ' ' -)"
+    check "the broker keeps the reports of the copies, and nothing else" bash -c "test -z \"\$(find '$STATE/mailmove/$id' -mindepth 2 ! \\( -type f -name copy \\))\""
+    check "no copy key is anywhere in its state, in the panel's or in a log" bash -c "test -s '$WORK/keys' && ! grep -rqsFf '$WORK/keys' '$STATE' '$(kept dir)' /var/log && ! journalctl -b --no-pager -o cat | grep -qFf '$WORK/keys'"
+    ask "$id/mail-move/report/info" > "$WORK/report"
+    check "the report still names the two that were not copied" python3 -c '
+import json, sys
+assert sorted(m["reason"] for m in json.load(open(sys.argv[1]))["not_copied"]) == ["refused", "too_large"]' "$WORK/report"
+    drive "$id" "$3" try > "$WORK/driven"
+    check "nothing can be copied into it any more" test "$(fact 1 status)/$(fact 1 error)" = 409/mail_copy_not_ready
+    cut_loose "$3"
+    same info 2
+    same sales 1
+    same former 0
+    nowhere
+    no_denials
+    step
+    ;;
+  another)
+    # Only its name goes to the standard output.
+    domain="$(kept domain)"
+    user="$(kept user)"
+    head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > "$WORK/old/desk"
+    openssl passwd -6 -stdin < "$WORK/old/desk" > "$WORK/old/desk.hash"
+    # Each on a line of its own, and no empty line, which is everywhere.
+    [ -z "$(tail -c 1 "$WORK/secrets")" ] || echo >> "$WORK/secrets"
+    { cat "$WORK/old/desk.hash" "$WORK/old/desk"; echo; } >> "$WORK/secrets"
+    python3 - "$WORK/old/pops.json" "desk@$domain" <<'PY'
+import json, sys
+pops = json.load(open(sys.argv[1]))
+pops["result"]["data"].append({"email": sys.argv[2], "login": sys.argv[2], "_diskused": "4096", "_diskquota": 0, "suspended_login": 0, "suspended_incoming": 0})
+json.dump(pops, open(sys.argv[1], "w"))
+PY
+    { podman cp "$WORK/old/pops.json" "$CTR:/etc/standin/pops.json" &&
+      in_ctr "for folder in cur new tmp; do install -d -o $user -g $user -m 0750 /home/$user/mail/$domain/desk/\$folder; done; chown $user:$user /home/$user/mail/$domain/desk" &&
+      printf 'desk:%s:20812::::::\n' "$(cat "$WORK/old/desk.hash")" | podman exec -i "$CTR" sh -c "cat >> /home/$user/etc/$domain/shadow" &&
+      old_mail desk desk; } >&2 || exit 1
+    echo desk
+    ;;
+  another-copied)
+    id="$2"
+    step "The mailbox that was brought after the others were finished"
+    check "a mail program signs in as desk with the old password" client read "desk@$(kept domain)" "$WORK/old/desk"
+    same desk 0
+    check "it has a copy key" test -s "$STATE/mailmove/$id/desk/key"
+    keep_key "$id" desk
+    check "which opens it" key_opens desk
+    drive "$id" "$3" try > "$WORK/driven"
+    check "with the same connection nothing goes into info, whose move is over" test "$(fact 1 status)/$(fact 1 error)" = 409/mail_copy_not_ready
+    check "and its copy key is still refused" key_refused info
+    same info 2
+    nowhere
+    step
+    ;;
   disconnected)
     domain="$(kept domain)"
-    check "the old server's root has none of Sifruno's keys" in_ctr "! grep -q sifruno-migration /root/.ssh/authorized_keys"
-    check "and this server keeps nothing of that connection" test ! -e "$STATE/migrate/$2"
+    cut_loose "$2"
     check "the mailboxes still open with the old passwords" bash -c "$(declare -f client mail_host); BIN=$BIN; client read info@$domain $WORK/old/info && client read sales@$domain $WORK/old/sales"
     ;;
   deleted)
@@ -718,7 +958,7 @@ assert all(set(m) == {"folder", "date", "bytes", "reason"} for m in left)' "$WOR
     rm -rf -- "$WORK"
     ;;
   *)
-    echo "usage: migrate-mail.guest.sh start DIR PORT | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | disconnected ID | deleted ID | finish" >&2
+    echo "usage: migrate-mail.guest.sh start DIR PORT | fact NAME | old-root | mail ID | copied ID CONNECTION | cut-off ID CONNECTION | new-mail ID | brought ID ADDED CONNECTION | old-dns ID | mx old\|here | finished ID CONNECTION | another | another-copied ID CONNECTION | disconnected ID | deleted ID | finish" >&2
     exit 2
     ;;
 esac

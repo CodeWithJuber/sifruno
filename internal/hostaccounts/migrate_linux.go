@@ -43,9 +43,12 @@ type migrator struct {
 	prepareDir func() error
 	tools      func() error
 	// mail is mailFileRoot, root 0700: one folder for each backup file whose
-	// mail was unpacked (mailfile_linux.go). prepareMail makes it.
+	// mail was unpacked (mailfile_linux.go). prepareMail makes it. inodes
+	// reads how many files and folders the filesystem that holds a folder
+	// still takes, and how many it can hold: 0 where that is not fixed.
 	mail        string
 	prepareMail func() error
+	inodes      func(dir string) (free, total uint64, err error)
 	// webUID is the web server's user (OpenLiteSpeed's), 0 while the web
 	// operation is off.
 	webUID int
@@ -55,7 +58,7 @@ type migrator struct {
 }
 
 func newMigrator(stateDir string, e *resticEngine, webUID int) *migrator {
-	m := &migrator{e: e, dir: stateDir + "/migrate", tools: checkMigrateTools, webUID: webUID, groupOf: stagedGroup, mail: mailFileRoot}
+	m := &migrator{e: e, dir: stateDir + "/migrate", tools: checkMigrateTools, webUID: webUID, groupOf: stagedGroup, mail: mailFileRoot, inodes: diskInodes}
 	m.prepareDir = func() error { return ensureOwnDir(filepath.Dir(m.dir), filepath.Base(m.dir), 0700) }
 	m.prepareMail = func() error {
 		if authority(filepath.Dir(m.mail)) != nil {

@@ -2330,7 +2330,10 @@ is unpacked into `/var/lib/sifruno-mailfile/<id>/`, root's, 0600 in folders of
   disk, and a file of its own where a file can have no more names. Its size
   counts each time, since the mail server keeps both.
 - It may take what is free beyond what this server keeps free, less the largest
-  mailbox once more, since a copy needs that at the mail server.
+  mailbox once more, since a copy needs that at the mail server. Each file and
+  each folder counts 4 KiB besides its size. A twentieth of the files and folders
+  that the filesystem can hold stays free too (inodes, on ext4 a fixed number),
+  and a mailbox may have 10,000 folders on the disk and the domain 1,000,000.
 - An upload that is cut off, a file that is damaged, not cPanel's, of an account
   without the domain, or without mail for it leaves nothing. The answer is
   `mail_file` (or `space`) with a sentence, after all of the upload was read.

@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -159,6 +160,25 @@ var errMailFileCut = &MigrationError{Step: "mail_file", Detail: "The upload of t
 func mailFileRoom(free, margin uint64) error {
 	return &MigrationError{Step: "space", Detail: "The mail in the backup file needs more than the " + byteSize(free) + " that is free on this server beyond the " + byteSize(margin) + " it always keeps free. The largest mailbox counts twice, since a copy needs its size again."}
 }
+
+// mailFileInodes is a file with more messages and folders than the filesystem
+// takes, which can be full while there is much space left. places is how many it
+// took when the unpacking began.
+func mailFileInodes(places, margin uint64) error {
+	return &MigrationError{Step: "space", Detail: fmt.Sprintf("The mail in the backup file is more files and folders than this server's disk can hold: it has places for %d more, beyond the %d it always keeps free. A place becomes free with each file that is deleted, however small it is.", places, margin)}
+}
+
+// What real mail does not come near: a mailbox here has 250 folders at most,
+// and one folder of a mailbox is three on the disk.
+const (
+	maxBoxFolders  = 10_000
+	maxFileFolders = 1_000_000
+)
+
+var (
+	errBoxFolders  = &MigrationError{Step: "mail_file", Detail: "One mailbox in the backup file has more than 10,000 folders, which is more than this server takes."}
+	errFileFolders = &MigrationError{Step: "mail_file", Detail: "The domain's mail in the backup file has more than 1,000,000 folders, which is more than this server takes."}
+)
 
 func validMailFile(in MailFileInput, actor string) bool {
 	return in.Size > 0 && in.Size <= maxArchiveBytes && in.ExpectedRevision > 0 && validText(actor, 120)

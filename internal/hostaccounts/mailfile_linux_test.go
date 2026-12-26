@@ -882,6 +882,153 @@ func TestMailFileIsInNoKeptCopy(t *testing.T) {
 	}
 }
 
+// manyFolders are n of a mailbox, each one two on the disk, in a file that is
+// small whatever their number.
+func manyFolders(n int) []mailEntry {
+	entries := []mailEntry{{name: fileTop + "cp/fixtureacct", body: "DNS=fixture.test\n"}}
+	for i := range n {
+		entries = append(entries, mailEntry{name: fmt.Sprintf("%sinfo/.%d/cur/", fileMail, i), h: &tar.Header{Typeflag: tar.TypeDir, Mode: 0o751}})
+	}
+	return entries
+}
+
+// A small file can name very many folders. They take room as messages do, and
+// there is an end to them that no mailbox comes near.
+func TestMailFileFoldersTakeRoom(t *testing.T) {
+	disk, _, _ := testMigrator(t)
+	id := strings.Repeat("c", 32)
+	save := func(entries []mailEntry) error {
+		t.Helper()
+		b := mailBackup(t, entries...)
+		_, err := disk.SaveMailFile(context.Background(), id, "fixture.test", int64(len(b)), bytes.NewReader(b))
+		if e := disk.Forget(id); e != nil {
+			t.Fatal(e)
+		}
+		return err
+	}
+	// The free space is looked at when it begins, and then after each 16 MiB
+	// or 4,096 folders.
+	var there []int
+	disk.e.space = func(string) (uint64, uint64, uint64, error) {
+		all, _ := os.ReadDir(filepath.Join(disk.mail, id, "mail/info"))
+		if there = append(there, len(all)); len(there) > 2 {
+			return 0, 1 << 40, 4096, nil
+		}
+		return 500 << 30, 1 << 40, 4096, nil
+	}
+	var failed *MigrationError
+	if err := save(manyFolders(3000)); !errors.As(err, &failed) || failed.Step != "space" || !slices.Equal(there, []int{0, 1, 2049}) {
+		t.Errorf("%v %+v, looked at %v folders", err, failed, there)
+	}
+
+	disk.e.space = func(string) (uint64, uint64, uint64, error) { return 500 << 30, 1 << 40, 4096, nil }
+	full := append(manyFolders(4999), mailEntry{name: fileMail + "info/new/", h: &tar.Header{Typeflag: tar.TypeDir}})
+	if err := save(full); err != nil {
+		t.Errorf("10,000 folders: %v", err)
+	}
+	if err := save(append(full, mailEntry{name: fileMail + "info/cur/1:2,S", body: letter("one")})); !errors.Is(err, errBoxFolders) {
+		t.Errorf("one more: %v", err)
+	}
+
+	top, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer top.Close()
+	u := &mailUnpacker{m: disk, top: top, folders: map[string]int{}, sizes: map[string]uint64{}, made: maxFileFolders - 1}
+	defer u.close()
+	if err := u.enter("info"); err != nil {
+		t.Error("the last of a file: ", err)
+	}
+	if err := u.enter("info"); err != nil {
+		t.Error("the same again: ", err)
+	}
+	if err := u.enter("sales"); err != errFileFolders {
+		t.Error("one more of a file: ", err)
+	}
+}
+
+// A disk can be full of files and folders while there is space left. What was
+// short is said, and nothing is wrong where the filesystem has no such number.
+func TestMailFileInodes(t *testing.T) {
+	p, disk := filePeer(t)
+	b := p.backup(t)
+	free, all := uint64(6_000), uint64(100_000)
+	disk.inodes = func(string) (uint64, uint64, error) { return free, all, nil }
+	short := "The mail in the backup file is more files and folders than this server's disk can hold: it has places for 1000 more, beyond the 5000 it always keeps free. "
+	var failed *MigrationError
+	if _, err := p.upload(b); !errors.As(err, &failed) || failed.Step != "space" || !strings.HasPrefix(failed.Detail, short) {
+		t.Errorf("%v %+v", err, failed)
+	}
+	free = 100
+	if _, err := p.upload(b); !errors.As(err, &failed) || !strings.Contains(failed.Detail, "it has places for 0 more") {
+		t.Errorf("%v %+v", err, failed)
+	}
+	if left, _ := os.ReadDir(disk.mail); len(left) != 0 {
+		t.Error("left behind: ", left)
+	}
+	for _, enough := range [][2]uint64{{9_096, 100_000}, {0, 0}} {
+		free, all = enough[0], enough[1]
+		if _, err := p.upload(b); err != nil {
+			t.Errorf("%v: %v", enough, err)
+		}
+	}
+
+	// A write that found no room, by what the filesystem says then.
+	free, all = 0, 100_000
+	u := &mailUnpacker{m: disk, places: 1_000, free: 5 << 20, margin: 1 << 30}
+	if err := u.failed(syscall.ENOSPC); !errors.As(err, &failed) || !strings.HasPrefix(failed.Detail, short) {
+		t.Errorf("%v %+v", err, failed)
+	}
+	for _, has := range [][2]uint64{{1, 100_000}, {0, 0}} {
+		free, all = has[0], has[1]
+		if err := u.failed(syscall.ENOSPC); !errors.As(err, &failed) || failed.Step != "space" || !strings.Contains(failed.Detail, "more than the 5.0 MiB that is free") {
+			t.Errorf("%v: %v %+v", has, err, failed)
+		}
+	}
+}
+
+// Whoever calls it, no folder is made or opened but below top.
+func TestMakeFoldersStaysBelow(t *testing.T) {
+	base := t.TempDir()
+	if err := errors.Join(os.Mkdir(base+"/top", 0o700), os.Symlink(base, base+"/top/link"), os.WriteFile(base+"/top/file", nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	top, err := os.Open(base + "/top")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer top.Close()
+	type folder struct {
+		name string
+		made int
+	}
+	for _, one := range []folder{{"", 0}, {".", 0}, {"..", 0}, {"../x", 0}, {"/x", 0}, {"a/", 1}, {"b/..", 1}, {"b/../../x", 0}, {"c//d", 1}, {"d/./e", 1}, {"link/x", 0}, {"file", 0}} {
+		at, n, err := makeFolders(top, one.name, 0o700)
+		if err == nil || at != nil || n != one.made {
+			t.Errorf("%q: %v, %d made, %v", one.name, at, n, err)
+		}
+		if at != nil {
+			at.Close()
+		}
+	}
+	for _, one := range []folder{{"e/f/g", 3}, {"e/f/h", 1}, {"e/f/h", 0}, {"e/..f", 1}} {
+		at, n, err := makeFolders(top, one.name, 0o700)
+		if err != nil || n != one.made {
+			t.Errorf("%q: %d made, %v", one.name, n, err)
+			continue
+		}
+		here, _ := at.Stat()
+		at.Close()
+		if there, err := os.Stat(filepath.Join(base, "top", one.name)); err != nil || !os.SameFile(here, there) {
+			t.Errorf("%q: %v", one.name, err)
+		}
+	}
+	if left, _ := os.ReadDir(base); len(left) != 1 {
+		t.Error("beside top: ", left)
+	}
+}
+
 // The mail of one domain serves nothing else: not the steps of a website's
 // move, not another website, and the mailboxes' steps take no website's file.
 func TestMailFileIsForItsDomainAlone(t *testing.T) {

@@ -34,8 +34,11 @@ const (
 	maxMailFileSummary = 8 << 20
 	// maxMailFilePart bounds each of the small files, as cpmove does.
 	maxMailFilePart = 1 << 20
-	// mailRoomEvery is after how many bytes the free space is looked at.
-	mailRoomEvery = 16 << 20
+	// mailRoomEvery is after how many bytes the free space is looked at. A
+	// file and a folder count mailEntryBytes besides, so that is after so many
+	// of them too.
+	mailRoomEvery  = 16 << 20
+	mailEntryBytes = 4096
 )
 
 // SaveMailFile unpacks the mail of domain out of a backup file of size bytes
@@ -61,7 +64,12 @@ func (m *migrator) SaveMailFile(ctx context.Context, id, domain string, size int
 	if err != nil {
 		return mailFile{}, ErrUnavailable
 	}
-	u := &mailUnpacker{m: m, top: top, free: roomLeft(avail, total), margin: freeMargin(total), sizes: map[string]uint64{}, since: mailRoomEvery, buf: make([]byte, 256<<10)}
+	places, all, err := m.inodes(m.mail)
+	if err != nil {
+		return mailFile{}, ErrUnavailable
+	}
+	u := &mailUnpacker{m: m, top: top, free: roomLeft(avail, total), margin: freeMargin(total), places: places - min(places, inodeMargin(all)),
+		folders: map[string]int{}, sizes: map[string]uint64{}, since: mailRoomEvery, buf: make([]byte, 256<<10)}
 	defer u.close()
 	limits := cpmove.DefaultLimits()
 	limits.MaxArchiveBytes = size
@@ -133,8 +141,11 @@ type mailUnpacker struct {
 	m            *migrator
 	top          *os.File
 	free, margin uint64 // when it began
+	places       uint64 // the same of files and folders
 	at           string // the folder that a file was last put in, and its handle
 	dir          *os.File
+	made         int // folders, and of each mailbox
+	folders      map[string]int
 	sizes        map[string]uint64 // of each mailbox
 	largest      uint64
 	since        uint64 // what was written since the free space was looked at
@@ -149,19 +160,29 @@ func (u *mailUnpacker) close() {
 
 func (u *mailUnpacker) Folder(box, name string) error { return u.enter(box + "/" + name) }
 
-// enter makes the folder and holds it open.
+// enter makes the folder and holds it open. Each one that is new takes room:
+// a small file can name very many, and no message has to be in them.
 func (u *mailUnpacker) enter(name string) error {
 	if name == u.at && u.dir != nil {
 		return nil
 	}
 	u.close()
 	u.dir, u.at = nil, ""
-	dir, err := makeFolders(u.top, name, 0700)
+	dir, made, err := makeFolders(u.top, name, 0700)
 	if err != nil {
 		return u.failed(err)
 	}
 	u.dir, u.at = dir, name
-	return nil
+	box, _, _ := strings.Cut(name, "/")
+	u.made += made
+	u.folders[box] += made
+	switch {
+	case u.folders[box] > maxBoxFolders:
+		return errBoxFolders
+	case u.made > maxFileFolders:
+		return errFileFolders
+	}
+	return u.room(uint64(made) * mailEntryBytes)
 }
 
 func (u *mailUnpacker) File(box, name string, size int64, date time.Time, body io.Reader) error {
@@ -183,7 +204,7 @@ func (u *mailUnpacker) place(box, name string, size int64, whole bool) (file str
 		u.sizes[box] += uint64(size)
 		u.largest = max(u.largest, u.sizes[box])
 	}
-	return file, u.room(uint64(size) + 4096)
+	return file, u.room(uint64(size) + mailEntryBytes)
 }
 
 // Size is that of a message that was made here.
@@ -209,7 +230,7 @@ func (u *mailUnpacker) Size(box, name string) (int64, bool, error) {
 // link leads to.
 func (u *mailUnpacker) Link(box, name, from string) error {
 	folder, first := path.Split(box + "/" + from)
-	at, err := makeFolders(u.top, strings.TrimSuffix(folder, "/"), 0700) // they are there
+	at, _, err := makeFolders(u.top, strings.TrimSuffix(folder, "/"), 0700) // they are there
 	if err != nil {
 		return u.failed(err)
 	}
@@ -238,7 +259,8 @@ func (u *mailUnpacker) Link(box, name, from string) error {
 
 // room looks at the free space now and then: what is left of it has to hold
 // the largest mailbox once more, which a copy fetches a round at a time but
-// the mail server keeps.
+// the mail server keeps. A filesystem that takes only so many files and folders
+// can be full of them while there is space.
 func (u *mailUnpacker) room(more uint64) error {
 	if u.since += more; u.since < mailRoomEvery {
 		return nil
@@ -251,7 +273,27 @@ func (u *mailUnpacker) room(more uint64) error {
 	if roomLeft(avail, total) < u.largest+mailRoomEvery {
 		return mailFileRoom(u.free, u.margin)
 	}
+	places, all, err := u.m.inodes(u.m.mail)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if all > 0 && places < inodeMargin(all)+mailRoomEvery/mailEntryBytes {
+		return mailFileInodes(u.places, inodeMargin(all))
+	}
 	return nil
+}
+
+// inodeMargin is how many files and folders always stay free, of the most that
+// a filesystem can hold: as freeMargin is for its bytes.
+func inodeMargin(all uint64) uint64 { return all / freeMarginPart }
+
+// full is the error of a write that found no room: of which kind, only the
+// filesystem knows.
+func (u *mailUnpacker) full() error {
+	if places, all, err := u.m.inodes(u.m.mail); err == nil && all > 0 && places == 0 {
+		return mailFileInodes(u.places, inodeMargin(all))
+	}
+	return mailFileRoom(u.free, u.margin)
 }
 
 // failed says what a write's error means: no room, an archive that no cPanel
@@ -261,23 +303,30 @@ func (u *mailUnpacker) failed(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
-		return mailFileRoom(u.free, u.margin)
+		return u.full()
 	case errors.Is(err, unix.EEXIST), errors.Is(err, unix.ENOTDIR), errors.Is(err, unix.EISDIR), errors.Is(err, unix.ELOOP), errors.Is(err, unix.ENAMETOOLONG):
 		return cpmove.ErrArchive
 	}
 	return ErrUnavailable
 }
 
-// makeFolders opens the folder name below top and makes what is missing of it.
-func makeFolders(top *os.File, name string, mode uint32) (*os.File, error) {
-	at := top
+// makeFolders opens the folder name below top and makes what is missing of it,
+// made folders.
+func makeFolders(top *os.File, name string, mode uint32) (at *os.File, made int, err error) {
+	at = top
 	for part := range strings.SplitSeq(name, "/") {
-		made := unix.Mkdirat(int(at.Fd()), part, mode)
-		fd, err := unix.Openat(int(at.Fd()), part, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-		if made == nil && err == nil {
+		fd := -1
+		mkdir := error(ErrInvalid)
+		// Nobody passes these, and O_NOFOLLOW does not stop "..".
+		if part != "" && part != "." && part != ".." {
+			mkdir = unix.Mkdirat(int(at.Fd()), part, mode)
+		}
+		if err = mkdir; err == nil || errors.Is(err, unix.EEXIST) {
+			fd, err = unix.Openat(int(at.Fd()), part, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		}
+		if mkdir == nil && err == nil {
+			made++
 			err = unix.Fchmod(fd, mode) // whatever the umask is
-		} else if made != nil && !errors.Is(made, unix.EEXIST) {
-			err = made
 		}
 		if at != top {
 			at.Close()
@@ -286,11 +335,11 @@ func makeFolders(top *os.File, name string, mode uint32) (*os.File, error) {
 			if fd >= 0 {
 				unix.Close(fd)
 			}
-			return nil, err
+			return nil, made, err
 		}
 		at = os.NewFile(uintptr(fd), part)
 	}
-	return at, nil
+	return at, made, nil
 }
 
 // putMessage writes one new file. Without a body it is empty and size long.
@@ -592,7 +641,7 @@ func fetchOne(box, files *os.File, name string, buf []byte) error {
 	folder, file := path.Split(name)
 	at := files
 	if folder != "" {
-		if at, err = makeFolders(files, strings.TrimSuffix(folder, "/"), 0755); err != nil {
+		if at, _, err = makeFolders(files, strings.TrimSuffix(folder, "/"), 0755); err != nil {
 			return err
 		}
 		defer at.Close()

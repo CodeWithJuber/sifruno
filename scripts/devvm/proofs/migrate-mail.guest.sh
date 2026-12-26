@@ -811,6 +811,9 @@ open_moves() {
   local dir
   for dir in "$STATE/migrate" "$UNPACKED"; do [ ! -e "$dir" ] || ls -A "$dir" 2>&1; done
 }
+# new_moves names those that this run opened. A run that was stopped before its
+# end leaves its connection for 24 hours.
+new_moves() { open_moves | LC_ALL=C sort | LC_ALL=C comm -13 "$WORK/open-before" -; }
 
 # zone ID PART...: asks the broker about the website's DNS zone, as the
 # panel's user.
@@ -927,6 +930,8 @@ case "${1:-}" in
     # And the token in the command of the forwarder to a program.
     { cat "$WORK/old/token"; echo; } >> "$WORK/secrets"
     : > "$WORK/deleted"
+    open_moves | LC_ALL=C sort > "$WORK/open-before"
+    echo "  connections of earlier runs that are still open: $(wc -l < "$WORK/open-before")"
 
     podman rm -f "$CTR" >/dev/null 2>&1
     podman pull -q "$IMAGE" >/dev/null 2>&1
@@ -1317,8 +1322,8 @@ PY
   nothing-kept)
     step "What is left of the backup file"
     # An upload that was cut off ends here a moment later than on the page.
-    for _ in $(seq 20); do [ -n "$(open_moves)" ] || break; sleep 1; done
-    check "the broker keeps nothing of any connection" test -z "$(open_moves)"
+    for _ in $(seq 20); do [ -n "$(new_moves)" ] || break; sleep 1; done
+    check "the broker keeps nothing of any connection of this run" test -z "$(new_moves)"
     echo '@outside.example.org' > "$WORK/senders"
     podman cp "$WORK/senders" "$CTR:/tmp/senders"
     check "the search finds who wrote the old mail, on the old server" in_ctr "grep -rqFf /tmp/senders /home/$(kept user)/mail"

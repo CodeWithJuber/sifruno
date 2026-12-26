@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -88,18 +89,27 @@ func readOperatorKey(state string) (string, error) {
 	return key, nil
 }
 
-func (c *siteClient) request(method, path string, body any) (json.RawMessage, error) {
+// What send could not do: get an answer at all, or one of a size it takes.
+var (
+	errPanelRequest  = errors.New("invalid panel request")
+	errPanelNoAnswer = errors.New("local panel request failed; check the running panel and loopback URL")
+	errPanelTooLarge = errors.New("panel response exceeded the bounded limit")
+)
+
+// send makes one request and answers its status and body unread, for a
+// command that says a refusal in the panel's own words.
+func (c *siteClient) send(ctx context.Context, method, path string, body any) (int, []byte, error) {
 	var data []byte
 	var err error
 	if body != nil {
 		data, err = json.Marshal(body)
 		if err != nil {
-			return nil, err
+			return 0, nil, err
 		}
 	}
-	req, err := http.NewRequest(method, c.base+path, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(data))
 	if err != nil {
-		return nil, errors.New("invalid panel request")
+		return 0, nil, errPanelRequest
 	}
 	req.Header.Set("Accept", "application/json")
 	if method != http.MethodGet {
@@ -111,19 +121,27 @@ func (c *siteClient) request(method, path string, body any) (json.RawMessage, er
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		if strings.HasPrefix(path, "/api/v1/accounts") {
-			return nil, errors.New("account request result is unknown; refresh accounts and reconcile any interrupted creation before retrying")
-		}
-		return nil, errors.New("local panel request failed; check the running panel and loopback URL")
+		return 0, nil, errPanelNoAnswer
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, siteResponseLimit+1))
 	if err != nil || len(raw) > siteResponseLimit {
-		return nil, errors.New("panel response exceeded the bounded limit")
+		return resp.StatusCode, nil, errPanelTooLarge
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	return resp.StatusCode, raw, nil
+}
+
+func (c *siteClient) request(method, path string, body any) (json.RawMessage, error) {
+	status, raw, err := c.send(context.Background(), method, path, body)
+	if errors.Is(err, errPanelNoAnswer) && strings.HasPrefix(path, "/api/v1/accounts") {
+		return nil, errors.New("account request result is unknown; refresh accounts and reconcile any interrupted creation before retrying")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
 		message := "panel operation rejected"
-		switch resp.StatusCode {
+		switch status {
 		case 401:
 			message = "operator authentication required"
 		case 403:
@@ -143,7 +161,7 @@ func (c *siteClient) request(method, path string, body any) (json.RawMessage, er
 			message = "website store unavailable"
 		}
 		if strings.HasPrefix(path, "/api/v1/accounts") {
-			switch resp.StatusCode {
+			switch status {
 			case 404:
 				message = "managed account not found"
 			case 409:
@@ -154,7 +172,7 @@ func (c *siteClient) request(method, path string, body any) (json.RawMessage, er
 				message = "account broker or recovery unavailable; refresh the account list before retrying creation"
 			}
 		}
-		return nil, fmt.Errorf("%s (HTTP %d)", message, resp.StatusCode)
+		return nil, fmt.Errorf("%s (HTTP %d)", message, status)
 	}
 	if !json.Valid(raw) {
 		return nil, errors.New("panel returned invalid JSON")

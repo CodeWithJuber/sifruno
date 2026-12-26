@@ -11,7 +11,8 @@ export interface Account {
 }
 export interface EmailDelivery { at: string; delivered: boolean; reason: string; technical: string }
 export interface AlertEmail { enabled: boolean; recipients: string[]; last_delivery: EmailDelivery | null; account_set: boolean; revision: number }
-export interface TestResult { at: string; delivered: boolean; reason: string; technical: string }
+// unknown: the message was handed over and the mail server never answered.
+export interface TestResult { at: string; delivered: boolean; unknown: boolean; reason: string; technical: string }
 
 export const accountURL = "/api/v1/outgoing-email";
 export const testURL = "/api/v1/outgoing-email/test";
@@ -90,6 +91,12 @@ export function emailLine(state: Pick<AlertEmail, "enabled" | "recipients">, acc
   return `Email alerts are on: ${n} ${n === 1 ? "address is" : "addresses are"} told when something starts or stops needing attention.`;
 }
 
+// What a test came to, in one line; its reason follows.
+export function testHeadline(r: Pick<TestResult, "delivered" | "unknown">): string {
+  if (r.delivered) return "Test email sent.";
+  return r.unknown ? "It is not known whether the test email was sent. Look in the inbox before sending another." : "The test email was not sent.";
+}
+
 // ---- Reading the answers ------------------------------------------------------
 
 type ObjectValue = Record<string, unknown>;
@@ -105,12 +112,17 @@ export function parseAccount(v: unknown): Account | undefined {
   return { set: v.set, server: v.server, port: v.port as number, security: v.security, username: v.username, password_saved: v.password_saved, from_name: v.from_name, from_address: v.from_address, revision: v.revision as number };
 }
 
-function parseResult(v: unknown): TestResult | undefined {
+function parseResult(v: unknown): EmailDelivery | undefined {
   if (!object(v) || !keysWithin(v, ["at", "delivered", "reason", "technical"])) return undefined;
   if (!text(v.at, 64) || typeof v.delivered !== "boolean" || !text(v.reason) || !text(v.technical)) return undefined;
   return { at: v.at, delivered: v.delivered, reason: v.reason, technical: v.technical };
 }
-export const parseTest = parseResult;
+export function parseTest(v: unknown): TestResult | undefined {
+  if (!object(v) || typeof v.unknown !== "boolean") return undefined;
+  const { unknown, ...rest } = v;
+  const result = parseResult(rest);
+  return result && { ...result, unknown };
+}
 
 export function parseAlertEmail(v: unknown): AlertEmail | undefined {
   if (!object(v) || !keysWithin(v, ["enabled", "recipients", "last_delivery", "account_set", "revision"])) return undefined;

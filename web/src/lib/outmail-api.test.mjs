@@ -57,6 +57,16 @@ test("answers with an unknown key, such as a password, are refused", () => {
   assert.equal(om.parseAlertEmail({ ...state, recipients: [1] }), undefined);
 });
 
+test("a test without the mail server's answer is said to be unknown", () => {
+  const answer = { at: "2026-01-01T00:00:00Z", delivered: false, unknown: true, reason: "r", technical: "" };
+  assert.deepEqual(om.parseTest({ $schema: "x", ...answer }), answer);
+  const { unknown, ...without } = answer;
+  assert.equal(om.parseTest(without), undefined);
+  assert.match(om.testHeadline(answer), /not known .* Look in the inbox/);
+  assert.equal(om.testHeadline({ delivered: false, unknown: false }), "The test email was not sent.");
+  assert.equal(om.testHeadline({ delivered: true, unknown: false }), "Test email sent.");
+});
+
 test("a refused field is named, and a lost answer is not claimed either way", async () => {
   await withFetch(async () => json({ detail: "The password is needed again.", errors: [{ location: "body.password", message: "outmail: password failed the check" }] }, 422), async () => {
     await assert.rejects(om.saveAccount(om.valuesOf(account()), 2, csrf), (e) => e.field === "password" && e.why === "The password is needed again.");

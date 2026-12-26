@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { when } from "@/lib/alerts-api";
-import { accountProblems, emailLine, getAccount, getAlertEmail, maxRecipients, OutmailError, passwordNeeded, readAccountRoute, recipientList, recipientsProblem, removeAccount, saveAccount, saveAlertEmail, securityChoices, sendTest, valuesOf, whatFailed, withSecurity } from "@/lib/outmail-api";
+import { accountProblems, emailLine, getAccount, getAlertEmail, maxRecipients, OutmailError, passwordNeeded, readAccountRoute, recipientList, recipientsProblem, removeAccount, saveAccount, saveAlertEmail, securityChoices, sendTest, testHeadline, valuesOf, whatFailed, withSecurity } from "@/lib/outmail-api";
 import type { Account, AccountField, AccountValues, AlertEmail, Security, TestResult } from "@/lib/outmail-api";
 import { useShell } from "@/shell/context";
 import { useChange, useRead } from "@/websites/state";
@@ -211,7 +211,7 @@ export function EmailAlerts({ onSaved }: { onSaved: () => void }) {
         {change.busy === "test" ? spinner : <Send className="rtl:-scale-x-100" aria-hidden="true" />}{change.busy === "test" ? "Sending…" : "Send a test email"}
       </Button>
       {failure("test")}
-      {result && <Outcome result={result} headline={result.delivered ? "Test email sent." : "The test email was not sent."} testId="email-test-result" />}
+      {result && <Outcome result={result} headline={testHeadline(result)} testId="email-test-result" />}
     </form>}
 
     {email.data && <form className="flex min-w-0 max-w-xl flex-col gap-3" onSubmit={submitRecipients} noValidate aria-labelledby={`${ids}-who`} data-testid="email-recipients-form">

@@ -44,6 +44,8 @@ type backupCommand struct {
 	// as that site user, with no supplementary groups.
 	uid, gid int
 	limit    time.Duration
+	// memory bounds the program's address space in bytes, 0 not at all.
+	memory uint64
 }
 
 // resticEngine is the Linux backupEngine.
@@ -176,7 +178,15 @@ func runBackupCommand(ctx context.Context, c backupCommand) ([]byte, int, error)
 	if c.stdout != nil {
 		cmd.Stdout = c.stdout
 	}
-	runErr := cmd.Run()
+	runErr := cmd.Start()
+	if runErr == nil {
+		// The bound holds from here on: the program has read nothing yet that
+		// could make it large. Without it the program does not go on.
+		if c.memory > 0 && unix.Prlimit(cmd.Process.Pid, unix.RLIMIT_AS, &unix.Rlimit{Cur: c.memory, Max: c.memory}, nil) != nil {
+			_ = cmd.Cancel()
+		}
+		runErr = cmd.Wait()
+	}
 	if ctx.Err() != nil {
 		return out.b, -1, ErrUnavailable
 	}

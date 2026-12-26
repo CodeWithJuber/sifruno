@@ -26,6 +26,8 @@ import (
 // fakeMigrate is the migration engine with a cPanel server behind it: it
 // answers the fixed commands with the documented shapes.
 type fakeMigrate struct {
+	// oldMail is the folder of the old server's one mailbox (ListMail).
+	oldMail  *oldMaildir
 	mu       sync.Mutex
 	folders  map[string]bool
 	pinned   map[string]string

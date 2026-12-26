@@ -70,6 +70,12 @@ type migrateEngine interface {
 	// key; stdin, when set, is its input, stdout, when set, takes its
 	// output. Exit 255 is ssh's own failure.
 	Remote(ctx context.Context, m migrationRecord, command string, stdin io.Reader, stdout io.Writer, limit time.Duration) ([]byte, int, error)
+	// ListMail writes the list of an old mailbox's messages to list, a file
+	// in dir, and FetchMail brings the files that the list round names,
+	// bytes together, into dest (mailcopy_fetch.go). The error is one of
+	// those there or a MigrationError.
+	ListMail(ctx context.Context, m migrationRecord, o oldMailbox, list io.Writer, dir string, limit time.Duration) error
+	FetchMail(ctx context.Context, m migrationRecord, o oldMailbox, round, dest string, bytes uint64, limit time.Duration) error
 	// Preflight copies only the site's .htaccess files into a root-only
 	// staging folder and scans them; home is whether the home itself,
 	// above public_html, has one.

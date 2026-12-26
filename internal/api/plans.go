@@ -25,9 +25,10 @@ import (
 // name and limits (SetPlan); the broker knows nothing of the list. The
 // routes sit under /api/v1/websites/, so the wizard's admission applies
 // (session, and for a POST also Origin and the CSRF header, one strict JSON
-// object). A customer's session reaches none of them (the customer table:
-// adminOnly). An API token may list the plans and put a website on one (a
-// websites token the second only); it may not make, change or delete a plan
+// object). A customer's session reaches none of them (the customer table),
+// but a reseller that makes websites lists the plans it may use. An API
+// token may list the plans and put a website on one (a websites token the
+// second only); it may not make, change or delete a plan
 // (tokenRefusedPlans).
 
 const plansPath = "/api/v1/websites/plans"

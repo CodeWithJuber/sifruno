@@ -195,7 +195,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerRestorePreview(mux, api, o)
 	if o.Operator != nil {
 		o.Operator.Register(mux)
-		o.Operator.SetCustomerRoutes(customerAllowedRoutes(), nil)
+		o.Operator.SetCustomerRoutes(customerAllowedRoutes(), resellerRoutes())
 		if o.Accounts != nil {
 			o.Operator.CheckWebsitesWith(missingWebsites(o.Accounts))
 		}

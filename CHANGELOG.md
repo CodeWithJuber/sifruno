@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
+This is a Phase 1 test release. Before hosting paying customers, the changes
+below marked "Needs human review" need it, and website moves need testing on
+HostLelo's own cPanel servers. [The roadmap](docs/roadmap.md) says what each
+part's saved run shows and what it does not.
+
+New for people who run a server, each off until you turn it on: an app in a
+container on a website's domain, a terminal on a website's page, a second name
+server, and AI help that raises a PHP limit by itself.
+
+Before you go back to 0.7.0 or earlier, press **Back to PHP** on each website
+with an app in a container: an older release leaves the app running, also on a
+website you suspend or delete there. `docs/installation.md` says what else to
+do before going back.
+
 ### Added
 
 - An app in a container on a PHP website, for apps in Node.js, Python, Go and
@@ -11,8 +27,7 @@
   website's own user under its limits, and comes back after a restart of the
   server. The customer sees whether it runs and its last lines. Off until the
   server is installed with `--containers`. New operations in the root broker,
-  and variables that it keeps in a file of root's: needs human review. Before
-  going back to 0.7.0 or earlier, press **Back to PHP** on each such website.
+  and variables that it keeps in a file of root's: needs human review.
 - **Let AI help raise PHP limits by itself**, under **PHP settings** of a
   website, off until an admin turns it on for that website. When PHP says in
   the website's error log that it hit a limit, the panel sends those new

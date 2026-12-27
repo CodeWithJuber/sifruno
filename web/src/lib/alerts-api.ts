@@ -11,7 +11,7 @@
 // The kinds of finding the server makes (internal/alerts/alerts.go). A
 // finding of a kind this page does not know, from a newer server, is kept
 // with its own words (parseFinding), so its kind is any plain word.
-export const findingKinds = ["disk", "website-disk", "certificate", "backup", "recovery", "restore-test", "web-service", "database-service", "broker-service", "dns-service", "mail-service", "second-name-server"] as const;
+export const findingKinds = ["disk", "website-disk", "certificate", "backup", "recovery", "restore-test", "web-service", "database-service", "broker-service", "dns-service", "mail-service", "second-name-server", "ai-help"] as const;
 export type FindingKind = typeof findingKinds[number];
 export const knownKind = (kind: string): kind is FindingKind => (findingKinds as readonly string[]).includes(kind);
 export interface Finding { key: string; kind: FindingKind | (string & {}); title: string; detail: string; since: string; website?: string }
@@ -49,6 +49,7 @@ export const whatIsChecked: readonly string[] = [
   "The last restore test failed.",
   "OpenLiteSpeed, MariaDB, the Sifruno broker, or the DNS or mail server, where this server has one, has stopped.",
   "A second name server, where this server has one, does not answer or stays behind.",
+  "AI help raised a website's PHP limit by itself, where an admin turned that on, or gave up on one.",
 ];
 
 // What a webhook is, and where one comes from, without naming brands.
@@ -76,6 +77,7 @@ export function fixLink(f: Pick<Finding, "kind" | "website"> & Partial<Pick<Find
     case "web-service": case "database-service": case "broker-service": case "dns-service": case "mail-service": case "second-name-server": return { page: "server", label: "Open Server health" };
     case "disk": return { page: "storage", label: "Open Server, Storage" };
     case "website-disk": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings tab" } : undefined;
+    case "ai-help": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings tab" } : undefined;
     case "certificate": return f.website ? { page: "site-domains", accountId: f.website, label: "Open its Domains and SSL tab" } : undefined;
     case "backup":
       if (f.key === "backup:server") return { page: "backups", label: "Open Server, Backups" };

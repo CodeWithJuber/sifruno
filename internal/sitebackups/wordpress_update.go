@@ -2,6 +2,7 @@ package sitebackups
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,34 @@ type HomeCheck func(ctx context.Context, domain string) (int, error)
 // http://<domain>/, as a visitor's browser would, and follows no redirect:
 // a redirect to https is an answer.
 func LoopbackHome(connect string) HomeCheck {
+	ask := loopbackPage(connect, "Sifruno WordPress update check")
+	return func(ctx context.Context, domain string) (int, error) {
+		status, _, err := ask(ctx, url.URL{Scheme: "http", Host: domain, Path: "/"})
+		return status, err
+	}
+}
+
+// LoopbackSite is LoopbackHome for a website that may send every visitor to
+// https: a redirect of the domain, or its www name, to its own https page is
+// followed once, to the web server at secure (this machine's port 443), since
+// the redirect alone says nothing about the website. Any other redirect is an
+// answer. It connects to those two addresses only, whatever a redirect says.
+func LoopbackSite(connect, secure string) HomeCheck {
+	const agent = "Sifruno website check"
+	plain, encrypted := loopbackPage(connect, agent), loopbackPage(secure, agent)
+	return func(ctx context.Context, domain string) (int, error) {
+		status, to, err := plain(ctx, url.URL{Scheme: "http", Host: domain, Path: "/"})
+		if err != nil || to == nil || to.Scheme != "https" || to.Port() != "" || strings.TrimPrefix(strings.ToLower(to.Hostname()), "www.") != strings.TrimPrefix(strings.ToLower(domain), "www.") {
+			return status, err
+		}
+		status, _, err = encrypted(ctx, url.URL{Scheme: "https", Host: to.Hostname(), Path: to.Path, RawPath: to.RawPath, RawQuery: to.RawQuery})
+		return status, err
+	}
+}
+
+// loopbackPage asks the web server at connect for a page and answers its
+// status and where it redirects to, if it does.
+func loopbackPage(connect, agent string) func(ctx context.Context, page url.URL) (int, *url.URL, error) {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	client := &http.Client{
 		Timeout: 20 * time.Second,
@@ -41,23 +70,28 @@ func LoopbackHome(connect string) HomeCheck {
 			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				return dialer.DialContext(ctx, network, connect)
 			},
+			// This machine's own web server is asked whether a page answers,
+			// not who it is: a website may still have the temporary
+			// certificate. Nothing is sent that is worth reading.
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}, // #nosec G402 -- this machine's own web server
 			DisableKeepAlives: true,
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return func(ctx context.Context, domain string) (int, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, (&url.URL{Scheme: "http", Host: domain, Path: "/"}).String(), nil)
+	return func(ctx context.Context, page url.URL) (int, *url.URL, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, page.String(), nil)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
-		req.Header.Set("User-Agent", "Sifruno WordPress update check")
+		req.Header.Set("User-Agent", agent)
 		resp, err := client.Do(req)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		defer resp.Body.Close()
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-		return resp.StatusCode, nil
+		to, _ := resp.Location() // nil without a redirect
+		return resp.StatusCode, to, nil
 	}
 }
 
@@ -67,8 +101,8 @@ func (m *Manager) SetHomeCheck(check HomeCheck, wait time.Duration) {
 	m.home, m.homeWait = check, wait
 }
 
-// homeUp is a home page that answers: a page or a redirect.
-func homeUp(status int, err error) bool { return err == nil && status >= 200 && status < 400 }
+// HomeUp is a home page that answers: a page or a redirect.
+func HomeUp(status int, err error) bool { return err == nil && status >= 200 && status < 400 }
 
 // homeAfter asks for the home page after an update, a few times: WordPress
 // answers 503 for a moment while its .maintenance file is in place.
@@ -81,7 +115,7 @@ func (m *Manager) homeAfter(ctx context.Context, domain string) (status int, err
 			case <-time.After(m.homeWait):
 			}
 		}
-		if status, err = m.home(ctx, domain); homeUp(status, err) {
+		if status, err = m.home(ctx, domain); HomeUp(status, err) {
 			return status, err
 		}
 	}
@@ -153,7 +187,7 @@ func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts Word
 	}
 	result.Version = got.Version
 	updated := updatedWords(parts, got.Version)
-	if !homeUp(before, beforeErr) {
+	if !HomeUp(before, beforeErr) {
 		// Nothing to compare with, so the home page is not asked again.
 		result.Status = "succeeded"
 		result.Message = updated + ". The home page did not answer before the update either (" + homeWords(before, beforeErr) + "), so it was not compared; open the website to check it."
@@ -162,7 +196,7 @@ func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts Word
 		return
 	}
 	after, afterErr := m.homeAfter(ctx, a.Domain)
-	if homeUp(after, afterErr) {
+	if HomeUp(after, afterErr) {
 		result.Status = "succeeded"
 		result.Message = updated + ", and the home page answers as it did before."
 	} else {

@@ -91,3 +91,83 @@ test("the terminal proof ends in the guest what a failed run left there", () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the automatic AI help proof's search fails on no words and on a place that is empty, gone or holds one", () => {
+  const absent = read("aihelp-auto.guest.sh").match(/^absent\(\) .*$/m)?.[0];
+  assert.ok(absent, "the absent function");
+  const dir = mkdtempSync(join(tmpdir(), "sifruno-proof-"));
+  const passes = (...args) => spawnSync("bash", ["-c", `${absent}\nabsent "$@"`, "bash", ...args]).status === 0;
+  try {
+    const [words, none, clean, leaked, empty, gone] = ["words", "none", "clean", "leaked", "empty", "gone"].map((name) => join(dir, name));
+    writeFileSync(words, "planted-word\nother-word\n");
+    writeFileSync(none, "");
+    for (const place of [clean, leaked, empty]) mkdirSync(place);
+    writeFileSync(join(clean, "log"), "nothing here\n");
+    writeFileSync(join(leaked, "log"), "a planted-word here\n");
+    assert.equal(passes(words, clean), true);
+    assert.equal(passes(words, join(clean, "log")), true);
+    assert.equal(passes(words, leaked), false);
+    assert.equal(passes(words, clean, leaked), false);
+    assert.equal(passes(words, empty), false);
+    assert.equal(passes(words, clean, gone), false);
+    assert.equal(passes(none, clean), false);
+    assert.equal(passes(gone, clean), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the automatic AI help proof deletes the websites it made, and says so when it could not", () => {
+  const script = read("aihelp-auto.guest.sh");
+  const functions = [/^account\(\) \{[\s\S]*?"\$1"; \}$/m, /^remove\(\) \{\n[\s\S]*?^\}$/m].map((form) => script.match(form)?.[0]);
+  assert.ok(functions.every(Boolean), "the account and remove functions");
+  const dir = mkdtempSync(join(tmpdir(), "sifruno-proof-"));
+  // drive stands in for the broker: LIST is what it lists, SAYS its refusal.
+  const run = ({ list, says = "", made = "" }) => {
+    writeFileSync(join(dir, "calls"), "");
+    if (made) writeFileSync(join(dir, "website-a"), made); else rmSync(join(dir, "website-a"), { force: true });
+    const said = spawnSync("bash", ["-uc", `fails=0
+pass() { echo "PASS  $1"; }
+fail() { echo "FAIL  $1"; fails=$((fails + 1)); }
+check() { local what="$1"; shift; if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi; }
+sleep() { :; }
+drive() { if [ "$1" = list ]; then [ -n "$LIST" ] && printf %s "$LIST"; return; fi; echo "$*" >>"$work/calls"; [ -z "$SAYS" ] || { echo "$SAYS" >&2; return 1; }; }
+${functions.join("\n")}
+remove shop.proof.test
+exit "$fails"`], { env: { ...process.env, work: dir, TRASH: join(dir, "trash"), LIST: list, SAYS: says }, encoding: "utf8" });
+    return { status: said.status, out: said.stdout, err: said.stderr, calls: readFileSync(join(dir, "calls"), "utf8") };
+  };
+  const site = (domain, id) => ({ domain, id, username: `no-such-user-${id}`, revision: 7 });
+  const both = JSON.stringify([site("other.example", "one"), site("shop.proof.test", "two")]);
+  try {
+    const done = run({ list: both, made: "no-such-user-two two shop.proof.test\n" });
+    assert.deepEqual([done.status, done.calls, done.err], [0, "delete --id two --revision 7 --reason AI help proof done\n", ""]);
+    assert.equal(done.out.match(/^PASS /gm).length, 3);
+    const refused = run({ list: both, says: "rejected" });
+    assert.equal(refused.status, 1);
+    assert.match(refused.out, /^FAIL .*shop\.proof\.test: rejected$/m);
+    // Made, and not there to be deleted; and a broker that does not answer.
+    for (const without of [{ list: "[]", made: "u two shop.proof.test\n" }, { list: "" }]) {
+      const { status, calls, out } = run(without);
+      assert.deepEqual([status, calls], [1, ""], out);
+    }
+    // Never made, when the run stopped before that: said, and not passed.
+    const never = run({ list: "[]" });
+    assert.deepEqual([never.status, never.calls, never.out], [0, "", "  the website shop.proof.test was not made\n"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the automatic AI help proof removes only a folder that a proof made, by its full name", () => {
+  const folder = read("aihelp-auto.guest.sh").match(/^panel_folder\(\) .*$/m)?.[0];
+  assert.ok(folder, "the panel_folder function");
+  const passes = (path) => spawnSync("bash", ["-c", `${folder}\npanel_folder "$1"`, "bash", path]).status === 0;
+  assert.equal(passes("/var/lib/sifpanel/customers-20261227T101112Z"), true);
+  for (const path of ["", "/", "/var/lib/sifpanel", "/var/lib/sifpanel/", "/var/lib/sifpanel/customers-*", "/var/lib/sifpanel/customers-20261227T101112Z/..", "/var/lib/sifpanel/customers-20261227T101112Z /", "/var/lib/sifpanel/state"]) assert.equal(passes(path), false, path);
+  // Both ways out give it: the last step, and the trap of a run that stopped.
+  const branch = readFileSync(fileURLToPath(new URL("devvm/proof.sh", import.meta.url)), "utf8").match(/^ {2}aihelp-auto\)\n[\s\S]*?^ {4};;$/m)?.[0] ?? "";
+  assert.match(branch, /^ {4}guest="\/var\/lib\/sifpanel\/customers-\$stamp"$/m);
+  assert.match(branch, /^ {4}trap .*aihelp-auto\.guest\.sh finish \$work \$guest".* EXIT$/m);
+  assert.match(branch, /^ {6}"\$stage\/guest" finish "\$guest" \|\| touch "\$stage\/failed"$/m);
+});

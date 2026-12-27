@@ -48,7 +48,7 @@ func isActivityPath(p string) bool { return p == activityPath }
 type ActivityEntry struct {
 	ID        uint64            `json:"id" doc:"The entry's number; newer entries have higher numbers."`
 	At        time.Time         `json:"at" doc:"When the panel answered, in UTC."`
-	Actor     string            `json:"actor" doc:"Who: local-operator (an admin, or an API token), customer:<name>, admin:<name> as customer:<name>, or automatic (the panel itself, when it deploys a new commit)."`
+	Actor     string            `json:"actor" doc:"Who: local-operator (an admin, or an API token), customer:<name>, admin:<name> as customer:<name>, automatic (the panel itself, when it deploys a new commit), or ai-help (the panel itself, when AI help raises a PHP limit on a website where an admin turned that on)."`
 	Token     bool              `json:"token" doc:"Whether the change came with an API token rather than a signed-in session."`
 	Admin     string            `json:"admin" doc:"The signed-in admin's username, also while viewing as a customer; empty for the access key, a token, a customer, and entries made before admins were named."`
 	AccessKey bool              `json:"access_key" doc:"Whether the session was opened with the server's access key, which names nobody."`
@@ -204,8 +204,11 @@ var activityVariants = map[string][]string{
 	"send-ai-help":        {"not-answered"},
 
 	"set-website-git-automatic": {"on", "off"},
-	"save-website-terminals":    {"on", "off"},
-	"close-website-terminal":    terminalEndWords(),
+	// "stopped" and "raised" are AI help's own (ai_help_auto.go).
+	"set-website-ai-help-automatic": {"on", "off", "stopped"},
+	"set-website-php-settings":      {"raised"},
+	"save-website-terminals":        {"on", "off"},
+	"close-website-terminal":        terminalEndWords(),
 }
 
 // noteActivityID adds to the change's entry an id its address does not

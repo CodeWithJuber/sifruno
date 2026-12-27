@@ -22,6 +22,7 @@ import (
 	"sifruno/config"
 	"sifruno/internal/acme"
 	"sifruno/internal/activitylog"
+	"sifruno/internal/aiauto"
 	"sifruno/internal/aihelp"
 	"sifruno/internal/alerts"
 	"sifruno/internal/api"
@@ -625,6 +626,19 @@ func run() error {
 		secondNameServerAt = api.NameServerAt{Name: *dnsNS2, Address: *dnsSecond}
 		checks = append(checks, &alerts.SecondNameServerCheck{Server: checker})
 	}
+	// AI help that raises PHP limits by itself, on the websites an admin
+	// chose. The alerts' timer wakes it. A list that cannot be read leaves it
+	// off everywhere, never the panel.
+	var aiHelpAuto *api.AIHelpAuto
+	if *accountsSocket != "" {
+		list, listErr := aiauto.Open(filepath.Join(dir, "ai-help-automatic"), time.Now)
+		if listErr != nil {
+			fmt.Fprintln(os.Stderr, "AI help by itself: off on every website:", listErr)
+		} else {
+			aiHelpAuto = api.NewAIHelpAuto(list, sitebackups.LoopbackSite("127.0.0.1:80", "127.0.0.1:443"), func(line string) { fmt.Fprintln(os.Stderr, line) })
+			checks = append(checks, aiHelpAuto.Check())
+		}
+	}
 	alertEvaluator := alerts.NewEvaluator(alertStore, checks, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
 	// Outgoing email: the admin's account, and alerts by email beside the
 	// webhook.
@@ -681,7 +695,7 @@ func run() error {
 			return err
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, AIHelp: aiHelp, AIHelpClient: aiHelpClient, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -754,6 +768,13 @@ func run() error {
 		deploysDone := make(chan struct{})
 		go func() { defer close(deploysDone); gitDeploys.Run(ctx) }()
 		defer func() { stop(); <-deploysDone }()
+	}
+	if aiHelpAuto != nil {
+		// A change on its way when the panel stops is written down; the next
+		// start finds out what became of it.
+		autoDone := make(chan struct{})
+		go func() { defer close(autoDone); aiHelpAuto.Run(ctx) }()
+		defer func() { stop(); <-autoDone }()
 	}
 	if resourceUse != nil {
 		useDone := make(chan struct{})

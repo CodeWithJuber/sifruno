@@ -225,7 +225,52 @@ func TestLoopbackHomeAsksThisServer(t *testing.T) {
 		t.Fatalf("home: %d %v, asked for %q", status, err, host)
 	}
 	srv.Close()
-	if status, err = LoopbackHome(srv.Listener.Addr().String())(context.Background(), "alpha.example"); err == nil || homeUp(status, err) {
+	if status, err = LoopbackHome(srv.Listener.Addr().String())(context.Background(), "alpha.example"); err == nil || HomeUp(status, err) {
 		t.Fatalf("a closed server: %d %v", status, err)
+	}
+}
+
+// A website that sends everyone to https is asked there, on this machine:
+// its redirect says nothing about whether its pages work.
+func TestLoopbackSiteFollowsItsOwnHTTPS(t *testing.T) {
+	status, asked := 200, []string{}
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.TLS.ServerName+" "+r.Host+r.URL.RequestURI())
+		w.WriteHeader(status)
+	}))
+	defer secure.Close()
+	to, plainly := "", 301
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if to != "" {
+			w.Header().Set("Location", to)
+		}
+		w.WriteHeader(plainly)
+	}))
+	defer plain.Close()
+	home := LoopbackSite(plain.Listener.Addr().String(), secure.Listener.Addr().String())
+	for _, c := range []struct {
+		name, to              string
+		plain, secure, status int
+		asked                 string
+	}{
+		{"its own https", "https://alpha.example/", 301, 200, 200, "alpha.example alpha.example/"},
+		{"its own https fails", "https://alpha.example/", 301, 500, 500, "alpha.example alpha.example/"},
+		{"its www name", "https://www.alpha.example/shop/?a=1", 302, 200, 200, "www.alpha.example www.alpha.example/shop/?a=1"},
+		{"another host", "https://other.example/", 302, 500, 302, ""},
+		{"another port", "https://alpha.example:8443/", 302, 500, 302, ""},
+		{"another page over http", "/start", 302, 500, 302, ""},
+		{"no redirect", "", 200, 500, 200, ""},
+		{"no redirect, failing", "", 500, 200, 500, ""},
+	} {
+		to, plainly, status, asked = c.to, c.plain, c.secure, []string{}
+		got, err := home(context.Background(), "alpha.example")
+		if err != nil || got != c.status || strings.Join(asked, ",") != c.asked {
+			t.Errorf("%s: %d %v, asked %q; want %d, %q", c.name, got, err, asked, c.status, c.asked)
+		}
+	}
+	to, plainly = "https://alpha.example/", 301
+	secure.Close()
+	if got, err := home(context.Background(), "alpha.example"); HomeUp(got, err) {
+		t.Fatalf("a website whose https does not answer is up: %d %v", got, err)
 	}
 }

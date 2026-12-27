@@ -17,6 +17,7 @@ import type { PhpDraft, PhpSetting, PhpSettingKind, PhpSettingName, PhpSettingRo
 import type { WebsiteDetail } from "@/lib/websites-api";
 import { hostLabelStart, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
+import { AIHelpAutomatic, RaisedByAIHelp } from "./AIHelpAutomatic";
 import type { Announcer } from "./state";
 import { useChange, useHostName, useRead } from "./state";
 
@@ -207,6 +208,9 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
     </div>}
     {read.problem && <ProblemAlert problem={view ? { ...read.problem, next: `${read.problem.next} The list is from the last successful read.` } : read.problem} testId="php-settings-read-problem" onRetry={retry} />}
 
+    {view && !open && <RaisedByAIHelp site={site} view={view} blocked={change.kind === "blocked"} announcer={announcer} onStale={rereadAll}
+      onSaved={(next) => { c.reset(); read.replace(next); onChanged({ ...site, revision: next.revision }); }} />}
+
     {view && !open && <dl className="m-0 flex flex-col divide-y divide-border" data-testid="php-settings-list">
       {rows.map((row) => <SettingLine key={row.rule.name} row={row} memoryLimitMax={view.memory_limit_max} limit={limitOf(view, row.rule.name)} whose={whose(row)} />)}
     </dl>}
@@ -264,6 +268,8 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
         {others.map((setting) => <OtherLine key={setting.name} setting={setting} />)}
       </dl>
     </div>}
+
+    {view && !open && <AIHelpAutomatic site={site} revision={view.revision} announcer={announcer} />}
   </section>;
 }
 

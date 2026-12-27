@@ -1,20 +1,25 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { LoaderCircle, RefreshCw } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AIHelpError, getSettings, kindChoices, loadModels, problems, readRoute, sameService, saveSettings, turnOff, valuesOf, whatFailed } from "@/lib/aihelp-api";
+import { AIHelpError, automaticTitle, getSettings, kindChoices, loadModels, problems, readRoute, sameService, saveSettings, turnOff, valuesOf, whatFailed } from "@/lib/aihelp-api";
 import type { AIHelp, Kind, Values } from "@/lib/aihelp-api";
 import { useShell } from "@/shell/context";
+import { phpSettingsAnchor } from "@/websites/PhpSettingsSection";
 import { useChange, useRead } from "@/websites/state";
 import { ProblemAlert } from "@/components/problem-alert";
 
 // Settings, AI help: which service explains a website's error log, or none.
 // Off until an admin saves a service here. Load models is the only thing
-// that connects from this form, and it sends nothing about any website.
+// that connects from this form, and it sends nothing about any website. A
+// save ends what AI help may do by itself, so the websites it does it on are
+// named above the form.
 
 const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />;
 
@@ -103,7 +108,7 @@ export function AIHelpSettings() {
   return <section id="ai-help" aria-labelledby="ai-help-heading" className="flex scroll-mt-20 flex-col gap-4" data-testid="ai-help">
     <div>
       <h2 id="ai-help-heading" tabIndex={-1} className="outline-none">AI help</h2>
-      <div className="mt-1 max-w-prose text-sm text-muted-foreground">A model you choose explains a website's error log. You see the exact text first, and nothing is sent until you press Send. It may suggest a change to the website's PHP; nothing is ever changed unless you press Change it.</div>
+      <div className="mt-1 max-w-prose text-sm text-muted-foreground">A model you choose explains a website's error log when you press Explain these errors. You see the exact text first, it is sent when you press Send, and a change it suggests is made when you press Change it. The one exception is a website where an admin turned on “{automaticTitle}” in its Settings: there, lines are sent and limits raised without a press.</div>
     </div>
     {read.problem && <ProblemAlert problem={read.problem} onRetry={reload} retrying={read.loading} testId="ai-help-problem" />}
     {!values && !read.problem && <div role="status" aria-label="Loading AI help…"><Skeleton className="h-9 w-full max-w-md" /></div>}
@@ -111,6 +116,12 @@ export function AIHelpSettings() {
       <p className="text-sm wrap-anywhere" data-testid="ai-help-state">
         {saved.on ? <>On: <bdi translate="no">{saved.service}</bdi>, model <bdi translate="no">{saved.model}</bdi>.</> : "Off. Nothing is sent anywhere."}
       </p>
+      {saved.automatic.length > 0 && <Alert variant="warning" className="max-w-prose" data-testid="ai-help-automatic">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription className="wrap-anywhere">
+          AI help raises PHP limits by itself on {saved.automatic.map((s, i) => <span key={s.account_id}>{i > 0 && ", "}<Link to="/websites/sites/$accountId/settings" params={{ accountId: s.account_id }} hash={phpSettingsAnchor} className="font-medium text-primary underline underline-offset-4"><bdi>{s.domain}</bdi></Link></span>)}. Saving here, or turning AI help off, stops that on {saved.automatic.length === 1 ? "it" : "all of them"}: it was agreed to for the settings as they are now. Turn it on again there afterwards.
+        </AlertDescription>
+      </Alert>}
       <form className="flex min-w-0 max-w-xl flex-col gap-4" onSubmit={save} noValidate aria-label="AI help service" data-testid="ai-help-form">
         <FieldGroup className="gap-4">
           <Field data-invalid={invalid("kind")}>

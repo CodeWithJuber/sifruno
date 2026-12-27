@@ -1,12 +1,16 @@
-// AI help (GET and POST /api/v1/ai-help, its models, and a website's preview
-// and send, whose answer may suggest a change). An admin's own session only. The key is sent once and never
-// read back. The server checks every field, makes the text that is sent and
+// AI help (GET and POST /api/v1/ai-help, its models, a website's preview and
+// send, whose answer may suggest a change, and whether AI help may raise a
+// website's PHP limits by itself). An admin's own session only. The key is
+// sent once and never read back. The server checks every field, makes the text that is sent and
 // words its own refusals; here they are shown. Pure pieces and the requests;
 // no React.
 
 export interface AIHelp {
   on: boolean; kind: string; address: string; model: string; key_saved: boolean;
   service: string; local: boolean; revision: number;
+  // The websites where AI help may raise PHP limits by itself. A save here
+  // ends that on all of them.
+  automatic: { account_id: string; domain: string }[];
 }
 export interface Preview { id: string; text: string; lines: number; service: string; model: string; local: boolean }
 export interface Answer { answer: string; cut: boolean; suggestions: Suggestion[] }
@@ -26,11 +30,57 @@ export function suggestionTitle(s: Pick<Suggestion, "setting" | "from" | "to">):
   return `Suggested change: ${s.setting === "php_version" ? "PHP version" : s.setting} from ${s.from} to ${s.to}`;
 }
 
+// ---- AI help by itself -----------------------------------------------------------
+
+// What a website's page shows of it: where the log lines would go, whether it
+// is on, why it stopped, and each limit with how far it may be raised.
+export interface AutomaticEvent { said: string; at: string }
+export interface AutomaticLimit {
+  name: LimitName;
+  // What the website has; "" when it is not known or is no limit.
+  now: string;
+  // The admin's highest value, while it is on or the last time it was; "" for
+  // a limit left alone.
+  ceiling: string;
+  // The highest ceiling that can be set here; "" when it cannot be raised.
+  most: string;
+}
+export interface Automatic {
+  ai_help_on: boolean; service: string; local: boolean; ai_help_revision: number;
+  on: boolean; since: string; by: string;
+  stopped?: AutomaticEvent; last?: AutomaticEvent;
+  limits: AutomaticLimit[];
+  every_minutes: number; asks_a_day: number; asked_today: number;
+}
+
+export const automaticTitle = "Let AI help raise PHP limits by itself";
+
+// What an admin agrees to by turning it on. lead comes first and alone: from
+// then on nobody reads the lines before they are sent.
+export function agreement(a: Pick<Automatic, "local" | "asks_a_day">): { lead: (service: string) => string; points: string[] } {
+  return {
+    lead: (service) => `From now on, when this website's error log says that PHP hit one of the limits below, the panel sends those new lines to ${service}${a.local ? ", on this server," : ""} without anyone reading them first. It may then raise that limit, up to the ceiling you set, with nobody pressing a button.`,
+    points: [
+      "The lines are cleaned the same way as for Explain these errors: secrets, addresses and names are taken out. This can miss something.",
+      `There are at most ${a.asks_a_day} requests a day for this website. A paid service charges for each one, whether or not a limit is raised, and the limit under AI spending in Settings does not count them: set one with the service.`,
+      "At most one limit is raised a day. Each raise is shown here and in Activity, and sent as an alert if you set alerts up. Nothing else is changed, the PHP version included.",
+      "A visitor who can make this website write to its error log can cause those requests, and raises up to your ceilings. Set no ceiling higher than you would accept from a stranger.",
+      "It ends when you turn it off, when anyone changes this website's PHP settings, and when the AI help settings are saved again.",
+    ],
+  };
+}
+
+// Who turned it on, for "on since": a session opened with the access key has
+// no name.
+export const turnedOnBy = (a: Pick<Automatic, "by">) => a.by ? `admin ${a.by}` : "a session with the server's access key";
+
 export const settingsURL = "/api/v1/ai-help";
 export const modelsURL = "/api/v1/ai-help/models";
 export const previewURL = (accountId: string) => `${settingsURL}/websites/${encodeURIComponent(accountId)}/preview`;
 export const sendURL = (accountId: string) => `${settingsURL}/websites/${encodeURIComponent(accountId)}/send`;
+export const automaticURL = (accountId: string) => `${settingsURL}/websites/${encodeURIComponent(accountId)}/automatic`;
 export const readRoute = "GET /api/v1/ai-help";
+export const automaticRoute = "POST /api/v1/ai-help/websites/{account_id}/automatic";
 
 export type Kind = "claude" | "other";
 export const kindChoices: readonly { value: Kind; label: string }[] = [
@@ -87,7 +137,13 @@ const text = (v: unknown, max = 2048): v is string => typeof v === "string" && v
 export function parseSettings(v: unknown): AIHelp | undefined {
   if (!object(v) || typeof v.on !== "boolean" || typeof v.key_saved !== "boolean" || typeof v.local !== "boolean" || !Number.isSafeInteger(v.revision)) return undefined;
   if (!text(v.kind) || !text(v.address) || !text(v.model) || !text(v.service)) return undefined;
-  return { on: v.on, kind: v.kind, address: v.address, model: v.model, key_saved: v.key_saved, service: v.service, local: v.local, revision: v.revision as number };
+  if (!Array.isArray(v.automatic)) return undefined;
+  const automatic: AIHelp["automatic"] = [];
+  for (const site of v.automatic) {
+    if (!object(site) || !text(site.account_id) || !/^[a-f0-9]{32}$/.test(site.account_id) || !text(site.domain, 255)) return undefined;
+    automatic.push({ account_id: site.account_id, domain: site.domain });
+  }
+  return { on: v.on, kind: v.kind, address: v.address, model: v.model, key_saved: v.key_saved, service: v.service, local: v.local, revision: v.revision as number, automatic };
 }
 
 export function parseModels(v: unknown): string[] | undefined {
@@ -102,6 +158,31 @@ export function parsePreview(v: unknown): Preview | undefined {
 const isLimit = (v: unknown): v is LimitName => (limitNames as readonly unknown[]).includes(v);
 const amount = /^[1-9][0-9]{0,6}[KMGkmg]?$/;
 const version = /^[1-9]\.[0-9]$/;
+
+const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+
+function parseEvent(v: unknown): AutomaticEvent | undefined {
+  return object(v) && text(v.said, 600) && text(v.at, 40) && !Number.isNaN(Date.parse(v.at)) ? { said: v.said, at: v.at } : undefined;
+}
+
+export function parseAutomatic(v: unknown): Automatic | undefined {
+  if (!object(v) || typeof v.ai_help_on !== "boolean" || typeof v.local !== "boolean" || typeof v.on !== "boolean" || !text(v.service, 300) || !count(v.ai_help_revision)) return undefined;
+  if (!count(v.every_minutes) || !count(v.asks_a_day) || !count(v.asked_today) || !Array.isArray(v.limits) || v.limits.length > limitNames.length) return undefined;
+  const since = v.since ?? "", by = v.by ?? "";
+  if (!text(since, 40) || !text(by, 300) || (v.on && Number.isNaN(Date.parse(since)))) return undefined;
+  const stopped = v.stopped === undefined ? undefined : parseEvent(v.stopped), last = v.last === undefined ? undefined : parseEvent(v.last);
+  if ((v.stopped !== undefined && !stopped) || (v.last !== undefined && !last)) return undefined;
+  const limits: AutomaticLimit[] = [];
+  const value = (x: unknown): x is string => x === "" || (text(x, 16) && amount.test(x));
+  for (const item of v.limits) {
+    if (!object(item) || !isLimit(item.name) || !value(item.now) || !value(item.ceiling) || !value(item.most) || limits.some((l) => l.name === item.name)) return undefined;
+    limits.push({ name: item.name, now: item.now, ceiling: item.ceiling, most: item.most });
+  }
+  return {
+    ai_help_on: v.ai_help_on, service: v.service, local: v.local, ai_help_revision: v.ai_help_revision, on: v.on, since, by, limits,
+    every_minutes: v.every_minutes, asks_a_day: v.asks_a_day, asked_today: v.asked_today, ...(stopped ? { stopped } : {}), ...(last ? { last } : {}),
+  };
+}
 
 function parseSuggestion(v: unknown): Suggestion | undefined {
   if (!object(v) || !text(v.from, 16) || !text(v.to, 16) || !Number.isSafeInteger(v.revision) || (v.revision as number) < 1) return undefined;
@@ -133,6 +214,9 @@ export const whatFailed = {
   models: "The list of models could not be loaded",
   preview: "The text could not be prepared",
   send: "The errors were not explained",
+  automatic: "What AI help may do by itself could not be loaded",
+  automaticOn: "AI help was not allowed to raise limits by itself",
+  automaticOff: "AI help was not stopped from raising limits by itself",
 } as const;
 export type Operation = keyof typeof whatFailed;
 
@@ -144,11 +228,14 @@ export class AIHelpError extends Error {
   readonly next: string;
   readonly technical: string;
   readonly field?: string;
-  constructor(status: number, what: string, why: string, next: string, technical: string, field?: string) {
+  // The server's message for each field it refused, by the field's name.
+  readonly fields: Readonly<Record<string, string>>;
+  constructor(status: number, what: string, why: string, next: string, technical: string, field?: string, fields: Record<string, string> = {}) {
     super(what);
     this.name = "AIHelpError";
     this.status = status; this.why = why; this.next = next; this.technical = technical;
     if (field) this.field = field;
+    this.fields = fields;
   }
 }
 
@@ -165,7 +252,7 @@ async function request<T>(operation: Operation, parse: (v: unknown) => T | undef
   const what = whatFailed[operation];
   if (method === "POST" && !options.csrf) throw new AIHelpError(401, what, "Your sign-in has ended.", "Sign in again, then try again.", "not sent: no session");
   const lost = (why: string, technical: string) => new AIHelpError(0, what, why,
-    operation === "save" || operation === "off" ? "Reload the page to see what is saved." : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${technical}`);
+    operation === "save" || operation === "off" || operation === "automaticOn" || operation === "automaticOff" ? "Reload the page to see what is saved." : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${technical}`);
   const signals = [AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])];
   let response: Response;
   try {
@@ -186,11 +273,16 @@ async function request<T>(operation: Operation, parse: (v: unknown) => T | undef
     const signedOut = response.status === 401;
     const location = serverText(first.location, 40);
     const technical = serverText(first.message, 600);
+    const fields: Record<string, string> = {};
+    for (const item of Array.isArray(problem.errors) ? problem.errors.slice(0, 10) : []) {
+      const at = object(item) ? serverText(item.location, 40) : "";
+      if (at.startsWith("body.")) fields[at.slice(5)] = serverText((item as ObjectValue).message, 600);
+    }
     throw new AIHelpError(response.status, what,
       signedOut ? "Your sign-in has ended." : detail || `The server answered with an error (HTTP ${response.status}).`,
       signedOut ? "Sign in again, then try again." : detail ? "" : "Try again. If it keeps failing, check the Sifruno service log.",
       `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}${technical ? `; ${technical}` : ""}`,
-      location.startsWith("body.") ? location.slice(5) : undefined);
+      location.startsWith("body.") ? location.slice(5) : undefined, fields);
   }
   const state = parse(value);
   if (state === undefined) throw lost("The server's answer was not in the form the panel expects.", "response did not match the contract");
@@ -203,3 +295,9 @@ export const saveSettings = (v: Values, saved: AIHelp, csrf: string) => request(
 export const turnOff = (revision: number, csrf: string) => request("off", parseSettings, { url: settingsURL, body: { off: true, expected_revision: revision }, csrf });
 export const preview = (accountId: string, csrf: string, signal?: AbortSignal) => request("preview", parsePreview, { url: previewURL(accountId), body: {}, csrf, signal });
 export const send = (accountId: string, id: string, csrf: string) => request("send", parseAnswer, { url: sendURL(accountId), body: { id }, csrf });
+export const getAutomatic = (accountId: string, options: { signal?: AbortSignal } = {}) => request("automatic", parseAutomatic, { url: automaticURL(accountId), signal: options.signal });
+// The revision is the one of the AI help settings whose service was shown:
+// the server refuses an agreement to another one.
+export const turnOnAutomatic = (accountId: string, ceilings: Partial<Record<LimitName, string>>, aiHelpRevision: number, csrf: string) =>
+  request("automaticOn", parseAutomatic, { url: automaticURL(accountId), body: { on: true, ai_help_revision: aiHelpRevision, ...ceilings }, csrf });
+export const turnOffAutomatic = (accountId: string, csrf: string) => request("automaticOff", parseAutomatic, { url: automaticURL(accountId), body: { on: false }, csrf });

@@ -40,7 +40,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 211);
+  assert.equal(Object.keys(aw.sentences).length, 216);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });
   assert.equal(aw.what(disk), "Increased a website's disk quota");
   assert.deepEqual(aw.targets(disk, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
@@ -225,4 +225,18 @@ test("an AI help request says which website, how many lines and which service", 
   assert.equal(aw.what(asked), "Asked AI help to explain an error log");
   assert.deepEqual(aw.targets(asked, domains).map(aw.targetText), ["bakery.example.com", "Log lines 12", "AI service api.anthropic.com"]);
   assert.match(aw.what({ ...asked, variant: "not-answered" }), /without an answer/);
+});
+
+test("a limit AI help raised by itself names no person, and says which limit", () => {
+  const raised = entry({ actor: "ai-help", admin: "", access_key: false, operation: "set-website-php-settings", variant: "raised", route: "/api/v1/websites/sites/{account_id}/php-settings", ids: { account_id: siteId, domain: "bakery.example.com", setting: "memory_limit", from: "128M", to: "256M" } });
+  assert.equal(aw.who(raised), "AI help");
+  assert.equal(aw.what(raised), "Raised a website's PHP limit by itself");
+  assert.deepEqual(aw.targets(raised, domains).map(aw.targetText), ["bakery.example.com", "memory_limit from 128M to 256M"]);
+  const both = { ...raised, ids: { ...raised.ids, setting: "post_max_size", from: "8M", to: "64M", memory: "512M" } };
+  assert.deepEqual(aw.targets(both, domains).map(aw.targetText), ["bakery.example.com", "post_max_size from 8M to 64M", "memory_limit from 512M to the website's memory"]);
+  // Who turned it on is a line of its own, a person's.
+  const on = entry({ admin: "amina", operation: "set-website-ai-help-automatic", variant: "on", route: "/api/v1/ai-help/websites/{account_id}/automatic", ids: { account_id: siteId, service: "api.anthropic.com" } });
+  assert.equal(aw.who(on), "Admin amina");
+  assert.equal(aw.what(on), "Let AI help raise a website's PHP limits by itself");
+  assert.deepEqual(aw.targets(on, domains).map(aw.targetText), ["bakery.example.com", "AI service api.anthropic.com"]);
 });

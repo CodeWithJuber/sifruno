@@ -40,6 +40,7 @@ type WebsitePHPSettings struct {
 	Limits         []WebsitePHPLimit   `json:"limits" doc:"For a customer, the highest value of each setting in editable. Empty for an admin, whom only each setting's own range limits."`
 	LimitsRevision *uint64             `json:"limits_revision,omitempty" doc:"For a customer only: the revision of what an admin allows. A customer's change sends it back."`
 	Settings       []WebsitePHPSetting `json:"settings" doc:"What the website runs with, one per name, sorted by name: every setting a move carried and every one set on this page. A name not listed has PHP's default."`
+	RaisedByAI     []WebsitePHPRaised  `json:"raised_by_ai" doc:"The limits AI help raised by itself, where an admin turned that on, and that nobody changed since."`
 }
 
 // WebsitePHPSetting is one setting the website runs with.
@@ -218,7 +219,7 @@ func phpSettingsShape(raw json.RawMessage) bool {
 
 // websitePHPSettings is the answer for a view the account service gave.
 func websitePHPSettings(v hostaccounts.PHPSettingsView) WebsitePHPSettings {
-	out := WebsitePHPSettings{AccountID: v.AccountID, Revision: v.Revision, MemoryLimitMax: hostaccounts.MemoryLimitMax(v.MemoryMiB), Editable: append([]string{}, hostaccounts.PHPSettingNames...), Limits: []WebsitePHPLimit{}, Settings: []WebsitePHPSetting{}}
+	out := WebsitePHPSettings{AccountID: v.AccountID, Revision: v.Revision, MemoryLimitMax: hostaccounts.MemoryLimitMax(v.MemoryMiB), Editable: append([]string{}, hostaccounts.PHPSettingNames...), Limits: []WebsitePHPLimit{}, Settings: []WebsitePHPSetting{}, RaisedByAI: []WebsitePHPRaised{}}
 	for _, s := range v.InEffect() {
 		out.Settings = append(out.Settings, WebsitePHPSetting{Name: s.Name, Value: s.Value, Source: s.Source, Locked: s.Locked})
 	}
@@ -236,6 +237,45 @@ func phpSettingsReadError(err error, unanswered string) error {
 	default:
 		return huma.Error503ServiceUnavailable(unanswered, technical)
 	}
+}
+
+// phpSettingsToChange is a website's settings for a change of them: only while
+// the website is active and still at the revision the change was made from.
+// The page's route and AI help (ai_help_auto.go) both ask here, and both make
+// the change with setPHPSettings: there is no other way to one.
+func phpSettingsToChange(ctx context.Context, service hostaccounts.PHPSettingsService, account hostaccounts.Account, expected uint64) (hostaccounts.PHPSettingsView, error) {
+	none := hostaccounts.PHPSettingsView{}
+	switch {
+	case expected == 0:
+		return none, huma.Error422UnprocessableEntity(websiteNoRevision)
+	case expected != account.Revision:
+		return none, huma.Error409Conflict(websiteStale)
+	case account.State == "recovery_required":
+		return none, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
+	case account.State != "active":
+		return none, huma.Error409Conflict(phpSettingsNotActive, websiteSuspendedNote)
+	}
+	// The range of memory_limit is the account's memory, and the answer
+	// joins the set with the move's settings: both from the account
+	// service, at the revision the page had.
+	view, err := service.PHPSettings(ctx, account.ID)
+	if err != nil {
+		return none, phpSettingsReadError(err, phpSettingsUnchecked)
+	}
+	if view.Revision != account.Revision {
+		return none, huma.Error409Conflict(websiteStale)
+	}
+	return view, nil
+}
+
+// setPHPSettings asks the account service for a set that was checked against
+// phpSettingsToChange's view of it, at that revision. The account service
+// checks it again, and refuses it while anything else on the account is
+// pending.
+func setPHPSettings(ctx context.Context, service hostaccounts.PHPSettingsService, account hostaccounts.Account, settings []hostaccounts.PHPSettingInput, reason, actor string) (hostaccounts.Account, error) {
+	ctx, cancel := context.WithTimeout(ctx, websiteChangeLimit)
+	defer cancel()
+	return service.SetPHPSettings(ctx, account.ID, hostaccounts.PHPSettingsInput{Settings: settings, ExpectedRevision: account.Revision, Reason: reason}, actor)
 }
 
 // registerWebsitePHPSettings adds the Settings tab's PHP settings, under
@@ -258,6 +298,7 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 	// answer is a view as this session gets it.
 	answer := func(ctx context.Context, view hostaccounts.PHPSettingsView) WebsitePHPSettings {
 		out := websitePHPSettings(view)
+		out.RaisedByAI = o.AIHelpAuto.raised(ctx, view)
 		if !mayNameOthers(ctx) {
 			out = out.forCustomer(customerPHP(o.PHPLimits))
 		}
@@ -279,27 +320,12 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 		if err != nil {
 			return nil, err
 		}
-		switch {
-		case in.Body.Settings == nil:
+		if in.Body.Settings == nil {
 			return nil, huma.Error422UnprocessableEntity(phpSettingsBodyNeeds)
-		case in.Body.ExpectedRevision == 0:
-			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
-		case in.Body.ExpectedRevision != account.Revision:
-			return nil, huma.Error409Conflict(websiteStale)
-		case account.State == "recovery_required":
-			return nil, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
-		case account.State != "active":
-			return nil, huma.Error409Conflict(phpSettingsNotActive, websiteSuspendedNote)
 		}
-		// The range of memory_limit is the account's memory, and the answer
-		// joins the set with the move's settings: both from the account
-		// service, at the revision the page had.
-		view, err := service.PHPSettings(ctx, account.ID)
+		view, err := phpSettingsToChange(ctx, service, account, in.Body.ExpectedRevision)
 		if err != nil {
-			return nil, phpSettingsReadError(err, phpSettingsUnchecked)
-		}
-		if view.Revision != account.Revision {
-			return nil, huma.Error409Conflict(websiteStale)
+			return nil, err
 		}
 		settings := make([]hostaccounts.PHPSettingInput, len(in.Body.Settings))
 		for i, s := range in.Body.Settings {
@@ -336,12 +362,11 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 			}
 			return nil, huma.Error422UnprocessableEntity(phpSettingsWrong(len(problems)), details...)
 		}
-		changeCtx, cancel := context.WithTimeout(ctx, websiteChangeLimit)
-		defer cancel()
-		changed, err := service.SetPHPSettings(changeCtx, account.ID, hostaccounts.PHPSettingsInput{Settings: settings, ExpectedRevision: account.Revision, Reason: websitePHPSettingsSet}, siteActor(ctx))
+		changed, err := setPHPSettings(ctx, service, account, settings, websitePHPSettingsSet, siteActor(ctx))
 		if err != nil {
 			return nil, websiteChangeError(err, rejected)
 		}
+		o.AIHelpAuto.changedByHand(account.ID, settings)
 		// The answer is the settings as the account service now has them;
 		// if it does not answer the read, they are the ones just sent, in
 		// the form it records them (sizes upper case).

@@ -63,6 +63,14 @@ Sifruno for paying customers' sites yet.
   the rules in [AI help](docs/installation.md#ai-help). A log line that
   persuades the model to suggest a change inside those rules is a known limit,
   not a vulnerability: a person still decides.
+- AI help that raises PHP limits by itself, where an admin turned that on. In
+  scope: anything sent or changed for another website, or while it is off; a
+  raise above the admin's ceiling, of a limit the new log lines do not name,
+  or more often than [the guide](docs/installation.md#let-ai-help-raise-php-limits-by-itself)
+  says; the same change made twice; and anyone but an admin's own sign-in
+  turning it on. That a visitor who can write into the log can cause requests
+  and raises within those bounds is a known limit, which the guide and the
+  switch say.
 - The terminal on a website's page: a shell for anyone but an admin's own
   sign-in, as any user but that website's, or with more rights than the
   website has; another sign-in that reads or types in it; one that goes on

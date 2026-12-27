@@ -34,8 +34,15 @@ export interface PhpSettings {
   limits_revision?: number;
   // One entry per name, every moved and every panel setting.
   settings: PhpSetting[];
+  // The limits AI help raised by itself and nobody changed since.
+  raised_by_ai: RaisedByAI[];
 }
 export interface PhpSettingInput { name: PhpSettingName; value: string }
+// because is what PHP wrote in the website's log; also says what else was
+// saved with it, "" when nothing was. put_back is the whole set that undoes
+// it, for a session that may (can_put_back): an admin's own. no_way_back says
+// why such a session cannot any more, "" when it can.
+export interface RaisedByAI { name: PhpSettingName; from: string; to: string; at: string; because: string; also: string; can_put_back: boolean; no_way_back: string; put_back: PhpSettingInput[] }
 
 export const phpSettingsRoutes = {
   read: "GET /api/v1/websites/sites/{account_id}/php-settings",
@@ -262,6 +269,14 @@ export function phpSettingsChange(state: string, restricted = false): PhpSetting
   }
 }
 
+// The two halves of the note around its date.
+export const raisedLead = (r: Pick<RaisedByAI, "name" | "from" | "to">): string => `AI help raised ${r.name} from ${r.from} to ${r.to}`;
+export const raisedWhy = (r: Pick<RaisedByAI, "because">): string => `because the log said “${r.because}”.`;
+// What the website runs with once it is put back: less than before the raise
+// when it has less memory now.
+export const putBackTo = (r: Pick<RaisedByAI, "name" | "from" | "put_back">): string => r.put_back.find((s) => s.name === r.name)?.value ?? r.from;
+export const putBackSentence = (domain: string, r: Pick<RaisedByAI, "name" | "from" | "put_back">): string => `Put back: ${r.name} of ${domain} is ${putBackTo(r)} again. AI help no longer raises limits on this website by itself.`;
+
 const lower = (s: string) => `${s[0].toLowerCase()}${s.slice(1)}`;
 
 // What a save did, said once the server has saved it.
@@ -298,6 +313,23 @@ function parseSetting(v: unknown): PhpSetting | undefined {
   return { name: v.name, value: v.value, source: v.source, locked: v.locked };
 }
 
+// A value of one of the six in its own form.
+const sixValue = (name: PhpSettingName, value: unknown): value is string => text(value) && (ruleOf(name).kind === "size" ? sizeKiB(value, storedSize) !== undefined : wholeNumber.test(value));
+
+// A sentence of the server's that may be left out.
+const sentence = (v: unknown): v is string | undefined => v === undefined || (text(v) && v.length <= 400);
+
+function parseRaised(v: unknown): RaisedByAI | undefined {
+  if (!object(v) || !isPhpSettingName(v.name) || !sixValue(v.name, v.from) || !sixValue(v.name, v.to)) return undefined;
+  if (!text(v.at) || Number.isNaN(Date.parse(v.at)) || !text(v.because) || v.because.length > 200 || !sentence(v.also) || !sentence(v.no_way_back) || typeof v.can_put_back !== "boolean" || !Array.isArray(v.put_back)) return undefined;
+  const put_back: PhpSettingInput[] = [];
+  for (const item of v.put_back) {
+    if (!object(item) || !isPhpSettingName(item.name) || !sixValue(item.name, item.value) || put_back.some((s) => s.name === item.name)) return undefined;
+    put_back.push({ name: item.name, value: item.value });
+  }
+  return { name: v.name, from: v.from, to: v.to, at: v.at, because: v.because, also: v.also ?? "", can_put_back: v.can_put_back, no_way_back: v.no_way_back ?? "", put_back };
+}
+
 export function parsePhpSettings(v: unknown): PhpSettings | undefined {
   if (!object(v) || !validAccountId(v.account_id)) return undefined;
   if (!Number.isSafeInteger(v.revision) || (v.revision as number) < 1) return undefined;
@@ -323,7 +355,14 @@ export function parsePhpSettings(v: unknown): PhpSettings | undefined {
     if (!setting || settings.some((s) => s.name === setting.name)) return undefined;
     settings.push(setting);
   }
-  return { account_id: v.account_id, revision: v.revision as number, memory_limit_max: v.memory_limit_max, editable, limits, settings, ...(v.limits_revision === undefined ? {} : { limits_revision: v.limits_revision as number }) };
+  if (!Array.isArray(v.raised_by_ai) || v.raised_by_ai.length > phpSettingRules.length) return undefined;
+  const raised: RaisedByAI[] = [];
+  for (const item of v.raised_by_ai) {
+    const r = parseRaised(item);
+    if (!r || raised.some((other) => other.name === r.name)) return undefined;
+    raised.push(r);
+  }
+  return { account_id: v.account_id, revision: v.revision as number, memory_limit_max: v.memory_limit_max, editable, limits, settings, raised_by_ai: raised, ...(v.limits_revision === undefined ? {} : { limits_revision: v.limits_revision as number }) };
 }
 
 // ---- Errors -------------------------------------------------------------------------

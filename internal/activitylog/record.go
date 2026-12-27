@@ -23,7 +23,8 @@ type Entry struct {
 	At time.Time `json:"at"`
 	// Actor is the principal's actor as the request gate has it:
 	// "local-operator" (an admin, or an API token), "customer:<name>", or
-	// "admin:<name> as customer:<name>".
+	// "admin:<name> as customer:<name>". The panel's own work has none of
+	// these: "automatic" (a deploy) or "ai-help" (a PHP limit it raised).
 	Actor string `json:"actor"`
 	// Token is true when the change came with an API token, not a session.
 	Token bool `json:"token,omitempty"`

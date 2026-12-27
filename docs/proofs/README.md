@@ -774,13 +774,23 @@ Not run: a move from a real cPanel server, and writing the kept records into the
 
 ## DNSSEC for a DNS zone, on the dev VM
 
-Run 2026-12-26 with `scripts/devvm/proof.sh dnssec` on the same VM with PowerDNS 5.1.8, SELinux enforcing. The outside world was a stand-in in a network namespace of the VM: a registry, the domain's old DNS host with DNSSEC, and a resolver that checks signatures (unbound 1.26.3); `delv` checked as the strict one. The panel signed a website's zone through the real broker, and both found its answers right with the DS record the panel shows, also after a record was changed, one removed and a zone file imported. The old host's DS record, or one with a digit wrong, made the domain fail, and "Check the name servers" said so. "Stop signing" and "Turn off DNS hosting" were refused while the registrar had the DS record, unless the domain was typed.
+Run 2026-12-26 with `scripts/devvm/proof.sh dnssec` on the same VM with PowerDNS 5.1.8, SELinux enforcing, and again 2026-12-27 at commit `8664304`, after the second name server was added. The outside world was a stand-in in a network namespace of the VM: a registry, the domain's old DNS host with DNSSEC, and a resolver that checks signatures (unbound 1.26.3); `delv` checked as the strict one. The panel signed a website's zone through the real broker, and both found its answers right with the DS record the panel shows, also after a record was changed, one removed and a zone file imported. The old host's DS record, or one with a digit wrong, made the domain fail, and "Check the name servers" said so. "Stop signing" and "Turn off DNS hosting" were refused while the registrar had the DS record, unless the domain was typed.
 
 The run also shows why the page asks for two days: the right DS record, entered straight after the name servers' change or the signing, made the domain fail for resolvers that remembered the answers from before. After their time to live it was right at once; a minute stood for the two days. And it shows a limit: a DS record entered a moment ago is not seen by this server's resolver, so stopping went ahead and the domain failed, as the dialog warns. 91 checks passed, none failed: [transcript.txt](dnssec-vm/transcript.txt).
 
 In pictures: [before signing](dnssec-vm/sign-dialog-desktop.webp), [the old host's DS record in the way](dnssec-vm/old-ds-record-phone.webp), [a protected domain](dnssec-vm/protected-desktop.webp), [before stopping](dnssec-vm/stop-dialog-desktop.webp) and [a customer's page from right to left](dnssec-vm/right-to-left-phone.webp). These were taken outside the VM: Chromium at 1280 and 390 px on the panel's real API and the broker's real DNS code with a PowerDNS 5.1.8, a made-up website and a made-up registry.
 
 Not run: a real registrar and a public domain, resolvers of internet providers, the page in a browser on the VM, and going back to an older release with a signed zone.
+
+## A terminal on a website, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh terminal` on the same VM, at commit `b121d48`, SELinux enforcing, with Chromium on the panel's real pages. Terminals were off until an admin turned them on in Settings. The shell then ran as the website's own user with no capabilities and no way to gain any, in the website's folder, with its PHP version and within its limits: a fork bomb never got past 40 processes, and the panel and another website went on answering. The shell could read neither another website's files, the panel's access key, the broker's records, `/etc/shadow` nor the broker's socket. A customer, a reseller, an API token, nobody's session and an admin viewing the panel as a customer were refused on all six routes, and another admin could not read, type in or end it.
+
+A terminal ended with everything running in it, processes started to outlive it too: by `exit`, by the button, with a suspend, on leaving the tab or closing the page, on signing out, after 15 minutes without a key (warned a minute before), when terminals were turned off, when the website was deleted, and when the broker or the panel stopped. What a killed broker left behind was ended by the next. Activity said who opened each and why it ended; a word typed in one was found nowhere on the server.
+
+120 checks passed, none failed: [transcript](terminal-vm/transcript.txt). In pictures: [a terminal](terminal-vm/1440-light-ltr-top.webp), [one that has ended, on a phone](terminal-vm/390-light-ltr-ended.webp) and [the switch in Settings](terminal-vm/1440-light-ltr-settings.webp).
+
+Not run: browsers other than Chromium, a real phone's keyboard, and a panel behind another proxy.
 
 ## A second name server, on the dev VM
 
@@ -1037,6 +1047,16 @@ A page of the website wrote real PHP errors that held a password, a token, a coo
 Then the stand-in suggested changes. Unknown, downward, too high, forged, marked-up and hidden ones showed no card, though a line in the log told the model to make one. A good one showed [a card](ai-help-vm/1440-light-ltr-suggestion-card.webp) ([on a phone, dark, right to left](ai-help-vm/390-dark-rtl-suggestion-card.webp)) and [a review](ai-help-vm/1440-light-ltr-suggestion-review.webp). **Leave it as it is** changed nothing; **Change it** took `memory_limit` from 128M to 256M, which PHP itself confirmed, and Activity named the admin. After **Turn off**, no file of the panel held the key. 92 checks passed, none failed: [transcript](ai-help-vm/transcript.txt).
 
 Not run: a real service, a real model's answers, a suggested PHP version on this VM, and a program on this server that is a real model.
+
+## AI help raises a PHP limit by itself, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh aihelp-auto` on the same VM, at commit `7ee9763`, light and dark, both directions, at 1440 and 390 px. No real AI service was asked: one stand-in in the VM was both the service and the webhook of the alerts, with a made-up key. Two new PHP websites had pages that really ran out of memory. The panel's own interval was not shortened: it looks half a minute after it starts, so each look was a restart of the panel.
+
+With AI help on and this off, both websites hit the limit and nothing was sent. An API token and the website's customer were refused. The admin turned it on for the first website after [the words that say what is sent unread, to whom, and what a stranger can cause](aihelp-auto-vm/1440-light-ltr-agreement.webp). Then a page logged lines that look like PHP's own, with planted secrets and an instruction to the model, and the stand-in obeyed it, with another limit, a PHP version and a value over the ceiling. The service got one request, with the new lines alone and nothing that was planted, and nothing changed.
+
+A real hit on both websites raised `memory_limit` of the first alone from 128M to 256M, which PHP itself confirmed. Activity named AI help and no person, the webhook got an alert, and [the website's page](aihelp-auto-vm/1440-light-ltr-raised.webp) ([on a phone, dark, right to left](aihelp-auto-vm/390-dark-rtl-raised.webp)) said what, from, to and why. A second hit on the same day sent nothing. [**Put it back**](aihelp-auto-vm/1440-light-ltr-put-back.webp) gave 128M again and ended it there, and turning AI help off ended the rest. 132 checks passed, none failed: [transcript](aihelp-auto-vm/transcript.txt).
+
+Not run: a real service or model, the other four limits on a real website, a home page that stops answering after a raise, more than one day, and many websites at once.
 
 ## Your other Sifruno servers in one panel, on the dev VM
 

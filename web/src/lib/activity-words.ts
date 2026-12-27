@@ -57,6 +57,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "save-plan": "Changed a plan",
   "delete-plan": "Deleted a plan",
   "set-website-php-settings": "Changed the PHP settings of a website",
+  "set-website-php-settings:raised": "Raised a website's PHP limit by itself",
   "save-php-limits": "Changed how far customers may change PHP settings",
   "use-website-folder": "Repaired a website's folder",
   "add-website-domain": "Added a domain to a website",
@@ -242,6 +243,10 @@ export const sentences: Readonly<Record<string, string>> = {
   "preview-ai-help": "Prepared log lines for AI help, sending nothing",
   "send-ai-help": "Asked AI help to explain an error log",
   "send-ai-help:not-answered": "Asked AI help to explain an error log, without an answer",
+  "set-website-ai-help-automatic": "Changed whether AI help may raise a website's PHP limits by itself",
+  "set-website-ai-help-automatic:on": "Let AI help raise a website's PHP limits by itself",
+  "set-website-ai-help-automatic:off": "Stopped AI help from raising a website's PHP limits by itself",
+  "set-website-ai-help-automatic:stopped": "Stopped raising a website's PHP limits by itself",
   // Other servers
   "add-server": "Added a server to the Servers page",
   "change-server": "Changed a server on the Servers page",
@@ -298,6 +303,8 @@ export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access
   }
   // The panel itself: a deploy from Git that nobody pressed a button for.
   if (e.actor === "automatic") return "Automatic deploy";
+  // And AI help, on a website where an admin let it raise PHP limits by itself.
+  if (e.actor === "ai-help") return "AI help";
   const viewing = /^admin:(\S+) as customer:(\S+)$/.exec(e.actor);
   if (viewing) {
     const admin = viewing[1] !== "local-operator" ? `Admin ${viewing[1]}` : e.access_key ? "Access key" : "Admin";
@@ -372,6 +379,10 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
     const label = key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);
     out.push({ kind: "named", label: label || named[key], value });
   }
+  // A limit AI help raised: which, and from what to what.
+  if (e.ids.setting && e.ids.from && e.ids.to) out.push({ kind: "named", label: e.ids.setting, value: `from ${e.ids.from} to ${e.ids.to}` });
+  // Saved with it: the memory_limit was above the website's memory.
+  if (e.ids.setting && e.ids.memory) out.push({ kind: "named", label: "memory_limit", value: `from ${e.ids.memory} to the website's memory` });
   return out;
 }
 

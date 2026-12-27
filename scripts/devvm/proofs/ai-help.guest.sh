@@ -181,7 +181,7 @@ PHP
     for _ in 1 2 3; do curl -s -o /dev/null -H "Host: $domain" http://127.0.0.1/errors.php; done
     found=""
     for _ in $(seq 30); do
-      drive log --id "$id" --kind error | grep -q proof-marker && { found=yes; break; }
+      grep -q proof-marker <<<"$(drive log --id "$id" --kind error)" && { found=yes; break; }
       sleep 2
     done
     if [ -n "$found" ]; then

@@ -132,7 +132,7 @@ PY
     known() {
       local _
       for _ in $(seq 1 60); do
-        if one "$domain" "http://$domain/known/" | grep -q '"app":"node'; then echo yes; return; fi
+        if grep -q '"app":"node' <<<"$(one "$domain" "http://$domain/known/")"; then echo yes; return; fi
         sleep 2
       done
       echo no

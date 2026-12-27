@@ -212,7 +212,7 @@ case "${1:-}" in
     login="$3"
     gone=no
     for _ in $(seq 1 15); do
-      if ! temp_users | grep -qxFf "$dir/ending"; then gone=yes; break; fi
+      if ! grep -qxFf "$dir/ending" <<<"$(temp_users)"; then gone=yes; break; fi
       sleep 1
     done
     check "the server dropped $login's within 15 seconds" test "$gone" = yes

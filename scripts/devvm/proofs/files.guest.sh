@@ -40,7 +40,7 @@ code() { curl -s -o /dev/null -w '%{http_code}' -H "Host: $DOMAIN" "http://127.0
 wait_for() { # wait_for PATH CODE [TEXT]
   local _
   for _ in $(seq 1 150); do
-    if [ "$(code "$1")" = "$2" ] && { [ -z "${3:-}" ] || curl -s -H "Host: $DOMAIN" "http://127.0.0.1$1" | grep -q "$3"; }; then
+    if [ "$(code "$1")" = "$2" ] && { [ -z "${3:-}" ] || grep -q "$3" <<<"$(curl -s -H "Host: $DOMAIN" "http://127.0.0.1$1")"; }; then
       return 0
     fi
     sleep 2

@@ -3,7 +3,7 @@
 #   wordpress-wizard.guest.sh start DIR PORT       start Pebble, the broker and the panel
 #   wordpress-wizard.guest.sh check DIR DOMAIN     check the WordPress site the wizard made,
 #                                                  LiteSpeed Cache included
-#   wordpress-wizard.guest.sh check-php DIR DOMAIN check the PHP site the wizard made
+#   wordpress-wizard.guest.sh check-php DIR DOMAIN check the PHP website the wizard made
 # The panel runs as sifpanel, the broker's controller, with throwaway state
 # in DIR, the broker socket and the MariaDB admin option file; it listens on
 # 127.0.0.1:PORT only, and the host reaches it through an SSH forward. It
@@ -119,7 +119,7 @@ case "${1:-}" in
     ok=no
     for _ in $(seq 1 300); do
       answer="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $domain" http://127.0.0.1/)"
-      if [ "$answer" = "301 https://$domain/" ] || curl -s -H "Host: $domain" http://127.0.0.1/ | grep -q 'Sifruno wizard proof'; then ok=yes; break; fi
+      if [ "$answer" = "301 https://$domain/" ] || grep -q 'Sifruno wizard proof' <<<"$(curl -s -H "Host: $domain" http://127.0.0.1/)"; then ok=yes; break; fi
       sleep 2
     done
     answer="${answer% }"
@@ -137,7 +137,7 @@ case "${1:-}" in
     # than two minutes, though it served at once when checked again later.
     ok=no
     for _ in $(seq 1 300); do
-      if curl -s --resolve "$domain:443:127.0.0.1" --cacert "$dir/pebble-root.pem" "https://$domain/" | grep -q 'Sifruno wizard proof'; then ok=yes; break; fi
+      if grep -q 'Sifruno wizard proof' <<<"$(curl -s --resolve "$domain:443:127.0.0.1" --cacert "$dir/pebble-root.pem" "https://$domain/")"; then ok=yes; break; fi
       sleep 2
     done
     check "the site serves WordPress over https with a certificate from Pebble's root" test "$ok" = yes
@@ -174,7 +174,7 @@ case "${1:-}" in
     # WP-CLI as the site's user, as the broker runs it.
     wp() { runuser -u "$user" -- "$LSWS/lsphp83/bin/php" "$WPCLI" --path="/home/$user/public_html" --no-color "$@"; }
     # shellcheck disable=SC2317 # called through check
-    verified() { wp plugin verify-checksums litespeed-cache 2>&1 | grep -q 'Verified 1 of 1 plugins'; }
+    verified() { grep -q 'Verified 1 of 1 plugins' <<<"$(wp plugin verify-checksums litespeed-cache 2>&1)"; }
     plugin="$(wp plugin get litespeed-cache --field=version 2>/dev/null)"
     echo "  LiteSpeed Cache plugin: ${plugin:-not installed}"
     check "the LiteSpeed Cache plugin 7.9.3 is installed" test "$plugin" = 7.9.3
@@ -188,7 +188,13 @@ case "${1:-}" in
     posted="$(cache_header "https://$domain/" -X POST --data probe=1)"
     echo "  X-LiteSpeed-Cache on a POST: ${posted:-none}"
     check "a POST is not served from the cache" test "$posted" != hit
-    check "the store is the web server's, 2770, outside every home" test "$(stat -c '%U %a' "$store" 2>/dev/null)" = "${ols_user:-nobody} 2770"
+    # OpenLiteSpeed gives a store to its `user`. With a `workerUser` beside
+    # it (1.9.6), the workers' own folder is inside: w and their user ID.
+    server_user="$(awk '$1=="user"{print $2; exit}' "$LSWS/conf/httpd_config.conf")"
+    check "the store is the web server's, 2770, outside every home" test "$(stat -c '%U %a' "$store" 2>/dev/null)" = "${server_user:-nobody} 2770"
+    if [ "${ols_user:-nobody}" != "${server_user:-nobody}" ]; then
+      check "its workers' folder in it is theirs, 2770" test "$(stat -c '%U %a' "$store/w$(id -u "$ols_user")" 2>/dev/null)" = "$ols_user 2770"
+    fi
     ;;
   check-php)
     dir="$2"
@@ -196,7 +202,7 @@ case "${1:-}" in
     jobs="$dir/state/wizard/jobs.json"
     user="$(job_field "$jobs" "$domain" php username)"
     account="$(job_field "$jobs" "$domain" php result.account_id)"
-    echo "  PHP site account made by the wizard: ${user:-none}"
+    echo "  PHP website account made by the wizard: ${user:-none}"
     check "the account's Linux user exists" getent passwd "$user"
     page="/home/$user/public_html/index.php"
     check "the placeholder index.php is the site user's, mode 0644" test "$(stat -c '%U %a' "$page" 2>/dev/null)" = "$user 644"
@@ -205,7 +211,7 @@ case "${1:-}" in
     # "It runs PHP." is printed by PHP; the file itself does not hold it.
     ok=no
     for _ in $(seq 1 300); do
-      if curl -s --resolve "$domain:443:127.0.0.1" --cacert "$dir/pebble-root.pem" "https://$domain/" | grep -q 'It runs PHP\.'; then ok=yes; break; fi
+      if grep -q 'It runs PHP\.' <<<"$(curl -s --resolve "$domain:443:127.0.0.1" --cacert "$dir/pebble-root.pem" "https://$domain/")"; then ok=yes; break; fi
       sleep 2
     done
     check "the site serves the placeholder over https, run by PHP, with a certificate from Pebble's root" test "$ok" = yes

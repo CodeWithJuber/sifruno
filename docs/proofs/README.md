@@ -998,7 +998,9 @@ Run 2026-12-26 with `scripts/devvm/proof.sh update-release` on a new AlmaLinux 9
 
 0.4.0 does not know OpenLiteSpeed 1.9.6, which came out on 2026-12-11 and serves files as another Linux user: with it, 0.4.0 answers 403 for every website. The run therefore gave 0.4.0 the version before, 1.9.5. On another new VM 0.4.0 was installed with 1.9.6, its website answered 403, and after the update to 0.5.0 it answered 200 at the first try; that was looked at by hand, and only its last answers are kept.
 
-Not run: an update from a release older than 0.4.0, and one on a server with DNS or email on it.
+Run again 2026-12-27 on another new VM, with the published files of 0.8.0 and 0.9.0. The update took 1 minute 16 seconds, and a visitor's 166 requests meanwhile were all answered. The sign-ins, the token and both websites were as before after the update, after going back to 0.8.0, and after going forward again. 65 checks passed, none failed: [transcript](update-release-vm/transcript-0.9.0.txt).
+
+Not run: an update from a release older than 0.4.0, and one on a server with DNS, email or containers on it.
 
 ## phpMyAdmin for customers, on the dev VM
 

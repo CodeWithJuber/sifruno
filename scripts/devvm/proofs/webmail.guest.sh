@@ -104,7 +104,7 @@ visit() {
   shift
   curl -sS --path-as-is --max-time 120 -k --pinnedpubkey "$(cat "$dir/pins")" --resolve "$HOST:443:127.0.0.1" "$@" "https://$HOST$path"
 }
-sign_in_page() { visit / | grep -qF 'id="rcmloginpwd"'; }
+sign_in_page() { grep -qF 'id="rcmloginpwd"' <<<"$(visit /)"; }
 
 # open_page JAR: opens the sign-in page in a browser session of its own and
 # keeps the word its form sends back.

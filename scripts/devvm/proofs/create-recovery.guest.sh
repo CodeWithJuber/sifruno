@@ -11,9 +11,9 @@
 # start finishes it, other accounts unblocked; a delete the broker cannot
 # finish (a trash that is not its own) holds every account until the
 # operator finishes it; a 200,000-file home is deleted at once, the trash
-# drains in the background and its UID is not given out meanwhile. Then the
-# root-only Go tests of the same native code run. Prints PASS/FAIL per
-# check; the exit status is the number of FAILs.
+# drains in the background and its UID is not given out again, not even once
+# the trash is empty. Then the root-only Go tests of the same native code run.
+# Prints PASS/FAIL per check; the exit status is the number of FAILs.
 # shellcheck disable=SC2317 # the helpers are called through check
 set -uo pipefail
 
@@ -34,6 +34,7 @@ G_USER="crg${RUNID}"
 H_USER="crh${RUNID}"
 I_USER="cri${RUNID}"
 J_USER="crj${RUNID}"
+K_USER="crk${RUNID}"
 TRASH=/home/.sifruno-trash
 fails=0
 
@@ -63,7 +64,7 @@ start_broker() {
 }
 # recovery_lines SINCE: the broker's recovery log since a journal time.
 recovery_lines() { journalctl -u "$UNIT" --since "$1" -o cat --no-pager | grep 'sifruno broker: recovery:'; }
-logged() { recovery_lines "$1" | grep -qF -- "$2"; }
+logged() { grep -qF -- "$2" <<<"$(recovery_lines "$1")"; }
 not_logged() { ! logged "$@"; }
 # hold_pwd_lock SECONDS: holds /etc/.pwd.lock with a POSIX write lock, as
 # glibc's lckpwdf takes it for shadow-utils, so groupadd waits for it (15 s
@@ -103,7 +104,7 @@ journal_time() {
 }
 # cleanup_lines SINCE: the broker's cleanup log (the trash remover's) since then.
 cleanup_lines() { journalctl -u "$UNIT" --since "$1" -o cat --no-pager | grep 'sifruno broker: cleanup:'; }
-cleanup_logged() { cleanup_lines "$1" | grep -qF -- "$2"; }
+cleanup_logged() { grep -qF -- "$2" <<<"$(cleanup_lines "$1")"; }
 # wait_until SECONDS COMMAND...: runs COMMAND every second until it succeeds
 # or the time is up.
 wait_until() {
@@ -112,14 +113,8 @@ wait_until() {
   for _ in $(seq 1 "$limit"); do "$@" && return 0; sleep 1; done
   "$@"
 }
-# lowest_free_id: the ID a create would get if no trash entry held one back:
-# the lowest in the account range that no user or group has and that is not
-# the controller's.
-lowest_free_id() {
-  python3 -I -c 'import grp, pwd, sys
-used = {p.pw_uid for p in pwd.getpwall()} | {g.gr_gid for g in grp.getgrall()} | {int(sys.argv[1])}
-print(next(i for i in range(20000, 60001) if i not in used))' "$(id -u sifpanel)"
-}
+# id_is_free UID: no user and no group has it.
+id_is_free() { ! getent passwd "$1" >/dev/null && ! getent group "$1" >/dev/null; }
 trash_empty() { [ ! -d "$TRASH" ] || [ -z "$(ls -A "$TRASH")" ]; }
 files_in() { find "$1" -xdev -type f 2>/dev/null | wc -l; }
 no_files_in() { test "$(files_in "$1")" -eq 0; }
@@ -127,7 +122,7 @@ no_files_in() { test "$(files_in "$1")" -eq 0; }
 install -d -m 0700 "$WORK"
 echo "# Create recovery: no killed shadow-utils, a stopped useradd finished, an unfinishable create abandoned"
 echo "# $(date -u +%FT%TZ)  $(cat /etc/almalinux-release)  $(rpm -q shadow-utils glibc | paste -sd ' ')  SELinux $(getenforce)"
-echo "# accounts A $A_USER, B $B_USER, C $C_USER, D $D_USER, E $E_USER, F $F_USER, G $G_USER, H $H_USER, I $I_USER, J $J_USER"
+echo "# accounts A $A_USER, B $B_USER, C $C_USER, D $D_USER, E $E_USER, F $F_USER, G $G_USER, H $H_USER, I $I_USER, J $J_USER, K $K_USER"
 
 echo
 echo "## 1. The broker starts; nothing is unfinished"
@@ -302,9 +297,9 @@ drive create --username "$H_USER" --domain "$H_USER.proof.test" --reason 'Every 
 check "H is active" is_state "$H_USER" active
 
 echo
-echo "## 7. A 200,000-file home: the delete answers at once, the trash drains, its UID is held back meanwhile"
-# With the trash empty, I gets the lowest free ID, which a create would get
-# again once I is deleted if the trash did not hold it back.
+echo "## 7. A 200,000-file home: the delete answers at once, the trash drains, its UID is never given again"
+# A file I left anywhere on the server still names I's UID, so a later
+# account must not get it: each create gets one after the highest ever used.
 check "the trash is empty before I is created" wait_until 120 trash_empty
 i="$(drive create --username "$I_USER" --domain "$I_USER.proof.test" --reason 'Large delete proof')" || fail "I is created"
 i_id="$(printf '%s' "$i" | field "['id']")"
@@ -330,17 +325,21 @@ echo "  the delete of 200,000 files answered after $took s; $left of them were s
 check "the delete answered within 30 s" test "$took" -le 30
 check "I is gone from the list" gone_from_list "$I_USER"
 check "I's home is in the trash, not in the homes folder" bash -c "test -d $TRASH/$i_id && test ! -e /home/$I_USER"
-check "I's UID is the one a create would get without the trash" test "$(lowest_free_id)" = "$i_uid"
+check "no user and no group has I's UID now" id_is_free "$i_uid"
 j="$(drive create --username "$J_USER" --domain "$J_USER.proof.test" --reason 'Created while the trash drains')" || fail "J is created while I's home is in the trash"
 j_uid="$(printf '%s' "$j" | field "['uid']")"
 echo "  I had UID $i_uid; J, created while I's home was in the trash, got $j_uid"
-check "J did not get I's UID" test "$j_uid" != "$i_uid"
+check "J's UID comes after I's" test "$j_uid" -gt "$i_uid"
 check "the trash drains I's 200,000 files" wait_until 300 no_files_in "$TRASH/$i_id"
 check "the folder on another filesystem is left, logged by I's account ID" wait_until 30 cleanup_logged "$t" "account=$i_id step=\"empty the trash: a folder on another device or mount is left in it\""
 check "no cleanup line names a file of I's home" bash -c "! journalctl -u $UNIT --since '$t' -o cat --no-pager | grep 'sifruno broker: cleanup:' | grep -qE 'bulk|held'"
 umount "$TRASH/$i_id/held"
 check "the broker starts again" start_broker
 check "the trash remover empties I's home from the trash" wait_until 120 test ! -e "$TRASH/$i_id"
+k="$(drive create --username "$K_USER" --domain "$K_USER.proof.test" --reason 'Created once the trash is empty')" || fail "K is created once the trash is empty"
+k_uid="$(printf '%s' "$k" | field "['uid']")"
+echo "  K, created by the broker's next start with the trash empty, got $k_uid"
+check "I's UID is still free, and K's comes after J's" bash -c "! getent passwd $i_uid && test '$k_uid' -gt '$j_uid'"
 
 echo
 echo "## 8. The root-only Go tests of the same native code"
@@ -355,12 +354,12 @@ echo "## 9. Clean up"
 # The tmpfs of section 7, wherever a failed check left it.
 umount "/home/$I_USER/held" 2>/dev/null
 umount "$TRASH/$i_id/held" 2>/dev/null
-for user in "$A_USER" "$B_USER" "$D_USER" "$F_USER" "$H_USER" "$J_USER"; do
+for user in "$A_USER" "$B_USER" "$D_USER" "$F_USER" "$H_USER" "$J_USER" "$K_USER"; do
   acct="$(account "$user")"
   [ -n "$acct" ] || continue
   drive delete --id "$(printf '%s' "$acct" | field "['id']")" --revision "$(printf '%s' "$acct" | field "['revision']")" --reason 'Create recovery proof done' >/dev/null || fail "delete $user"
 done
-check "no account of this run is left" bash -c "! getent passwd $A_USER && ! getent passwd $B_USER && ! getent passwd $D_USER && ! getent passwd $F_USER && ! getent passwd $H_USER && ! getent passwd $J_USER"
+check "no account of this run is left" bash -c "! getent passwd $A_USER && ! getent passwd $B_USER && ! getent passwd $D_USER && ! getent passwd $F_USER && ! getent passwd $H_USER && ! getent passwd $J_USER && ! getent passwd $K_USER"
 check "the trash empties" wait_until 120 trash_empty
 
 echo

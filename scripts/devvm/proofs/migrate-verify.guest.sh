@@ -188,7 +188,7 @@ else
 fi
 served=no
 for _ in $(seq 1 60); do
-  if curl -fsS -H "Host: $NATIVE_DOMAIN" http://127.0.0.1/ 2>/dev/null | grep -q 'Proof shop'; then
+  if grep -q 'Proof shop' <<<"$(curl -fsS -H "Host: $NATIVE_DOMAIN" http://127.0.0.1/ 2>/dev/null)"; then
     served=yes
     break
   fi

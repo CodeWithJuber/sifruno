@@ -67,7 +67,7 @@ check "the broker wrote the vhost config (0600)" bash -c "[ \"\$(stat -c %a $vho
 check "the server fragment names the vhost" grep -q "$(basename "$vhost")" "$LSWS/conf/sifruno.conf"
 ok=no
 for _ in $(seq 1 120); do
-  if curl -s -H "Host: $DOMAIN" http://127.0.0.1/ | grep -q "php 42 as $SITE_USER"; then ok=yes; break; fi
+  if grep -q "php 42 as $SITE_USER" <<<"$(curl -s -H "Host: $DOMAIN" http://127.0.0.1/)"; then ok=yes; break; fi
   sleep 2
 done
 check "the page is served for $DOMAIN, PHP running as $SITE_USER" test "$ok" = yes
@@ -76,14 +76,19 @@ check "/.git/config is denied (403)" test "$(code /.git/config)" = 403
 check "OpenLiteSpeed is still running after the graceful reload" systemctl is-active --quiet lsws
 
 echo
-echo "## 4. A config OpenLiteSpeed would reject changes nothing"
+echo "## 4. A PHP version that is not installed changes nothing"
 before="$(sha256sum "$LSWS/conf/sifruno.conf" "$vhost/vhconf.conf")"
-if answer="$(drive web --id "$id" --revision "$rev" --php 8.4 --quota-mib 200 --reason 'PHP 8.4 is not installed' 2>&1 >/dev/null)"; then
-  if [ -x "$LSWS/lsphp84/bin/lsphp" ]; then pass "PHP 8.4 is installed here, so the rejection case does not apply"; else fail "the broker refused a site for a PHP that is not installed"; fi
+missing=""
+for version in 8.4 8.2 8.1 8.0 7.4; do
+  if [ ! -x "$LSWS/lsphp${version/./}/bin/lsphp" ]; then missing="$version"; break; fi
+done
+check "there is a PHP version this server does not have (${missing:-none})" test -n "$missing"
+if answer="$(drive web --id "$id" --revision "$rev" --php "$missing" --quota-mib 200 --reason "PHP $missing is not installed" 2>&1 >/dev/null)"; then
+  fail "the broker refused a site for a PHP that is not installed"
 else
   echo "  broker answered: $answer"
-  # Rejected, not failed: the config test refused it and the old files went back.
-  check "the broker refused a site for a PHP that is not installed, as a rejected config" grep -q 'rejected' <<<"$answer"
+  # It says so itself, before OpenLiteSpeed's config test sees anything.
+  check "the broker refused a site for a PHP that is not installed, and said so" grep -q 'php version not installed' <<<"$answer"
 fi
 check "the config files are byte for byte unchanged" bash -c "[ \"\$(sha256sum $LSWS/conf/sifruno.conf $vhost/vhconf.conf)\" = '$before' ]"
 check "the account revision did not move" bash -c "runuser -u sifpanel -- $BIN/brokerdrive --socket $SOCKET list | python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin) if x[\"id\"]==\"$id\"]; sys.exit(0 if a and a[0][\"revision\"]==$rev and a[0][\"state\"]==\"active\" else 1)'"

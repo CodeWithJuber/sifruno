@@ -1560,6 +1560,75 @@ background jobs are set with `occ`.
 A failure names the step. What it left is in an account made for this job,
 which the panel removes.
 
+## An app in a container
+
+`GET` and `POST /v1/accounts/{id}/container`, `POST .../container/change`
+(`start`, `stop`, `newest`, `remove`) and `GET .../container/log`. Only with
+`hostbroker --containers` is a new app or image taken; an app that is there
+runs on without it and can be stopped, started and removed.
+
+**What runs.** Podman, rootless, from three units the broker writes in
+`/etc/systemd/system` for the account's number: `sifruno-app-N.service` (the
+app), `sifruno-app-N.socket` (the web server's way in) and
+`sifruno-app-web-N.service` (carries a request to the app). All processes are
+the account's user's, in its slice. There is no user manager and no lingering,
+and nothing in the home says what root starts.
+
+- One user number. `/etc/subuid` is hidden from podman, and
+  `ignore_chown_errors` lets an image with many owners be unpacked as one, so
+  every file counts on the website's quota. An image that needs a second user
+  fails to start, and the error says so.
+- `--cap-drop=all`, `no-new-privileges`, a read-only image, 64 MiB of `/tmp`,
+  and SELinux on with categories no other account has. `/data` is `app-data`
+  in the home, the one folder that lasts.
+- A network of its own (pasta). `127.0.0.1` in it is the app's, not the
+  server's, and no port of the server leads in.
+
+**The web server's way in** is `/run/sifruno-apps/N.sock`, mode 0600, owned by
+the user OpenLiteSpeed's workers run as. OpenLiteSpeed looks up the target of
+an `.htaccess` `[P]` rule in one list for the whole server, so a website that
+knows an app's name there could reach it. The name is therefore 128 random
+bits, new with each setup, in the root-only record and web server config.
+Treat it as a secret: no answer, log line, error or unit file holds it.
+
+**The image** is a reference to `docker.io`, `ghcr.io` or `quay.io` with a tag
+or digest, checked and passed as one argument. The website's user downloads
+it, for up to 10 minutes, into `.sifruno-container` in the home, which backups
+and exports leave out. The unit names the image's ID, so a restart runs the
+same one until **newest**, which leaves a stopped app stopped.
+
+**When the app is up** is told by conmon's PID file, not by `sd_notify`: a
+busy systemd loses podman's message and ends an app that runs. The file is in
+a folder the website's user can write. systemd takes a number from it only for
+a process of the same unit, follows no link to another user's file and does
+not wait on a FIFO, so that user can only keep its own app from starting.
+
+**An app that ends** is started again after 5 seconds, 300 times in an hour at
+most (about half an hour of ending at once). Then its state is `given_up`
+until **start**.
+
+**A change is all or nothing.** The new app gets the domain once something
+listens on its port, within 90 seconds. When a step fails, the units, the
+record and the web server's config of before come back and the old app runs
+again; that has 4 minutes of its own. If it fails too, the answer is
+`unfinished`: the next change, or the broker's next start, ends it first.
+
+**A suspend or a delete does not wait for the app's agreement.** It ends a
+change that runs, for up to 2 minutes. The app has 10 seconds to end. Another
+program of the website can hold it with ptrace: SIGTERM does nothing then, and
+after SIGKILL a zombie stays until that program ends. So a stop that takes
+over 20 seconds, by whoever, ends everything the website's user runs. If the
+units still do not stop, the suspend stands and answers `unavailable`; the
+same one again tries again. A delete goes on. A resume starts the app unless a
+person had stopped it, and a restore of files stops it while they are copied.
+
+**The record** is `apps/ACCOUNT.json` in the broker's state, with a revision
+of its own; an older release does not read it. The variables are in
+`apps/ACCOUNT.env-N`, 0600, and reach the app as a systemd credential and
+podman's `--env-file`. No answer returns a value.
+
+`scripts/devvm/proof.sh container` runs all this on the dev VM.
+
 ## Placeholder page
 
 `InstallPlaceholder` (`POST /v1/accounts/{id}/placeholder`, input

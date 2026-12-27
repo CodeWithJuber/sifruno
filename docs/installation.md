@@ -166,6 +166,8 @@ The programs say which Sifruno they are (`sifruno --version`, and the panel's **
 
    `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server; `--dns-ns1` and `--dns-ns2` name its two name servers (see [DNS hosting](#dns-hosting)). `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)) and [webmail](#webmail).
 
+   `--containers` also installs Podman, so that an admin can run an app in a container on a website (see [Apps in containers](#apps-in-containers)).
+
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
 The installer ends by printing the first-run steps and the rollback steps for this server.
@@ -186,7 +188,7 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | Area | Change |
 | --- | --- |
 | Repositories | Adds LiteSpeed, EPEL and Remi, and enables CRB. With `--dns` also PowerDNS's for Authoritative 5.1. |
-| Packages | OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, Git and the SSH client (for a website's Deploy from Git), cron, and Apache for the Compat tier (installed, left off), plus a few tools. MariaDB, OpenLiteSpeed and crond are enabled and started. |
+| Packages | OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Git and the SSH client (for a website's Deploy from Git), cron, and Apache for the Compat tier (installed, left off), plus a few tools. With `--containers` also Podman and what it needs, about 23 packages from AlmaLinux. MariaDB, OpenLiteSpeed and crond are enabled and started. |
 | Users | Creates the system users `sifpanel`, which the panel runs as, and `sifpma`, which phpMyAdmin runs as. With `--email` also `stalwart` for the mail server and `sifwebmail` for webmail. |
 | Process limit | Writes `/etc/security/limits.d/90-sifruno-accounts.conf`: a website's user has at most 4096 processes in its SFTP sessions and cron jobs. Its plan's own limits, which the broker sets, come on top. |
 | `/etc/nsswitch.conf` | Sets `passwd`, `group` and `shadow` to `files`. Users from SSSD or LDAP no longer resolve. If authselect manages the file, do not apply an authselect profile afterwards. A backup is kept beside the file. |
@@ -548,6 +550,37 @@ About a Nextcloud website:
 - It answers to its domain, with and without `www.`. For another address added later, put that name in `trusted_domains` in `public_html/config/config.php` with the file manager.
 - Sifruno sets up no way for a website to send email, so set an SMTP server in Nextcloud before you rely on its password reset.
 
+### Apps in containers
+
+For a website whose app is written in another language than PHP, such as Node.js, Python or Go. An admin names an image; its app then answers at the website's domain, with the website's certificate, in place of `public_html`.
+
+Turn it on by running the installer again with the options you installed with and `--containers`. It installs Podman from AlmaLinux. A server without the option has no Podman, and the panel says how to turn it on.
+
+On a PHP website's **Settings** tab, **App in a container** asks for:
+
+- **Image**: one from Docker Hub, `ghcr.io` or `quay.io` that anyone may download, with a tag or digest, such as `node:24-alpine`. Images that need a password cannot be used.
+- **Port**: the one the app listens on inside its container. It gets the number in `PORT` too. No port of the server is opened, and two websites can use the same one.
+- **Command** and **variables**, if the app needs them. A variable's value is not shown again. Put passwords there and not in the command: other websites on the server can read an app's command, image and port.
+
+**Start** downloads the image and starts the app; on a slow server this can take minutes. The website changes over once the app listens on its port. If any step fails, the website shows what it showed before and the page says what went wrong. **Get the newest** downloads the image again; a restart of the server runs the image that is there. **Back to PHP** removes the app and its image and leaves its files.
+
+An app that ends by itself is started again after a few seconds. If that goes on for about half an hour, the server stops trying until someone presses **Start**. Suspending or deleting the website ends a download or a start that is under way; restoring the website's files from a backup stops the app for as long as they are copied.
+
+What an app can and cannot do:
+
+- It runs as the website's Linux user, under the website's memory, CPU and process limits, and its image counts on the website's disk limit: Node needs about 170 MB, so give the website room.
+- It writes to `/data` and `/tmp` only. `/data` is the folder `app-data` in the website's home, which the file manager shows and the website's backups include. `/tmp` is empty after each start. The image itself is not in the backups.
+- The container has one user. An image that starts as root and changes to another user, or writes elsewhere, does not start: nginx, Apache, PostgreSQL, MariaDB and Redis, for example. Images that name one user of their own, as Node's do, work.
+- It reaches the internet, and not this server's databases, mail server or panel.
+- `.htaccess` files, password-protected folders and moved addresses do not apply to it: the app answers every address. The website's domains, certificate and **Always use HTTPS** stay.
+- **Always use HTTPS** and the panel's redirects do not apply to WebSockets: a program that opens one with `ws://` reaches the app without encryption. Let the app's pages open `wss://` only.
+- The web server itself writes `X-Forwarded-For` (the visitor's address), `X-Forwarded-Host` and `X-Forwarded-Proto`. An app must not trust any other header of this kind, such as `X-Forwarded-Port` or `CF-Connecting-IP`: a visitor can send it. On a WebSocket it can trust one thing only, the last address in `X-Forwarded-For`.
+- The website's own programs, such as its cron jobs, run as the same Linux user and can read the app's variables and files.
+
+One app per website. The website's customer sees whether it runs and its last lines, and changes nothing. The app's output goes to the server's journal, which also keeps it for a while after the app or the website is gone.
+
+A website has either an app or its PHP pages. If you delete `.sifruno-container` in the website's home over SFTP, the app runs until its next start; **Get the newest** repairs it.
+
 ### Update Sifruno
 
 An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
@@ -558,7 +591,7 @@ An update installs a newer release over this one, the way an install does: get.s
 2. Press **Update now** and confirm. The broker starts `/usr/local/lib/sifruno/bin/sifruno-update` as root in a systemd unit of its own, `sifruno-update.service`, so the update carries on while the panel restarts. One update runs at a time: pressing again while one runs is refused.
 3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the access key, the restart ends that session: sign in again when the page asks.
 
-The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1`, `--dns-ns2`, `--dns-second`, `--email` and `--mail-host`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
+The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1`, `--dns-ns2`, `--dns-second`, `--email`, `--mail-host` and `--containers`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
 
 `--public-ip` must be this server's public IPv4 address: Sifruno serves websites over IPv4 only, so `install.sh` refuses an IPv6 address or an empty one. On a server installed earlier with an IPv6 `--public-ip`, an update from the panel stops for that reason before it changes anything. Update once from the command line, as below, with `--public-ip` and the server's public IPv4 address; that run records it.
 
@@ -598,6 +631,8 @@ The command saves the current release first, stops both services for the copy an
 
 If an interrupted update left the UI folder missing, rollback still saves the surviving files in a private `partial-` folder. This copy is for manual recovery only. It is not listed or rotated with complete releases. Remove it manually once the restored release works and you no longer need the files.
 
+**Before going back to release 0.7.0 or earlier, press Back to PHP on each website with an app in a container.** Such a release does not know these apps: it serves `public_html` again at its next change to the website, does not show the app, and leaves it running, also on a website you suspend or delete there.
+
 **Current panel and broker state stays by default.** An older program might not read newer state. A release without **Another app** shows a Joomla or Nextcloud website as a PHP website; the website goes on running. A release without **Look only** API tokens and the **Servers** page starts as usual: it does not read `operator/look-tokens.json` or `servers/`. It refuses every Look only token, so a panel that looked at this server says so until you are back on the newer release; revoke those tokens before going back if they should not come back with it. If you ran `panelctl admin reset`, or added or reset an admin under **Security › Admins**, have each setup link opened and the setup finished (or remove that admin) before going back to a release without that command: while one is waiting, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. Before going back to a release that has no **People who sign in** in a customer's menu on **Customers**, remove every person there: while one is recorded, such a release refuses `operator/customers.json`, and the panel does not start either. The same goes for a release that has no **Make a reseller** in that menu while there is a reseller: before going back to one, remove the logins of each reseller's customers on **Customers**, then choose **Change reseller limit** and **Make it an ordinary customer** for the reseller. The websites stay as they are. A release that has **Make a reseller** but does not ask there how many websites it may have in all refuses the file too while a reseller may make websites: before going back to one, set that number to 0 for each reseller under **Change reseller limit**. The websites they made stay on their lists. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. Going back to a release without a second name server (0.6.0 and earlier) loses no zone and no record: PowerDNS keeps the config that sends the zones on, so the second server goes on getting changes to the zones it has, and a removed zone leaves it too. A zone made meanwhile is not listed for it, the panel does not say how it is doing, and that release's installer, run by hand, writes PowerDNS's config without it. Updating again keeps the second name server: the installer finds it in PowerDNS's config and says so. If you do not come back to the newer release soon, remove the second server (**Taking it away** under [Second name server](#second-name-server)). Going back to a release without DNSSEC leaves signed zones signed and answering, but the DNS zone part of a website whose zone was signed or unsigned there does not open until you are back on the newer release. Going back to a release without email hosting leaves the mail server running in the same way. Going back to a release that does not copy old mail leaves the messages that were copied where they are; back on the newer release, **Copy the mail** goes on where it stopped. Before going back to a release that cannot bring mailboxes from a backup file, finish or stop each move of a website that came as a backup file, press **Disconnect** on each website's Email page that is connected with one, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: such a release opens no move of a website or its mail while a connection of that kind is recorded, and deletes nothing in `/var/lib/sifruno-mailfile`. Before going back to a release that cannot move a DirectAdmin or CyberPanel backup file, finish each move of a website that came as one, or stop it with **Stop and delete the file**: while one is recorded, such a release cannot read it, and every move fails until it is gone (an unfinished one is gone after 24 hours at the latest). To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
 
 If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
@@ -634,7 +669,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 | Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
-| Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs and automatic Git deploys | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page |
+| Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs, automatic Git deploys and app in a container | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page. An app in a container is not in it: its files come back in `app-data`, and you enter its image, port, command and variables again |
 
 With a [second name server](#second-name-server), stop PowerDNS there before you install the new server with `--dns-second` (**If this server loses its zones**).
 
@@ -692,7 +727,7 @@ Run the commands as root, on the new server:
 
 1. Back up the server and verify that you can sign in over SSH without the panel. Wait for updates, backups and restores to finish. Finish or stop each move of a website that came as a backup file. On each website's Email page that is connected with a backup file press **Disconnect**, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: once the services are gone, nothing deletes the backup files, the mail and the password hashes there.
 2. As root, follow **step 1 only** of [Roll back](#roll-back) to disable and remove the two units. Check that neither service is active with `systemctl is-active sifruno.service sifruno-broker.service`.
-3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements. With `--email` the mail server and webmail run on as well.
+3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements. An app in a container runs on, as a systemd unit of its own; press **Back to PHP** first if it should not. With `--email` the mail server and webmail run on as well.
 
 ### Roll back
 

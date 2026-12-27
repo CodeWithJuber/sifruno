@@ -4,6 +4,15 @@
 
 ### Added
 
+- An app in a container on a PHP website, for apps in Node.js, Python, Go and
+  other languages. An admin enters an image from Docker Hub, `ghcr.io` or
+  `quay.io`, the port it listens on, a command and variables; the app then
+  answers at the website's domain with its certificate, runs as the
+  website's own user under its limits, and comes back after a restart of the
+  server. The customer sees whether it runs and its last lines. Off until the
+  server is installed with `--containers`. New operations in the root broker,
+  and variables that it keeps in a file of root's: needs human review. Before
+  going back to 0.7.0 or earlier, press **Back to PHP** on each such website.
 - **Let AI help raise PHP limits by itself**, under **PHP settings** of a
   website, off until an admin turns it on for that website. When PHP says in
   the website's error log that it hit a limit, the panel sends those new
@@ -34,6 +43,11 @@
   was typed. New packages in the panel's pages: xterm.js and its fit add-on
   (MIT), loaded when a terminal is opened. Needs human review: root broker,
   sign-in and permissions.
+
+### Changed
+
+- The installer no longer puts Podman on a server without `--containers`:
+  nothing used it. A server that has it keeps it.
 
 ### Fixed
 

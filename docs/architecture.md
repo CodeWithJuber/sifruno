@@ -52,7 +52,7 @@ The code: [`internal/api/api.go`](../internal/api/api.go) is the gate, [`custome
 Read from its routes. Each takes typed values, never a command:
 
 - **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
-- **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, Joomla or Nextcloud from a fixed list, cron jobs, logs, use.
+- **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
 - **Files:** the file manager, deploy from Git, both as the website's own user.
 - **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
@@ -100,6 +100,7 @@ A website is one hosting account:
 - **A disk limit**, an XFS quota for the user, 1 GiB unless chosen otherwise.
 - **An OpenLiteSpeed virtual host** in `/usr/local/lsws/conf/vhosts/sifruno-uNUMBER`, with PHP of its own that runs as the user. The broker writes it from its records, tests it, and puts the old one back when the test fails. It never edits the main `httpd_config.conf`.
 - **Databases** named `USER_…`, each database user limited to 25 connections. The databases are the panel's work, not the broker's.
+- **An app in a container**, if an admin set one up on a server installed with `--containers`. It takes the place of PHP and `public_html` at the website's domain. Podman runs the image without root, as the website's user in its slice, from the unit `sifruno-app-NUMBER.service`, which only the broker writes. The container has one user, no capability, a read-only image and a network of its own; no port of the server leads to it. OpenLiteSpeed reaches it through a socket in `/run/sifruno-apps` that only its own user may open, and a small systemd proxy carries the request on. The web server knows the app by a random name that only root can read, because one website's `.htaccess` may send requests to any such name.
 - **A certificate** in `/etc/sifruno/tls`, logs outside the home, and a page cache in `/var/lib/sifruno-lscache`.
 
 SFTP keys lie in `/etc/sifruno/ssh/authorized_keys`, where the website's own user cannot change them.
@@ -120,7 +121,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 | --- | --- | --- |
 | `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
-| `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), and `backup/`: the storage's SSH key and the backup password | root |
+| `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), `apps/`: each app in a container, with its variables in a file of their own, and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
 | `/home/USER` | A website's files | the website's user |
 | `/var/lib/mysql` | Databases | MariaDB |

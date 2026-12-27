@@ -135,8 +135,9 @@ var (
 	bearer   = regexp.MustCompile(`(?i)\b(bearer|basic|digest)(\s+)[A-Za-z0-9._~+/=-]{6,}`)
 
 	// scheme://user:password@host, and user:password@tcp(host) as Go and
-	// some tools write it.
-	urlUser  = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s"']*@`)
+	// some tools write it. A password may hold a slash or an @ of its own, so
+	// after user: it goes on to the last @.
+	urlUser  = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)(?:[^\s"'/:@]*:[^\s"']*|[^/\s"']*)@`)
 	bareUser = regexp.MustCompile(`[^\s:/"'@()=]+:[^\s/"'@]*@(tcp|unix)\(`)
 
 	// Keys and hashes with a shape of their own.
@@ -147,6 +148,7 @@ var (
 		`|\bwhsec_[A-Za-z0-9+/=]{8,}` +
 		`|\bxox[abprs]-[A-Za-z0-9-]{8,}` +
 		`|\bAIza[A-Za-z0-9_-]{20,}` +
+		`|\bSG\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|\bglpat-[A-Za-z0-9_-]{8,}|\bshp(?:at|ca|pa|ss)_[A-Za-z0-9]{8,}` +
 		`|\$(?:2[abxy]|1|5|6|P|H|S|wp|argon2[a-z]*|y)\$[^\s'"]+`)
 
 	// SQL carries the rows' own data.
@@ -159,19 +161,26 @@ var (
 	// A parse error quotes the code it choked on, which in wp-config.php is a
 	// password or a salt.
 	parseError = regexp.MustCompile(`(?i)\b(?:parse|syntax) error\b`)
+	// In a file of settings a name PHP does not know is one as well: a
+	// password without its quotes, or the part after a $ in one with double
+	// quotes. Elsewhere it is the function or variable to look for, and stays.
+	settingsFile = regexp.MustCompile(`(?i)\bin\s+/\S*(?:config|settings|env|local|parameters|database)[A-Za-z0-9_.-]*\.php\b`)
+	unknownName  = regexp.MustCompile(`(?i)\b(undefined (?:constant|variable|function|method|index|offset|property|array key):?\s+)\S+`)
 
 	// Secrets typed on a command line that a log repeats.
 	mysqlP   = regexp.MustCompile(`(?i)(\b(?:mysql|mysqldump|mariadb|mariadb-dump|mysqladmin)\b.*?\s-p)[^\s]+`)
 	userFlag = regexp.MustCompile(`(\s(?:-u|--user|--proxy-user)[\s=]+)[^\s'"]*:[^\s'"]+`)
 
 	// A name that holds a secret, then what gives it a value.
-	secretName = regexp.MustCompile(`(?i)(?:[A-Za-z0-9_-]*(?:passw(?:or)?d|passwd|passphrase|pwd|secret|token|api[ _-]?key|apikey|private[ _-]?key|access[ _-]?key|_key|-key|salt|nonce|sess(?:ion)?[_-]?id|sessid|cookie|credentials?|authorization|signature)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*pass\b|\b(?:key|auth|sig|otp|pin)\b)` +
+	secretName = regexp.MustCompile(`(?i)(?:[A-Za-z0-9_-]*(?:passw(?:or)?[dt]|passwd|passphrase|kennwort|mot de passe|contrase(?:ñ|n)a|senha|pwd|secret|token|api[ _-]?key|apikey|private[ _-]?key|access[ _-]?key|_key|-key|salt|nonce|sess(?:ion)?[_-]?id|sessid|cookie|credentials?|authorization|signature)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*pass\b|\b(?:key|auth|sig|otp|pin|pw)\b)` +
 		`(?:(?:\\*["'])?\]?\s*(?:=>|==|=|:|,)\s*|\s+(?:is|was)\s+|\s+(?:provided\s*:\s*))` +
 		// Without a sign between: only after a word that is never a label.
 		`|[A-Za-z0-9_-]*(?:passw(?:or)?d|passwd|passphrase|pwd|secret|token)[A-Za-z0-9_-]*\s+["']`)
 	// "with password hunter2": a word with a digit in it is no ordinary one.
 	saidSecret = regexp.MustCompile(`(?i)\b(passw(?:or)?d|passwd|passphrase|pwd|secret|token)(\s+)[^\s"'\x{e000}-\x{e007}]*\d[^\s"']*`)
-	location   = regexp.MustCompile(`\s+in\s+/\S+\.php(?::\d+|\s+on line\s+\d+)?\s*$`)
+	// "Password for admin set to opensesame".
+	setSecret = regexp.MustCompile(`(?i)\b(passw(?:or)?d|passwd|passphrase|pwd|secret|token)(\b.{0,60}?\b(?:set|changed|reset) to\s+)\S+`)
+	location  = regexp.MustCompile(`\s+in\s+/\S+\.php(?::\d+|\s+on line\s+\d+)?\s*$`)
 
 	queryString = regexp.MustCompile(`([A-Za-z0-9_/.%~\x{e000}-\x{e007}-])\?[^\s"'<>,)]+`)
 
@@ -181,6 +190,8 @@ var (
 	ipv6 = regexp.MustCompile(`[0-9A-Fa-f]*:[0-9A-Fa-f:]*:[0-9A-Fa-f]*(?:\.\d{1,3}){0,3}`)
 
 	phone = regexp.MustCompile(`\+\d[\d ().-]{6,}\d`)
+	// A payment card's digits, in groups or not.
+	card = regexp.MustCompile(`\b\d(?:[ -]?\d){14,18}\b`)
 
 	longRun = regexp.MustCompile(`[A-Za-z0-9+_=-]{24,}`)
 	// Base64 may hold slashes, as an AWS secret key does. So does a path,
@@ -236,16 +247,21 @@ func (c *cleaner) line(s string) string {
 	} else if at := sqlStatement.FindStringIndex(s); at != nil {
 		s = quotedOut(s, at[0], 0)
 	}
+	if settingsFile.MatchString(s) && unknownName.MatchString(s) {
+		s = quotedOut(unknownName.ReplaceAllString(s, "${1}"+markRemoved), 0, 0)
+	}
 	s = arguments(s)
 	s = mysqlP.ReplaceAllString(s, "${1}"+markRemoved)
 	s = userFlag.ReplaceAllString(s, "${1}"+markRemoved)
 	s = secrets(s)
 	s = saidSecret.ReplaceAllString(s, "${1}${2}"+markRemoved)
+	s = setSecret.ReplaceAllString(s, "${1}${2}"+markRemoved)
 
 	s = email.ReplaceAllString(s, markEmail)
 	s = c.addresses(s, ipv6)
 	s = c.addresses(s, ipv4)
 	s = phone.ReplaceAllString(s, markRemoved)
+	s = card.ReplaceAllString(s, markRemoved)
 	s = slashRun.ReplaceAllStringFunc(s, func(run string) string {
 		if !systemPath.MatchString(run) && strings.ContainsFunc(run, unicode.IsDigit) && strings.ContainsFunc(run, unicode.IsUpper) && strings.ContainsFunc(run, unicode.IsLower) {
 			return markRemoved
@@ -270,7 +286,8 @@ func (c *cleaner) line(s string) string {
 }
 
 // quotedEnd is where the quoted text that starts at s[i] ends, one past its
-// closing quote, or -1 when it has none.
+// closing quote, or -1 when it has none. A quote with a letter or a digit
+// right after it closes nothing: it is inside a text nobody escaped.
 func quotedEnd(s string, i int) int {
 	quote := s[i]
 	for j := i + 1; j < len(s); j++ {
@@ -278,10 +295,33 @@ func quotedEnd(s string, i int) int {
 		case '\\':
 			j++
 		case quote:
-			return j + 1
+			if j+1 == len(s) || !wordByte(s[j+1]) {
+				return j + 1
+			}
 		}
 	}
 	return -1
+}
+
+// argumentAfter is what follows an argument's closing quote: the end, the
+// call's closing bracket, or a comma and another argument.
+var argumentAfter = regexp.MustCompile(`^\s*(?:$|\)(?:$|[^A-Za-z0-9_])|,\s*(?:$|['"$\[\d\\-]|\.\.\.)|,\s+(?:[A-Z]|true\b|false\b|null\b|array\b|[a-z_]+: ))`)
+
+// argumentEnd is quotedEnd for a function's argument in a stack trace. PHP
+// prints it as it is, so a password may hold quotes and backslashes: it ends
+// where an argument can end, or else at the line's last such quote.
+func argumentEnd(s string, i int) int {
+	last := -1
+	for j := i + 1; j < len(s); j++ {
+		if s[j] != s[i] {
+			continue
+		}
+		last = j + 1
+		if argumentAfter.MatchString(s[last:]) {
+			return last
+		}
+	}
+	return last
 }
 
 // opensQuote reports whether the quote at s[i] starts a text rather than
@@ -349,7 +389,7 @@ func arguments(s string) string {
 			}
 			depth = depth[:len(depth)-1]
 		case calls > 0 && opensQuote(s, i):
-			end := quotedEnd(s, i)
+			end := argumentEnd(s, i)
 			if end < 0 {
 				b.WriteByte(s[i])
 				b.WriteString(markRemoved)

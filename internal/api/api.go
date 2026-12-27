@@ -77,6 +77,10 @@ type Options struct {
 	// record of every domain hosted here names it, so it is kept as a panel
 	// host is (ownHosts).
 	MailHost string
+	// Webmail says webmail runs at MailHost (--webmail, installed with
+	// install.sh --email). A website's Email page then links to it
+	// (webmailURL).
+	Webmail bool
 	// PanelAddress is how people reach the panel, for Settings, Panel
 	// address (panel_address.go); its Let's Encrypt part is read at each
 	// request. Nil answers 503 on its route.

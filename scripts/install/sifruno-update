@@ -94,6 +94,10 @@ read_options() {
       dns_ns1) INSTALL_OPTIONS+=(--dns-ns1 "$value") ;;
       dns_ns2) INSTALL_OPTIONS+=(--dns-ns2 "$value") ;;
       dns_second) INSTALL_OPTIONS+=(--dns-second "$value") ;;
+      containers)
+        [ "$value" = yes ] || { echo "sifruno-update: containers=$value in $OPTIONS; only containers=yes is written."; exit 1; }
+        INSTALL_OPTIONS+=(--containers)
+        ;;
       email)
         [ "$value" = yes ] || { echo "sifruno-update: email=$value in $OPTIONS; only email=yes is written."; exit 1; }
         INSTALL_OPTIONS+=(--email)

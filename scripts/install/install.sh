@@ -66,8 +66,11 @@ readonly LIMITS_FILE=/etc/security/limits.d/90-sifruno-accounts.conf
 readonly PACKAGES=(openlitespeed
   lsphp83 lsphp83-common lsphp83-mysqlnd lsphp83-gd lsphp83-mbstring lsphp83-xml
   lsphp83-opcache lsphp83-intl lsphp83-zip lsphp83-process lsphp83-bcmath lsphp83-pdo
-  mariadb-server podman git-core openssh-clients rsync tar unzip bzip2 policycoreutils-python-utils xfsprogs quota
+  mariadb-server git-core openssh-clients rsync tar unzip bzip2 policycoreutils-python-utils xfsprogs quota
   cronie httpd httpd-tools)
+# --containers: rootless Podman for a website's app in a container, and
+# util-linux's nsenter and unshare, which the broker's units use with it.
+readonly CONTAINER_PACKAGES=(podman util-linux-core)
 # The broker runs this file only while its bytes match the sha512 pinned in
 # internal/hostaccounts/wordpress_linux.go (WP-CLI 2.12.0's published one).
 readonly WPCLI_VERSION=2.12.0
@@ -247,6 +250,7 @@ DNS_SECOND_WAS=""
 PDNS_BACKUP=""
 PDNS_CHANGE=unchanged
 PDNS_RESTART=no
+CONTAINERS=no
 EMAIL=no
 MAIL_HOST=""
 STALWART_CHANGE=unchanged
@@ -259,7 +263,7 @@ FIREWALL_CHANGE=unchanged
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME [--dns-second ADDR]]] [--email --mail-host NAME] [--no-start] [--no-firewall] [--dry-run]
+usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME [--dns-second ADDR]]] [--email --mail-host NAME] [--containers] [--no-start] [--no-firewall] [--dry-run]
   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
                       host name or IP (several: comma-separated), and
                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
@@ -300,6 +304,11 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
                       apps connect to. Point it at this server, and have
                       your provider set the address's reverse name to it.
                       With one of the --panel-host names there is no webmail.
+  --containers        also let an admin run an app in a container on a
+                      website, such as one in Node, Python or Go: Podman
+                      from AlmaLinux's own repository. It runs as the
+                      website's user, never as root, and nothing of it runs
+                      until an app is set up on a website's page.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -379,6 +388,7 @@ parse_args() {
         DNS_SECOND="$2"
         shift 2
         ;;
+      --containers) CONTAINERS=yes; shift ;;
       --email) EMAIL=yes; shift ;;
       --mail-host)
         [ $# -ge 2 ] || { usage >&2; exit 2; }
@@ -904,6 +914,7 @@ preflight() {
     echo "SELinux is ${selinux:-unknown}; the installer leaves the SELinux mode as it is"
   fi
   preflight_dns
+  preflight_containers
   preflight_email
   preflight_firewall
   preflight_panel_host
@@ -942,6 +953,24 @@ preflight_firewall() {
     FIREWALL_STATE=off
     echo "firewalld does not run; the installer opens no ports and does not start it"
   fi
+}
+
+# preflight_containers refuses a kernel set to give nobody a user namespace,
+# as some hardening guides have it: a container that is not root's needs one.
+preflight_containers() {
+  local spaces
+  if [ "$CONTAINERS" = no ]; then
+    echo "apps in containers: off (they need --containers)"
+    return 0
+  fi
+  spaces="$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo 0)"
+  if [ "$spaces" = 0 ]; then
+    refuse "This server's kernel gives programs no user namespaces (user.max_user_namespaces is 0)." \
+      "A website's container runs as the website's own user, not as root, and that needs one." \
+      "Find the file that sets it with grep -r max_user_namespaces /etc/sysctl.d /etc/sysctl.conf, take the line out, reboot, then run this again; or leave out --containers."
+    return 0
+  fi
+  echo "apps in containers: on, with Podman"
 }
 
 # preflight_dns refuses a server where another program already listens on
@@ -1333,6 +1362,7 @@ REPO
 step_packages() {
   local package missing=() wanted=("${PACKAGES[@]}")
   [ "$DNS" = no ] || wanted+=("${PDNS_PACKAGES[@]}")
+  [ "$CONTAINERS" = no ] || wanted+=("${CONTAINER_PACKAGES[@]}")
   for package in "${wanted[@]}"; do
     rpm -q "$package" >/dev/null 2>&1 || missing+=("$package")
   done
@@ -1343,8 +1373,9 @@ step_packages() {
     dnf -y -q install "${missing[@]}"
     changed "packages installed: ${missing[*]}"
   fi
-  rpm -q openlitespeed lsphp83 mariadb-server podman httpd | sed 's/^/installed: /'
+  rpm -q openlitespeed lsphp83 mariadb-server httpd | sed 's/^/installed: /'
   [ "$DNS" = no ] || rpm -q "${PDNS_PACKAGES[@]}" | sed 's/^/installed: /'
+  [ "$CONTAINERS" = no ] || rpm -q podman | sed 's/^/installed: /'
 }
 
 step_host_folders() {
@@ -3802,6 +3833,7 @@ broker_unit() { # broker_unit CONTROLLER_UID WEB_USER
   if [ -n "$DNS_SECOND" ]; then
     panel="$panel --dns-second $DNS_SECOND --dns-second-name $DNS_NS2"
   fi
+  [ "$CONTAINERS" = no ] || panel="$panel --containers"
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
 [Unit]
@@ -3937,6 +3969,7 @@ install_options_text() {
   [ "$DNS" = no ] || echo "dns=yes"
   [ -z "$DNS_NS1" ] || printf 'dns_ns1=%s\ndns_ns2=%s\n' "$DNS_NS1" "$DNS_NS2"
   [ -z "$DNS_SECOND" ] || printf 'dns_second=%s\n' "$DNS_SECOND"
+  [ "$CONTAINERS" = no ] || echo "containers=yes"
   [ "$EMAIL" = no ] || printf 'email=yes\nmail_host=%s\n' "$MAIL_HOST"
 }
 
@@ -4377,6 +4410,19 @@ print_webmail_rollback() {
 TEXT
 }
 
+print_containers_rollback() {
+  if [ "$CONTAINERS" = no ]; then
+    echo " 13. Apps in containers: off (they need --containers)."
+    return 0
+  fi
+  cat <<TEXT
+ 13. Apps in containers: on each website that has one, press "Back to PHP"
+     first, which removes the app and its image. Then run the installer again
+     without --containers, and take Podman off if nothing else uses it:
+       dnf remove podman
+TEXT
+}
+
 print_rollback() {
   if [ -n "$KEPT_RELEASE" ]; then
     echo "Previous release: $KEPT_RELEASE"
@@ -4449,6 +4495,7 @@ TEXT
   print_pdns_rollback
   print_email_rollback
   print_webmail_rollback
+  print_containers_rollback
   cat <<TEXT
   Packages, the $PANEL_USER and $PMA_USER users (with --email also $STALWART_USER
   and $WEBMAIL_USER), websites and databases stay. Remove them by hand if you
@@ -4546,7 +4593,7 @@ main() {
   fi
   keep_previous_release
   step "Add the LiteSpeed, EPEL, CRB and Remi repositories$([ "$DNS" = no ] || printf ', and PowerDNS 5.1 (--dns)')" step_repositories
-  step "Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, cronie and Apache (for the Compat tier; left off)$([ "$DNS" = no ] || printf ', and PowerDNS with its LMDB backend')" step_packages
+  step "Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, cronie and Apache (for the Compat tier; left off)$([ "$DNS" = no ] || printf ', and PowerDNS with its LMDB backend')$([ "$CONTAINERS" = no ] || printf ', and Podman (--containers)')" step_packages
   step "Label $HOMES, create the system user $PANEL_USER and Sifruno's folders in /etc and /var/lib" step_host_folders
   step "Set passwd, group and shadow in $NSSWITCH to files (backup, check, automatic rollback)" step_nsswitch
   step "Write the sshd policy $SSHD_DROPIN (backup, sshd -t, automatic rollback, reload)" step_sshd

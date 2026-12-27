@@ -73,7 +73,7 @@ scripts/devvm/vm.sh destroy
 The installer's part is the same on a real server, and [the installation guide](../../docs/installation.md) lists what it changes:
 
 - **Repositories.** LiteSpeed, EPEL, CRB and Remi. Remi is required: LiteSpeed's `lsphp` extension packages link against library builds EL9 only gets from there.
-- **Packages.** OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, Git, cron, and Apache for the Compat tier (installed, left off).
+- **Packages.** OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Git, cron, and Apache for the Compat tier (installed, left off). `provision.sh` adds Podman, which a server has only with `--containers`: some proofs run containers.
 - **`/home`.** The installer refuses a server whose `/home` is not a separate XFS filesystem mounted with user quota, because XFS only enables quota at mount time. `vm.sh create` makes that disk. Root is the only login, so `/home` holds nothing but accounts, which the broker requires of its homes directory.
 - **Broker host policy.** `passwd`, `group` and `shadow` in `nsswitch.conf` are set to `files` (stock AlmaLinux lists `sss` and `systemd` too, and the broker refuses that). The controller user `sifpanel` and the root-owned key directory `/etc/sifruno/ssh/authorized_keys` (mode 0711) are created. `/var/lib/sifpanel` is root's (0711); the panel writes in `/var/lib/sifpanel/state`, which `hostsetup --apply` makes together with `/var/lib/sifruno-broker` and `/run/sifruno-broker`.
 - **sshd policy.** Deny by default: every login is SFTP-only and reads its keys from the broker's directory, with forwarding and TTYs off, unless it is root or in `wheel`. The file is validated with `sshd -t` before a reload and taken out again if sshd rejects it.

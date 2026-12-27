@@ -1795,7 +1795,9 @@ GUEST
     # What ends in the guest what this proof may leave there, on every way out.
     # The browser's part asks for it too, but may never start, or be killed.
     finish=""
-    trap 'if [ -n "$finish" ]; then "$HERE/vm.sh" ssh "$finish" >/dev/null 2>&1 || echo "proof.sh: the guest may still run what this proof started. End it there: $finish" >&2; fi; if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi; if [ -s "$stage/tunnels" ]; then xargs kill < "$stage/tunnels" 2>/dev/null; fi; rm -rf -- "$stage"' EXIT
+    # "|| true": the restart in the container proof has ended a tunnel already,
+    # and a kill that finds nothing must not end the clean-up, nor fail the run.
+    trap 'if [ -n "$finish" ]; then "$HERE/vm.sh" ssh "$finish" >/dev/null 2>&1 || echo "proof.sh: the guest may still run what this proof started. End it there: $finish" >&2; fi; if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null || true; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null || true; fi; if [ -s "$stage/tunnels" ]; then xargs kill < "$stage/tunnels" 2>/dev/null || true; fi; rm -rf -- "$stage"' EXIT
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     guest="/var/lib/sifpanel/customers-$stamp"
     free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }

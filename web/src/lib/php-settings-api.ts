@@ -38,9 +38,10 @@ export interface PhpSettings {
   raised_by_ai: RaisedByAI[];
 }
 export interface PhpSettingInput { name: PhpSettingName; value: string }
-// because is what PHP wrote in the website's log. put_back is the whole set
-// that undoes it, for a session that may (can_put_back): an admin's own.
-export interface RaisedByAI { name: PhpSettingName; from: string; to: string; at: string; because: string; can_put_back: boolean; put_back: PhpSettingInput[] }
+// because is what PHP wrote in the website's log; also says what else was
+// saved with it, "" when nothing was. put_back is the whole set that undoes
+// it, for a session that may (can_put_back): an admin's own.
+export interface RaisedByAI { name: PhpSettingName; from: string; to: string; at: string; because: string; also: string; can_put_back: boolean; put_back: PhpSettingInput[] }
 
 export const phpSettingsRoutes = {
   read: "GET /api/v1/websites/sites/{account_id}/php-settings",
@@ -270,7 +271,10 @@ export function phpSettingsChange(state: string, restricted = false): PhpSetting
 // The two halves of the note around its date.
 export const raisedLead = (r: Pick<RaisedByAI, "name" | "from" | "to">): string => `AI help raised ${r.name} from ${r.from} to ${r.to}`;
 export const raisedWhy = (r: Pick<RaisedByAI, "because">): string => `because the log said “${r.because}”.`;
-export const putBackSentence = (domain: string, r: Pick<RaisedByAI, "name" | "from">): string => `Put back: ${r.name} of ${domain} is ${r.from} again. AI help no longer raises limits on this website by itself.`;
+// What the website runs with once it is put back: less than before the raise
+// when it has less memory now.
+export const putBackTo = (r: Pick<RaisedByAI, "name" | "from" | "put_back">): string => r.put_back.find((s) => s.name === r.name)?.value ?? r.from;
+export const putBackSentence = (domain: string, r: Pick<RaisedByAI, "name" | "from" | "put_back">): string => `Put back: ${r.name} of ${domain} is ${putBackTo(r)} again. AI help no longer raises limits on this website by itself.`;
 
 const lower = (s: string) => `${s[0].toLowerCase()}${s.slice(1)}`;
 
@@ -313,13 +317,13 @@ const sixValue = (name: PhpSettingName, value: unknown): value is string => text
 
 function parseRaised(v: unknown): RaisedByAI | undefined {
   if (!object(v) || !isPhpSettingName(v.name) || !sixValue(v.name, v.from) || !sixValue(v.name, v.to)) return undefined;
-  if (!text(v.at) || Number.isNaN(Date.parse(v.at)) || !text(v.because) || v.because.length > 200 || typeof v.can_put_back !== "boolean" || !Array.isArray(v.put_back)) return undefined;
+  if (!text(v.at) || Number.isNaN(Date.parse(v.at)) || !text(v.because) || v.because.length > 200 || (v.also !== undefined && (!text(v.also) || v.also.length > 400)) || typeof v.can_put_back !== "boolean" || !Array.isArray(v.put_back)) return undefined;
   const put_back: PhpSettingInput[] = [];
   for (const item of v.put_back) {
     if (!object(item) || !isPhpSettingName(item.name) || !sixValue(item.name, item.value) || put_back.some((s) => s.name === item.name)) return undefined;
     put_back.push({ name: item.name, value: item.value });
   }
-  return { name: v.name, from: v.from, to: v.to, at: v.at, because: v.because, can_put_back: v.can_put_back, put_back };
+  return { name: v.name, from: v.from, to: v.to, at: v.at, because: v.because, also: v.also ?? "", can_put_back: v.can_put_back, put_back };
 }
 
 export function parsePhpSettings(v: unknown): PhpSettings | undefined {

@@ -108,6 +108,13 @@ type Change struct {
 	// Before is what was set on the website's page, "" when From came from a
 	// move or from PHP's defaults: what Put it back sets again.
 	Before string `json:"before,omitempty"`
+	// Set is the whole set that is sent for it, by name: what the website's
+	// page has once the change is made. It is kept until then.
+	Set map[string]string `json:"set,omitempty"`
+	// Memory is the memory_limit that was saved, when that was above the
+	// website's memory. No set with such a value is taken any more, so Set has
+	// the website's memory instead.
+	Memory string `json:"memory,omitempty"`
 	// Revision is the hosting account's before the change.
 	Revision uint64    `json:"revision"`
 	At       time.Time `json:"at"`
@@ -173,6 +180,7 @@ func (s Site) clone() Site {
 	s.Seen, s.Asked, s.Changes = slices.Clone(s.Seen), slices.Clone(s.Asked), slices.Clone(s.Changes)
 	if s.Pending != nil {
 		s.Pending = new(*s.Pending)
+		s.Pending.Set = maps.Clone(s.Pending.Set)
 	}
 	if s.Stopped != nil {
 		s.Stopped = new(*s.Stopped)
@@ -512,13 +520,9 @@ func (s *Store) Done(id string) (Change, bool) {
 			return ErrEnded
 		}
 		done = *e.Pending
-		e.Pending = nil
+		e.Panel, done.Set, e.Pending = done.Set, nil, nil
 		e.Changes = append(e.Changes, done)
 		e.Changes = e.Changes[max(len(e.Changes)-keptChanges, 0):]
-		if e.Panel == nil {
-			e.Panel = map[string]string{}
-		}
-		e.Panel[done.Setting] = done.To
 		if e.On {
 			e.Last = &Last{Result: ResultRaised, At: s.clock()}
 		}
@@ -545,8 +549,18 @@ func (s *Store) Failed(id, result string) {
 // Path is the file, for a message that has to name it.
 func (s *Store) Path() string { return filepath.Join(s.dir, fileName) }
 
+// validSet is a set of the website's page, by name.
+func validSet(set map[string]string) bool {
+	for name, value := range set {
+		if !slices.Contains(settings, name) || amount(value) == "" {
+			return false
+		}
+	}
+	return true
+}
+
 func validChange(c Change) bool {
-	return slices.Contains(Limits, c.Setting) && amount(c.From) != "" && amount(c.To) != "" && (c.Before == "" || amount(c.Before) != "") && c.Revision != 0 && c.Turn != 0 && !c.At.IsZero()
+	return slices.Contains(Limits, c.Setting) && amount(c.From) != "" && amount(c.To) != "" && (c.Before == "" || amount(c.Before) != "") && (c.Memory == "" || amount(c.Memory) != "") && c.Revision != 0 && c.Turn != 0 && !c.At.IsZero()
 }
 
 // check is the shape every entry has, on its way in and out of the file.
@@ -562,8 +576,12 @@ func (e Site) check() error {
 		return bad("line")
 	case len(e.Asked) > AsksPerSite || slices.ContainsFunc(e.Asked, time.Time.IsZero):
 		return bad("request")
-	case len(e.Changes) > keptChanges || slices.ContainsFunc(e.Changes, func(c Change) bool { return !validChange(c) }) || e.Pending != nil && !validChange(*e.Pending):
+	case len(e.Changes) > keptChanges || slices.ContainsFunc(e.Changes, func(c Change) bool { return !validChange(c) }):
 		return bad("change")
+	case e.Pending != nil && (!validChange(*e.Pending) || !validSet(e.Pending.Set) || e.Pending.Set[e.Pending.Setting] != e.Pending.To):
+		return bad("change")
+	case !validSet(e.Panel):
+		return bad("setting")
 	case e.Stopped != nil && (e.On || !slices.Contains(stops, e.Stopped.Why) || e.Stopped.Setting != "" && !slices.Contains(Limits, e.Stopped.Setting) || e.Stopped.At.IsZero()):
 		return bad("reason")
 	case e.Last != nil && (!slices.Contains(results, e.Last.Result) || e.Last.At.IsZero()):
@@ -572,11 +590,6 @@ func (e Site) check() error {
 	for name, value := range e.Ceilings {
 		if !slices.Contains(Limits, name) || amount(value) == "" {
 			return bad("ceiling")
-		}
-	}
-	for name, value := range e.Panel {
-		if !slices.Contains(settings, name) || amount(value) == "" {
-			return bad("setting")
 		}
 	}
 	return nil

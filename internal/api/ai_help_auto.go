@@ -241,13 +241,23 @@ func (a *AIHelpAuto) record(id string, e activitylog.Entry) {
 	a.o.Activity.Record(e)
 }
 
-// aiAutoPanel is what is set on a website's page, by name.
+// aiAutoPanel is what is set on a website's page, by name, as it was saved: a
+// memory_limit may be above the memory the website has now.
 func aiAutoPanel(view hostaccounts.PHPSettingsView) map[string]string {
 	out := map[string]string{}
 	for _, s := range view.Panel {
 		out[s.Name] = strings.ToUpper(s.Value)
 	}
 	return out
+}
+
+// aiAutoMemorySaid says that a raise saved another memory_limit too, the one
+// thing it changes beside its own limit. "" when it did not.
+func aiAutoMemorySaid(c aiauto.Change) string {
+	if c.Memory == "" {
+		return ""
+	}
+	return "memory_limit was saved as " + c.Memory + ", more than this website's memory. It is now saved as that memory, which is what PHP had already."
 }
 
 // busy reports a backup, a restore or a WordPress update of the website. The
@@ -403,13 +413,20 @@ func (a *AIHelpAuto) raise(ctx context.Context, id string, turn, revision uint64
 		a.store.Result(id, turn, aiauto.ResultNotChanged)
 		return
 	}
+	panel, set := aiAutoPanel(view), map[string]string{}
+	for _, in := range settings {
+		set[in.Name] = strings.ToUpper(in.Value)
+	}
+	change := aiauto.Change{Setting: s.Setting, From: s.From, To: strings.ToUpper(s.To), Before: panel[s.Setting], Set: set, Revision: revision}
+	if s.Setting != "memory_limit" && set["memory_limit"] != panel["memory_limit"] {
+		change.Memory = panel["memory_limit"]
+	}
 	before, beforeErr := a.home(ctx, site.Domain)
 	// Asked last, after everything that takes time. A panel that is stopping
 	// begins nothing.
 	if _, may := a.mayAct(id, turn); !may || ctx.Err() != nil {
 		return
 	}
-	change := aiauto.Change{Setting: s.Setting, From: s.From, To: strings.ToUpper(s.To), Before: aiAutoPanel(view)[s.Setting], Revision: revision}
 	if err := a.store.Begin(id, turn, change); err != nil {
 		var bound aiauto.Bound
 		if errors.As(err, &bound) {
@@ -442,21 +459,22 @@ func (a *AIHelpAuto) told(id string) {
 		a.log("AI help by itself: a change could not be written down as made; the next look does it")
 		return
 	}
-	a.record(id, activitylog.Entry{Operation: "set-website-php-settings", Route: phpSettingsRoute, Variant: "raised", IDs: map[string]string{"setting": c.Setting, "from": c.From, "to": c.To}})
+	ids := map[string]string{"setting": c.Setting, "from": c.From, "to": c.To}
+	if c.Memory != "" {
+		ids["memory"] = c.Memory
+	}
+	a.record(id, activitylog.Entry{Operation: "set-website-php-settings", Route: phpSettingsRoute, Variant: "raised", IDs: ids})
 }
 
 // settle finds out what became of a change that was begun and not heard of
 // again: the panel stopped, or the account service did not answer. It reads,
 // and changes nothing.
 func (a *AIHelpAuto) settle(ctx context.Context, id string, entry aiauto.Site, view hostaccounts.PHPSettingsView) {
-	pending, panel := *entry.Pending, aiAutoPanel(view)
-	made := maps.Clone(entry.Panel)
-	if made == nil {
-		made = map[string]string{}
-	}
-	made[pending.Setting] = pending.To
+	pending := *entry.Pending
 	switch {
-	case view.Revision > pending.Revision && maps.Equal(panel, made):
+	case view.Revision > pending.Revision && aiAutoPanel(view)[pending.Setting] == pending.To:
+		// It was made. What a person has changed beside it since, the next
+		// look sees.
 		a.told(id)
 	case view.Revision > pending.Revision:
 		// Something else changed the website first, so the account service
@@ -547,10 +565,14 @@ func aiAutoFindings(sites map[string]aiauto.Site, now time.Time) []alerts.Findin
 			if c.Undone || now.Sub(c.At) >= aiAutoTold {
 				continue
 			}
+			also := aiAutoMemorySaid(c)
+			if also != "" {
+				also += " "
+			}
 			out = append(out, alerts.Finding{Kind: alerts.KindAIHelp, Website: id,
 				Key:    alerts.KindAIHelp + ":" + id + ":" + c.Setting + ":" + c.At.UTC().Format("20060102T150405"),
 				Title:  "AI help raised " + c.Setting + " on " + site.Domain + " from " + c.From + " to " + c.To,
-				Detail: "The website's error log said \"" + aiauto.Said(c.Setting, c.From) + "\". No person made this change. Open the website, and press Put it back in its PHP settings if it should not stay. This goes away by itself after a day.",
+				Detail: "The website's error log said \"" + aiauto.Said(c.Setting, c.From) + "\". No person made this change. " + also + "Open the website, and press Put it back in its PHP settings if it should not stay. This goes away by itself after a day.",
 			})
 		}
 		if s := site.Stopped; s != nil && (s.Why == aiauto.StopStillHit || s.Why == aiauto.StopDown) {

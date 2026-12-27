@@ -348,11 +348,17 @@ test("the routes the section is gated on are the server's, and a customer may us
 });
 
 test("a limit AI help raised says from what, to what and why, and what puts it back", () => {
-  const raised = { name: "memory_limit", from: "128M", to: "256M", at: "2026-12-27T10:00:00Z", because: "Allowed memory size of 134217728 bytes exhausted", can_put_back: true, put_back: [{ name: "max_input_vars", value: "3000" }] };
+  const raised = { name: "memory_limit", from: "128M", to: "256M", at: "2026-12-27T10:00:00Z", because: "Allowed memory size of 134217728 bytes exhausted", also: "", can_put_back: true, put_back: [{ name: "max_input_vars", value: "3000" }] };
   assert.deepEqual(api.parsePhpSettings(answer({ raised_by_ai: [raised] })).raised_by_ai, [raised]);
   assert.equal(`${api.raisedLead(raised)} on X, ${api.raisedWhy(raised)}`, "AI help raised memory_limit from 128M to 256M on X, because the log said “Allowed memory size of 134217728 bytes exhausted”.");
   assert.match(api.putBackSentence("bakery.example.com", raised), /^Put back: memory_limit of bakery\.example\.com is 128M again\./);
-  for (const bad of [undefined, {}, [{ ...raised, name: "disable_functions" }], [{ ...raised, to: "a lot" }], [{ ...raised, at: "then" }], [{ ...raised, put_back: [{ name: "x", value: "1" }] }], [raised, raised], [{ ...raised, can_put_back: undefined }]]) {
+  // The website has less memory than it had before the raise.
+  assert.match(api.putBackSentence("bakery.example.com", { ...raised, from: "384M", put_back: [{ name: "memory_limit", value: "256M" }] }), / is 256M again\./);
+  // What else was saved with it is the server's sentence, when there is one.
+  const also = "memory_limit was saved as 512M, more than this website's memory.";
+  assert.deepEqual(api.parsePhpSettings(answer({ raised_by_ai: [{ ...raised, also }] })).raised_by_ai, [{ ...raised, also }]);
+  assert.deepEqual(api.parsePhpSettings(answer({ raised_by_ai: [{ ...raised, also: undefined }] })).raised_by_ai, [raised]);
+  for (const bad of [undefined, {}, [{ ...raised, name: "disable_functions" }], [{ ...raised, to: "a lot" }], [{ ...raised, at: "then" }], [{ ...raised, put_back: [{ name: "x", value: "1" }] }], [raised, raised], [{ ...raised, can_put_back: undefined }], [{ ...raised, also: 1 }]]) {
     assert.equal(api.parsePhpSettings(answer({ raised_by_ai: bad })), undefined, JSON.stringify(bad));
   }
 });

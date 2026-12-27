@@ -312,6 +312,7 @@ type WebsitePHPRaised struct {
 	To         string                   `json:"to"`
 	At         string                   `json:"at" doc:"RFC 3339."`
 	Because    string                   `json:"because" doc:"What PHP wrote in the website's error log."`
+	Also       string                   `json:"also,omitempty" doc:"What else was saved with the raise: a memory_limit above the website's memory cannot be sent again, so that memory was saved in its place."`
 	CanPutBack bool                     `json:"can_put_back" doc:"Whether this session is an admin's own, which may put it back."`
 	PutBack    []WebsitePHPSettingInput `json:"put_back" doc:"With can_put_back: the settings that undo it, which this route takes with the revision answered here. Empty otherwise, and when undoing it leaves nothing set."`
 }
@@ -331,13 +332,18 @@ func (a *AIHelpAuto) raised(ctx context.Context, view hostaccounts.PHPSettingsVi
 		if c.Undone || panel[c.Setting] != c.To || slices.ContainsFunc(out, func(r WebsitePHPRaised) bool { return r.Name == c.Setting }) {
 			continue
 		}
-		r := WebsitePHPRaised{Name: c.Setting, From: c.From, To: c.To, At: c.At.Format(time.RFC3339), Because: aiauto.Said(c.Setting, c.From), PutBack: []WebsitePHPSettingInput{}}
+		r := WebsitePHPRaised{Name: c.Setting, From: c.From, To: c.To, At: c.At.Format(time.RFC3339), Because: aiauto.Said(c.Setting, c.From), Also: aiAutoMemorySaid(c), PutBack: []WebsitePHPSettingInput{}}
 		if admitted && !p.Restricted() && p.TokenID == "" {
 			r.CanPutBack = true
 			for _, name := range hostaccounts.PHPSettingNames {
 				value := panel[name]
 				if name == c.Setting {
 					value = c.Before
+				}
+				// Saved when the website had more memory: what it has now is
+				// all it gets, and all the route takes.
+				if most := hostaccounts.MemoryLimitMax(view.MemoryMiB); name == "memory_limit" && value != "" && hostaccounts.PHPSettingOver(name, value, most) {
+					value = most
 				}
 				if value != "" {
 					r.PutBack = append(r.PutBack, WebsitePHPSettingInput{Name: name, Value: value})

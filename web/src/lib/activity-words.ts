@@ -381,6 +381,8 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
   }
   // A limit AI help raised: which, and from what to what.
   if (e.ids.setting && e.ids.from && e.ids.to) out.push({ kind: "named", label: e.ids.setting, value: `from ${e.ids.from} to ${e.ids.to}` });
+  // Saved with it: the memory_limit was above the website's memory.
+  if (e.ids.setting && e.ids.memory) out.push({ kind: "named", label: "memory_limit", value: `from ${e.ids.memory} to the website's memory` });
   return out;
 }
 

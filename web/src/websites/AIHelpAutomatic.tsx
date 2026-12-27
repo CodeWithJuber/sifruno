@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { AIHelpError, agreement, automaticRoute, automaticTitle, getAutomatic, turnedOnBy, turnOffAutomatic, turnOnAutomatic, whatFailed } from "@/lib/aihelp-api";
 import type { Automatic, AutomaticLimit, LimitName } from "@/lib/aihelp-api";
 import { when } from "@/lib/alerts-api";
-import { checkValue, normalizeValue, overLimit, putBackSentence, raisedLead, raisedWhy, ruleOf, savePhpSettings, valueText } from "@/lib/php-settings-api";
+import { checkValue, normalizeValue, overLimit, putBackSentence, putBackTo, raisedLead, raisedWhy, ruleOf, savePhpSettings, valueText } from "@/lib/php-settings-api";
 import type { PhpSettings, RaisedByAI } from "@/lib/php-settings-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
@@ -50,9 +50,10 @@ export function RaisedByAIHelp({ site, view, blocked, onSaved, onStale, announce
       <Sparkles aria-hidden="true" />
       <AlertDescription className="flex min-w-0 flex-col gap-3 text-foreground">
         <div className="wrap-anywhere"><span className="font-medium">{raisedLead(r)}</span> on <time dateTime={r.at}>{when(r.at)}</time>, {raisedWhy(r)}</div>
+        {r.also && <div className="text-muted-foreground wrap-anywhere" data-testid="ai-raised-also">{r.also}</div>}
         {r.can_put_back && !blocked && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button type="button" variant="outline" size="sm" disabled={Boolean(c.busy)} focusableWhenDisabled onClick={() => void back(r)} data-testid="ai-put-back">
-            {c.busy === r.name ? spinner : <Undo2 className="rtl:-scale-x-100" aria-hidden="true" />}{c.busy === r.name ? "Putting it back…" : "Put it back"}<span className="sr-only">: {r.name} to {r.from}</span>
+            {c.busy === r.name ? spinner : <Undo2 className="rtl:-scale-x-100" aria-hidden="true" />}{c.busy === r.name ? "Putting it back…" : "Put it back"}<span className="sr-only">: {r.name} to {putBackTo(r)}</span>
           </Button>
           <span className="text-sm text-muted-foreground">This also stops AI help from raising limits on this website by itself.</span>
         </div>}

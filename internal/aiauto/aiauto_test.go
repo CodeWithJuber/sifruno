@@ -25,7 +25,7 @@ func agreement(domain string) Agreement {
 	return Agreement{Domain: domain, By: "amina", Service: "api.example.test", Revision: 3, Ceilings: map[string]string{"memory_limit": "512M"}}
 }
 func raise(from, to string) Change {
-	return Change{Setting: "memory_limit", From: from, To: to, Revision: 7}
+	return Change{Setting: "memory_limit", From: from, To: to, Set: map[string]string{"memory_limit": to}, Revision: 7}
 }
 func open(t *testing.T, dir string, c *clock) *Store {
 	t.Helper()
@@ -400,7 +400,7 @@ func TestThreeRaisesOfOneLimit(t *testing.T) {
 	for _, setting := range Limits {
 		for n := range RaisesPerLimit {
 			change := raise("100", fmt.Sprint(200+n))
-			change.Setting = setting
+			change.Setting, change.Set = setting, map[string]string{setting: change.To}
 			if err := s.Begin(site, turn, change); err != nil {
 				t.Fatal(err)
 			}

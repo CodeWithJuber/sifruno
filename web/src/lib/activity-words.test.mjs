@@ -232,6 +232,8 @@ test("a limit AI help raised by itself names no person, and says which limit", (
   assert.equal(aw.who(raised), "AI help");
   assert.equal(aw.what(raised), "Raised a website's PHP limit by itself");
   assert.deepEqual(aw.targets(raised, domains).map(aw.targetText), ["bakery.example.com", "memory_limit from 128M to 256M"]);
+  const both = { ...raised, ids: { ...raised.ids, setting: "post_max_size", from: "8M", to: "64M", memory: "512M" } };
+  assert.deepEqual(aw.targets(both, domains).map(aw.targetText), ["bakery.example.com", "post_max_size from 8M to 64M", "memory_limit from 512M to the website's memory"]);
   // Who turned it on is a line of its own, a person's.
   const on = entry({ admin: "amina", operation: "set-website-ai-help-automatic", variant: "on", route: "/api/v1/ai-help/websites/{account_id}/automatic", ids: { account_id: siteId, service: "api.anthropic.com" } });
   assert.equal(aw.who(on), "Admin amina");

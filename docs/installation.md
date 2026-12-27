@@ -462,6 +462,8 @@ For one website at a time, an admin can let the panel raise a PHP limit when the
 
 PHP writes nothing to the log when a file is larger than `upload_max_filesize`, so that limit is never raised by itself. Nor is the PHP version ever changed.
 
+One other setting can be saved with a raise: a `memory_limit` from a time when the website had more memory than now. The server takes no such value any more, so the website's memory is saved in its place, which is what PHP had already. The note on the website's page, Activity and the alert say so.
+
 **The most it can do.** For one website: 3 requests and one raise in 24 hours. For the whole server: 20 requests and 5 raises in 24 hours, and together with **Send** no more than 20 requests an hour. After 3 raises of the same limit, the next time PHP hits it the panel stops for that website and says so. It can be on for at most 200 websites.
 
 **You are told.** Activity has a line for each raise and each stop, by "AI help", and one for each admin who turned it on or off. A request that led to no raise is not in Activity: the website's **PHP settings** count the requests of the last 24 hours and say what came of the last one. A raise is among the alerts for a day, and so goes to your email or webhook if you set those up; the message a day later that it is resolved means only that a day has passed. The website's **PHP settings** say what was raised, from what to what, when and why. Its customer sees that too.

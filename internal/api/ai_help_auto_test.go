@@ -696,7 +696,7 @@ func TestAIHelpAutomaticRestartNeverChangesTwice(t *testing.T) {
 		r.list.Failed(r.id, aiauto.ResultNotChanged) // the clock of settle is the real one: begin it again in the past
 		r.at = r.at.Add(-3 * aiauto.Day)
 		e, _ := r.list.Get(r.id)
-		if err := r.list.Begin(r.id, e.Turn, aiauto.Change{Setting: "memory_limit", From: "128M", To: "256M", Revision: r.page(r.id).Revision}); err != nil {
+		if err := r.list.Begin(r.id, e.Turn, aiauto.Change{Setting: "memory_limit", From: "128M", To: "256M", Set: map[string]string{"memory_limit": "256M"}, Revision: r.page(r.id).Revision}); err != nil {
 			t.Fatal(err)
 		}
 		r.round()
@@ -719,6 +719,27 @@ func TestAIHelpAutomaticRestartNeverChangesTwice(t *testing.T) {
 		if entries := r.recorded("set-website-php-settings"); len(entries) != 1 {
 			t.Fatalf("%+v", entries)
 		}
+	})
+	t.Run("it was made, and another setting was changed past the panel", func(t *testing.T) {
+		r, lost := start(true)
+		r.o.Accounts = lost.aiActBroker
+		r.start()
+		accounts, _ := r.broker.List(context.Background())
+		for _, a := range accounts {
+			if a.ID != r.id {
+				continue
+			}
+			set := []hostaccounts.PHPSettingInput{{Name: "memory_limit", Value: "256M"}, {Name: "max_input_vars", Value: "2000"}}
+			if _, err := r.broker.SetPHPSettings(context.Background(), r.id, hostaccounts.PHPSettingsInput{Settings: set, ExpectedRevision: a.Revision, Reason: "by hand"}, "root"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.round()
+		if entries := r.recorded("set-website-php-settings"); len(entries) != 1 || entries[0].Actor != "ai-help" {
+			t.Fatalf("the raise is not told: %+v", entries)
+		}
+		r.round()
+		r.stopped("and that was a person", aiauto.StopHand)
 	})
 	t.Run("somebody else changed it instead", func(t *testing.T) {
 		r, lost := start(false)
@@ -1002,4 +1023,162 @@ func TestAIHelpAutomaticClockPutBack(t *testing.T) {
 	}
 	r.want("a clock that was put back", aiauto.RaisesPerLimit, aiauto.RaisesPerLimit)
 	r.stopped("the fourth time", aiauto.StopStillHit)
+}
+
+const postHit = "PHP Warning:  Unknown: POST Content-Length of 209715200 bytes exceeds the limit of 8388608 bytes in Unknown on line 0"
+
+func (r *autoRig) save(want int, set ...string) string {
+	r.t.Helper()
+	settings := []map[string]string{}
+	for _, s := range set {
+		name, value, _ := strings.Cut(s, "=")
+		settings = append(settings, map[string]string{"name": name, "value": value})
+	}
+	return r.do("POST", "/api/v1/websites/sites/"+r.id+"/php-settings", map[string]any{"settings": settings, "expected_revision": r.page(r.id).Revision}, want)
+}
+
+func (r *autoRig) has(want ...string) {
+	r.t.Helper()
+	got := []string{}
+	for _, s := range r.broker.panel[r.id] {
+		got = append(got, s.Name+"="+s.Value)
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		r.t.Fatalf("the website's page has %v, want %v", got, want)
+	}
+}
+
+func (r *autoRig) putBack(setting string) {
+	r.t.Helper()
+	for _, raised := range r.page(r.id).RaisedByAI {
+		if raised.Name != setting {
+			continue
+		}
+		if !raised.CanPutBack {
+			r.t.Fatalf("no way back: %+v", raised)
+		}
+		set := []string{}
+		for _, s := range raised.PutBack {
+			set = append(set, s.Name+"="+s.Value)
+		}
+		r.save(200, set...)
+		return
+	}
+	r.t.Fatalf("%s is not told as raised", setting)
+}
+
+func (r *autoRig) alerts(at time.Time) []string {
+	r.t.Helper()
+	findings, err := r.auto.Check().Run(context.Background(), at)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	out := []string{}
+	for _, f := range findings {
+		out = append(out, f.Title+": "+f.Detail)
+	}
+	return out
+}
+
+func TestAIHelpAutomaticSavedMemoryAboveTheWebsites(t *testing.T) {
+	start := func(t *testing.T, lost bool) *autoRig {
+		r := newAutoRig(t)
+		r.broker.panel[r.id] = []olsweb.PHPSetting{{Name: "memory_limit", Value: "512M"}}
+		r.broker.memory = 256
+		if lost {
+			r.o.Accounts = &lostAnswer{aiActBroker: aiActBroker{r.broker, r.tools}, made: true}
+			r.start()
+		}
+		r.reply = func(tag string) string { return tag + " post_max_size 64M" }
+		r.turnOn(r.id, map[string]string{"post_max_size": "128M"})
+		r.round()
+		r.want("nothing happened yet", 0, 0)
+		if e, _ := r.list.Get(r.id); !e.On {
+			t.Fatalf("stopped although nobody changed anything: %+v", e.Stopped)
+		}
+		r.log(r.id, postHit)
+		r.round()
+		r.want("a form post too large", 1, 1)
+		r.has("memory_limit=256M", "post_max_size=64M")
+		return r
+	}
+	for name, lost := range map[string]bool{"it answers": false, "its answer is lost": true} {
+		t.Run(name, func(t *testing.T) {
+			r := start(t, lost)
+			if lost {
+				if len(r.recorded("set-website-php-settings")) != 0 {
+					t.Fatal("told before it is known")
+				}
+				r.o.Accounts = aiActBroker{r.broker, r.tools}
+				r.start()
+			}
+			r.round()
+			r.round()
+			if e, _ := r.list.Get(r.id); !e.On || e.Pending != nil || len(e.Changes) != 1 {
+				t.Fatalf("%+v, stopped %+v", e, e.Stopped)
+			}
+			entries := r.recorded("set-website-php-settings")
+			if len(entries) != 1 {
+				t.Fatalf("%+v", entries)
+			}
+			wantEntry(t, entries[0], "ai-help", false, "set-website-php-settings", map[string]string{"account_id": r.id, "domain": "example.com", "setting": "post_max_size", "from": "8M", "to": "64M", "memory": "512M"}, 200)
+			const said = "memory_limit was saved as 512M"
+			if got := r.alerts(r.at); len(got) != 1 || !strings.Contains(got[0], said) {
+				t.Fatalf("the alert does not say what else was saved: %q", got)
+			}
+			if got := r.do("GET", "/api/v1/websites/sites/"+r.id+"/php-settings", nil, 200); !strings.Contains(got, said) {
+				t.Fatalf("the page does not say what else was saved: %s", got)
+			}
+			// A person's change still ends it.
+			r.save(200, "memory_limit=256M", "post_max_size=96M")
+			r.stopped("a person's change", aiauto.StopHand)
+		})
+	}
+	// A raise that saves nothing else says nothing of it.
+	r := newAutoRig(t)
+	r.broker.panel[r.id] = []olsweb.PHPSetting{{Name: "memory_limit", Value: "256M"}}
+	r.reply = func(tag string) string { return tag + " post_max_size 64M" }
+	r.turnOn(r.id, map[string]string{"post_max_size": "128M"})
+	r.log(r.id, postHit)
+	r.round()
+	r.want("raised", 1, 1)
+	if entries := r.recorded("set-website-php-settings"); len(entries) != 1 || entries[0].IDs["memory"] != "" {
+		t.Fatalf("%+v", entries)
+	}
+	if got := r.alerts(r.at); len(got) != 1 || strings.Contains(got[0], "memory_limit") {
+		t.Fatal(got)
+	}
+}
+
+func TestAIHelpAutomaticPutBackWithLessMemory(t *testing.T) {
+	r := newAutoRig(t)
+	r.broker.panel[r.id] = []olsweb.PHPSetting{{Name: "memory_limit", Value: "384M"}}
+	r.reply = func(tag string) string { return tag + " memory_limit 512M" }
+	r.turnOn(r.id, memoryOnly)
+	r.log(r.id, memoryHit(1, 384*mib))
+	r.round()
+	r.want("raised", 1, 1)
+	r.broker.memory = 256
+	r.putBack("memory_limit")
+	r.has("memory_limit=256M")
+	if page := r.page(r.id); len(page.RaisedByAI) != 0 {
+		t.Fatalf("still told as raised: %+v", page.RaisedByAI)
+	}
+	// Another limit was raised, and memory_limit only came with it.
+	r = newAutoRig(t)
+	r.broker.panel[r.id] = []olsweb.PHPSetting{{Name: "memory_limit", Value: "512M"}}
+	r.reply = func(tag string) string { return tag + " post_max_size 64M" }
+	r.turnOn(r.id, map[string]string{"post_max_size": "128M"})
+	r.log(r.id, postHit)
+	r.round()
+	r.want("raised", 1, 1)
+	r.broker.memory = 256
+	r.round()
+	if e, _ := r.list.Get(r.id); !e.On {
+		t.Fatalf("less memory is taken for a person's change: %+v", e.Stopped)
+	}
+	r.putBack("post_max_size")
+	r.has("memory_limit=256M")
 }

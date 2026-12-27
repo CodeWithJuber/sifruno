@@ -300,12 +300,16 @@ catch-up)
   ;;
 stop-second)
   podman stop -t 10 "$BOX" >/dev/null || fail "the second machine stops"
+  # The network around a dev VM may answer DNS questions to any address, also
+  # one that nobody has. A machine that is off says nothing.
+  ip route replace blackhole "$SECOND/32" || fail "no one answers in the second machine's place"
   check "the first server goes on answering" answers 127.0.0.1 "$A_DOMAIN" A "$FIRST"
   drive dns-set --id "$A_ID" --revision "$A_REV" --serial "$(serial_of "$A_ID")" --name while-off --type A --ttl 60 --value 203.0.113.81 >/dev/null || fail "the broker adds a record while the second is off"
   # PowerDNS gives up telling of it after about 35 seconds.
   sleep 60
   ;;
 start-second)
+  ip route del blackhole "$SECOND/32"
   podman start "$BOX" >/dev/null || fail "the second machine starts"
   boot_wait
   within 360 "the record changed while it was off arrives" answers "$SECOND" "while-off.$A_DOMAIN" A 203.0.113.81
@@ -337,6 +341,7 @@ end)
 cleanup)
   pkill -x sifruno
   systemctl stop sifruno-broker-proof 2>/dev/null
+  ip route del blackhole "$SECOND/32" 2>/dev/null
   remove_box
   podman rmi sif-dns2-box >/dev/null 2>&1
   # PowerDNS goes back to what proof.sh dns leaves.

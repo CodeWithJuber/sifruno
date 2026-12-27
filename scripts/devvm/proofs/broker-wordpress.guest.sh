@@ -127,13 +127,14 @@ echo "## 5. The site serves WordPress"
 ok=no
 first=$(date +%s)
 for _ in $(seq 1 300); do
-  if page / | grep -q 'Sifruno WordPress proof'; then ok=yes; break; fi
+  if grep -q 'Sifruno WordPress proof' <<<"$(page /)"; then ok=yes; break; fi
   sleep 2
 done
 echo "  first page after $(( $(date +%s) - first )) s"
 check "the home page carries the site title" test "$ok" = yes
 check "wp-login.php answers 200" test "$(code /wp-login.php)" = 200
-check "wp-config.php is not served as text" bash -c "! page /wp-config.php | grep -q DB_PASSWORD"
+config_text="$(page /wp-config.php)"
+check "wp-config.php answers, and not as text" bash -c '[ "$1" != 000 ] && ! grep -q DB_PASSWORD <<<"$2"' - "$(code /wp-config.php)" "$config_text"
 
 echo
 echo "## 6. A second install into the same site is refused and changes nothing"

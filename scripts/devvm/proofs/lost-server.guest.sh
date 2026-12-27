@@ -63,7 +63,7 @@ secret() { head -c 18 /dev/urandom | base64 | tr -d '/+=' | head -c 20; }
 serves() { # serves TEXT: the website's home page holds it, within 5 minutes
   local _
   for _ in $(seq 1 150); do
-    curl -s -H "Host: $DOMAIN" http://127.0.0.1/ | grep -qF "$1" && return 0
+    grep -qF "$1" <<<"$(curl -s -H "Host: $DOMAIN" http://127.0.0.1/)" && return 0
     sleep 2
   done
   return 1
@@ -111,8 +111,16 @@ works() { # works DB TEXT: the procedure adds a note, the trigger logs it, the v
 one_password() { # one_password USER: it signs in one way only
   test "$(sql "SELECT COUNT(*) FROM mysql.global_priv WHERE User='$1' AND JSON_LENGTH(JSON_EXTRACT(Priv, '\$.auth_or')) > 1")" = 0
 }
+# The broker empties its trash after a delete has answered.
+empty_trash() {
+  local _
+  for _ in $(seq 1 180); do [ -z "$(ls -A /home/.sifruno-trash 2>/dev/null)" ] && return 0; sleep 2; done
+  return 1
+}
 cleanup() {
   systemctl stop sifruno-broker-proof 2>/dev/null
+  # Its state goes, so the next broker here is a new one: it wants /home empty.
+  rmdir /home/.sifruno-trash 2>/dev/null
   rm -rf -- "$WORK" "$PANEL" "$REPO" "$FETCHED" "$OLD_STATE" "$NEW_STATE" "$COPY"
 }
 
@@ -210,8 +218,7 @@ echo
 echo "## 4. The server is lost"
 drive delete --id "$old_id" --revision "$old_rev" --reason 'Lost' >/dev/null || fail "the website goes"
 sql "DROP DATABASE IF EXISTS \`$OLD_DB\`; DROP USER IF EXISTS '$OLD_DB'@'localhost'"
-# The broker empties its trash after the delete has answered.
-for _ in $(seq 1 180); do [ -z "$(ls -A /home/.sifruno-trash 2>/dev/null)" ] && break; sleep 2; done
+empty_trash
 systemctl stop sifruno-broker-proof
 rm -rf -- "$OLD_STATE" "$COPY"
 rmdir /home/.sifruno-trash 2>/dev/null
@@ -276,6 +283,7 @@ check "the new broker starts again" start_broker "$NEW_STATE"
 drive delete --id "$new_id" --revision "$new_rev" --reason 'Remove the proof site' >/dev/null || fail "the website is deleted"
 sql "DROP DATABASE IF EXISTS \`$NEW_DB\`; DROP USER IF EXISTS '$NEW_DB'@'localhost'"
 check "the Linux user is gone" bash -c "! getent passwd $NEW"
+check "the broker emptied its trash" empty_trash
 
 echo
 if [ "$fails" -eq 0 ]; then echo "All checks passed."; else echo "$fails check(s) failed."; exit 1; fi

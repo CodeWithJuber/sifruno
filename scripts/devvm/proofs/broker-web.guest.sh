@@ -67,7 +67,7 @@ check "the broker wrote the vhost config (0600)" bash -c "[ \"\$(stat -c %a $vho
 check "the server fragment names the vhost" grep -q "$(basename "$vhost")" "$LSWS/conf/sifruno.conf"
 ok=no
 for _ in $(seq 1 120); do
-  if curl -s -H "Host: $DOMAIN" http://127.0.0.1/ | grep -q "php 42 as $SITE_USER"; then ok=yes; break; fi
+  if grep -q "php 42 as $SITE_USER" <<<"$(curl -s -H "Host: $DOMAIN" http://127.0.0.1/)"; then ok=yes; break; fi
   sleep 2
 done
 check "the page is served for $DOMAIN, PHP running as $SITE_USER" test "$ok" = yes

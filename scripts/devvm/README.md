@@ -58,7 +58,11 @@ The panel shell proof drives the panel in the VM with a browser on the host, so 
 scripts/devvm/proof.sh panel-shell
 ```
 
-`proof.sh` prints PASS or FAIL for each check, saves the transcript under `artifacts/devvm/` and exits non-zero if anything failed. When you are finished:
+`proof.sh` prints PASS or FAIL for each check, saves the transcript under `artifacts/devvm/` and exits non-zero if anything failed.
+
+When you write a check, read the whole answer first and search it after: `grep -qF "$text" <<<"$(curl -s "$url")"`. The proofs run with `pipefail`, and `curl -s "$url" | grep -qF "$text"` fails there on a page longer than the pipe holds (64 KB): `grep` stops at the first match, `curl` cannot write the rest, and the pipe counts as failed although the text was there.
+
+When you are finished:
 
 ```bash
 scripts/devvm/vm.sh destroy

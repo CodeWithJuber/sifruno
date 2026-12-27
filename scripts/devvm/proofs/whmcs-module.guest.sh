@@ -97,7 +97,7 @@ cleanup() {
   trap '' INT TERM HUP
   if [ -s "$secrets/cookies" ]; then
     for _ in $(seq 1 90); do jobs_running || break; sleep 10; done
-    if ! api GET /api/v1/websites/sites | grep -q '"sites"'; then
+    if ! grep -q '"sites"' <<<"$(api GET /api/v1/websites/sites)"; then
       echo "FAIL  the panel did not list its websites; delete $domain and $other before the next proof"
       status=1
     fi

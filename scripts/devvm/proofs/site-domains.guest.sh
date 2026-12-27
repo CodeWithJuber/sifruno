@@ -56,11 +56,11 @@ answer() { # answer HOST PATH: the status and Location of one plain http request
   curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $1" "http://127.0.0.1$2"
 }
 serves() { # serves HOST: the site's own page over http
-  curl -s -H "Host: $1" http://127.0.0.1/ | grep -q "$PROOF_TEXT"
+  grep -q "$PROOF_TEXT" <<<"$(curl -s -H "Host: $1" http://127.0.0.1/)"
 }
 wait_serves() { local _; for _ in $(seq 1 90); do serves "$1" && return 0; sleep 2; done; return 1; }
 serves_https() { # serves_https HOST: the site's own page over https, trusting only Pebble's root
-  curl -s --resolve "$1:443:127.0.0.1" --cacert "$WORK/pebble-root.pem" "https://$1/" | grep -q "$PROOF_TEXT"
+  grep -q "$PROOF_TEXT" <<<"$(curl -s --resolve "$1:443:127.0.0.1" --cacert "$WORK/pebble-root.pem" "https://$1/")"
 }
 wait_serves_https() { local _; for _ in $(seq 1 90); do serves_https "$1" && return 0; sleep 2; done; return 1; }
 wait_answer() { local _; for _ in $(seq 1 90); do [ "$(answer "$1" "$2")" = "$3" ] && return 0; sleep 2; done; return 1; }

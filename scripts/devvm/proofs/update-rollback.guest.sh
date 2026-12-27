@@ -33,7 +33,7 @@ drive() { runuser -u sifpanel -- "$BIN/brokerdrive" --socket "$SOCKET" "$@"; }
 running() { systemctl is-active --quiet sifruno && systemctl is-active --quiet sifruno-broker; }
 answers() { curl -q --noproxy '*' --max-time 10 -fsS -o /dev/null http://127.0.0.1:8080/; }
 version() { "$INSTALLED/bin/sifruno" --version; }
-known() { drive list | grep -q "\"username\": \"$1\""; }
+known() { grep -q "\"username\": \"$1\"" <<<"$(drive list)"; }
 account() { drive list | python3 -c "import json,sys; print(*next((a['id'], a['revision']) for a in json.load(sys.stdin) if a['username'] == '$1'))"; }
 remove() {
   local id rev

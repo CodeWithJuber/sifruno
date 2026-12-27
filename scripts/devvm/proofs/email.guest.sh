@@ -74,7 +74,7 @@ password() { # password NAME: a new password in a file the panel's user reads
 arrives() {
   local _
   for _ in $(seq 1 20); do
-    client read "$1" "$2" 2>/dev/null | grep -qF -- "$3" && return 0
+    grep -qF -- "$3" <<<"$(client read "$1" "$2" 2>/dev/null)" && return 0
     sleep 3
   done
   return 1

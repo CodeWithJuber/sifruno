@@ -47,7 +47,7 @@ last_restart() { restart_lines "$1" | tail -n 1 | awk '{print int($1)}'; }
 wait_body() {
   local deadline=$(($(date +%s) + $3))
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    if curl -s -H "Host: $DOMAIN" "http://127.0.0.1$1" | grep -qF "$2"; then return 0; fi
+    if grep -qF "$2" <<<"$(curl -s -H "Host: $DOMAIN" "http://127.0.0.1$1")"; then return 0; fi
     sleep 1
   done
   return 1

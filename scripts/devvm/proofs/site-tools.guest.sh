@@ -71,7 +71,7 @@ rev="$(printf '%s' "$created" | revision)"
 runuser -u "$SITE_USER" -- sh -c "printf '%s\n' '<?php echo \"site tools proof\";' > /home/$SITE_USER/public_html/index.php && head -c 102400 /dev/urandom > /home/$SITE_USER/public_html/blob.bin"
 live="$(drive web --id "$id" --revision "$rev" --php 8.3 --quota-mib 200 --reason 'Go live')" || fail "the site goes live"
 rev="$(printf '%s' "$live" | revision)"
-serves() { curl -s -H "Host: $DOMAIN" http://127.0.0.1/ | grep -q 'site tools proof'; }
+serves() { grep -q 'site tools proof' <<<"$(curl -s -H "Host: $DOMAIN" http://127.0.0.1/)"; }
 check "the site serves" wait_for 300 serves
 
 echo
@@ -101,7 +101,7 @@ echo
 echo "## 4. The access log tail shows a request just made"
 probe="/proof-tail-${RUNID}"
 echo "  GET $probe answered $(code "$probe")"
-tail_has() { drive log --id "$id" --kind access | grep -q "$probe"; }
+tail_has() { grep -q "$probe" <<<"$(drive log --id "$id" --kind access)"; }
 check "the tail holds the request" wait_for 60 tail_has
 check "the error log tail reads" drive log --id "$id" --kind error
 

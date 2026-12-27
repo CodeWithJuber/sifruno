@@ -179,7 +179,7 @@ drive wordpress --id "$id" --revision "$rev" --title "$TITLE" --admin-user proof
   { sed 's/^/  broker answered: /' "$WORK/install.err"; fail "the broker installs WordPress"; }
 ok=no
 for _ in $(seq 1 300); do
-  if page / | grep -qF "$TITLE"; then ok=yes; break; fi
+  if grep -qF "$TITLE" <<<"$(page /)"; then ok=yes; break; fi
   sleep 2
 done
 check "the site serves its title before the backup" test "$ok" = yes
@@ -241,10 +241,18 @@ echo
 echo "## 8. The site is back"
 ok=no
 for _ in $(seq 1 150); do
-  if page / | grep -qF "$TITLE"; then ok=yes; break; fi
+  if grep -qF "$TITLE" <<<"$(page /)"; then ok=yes; break; fi
   sleep 2
 done
 check "the site serves its title again" test "$ok" = yes
+if [ "$ok" = no ]; then
+  # What it answered instead, for whoever reads the transcript.
+  curl -s -i -H "Host: $DOMAIN" http://127.0.0.1/ | head -c 1500 | sed 's/^/  it answered: /'
+  echo
+  echo "  /index.php: $(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: $DOMAIN" http://127.0.0.1/index.php)"
+  echo "  /?x: $(curl -s -H "Host: $DOMAIN" "http://127.0.0.1/?x=$RUNID" | grep -cF "$TITLE") line(s) with the title"
+  ls -la "/home/$SITE_USER/public_html" | sed 's/^/  /'
+fi
 check "wp_options is back" bash -c "mysql --protocol=socket -uroot -N -e 'SHOW TABLES' $DB | grep -qx wp_options"
 check "the restored files belong to the site user" test "$(stat -c %U "/home/$SITE_USER/public_html/wp-load.php")" = "$SITE_USER"
 check "wp-config.php is the site user's and mode 0600 again" test "$(stat -c '%U %a' "/home/$SITE_USER/public_html/wp-config.php")" = "$SITE_USER 600"

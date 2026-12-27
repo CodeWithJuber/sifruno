@@ -127,7 +127,7 @@ BOXFILE
   podman cp "$BIN/nameserver.sh" "$BOX:/root/nameserver.sh"
 }
 boot_wait() { within 120 "the second machine booted" bash -c "podman exec $BOX systemctl is-system-running | grep -qE 'running|degraded'"; }
-listed() { in_box runuser -u pdns -- pdnsutil catalog list-members "$CATALOG" 2>/dev/null | grep -qx "$1\.\?"; }
+listed() { grep -qx "$1\.\?" <<<"$(in_box runuser -u pdns -- pdnsutil catalog list-members "$CATALOG" 2>/dev/null)"; }
 key_file() { # a dig -k file with the transfer key, or with another secret
   local f
   f="$(mktemp)"

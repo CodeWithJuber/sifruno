@@ -262,12 +262,13 @@ UNIT
 }
 
 # put OWNER MODE TARGET: TARGET becomes stdin's content, when it is not so
-# already; CHANGED says whether anything was written.
+# already; CHANGED says whether anything was written. A
+# small AlmaLinux 9 has no cmp, so the two are compared by their checksums.
 put() {
   local tmp
   tmp="$(mktemp)"
   cat > "$tmp"
-  if [ -L "$3" ] || ! cmp -s "$tmp" "$3" || [ "$(stat -c '%U:%G %a' "$3")" != "$1 ${2#0}" ]; then
+  if [ -L "$3" ] || [ ! -f "$3" ] || [ "$(sha256sum < "$tmp")" != "$(sha256sum < "$3")" ] || [ "$(stat -c '%U:%G %a' "$3")" != "$1 ${2#0}" ]; then
     install -D -o "${1%:*}" -g "${1#*:}" -m "$2" "$tmp" "$3"
     CHANGED=yes
     echo "wrote $3"

@@ -34,6 +34,11 @@ type Principal struct {
 	AccessKey                 bool
 	// LookToken says the token may only look (tokens.go).
 	LookToken bool
+	// Session is the handle of the admin's session that made the request, for
+	// what must end with that session (AdminSessionLives). It is the one the
+	// list of sessions shows, never the cookie's. It is empty for a token and
+	// for a restricted principal.
+	Session string
 	// Makes is what an admin lets a reseller's own login make, or the one an
 	// admin views (reseller_websites.go). It is empty for every other login.
 	// Since is when Login was made: one that gets the same name after it was
@@ -114,6 +119,25 @@ func (m *Manager) StillReaches(p Principal, accountID string) bool {
 	return found && slices.Contains(owner.Websites, accountID)
 }
 
+// AdminSessionLives reports whether the session with this handle
+// (Principal.Session) is still signed in and still an admin's own: not ended,
+// timed out or lost with its admin, and not viewing the panel as a customer.
+// Asking is not a use of the session, so it does not keep it from timing out.
+func (m *Manager) AdminSessionLives(handle string) bool {
+	if !validManagementID(handle) {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.pruneLocked()
+	for _, a := range m.active {
+		if a.managementID == handle {
+			return !a.customer && a.viewAs == ""
+		}
+	}
+	return false
+}
+
 // SetLoginEnded sets what is called when a login loses what it has open: it
 // was reset, turned off or removed, lost a website or has a new password. It
 // gets the login as Principal.SignedInAs names it, after the change is saved
@@ -153,7 +177,7 @@ func (m *Manager) principalFor(a activeSession) (Principal, bool) {
 		}
 		return Principal{Actor: "admin:" + admin + " as customer:" + a.viewAs, Customer: a.viewAs, Login: a.viewAs, Websites: slices.Clone(customers.Customers[i].Websites), Admin: a.username, AccessKey: a.username == "", Makes: customers.Customers[i].makes(), Since: customers.Customers[i].CreatedAt}, true
 	default:
-		return Principal{Actor: "local-operator", Admin: a.username, AccessKey: a.username == ""}, true
+		return Principal{Actor: "local-operator", Admin: a.username, AccessKey: a.username == "", Session: a.managementID}, true
 	}
 }
 

@@ -1962,58 +1962,65 @@ RewriteRule ^/?(config\.inc\.php|composer\.(json|lock)|package\.json|yarn\.lock|
 CONF
 }
 
-# phpMyAdmin's OpenLiteSpeed config: the fragment, its vhost, the include
-# line in httpd_config.conf (backup first), a config test that puts the old
-# files back on a new error, and a graceful reload.
-pma_openlitespeed() {
-  local include="include $PMA_OLS_CONF" conf_owner log_owner work before after added name has_include=no
+# ols_own_vhost WHAT CONF VHCONF_DIR LOG_DIR SERVER VHOST: puts a vhost of the
+# installer's own in place: the server-level fragment SERVER, its vhost VHOST,
+# the include line in httpd_config.conf (backup first), a config test that
+# puts the old files back on a new error, and a graceful reload.
+ols_own_vhost() {
+  local what="$1" conf="$2" vhconf_dir="$3" log_dir="$4" include="include $2"
+  local conf_owner log_owner work before after added name has_include=no
   conf_owner="$(stat -c '%U %G' "$LSWS/conf")"
   log_owner="$(stat -c '%U %G' "$LSWS/logs")"
   # Folders as the broker makes a site's: the owner of their parent, 0750.
-  ensure_dir "${conf_owner% *}" "${conf_owner#* }" 0750 "$PMA_VHCONF_DIR"
-  ensure_dir "${log_owner% *}" "${log_owner#* }" 0750 "$PMA_LOG_DIR"
+  ensure_dir "${conf_owner% *}" "${conf_owner#* }" 0750 "$vhconf_dir"
+  ensure_dir "${log_owner% *}" "${log_owner#* }" 0750 "$log_dir"
   grep -qxF "$include" "$OLS_CONF" && has_include=yes
   work="$(mktemp -d)"
-  pma_ols_server > "$work/server.conf"
-  pma_ols_vhost > "$work/vhconf.conf"
-  if [ ! -L "$PMA_OLS_CONF" ] && [ ! -L "$PMA_VHCONF_DIR/vhconf.conf" ] &&
-    cmp -s "$work/server.conf" "$PMA_OLS_CONF" && cmp -s "$work/vhconf.conf" "$PMA_VHCONF_DIR/vhconf.conf" && [ "$has_include" = yes ]; then
+  printf '%s\n' "$5" > "$work/server.conf"
+  printf '%s\n' "$6" > "$work/vhconf.conf"
+  if [ ! -L "$conf" ] && [ ! -L "$vhconf_dir/vhconf.conf" ] &&
+    cmp -s "$work/server.conf" "$conf" && cmp -s "$work/vhconf.conf" "$vhconf_dir/vhconf.conf" && [ "$has_include" = yes ]; then
     rm -rf -- "$work"
     return 0
   fi
   before="$(ols_test_errors)"
-  for name in "$PMA_OLS_CONF" "$PMA_VHCONF_DIR/vhconf.conf"; do
+  for name in "$conf" "$vhconf_dir/vhconf.conf"; do
     if [ -e "$name" ]; then cp -a -- "$name" "$name.old"; fi
   done
   [ -n "$OLS_BACKUP" ] || OLS_BACKUP="$(backup_file "$OLS_CONF")"
   cp -a -- "$OLS_CONF" "$OLS_CONF.old"
-  install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/server.conf" "$PMA_OLS_CONF.new"
-  install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/vhconf.conf" "$PMA_VHCONF_DIR/vhconf.conf.new"
+  install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/server.conf" "$conf.new"
+  install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/vhconf.conf" "$vhconf_dir/vhconf.conf.new"
   rm -rf -- "$work"
-  mv -f -- "$PMA_OLS_CONF.new" "$PMA_OLS_CONF"
-  mv -f -- "$PMA_VHCONF_DIR/vhconf.conf.new" "$PMA_VHCONF_DIR/vhconf.conf"
+  mv -f -- "$conf.new" "$conf"
+  mv -f -- "$vhconf_dir/vhconf.conf.new" "$vhconf_dir/vhconf.conf"
   if [ "$has_include" = no ]; then
     printf '%s\n' "$include" >> "$OLS_CONF"
   fi
-  relabel "$PMA_OLS_CONF" "$PMA_VHCONF_DIR" "$PMA_VHCONF_DIR/vhconf.conf" "$PMA_LOG_DIR" "$OLS_CONF"
+  relabel "$conf" "$vhconf_dir" "$vhconf_dir/vhconf.conf" "$log_dir" "$OLS_CONF"
   after="$(ols_test_errors)"
   added="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
   if [ -n "$added" ]; then
     mv -f -- "$OLS_CONF.old" "$OLS_CONF"
-    for name in "$PMA_OLS_CONF" "$PMA_VHCONF_DIR/vhconf.conf"; do
+    for name in "$conf" "$vhconf_dir/vhconf.conf"; do
       if [ -e "$name.old" ]; then mv -f -- "$name.old" "$name"; else rm -f -- "$name"; fi
     done
     relabel "$OLS_CONF"
     printf '%s\n' "$added" | sed 's/^/  openlitespeed -t:/' >&2
-    die "OpenLiteSpeed's config test reports a new error with phpMyAdmin's vhost, so the installer put the old files back." \
+    die "OpenLiteSpeed's config test reports a new error with $what, so the installer put the old files back." \
       "The installer changes OpenLiteSpeed's config only when OpenLiteSpeed accepts the result; the errors are above." \
       "Fix what they name, check with $LSWS/bin/openlitespeed -t, then run this again."
   fi
-  rm -f -- "$OLS_CONF.old" "$PMA_OLS_CONF.old" "$PMA_VHCONF_DIR/vhconf.conf.old"
+  rm -f -- "$OLS_CONF.old" "$conf.old" "$vhconf_dir/vhconf.conf.old"
   if systemctl is-active --quiet lsws; then
     systemctl reload lsws
   fi
-  changed "OpenLiteSpeed: phpMyAdmin's vhost and its listener on $PMA_LISTEN ($PMA_OLS_CONF, included from $OLS_CONF; backup: $OLS_BACKUP)"
+  changed "OpenLiteSpeed: $what ($conf, included from $OLS_CONF; backup: $OLS_BACKUP)"
+}
+
+pma_openlitespeed() {
+  ols_own_vhost "phpMyAdmin's vhost and its listener on $PMA_LISTEN" "$PMA_OLS_CONF" "$PMA_VHCONF_DIR" "$PMA_LOG_DIR" \
+    "$(pma_ols_server)" "$(pma_ols_vhost)"
 }
 
 step_phpmyadmin() {

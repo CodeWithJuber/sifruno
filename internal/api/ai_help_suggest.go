@@ -190,6 +190,11 @@ func aiHelpSuggest(ctx context.Context, o Options, accountID string, suggested [
 		if !slices.Contains(aihelp.SuggestedLimits, s.Name) || from == "" || !hostaccounts.PHPSettingOver(s.Name, s.Value, from) || !aiHelpAllowed(o, account, s) {
 			continue
 		}
+		// An upload is sent inside a form post: a larger one than the post
+		// may be changes nothing.
+		if post := now.current["post_max_size"]; s.Name == "upload_max_filesize" && post != "" && hostaccounts.PHPSettingOver("post_max_size", s.Value, post) {
+			continue
+		}
 		set := slices.DeleteFunc(slices.Clone(now.panel), func(p hostaccounts.PHPSettingInput) bool { return p.Name == s.Name })
 		set = append(set, hostaccounts.PHPSettingInput{Name: s.Name, Value: s.Value})
 		// The same check the route makes of the whole set.

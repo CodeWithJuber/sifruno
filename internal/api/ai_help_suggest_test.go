@@ -101,6 +101,7 @@ func TestAIHelpSuggestRules(t *testing.T) {
 	want("over the website's memory", offered("memory_limit 1G"), "")
 	want("outside the page's range", offered("max_execution_time 3601", "upload_max_filesize 3G", "max_input_vars 100001"), "")
 	want("not in the list", offered("display_errors 1", "disable_functions 0"), "")
+	want("an upload past PHP's own form post", offered("upload_max_filesize 9M", "post_max_size 16M"), "post_max_size 8M>16M")
 	want("at most three", offered("memory_limit 256M", "max_execution_time 120", "max_input_time 90", "max_input_vars 2000", "upload_max_filesize 4M"), "memory_limit 128M>256M, max_execution_time 45>120, max_input_time 60>90")
 
 	saved, err := limits.Save(phplimits.Limits{"memory_limit": "192M", "max_execution_time": "60"}, 0)

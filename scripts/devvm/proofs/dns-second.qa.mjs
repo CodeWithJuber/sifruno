@@ -61,16 +61,19 @@ async function shows(state, seconds, what) {
 async function shoot(name) {
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     await page.setViewportSize({ width, height });
-    for (const [look, scheme, dir] of [["light", "light", "ltr"], ["dark", "dark", "ltr"], ["rtl", "light", "rtl"]]) {
-      await page.emulateMedia({ colorScheme: scheme });
-      await page.evaluate((dir) => { document.documentElement.dir = dir; scrollTo(0, 0); }, dir);
+    for (const [look, dir] of [["light", "ltr"], ["dark", "ltr"], ["rtl", "rtl"]]) {
+      // The panel's own switch, not the computer's: it sets this class.
+      await page.evaluate(([dark, dir]) => {
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.dir = dir;
+        scrollTo(0, 0);
+      }, [look === "dark", dir]);
       await sleep(600);
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       check(`${name}, ${look}, fits at ${width} px`, wide <= 1, `${wide} px too wide`);
       await page.screenshot({ path: join(outDir, `${width}-${look}-${name}.png`) });
     }
-    await page.evaluate(() => { document.documentElement.dir = "ltr"; });
-    await page.emulateMedia({ colorScheme: "light" });
+    await page.evaluate(() => { document.documentElement.classList.remove("dark"); document.documentElement.dir = "ltr"; });
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 }

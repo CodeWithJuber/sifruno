@@ -218,9 +218,12 @@ run)
   check "without the key: the first server refuses the second machine" refused_axfr in_box bash -c "command -v dig || dnf -y -q install bind-utils >/dev/null; dig +time=3 +tries=1 @$FIRST $A_DOMAIN AXFR"
   second_config --key-file - --dry-run < "$TKEY" | sed 's/^/    /'
   check "--dry-run installs nothing" bash -c "! podman exec $BOX rpm -q pdns"
+  wrong_run="$(head -c 32 /dev/urandom | base64 -w 0 | second_config --key-file - 2>&1)"
+  wrong_status=$?
+  check "a first run with a wrong key fails, and says the list did not arrive" bash -c "[ $wrong_status -ne 0 ] && grep -q 'The list of zones did not arrive' <<<\"\$0\"" "$wrong_run"
   since=$SECONDS
   second_config --key-file - < "$TKEY" 2>&1 | tee /root/dns-second.first-run | grep -E '^(wrote|took|opened|ok:|nameserver)' | sed 's/^/    /'
-  check "it ends by having the list of zones" grep -q '^ok: the list of zones arrived' /root/dns-second.first-run
+  check "the run with the right key after it works, and ends by having the list of zones" grep -q '^ok: the list of zones arrived' /root/dns-second.first-run
   echo "  the first run took $((SECONDS - since)) s"
   within 120 "A's zone is on the second server, with the same serial" in_step "$A_DOMAIN"
   within 120 "B's too" in_step "$B_DOMAIN"
@@ -296,10 +299,14 @@ catch-up)
 stop-second)
   podman stop -t 10 "$BOX" >/dev/null || fail "the second machine stops"
   check "the first server goes on answering" answers 127.0.0.1 "$A_DOMAIN" A "$FIRST"
+  drive dns-set --id "$A_ID" --revision "$A_REV" --serial "$(serial_of "$A_ID")" --name while-off --type A --ttl 60 --value 203.0.113.81 >/dev/null || fail "the broker adds a record while the second is off"
+  # PowerDNS gives up telling of it after about 35 seconds.
+  sleep 60
   ;;
 start-second)
   podman start "$BOX" >/dev/null || fail "the second machine starts"
   boot_wait
+  within 360 "the record changed while it was off arrives" answers "$SECOND" "while-off.$A_DOMAIN" A 203.0.113.81
   within 90 "the second answers again" in_step "$A_DOMAIN"
   ;;
 end)

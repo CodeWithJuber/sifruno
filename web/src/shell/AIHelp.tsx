@@ -103,7 +103,7 @@ export function AIHelpSettings() {
   return <section id="ai-help" aria-labelledby="ai-help-heading" className="flex scroll-mt-20 flex-col gap-4" data-testid="ai-help">
     <div>
       <h2 id="ai-help-heading" tabIndex={-1} className="outline-none">AI help</h2>
-      <div className="mt-1 max-w-prose text-sm text-muted-foreground">A model you choose explains a website's error log. You see the exact text first, and nothing is sent until you press Send. It only reads: nothing on the server is changed.</div>
+      <div className="mt-1 max-w-prose text-sm text-muted-foreground">A model you choose explains a website's error log. You see the exact text first, and nothing is sent until you press Send. It may suggest a change to the website's PHP; nothing is ever changed unless you press Change it.</div>
     </div>
     {read.problem && <ProblemAlert problem={read.problem} onRetry={reload} retrying={read.loading} testId="ai-help-problem" />}
     {!values && !read.problem && <div role="status" aria-label="Loading AI help…"><Skeleton className="h-9 w-full max-w-md" /></div>}

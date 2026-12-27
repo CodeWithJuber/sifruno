@@ -36,6 +36,10 @@
   pass for the other website and set cookies for it. Names below the customer's
   own domains stay free, an admin may still add any, and domains added earlier
   stay as they are. (Needs human review: permissions.)
+- A website's **Errors** log shows what its PHP writes: warnings, fatal errors
+  and `error_log()`. OpenLiteSpeed files those as notices, and Sifruno asked
+  for warnings and up, so they reached only the server's own log. Existing
+  websites get this by themselves after the update.
 - A Nextcloud on a PHP website takes files with names such as `dump.sql` or
   `.config`, and uploads of 100 MiB and more. The web server's rules for hidden
   files and backup copies refused them, though they are a person's own files

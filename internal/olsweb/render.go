@@ -282,7 +282,10 @@ func renderVhost(v site) []byte {
 
 	b.WriteString("\nerrorlog " + pathpkg.Join(logDir, "error.log") + " {\n")
 	kv(&b, "useServer", "0")
-	kv(&b, "logLevel", "WARN")
+	// What PHP writes to its error log is a NOTICE to OpenLiteSpeed
+	// (processErrData in src/http/httpextconnector.cpp, 1.9.6): under WARN
+	// it reached the server's own log only, never the website's.
+	kv(&b, "logLevel", "NOTICE")
 	kv(&b, "rollingSize", "10M")
 	kv(&b, "keepDays", "30")
 	b.WriteString("}\n")

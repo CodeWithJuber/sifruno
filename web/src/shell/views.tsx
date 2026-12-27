@@ -64,7 +64,9 @@ export function DataState({ resource, retry, children }: { resource: Resource<un
       <AlertDescription className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><span>The newest readings did not arrive.</span>
         <Button variant="outline" size="sm" onClick={retry} disabled={resource.loading} focusableWhenDisabled><RefreshCw className={resource.loading ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />{resource.loading ? "Trying…" : "Try again"}</Button></AlertDescription>
     </Alert>}
-    {children}
+    {/* A part that is loaded only now waits in its own place: without this
+        the page around it, already read, would give way to "Loading page". */}
+    <Suspense fallback={<LoadingState label="Loading server readings" />}>{children}</Suspense>
   </>;
 }
 

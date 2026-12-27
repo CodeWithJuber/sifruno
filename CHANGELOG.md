@@ -28,6 +28,8 @@
   confirmed, while the server was making it.
 - **Settings > AI spending** said that paid AI work stops at this month's
   limit. AI help was never counted there, and the page now says so.
+- **Activity** and **Settings** no longer vanish for a moment when they are
+  opened first and their last part is still loading.
 
 ## [0.7.0] - 2026-12-27
 

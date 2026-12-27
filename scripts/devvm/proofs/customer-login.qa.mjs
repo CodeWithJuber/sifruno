@@ -546,6 +546,11 @@ try {
   check("the API refuses the other website like one that does not exist", other.status === 404 && other.text === missing.text, `HTTP ${other.status}`);
   const change = await call(cust, "POST", `/api/v1/websites/sites/${siteB.account_id}/domain-add`, { domain: `grab.${siteB.domain}`, expected_revision: siteB.revision });
   check("a change to the other website is refused", change.status === 404, `HTTP ${change.status}`);
+  // On its own website, under the other one's domain: the revision is the
+  // page's own, so nothing but the name can be what is refused.
+  const mine = JSON.parse((await call(cust, "GET", `/api/v1/websites/sites/${siteA.account_id}`)).text);
+  const inside = await call(cust, "POST", `/api/v1/websites/sites/${siteA.account_id}/domain-add`, { domain: `grab.${siteB.domain}`, expected_revision: mine.revision });
+  check("a domain inside the other website's is refused on the customer's own", inside.status === 409 && inside.text.includes("was not added"), `HTTP ${inside.status} ${inside.text.slice(0, 200)}`);
   for (const [method, url] of [["GET", "/api/v1/server"], ["GET", "/api/v1/accounts"], ["GET", "/api/v1/session/customers"], ["GET", "/api/v1/websites/jobs"], ["POST", `/api/v1/websites/sites/${siteA.account_id}/state`]]) {
     const answer = await call(cust, method, url, method === "POST" ? { state: "suspended", expected_revision: siteA.revision } : undefined);
     check(`the customer cannot use ${method} ${url}`, answer.status === 403, `HTTP ${answer.status}`);

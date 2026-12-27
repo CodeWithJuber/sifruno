@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A customer can no longer add a domain to their website that lies under or
+  above a domain of somebody else's website, or of the server itself, such as
+  `shop.example.com` beside another customer's `example.com`. Such a page could
+  pass for the other website and set cookies for it. Names below the customer's
+  own domains stay free, an admin may still add any, and domains added earlier
+  stay as they are. (Needs human review: permissions.)
+
 ## [0.6.0] - 2026-12-27
 
 This is a Phase 1 test release. Before hosting paying customers, the changes

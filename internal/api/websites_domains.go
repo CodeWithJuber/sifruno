@@ -240,6 +240,9 @@ func registerWebsiteDomains(a huma.API, o Options) {
 		case len(t.domains.Aliases) >= hostaccounts.MaxSiteAliases:
 			return nil, huma.Error422UnprocessableEntity("A website can have at most 15 other domains. Remove one first.")
 		}
+		if err := customerMayAdd(ctx, o, domain); err != nil {
+			return nil, err
+		}
 		next := t.domains
 		next.Aliases = append(slices.Clone(next.Aliases), domain)
 		return applyDomains(ctx, o, t, next, "Domain "+domain+" added on the website's page", domain, true)
@@ -451,6 +454,35 @@ func applyDomains(ctx context.Context, o Options, t domainsTargetSite, next host
 		redirects = append(redirects, apiRedirect(r))
 	}
 	return &websiteOutput{Body: websiteDetail(updated, t.account.Web.QuotaMiB, redirects, websiteAccessRules(ctx, o, updated), websitePointTo(o.ServerAddress))}, nil
+}
+
+// customerMayAdd refuses a customer's new domain that reaches into somebody
+// else's name (aliasFreeForCustomer). An admin may add any: the refusal sends
+// the customer there. Two requests at the same moment can still pass each
+// other, because the account service, which decides last, knows no customers;
+// it refuses only the same name twice.
+func customerMayAdd(ctx context.Context, o Options, domain string) error {
+	p, ok := requestPrincipal(ctx)
+	if ok && !p.Restricted() {
+		return nil
+	}
+	accounts, err := o.Accounts.List(ctx)
+	if err != nil {
+		return huma.Error503ServiceUnavailable(domainsUnreadable, errors.New("account service: "+err.Error()))
+	}
+	for _, a := range accounts {
+		if !p.Owns(a.ID) && sameHost(a, domain) {
+			return nil // the account service's to refuse
+		}
+	}
+	free, err := aliasFreeForCustomer(o, p, domain, accounts)
+	switch {
+	case err != nil:
+		return huma.Error503ServiceUnavailable(domainsUnreadable, errors.New("static sites: "+err.Error()))
+	case !free:
+		return huma.Error409Conflict(domain + " was not added: this server uses it, or a name above or below it that is not yours. Choose another domain, or ask your host to add it.")
+	}
+	return nil
 }
 
 // domainTakenError names the website that has the domain, when the list

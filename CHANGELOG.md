@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
+This is a Phase 1 test release. Before hosting paying customers, the changes
+below marked "Needs human review" need it, and website moves need testing on
+HostLelo's own cPanel servers. [The roadmap](docs/roadmap.md) says what each
+part's saved run shows and what it does not.
+
+This release closes a security hole in every release before it: see
+"Security" below. New for people who run a server: AI help that explains a
+website's error log, other Sifruno servers on one page, and Joomla or
+Nextcloud in **New website**.
+
+Before you update:
+
+- If a website had a hidden file with a password or a token inside
+  `public_html`, such as `.npmrc`, change that password or token.
+- An older release shows a Joomla or Nextcloud website as a PHP website, and
+  refuses **Look only** tokens. It leaves AI help's key on the disk: turn AI
+  help off first if you want it gone. `docs/installation.md` says what else to
+  do before going back.
+
 ### Added
 
 - AI help may suggest a change to the website whose errors it explains: a

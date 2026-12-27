@@ -47,10 +47,11 @@ func folder(t *testing.T) string {
 
 func on(t *testing.T, s *Store, id string, lines ...string) uint64 {
 	t.Helper()
-	if err := s.TurnOn(id, agreement("example.com"), nil, lines); err != nil {
+	e, _ := s.Get(id)
+	if err := s.TurnOn(id, agreement("example.com"), e, nil, lines); err != nil {
 		t.Fatal(err)
 	}
-	e, _ := s.Get(id)
+	e, _ = s.Get(id)
 	return e.Turn
 }
 
@@ -451,6 +452,36 @@ func TestThreeRaisesOfOneLimit(t *testing.T) {
 	}
 }
 
+// Turned on again from settings that were read before or during a raise.
+func TestTurnOnBesideAChange(t *testing.T) {
+	c := newClock()
+	s := open(t, folder(t), c)
+	turn := on(t, s, site)
+	before, _ := s.Get(site)
+	refused := func(name string, was Site) {
+		t.Helper()
+		if err := s.TurnOn(site, agreement("example.com"), was, nil, nil); !errors.Is(err, ErrBegun) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if e, _ := s.Get(site); e.Turn != turn {
+			t.Fatalf("%s: another turn", name)
+		}
+	}
+	if err := s.Begin(site, turn, raise("128M", "256M")); err != nil {
+		t.Fatal(err)
+	}
+	during, _ := s.Get(site)
+	refused("read before it, saved during it", before)
+	refused("read and saved during it", during)
+	s.Done(site)
+	refused("read before it, saved after it", before)
+	refused("read during it, saved after it", during)
+	if e, _ := s.Get(site); e.Panel["memory_limit"] != "256M" {
+		t.Fatalf("%+v", e)
+	}
+	on(t, s, site)
+}
+
 func TestTurnOnIsChecked(t *testing.T) {
 	c := newClock()
 	s := open(t, folder(t), c)
@@ -463,20 +494,20 @@ func TestTurnOnIsChecked(t *testing.T) {
 		"a very long name": func(a *Agreement) { a.By = strings.Repeat("a", 300) },
 	} {
 		a := agreement("example.com")
-		if edit(&a); s.TurnOn(site, a, nil, nil) == nil {
+		if edit(&a); s.TurnOn(site, a, Site{}, nil, nil) == nil {
 			t.Errorf("%s was kept", name)
 		}
 		if len(s.All()) != 0 {
 			t.Fatalf("%s left an entry", name)
 		}
 	}
-	if s.TurnOn("../../etc/passwd", agreement("x"), nil, nil) == nil {
+	if s.TurnOn("../../etc/passwd", agreement("x"), Site{}, nil, nil) == nil {
 		t.Error("not an id")
 	}
 	for n := range MaxSites {
 		on(t, s, siteN(n))
 	}
-	if err := s.TurnOn(site, agreement("example.com"), nil, nil); !errors.Is(err, ErrFull) {
+	if err := s.TurnOn(site, agreement("example.com"), Site{}, nil, nil); !errors.Is(err, ErrFull) {
 		t.Fatalf("one too many: %v", err)
 	}
 	on(t, s, siteN(1)) // one that has it may change it

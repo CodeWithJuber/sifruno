@@ -205,7 +205,7 @@ var (
 	ErrFull = errors.New("aiauto: no room for another website")
 	// ErrEnded: it is off, or was turned on again since the work began.
 	ErrEnded = errors.New("aiauto: not on any more")
-	// ErrBegun: a change is not finished.
+	// ErrBegun: a change is not finished, or was made in between.
 	ErrBegun = errors.New("aiauto: a change is not finished")
 )
 
@@ -293,11 +293,18 @@ func (s *Store) change(id string, edit func(e *Site) error) error {
 // is what is set on its page, and lines its log as it is: they are old, so
 // nothing that happened before the admin agreed is ever sent. What counts
 // against the day's bounds stays.
-func (s *Store) TurnOn(id string, a Agreement, panel map[string]string, lines []string) error {
+//
+// was is the entry from before panel was read. A change that was begun since,
+// or is not finished, may not be in panel, and would then be taken for a
+// person's at the next look: ErrBegun.
+func (s *Store) TurnOn(id string, a Agreement, was Site, panel map[string]string, lines []string) error {
 	if !accountID.MatchString(id) {
 		return errors.New("aiauto: not a website")
 	}
 	return s.change(id, func(e *Site) error {
+		if was.Pending != nil || e.Pending != nil || !e.Tried.Equal(was.Tried) {
+			return ErrBegun
+		}
 		on := 0
 		for other, site := range s.sites {
 			if site.On && other != id {

@@ -500,7 +500,7 @@ func (a *AIHelpAuto) settle(ctx context.Context, id string, entry aiauto.Site, v
 		// Something else changed the website first, so the account service
 		// refused this change. Whose settings these are the next look asks.
 		a.store.Failed(id, aiauto.ResultNotChanged)
-	case time.Since(pending.At) > aiAutoUnsure:
+	case time.Since(pending.At).Abs() > aiAutoUnsure: // either way: the clock may have been put back
 		a.store.Failed(id, aiauto.ResultInterrupted)
 	}
 }

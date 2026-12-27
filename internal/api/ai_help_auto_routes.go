@@ -127,6 +127,7 @@ const (
 	aiAutoNotActive  = "This website is not active, so nothing was turned on. Resume it first."
 	aiAutoNothing    = "Every ceiling is empty, so there is nothing AI help could raise. Enter a ceiling for at least one limit."
 	aiAutoFull       = "This is on for 200 websites already, the most the panel looks after. Turn it off for one that no longer needs it, then try again."
+	aiAutoRaising    = "AI help is raising a limit on this website just now, so nothing was saved. Wait a few minutes, reload the page, then try again."
 	aiAutoUnwritable = "The panel could not write this down, so nothing was changed. Check that the server has free disk space, then try again."
 	aiAutoLogUnread  = "The website's error log could not be read, so nothing was turned on: what is in it now must not be sent. Try again."
 )
@@ -223,7 +224,7 @@ func registerAIHelpAutomatic(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "set-website-ai-help-automatic", Method: http.MethodPost, Path: aiAutoRoute, MaxBodyBytes: 1024, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary: "Let AI help raise a website's PHP limits by itself, or stop it",
 		Description: "An admin's own session only, with Origin and the CSRF header. on: true, with the ai_help_revision that was shown and a ceiling for each limit that may be raised, agrees to this: from now on, new lines of the website's error log in which PHP says that it hit one of these limits are sent to the saved service, cleaned the same way as a preview, with nobody reading them first; and a limit may be raised up to its ceiling with nobody pressing a button. " +
-			"At most 3 requests and one raise in 24 hours for a website, and 20 requests and 5 raises for the server. What the log holds already is never sent. AI help off, a newer AI help setting or a website that is not active: 409. A ceiling that is too high or not a value of its limit: 422. on: false ends it. Nothing is sent by this request."},
+			"At most 3 requests and one raise in 24 hours for a website, and 20 requests and 5 raises for the server. What the log holds already is never sent. AI help off, a newer AI help setting, a website that is not active, that changed meanwhile or on which a limit is being raised: 409. A ceiling that is too high or not a value of its limit: 422. on: false ends it. Nothing is sent by this request."},
 		func(ctx context.Context, in *aiAutoSaveInput) (*aiAutoOutput, error) {
 			admin, account, view, err := target(ctx, in.AccountID)
 			if err != nil {
@@ -288,8 +289,19 @@ func registerAIHelpAutomatic(a huma.API, o Options) {
 				return nil, siteToolsReadError(err, aiAutoLogUnread)
 			}
 			noteActivityID(ctx, "service", serviceName(settings))
+			// Changed by a person or by AI help since it was read above: the
+			// next look would take what was read for the website as it is, and
+			// stop.
+			was, _ := o.AIHelpAuto.store.Get(account.ID)
+			if again, err := o.Accounts.(hostaccounts.PHPSettingsService).PHPSettings(ctx, account.ID); err != nil {
+				return nil, phpSettingsReadError(err, phpSettingsUnreadable)
+			} else if again.Revision != view.Revision {
+				return nil, huma.Error409Conflict(websiteStale)
+			}
 			agreed := aiauto.Agreement{Domain: account.Domain, By: admin, Service: settings.Host(), Revision: settings.Revision, Ceilings: ceilings}
-			switch err := o.AIHelpAuto.store.TurnOn(account.ID, agreed, aiAutoPanel(view), tail.Lines); {
+			switch err := o.AIHelpAuto.store.TurnOn(account.ID, agreed, was, aiAutoPanel(view), tail.Lines); {
+			case errors.Is(err, aiauto.ErrBegun):
+				return nil, huma.Error409Conflict(aiAutoRaising)
 			case errors.Is(err, aiauto.ErrFull):
 				return nil, huma.Error409Conflict(aiAutoFull)
 			case err != nil:

@@ -614,7 +614,7 @@ func TestAIHelpAutomaticEndsWithItsAdmin(t *testing.T) {
 	agreed, _ := r.list.Get(r.id)
 	a := agreed.Agreement
 	a.By = "gone"
-	if err := r.list.TurnOn(r.id, a, nil, nil); err != nil {
+	if err := r.list.TurnOn(r.id, a, agreed, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.log(r.id, memoryHit(1, 128*mib))
@@ -692,16 +692,21 @@ func TestAIHelpAutomaticRestartNeverChangesTwice(t *testing.T) {
 		if e, _ := r.list.Get(r.id); e.Pending == nil {
 			t.Fatal("given up while it may still be on its way")
 		}
-		// Long past the time the account service has for it.
-		r.list.Failed(r.id, aiauto.ResultNotChanged) // the clock of settle is the real one: begin it again in the past
-		r.at = r.at.Add(-3 * aiauto.Day)
-		e, _ := r.list.Get(r.id)
-		if err := r.list.Begin(r.id, e.Turn, aiauto.Change{Setting: "memory_limit", From: "128M", To: "256M", Set: map[string]string{"memory_limit": "256M"}, Revision: r.page(r.id).Revision}); err != nil {
-			t.Fatal(err)
-		}
-		r.round()
-		if e, _ = r.list.Get(r.id); e.Pending != nil || e.Last == nil || e.Last.Result != aiauto.ResultInterrupted || len(e.Changes) != 0 {
-			t.Fatalf("%+v", e)
+		// Long past the time the account service has for it: the clock of
+		// settle is the real one, so it is begun again in the past, and in a
+		// future that a clock running ahead gave it.
+		start := r.at
+		for _, days := range []time.Duration{-3, 3} {
+			r.list.Failed(r.id, aiauto.ResultNotChanged)
+			r.at = start.Add(days * aiauto.Day)
+			e, _ := r.list.Get(r.id)
+			if err := r.list.Begin(r.id, e.Turn, aiauto.Change{Setting: "memory_limit", From: "128M", To: "256M", Set: map[string]string{"memory_limit": "256M"}, Revision: r.page(r.id).Revision}); err != nil {
+				t.Fatal(err)
+			}
+			r.round()
+			if e, _ = r.list.Get(r.id); e.Pending != nil || e.Last == nil || e.Last.Result != aiauto.ResultInterrupted || len(e.Changes) != 0 {
+				t.Fatalf("%d days: %+v", days, e)
+			}
 		}
 		r.want("not made", 1, 0)
 		if len(r.recorded("set-website-php-settings")) != 0 {
@@ -1295,4 +1300,66 @@ func TestAIHelpAutomaticActivityLineAfterACrash(t *testing.T) {
 			}
 		})
 	}
+}
+
+type meanwhile struct {
+	aiActBroker
+	run func()
+}
+
+func (b *meanwhile) SiteLog(ctx context.Context, id, kind string) (hostaccounts.LogTail, error) {
+	if run := b.run; run != nil {
+		b.run = nil
+		run()
+	}
+	return b.aiActBroker.SiteLog(ctx, id, kind)
+}
+
+func TestAIHelpAutomaticCeilingsSavedDuringAChange(t *testing.T) {
+	start := func(accounts func(real aiActBroker) hostaccounts.Service) (*autoRig, map[string]any) {
+		r := newAutoRig(t)
+		r.o.Accounts = accounts(aiActBroker{r.broker, r.tools})
+		r.start()
+		r.turnOn(r.id, memoryOnly)
+		return r, map[string]any{"on": true, "ai_help_revision": r.shown(r.id).AIHelpRevision, "memory_limit": "400M"}
+	}
+	var b *meanwhile
+	hooked := func(real aiActBroker) hostaccounts.Service { b = &meanwhile{aiActBroker: real}; return b }
+
+	r, body := start(hooked)
+	b.run = func() { r.log(r.id, memoryHit(1, 128*mib)); r.round() }
+	if got := r.do("POST", autoPath(r.id), body, 409); !strings.Contains(got, "changed after the page loaded it") {
+		t.Fatal(got)
+	}
+	r.want("raised meanwhile", 1, 1)
+	r.round()
+	if e, _ := r.list.Get(r.id); !e.On || e.Ceilings["memory_limit"] != "512M" {
+		t.Fatalf("%+v, stopped %+v", e, e.Stopped)
+	}
+	r.do("POST", autoPath(r.id), body, 200)
+	r.round()
+	if e, _ := r.list.Get(r.id); !e.On || e.Ceilings["memory_limit"] != "400M" {
+		t.Fatalf("%+v, stopped %+v", e, e.Stopped)
+	}
+
+	r, body = start(hooked)
+	b.run = func() { r.save(200, "max_input_vars=2000") }
+	r.do("POST", autoPath(r.id), body, 409)
+	r.stopped("a person's change meanwhile", aiauto.StopHand)
+
+	// The raise is on its way, and nobody knows yet what becomes of it.
+	r, body = start(func(real aiActBroker) hostaccounts.Service { return &lostAnswer{aiActBroker: real, made: true} })
+	r.log(r.id, memoryHit(1, 128*mib))
+	r.round()
+	if e, _ := r.list.Get(r.id); e.Pending == nil {
+		t.Fatalf("nothing is on its way: %+v", e)
+	}
+	if got := r.do("POST", autoPath(r.id), body, 409); !strings.Contains(got, "is raising a limit") {
+		t.Fatal(got)
+	}
+	r.round()
+	if e, _ := r.list.Get(r.id); !e.On || e.Pending != nil || e.Raises("memory_limit") != 1 {
+		t.Fatalf("%+v, stopped %+v", e, e.Stopped)
+	}
+	r.do("POST", autoPath(r.id), body, 200)
 }

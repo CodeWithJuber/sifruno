@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Runs inside the dev VM as root (proof.sh customer-login copies it in).
-#   customer-login.guest.sh start DIR PORT HTTPS_PORT   start the broker and the panel
+#   customer-login.guest.sh start DIR PORT HTTPS_PORT [BROKER_OPTION]
+#                                                       start the broker and the panel
+#   customer-login.guest.sh again DIR PORT HTTPS_PORT [BROKER_OPTION]
+#                                                       both with the state they have, after
+#                                                       a restart of the server
 #   customer-login.guest.sh restart DIR PORT HTTPS_PORT stop the panel and start it again
 #   customer-login.guest.sh check DIR                   check the panel's private state
 # The panel runs as sifpanel, the broker's controller, with throwaway state in
@@ -33,19 +37,25 @@ start_panel() {
   for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$2/" && break; sleep 2; done
 }
 
+# start_broker [OPTION], and wait for its socket.
+start_broker() {
+  local ols_user
+  ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
+  systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
+  systemctl reset-failed sifruno-broker-proof 2>/dev/null
+  systemd-run --quiet --unit sifruno-broker-proof --collect \
+    "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}" "$@"
+  for _ in $(seq 1 60); do [ -S "$SOCKET" ] && break; sleep 1; done
+  check "the broker runs" test -S "$SOCKET"
+}
+
 case "${1:-}" in
   start)
     dir="$2"
     port="$3"
     https_port="$4"
     echo "# guest: $(cat /etc/almalinux-release), kernel $(uname -r), SELinux $(getenforce)"
-    ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
-    systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
-    systemctl reset-failed sifruno-broker-proof 2>/dev/null
-    systemd-run --quiet --unit sifruno-broker-proof --collect \
-      "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"
-    for _ in $(seq 1 60); do [ -S "$SOCKET" ] && break; sleep 1; done
-    check "the broker runs" test -S "$SOCKET"
+    start_broker "${@:5}"
     cd "$dir" || exit 1
     tar -xzf dist.tgz && tar -xzf state.tgz && chown -R sifpanel:sifpanel "$dir" && chmod 0755 sifruno
     restorecon -R "$dir" 2>/dev/null
@@ -53,6 +63,12 @@ case "${1:-}" in
     check "the panel answers on 127.0.0.1:$port as sifpanel" bash -c "curl -fs -o /dev/null http://127.0.0.1:$port/ && [ \"\$(ps -o user= -p \$(pgrep -x sifruno | head -1))\" = sifpanel ]"
     check "the panel answers over HTTPS for panel.sifruno.test" curl -fsk -o /dev/null --resolve "panel.sifruno.test:$https_port:127.0.0.1" "https://panel.sifruno.test:$https_port/"
     check "the start-up note says customers sign in over HTTPS" grep -q 'sign-in (admins and customers)' panel.log
+    exit "$fails"
+    ;;
+  again)
+    start_broker "${@:5}"
+    start_panel "$2" "$3" "$4"
+    check "the panel answers on 127.0.0.1:$3" curl -fs -o /dev/null "http://127.0.0.1:$3/"
     exit "$fails"
     ;;
   restart)
@@ -78,7 +94,7 @@ case "${1:-}" in
     exit "$fails"
     ;;
   *)
-    echo "usage: customer-login.guest.sh start DIR PORT HTTPS_PORT | restart DIR PORT HTTPS_PORT | check DIR" >&2
+    echo "usage: customer-login.guest.sh start DIR PORT HTTPS_PORT [BROKER_OPTION] | again DIR PORT HTTPS_PORT [BROKER_OPTION] | restart DIR PORT HTTPS_PORT | check DIR" >&2
     exit 2
     ;;
 esac

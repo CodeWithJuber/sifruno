@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | git-deploy | terminal | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -353,6 +353,16 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 suspend, a delete, signing out, leaving or closing the page, 15
                 minutes without a key, the switch, and a stop of the broker or
                 the panel, and leaves nothing running. 40 minutes or more.
+  container     An app in a container, on customer-login's panel and a broker
+                with --containers. An admin puts a Node app from Docker Hub on
+                a PHP website; it answers over the website's certificate, with
+                a WebSocket and a 100 MB upload, runs as the website's user
+                without a capability, and its variables are found in one
+                root-only file alone. Another website's PHP and .htaccess do
+                not reach it. It comes back after kill -9 and a restart of the
+                VM, which this proof does. A program of the website's own that
+                holds the app with ptrace stops neither a suspend nor a
+                delete, and nothing is left of it. The VM needs the internet.
   installer-sshd
                 The installer's sshd pre-checks: on copies of the VM's sshd
                 configuration, someone must still be able to sign in with a
@@ -1777,7 +1787,7 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | terminal)
+  customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | terminal | container)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
@@ -1785,7 +1795,7 @@ GUEST
     # What ends in the guest what this proof may leave there, on every way out.
     # The browser's part asks for it too, but may never start, or be killed.
     finish=""
-    trap 'if [ -n "$finish" ]; then "$HERE/vm.sh" ssh "$finish" >/dev/null 2>&1 || echo "proof.sh: the guest may still run what this proof started. End it there: $finish" >&2; fi; if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi; rm -rf -- "$stage"' EXIT
+    trap 'if [ -n "$finish" ]; then "$HERE/vm.sh" ssh "$finish" >/dev/null 2>&1 || echo "proof.sh: the guest may still run what this proof started. End it there: $finish" >&2; fi; if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi; if [ -s "$stage/tunnels" ]; then xargs kill < "$stage/tunnels" 2>/dev/null; fi; rm -rf -- "$stage"' EXIT
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     guest="/var/lib/sifpanel/customers-$stamp"
     free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
@@ -1809,6 +1819,16 @@ GUEST
     # Its "storage" lets the broker's key into the stand-in backup storage.
     "$HERE/vm.sh" put "$HERE/proofs/panel-screens.guest.sh" /opt/sifruno-proof/panel-screens.guest.sh
     script="panel-screens.guest.sh"
+    # An option of the broker's own, for the proof that needs one.
+    broker_option=""
+    if [ "$proof" = container ]; then
+      script="container.guest.sh"
+      broker_option="--containers"
+      build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+      "$HERE/vm.sh" put "$stage/brokerdrive" /opt/sifruno-proof/brokerdrive
+      "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/brokerdrive"
+      "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
+    fi
     if [ "$proof" = git-deploy ]; then
       script="git-deploy.guest.sh"
       build "$stage/sifruno-files" ./cmd/sifruno-files
@@ -1824,6 +1844,31 @@ GUEST
 #!/usr/bin/env bash
 # restart: the panel as customer-login.guest.sh started it.
 if [ "\$1" = restart ]; then exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh restart $guest $port $tls_port"; fi
+# For the container proof: from-outside asks from this computer; reboot
+# restarts the VM and opens the ways to the panel again; panel starts the
+# broker and the panel with the state they had.
+case "\$1" in
+  from-outside)
+    . "${SIFRUNO_DEVVM_DIR:-$HOME/.cache/sifruno-devvm}/ports"
+    exec curl -sk --noproxy '*' --max-time 60 --resolve "\$2:\$HTTPS_PORT:127.0.0.1" -H "Host: \$2" -H "\$4" "https://\$2:\$HTTPS_PORT\$3" ;;
+  reboot)
+    before="\$("$HERE/vm.sh" ssh cat /proc/sys/kernel/random/boot_id)"
+    "$HERE/vm.sh" ssh systemctl reboot 2>/dev/null
+    xargs kill < "$stage/tunnels" 2>/dev/null
+    : > "$stage/tunnels"
+    for _ in \$(seq 1 120); do
+      after="\$(timeout 30 "$HERE/vm.sh" ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+      if [ -n "\$after" ] && [ "\$after" != "\$before" ]; then
+        for p in $port $tls_port; do setsid nohup "$HERE/vm.sh" forward "\$p" >/dev/null 2>&1 < /dev/null & echo \$! >> "$stage/tunnels"; done
+        echo "the VM is up again"; exit 0
+      fi
+      sleep 5
+    done
+    echo "the VM did not come back"; exit 1 ;;
+  broker-runs) exec "$HERE/vm.sh" ssh 'if pgrep -x hostbroker >/dev/null || pgrep -x sifruno >/dev/null; then echo yes; else echo no; fi' ;;
+  panel) exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh again $guest $port $tls_port $broker_option" ;;
+  secret) set -- secret "\$2" "$guest" ;;
+esac
 exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/$script\$(printf ' %q' "\$@")"
 GUEST
     chmod 0755 "$stage/guest"
@@ -1837,8 +1882,9 @@ GUEST
     tunnel_web=$!
     "$HERE/vm.sh" forward "$tls_port" &
     tunnel_tls=$!
+    printf '%s\n' "$tunnel_web" "$tunnel_tls" > "$stage/tunnels"
     {
-      "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port" || touch "$stage/failed"
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port $broker_option" || touch "$stage/failed"
       for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
       (cd "$REPO" && node "scripts/devvm/proofs/$proof.qa.mjs" "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "make:$domain" \
         "${SIFRUNO_PROOF_CHROME:-}" "https://panel.sifruno.test:$tls_port" "$stage/guest") || touch "$stage/failed"

@@ -203,7 +203,6 @@ run)
   good="$(key_file)"
   wrong="$(key_file "$(head -c 32 /dev/urandom | base64 -w 0)")"
   check "without the key: refused from loopback (which websites share)" refused_axfr dig +time=3 +tries=1 @127.0.0.1 "$A_DOMAIN" AXFR
-  check "without the key: refused on the server's own address" refused_axfr dig +time=3 +tries=1 @$FIRST "$A_DOMAIN" AXFR
   check "without the key: the list of zones is refused too" refused_axfr dig +time=3 +tries=1 @127.0.0.1 "$CATALOG" AXFR
   check "with a wrong key: refused" refused_axfr dig +time=3 +tries=1 -k "$wrong" @127.0.0.1 "$A_DOMAIN" AXFR
   check "with the key: the zone is given" bash -c "dig +time=3 +tries=1 -k $good @127.0.0.1 $A_DOMAIN AXFR | grep -c 'IN[[:space:]]*SOA' | grep -qx 2"
@@ -215,6 +214,8 @@ run)
   check "firewalld runs there" in_box systemctl is-active firewalld
   refusal="$(bash "$BIN/nameserver.sh" --primary "$FIRST" --key-file "$TKEY" 2>&1)"
   check "on the Sifruno server itself it refuses" grep -q 'This server runs Sifruno' <<<"$refusal"
+  # Here, because the server has that address only once the second machine's network is up.
+  check "without the key: refused on the server's own address" refused_axfr dig +time=3 +tries=1 @$FIRST "$A_DOMAIN" AXFR
   check "without the key: the first server refuses the second machine" refused_axfr in_box bash -c "command -v dig || dnf -y -q install bind-utils >/dev/null; dig +time=3 +tries=1 @$FIRST $A_DOMAIN AXFR"
   second_config --key-file - --dry-run < "$TKEY" | sed 's/^/    /'
   check "--dry-run installs nothing" bash -c "! podman exec $BOX rpm -q pdns"

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Container, FileText, Info, Play, Plus, RefreshCw, Settings2, Square, Undo2, X } from "lucide-react";
+import { Container, FileText, Info, Play, Plus, RefreshCw, Settings2, Square, TriangleAlert, Undo2, X } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { useSectionLanding } from "@/hooks/use-section-landing";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { pollWhileUsed } from "@/lib/resource-use";
 import {
-  changeContainer, ContainerApiError, containerStatus, doneText, draftOf, getContainer, getContainerLog, maxVariables, offers, readDraft, setContainer, whatFailed, workingText,
+  changeContainer, ContainerApiError, containerStatus, doneText, draftOf, getContainer, getContainerLog, maxVariables, offers, readDraft, setContainer, unfinishedText, whatFailed, workingText,
 } from "@/lib/website-container";
 import type { ContainerAction, ContainerDraft, ContainerLine, ContainerProblems, EnvDraft, WebsiteContainer } from "@/lib/website-container";
 import type { WebsiteDetail } from "@/lib/websites-api";
@@ -125,6 +125,8 @@ export function ContainerSection({ site, announcer }: { site: WebsiteDetail; ann
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} testId="container-problem" />}
     {!app && read.loading && <div aria-busy="true"><span className="sr-only">Loading this website's app</span><Skeleton className="h-12 w-full" /></div>}
     <div role="status" className="flex items-start gap-2 text-sm text-foreground empty:hidden" data-testid="container-working">{working && <><progress className="wizard-spinner mt-0.5" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{working}</span></>}</div>
+
+    {app?.editable && app.unfinished && !working && <Alert variant="warning" data-testid="container-unfinished"><TriangleAlert aria-hidden="true" /><AlertDescription>{unfinishedText(app)}</AlertDescription></Alert>}
 
     {app && !app.set_up && !form && !working && (app.offered
       ? <Empty className="border border-dashed border-border py-6" data-testid="container-empty">
@@ -271,7 +273,7 @@ function ContainerForm({ app, busy, refused, problem, onSubmit, onCancel }: { ap
     {field("command", "Command (optional)", "Leave it empty to run what the image runs by itself. Do not put a password here: other websites on this server can read a command. Use a variable.", { placeholder: "node /data/server.js" })}
     <fieldset className="flex min-w-0 flex-col gap-3" data-testid="container-variables">
       <legend className="mb-1 text-sm font-medium">Variables (optional)</legend>
-      <div className="text-sm text-muted-foreground">What the app reads from its environment, such as a key or an address. The values are not shown again after you save them.</div>
+      <div className="text-sm text-muted-foreground">What the app reads from its environment, such as a key or an address. The values are not shown again after you save them. The website's own programs, such as its cron jobs, can read them: they run as the same Linux user.</div>
       {draft.env.map((row) => {
         const error = said.env[row.key];
         const label = row.name.trim() || "the new variable";

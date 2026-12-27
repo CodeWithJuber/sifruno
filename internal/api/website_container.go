@@ -34,7 +34,7 @@ type WebsiteContainer struct {
 	Offered      bool                   `json:"offered" doc:"Whether this server takes new apps in containers: install.sh --containers turns that on. An app that is set up can be stopped, started and removed either way."`
 	SetUp        bool                   `json:"set_up" doc:"Whether the website shows an app. When false, revision, offered and working are all there is."`
 	Editable     bool                   `json:"editable" doc:"Whether this session may change it: an admin's own."`
-	Revision     uint64                 `json:"revision" doc:"Counts the app's changes; 0 before the first. A change sends it back as expected_revision."`
+	Revision     uint64                 `json:"revision" doc:"Goes up with each change of the app; 0 before the first. A change sends it back as expected_revision."`
 	Image        string                 `json:"image"`
 	ImageID      string                 `json:"image_id" doc:"The downloaded image. A restart runs the same one until newest is asked for."`
 	Port         int                    `json:"port" doc:"The port the app listens on inside its container. No port of the server is opened."`
@@ -42,12 +42,13 @@ type WebsiteContainer struct {
 	EnvNames     []string               `json:"env_names" doc:"The names of the environment variables. Their values are never given back. Empty for a customer."`
 	Working      string                 `json:"working" enum:",set,start,stop,newest,remove" doc:"A change that runs now, or empty."`
 	WorkingImage string                 `json:"working_image" doc:"The image that change downloads or starts."`
+	Unfinished   string                 `json:"unfinished" enum:",set,start,stop,newest,remove" doc:"A change the server could not bring to an end, or empty. Nothing works on it any more: the next change ends it first, so the same one can be tried again."`
 	Status       WebsiteContainerStatus `json:"status"`
 }
 
 // WebsiteContainerStatus is what the server says of the app now.
 type WebsiteContainerStatus struct {
-	State      string `json:"state" enum:",running,starting,failing,stopped,suspended" doc:"failing: it ended by itself and is started again, with longer and longer waits. Empty when no app is set up."`
+	State      string `json:"state" enum:",running,starting,failing,given_up,stopped,suspended" doc:"failing: it ended by itself and is started again after a few seconds. given_up: that went on for about half an hour, and it is not started again until start is asked for. Empty when no app is set up."`
 	Since      string `json:"since" doc:"When it came into that state, RFC 3339 in UTC; empty when not known."`
 	Restarts   int    `json:"restarts" doc:"How often it ended by itself since it was started."`
 	ExitStatus int    `json:"exit_status" doc:"What it ended with the last time."`
@@ -112,6 +113,8 @@ const (
 	containerRunning    = "The app is running already, so nothing changed. Reload the page to see it as it is now."
 	containerStopped    = "The app is stopped already, so nothing changed. Reload the page to see it as it is now."
 	containerWrongForm  = "Something in the form cannot be used, so nothing changed. Correct what is marked, then start it again."
+	containerLeft       = "This website was suspended or deleted while the server was at this change, so the server ended it."
+	containerUnfinished = "The server could not bring this change to an end, so the app may be between the old state and the new one. Try the same again: the server ends what is half done first. If it fails again, the account service's log says why: as root on this server, run journalctl -u sifruno-broker."
 	containerNoAnswer   = "The server did not answer in time, so the panel cannot tell whether the app changed. It may still be at it: reload the page to see the app as it is now."
 	containerEnvShape   = "env must be a list of at most 64 variables, each with a name and, for a new value, a value, both text."
 
@@ -126,19 +129,38 @@ const (
 
 var containerNotSetUpNote = errors.New("account service: no operation for apps in containers; update Sifruno, then restart the account service (sifruno-broker)")
 
-// containerStays says what the website shows after a change that failed.
-var containerStays = map[string]string{
-	"":       "The website still shows its own files.",
-	"set":    "The website still shows the app as it was before.",
-	"start":  "The app stays stopped.",
-	"newest": "The website still shows the app with the image it had.",
-	"remove": "The website still shows the app.",
-	"stop":   "The app still runs.",
+// containerStays says how things are after a change that failed. now is the
+// app before it.
+func containerStays(op string, now hostaccounts.Container) string {
+	shows, stopped := now.Status.State == "running", now.Status.State == "stopped"
+	switch {
+	case !now.SetUp:
+		return "The website still shows its own files."
+	case op == "stop":
+		return "The app still runs."
+	case op == "start":
+		return "The app stays stopped."
+	case op == "remove" && shows:
+		return "The website still shows the app."
+	case op == "remove":
+		return "The app is still set up."
+	case op == "newest" && shows:
+		return "The website still shows the app with the image it had."
+	case op == "newest" && stopped:
+		return "The app keeps the image it had, and stays stopped."
+	case op == "newest":
+		return "The app keeps the image it had."
+	case shows:
+		return "The website still shows the app as it was before."
+	case stopped:
+		return "The app stays stopped, with the settings it had."
+	}
+	return "The app keeps the settings it had."
 }
 
-// containerFailure explains a download or a start that did not work. op is
-// a key of containerStays.
-func containerFailure(failed *hostaccounts.ContainerError, op, image string, port int) error {
+// containerFailure explains a download or a start that did not work. stays is
+// containerStays' sentence.
+func containerFailure(failed *hostaccounts.ContainerError, stays, image string, port int) error {
 	registry, _, _ := strings.Cut(image, "/")
 	why, next := "The app could not be started.", "Technical details has what the server said."
 	switch failed.Step {
@@ -179,6 +201,9 @@ func containerFailure(failed *hostaccounts.ContainerError, op, image string, por
 				next = "It listens on the ports " + strings.Join(words, ", ") + ". Enter the one for the website, then start it again."
 			}
 		}
+	case hostaccounts.StepFolders:
+		why = "The folders app-data and .sifruno-container could not be made in the website's files."
+		next = "Look there over SFTP for a file or a link with one of these names, and give it another one. If there is none, the website's disk space is used up: raise its limit."
 	case hostaccounts.StepWeb:
 		why = "The web server's configuration test failed with the app in place."
 		next = "As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then try again."
@@ -189,7 +214,13 @@ func containerFailure(failed *hostaccounts.ContainerError, op, image string, por
 			technical = append(technical, errors.New(line))
 		}
 	}
-	return huma.Error422UnprocessableEntity(why+" "+containerStays[op]+" "+next, technical...)
+	switch failed.Step {
+	case hostaccounts.StepLeft:
+		return huma.Error409Conflict(containerLeft+" "+stays, technical...)
+	case hostaccounts.StepUnfinished:
+		return huma.Error503ServiceUnavailable(containerUnfinished, technical...)
+	}
+	return huma.Error422UnprocessableEntity(why+" "+stays+" "+next, technical...)
 }
 
 func containerReadError(err error, unanswered string) error {
@@ -204,10 +235,10 @@ func containerReadError(err error, unanswered string) error {
 	}
 }
 
-func containerChangeError(err error, op, image string, port int) error {
+func containerChangeError(err error, stays, image string, port int) error {
 	var failed *hostaccounts.ContainerError
 	if errors.As(err, &failed) {
-		return containerFailure(failed, op, image, port)
+		return containerFailure(failed, stays, image, port)
 	}
 	technical := errors.New("account service: " + err.Error())
 	switch {
@@ -222,7 +253,7 @@ func containerChangeError(err error, op, image string, port int) error {
 func websiteContainer(c hostaccounts.Container, admin bool) WebsiteContainer {
 	out := WebsiteContainer{
 		AccountID: c.AccountID, Offered: c.Offered, SetUp: c.SetUp, Editable: admin, Revision: c.Revision, Image: c.Image, ImageID: c.ImageID, Port: c.Port,
-		EnvNames: []string{}, Working: c.Working, WorkingImage: c.WorkingImage,
+		EnvNames: []string{}, Working: c.Working, WorkingImage: c.WorkingImage, Unfinished: c.Unfinished,
 		Status: WebsiteContainerStatus{State: c.Status.State, Restarts: c.Status.Restarts, ExitStatus: c.Status.ExitStatus, Listens: c.Status.Listens, Ports: append([]int{}, c.Status.Ports...)},
 	}
 	if c.Status.Since > 0 {
@@ -422,13 +453,9 @@ func registerWebsiteContainer(a huma.API, o Options) {
 			if err != nil {
 				return nil, err
 			}
-			op := ""
-			if now.SetUp {
-				op = "set"
-			}
 			changed, err := service.SetContainer(ctx, in.AccountID, input, siteActor(ctx))
 			if err != nil {
-				return nil, containerChangeError(err, op, input.Image, input.Port)
+				return nil, containerChangeError(err, containerStays("set", now), input.Image, input.Port)
 			}
 			return &websiteContainerOutput{Body: websiteContainer(changed, true)}, nil
 		})
@@ -447,16 +474,16 @@ func registerWebsiteContainer(a huma.API, o Options) {
 				switch {
 				case !now.SetUp:
 					return nil, huma.Error409Conflict(containerNone)
-				case change.action == "start" && now.Status.State != "stopped":
+				case change.action == "start" && now.Status.State != "stopped" && now.Status.State != "given_up" && now.Unfinished == "":
 					return nil, huma.Error409Conflict(containerRunning)
-				case change.action == "stop" && now.Status.State == "stopped":
+				case change.action == "stop" && now.Status.State == "stopped" && now.Unfinished == "":
 					return nil, huma.Error409Conflict(containerStopped)
 				case change.action == "newest" && !now.Offered:
 					return nil, huma.Error409Conflict(containerOff)
 				}
 				changed, err := service.ChangeContainer(ctx, in.AccountID, hostaccounts.ContainerChange{Action: change.action, ExpectedRevision: now.Revision, Reason: containerChangeReason}, siteActor(ctx))
 				if err != nil {
-					return nil, containerChangeError(err, change.action, now.Image, now.Port)
+					return nil, containerChangeError(err, containerStays(change.action, now), now.Image, now.Port)
 				}
 				return &websiteContainerOutput{Body: websiteContainer(changed, true)}, nil
 			})

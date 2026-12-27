@@ -17,7 +17,7 @@ const go = read("../../../internal/api/website_container.go");
 
 const id = "a".repeat(32);
 const status = (over = {}) => ({ state: "running", since: "2026-12-27T12:00:00Z", restarts: 0, exit_status: 0, listens: true, ports: [3000], ...over });
-const app = (over = {}) => ({ account_id: id, offered: true, set_up: true, editable: true, revision: 4, image: "docker.io/library/node:24-alpine", image_id: "b".repeat(64), port: 3000, command: "node /data/server.js", env_names: ["API_KEY", "MODE"], working: "", working_image: "", status: status(), ...over });
+const app = (over = {}) => ({ account_id: id, offered: true, set_up: true, editable: true, revision: 4, image: "docker.io/library/node:24-alpine", image_id: "b".repeat(64), port: 3000, command: "node /data/server.js", env_names: ["API_KEY", "MODE"], working: "", working_image: "", unfinished: "", status: status(), ...over });
 const none = (over = {}) => app({ set_up: false, revision: 0, image: "", image_id: "", port: 0, command: "", env_names: [], status: status({ state: "", since: "", listens: false, ports: [] }), ...over });
 const draft = (over = {}) => ({ image: " node:24-alpine ", port: " 3000 ", command: " node server.js ", env: [], ...over });
 const row = (key, name, value, saved = false) => ({ key, name, value, saved });
@@ -48,14 +48,16 @@ test("each field says what is missing", () => {
 
 test("the state in words, for every state the server has", () => {
   const states = /State\s+string\s+`json:"state" enum:"([^"]*)"/.exec(go)?.[1].split(",");
-  assert.deepEqual(states, ["", "running", "starting", "failing", "stopped", "suspended"]);
+  assert.deepEqual(states, ["", "running", "starting", "failing", "given_up", "stopped", "suspended"]);
   const say = (over) => c.containerStatus(app({ status: status(over) }));
   assert.deepEqual(say({}), { tone: "success", label: "Running" });
   assert.equal(say({ listens: false, ports: [8080] }).tone, "warning");
   assert.match(say({ listens: false, ports: [8080] }).hint, /port 3000\. It listens on port 8080\./);
   assert.match(say({ listens: false, ports: [80, 443] }).hint, /ports 80, 443/);
-  assert.match(say({ state: "failing", restarts: 3, exit_status: 12 }).hint, /3 times .* status 12/);
+  assert.match(say({ state: "failing", restarts: 3, exit_status: 12 }).hint, /3 times, .* status 12/);
   assert.match(say({ state: "failing", restarts: 1 }).hint, /again once/);
+  assert.match(say({ state: "given_up", restarts: 300 }).hint, /300 times, then stopped trying\..*Press Start/);
+  assert.doesNotMatch(c.containerStatus(app({ editable: false, status: status({ state: "given_up" }) })).hint, /Press Start/, "a customer has no such button");
   for (const state of states.slice(1)) assert.ok(say({ state }).label, state);
   // Only one that answers visitors is green.
   assert.deepEqual(states.slice(1).filter((state) => say({ state }).tone === "success"), ["running"]);
@@ -67,6 +69,8 @@ test("what the page offers", () => {
   assert.deepEqual(on(app()), ["set", "stop", "newest", "remove"]);
   assert.deepEqual(on(app({ status: status({ state: "failing" }) })), ["set", "stop", "newest", "remove"]);
   assert.deepEqual(on(app({ status: status({ state: "stopped" }) })), ["set", "start", "newest", "remove"]);
+  assert.deepEqual(on(app({ status: status({ state: "given_up" }) })), ["set", "start", "stop", "newest", "remove"]);
+  assert.deepEqual(on(app({ unfinished: "remove" })), ["set", "stop", "newest", "remove"], "what is half done can be tried again");
   assert.deepEqual(on(app({ offered: false })), ["stop", "remove"], "without --containers an app can still be stopped and removed");
   for (const [a, state] of [[app({ editable: false }), "active"], [app({ working: "set" }), "active"], [app(), "suspended"], [app(), "recovery_required"]]) assert.deepEqual(on(a, state), []);
 });
@@ -82,6 +86,18 @@ test("every change has its words", () => {
   assert.equal(c.workingText("", ""), "");
   assert.match(c.doneText("newest", app(), app(), "a.example"), /already/);
   assert.doesNotMatch(c.doneText("newest", app(), app({ image_id: "c".repeat(64) }), "a.example"), /already/);
+  // A stopped app does not run after it, and is not said to.
+  for (const image_id of [app().image_id, "c".repeat(64)]) assert.match(c.doneText("newest", app(), app({ image_id, status: status({ state: "stopped" }) }), "a.example"), /stays stopped/);
+  // One that is half done is named as its button is.
+  const buttons = read("../websites/ContainerSection.tsx");
+  assert.deepEqual(/Unfinished\s+string\s+`json:"unfinished" enum:"([^"]*)"/.exec(go)?.[1].split(","), workings);
+  for (const unfinished of workings.slice(1)) {
+    for (const set_up of [true, false]) {
+      const name = /"([^"]+)"/.exec(c.unfinishedText(app({ unfinished, set_up })))[1];
+      assert.ok(buttons.includes(`/>${name}</`), name);
+    }
+  }
+  assert.equal(c.unfinishedText(app()), "");
 });
 
 test("an answer that is not the contract is refused", () => {
@@ -89,7 +105,7 @@ test("an answer that is not the contract is refused", () => {
   assert.deepEqual(c.parseContainer(none()), none());
   // What the page does not know does not get in: a value least of all.
   assert.deepEqual(c.parseContainer({ ...app(), env: [{ name: "API_KEY", value: "hush" }] }), app());
-  for (const over of [{ account_id: "x" }, { offered: 1 }, { set_up: "yes" }, { editable: undefined }, { revision: -1 }, { port: 0 }, { port: "3000" }, { image: "" }, { env_names: null }, { env_names: [1] }, { working: "pull" }, { status: undefined }, { status: status({ state: "" }) }, { status: status({ state: "odd" }) }, { status: status({ ports: "80" }) }, { status: status({ listens: 1 }) }]) assert.equal(c.parseContainer({ ...app(), ...over }), undefined, JSON.stringify(over));
+  for (const over of [{ account_id: "x" }, { offered: 1 }, { set_up: "yes" }, { editable: undefined }, { revision: -1 }, { port: 0 }, { port: "3000" }, { image: "" }, { env_names: null }, { env_names: [1] }, { working: "pull" }, { unfinished: "pull" }, { unfinished: undefined }, { status: undefined }, { status: status({ state: "" }) }, { status: status({ state: "odd" }) }, { status: status({ ports: "80" }) }, { status: status({ listens: 1 }) }]) assert.equal(c.parseContainer({ ...app(), ...over }), undefined, JSON.stringify(over));
   assert.deepEqual(c.parseContainerLog({ lines: [{ at: "2026-12-27T12:00:00Z", text: "x" }] }), [{ at: "2026-12-27T12:00:00Z", text: "x" }]);
   for (const v of [null, {}, { lines: [{ at: 1, text: "x" }] }, { lines: ["x"] }]) assert.equal(c.parseContainerLog(v), undefined);
 });

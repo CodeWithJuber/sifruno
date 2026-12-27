@@ -223,6 +223,16 @@ func TestWebsiteContainerRefusals(t *testing.T) {
 	refused("start while it runs", base+"/start", map[string]any{"expected_revision": 1}, 409, containerRunning)
 	broker.now.Status.State = "stopped"
 	refused("stop while it is stopped", base+"/stop", map[string]any{"expected_revision": 1}, 409, containerStopped)
+	// Neither holds for a change that is half done, or for an app that the
+	// server does not start any more: both can be asked for again.
+	broker.now.Unfinished = "stop"
+	if w := websiteRequest(f.handler, "POST", base+"/stop", map[string]any{"expected_revision": 1}, cookie, csrf); w.Code != 200 {
+		t.Errorf("a stop that is half done, again: %d %s", w.Code, w.Body.String())
+	}
+	broker.now = hostaccounts.Container{Offered: true, SetUp: true, Revision: 1, Status: hostaccounts.ContainerStatus{State: "given_up"}}
+	if w := websiteRequest(f.handler, "POST", base+"/start", map[string]any{"expected_revision": 1}, cookie, csrf); w.Code != 200 {
+		t.Errorf("a start of an app that ended too often: %d %s", w.Code, w.Body.String())
+	}
 	broker.mu.Lock()
 	broker.accounts[1].State = "suspended"
 	broker.mu.Unlock()
@@ -246,12 +256,13 @@ func TestWebsiteContainerExplainsFailures(t *testing.T) {
 		hostaccounts.StepStart:         "Check the command",
 		hostaccounts.StepEnded:         "ended again by itself",
 		hostaccounts.StepPort:          "nothing in it listens on port 3000",
+		hostaccounts.StepFolders:       "app-data and .sifruno-container could not be made",
 		hostaccounts.StepWeb:           "openlitespeed -t",
 	} {
 		broker.err = &hostaccounts.ContainerError{Step: step, Detail: "first line\nsecond line"}
 		w := websiteRequest(f.handler, "POST", base, containerForms(nil), cookie, csrf)
 		p := problemOf(t, w)
-		if w.Code != 422 || !strings.Contains(p.Detail, want) || !strings.Contains(p.Detail, containerStays[""]) || seen[p.Detail] {
+		if w.Code != 422 || !strings.Contains(p.Detail, want) || !strings.Contains(p.Detail, "The website still shows its own files.") || seen[p.Detail] {
 			t.Errorf("%s: %d %s", step, w.Code, p.Detail)
 		}
 		if n := len(p.Errors); n != 3 || p.Errors[2].Message != "second line" {
@@ -263,11 +274,39 @@ func TestWebsiteContainerExplainsFailures(t *testing.T) {
 	if w := websiteRequest(f.handler, "POST", base, containerForms(nil), cookie, csrf); !strings.Contains(problemOf(t, w).Detail, "It listens on port 8080. Enter that port") {
 		t.Errorf("the port it does listen on: %s", w.Body.String())
 	}
-	broker.now = hostaccounts.Container{Offered: true, SetUp: true, Revision: 3, Image: "docker.io/library/node:24-alpine", Port: 3000, Status: hostaccounts.ContainerStatus{State: "stopped"}}
-	for action, stays := range map[string]string{"start": "The app stays stopped.", "newest": "with the image it had"} {
-		broker.err = &hostaccounts.ContainerError{Step: hostaccounts.StepEnded}
-		if w := websiteRequest(f.handler, "POST", base+"/"+action, map[string]any{"expected_revision": 3}, cookie, csrf); w.Code != 422 || !strings.Contains(problemOf(t, w).Detail, stays) {
-			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
+	broker.now = hostaccounts.Container{Offered: true, SetUp: true, Revision: 3, Image: "docker.io/library/node:24-alpine", Port: 3000}
+	// Each says how things are now: an app that does not run is not shown.
+	for _, c := range []struct{ action, state, stays string }{
+		{"", "running", "The website still shows the app as it was before."},
+		{"", "stopped", "The app stays stopped, with the settings it had."},
+		{"", "given_up", "The app keeps the settings it had."},
+		{"/start", "stopped", "The app stays stopped."},
+		{"/newest", "running", "The website still shows the app with the image it had."},
+		{"/newest", "stopped", "The app keeps the image it had, and stays stopped."},
+		{"/newest", "failing", "The app keeps the image it had."},
+		{"/remove", "running", "The website still shows the app."},
+		{"/remove", "stopped", "The app is still set up."},
+	} {
+		broker.now.Status.State, broker.err = c.state, &hostaccounts.ContainerError{Step: hostaccounts.StepEnded}
+		body := map[string]any{"expected_revision": 3}
+		if c.action == "" {
+			body = containerForms(body)
+		}
+		if w := websiteRequest(f.handler, "POST", base+c.action, body, cookie, csrf); w.Code != 422 || !strings.Contains(problemOf(t, w).Detail, " "+c.stays+" ") || c.state != "running" && strings.Contains(problemOf(t, w).Detail, "still shows") {
+			t.Errorf("%s of a %s app: %d %s", c.action, c.state, w.Code, w.Body.String())
+		}
+	}
+	broker.now.Status.State = "running"
+	for step, want := range map[string]struct {
+		status int
+		detail string
+	}{
+		hostaccounts.StepLeft:       {409, containerLeft + " The website still shows the app as it was before."},
+		hostaccounts.StepUnfinished: {503, containerUnfinished},
+	} {
+		broker.err = &hostaccounts.ContainerError{Step: step}
+		if w := websiteRequest(f.handler, "POST", base, containerForms(map[string]any{"expected_revision": 3}), cookie, csrf); w.Code != want.status || problemDetail(t, w) != want.detail {
+			t.Errorf("%s: %d %s", step, w.Code, w.Body.String())
 		}
 	}
 	for err, want := range map[error]struct {

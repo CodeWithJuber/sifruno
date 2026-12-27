@@ -11,7 +11,7 @@ import { validAccountId } from "./websites-api";
 // knows names only. The checks here catch what is missing; whether an image
 // or a command can be used is the server's to say, by field.
 
-export type ContainerState = "" | "running" | "starting" | "failing" | "stopped" | "suspended";
+export type ContainerState = "" | "running" | "starting" | "failing" | "given_up" | "stopped" | "suspended";
 export type ContainerAction = "start" | "stop" | "newest" | "remove";
 export type ContainerOperation = "read" | "log" | "set" | ContainerAction;
 
@@ -42,6 +42,8 @@ export interface WebsiteContainer {
   // A change that runs now, and the image it is about.
   working: "" | "set" | ContainerAction;
   working_image: string;
+  // A change the server could not bring to an end. The next one ends it first.
+  unfinished: "" | "set" | ContainerAction;
   status: ContainerStatus;
 }
 export interface ContainerLine { at: string; text: string }
@@ -103,8 +105,10 @@ export function readDraft(draft: ContainerDraft): { input: ContainerInput; rows:
 type Tone = "success" | "warning" | "danger" | "info" | "neutral";
 
 // The state in words. hint is a line below it, where something needs a look.
-export function containerStatus(app: Pick<WebsiteContainer, "port" | "status">): { tone: Tone; label: string; hint?: string } {
+export function containerStatus(app: Pick<WebsiteContainer, "port" | "status" | "editable">): { tone: Tone; label: string; hint?: string } {
   const { state, restarts, listens, ports, exit_status: exit } = app.status;
+  const again = restarts === 1 ? "once" : `${formatNumber(restarts)} times`;
+  const ended = `${exit ? ` It ended with status ${exit}.` : ""} Its last lines below may say why.`;
   switch (state) {
     case "running": {
       if (listens) return { tone: "success", label: "Running" };
@@ -112,7 +116,8 @@ export function containerStatus(app: Pick<WebsiteContainer, "port" | "status">):
       return { tone: "warning", label: "Running, but visitors get an error", hint: `Nothing in the app listens on port ${app.port}.${where} Its last lines below may say why.` };
     }
     case "starting": return { tone: "info", label: "Starting" };
-    case "failing": return { tone: "danger", label: "Not running: it ends by itself", hint: `The server has started it again ${restarts === 1 ? "once" : `${formatNumber(restarts)} times`} and goes on trying, with longer waits.${exit ? ` It ended with status ${exit}.` : ""} Its last lines below may say why.` };
+    case "failing": return { tone: "danger", label: "Not running: it ends by itself", hint: `The server has started it again ${again}, and goes on trying every few seconds for about half an hour.${ended}` };
+    case "given_up": return { tone: "danger", label: "Not running: it ended too often", hint: `The server started it again ${again}, then stopped trying.${ended}${app.editable ? " Press Start to try again." : ""}` };
     case "suspended": return { tone: "neutral", label: "Stopped, because the website is suspended" };
     default: return { tone: "neutral", label: "Stopped: visitors get an error" };
   }
@@ -123,7 +128,7 @@ export function workingText(working: WebsiteContainer["working"], image: string)
   const leave = "It goes on when you leave this page.";
   switch (working) {
     case "set": return `Downloading ${image || "the image"} and starting the app. This takes some minutes. ${leave}`;
-    case "newest": return `Looking for a newer version of ${image || "the image"}, and starting it. This takes some minutes. ${leave}`;
+    case "newest": return `Looking for a newer version of ${image || "the image"}. A running app starts again with it. This takes some minutes. ${leave}`;
     case "start": return `Starting the app. ${leave}`;
     case "stop": return "Stopping the app.";
     case "remove": return "Removing the app and showing public_html again.";
@@ -131,13 +136,23 @@ export function workingText(working: WebsiteContainer["working"], image: string)
   }
 }
 
+// What to say of a change the server could not bring to an end, or "".
+export function unfinishedText(app: Pick<WebsiteContainer, "unfinished" | "set_up">): string {
+  if (!app.unfinished) return "";
+  const pressed = { set: app.set_up ? "Change" : "Set up an app", start: "Start", stop: "Stop", newest: "Get the newest", remove: "Back to PHP" }[app.unfinished];
+  return `The last change, "${pressed}", is only half done: the server could not bring it to an end. Try it again. The server ends what is half done first.`;
+}
+
 // What a change did.
-export function doneText(operation: "set" | ContainerAction, before: Pick<WebsiteContainer, "image_id" | "set_up">, after: Pick<WebsiteContainer, "image_id">, domain: string): string {
+export function doneText(operation: "set" | ContainerAction, before: Pick<WebsiteContainer, "image_id" | "set_up">, after: Pick<WebsiteContainer, "image_id" | "status">, domain: string): string {
+  const stopped = after.status.state === "stopped";
   switch (operation) {
     case "set": return before.set_up ? `Saved. ${domain} shows the app with its new settings.` : `The app runs, and ${domain} shows it.`;
     case "start": return `The app runs, and ${domain} shows it.`;
     case "stop": return "The app is stopped. Visitors get an error until you start it.";
-    case "newest": return before.image_id === after.image_id ? "The app has the newest version of its image already." : "The app runs with the newest version of its image.";
+    case "newest":
+      if (before.image_id === after.image_id) return `The app has the newest version of its image already.${stopped ? " It stays stopped." : ""}`;
+      return stopped ? "The newest version of the app's image is here. The app stays stopped until you press Start." : "The app runs with the newest version of its image.";
     default: return `The app is removed, and ${domain} shows public_html again.`;
   }
 }
@@ -145,8 +160,8 @@ export function doneText(operation: "set" | ContainerAction, before: Pick<Websit
 // Which changes the page offers now.
 export function offers(app: WebsiteContainer, siteState: string): Record<"set" | ContainerAction, boolean> {
   const can = app.editable && siteState === "active" && !app.working;
-  const stopped = app.status.state === "stopped";
-  return { set: can && app.offered, start: can && app.set_up && stopped, stop: can && app.set_up && !stopped, newest: can && app.set_up && app.offered, remove: can && app.set_up };
+  const { state } = app.status;
+  return { set: can && app.offered, start: can && app.set_up && (state === "stopped" || state === "given_up"), stop: can && app.set_up && state !== "stopped", newest: can && app.set_up && app.offered, remove: can && app.set_up };
 }
 
 // ---- Reading the server's answers ---------------------------------------------------
@@ -155,13 +170,13 @@ type ObjectValue = Record<string, unknown>;
 const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === "string";
 const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
-const states: readonly string[] = ["", "running", "starting", "failing", "stopped", "suspended"];
+const states: readonly string[] = ["", "running", "starting", "failing", "given_up", "stopped", "suspended"];
 const workings: readonly string[] = ["", "set", "start", "stop", "newest", "remove"];
 
 export function parseContainer(v: unknown): WebsiteContainer | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !object(v.status)) return undefined;
   if (typeof v.offered !== "boolean" || typeof v.set_up !== "boolean" || typeof v.editable !== "boolean" || !count(v.revision)) return undefined;
-  if (!text(v.image) || !text(v.image_id) || !count(v.port) || !text(v.command) || !text(v.working) || !workings.includes(v.working) || !text(v.working_image)) return undefined;
+  if (!text(v.image) || !text(v.image_id) || !count(v.port) || !text(v.command) || !text(v.working) || !workings.includes(v.working) || !text(v.working_image) || !text(v.unfinished) || !workings.includes(v.unfinished)) return undefined;
   if (!Array.isArray(v.env_names) || !v.env_names.every(text)) return undefined;
   const s = v.status;
   if (!text(s.state) || !states.includes(s.state) || !text(s.since) || !count(s.restarts) || !count(s.exit_status) || typeof s.listens !== "boolean" || !Array.isArray(s.ports) || !s.ports.every(count)) return undefined;
@@ -169,7 +184,7 @@ export function parseContainer(v: unknown): WebsiteContainer | undefined {
   if (v.set_up && (!v.image || !v.port || !s.state)) return undefined;
   return {
     account_id: v.account_id, offered: v.offered, set_up: v.set_up, editable: v.editable, revision: v.revision, image: v.image, image_id: v.image_id, port: v.port, command: v.command,
-    env_names: v.env_names, working: v.working as WebsiteContainer["working"], working_image: v.working_image,
+    env_names: v.env_names, working: v.working as WebsiteContainer["working"], working_image: v.working_image, unfinished: v.unfinished as WebsiteContainer["unfinished"],
     status: { state: s.state as ContainerState, since: s.since, restarts: s.restarts, exit_status: s.exit_status, listens: s.listens, ports: s.ports },
   };
 }

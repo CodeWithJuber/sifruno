@@ -94,6 +94,12 @@ type Options struct {
 	// DNSNameservers are the two name servers a website's new DNS zone
 	// names (--dns-ns1 and --dns-ns2); see website_dns.go.
 	DNSNameservers []string
+	// SecondNameServer reads the second name server's state
+	// (--dns-second); nil where the server has none.
+	SecondNameServer alerts.SecondNameServer
+	// SecondNameServerAt is that server's name server name and address,
+	// with which the DNS check compares that name; zero where there is none.
+	SecondNameServerAt NameServerAt
 	// PhpMyAdmin opens phpMyAdmin for a website, on phpMyAdmin's own origin
 	// (internal/phpmyadmin): never this one. Nil answers 503 on the open
 	// route.
@@ -242,6 +248,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	huma.Register(api, huma.Operation{OperationID: "get-services", Method: http.MethodGet, Path: "/api/v1/services", Summary: "Cached read-only native service inventory"}, func(context.Context, *struct{}) (*servicesOutput, error) {
 		return &servicesOutput{Body: collector().Services()}, nil
 	})
+	registerSecondNameServer(api, o.SecondNameServer)
 	huma.Register(api, huma.Operation{OperationID: "get-status", Method: http.MethodGet, Path: "/api/v1/status", Summary: "Unverified compatibility obligations"}, func(context.Context, *struct{}) (*statusOutput, error) { return &statusOutput{Body: o.Report}, nil })
 	huma.Register(api, huma.Operation{OperationID: "get-platform", Method: http.MethodGet, Path: "/api/v1/platform", Summary: "Native and legacy candidate scope"}, func(context.Context, *struct{}) (*platformOutput, error) {
 		return &platformOutput{Body: PlatformReport(platform.Current())}, nil

@@ -65,7 +65,8 @@ test("the answer is read as the server writes it, every field and every state", 
   const whole = wire("no_record", [mx("a.test", 5, "points_here")], { address: leads(domain, "not_checked"), problem: "failed", technical: "SERVFAIL" });
   assert.deepEqual(Object.keys(whole).sort(), Object.keys(types.arrival).sort(), "the stand-in has all of the Go type's fields");
   assert.deepEqual(Object.keys(whole.records[0]).sort(), Object.keys(types.record).sort());
-  assert.deepEqual(Object.keys(whole.address).sort(), Object.keys(types.name).sort());
+  // point_to is set on the second name server's name only, never here.
+  assert.deepEqual(Object.keys(whole.address).sort(), Object.keys(types.name).filter((key) => key !== "point_to").sort());
   const got = f.parseMailArrival(whole);
   assert.deepEqual(got.records, [{ host: "a.test", preference: 5, ours: false, local: false, address: { name: "a.test", state: "points_here", addresses: ["192.0.2.1"], technical: "" } }]);
   assert.deepEqual([got.address.technical, got.problem, got.technical], ["A record: lookup shop.test. i/o timeout", "failed", "SERVFAIL"]);

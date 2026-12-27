@@ -107,6 +107,7 @@ type WebsiteDNSName struct {
 	State     string   `json:"state" enum:"points_here,partly_here,points_elsewhere,no_record,not_checked" doc:"points_here: this server's address is the name's only address. partly_here: it has this server's address and others too, so some visitors reach another server. points_elsewhere: it has addresses, none of them this server's. no_record: it has no A or AAAA record (the name does not exist, or has no address record). not_checked: a lookup did not answer in time or failed, so the panel cannot tell; problem says which."`
 	Addresses []string `json:"addresses" doc:"The name's A and AAAA addresses as this server's resolver gave them, IPv4 first, at most 16. Empty when it has none. With not_checked, those the lookups that answered gave."`
 	Problem   string   `json:"problem,omitempty" enum:"timeout,failed" doc:"With not_checked only. timeout: a lookup did not answer within the check's few seconds. failed: DNS answered with an error (such as SERVFAIL or REFUSED), or the resolver could not be asked."`
+	PointTo   string   `json:"point_to,omitempty" doc:"Set on a name server of the second name server only: the address it was compared with instead of this server's."`
 	Technical string   `json:"technical,omitempty" doc:"With not_checked only: each failed lookup in the resolver's own words, for Technical details. The resolver's address is named to an admin's own session only."`
 }
 
@@ -217,7 +218,7 @@ func registerDNSCheck(a huma.API, o Options) {
 				zone := checkedZone(checkCtx, o, site.AccountID)
 				if expected := zoneNameServers(zone); len(expected) > 0 {
 					wg.Go(func() { ds = checkDS(checkCtx, lookup, site.Domain, zoneDNSKeys(zone), admin) })
-					servers = checkNameServers(checkCtx, lookup, site.Domain, expected, *pointTo, admin)
+					servers = checkNameServers(checkCtx, lookup, site.Domain, expected, *pointTo, o.SecondNameServerAt, admin)
 				}
 			})
 			names := checkDNSNames(checkCtx, lookup, dnsCheckNames(site), []string{"A", "AAAA"}, *pointTo, admin)
@@ -275,14 +276,26 @@ func dnsNameServerNames(names []string) []string {
 // a registrar still pointing elsewhere shows as that, but one that names
 // only one of the zone's servers can read as points_here, since that server
 // answers with the whole zone's.
-func checkNameServers(ctx context.Context, lookup DNSLookup, domain string, expected []string, pointTo WebsitePointTo, admin bool) *WebsiteDNSNameServers {
+func checkNameServers(ctx context.Context, lookup DNSLookup, domain string, expected []string, pointTo WebsitePointTo, second NameServerAt, admin bool) *WebsiteDNSNameServers {
 	out := &WebsiteDNSNameServers{Expected: expected, Addresses: []WebsiteDNSName{}}
 	var wg sync.WaitGroup
 	if pointTo.Type == "A" {
 		wg.Go(func() { out.Addresses = checkDNSNames(ctx, lookup, expected, []string{"A"}, pointTo, admin) })
 	}
+	// The second name server's name has to lead to that server, not here.
+	var there []WebsiteDNSName
+	at := slices.Index(expected, second.Name)
+	if pointTo.Type == "A" && at >= 0 {
+		wg.Go(func() {
+			there = checkDNSNames(ctx, lookup, []string{second.Name}, []string{"A"}, *websitePointTo(second.Address), admin)
+		})
+	}
 	records, err := lookup.LookupNS(ctx, domain+".")
 	wg.Wait()
+	if there != nil {
+		there[0].PointTo = second.Address
+		out.Addresses[at] = there[0]
+	}
 	names := make([]string, 0, len(records))
 	for _, r := range records {
 		names = append(names, r.Host)

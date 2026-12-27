@@ -35,6 +35,8 @@ const (
 	KindBrokerService   = "broker-service"
 	KindDNSService      = "dns-service"
 	KindMailService     = "mail-service"
+	// The second name server (second.go).
+	KindSecondNameServer = "second-name-server"
 )
 
 // The thresholds, as the Settings page states them. WebsiteDiskNearPercent

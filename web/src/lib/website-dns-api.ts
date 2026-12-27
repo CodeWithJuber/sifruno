@@ -31,6 +31,8 @@ export interface WebsiteDns {
   recent: DnsEvent[];
   nameservers: string[];
   address: string;
+  // The second name server's name and address, where the server has one.
+  second?: { name: string; address: string };
   ready: boolean;
   not_ready: string;
   signed: boolean; // with DNSSEC
@@ -115,7 +117,7 @@ export function parseWebsiteDns(v: unknown): WebsiteDns | undefined {
   if (!whole(serial) || (v.hosted && serial === 0) || (v.not_ready !== undefined && !text(v.not_ready)) || (v.old_records !== undefined && !moment(v.old_records)) || (v.hosted && !v.available)) return undefined;
   const sets = parseSets(v.record_sets), recent = parseEvents(v.recent, v.domain), keys = parseKeys(v.keys);
   if (!sets || !recent || !keys || typeof v.signed !== "boolean" || (!v.hosted && (sets.length > 0 || v.signed)) || (!v.signed && keys.length > 0)) return undefined;
-  return { account_id: v.account_id, revision: v.revision, available: v.available, domain: v.domain, hosted: v.hosted, serial, record_sets: sets, recent, nameservers: [...v.nameservers], address: v.address, ready: v.ready, not_ready: text(v.not_ready) ? v.not_ready : "", signed: v.signed, keys, old_records: moment(v.old_records) ? v.old_records : "" };
+  return { account_id: v.account_id, revision: v.revision, available: v.available, domain: v.domain, hosted: v.hosted, serial, record_sets: sets, recent, nameservers: [...v.nameservers], address: v.address, ready: v.ready, ...(object(v.second) && text(v.second.name) && text(v.second.address) ? { second: { name: v.second.name, address: v.second.address } } : {}), not_ready: text(v.not_ready) ? v.not_ready : "", signed: v.signed, keys, old_records: moment(v.old_records) ? v.old_records : "" };
 }
 
 // ---- Importing a zone file ----------------------------------------------------
@@ -282,8 +284,11 @@ export const zoneBehind = (zone: Pick<WebsiteDns, "revision"> | undefined, revis
 // with an address record that is not this server's alone: the repair keeps
 // it, since it may be another DNS server of the admin's. undefined when
 // nothing is wrong or the panel has no name servers.
+// The address a name server's name has to lead to: the second name server's
+// name leads to that server, every other one here.
+export const nameserverAddress = (zone: Pick<WebsiteDns, "address" | "second">, name: string): string => zone.second?.name === name ? zone.second.address : zone.address;
 export interface NameserverRepair { other: boolean; noAddress: string[]; elsewhere: { name: string; values: string[] }[] }
-export function nameserverRepair(zone: Pick<WebsiteDns, "hosted" | "domain" | "record_sets" | "nameservers" | "ready" | "address">): NameserverRepair | undefined {
+export function nameserverRepair(zone: Pick<WebsiteDns, "hosted" | "domain" | "record_sets" | "nameservers" | "ready" | "address" | "second">): NameserverRepair | undefined {
   if (!zone.hosted || zone.nameservers.length !== 2) return undefined;
   const own = zoneNameservers(zone);
   const other = own.length !== 2 || !zone.nameservers.every((ns) => own.includes(ns));
@@ -291,7 +296,7 @@ export function nameserverRepair(zone: Pick<WebsiteDns, "hosted" | "domain" | "r
   const addresses = zone.nameservers.filter(inside).map((name) => ({ name, values: zone.record_sets.find((s) => s.type === "A" && s.name === relativeName(name, zone.domain))?.values }));
   const noAddress = addresses.filter((ns) => !ns.values).map((ns) => ns.name);
   // Without a public address of its own (not ready) the panel cannot tell.
-  const elsewhere = zone.ready ? addresses.flatMap(({ name, values }) => (values && values.some((v) => v !== zone.address) ? [{ name, values }] : [])) : [];
+  const elsewhere = zone.ready ? addresses.flatMap(({ name, values }) => (values && values.some((v) => v !== nameserverAddress(zone, name)) ? [{ name, values }] : [])) : [];
   return other || noAddress.length > 0 || elsewhere.length > 0 ? { other, noAddress, elsewhere } : undefined;
 }
 

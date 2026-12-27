@@ -381,16 +381,17 @@ var customerRoutes = map[string]customerAccess{
 	"PUT /api/v1/sites/{id}/backup-schedule":             adminOnly,
 
 	// The server, the panel's settings, and the API description.
-	"GET /api/v1/server":    adminOnly,
-	"GET /api/v1/services":  adminOnly,
-	"GET /api/v1/status":    adminOnly,
-	"GET /api/v1/platform":  adminOnly,
-	"GET /api/v1/trail":     adminOnly,
-	"GET /api/v1/budget":    adminOnly,
-	"GET /openapi.json":     adminOnly,
-	"GET /openapi.yaml":     adminOnly,
-	"GET /openapi-3.0.json": adminOnly,
-	"GET /openapi-3.0.yaml": adminOnly,
+	"GET /api/v1/server":             adminOnly,
+	"GET /api/v1/second-name-server": adminOnly,
+	"GET /api/v1/services":           adminOnly,
+	"GET /api/v1/status":             adminOnly,
+	"GET /api/v1/platform":           adminOnly,
+	"GET /api/v1/trail":              adminOnly,
+	"GET /api/v1/budget":             adminOnly,
+	"GET /openapi.json":              adminOnly,
+	"GET /openapi.yaml":              adminOnly,
+	"GET /openapi-3.0.json":          adminOnly,
+	"GET /openapi-3.0.yaml":          adminOnly,
 
 	// Moving a website here from another server: it needs root on the old
 	// server and makes a hosting account, so it is the operator's.

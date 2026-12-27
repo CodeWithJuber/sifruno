@@ -859,3 +859,30 @@ func TestDNSCheckSentencesUsePlainWords(t *testing.T) {
 		}
 	}
 }
+
+// secondLookup gives each name one A record and no name servers.
+type secondLookup map[string]string
+
+func (l secondLookup) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
+	return []netip.Addr{netip.MustParseAddr(l[host])}, nil
+}
+func (secondLookup) LookupNS(context.Context, string) ([]*net.NS, error) { return nil, nil }
+func (secondLookup) LookupMX(context.Context, string) ([]*net.MX, error) { return nil, nil }
+func (secondLookup) LookupDS(context.Context, string) (dsRecords, error) {
+	return dsRecords{}, nil
+}
+
+// The second name server's name is compared with that server's address.
+func TestDNSCheckComparesTheSecondNameServerWithItsOwnAddress(t *testing.T) {
+	lookup := secondLookup{"ns1.host.test.": "203.0.113.10", "ns2.host.test.": "198.51.100.20"}
+	pointTo := *websitePointTo("203.0.113.10")
+	names := []string{"ns1.host.test", "ns2.host.test"}
+	got := checkNameServers(t.Context(), lookup, "host.test", names, pointTo, NameServerAt{Name: names[1], Address: "198.51.100.20"}, true)
+	if len(got.Addresses) != 2 || got.Addresses[0].State != dnsPointsHere || got.Addresses[0].PointTo != "" || got.Addresses[1].State != dnsPointsHere || got.Addresses[1].PointTo != "198.51.100.20" {
+		t.Fatalf("%+v", got.Addresses)
+	}
+	// Without a second name server every name is compared with this server.
+	if got = checkNameServers(t.Context(), lookup, "host.test", names, pointTo, NameServerAt{}, true); got.Addresses[1].State != dnsPointsElsewhere || got.Addresses[1].PointTo != "" {
+		t.Fatalf("%+v", got.Addresses)
+	}
+}

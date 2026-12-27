@@ -16,6 +16,7 @@ import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
+import { SecondNameServer } from "@/shell/SecondNameServer";
 import { pageById, serverTabs } from "@/shell/pages";
 import { SettingsNav, useSectionJump } from "@/shell/SettingsNav";
 import { sectionsFor } from "@/lib/settings-sections";
@@ -109,6 +110,7 @@ export function ServicesView() {
   const [state, setState] = useSearchParam("state");
   const filter = state === "running" || state === "stopped" ? state : "all";
   return <><ServerTabs active="server" />
+    <SecondNameServer />
     <DataState resource={shell.services.data ? shell.services : shell.server} retry={shell.refresh}>
       <ServerOverview report={shell.server.data} services={shell.services.data} range={shell.range} setRange={shell.setRange}
         query={query} setQuery={(q) => setQuery(q)} filter={filter} setFilter={(f) => setState(f, "all")} />

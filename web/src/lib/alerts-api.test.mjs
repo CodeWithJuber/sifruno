@@ -40,6 +40,7 @@ test("the checks are stated with their thresholds", () => {
     "A hosting account needs a check, which holds up every change to every hosting account.",
     "The last restore test failed.",
     "OpenLiteSpeed, MariaDB, the Sifruno broker, or the DNS or mail server, where this server has one, has stopped.",
+    "A second name server, where this server has one, does not answer or stays behind.",
   ]);
   assert.match(al.webhookHelp, /incoming webhook/);
   assert.doesNotMatch(al.webhookHelp, /Slack|Discord|Teams|Zapier/);
@@ -164,7 +165,7 @@ test("the thresholds and kinds are the server's", () => {
   assert.equal(al.websiteDiskPercent, Number(/export const usageWarningPercent = (\d+);/.exec(tools)[1]));
   const kinds = [...go.matchAll(/\bKind[A-Za-z]+\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...al.findingKinds].sort(), [...kinds].sort());
-  assert.equal(kinds.length, 11);
+  assert.equal(kinds.length, 12);
 });
 
 test("read: the answer, and a failure in the house form", async () => {

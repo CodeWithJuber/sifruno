@@ -352,3 +352,10 @@ test("nothing is sent for an address that does not name a website", async () => 
   await assert.rejects(api.getWebsiteDns("../x"), (e) => e.status === 404 && e.technical.includes("nothing was sent"));
   assert.equal(calls.length, 0);
 });
+
+test("the second name server's name leads to that server, and is not said to be elsewhere", () => {
+  const zone = { address: "203.0.113.10", second: { name: "ns2.example.com", address: "198.51.100.20" } };
+  assert.equal(api.nameserverAddress(zone, "ns2.example.com"), "198.51.100.20");
+  assert.equal(api.nameserverAddress(zone, "ns1.example.com"), "203.0.113.10");
+  assert.equal(api.nameserverAddress({ address: "203.0.113.10" }, "ns2.example.com"), "203.0.113.10");
+});

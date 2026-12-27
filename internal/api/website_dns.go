@@ -53,6 +53,7 @@ type WebsiteDNS struct {
 	Recent      []hostaccounts.DNSEvent `json:"recent" doc:"The website's newest DNS changes, oldest first. For a customer, actor is you, customer (another login of this website) or host."`
 	Nameservers []string                `json:"nameservers" doc:"The name servers a new zone names, from the panel's --dns-ns1 and --dns-ns2; empty unless both are set, and for a customer."`
 	Address     string                  `json:"address" doc:"The address a new zone's A records point at, from the panel's --dns-ip; empty for a customer."`
+	Second      *NameServerAt           `json:"second,omitempty" doc:"The second name server's name and the address it leads to, on a server that has one; absent for a customer."`
 	Ready       bool                    `json:"ready" doc:"The name servers and address can make a zone; when false, not_ready says why. Always false for a customer, who cannot make one."`
 	NotReady    string                  `json:"not_ready,omitempty"`
 	Signed      bool                    `json:"signed" doc:"The zone is signed with DNSSEC. Resolvers check that only once the domain's registrar has its DS record (keys)."`
@@ -455,7 +456,7 @@ func customerDNS(body WebsiteDNS, account hostaccounts.Account, server []string,
 	for i := range body.Recent {
 		body.Recent[i].Actor = dnsActorFor("customer:"+login, body.Recent[i].Actor)
 	}
-	body.Nameservers, body.Address, body.Ready, body.NotReady = []string{}, "", false, ""
+	body.Nameservers, body.Address, body.Second, body.Ready, body.NotReady = []string{}, "", nil, false, ""
 	return body
 }
 
@@ -472,6 +473,9 @@ func registerWebsiteDNS(a huma.API, o Options) {
 		}
 		for i, set := range z.RecordSets {
 			body.RecordSets[i].DNSRecordSet = set
+		}
+		if second := o.SecondNameServerAt; second.Address != "" {
+			body.Second = &second
 		}
 		if o.Wizard != nil {
 			body.OldRecords = o.Wizard.OldZoneAt(account.ID, account.Domain)

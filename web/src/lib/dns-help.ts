@@ -486,7 +486,9 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
 // those the other lookup found, and technical is the lookup's own words.
 export type CheckState = "points_here" | "partly_here" | "points_elsewhere" | "no_record" | "not_checked";
 export type CheckProblem = "timeout" | "failed";
-export interface CheckedName { name: string; state: CheckState; addresses: string[]; problem?: CheckProblem; technical?: string }
+// second: set on the second name server's name only, the address it has to
+// lead to instead of this server's (install.sh --dns-second).
+export interface CheckedName { name: string; state: CheckState; addresses: string[]; second?: string; problem?: CheckProblem; technical?: string }
 
 // One name's answer as its record line shows it: a light with a label, the
 // addresses DNS gave when they are not just this server's (after
@@ -643,11 +645,13 @@ export const nameServersChanged = "The zone's name servers changed after this ch
 function astrayName(name: CheckedName, domain: string, ours: string, admin: boolean, hostName?: string): NameServersResult["astray"][number] {
   const self = { name: name.name };
   if (name.state === "not_checked") return { name: name.name, what: ["The address of ", self, " could not be checked."], next: "Check again in a minute.", technical: name.technical };
+  const at = name.second ?? ours;
+  const server = name.second ? "the second name server" : "this server";
   const what: Words = name.state === "no_record" ? [self, " has no address in DNS yet, so it cannot answer for the domain."]
-    : name.state === "partly_here" ? [self, ` leads to this server and to another address (${name.addresses.filter((address) => address !== ours).join(", ")}), so some visitors get no answer from this zone.`]
-      : [self, ` leads to ${name.addresses.join(", ")}, not to this server.`];
-  const next = name.name.endsWith(`.${domain}`) ? `At the domain's registrar, give ${ours} as this name server's address. Registrars often call it a host record or a glue record.`
-    : admin ? `Set its A record to ${ours} where the DNS of its own domain is managed.`
+    : name.state === "partly_here" ? [self, ` leads to ${server} and to another address (${name.addresses.filter((address) => address !== at).join(", ")}), so some visitors get no answer from this zone.`]
+      : [self, ` leads to ${name.addresses.join(", ")}, not to ${server}.`];
+  const next = name.name.endsWith(`.${domain}`) ? `At the domain's registrar, give ${at} as this name server's address. Registrars often call it a host record or a glue record.`
+    : admin ? `Set its A record to ${at} where the DNS of its own domain is managed.`
       : `Contact ${hostLabel(hostName)}, and tell them which name server it is.`;
   return { name: name.name, what, next };
 }

@@ -60,6 +60,13 @@ function serverText(v: unknown, limit = 600): string {
 // One name's answer, or undefined when its parts do not agree with its
 // state. ours is the address the server compared with.
 export function parseCheckedName(v: unknown, ours: string, nameOk = validName): CheckedName | undefined {
+  // The second name server's name was compared with that server's address.
+  if (object(v) && v.point_to !== undefined) {
+    const { point_to, ...rest } = v;
+    if (!text(point_to) || !validAddress(point_to)) return undefined;
+    const name = parseCheckedName(rest, point_to, nameOk);
+    return name && { ...name, second: point_to };
+  }
   if (!object(v) || !text(v.name) || !nameOk(v.name) || !states.includes(v.state as CheckState)) return undefined;
   const state = v.state as CheckState;
   const list = v.addresses;

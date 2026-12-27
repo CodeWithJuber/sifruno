@@ -19,6 +19,7 @@
   "GET /api/v1/look": "adminOnly",
   "GET /api/v1/outgoing-email": "adminOnly",
   "GET /api/v1/platform": "adminOnly",
+  "GET /api/v1/second-name-server": "adminOnly",
   "GET /api/v1/server": "adminOnly",
   "GET /api/v1/servers": "adminOnly",
   "GET /api/v1/servers/readings": "adminOnly",

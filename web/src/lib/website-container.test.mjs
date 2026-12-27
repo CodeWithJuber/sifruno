@@ -59,6 +59,7 @@ test("the state in words, for every state the server has", () => {
   assert.deepEqual([early({}, 5_000).label, early({}, 5_000).tone], ["Starting", "info"]);
   assert.match(early({}, 5_000).hint, /not listen on port 3000 yet/);
   assert.equal(early({}, 90_000).tone, "warning");
+  assert.equal(early({}, -3_600_000).tone, "warning", "this computer's clock is behind");
   assert.equal(early({ ports: [8080] }, 5_000).tone, "warning", "it listens, on another port");
   assert.match(say({ state: "failing", restarts: 3, exit_status: 12 }).hint, /3 times, .* status 12/);
   assert.match(say({ state: "failing", restarts: 1 }).hint, /again once/);

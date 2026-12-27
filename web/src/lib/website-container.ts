@@ -105,7 +105,8 @@ export function readDraft(draft: ContainerDraft): { input: ContainerInput; rows:
 type Tone = "success" | "warning" | "danger" | "info" | "neutral";
 
 // An app that has just started needs a while before it listens. The server
-// gives a new one as long (containerListenTime).
+// gives a new one as long (containerListenTime). The two clocks are not one:
+// a computer that is behind does not call an app new for hours.
 const listenMs = 90_000;
 
 // The state in words. hint is a line below it, where something needs a look.
@@ -116,7 +117,7 @@ export function containerStatus(app: Pick<WebsiteContainer, "port" | "status" | 
   switch (state) {
     case "running": {
       if (listens) return { tone: "success", label: "Running" };
-      if (!ports.length && now - Date.parse(app.status.since) < listenMs) return { tone: "info", label: "Starting", hint: `The app does not listen on port ${app.port} yet. Until it does, visitors get an error.` };
+      if (!ports.length && Math.abs(now - Date.parse(app.status.since)) < listenMs) return { tone: "info", label: "Starting", hint: `The app does not listen on port ${app.port} yet. Until it does, visitors get an error.` };
       const where = ports.length ? ` It listens on ${ports.length === 1 ? "port" : "ports"} ${ports.join(", ")}.` : "";
       return { tone: "warning", label: "Running, but visitors get an error", hint: `Nothing in the app listens on port ${app.port}.${where} Its last lines below may say why.` };
     }

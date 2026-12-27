@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | git-deploy | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | ai-help | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | git-deploy | terminal | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | ai-help | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -341,6 +341,18 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 itself once that is turned on, stops when the Git server
                 shows another host key, and takes a public repository from
                 GitHub over HTTPS, so the VM needs the internet.
+  terminal      A terminal on a website, on customer-login's panel and broker
+                with two PHP websites. An admin turns terminals on and opens
+                one: id, php, colours, resizing, top, less, Ctrl+C, 5 MB of
+                output. It runs as the website's user in its slice; another
+                website's home, the panel's state and the broker's socket are
+                closed to it, and a fork bomb stays inside the website's
+                limits. A customer, a reseller, an API token, an admin viewing
+                as a customer and every other sign-in are refused. A word typed
+                in it is in no state, log, journal or home. It ends with a
+                suspend, a delete, signing out, leaving or closing the page, 15
+                minutes without a key, the switch, and a stop of the broker or
+                the panel, and leaves nothing running. 40 minutes or more.
   installer-sshd
                 The installer's sshd pre-checks: on copies of the VM's sshd
                 configuration, someone must still be able to sign in with a
@@ -1689,7 +1701,7 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy)
+  customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | terminal)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
@@ -1722,6 +1734,9 @@ GUEST
       script="git-deploy.guest.sh"
       build "$stage/sifruno-files" ./cmd/sifruno-files
       "$HERE/vm.sh" put "$stage/sifruno-files" /opt/sifruno-proof/sifruno-files
+      "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
+    elif [ "$proof" = terminal ]; then
+      script="terminal.guest.sh"
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
     fi
     "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh /opt/sifruno-proof/$script; restorecon -R /opt/sifruno-proof"

@@ -54,6 +54,12 @@ test("the state in words, for every state the server has", () => {
   assert.equal(say({ listens: false, ports: [8080] }).tone, "warning");
   assert.match(say({ listens: false, ports: [8080] }).hint, /port 3000\. It listens on port 8080\./);
   assert.match(say({ listens: false, ports: [80, 443] }).hint, /ports 80, 443/);
+  // One that has just started is not at fault yet.
+  const since = Date.parse(status().since), early = (over, ms) => c.containerStatus(app({ status: status({ listens: false, ports: [], ...over }) }), since + ms);
+  assert.deepEqual([early({}, 5_000).label, early({}, 5_000).tone], ["Starting", "info"]);
+  assert.match(early({}, 5_000).hint, /not listen on port 3000 yet/);
+  assert.equal(early({}, 90_000).tone, "warning");
+  assert.equal(early({ ports: [8080] }, 5_000).tone, "warning", "it listens, on another port");
   assert.match(say({ state: "failing", restarts: 3, exit_status: 12 }).hint, /3 times, .* status 12/);
   assert.match(say({ state: "failing", restarts: 1 }).hint, /again once/);
   assert.match(say({ state: "given_up", restarts: 300 }).hint, /300 times, then stopped trying\..*Press Start/);
@@ -84,6 +90,7 @@ test("every change has its words", () => {
     assert.ok(c.whatFailed[working], working);
   }
   assert.equal(c.workingText("", ""), "");
+  assert.match(c.doneText("start", app(), app({ status: status({ listens: false }) }), "a.example"), /once it listens/);
   assert.match(c.doneText("newest", app(), app(), "a.example"), /already/);
   assert.doesNotMatch(c.doneText("newest", app(), app({ image_id: "c".repeat(64) }), "a.example"), /already/);
   // A stopped app does not run after it, and is not said to.

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Container, FileText, Info, Play, Plus, RefreshCw, Settings2, Square, TriangleAlert, Undo2, X } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -54,7 +54,9 @@ export function ContainerSection({ site, announcer }: { site: WebsiteDetail; ann
   useSectionLanding(containerAnchor, sectionRef, headingRef);
 
   const retry = read.retry, readLog = log.retry;
-  const unsettled = Boolean(app && (app.working || app.status.state === "starting" || app.status.state === "failing"));
+  // As it was when it was read: it depends on how long ago the app started.
+  const status = useMemo(() => (app?.set_up ? containerStatus(app) : undefined), [app]);
+  const unsettled = Boolean(app && (app.working || status?.tone === "info" || app.status.state === "failing"));
   // A form that is open keeps what it was opened with, so the page does not
   // read under it; and a change brings the app back itself.
   const follow = Boolean(app && (app.set_up || app.working)) && !form && !change.busy;
@@ -103,7 +105,6 @@ export function ContainerSection({ site, announcer }: { site: WebsiteDetail; ann
 
   const may = app ? offers(app, site.state) : undefined;
   const busy = change.busy;
-  const status = app?.set_up ? containerStatus(app) : undefined;
   const working = busy ? workingText(busy, app?.image ?? "") : app?.working ? workingText(app.working, app.working_image) : "";
   const failed = (["start", "stop", "newest", "remove"] as const).map((name) => change.failed(name)).find(Boolean);
 

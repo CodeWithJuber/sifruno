@@ -53,6 +53,9 @@ type Job struct {
 	// For is the reseller the website is made for (reseller.go), nil for an
 	// admin's. The store keeps it in a file of its own (forFile).
 	For *For `json:"for,omitempty"`
+	// App is the app a KindApp job installed. The store keeps it in a file
+	// of its own (appsFile).
+	App *JobApp `json:"app,omitempty"`
 }
 
 // namesSite reports whether the job stands for a site Websites lists: it
@@ -113,7 +116,8 @@ const (
 )
 
 // Step names, in the order they run. A WordPress site ends with
-// StepWordPress, a PHP site with StepPlaceholder.
+// StepWordPress, a PHP site with StepPlaceholder, an app website with
+// StepApp.
 const (
 	StepAccount     = "account"
 	StepWeb         = "web"
@@ -150,6 +154,8 @@ func titlesFor(kind string) []stepTitle {
 		return stepTitles
 	case KindPHP:
 		return phpStepTitles
+	case KindApp:
+		return appStepTitles()
 	case KindMigration:
 		return migrationStepTitles
 	}
@@ -222,6 +228,10 @@ func (j Job) clone() Job {
 		f := *j.For
 		j.For = &f
 	}
+	if j.App != nil {
+		a := *j.App
+		j.App = &a
+	}
 	return j
 }
 
@@ -234,6 +244,8 @@ type Store struct {
 	jobs []Job // oldest first
 	// forRaw is forFile as it was last read or written, nil without one.
 	forRaw []byte
+	// appsRaw is appsFile likewise.
+	appsRaw []byte
 }
 
 type storeData struct {
@@ -294,6 +306,9 @@ func OpenStore(dir string) (*Store, error) {
 	}
 	s.jobs = jobs
 	if err = s.readFor(); err != nil {
+		return nil, err
+	}
+	if err = s.readApps(); err != nil {
 		return nil, err
 	}
 	changed := false
@@ -615,10 +630,12 @@ func (s *Store) writeLocked() error {
 	if err := s.writeForLocked(); err != nil {
 		return err
 	}
+	if err := s.writeAppsLocked(); err != nil {
+		return err
+	}
 	jobs := make([]Job, len(s.jobs))
 	for i, j := range s.jobs {
-		j.For = nil
-		jobs[i] = j
+		jobs[i] = stored(j)
 	}
 	raw, err := json.Marshal(storeData{Version: storeVersion, Jobs: jobs})
 	if err != nil {

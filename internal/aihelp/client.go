@@ -148,6 +148,11 @@ func (c *Client) call(ctx context.Context, s Settings, method, path string, body
 }
 
 func (c *Client) transportError(s Settings, step string, err error) error {
+	// Go's error names the whole URL; the cause inside it is enough.
+	var u *url.Error
+	if errors.As(err, &u) {
+		err = u.Err
+	}
 	switch {
 	case errors.Is(err, ErrPort):
 		var op *net.OpError
@@ -159,11 +164,6 @@ func (c *Client) transportError(s Settings, step string, err error) error {
 		return &Error{ErrorBlocked, step + ": the address is one the panel does not connect to"}
 	case errors.Is(err, context.DeadlineExceeded):
 		return &Error{ErrorUnreachable, step + ": no answer in time"}
-	}
-	// Go's error names the whole URL; the cause inside it is enough.
-	var u *url.Error
-	if errors.As(err, &u) {
-		err = u.Err
 	}
 	return &Error{ErrorUnreachable, step + ": " + shorten(scrub(err.Error(), s.Key))}
 }

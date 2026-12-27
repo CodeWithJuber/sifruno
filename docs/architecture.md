@@ -13,7 +13,7 @@ Two rules shape the rest:
 
 | Program | Runs as | What it may do |
 | --- | --- | --- |
-| `sifruno`, the panel | `sifpanel`, no root, no capabilities | Serves the pages and the API, signs people in, decides who may do what, makes databases as a MariaDB admin, plans the nightly backups, asks Let's Encrypt for certificates, and, only while an admin has turned AI help on, sends cleaned error log lines, with the website's PHP limits and versions, to the service the admin chose. What the model answers runs nothing: it may suggest a change, which an admin makes through the website's own routes. It can write only its own state and the folder for certificate checks |
+| `sifruno`, the panel | `sifpanel`, no root, no capabilities | Serves the pages and the API, signs people in, decides who may do what, makes databases as a MariaDB admin, plans the nightly backups, asks Let's Encrypt for certificates, and, only while an admin has turned AI help on, sends cleaned error log lines, with the website's PHP limits and versions, to the service the admin chose. What the model answers runs nothing: it may suggest a change, which an admin makes through the website's own routes. On a website where an admin turned that on, the panel sends such lines and raises a PHP limit by itself, within a ceiling, through the same broker operation. It can write only its own state and the folder for certificate checks |
 | `hostbroker`, the root broker | root | Runs one of its fixed operations when the panel asks. It has no network port and no shell |
 | `sifruno-files` | the website's own user | Started by the broker for the file manager, deploy from Git and reading `.htaccess`. Root opens no path inside a website for it |
 | `sifruno-mailcopy` | a user that exists only while it runs | Started by the broker to add a mailbox's old mail. It reaches `127.0.0.1` only |
@@ -118,7 +118,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
@@ -145,6 +145,7 @@ All of these are part of the panel, so they stop with it. The ones that need roo
 | Deploy new Git commits, where a website has that on | Every 5 minutes, less often after a failure |
 | CPU and memory of each website | Every minute |
 | Alerts | Every 5 minutes |
+| Look for PHP limits that were hit, on websites where an admin let AI help raise them | With the alerts |
 | Copy the old mail of moved mailboxes | Until nothing is left |
 | Remove temporary phpMyAdmin logins | Every minute |
 
@@ -179,7 +180,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/mailmove`, `mailcopy`, `rsynclist` | Moving old mail |
 | `internal/zonefile` | Reading a DNS zone file |
 | `internal/alerts`, `outmail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the rule for which addresses the panel may connect to; the activity record |
-| `internal/aihelp`, `logclean` | AI help: its settings, the connection to the chosen service and the form of a suggested change; taking secrets, addresses and names out of log lines |
+| `internal/aihelp`, `aiauto`, `logclean` | AI help: its settings, the connection to the chosen service and the form of a suggested change; the record of where it raises PHP limits by itself, which log lines are new and how often it may; taking secrets, addresses and names out of log lines |
 | `internal/plans`, `phplimits`, `hostcontact`, `suspendnote`, `siteuse`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; suspend reasons; CPU and memory; the server's readings |
 | `internal/updates`, `version`, `securestate` | Releases on GitHub; which version this is; private files on disk |
 | [`web/`](../web/README.md) | The panel's pages |

@@ -2,7 +2,8 @@
 // the server with them: passwords, keys, tokens, cookies, salts, connection
 // strings, query strings, email addresses, visitors' addresses, and the
 // website's own user name and domain. AI help (internal/aihelp) sends only
-// what comes out of here, after the admin has read it.
+// what comes out of here. An admin reads it first, except for the websites
+// where an admin let AI help raise PHP limits by itself: there nobody does.
 //
 // It errs on the side of taking too much: a line that loses a harmless word
 // still explains an error, a password that stays cannot be taken back. It

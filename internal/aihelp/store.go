@@ -1,7 +1,8 @@
 // Package aihelp asks a language model to explain a website's error log, for
 // an admin who turned that on. It connects to one service the admin names,
-// Claude or one that speaks the OpenAI chat format, and only when the admin
-// presses a button. The text it sends is made by the panel
+// Claude or one that speaks the OpenAI chat format: when an admin presses a
+// button, and by itself only for the websites where an admin let AI help
+// raise PHP limits (internal/aiauto). The text it sends is made by the panel
 // (internal/logclean); this package runs nothing and changes nothing.
 //
 // The settings are one private file (0600, in a 0700 folder). The key is in

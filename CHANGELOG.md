@@ -4,6 +4,20 @@
 
 ### Added
 
+- **Let AI help raise PHP limits by itself**, under **PHP settings** of a
+  website, off until an admin turns it on for that website. When PHP says in
+  the website's error log that it hit a limit, the panel sends those new
+  lines, cleaned but **without anyone reading them first**, to the AI service
+  you chose, and may raise that one limit up to a ceiling you set. At most 3
+  requests and one raise a day for a website. Each raise is in Activity, among
+  the alerts and on the website's page with **Put it back**. It stops when the
+  home page no longer answers, after 3 raises that did not help, and when
+  anyone changes the PHP settings or the AI help settings. A visitor who can
+  make a website write to its log can cause those requests and raises, no
+  more; the guide says what that means. AI does nothing else by itself. For
+  the API: `GET` and `POST /api/v1/ai-help/websites/{account_id}/automatic`,
+  an admin's own session only; `raised_by_ai` in a website's PHP settings.
+  Needs human review: permissions.
 - A second name server. `install.sh --dns-second ADDR` and `nameserver.sh`,
   run once on a small AlmaLinux 9 server, make that server answer for every
   zone hosted here, by itself and within about a minute. Zones are copied only

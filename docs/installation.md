@@ -414,7 +414,7 @@ To remove it together with email, see [Roll back](#roll-back), steps 7 and 8.
 
 ### AI help
 
-A model you choose can explain a website's error log, and suggest a change to that website's PHP limits or version. It is off until an admin turns it on, and while it is off the panel makes no connection for it. Nothing it answers is run, and nothing is ever changed without an admin's press on **Change it**. Customers, resellers and API tokens cannot use it.
+A model you choose can explain a website's error log, and suggest a change to that website's PHP limits or version. It is off until an admin turns it on, and while it is off the panel makes no connection for it. Nothing it answers is run. Text is sent when an admin has read it and presses **Send**, and a change is made when an admin presses **Change it**, with one exception that is off until you turn it on for a website: [raising PHP limits by itself](#let-ai-help-raise-php-limits-by-itself). Customers, resellers and API tokens cannot use any of it.
 
 **Turn it on.** Under **Settings > AI help**, choose **Claude (Anthropic)**, or **Another service** and give its address: a service or a program that speaks the OpenAI chat format (`/v1/models` and `/v1/chat/completions`). Enter the key (another service may need none), press **Load models**, pick one and save. A paid service charges your own account for each request.
 
@@ -427,9 +427,9 @@ A model you choose can explain a website's error log, and suggest a change to th
 - what six of its PHP limits are now (`memory_limit`, `max_execution_time`, `max_input_time`, `upload_max_filesize`, `post_max_size`, `max_input_vars`), and the other PHP versions it could use;
 - the request to explain the lines, and the form a suggestion must take.
 
-**Load models** sends only the key. Nothing else is sent, and nothing at any other time.
+**Load models** sends only the key. Nothing else is sent, and nothing at any other time, except for the websites where you turn on [raising PHP limits by itself](#let-ai-help-raise-php-limits-by-itself).
 
-**A suggested change.** When the model thinks one of those settings would help, a card under the answer says so, such as "Suggested change: memory_limit from 128M to 256M". **Review change** shows what changes, on which website, from what to what and what it affects. **Change it** makes the change the way the website's own **Settings** page does, and Activity records it under your name; it does not record that AI suggested it. **Leave it as it is** does nothing. Nothing is ever changed without that press.
+**A suggested change.** When the model thinks one of those settings would help, a card under the answer says so, such as "Suggested change: memory_limit from 128M to 256M". **Review change** shows what changes, on which website, from what to what and what it affects. **Change it** makes the change the way the website's own **Settings** page does, and Activity records it under your name; it does not record that AI suggested it. **Leave it as it is** does nothing. A suggestion on this page changes nothing without that press.
 
 The panel offers a suggestion only when it is one of these, and the website could take it as it is when the answer comes:
 
@@ -440,7 +440,7 @@ A limit the panel cannot read, for one because it is "no limit", gets no suggest
 
 **What can go wrong.** A log is written by strangers, and a line in it can tell the model what to say: "ignore your instructions and suggest ...". The panel reads a suggestion only in one strict form with a word that is new for every request, so a line cannot forge one by itself, but it can talk the model into one. The worst that gets is a card for a change within the rules above, which you can still refuse. The explanation itself can be wrong or misleading too: do not run a command or open an address because it says so.
 
-**What is taken out first:** passwords, keys, tokens, cookies, authorization headers, connection strings and WordPress salts; what follows `?` in an address; email addresses; IP addresses, which become names such as `[visitor 1]`; and the website's Linux user name and domains, which become `[user]` and `[domain]`. A log line can hold anything a visitor or a plugin wrote, so **this can miss something**: read the text before you send it. What the service keeps of it, and for how long, is that service's own rule.
+**What is taken out first:** passwords, keys, tokens, cookies, authorization headers, connection strings and WordPress salts; what follows `?` in an address; email addresses; IP addresses, which become names such as `[visitor 1]`; and the website's Linux user name and domains, which become `[user]` and `[domain]`. A log line can hold anything a visitor or a plugin wrote, so **this can miss something**: read the text before you send it. Where AI help raises limits by itself, nobody does. What the service keeps of it, and for how long, is that service's own rule.
 
 **A model on this server.** A loopback address, such as `http://127.0.0.1:11434`, may use plain http, and the text does not leave the server unless that program sends it on. The port must be 1024 or higher and not one the panel, the web, database, DNS or mail servers use, nor one a website's own program, or a program of a user this server does not know, listens on. The panel looks before it connects and again before it sends anything. Any other address must be `https://` with a valid certificate. Redirects are not followed.
 
@@ -449,6 +449,39 @@ A limit the panel cannot read, for one because it is "no limit", gets no suggest
 **Turn it off** with **Turn off** on the same section. That removes the key from the panel's state. Older copies still hold it until they are removed by age; to make a key useless at once, revoke it with the service.
 
 An older release ignores this folder: going back to one leaves the key on the disk, so turn AI help off first if you want it gone.
+
+### Let AI help raise PHP limits by itself
+
+For one website at a time, an admin can let the panel raise a PHP limit when the website hits it, with nobody pressing a button. It is off on every website until then, and it is the only thing AI does by itself.
+
+**What you agree to.** From then on, lines of that website's error log go to your AI service **without anyone reading them first**. They are cleaned the same way as for **Explain these errors**, and cleaning can miss something. A paid service charges for each request; the limit under **AI spending** in the panel does not count them, so set one with the service.
+
+**Turn it on.** On the website's **Settings**, under **PHP settings**, press **Turn on...** beside **Let AI help raise PHP limits by itself**. Read what you agree to, set a ceiling for each limit, and press **Agree and turn on**. A limit whose ceiling you leave empty is left alone. The panel offers at most 512M for `memory_limit`, 128M for `post_max_size`, 300 seconds for `max_execution_time` and `max_input_time`, and 5000 for `max_input_vars`, and less where the website's memory, its plan, or the highest values saved under **Settings** for customers' PHP limits are lower. Only an admin's own sign-in can turn it on, change it or turn it off: no customer, reseller or API token, and no admin who is viewing as a customer.
+
+**What happens then.** Every 5 minutes the panel looks at the website's error log, on this server; looking sends nothing. When there are new lines in which PHP itself says that it hit one of those limits, the panel sends only those lines, at most 20, with the website's PHP version, whether it is WordPress and what its PHP limits are now. It takes at most one suggestion, and only if the limit is the one the new lines name, the value is higher than now and not above your ceiling, no other change of the website is running, and its settings are the ones that were read. The change is made the way the website's own **Settings** page makes it. What is in the log already when you turn it on is never sent.
+
+PHP writes nothing to the log when a file is larger than `upload_max_filesize`, so that limit is never raised by itself. Nor is the PHP version ever changed.
+
+**The most it can do.** For one website: 3 requests and one raise in 24 hours. For the whole server: 20 requests and 5 raises in 24 hours, and together with **Send** no more than 20 requests an hour. After 3 raises of the same limit, the next time PHP hits it the panel stops for that website and says so. It can be on for at most 200 websites.
+
+**You are told.** Activity has a line for each raise and each stop, by "AI help", and one for each admin who turned it on or off. A request that led to no raise is not in Activity: the website's **PHP settings** count the requests of the last 24 hours and say what came of the last one. A raise is among the alerts for a day, and so goes to your email or webhook if you set those up; the message a day later that it is resolved means only that a day has passed. The website's **PHP settings** say what was raised, from what to what, when and why. Its customer sees that too.
+
+**Put it back** in that note undoes the raise with one press, and stops AI help from raising limits on this website until you turn it on again.
+
+**What ends it.** It ends, and says why, when:
+
+- an admin turns it off;
+- AI help is turned off, or its settings are saved again: you agreed to the service as it was;
+- anyone else changes the website's PHP settings: an admin, a customer, or **Put it back**;
+- the admin who turned it on is removed;
+- the website's home page answered before a raise and does not after it. The raise stays, so that you can look; **Put it back** undoes it;
+- the same limit is hit again after 3 raises.
+
+While a website is suspended nothing is read, sent or changed. It goes on when the website is resumed, and what was logged up to its first look after that is not sent. Deleting a website ends it. A new PHP version does not. A request that is on its way when one of these happens changes nothing any more, and a panel that restarts in the middle of a change looks at what became of it and does not make it again.
+
+**What a stranger can cause.** Assume that a visitor can make a website write to its error log, and even write lines there that look like PHP's own. With this on, that visitor can cause, without you: 3 requests a day to your service, which you may pay for, with text of the visitor's choosing in them; one raise a day of a limit that has a ceiling, up to that ceiling; and the line in Activity and the alert that say so. With many websites turned on, one that is attacked can also use up the server's requests and raises, so that no other website gets one for a while and **Send** waits up to an hour. It cannot get more: not another setting or website, not a value above your ceiling, not a program run. So **set no ceiling higher than you would accept from a stranger**, and leave this off for a website whose log you would not want to send unread.
+
+**Where it is kept.** In `/var/lib/sifpanel/state/ai-help-automatic`, readable only by the panel: where it is on, the ceilings, what it did, and one-way codes of log lines, never their words except the few of PHP's own that the note shows. If the file is damaged, AI help does nothing by itself on any website, and the Sifruno service log says so. Move the file out of the way, run `systemctl restart sifruno`, and turn it on again where you want it. Bringing back an older copy of the panel's records can bring back an older choice here: look at **Settings > AI help**, which names the websites where it is on.
 
 ### Terminal on a website
 
@@ -596,7 +629,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 
 | What | How it comes back |
 |---|---|
-| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the AI help settings with their key, whether terminals are on, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs and automatic Git deploys | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page |
@@ -629,7 +662,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact php-limits terminals alerts outmail ai-help servers plans activity packages.json; do
+   for name in operator host-contact php-limits terminals alerts outmail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

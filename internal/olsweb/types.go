@@ -144,13 +144,16 @@ type Site struct {
 	// Group must equal Username: every account has a private group.
 	Group string `json:"group"`
 	// Domains are served by this site; the first is the primary name.
-	Domains    []string  `json:"domains"`
-	DocRoot    string    `json:"doc_root"`
-	PHPVersion string    `json:"php_version"`
-	Suspended  bool      `json:"suspended,omitempty"`
-	Limits     Limits    `json:"limits"`
-	Isolation  Isolation `json:"isolation"`
-	TLS        TLS       `json:"tls"`
+	Domains    []string `json:"domains"`
+	DocRoot    string   `json:"doc_root"`
+	PHPVersion string   `json:"php_version"`
+	Suspended  bool     `json:"suspended,omitempty"`
+	// App answers for the site in place of DocRoot and PHP (app.go); nil
+	// serves DocRoot.
+	App       *App      `json:"app,omitempty"`
+	Limits    Limits    `json:"limits"`
+	Isolation Isolation `json:"isolation"`
+	TLS       TLS       `json:"tls"`
 	// ListenerTLS maps all of the site's domains on the secure listeners
 	// without a certificate of its own, so OpenLiteSpeed answers https for
 	// them with the listener's self-signed certificate, which browsers warn

@@ -485,7 +485,7 @@ func (s *store) setPHPSettings(ctx context.Context, id string, in PHPSettingsInp
 	r.PHPSettingsNext = encoded
 	next := append([]record(nil), items...)
 	next[index] = r
-	sites := webSites(next, "", s.access)
+	sites := s.sites(next, "", s.access)
 	operationID, e := randomID()
 	if e != nil {
 		return Account{}, e
@@ -533,7 +533,7 @@ func (s *store) setPHPSettings(ctx context.Context, id string, in PHPSettingsInp
 func (s *store) finishPHPSettings(ctx context.Context, items []record, r record) error {
 	operation := *r.Pending
 	applyCtx, cancel := webContext(ctx)
-	e := s.native.ApplySites(applyCtx, webSites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
+	e := s.native.ApplySites(applyCtx, s.sites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
 	cancel()
 	switch {
 	case errors.Is(e, ErrWebRejected):

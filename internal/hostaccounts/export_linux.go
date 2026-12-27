@@ -319,9 +319,10 @@ func (x *exporter) Archive(ctx context.Context, job exportJob, users []cpsource.
 	err = cpmove.Write(ctx, capped, cpmove.Export{
 		User: r.Account.Username, Domain: r.Account.Domain, Aliases: job.Aliases, PHP: r.Web.PHPVersion,
 		Home: home.FS(),
-		Owned: func(_ string, info fs.FileInfo) bool {
+		Owned: func(name string, info fs.FileInfo) bool {
+			// Not the image of an app in a container, as in a backup.
 			owner, ok := x.uidOf(info)
-			return ok && owner == uid
+			return ok && owner == uid && name != containerFolder
 		},
 		Databases: dbs, Users: users, Cron: exportCron(job.Cron),
 		CertificatePEM: chain, KeyPEM: key, Now: job.Now,

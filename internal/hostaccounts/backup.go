@@ -208,6 +208,10 @@ type RestoreInput struct {
 	Files            bool     `json:"files"`
 	Databases        []string `json:"databases"`
 	Reason           string   `json:"reason"`
+
+	// beforeCopy is the broker's own: it ends what writes into the home, just
+	// before the files go there. After an error nothing goes there.
+	beforeCopy func() error
 }
 
 // RestoreResult says what was restored.
@@ -503,12 +507,14 @@ func databaseTag(db string) string { return "db-" + db }
 // fixed per account so restic finds the previous snapshot as its parent.
 func dumpDir(dir, id string) string { return dir + "/dump/" + id }
 
+// backupArgs leaves out the image of an app in a container: it is downloaded
+// again. What the app keeps is in app-data, which is in.
 func backupArgs(a Account, dumps string, dbs []string) []string {
 	tags := []string{"sifruno", accountTag(a.ID), siteTag(a.Domain)}
 	for _, db := range dbs {
 		tags = append(tags, databaseTag(db))
 	}
-	return []string{"backup", "--json", "--host", backupHost, "--tag", strings.Join(tags, ","), "--one-file-system", a.Home, dumps}
+	return []string{"backup", "--json", "--host", backupHost, "--tag", strings.Join(tags, ","), "--one-file-system", "--exclude", a.Home + "/" + containerFolder, a.Home, dumps}
 }
 
 func snapshotsArgs(id string) []string {

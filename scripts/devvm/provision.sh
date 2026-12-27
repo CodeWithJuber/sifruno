@@ -110,6 +110,9 @@ install_pebble pebble-challtestsrv \
 restorecon /usr/local/bin/pebble /usr/local/bin/pebble-challtestsrv
 # dig, for checking what challtestsrv answers.
 rpm -q bind-utils >/dev/null 2>&1 || dnf -y -q install bind-utils
+# Podman, for the servers the migration proofs stand up and for the apps of
+# the container proof. A server has it only with install.sh --containers.
+rpm -q podman >/dev/null 2>&1 || dnf -y -q install podman
 
 # Pebble serves its ACME API over HTTPS only. Its repository's test
 # certificate comes with a published key, so this VM makes its own: a CA

@@ -171,6 +171,7 @@ test("every website tool opens a tab the website's page has, at a part that exis
   assert.equal(tools.phpSettingsSection, /export const phpSettingsAnchor = "([^"]+)";/.exec(read("../websites/PhpSettingsSection.tsx"))?.[1]);
   assert.equal(tools.limitsSection, /export const limitsAnchor = "([^"]+)";/.exec(read("./site-limits.ts"))?.[1]);
   assert.equal(tools.gitSection, /export const gitAnchor = "([^"]+)";/.exec(read("../websites/SiteGit.tsx"))?.[1]);
+  assert.equal(tools.containerSection, /export const containerAnchor = "([^"]+)";/.exec(read("../websites/ContainerSection.tsx"))?.[1]);
   const commands = palette.adminToolCommands([shop], "shop");
   assert.deepEqual(commands, [], "a website's name alone is no tool");
   const all = tools.adminWebsiteTools.flatMap((t) => palette.adminToolCommands([shop], `shop ${t.label}`).filter((c) => c.id === `tool-${shop.account_id}-${t.id}`));
@@ -181,8 +182,11 @@ test("every website tool opens a tab the website's page has, at a part that exis
     assert.equal(c.href, undefined, `${c.label} stays in the panel`);
   }
   // The admin's tools are the tabs' tools and the Settings tab's parts; the Home's grid keeps its own list.
-  assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["overview", "files", "databases", "domains", "backups", "cron", "logs", "terminal", "git", "php-version", "php-settings", "limits"]);
+  assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["overview", "files", "databases", "domains", "backups", "cron", "logs", "terminal", "git", "php-version", "php-settings", "container", "limits"]);
   assert.ok(!tools.customerTools.some((t) => t.id === "php-settings"), "no new tile on the customer's Home");
+  // An app in a container: for a PHP website, and not for the WordPress one above.
+  assert.deepEqual(["bakery node", "bakery docker", "bakery app in a container"].map((q) => place(first(q))), Array(3).fill(tab(bakery, "settings", "container")));
+  assert.deepEqual(palette.adminToolCommands([shop], "shop docker"), []);
 });
 
 test("labelNames: what is typed names a label's words, their singular, or their start", () => {

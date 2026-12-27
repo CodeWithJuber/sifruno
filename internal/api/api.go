@@ -226,6 +226,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsiteFiles(mux, api, o)
 	registerWebsiteGit(api, o)
 	registerWebsiteTerminals(mux, api, o)
+	registerWebsiteContainer(api, o)
 	registerMigrationArchive(mux, api, o)
 	registerSiteTransfers(mux, api, o)
 	documentOperator(api)
@@ -443,7 +444,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -549,6 +550,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				if allowedTerminalMutation(r) {
 					prepare = prepareTerminalJSON
 				}
+				if allowedContainerMutation(r) {
+					prepare = prepareContainerJSON
+				}
 				if isMigrationArchive(r) {
 					prepare = prepareMigrationArchive
 				}
@@ -574,6 +578,9 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 			if git := gitRouteWait(r); git > 0 {
 				wait = git
+			}
+			if container := containerRouteWait(r); container > 0 {
+				wait = container
 			}
 			if isMigrationSlow(r) {
 				wait = migrationWait

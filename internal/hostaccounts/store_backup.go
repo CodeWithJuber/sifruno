@@ -727,7 +727,10 @@ func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old
 		return nil, "", err
 	}
 	defer s.finishLeftover(l)
+	stop, start := s.appAside(ctx, r)
+	in.beforeCopy = stop
 	config, err := s.backup.Restore(work, t, r, names, in, old, l)
+	start()
 	if err != nil {
 		return nil, "", err
 	}

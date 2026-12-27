@@ -469,6 +469,8 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			json.NewEncoder(w).Encode(result)
 		case emailRoutePattern.MatchString(r.URL.Path):
 			serveEmail(ctx, w, r, s)
+		case containerRoutePattern.MatchString(r.URL.Path):
+			serveContainer(ctx, w, r, s)
 		case mailMovePattern.MatchString(r.URL.Path):
 			serveMailMove(ctx, w, r, s)
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/dns"):
@@ -1202,6 +1204,8 @@ func emailRequest[T any](ctx context.Context, w http.ResponseWriter, r *http.Req
 func writeError(w http.ResponseWriter, err error) {
 	code, status := "unavailable", 503
 	switch {
+	case errors.Is(err, ErrContainersOff):
+		code, status = "containers_off", 409
 	case errors.Is(err, ErrMailMoveEnded):
 		code, status = "mail_move_ended", 409
 	case errors.Is(err, ErrMailMoveChanged):

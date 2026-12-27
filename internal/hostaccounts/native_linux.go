@@ -79,8 +79,10 @@ type linuxSystem struct {
 	panelHosts []string
 	// webmailHost is WebOptions.WebmailHost; webmailMissing says that the
 	// last render left it out, which the log was told.
-	webmailHost    string
-	webmailMissing bool
+	webmailHost string
+	// offersContainers is WebOptions.Containers.
+	offersContainers bool
+	webmailMissing   bool
 	// webUser and webGroup are OpenLiteSpeed's user and its primary group,
 	// which the challenge-only vhost names.
 	webUser, webGroup string

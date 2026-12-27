@@ -84,6 +84,11 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-website-git-automatic:on": "Turned on automatic deploys from Git for a website",
   "set-website-git-automatic:off": "Turned off automatic deploys from Git for a website",
   "disconnect-website-git": "Disconnected a website from Git",
+  "set-website-container": "Set the app in a container of a website",
+  "start-website-container": "Started the app of a website",
+  "stop-website-container": "Stopped the app of a website",
+  "newest-website-container": "Asked for the newest image of a website's app",
+  "remove-website-container": "Removed the app of a website; it shows its own files again",
   "set-website-cron": "Changed the cron jobs of a website",
   // Terminals. What is typed is never in the record: that entry is only for
   // the check that every change has a sentence.

@@ -92,6 +92,14 @@ _Avoid_: scheduled job, scheduled task
 Bringing the files of a **Website** to the newest commit of its Git branch, when someone presses "Deploy now" or by itself after a new commit.
 _Avoid_: publish, release, push
 
+**App in a container**:
+A program in another language than PHP that a **Website** shows at its **Domain** in place of its own files. An **Admin** names its **Image**; **Back to PHP** takes it away again. "Another app" in New website is something else: Joomla or Nextcloud, which run on PHP.
+_Avoid_: Docker, Podman, service, workload
+
+**Image**:
+What an **App in a container** is made of: a file that its author publishes on Docker Hub, `ghcr.io` or `quay.io`, named like `node:24-alpine`.
+_Avoid_: build, package, artifact
+
 **SFTP access**:
 Opening a **Website**'s files from an SFTP app, such as FileZilla, with one of its **SSH keys**. It reaches the files only, never a shell. The Files tab says where to connect.
 _Avoid_: FTP, SSH access, shell access

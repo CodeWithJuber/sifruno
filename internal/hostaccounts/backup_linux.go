@@ -951,6 +951,11 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 	if e.chown(stage, e.owner, r.Account.GID) != nil || stage.Chmod(0750) != nil {
 		return "", ErrUnavailable
 	}
+	if in.Files && in.beforeCopy != nil {
+		if err := in.beforeCopy(); err != nil {
+			return "", err
+		}
+	}
 	if in.Files {
 		out, code, err := e.run(ctx, backupCommand{path: cpPath, args: copyArgs(stagePath+"/files", r.Account.Home), env: siteEnv(r), dir: r.Account.Home, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
 		if err != nil || code != 0 {

@@ -102,12 +102,14 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 
 **Websites**
 
-- **New website wizard.** It makes a WordPress site, installed and ready to sign in to, or an empty PHP site, with a Let's Encrypt certificate. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
-- **A page per website.** Tabs for Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs and Settings.
+- **New website wizard.** It makes a WordPress site, installed and ready to sign in to, a Joomla or Nextcloud site, or an empty PHP site, with a Let's Encrypt certificate. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
+- **A page per website.** Tabs for Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs, Terminal and Settings.
 - **Domains and PHP:** other domains and redirects, "Always use HTTPS", and the PHP version and settings of each website.
 - **WordPress updates:** which core, plugin and theme updates there are, and "Update all" after a backup.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
 - **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now, or by itself within minutes of a new commit.
+- **An app in a container** (`--containers`): an app in Node.js, Python, Go or another language, from a Docker image, answers at a PHP website's domain as that website's own Linux user.
+- **Terminal**, off until an admin turns it on: a command line in the browser as the website's own user, for admins only.
 - **Cron jobs, logs and use:** disk, traffic, and CPU and memory beside the website's limits.
 - **The plugins' rules:** the access rules WordPress plugins ship in `.htaccess` are applied to OpenLiteSpeed automatically.
 
@@ -134,6 +136,9 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 
 - **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web, database, DNS or mail server, told by email through an SMTP account you give the panel, by webhook, or both.
 - **Activity:** who changed what, and who signed in, when and from where.
+- **AI help**, off until an admin turns it on, with the service and key the admin chooses: it explains a website's error log and suggests a PHP limit or version. Where an admin allows it, it raises one PHP limit of a website by itself, up to a ceiling.
+- **Your other Sifruno servers** on one page: whether each answers, its disk and memory, and its websites.
+- **The command line:** `panelctl` lists, creates, backs up, restores, suspends and deletes websites, and manages customers.
 - **Updates from the panel**, with the release before kept to go back to.
 - **The panel over HTTPS** on its own name, with a Let's Encrypt certificate it renews by itself.
 

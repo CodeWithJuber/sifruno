@@ -518,6 +518,37 @@ func restoreWithObjects(t *testing.T) (*resticEngine, *fakeTools, record, Restor
 	return e, tools, r, RestoreInput{ExpectedRevision: 1, Snapshot: strings.Repeat("d", 64), Files: true, Databases: []string{"fixtureacct_wp"}, Reason: "Restore"}, l
 }
 
+// What writes into the home is ended after the download and before the first
+// file goes there, and a home it goes on writing to gets none.
+func TestRestoreAsksBeforeItWritesIntoTheHome(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		e, tools, r, in, l := restoreWithObjects(t)
+		copies := func() (n int) {
+			for _, c := range tools.ran {
+				if c.path == cpPath {
+					n++
+				}
+			}
+			return n
+		}
+		asked, before := 0, 0
+		in.beforeCopy = func() error {
+			asked, before = asked+1, copies()
+			if len(tools.ran) == 0 {
+				t.Error("asked before the download")
+			}
+			if refused {
+				return &BackupError{Step: "place"}
+			}
+			return nil
+		}
+		_, err := e.Restore(context.Background(), engineTarget(t), r, engineNames, in, nil, l)
+		if asked != 1 || before != 0 || (err != nil) != refused || (copies() == 0) != refused {
+			t.Fatalf("refused %v: asked %d times, after %d copies, then %d; %v", refused, asked, before, copies(), err)
+		}
+	}
+}
+
 // The objects are made by the client running as the site user, signed in as
 // the account's own database user with a password that lasts only as long,
 // and only after the tables are there.

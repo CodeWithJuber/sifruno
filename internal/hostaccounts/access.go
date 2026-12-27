@@ -451,7 +451,7 @@ func (s *store) applyEach(ctx context.Context, items []record, next map[string]s
 func (s *store) applyAccess(ctx context.Context, items []record, access map[string]siteAccess) error {
 	applyCtx, cancel := webContext(ctx)
 	defer cancel()
-	return s.native.ApplySites(applyCtx, webSites(items, "", access), s.tenantBroken(items, ""))
+	return s.native.ApplySites(applyCtx, s.sites(items, "", access), s.tenantBroken(items, ""))
 }
 
 // keepAccess writes the checks of the named websites to accessBucket, or

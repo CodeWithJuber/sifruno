@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"path"
+	"strings"
 	"time"
 
 	"sifruno/internal/sitefiles"
@@ -130,7 +131,20 @@ func (s *store) restoreBackupFile(ctx context.Context, id string, in RestoreFile
 	if r.Web.enabled() && s.htaccessWake != nil {
 		defer s.htaccessWake()
 	}
-	return s.backup.RestoreFile(work, t, r, in, s.placeFor(work, r, in, l.Op), l)
+	place := s.placeFor(work, r, in, l.Op)
+	// A copy beside it is a new file, which no app has open.
+	if folder, _, _ := strings.Cut(in.Path, "/"); folder == containerData && in.CopyAs == "" {
+		stop, start := s.appAside(ctx, r)
+		defer start()
+		take := place.take
+		place.take = func(kind string) error {
+			if err := take(kind); err != nil || stop == nil {
+				return err
+			}
+			return stop()
+		}
+	}
+	return s.backup.RestoreFile(work, t, r, in, place, l)
 }
 
 // itemPlace is the site's side of a restore of one file or folder, done by

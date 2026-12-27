@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
+import { containerRoutes } from "@/lib/website-container";
 import { wordPressUpdateRoute, wordPressUpdatesRoute } from "@/lib/wordpress-updates-api";
 import { afterDeleteBackups, afterDeleteTechnical } from "@/lib/delete-website";
 import { emailViewFor } from "@/lib/email-page";
@@ -28,6 +29,7 @@ import { onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
 import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
+import { ContainerSection } from "@/websites/ContainerSection";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
 import { DiskSection } from "@/websites/LimitsSection";
@@ -519,6 +521,7 @@ export function WebsiteSettingsTab() {
       // read, and who can change what this tab changes.
       : <>
         {viewer.can(phpSettingsRoutes.read) && site.state !== "partly_deleted" && <PhpSettingsSection site={site} onChanged={({ revision }) => patch({ revision })} onReload={reload} announcer={announcer} />}
+        {site.kind === "php" && viewer.can(containerRoutes.read) && site.state !== "partly_deleted" && <ContainerSection site={site} announcer={announcer} />}
         <div className="text-sm text-foreground wrap-anywhere" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website", hostName)}</div>
       </>}
   </TabBody>;

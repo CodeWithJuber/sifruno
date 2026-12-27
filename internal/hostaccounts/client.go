@@ -768,6 +768,7 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			Address   string   `json:"address"`
 			NamedBy   *NamedBy `json:"named_by"`
 			Mailbox   string   `json:"mailbox"`
+			Ports     []int    `json:"ports"`
 			Home      string   `json:"home"`
 		}
 		if json.Unmarshal(b, &failure) != nil {
@@ -888,6 +889,13 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 				return ErrUnavailable
 			}
 			return &WordPressUpdateError{Step: failure.Step, Detail: installDetail([]byte(failure.Detail))}
+		case "containers_off":
+			return ErrContainersOff
+		case "container_failed":
+			if !slices.Contains(containerSteps, failure.Step) {
+				return ErrUnavailable
+			}
+			return &ContainerError{Step: failure.Step, Detail: containerDetail(failure.Detail), Ports: failure.Ports}
 		case "install_failed":
 			return &InstallError{Step: failure.Step, Detail: installDetail([]byte(failure.Detail)), Installed: failure.Installed}
 		case "backup_failed":

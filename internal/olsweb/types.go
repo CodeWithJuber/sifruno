@@ -49,6 +49,16 @@ const (
 	// names (Server.ChallengeHosts) on the plain listener: NamePrefix +
 	// PanelChallengeName. No site may take this name.
 	PanelChallengeName = "panel"
+	// WebmailVhost names webmail's virtual host (Server.WebmailHost). The
+	// installer writes it, with its own PHP, user and certificate, in
+	// WebmailConfigPath; what is rendered here only maps a name to it. Its
+	// name lacks NamePrefix, so no render takes it for a site's.
+	WebmailVhost = "sifruno_webmail"
+	// WebmailConfigPath is the installer's fragment with WebmailVhost,
+	// relative to ServerRoot. httpd_config.conf must include it wherever
+	// WebmailHost is set: a map line to a vhost that is not there fails the
+	// config test.
+	WebmailConfigPath = "conf/sifruno-webmail.conf"
 )
 
 // Bounds. OpenLiteSpeed aborts a whole file at a line of 8192 bytes or more,
@@ -100,6 +110,13 @@ type Server struct {
 	// vhost it wrote.
 	ChallengeUser  string `json:"challenge_user,omitempty"`
 	ChallengeGroup string `json:"challenge_group,omitempty"`
+	// WebmailHost is the mail server's own name, or "". Every listener,
+	// plain and secure, maps it to WebmailVhost, which shows the mail
+	// server's certificate, sends plain http to https and serves the ACME
+	// challenge folder itself; so the name leaves ChallengeHosts, and the
+	// secure listener is rendered for it even with no secured site. A name a
+	// site already serves, or its www. form, stays with the site.
+	WebmailHost string `json:"webmail_host,omitempty"`
 }
 
 // Listener is one Sifruno-owned listener. Plain listeners map every site; a

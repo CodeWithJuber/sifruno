@@ -118,6 +118,9 @@ func normalize(s Server) ([]site, error) {
 			return nil, fieldErr("challenge_group", "must match %s", systemNamePattern)
 		}
 	}
+	if s.WebmailHost != "" && !validDomain(s.WebmailHost) {
+		return nil, fieldErr("webmail_host", "must be a lowercase DNS name")
+	}
 	return out, nil
 }
 

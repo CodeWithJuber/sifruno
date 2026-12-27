@@ -62,6 +62,10 @@
 //     certificate over HTTP-01 and port 80 serves nothing else at that
 //     name. A name a site serves stays with the site, whose vhost serves
 //     the same folder.
+//   - The mail server's own name for webmail (Server.WebmailHost), when it
+//     is not a site's: one map line on every listener, plain and secure, to
+//     WebmailVhost. That vhost is the installer's (WebmailConfigPath) and
+//     nothing of it is rendered here.
 //   - An active site's protected folders (access.go), converted from a
 //     migrated site's .htaccess by internal/htaccess: one "realm" block per
 //     password folder, whose userDB is RealmFile(site, n) in RealmRoot

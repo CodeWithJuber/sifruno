@@ -139,11 +139,11 @@ esac
   for (const folder of ["db", "tmp", "logs", "backups"]) mkdirSync(join(dir, "state", folder), { recursive: true });
   const run = (extra = "") => sh([
     "webmail_user() { :; }; webmail_openlitespeed() { :; }; webmail_timer() { :; }; relabel() { :; }; chown() { :; }; sleep() { :; }",
-    'ensure_dir() { [ -d "$4" ] || mkdir -m "$3" -- "$4"; }',
+    'ensure_dir() { echo "$*" >> "$CASE/folders.log"; [ -d "$4" ] || mkdir -m "$3" -- "$4"; }',
     'install() { local take=(); while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; *) take+=("$1"); shift ;; esac; done; command install "${take[@]}"; }',
     // Owners are not the test's; modes are.
     'stat() { if [ "$1 $2" = "-c %U:%G %a" ]; then case "$3" in */etc/*) echo "root:sifwebmail $(command stat -c %a "$3")" ;; *) echo "root:root $(command stat -c %a "$3")" ;; esac; else command stat "$@"; fi; }',
-    'setpriv() { while [ "$1" != env ]; do shift; done; "$@"; }',
+    'setpriv() { echo "$*" >> "$CASE/setpriv.log"; while [ "$1" != env ]; do shift; done; "$@"; }',
     'curl() { echo "$*" >> "$CASE/curl.log"; while [ "$1" != -o ]; do shift; done; cp "$CASE/roundcube.tar.gz" "$2"; }',
     extra, 'parse_args "$@"; step_webmail; printf "changed: %s\\n" ${CHANGES[@]+"${CHANGES[@]}"}',
   ].join("\n"), { args: email, dir, text });
@@ -188,6 +188,19 @@ test("a first run installs the pinned files without Roundcube's own installer, a
   assert.deepEqual(changedLines(second), []);
   assert.equal(readFileSync(key, "utf8"), before, "a new secret would sign everybody out");
   assert.equal(readFileSync(join(s.dir, "curl.log"), "utf8").trim().split("\n").length, 1, "nothing to download");
+});
+
+test("webmail's PHP programs run as its own user with nothing more, and only that user reads its data", () => {
+  const s = server();
+  assert.equal(s.run().status, 0);
+  s.schema("2022100100");
+  assert.equal(s.run().status, 0);
+  const runs = readFileSync(join(s.dir, "setpriv.log"), "utf8").trim().split("\n");
+  for (const line of runs) assert.ok(line.startsWith(`--reuid=sifwebmail --regid=sifwebmail --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin ${s.dir}/php ${s.dir}/prefix/webmail`), line);
+  assert.equal(s.log().trim().split("\n").length, runs.length, "none runs any other way");
+  const folders = new Set(readFileSync(join(s.dir, "folders.log"), "utf8").trim().split("\n"));
+  assert.deepEqual([...folders].sort(), [`root root 0755 ${s.dir}/prefix`, `root root 0755 ${s.dir}/state`, `root sifwebmail 0750 ${s.dir}/etc`,
+    ...["backups", "db", "logs", "tmp"].map((name) => `sifwebmail sifwebmail 0700 ${s.dir}/state/${name}`)].sort());
 });
 
 test("a changed, added or writable file brings the pinned files back; Sifruno's own ones need no download", () => {
@@ -308,7 +321,64 @@ test("a PHP without an extension webmail needs is named before anything changes"
   assert.ok(!existsSync(join(s.dir, "etc")));
 });
 
+test("the old files that a cut-off run left are removed", () => {
+  const s = server();
+  s.run();
+  write(join(s.dir, "prefix/webmail.old/public_html/index.php"), "<?php\n");
+  const out = s.run();
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(changedLines(out), []);
+  s.clean();
+});
+
 // ---- the web server and the timer
+
+test("a run that was cut off before the web server took the vhost is finished by the next one", () => {
+  const dir = temp();
+  const conf = join(dir, "conf/httpd_config.conf");
+  const mine = join(dir, "conf/sifruno-webmail.conf");
+  const include = `include ${mine}`;
+  write(conf, "serverName x\n");
+  mkdirSync(join(dir, "conf/vhosts"));
+  mkdirSync(join(dir, "logs"));
+  const text = source.replace(/^readonly LSWS=.*$/m, `readonly LSWS='${dir}'`);
+  // The config test names an error in this vhost once the file "bad" exists.
+  const run = (extra = "") => {
+    rmSync(join(dir, "calls.log"), { force: true });
+    const out = sh([
+      "relabel() { :; }; chown() { :; }", 'ensure_dir() { mkdir -p -- "$4"; }',
+      'install() { local take=(); while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; *) take+=("$1"); shift ;; esac; done; command install "${take[@]}"; }',
+      `ols_test_errors() { echo test >> "$CASE/calls.log"; echo "an error of another vhost"; if [ -e "$CASE/bad" ] && grep -qxF '${include}' '${conf}'; then echo "an error of webmail"; fi; }`,
+      'systemctl() { [ "$1" = is-active ] || echo "$*" >> "$CASE/calls.log"; }',
+      extra, 'parse_args "$@"; webmail_openlitespeed; printf "changed: %s\\n" ${CHANGES[@]+"${CHANGES[@]}"}',
+    ].join("\n"), { args: email, dir, text });
+    return { ...out, calls: existsSync(join(dir, "calls.log")) ? readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n") : [] };
+  };
+  const files = () => readdirSync(join(dir, "conf")).filter((name) => !name.includes(".bak-")).sort();
+  const right = ["httpd_config.conf", "sifruno-webmail.conf", "vhosts"];
+  const cut = 'ols_test_errors() { if [ -e "$CASE/tested" ]; then rm "$CASE/tested"; exit 9; fi; : > "$CASE/tested"; }';
+
+  assert.equal(run(cut).status, 9);
+  assert.ok(readFileSync(conf, "utf8").includes(include), "the files are there, untested");
+  const second = run();
+  assert.equal(second.status, 0, second.stderr);
+  assert.deepEqual(second.calls, ["test", "test", "reload lsws"]);
+  assert.equal(changedLines(second).length, 1);
+  assert.deepEqual([files(), readFileSync(conf, "utf8")], [right, `serverName x\n${include}\n`]);
+  const third = run();
+  assert.deepEqual([third.status, third.calls, changedLines(third)], [0, [], []]);
+
+  // The same when the web server does not accept it.
+  rmSync(mine);
+  assert.equal(run(cut).status, 9);
+  write(join(dir, "bad"), "");
+  const refused = run();
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /openlitespeed -t: ?an error of webmail/);
+  assert.doesNotMatch(refused.stderr, /another vhost/);
+  assert.equal(readFileSync(conf, "utf8"), "serverName x\n");
+  assert.ok(!existsSync(`${mine}.untested`));
+});
 
 test("the vhost runs index.php and static.php only, over https, as webmail's user", () => {
   const server = sh('parse_args "$@"; webmail_ols_server', { args: email }).stdout;

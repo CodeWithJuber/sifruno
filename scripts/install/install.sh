@@ -2067,6 +2067,12 @@ ols_own_vhost() {
   # Folders as the broker makes a site's: the owner of their parent, 0750.
   ensure_dir "${conf_owner% *}" "${conf_owner#* }" 0750 "$vhconf_dir"
   ensure_dir "${log_owner% *}" "${log_owner#* }" 0750 "$log_dir"
+  # A run that was cut off after it wrote these files and before the web
+  # server accepted them left this mark. The line goes out again, so that the
+  # test below still compares with a config without it.
+  if [ -e "$conf.untested" ]; then
+    sed -i "\\|^$include\$|d" "$OLS_CONF"
+  fi
   grep -qxF "$include" "$OLS_CONF" && has_include=yes
   work="$(mktemp -d)"
   printf '%s\n' "$5" > "$work/server.conf"
@@ -2082,6 +2088,7 @@ ols_own_vhost() {
   done
   [ -n "$OLS_BACKUP" ] || OLS_BACKUP="$(backup_file "$OLS_CONF")"
   cp -a -- "$OLS_CONF" "$OLS_CONF.old"
+  : > "$conf.untested"
   install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/server.conf" "$conf.new"
   install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/vhconf.conf" "$vhconf_dir/vhconf.conf.new"
   rm -rf -- "$work"
@@ -2098,6 +2105,7 @@ ols_own_vhost() {
     for name in "$conf" "$vhconf_dir/vhconf.conf"; do
       if [ -e "$name.old" ]; then mv -f -- "$name.old" "$name"; else rm -f -- "$name"; fi
     done
+    rm -f -- "$conf.untested"
     relabel "$OLS_CONF"
     printf '%s\n' "$added" | sed 's/^/  openlitespeed -t:/' >&2
     die "OpenLiteSpeed's config test reports a new error with $what, so the installer put the old files back." \
@@ -2108,6 +2116,7 @@ ols_own_vhost() {
   if systemctl is-active --quiet lsws; then
     systemctl reload lsws
   fi
+  rm -f -- "$conf.untested"
   changed "OpenLiteSpeed: $what ($conf, included from $OLS_CONF; backup: $OLS_BACKUP)"
 }
 
@@ -3139,6 +3148,8 @@ webmail_files() {
   ensure_dir root root 0755 "$PREFIX"
   if [ -d "$WEBMAIL_DIR" ] && [ ! -L "$WEBMAIL_DIR" ] && [ "$(webmail_tree_sha256 "$WEBMAIL_DIR")" = "$WEBMAIL_TREE_SHA256" ] &&
     [ -z "$(find "$WEBMAIL_DIR" \( -type l -o ! -user root -o -perm /022 \) -print -quit)" ]; then
+    # Left by a run that was cut off after the new files took its place.
+    rm -rf -- "$WEBMAIL_DIR.old"
     if webmail_own_files "$WEBMAIL_DIR"; then
       relabel -R "$WEBMAIL_DIR"
       changed "Sifruno's files for webmail written in $WEBMAIL_DIR"

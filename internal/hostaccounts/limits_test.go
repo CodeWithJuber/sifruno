@@ -77,6 +77,16 @@ func (f *fakeNative) RemoveSiteCache(_ context.Context, id string) error {
 	f.cachesRemoved = append(f.cachesRemoved, id)
 	return nil
 }
+func (f *fakeNative) EmptySiteCache(_ context.Context, id string) error {
+	if !idPattern.MatchString(id) {
+		return ErrInvalid
+	}
+	if f.failure == "cache-empty" {
+		return ErrUnavailable
+	}
+	f.cachesEmptied = append(f.cachesEmptied, id)
+	return nil
+}
 func (f *fakeNative) RemoveSiteVhost(_ context.Context, id string) error {
 	if !idPattern.MatchString(id) {
 		return ErrInvalid

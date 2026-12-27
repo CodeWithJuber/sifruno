@@ -4,6 +4,7 @@
 # drill, through the broker's own operations: an SFTP storage user on this
 # VM stands in for the storage server, a WordPress site is backed up,
 # broken (files deleted, a table dropped), restored, and serves again; a
+# restore of the database alone leaves no later page in the page cache; a
 # 1 GiB sparse file in the site comes back sparse; the repository password
 # is shown until it is confirmed saved, then never again; the drill passes;
 # no password is in any process's arguments. Prints PASS/FAIL per check,
@@ -268,7 +269,44 @@ state="$(drive list | python3 -c "import json,sys; print([a['state'] for a in js
 check "the account still verifies and is active after the restore" test "$state" = active
 
 echo
-echo "## 9. The restore drill"
+echo "## 9. The database alone: no page from before the restore stays in the page cache"
+# The site changes after the backup, and the web server keeps the new page.
+LATER="Changed after the backup $RUNID"
+PURGE="/home/$SITE_USER/public_html/purge-proof.php"
+ask() { curl -s -D "$WORK/head" -o "$WORK/body" -H "Host: $DOMAIN" http://127.0.0.1/; }
+cached() { grep -qi '^x-litespeed-cache: hit' "$WORK/head"; }
+sql "UPDATE \`$DB\`.wp_options SET option_value='$LATER' WHERE option_name='blogname'"
+printf '%s\n' '<?php header("X-LiteSpeed-Purge: *");' >"$PURGE"
+chown "$SITE_USER:$SITE_USER" "$PURGE"
+curl -s -o /dev/null -H "Host: $DOMAIN" http://127.0.0.1/purge-proof.php
+rm -f -- "$PURGE"
+ok=no
+for _ in $(seq 1 60); do
+  ask
+  if cached && grep -qF "$LATER" "$WORK/body"; then ok=yes; break; fi
+  sleep 2
+done
+check "the page made after the backup comes from the page cache" test "$ok" = yes
+store="/var/lib/sifruno-lscache/sifruno-u${id:0:31}"
+folders="$(find "$store" -type d | sort)"
+check "the broker restored the database alone" drive restore --id "$id" --revision "$rev" --snapshot "$snap" --db "$DB" --reason 'Restore the database alone'
+sleep 1 # OpenLiteSpeed looks at a kept page's file at most once a second
+ask
+echo "  first answer: $(tr -d '\r' <"$WORK/head" | grep -iE '^(HTTP|x-litespeed-cache:)' | paste -sd ' '), $(grep -cF "$TITLE" "$WORK/body") line(s) with the backup's title, $(grep -cF "$LATER" "$WORK/body") with the later one"
+check "the first answer after it has the backup's title" grep -qF "$TITLE" "$WORK/body"
+check "and nothing of the later one" bash -c "! grep -qF '$LATER' '$WORK/body'"
+check "the page cache kept its folders" test "$(comm -23 <(printf '%s\n' "$folders") <(find "$store" -type d | sort) | wc -l)" = 0
+ok=no
+for _ in $(seq 1 30); do
+  ask
+  if cached && grep -qF "$TITLE" "$WORK/body"; then ok=yes; break; fi
+  sleep 1
+done
+check "and keeps the backup's page from then on" test "$ok" = yes
+check "the broker logged no page cache it could not empty" bash -c "! journalctl -u sifruno-broker-proof --since '@$start' -o cat --no-pager | grep -q 'page cache'"
+
+echo
+echo "## 10. The restore drill"
 drill="$(drive drill --id "$id" --reason 'Drill proof' 2>"$WORK/drill.err")" || sed 's/^/  broker answered: /' "$WORK/drill.err"
 printf '%s\n' "$drill" | sed 's/^/  /'
 compared="$(printf '%s' "$drill" | field '["files"]' 2>/dev/null)"
@@ -277,7 +315,7 @@ check "the drill compared the restored files with the snapshot's list (${compare
 check "the drill left no staging folder" bash -c "[ -z \"\$(ls -A /var/lib/sifruno-restore)\" ]"
 
 echo
-echo "## 10. No password in any process argument"
+echo "## 11. No password in any process argument"
 samples="$(grep -c '^--$' "$WORK/ps-samples.txt")"
 echo "  process-argument samples taken during the backup and the restore: $samples"
 check "no process argument held the repository, database or admin password" bash -c \
@@ -287,7 +325,7 @@ check "the broker's answers hold no password" bash -c \
   "! grep -qF -f <(for f in $STATE/backup/password $PANEL/db-password $PANEL/admin-password; do cat \$f; echo; done) $WORK/target.err $WORK/backup.err $WORK/restore.err $WORK/drill.err"
 
 echo
-echo "## 11. Clean up the proof site"
+echo "## 12. Clean up the proof site"
 drive delete --id "$id" --revision "$rev" --reason 'Remove the backup proof site' >/dev/null || fail "the broker deletes the account"
 check "the Linux user is gone" bash -c "! getent passwd $SITE_USER"
 sql "DROP DATABASE IF EXISTS \`$DB\`; DROP USER IF EXISTS '$DB'@'localhost'"

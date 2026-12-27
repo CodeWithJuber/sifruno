@@ -233,6 +233,10 @@ type nativeSystem interface {
 	// in it, without following a link. A store that is not there is no
 	// error.
 	RemoveSiteCache(ctx context.Context, id string) error
+	// EmptySiteCache removes the pages in a live site's LSCache store and
+	// keeps the store, so the running server makes each page again. A store
+	// that is not there is no error.
+	EmptySiteCache(ctx context.Context, id string) error
 	// RemoveSiteVhost removes a deleted site's vhost directory in
 	// OpenLiteSpeed's config, and RemoveSiteLogs its log directory with the
 	// access and error logs and their rotated copies. Each removes only
@@ -1453,6 +1457,24 @@ func (s *store) removeSiteCache(ctx context.Context, r record) {
 			step += " " + olsweb.CacheRoot + "/" + olsweb.NamePrefix + siteName(id)
 		}
 		logCleanup(id, step, e)
+	}
+}
+
+// emptySiteCache makes a live site's pages be made again after a restore. The
+// server keeps a page for up to a week and does not see that the database
+// under it changed, so visitors would get the pages from before the restore.
+// It cannot change the restore's answer, since what was asked for is done: a
+// failure is logged with the store's path, and the site's own purge still
+// works.
+func (s *store) emptySiteCache(ctx context.Context, r record) {
+	if !r.Web.enabled() {
+		return
+	}
+	emptyCtx, cancel := webContext(ctx)
+	defer cancel()
+	id := r.Account.ID
+	if e := s.native.EmptySiteCache(emptyCtx, id); e != nil {
+		logFailure("restore", id, "empty the site's page cache "+olsweb.CacheRoot+"/"+olsweb.NamePrefix+siteName(id), e)
 	}
 }
 

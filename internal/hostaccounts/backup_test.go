@@ -1046,3 +1046,48 @@ func TestRestoreGrantsWebAccessAgain(t *testing.T) {
 		t.Fatalf("leftovers after the failed grant: %+v", items)
 	}
 }
+
+// The web server keeps a page for up to a week and does not see that the
+// database under it changed: on the dev VM a database-only restore went on
+// showing the page from before it. Every restore of a live site empties its
+// page cache, a failed one too, since a part may be back by then. A cache
+// that cannot be emptied is logged and leaves the restore's answer alone.
+func TestRestoreEmptiesTheSitesPageCache(t *testing.T) {
+	s, native := webStore(t)
+	f := &fakeBackup{store: s}
+	s.backup = f
+	ctx := context.Background()
+	live := liveFixture(t, s)
+	configureTarget(t, s)
+	f.copying = func() {
+		if n := len(native.cachesEmptied); n != len(f.restores)-1 {
+			t.Errorf("the cache was emptied %d times before restore %d was done", n, len(f.restores))
+		}
+	}
+	onlyDB := restoreInput(live.Account)
+	onlyDB.Files = false
+	if _, err := s.restoreAccount(ctx, live.Account.ID, onlyDB, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.restoreAccount(ctx, live.Account.ID, restoreInput(live.Account), "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	f.failRestore = &BackupError{Step: "import", Detail: "stopped"}
+	if _, err := s.restoreAccount(ctx, live.Account.ID, onlyDB, "test operator"); err == nil {
+		t.Fatal("a failed restore answered no error")
+	}
+	f.failRestore = nil
+	if id := live.Account.ID; !slices.Equal(native.cachesEmptied, []string{id, id, id}) {
+		t.Fatalf("caches emptied: %q", native.cachesEmptied)
+	}
+	logged := captureRecoveryLog(t)
+	native.failure = "cache-empty"
+	f.copying = nil
+	if _, err := s.restoreAccount(ctx, live.Account.ID, onlyDB, "test operator"); err != nil {
+		t.Fatalf("a cache that stays failed the restore: %v", err)
+	}
+	native.failure = ""
+	if want := `sifruno broker: restore: account=` + live.Account.ID + ` step="empty the site's page cache /var/lib/sifruno-lscache/sifruno-u`; !strings.Contains(logged.String(), want) {
+		t.Fatalf("log: %q", logged.String())
+	}
+}

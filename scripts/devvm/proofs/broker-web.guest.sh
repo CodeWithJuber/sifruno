@@ -151,6 +151,13 @@ check "the server fragment no longer names it" bash -c "! grep -q '$(basename "$
 check "the Linux user is gone" bash -c "! getent passwd $SITE_USER"
 check "OpenLiteSpeed is still running" systemctl is-active --quiet lsws
 check "the domain no longer serves the page" bash -c "! curl -s -H 'Host: $DOMAIN' http://127.0.0.1/ | grep -q 'php 42'"
+# The third account goes too: a website left in /home stops the proofs that
+# need a server without one. Its revision moved when the site went live.
+if [ -n "$bid" ]; then
+  brev="$(drive list | python3 -c 'import json,sys; print(next((x["revision"] for x in json.load(sys.stdin) if x["id"]==sys.argv[1]), ""))' "$bid")"
+  drive delete --id "$bid" --revision "$brev" --reason 'Remove the broken site proof' >/dev/null || fail "the broker deletes the third account"
+fi
+check "the third account's user and home are gone" bash -c "! getent passwd $BROKEN_USER && [ ! -e /home/$BROKEN_USER ]"
 config_status=0
 "$LSWS/bin/openlitespeed" -t >/dev/null 2>&1 || config_status=$?
 check "openlitespeed -t reports no error afterwards" test "$config_status" -ne 2

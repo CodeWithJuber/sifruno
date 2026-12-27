@@ -118,6 +118,9 @@ type fakeNative struct {
 	// cachesRemoved lists the IDs whose LSCache store RemoveSiteCache took
 	// away; failure "cache-remove" makes it fail instead.
 	cachesRemoved []string
+	// cachesEmptied lists the IDs whose store EmptySiteCache emptied;
+	// failure "cache-empty" makes it fail instead.
+	cachesEmptied []string
 	// vhostsRemoved and logsRemoved list the IDs whose vhost and log
 	// directories were taken away; failure "files-remove" makes both fail.
 	vhostsRemoved []string

@@ -730,6 +730,8 @@ func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old
 	stop, start := s.appAside(ctx, r)
 	in.beforeCopy = stop
 	config, err := s.backup.Restore(work, t, r, names, in, old, l)
+	// Also when it failed: a part may have been restored by then.
+	s.emptySiteCache(ctx, r)
 	start()
 	if err != nil {
 		return nil, "", err

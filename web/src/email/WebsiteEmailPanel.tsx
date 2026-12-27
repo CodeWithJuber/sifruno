@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { HardDrive, KeyRound, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, HardDrive, KeyRound, Plus, Trash2 } from "lucide-react";
 import { CopyValue } from "@/components/dns-help";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { websiteEmail } from "@/lib/email-page";
 import type { EmailView } from "@/lib/email-page";
 import { dayLabel } from "@/lib/websites-api";
-import { actorWords, address, changeForwarder, createForwarder, createMailbox, deleteForwarder, deleteMailbox, disableEmail, enableEmail, givenMb, imapPort, maxMailboxes, recentChanges, setAllowance, setCatchAll, setMailboxPassword, setMailboxQuota, smtpPort, writeEmailDns } from "@/lib/website-email-api";
+import { actorWords, address, changeForwarder, createForwarder, createMailbox, deleteForwarder, deleteMailbox, disableEmail, enableEmail, givenMb, imapPort, maxMailboxes, recentChanges, setAllowance, setCatchAll, setMailboxPassword, setMailboxQuota, smtpPort, webmailSignIn, writeEmailDns } from "@/lib/website-email-api";
 import type { Forwarder, Mailbox, WebsiteEmail } from "@/lib/website-email-api";
 import { useShell } from "@/shell/context";
 import { Outcome } from "@/WebsitesPage";
@@ -82,7 +82,10 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
           <h2 id="email-mailboxes-heading" ref={heading} tabIndex={-1} className="outline-none">{off ? "Email" : "Mailboxes"}</h2>
           <Badge variant="outline" data-testid="email-state">{off ? "Off" : "On"}</Badge>
         </div>
-        {!off && email.live && allows("mailboxes") && <Button disabled={busy || email.mailboxes.length >= maxMailboxes} onClick={() => show({ kind: "create" })} data-testid="open-new-mailbox"><Plus aria-hidden="true" />New mailbox</Button>}
+        <div className="flex flex-wrap items-center gap-2">
+          {!off && email.webmail_url && <a href={email.webmail_url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline" })} data-testid="open-webmail"><ExternalLink aria-hidden="true" />Open webmail<span className="sr-only"> (opens in a new tab)</span></a>}
+          {!off && email.live && allows("mailboxes") && <Button disabled={busy || email.mailboxes.length >= maxMailboxes} onClick={() => show({ kind: "create" })} data-testid="open-new-mailbox"><Plus aria-hidden="true" />New mailbox</Button>}
+        </div>
       </div>
       {off && <div className="flex flex-col gap-3 text-sm" data-testid="email-off">
         <p className="wrap-anywhere">Email is not on for <bdi translate="no">{email.domain}</bdi>: it has no mailboxes here, and this server takes no mail for it. Leave the domain's MX record where it is until email is on.</p>
@@ -107,6 +110,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
               {email.mailboxes.map((m) => {
                 const full = address(m.name, email.domain);
                 const used = `${sizeOf(m.used_bytes / (1024 * 1024))} of ${sizeOf(m.quota_mb)}`;
+                const webmail = webmailSignIn(email.webmail_url, full);
                 return <TableRow key={m.name} data-testid="mailbox" data-name={m.name}>
                   <TableCell className="whitespace-normal">
                     <bdi translate="no" className="wrap-anywhere">{full}</bdi>
@@ -114,11 +118,12 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
                   </TableCell>
                   <TableCell className="hidden tabular-nums sm:table-cell">{used}</TableCell>
                   <TableCell className="text-end">
-                    {email.live && <span className="inline-flex justify-end gap-1">
-                      {allows("mailboxes/password") && <Button type="button" variant="ghost" size="icon-sm" className="pointer-coarse:size-11" disabled={busy} title="New password" onClick={() => show({ kind: "password", mailbox: m })} data-testid="open-password"><KeyRound aria-hidden="true" /><span className="sr-only">New password for {full}</span></Button>}
-                      {allows("mailboxes/quota") && <Button type="button" variant="ghost" size="icon-sm" className="pointer-coarse:size-11" disabled={busy} title="Change size" onClick={() => show({ kind: "quota", mailbox: m })} data-testid="open-size"><HardDrive aria-hidden="true" /><span className="sr-only">Change the size of {full}</span></Button>}
-                      {allows("mailboxes/delete") && <Button type="button" variant="ghost" size="icon-sm" className="text-destructive pointer-coarse:size-11" disabled={busy} title="Delete mailbox" onClick={() => show({ kind: "delete", mailbox: m })} data-testid="open-delete-mailbox"><Trash2 aria-hidden="true" /><span className="sr-only">Delete {full}</span></Button>}
-                    </span>}
+                    <span className="inline-flex justify-end gap-1">
+                      {webmail && <a href={webmail} target="_blank" rel="noopener noreferrer" title="Open webmail" className={buttonVariants({ variant: "ghost", size: "icon-sm", className: "pointer-coarse:size-11" })} data-testid="open-webmail-mailbox"><ExternalLink aria-hidden="true" /><span className="sr-only">Open webmail for {full} (opens in a new tab)</span></a>}
+                      {email.live && allows("mailboxes/password") && <Button type="button" variant="ghost" size="icon-sm" className="pointer-coarse:size-11" disabled={busy} title="New password" onClick={() => show({ kind: "password", mailbox: m })} data-testid="open-password"><KeyRound aria-hidden="true" /><span className="sr-only">New password for {full}</span></Button>}
+                      {email.live && allows("mailboxes/quota") && <Button type="button" variant="ghost" size="icon-sm" className="pointer-coarse:size-11" disabled={busy} title="Change size" onClick={() => show({ kind: "quota", mailbox: m })} data-testid="open-size"><HardDrive aria-hidden="true" /><span className="sr-only">Change the size of {full}</span></Button>}
+                      {email.live && allows("mailboxes/delete") && <Button type="button" variant="ghost" size="icon-sm" className="text-destructive pointer-coarse:size-11" disabled={busy} title="Delete mailbox" onClick={() => show({ kind: "delete", mailbox: m })} data-testid="open-delete-mailbox"><Trash2 aria-hidden="true" /><span className="sr-only">Delete {full}</span></Button>}
+                    </span>
                   </TableCell>
                 </TableRow>;
               })}
@@ -149,6 +154,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
         </dd>
       </dl>
       <p className="text-sm text-muted-foreground">If your mail program warns about the server's certificate, do not accept it; {view === "customer" ? `tell ${hostName ?? "your host"}.` : "the server may not have a certificate for this name yet."}</p>
+      {email.webmail_url && <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="email-webmail">Mail can also be read in the browser at <a href={email.webmail_url} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-4 hover:underline">{email.webmail_url}<span className="sr-only"> (opens in a new tab)</span></a>, with the full address and the mailbox's password.</p>}
     </section>}
 
     {!off && <Alert variant="info" data-testid="email-arrival">

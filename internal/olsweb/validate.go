@@ -75,6 +75,7 @@ func normalize(s Server) ([]site, error) {
 
 	out := make([]site, 0, len(s.Sites))
 	names := map[string]int{}
+	apps := map[string]int{} // the names and sockets of the sites' apps
 	// hostKeys maps each host name OpenLiteSpeed will register to the site
 	// index that owns it. OpenLiteSpeed strips one leading "www." when it maps
 	// a domain (vhostmap.cpp) and falls back from www.<host> to <host> at
@@ -90,6 +91,14 @@ func normalize(s Server) ([]site, error) {
 			return nil, fieldErr(field+".name", "duplicates sites[%d].name", j)
 		}
 		names[in.Name] = i
+		if in.App != nil {
+			for _, own := range []string{in.App.Name, in.App.Socket} {
+				if j, dup := apps[own]; dup {
+					return nil, fieldErr(field+".app", "is that of sites[%d]", j)
+				}
+				apps[own] = i
+			}
+		}
 		seen := map[string]bool{}
 		for k, d := range in.Domains {
 			if seen[d] {
@@ -308,6 +317,9 @@ func validateSite(field string, in Site, workers int) (site, error) {
 		return site{}, err
 	}
 	if err := checkPHPFolders(field, in.PHPFolders, v.memoryMiB); err != nil {
+		return site{}, err
+	}
+	if err := checkApp(field, in.App); err != nil {
 		return site{}, err
 	}
 	return v, nil

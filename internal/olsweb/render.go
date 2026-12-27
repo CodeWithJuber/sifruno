@@ -144,7 +144,7 @@ func renderServer(listeners []Listener, sites []site, challenge []string, challe
 	b.WriteString("# Included from httpd_config.conf by: include " + pathpkg.Join(ServerRoot, ServerConfigPath) + "\n")
 	for _, v := range sites {
 		enableScript, vhRoot := "1", pathpkg.Join(HomeRoot, v.Username)+"/"
-		if v.Suspended {
+		if v.Suspended || v.App != nil {
 			enableScript, vhRoot = "0", SuspendedDocRoot+"/"
 		}
 		b.WriteString("\nvirtualhost " + NamePrefix + v.Name + " {\n")
@@ -255,13 +255,20 @@ func renderVhost(v site) []byte {
 	var b bytes.Buffer
 	logDir := pathpkg.Join(LogRoot, v.Name)
 	state, docRoot := "active", v.DocRoot+"/"
-	if v.Suspended {
+	// app: the site's app answers for it. Like a suspended site it names no
+	// path of its tenant, and nothing of public_html counts: no .htaccess, no
+	// protected folder, no PHP setting.
+	app := v.App != nil && !v.Suspended
+	switch {
+	case v.Suspended:
 		state, docRoot = "suspended", SuspendedDocRoot+"/"
+	case app:
+		state, docRoot = "app", SuspendedDocRoot+"/"
 	}
 	b.WriteString(header)
 	b.WriteString("# Site " + v.Name + " (" + state + "), user " + v.Username + ", PHP " + v.PHPVersion + "\n\n")
 	kv0(&b, "docRoot", docRoot)
-	if !v.Suspended {
+	if !v.Suspended && !app {
 		// 2 enables the feature for this vhost; it applies only when the
 		// server-level value is not 0. Read from the OpenLiteSpeed 1.9.4
 		// source, not yet run: a vhost's cgroups is 1 off or 2 on, and counts
@@ -312,7 +319,16 @@ func renderVhost(v site) []byte {
 
 	rules := suspendedRules
 	autoLoad := "0"
-	if !v.Suspended {
+	switch {
+	case app:
+		renderApp(&b, v.App)
+		// What the panel itself sets for the domain holds for an app too. The
+		// deny rules are about files in public_html, which nobody reaches now.
+		rules = redirectRules(v.Redirects)
+		if v.AlwaysHTTPS {
+			rules = append(rules, httpsRules(securedDomains(v))...)
+		}
+	case !v.Suspended:
 		renderPHP(&b, v)
 		renderPHPIni(&b, v.PHPSettings)
 		rules = append(append([]string(nil), denyRules...), redirectRules(v.Redirects)...)
@@ -329,7 +345,7 @@ func renderVhost(v site) []byte {
 	}
 	renderCache(&b, v)
 	renderACMEChallenge(&b)
-	if !v.Suspended {
+	if !v.Suspended && !app {
 		renderFolders(&b, v)
 		renderPHPFolders(&b, v)
 		renderErrorPages(&b, v.ErrorPages)
@@ -418,10 +434,11 @@ var cacheSettings = [][2]string{
 // sends act on its own pages only. A suspended site gets the module off and
 // nothing to look up: the module serves a cached page when the request
 // headers arrive, before the vhost's rewrite rules, so a store left on
-// would keep serving the site's pages past its 403 rule.
+// would keep serving the site's pages past its 403 rule. The same holds for a
+// site whose app answers: its store has the pages of its PHP.
 func renderCache(b *bytes.Buffer, v site) {
 	b.WriteString("\nmodule cache {\n")
-	if v.Suspended {
+	if v.Suspended || v.App != nil {
 		kv(b, "ls_enabled", "0")
 		kv(b, "checkPublicCache", "0")
 		kv(b, "checkPrivateCache", "0")

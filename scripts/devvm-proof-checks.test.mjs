@@ -91,3 +91,28 @@ test("the terminal proof ends in the guest what a failed run left there", () => 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the automatic AI help proof's search fails on no words and on a place that is empty, gone or holds one", () => {
+  const absent = read("aihelp-auto.guest.sh").match(/^absent\(\) .*$/m)?.[0];
+  assert.ok(absent, "the absent function");
+  const dir = mkdtempSync(join(tmpdir(), "sifruno-proof-"));
+  const passes = (...args) => spawnSync("bash", ["-c", `${absent}\nabsent "$@"`, "bash", ...args]).status === 0;
+  try {
+    const [words, none, clean, leaked, empty, gone] = ["words", "none", "clean", "leaked", "empty", "gone"].map((name) => join(dir, name));
+    writeFileSync(words, "planted-word\nother-word\n");
+    writeFileSync(none, "");
+    for (const place of [clean, leaked, empty]) mkdirSync(place);
+    writeFileSync(join(clean, "log"), "nothing here\n");
+    writeFileSync(join(leaked, "log"), "a planted-word here\n");
+    assert.equal(passes(words, clean), true);
+    assert.equal(passes(words, join(clean, "log")), true);
+    assert.equal(passes(words, leaked), false);
+    assert.equal(passes(words, clean, leaked), false);
+    assert.equal(passes(words, empty), false);
+    assert.equal(passes(words, clean, gone), false);
+    assert.equal(passes(none, clean), false);
+    assert.equal(passes(gone, clean), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

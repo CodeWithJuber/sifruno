@@ -782,6 +782,14 @@ In pictures: [before signing](dnssec-vm/sign-dialog-desktop.webp), [the old host
 
 Not run: a real registrar and a public domain, resolvers of internet providers, the page in a browser on the VM, and going back to an older release with a signed zone.
 
+## A second name server, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh dns-second` on the same VM, at commit `ff6274b`, with PowerDNS 5.1.8 on both sides. The second server was a small AlmaLinux 9 with systemd and firewalld in a container on the VM, at an address of its own. `nameserver.sh` set it up from the key that the first server shows: with a wrong key it failed and said that the list had not arrived, and a second run changed nothing. From then on it took a new record, a new zone, a signed zone with the same key, a change to that zone, the end of signing and a removed zone by itself, each within 20 seconds. Neither server gave a zone to anyone without the key. While the second was off the first went on answering, and a record made meanwhile arrived after it was back. `--remove` took it all away, and without `--dns-second` the first server's PowerDNS config was byte for byte the one from before.
+
+Server health showed the second server [in step](dns-second-vm/390-light-in-step.webp), [behind on one website](dns-second-vm/1440-dark-behind.webp) and [not answering](dns-second-vm/1440-light-no-answer.webp), and the alert for the last came by itself. (The panel and its helper read "Stopped" there: the proof runs its own beside the installed ones.) 85 checks passed, none failed: [transcript](dns-second-vm/transcript.txt).
+
+Not run: two real servers with the internet between them, a registrar with both names, and hundreds of zones.
+
 ## Email with the Stalwart mail server, on the dev VM
 
 Run 2026-12-26 with `scripts/devvm/proof.sh email` on the same VM with Stalwart 1.3.2, SELinux enforcing. The mail server had been set up by an earlier version of this work, without forwarders and with other limits; the installer's `--email` steps brought both, and changed nothing the second time. The broker turned email on for a website's domain, made mailboxes, and refused a weak password, a taken name and more room than the website may use. Real mail was then delivered on port 25, sent on 465 and 587 and read over IMAP; it carried the domain's DKIM signature, and mail for a domain that is not hosted here was refused. A message past the mailbox's size waited on the server and arrived once the mailbox was larger. A suspended website's mailboxes could not sign in or send while mail for them still arrived, also when the mail server had been stopped during the suspend. The mail host's certificate was replaced without a restart. A website's own user could read neither the mail server's secrets nor its mail, and an account was not deleted while its email was hosted or while the mail server was stopped. 143 checks passed, none failed: [transcript.txt](email-vm/transcript.txt).

@@ -1257,3 +1257,42 @@ func TestAIHelpAutomaticHomePageDownAndPutBack(t *testing.T) {
 	r.putBack("memory_limit")
 	r.stopped("still hit", aiauto.StopStillHit)
 }
+
+func TestAIHelpAutomaticActivityLineAfterACrash(t *testing.T) {
+	for name, meanwhile := range map[string]func(r *autoRig){
+		"still on":        func(*autoRig) {},
+		"turned off":      func(r *autoRig) { r.do("POST", autoPath(r.id), map[string]any{"on": false}, 200) },
+		"no website list": func(r *autoRig) { r.tools.listErr = errors.New("no answer") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newAutoRig(t)
+			r.turnOn(r.id, memoryOnly)
+			e, _ := r.list.Get(r.id)
+			// What raise does up to that moment.
+			if err := r.list.Begin(r.id, e.Turn, aiauto.Change{Setting: "memory_limit", From: "128M", To: "256M", Set: map[string]string{"memory_limit": "256M"}, Revision: r.page(r.id).Revision}); err != nil {
+				t.Fatal(err)
+			}
+			r.broker.panel[r.id] = []olsweb.PHPSetting{{Name: "memory_limit", Value: "256M"}}
+			if _, ok := r.list.Done(r.id); !ok {
+				t.Fatal("not made")
+			}
+			r.start()
+			meanwhile(r)
+			if entries := r.recorded("set-website-php-settings"); len(entries) != 0 {
+				t.Fatalf("told already: %+v", entries)
+			}
+			for look := range 3 {
+				r.round()
+				entries := r.recorded("set-website-php-settings")
+				if len(entries) != 1 || entries[0].Count > 1 || entries[0].Actor != "ai-help" || entries[0].Variant != "raised" || entries[0].IDs["domain"] != "example.com" || entries[0].IDs["to"] != "256M" {
+					t.Fatalf("look %d: %+v", look+1, entries)
+				}
+			}
+			r.start()
+			r.round()
+			if entries := r.recorded("set-website-php-settings"); len(entries) != 1 || entries[0].Count > 1 {
+				t.Fatalf("told again by a panel that started later: %+v", entries)
+			}
+		})
+	}
+}

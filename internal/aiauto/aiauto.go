@@ -122,6 +122,8 @@ type Change struct {
 	Turn uint64 `json:"turn"`
 	// Undone says that a person has set the limit to something else since.
 	Undone bool `json:"undone,omitempty"`
+	// Told says that Activity has its line.
+	Told bool `json:"told,omitempty"`
 }
 
 // Stop is why and when it stopped by itself, and for StopStillHit which limit.
@@ -519,7 +521,7 @@ func (s *Store) Begin(id string, turn uint64, c Change) error {
 		if err := s.mayChange(*e, at); err != nil {
 			return err
 		}
-		c.At, c.Turn, c.Undone = at, e.Turn, false
+		c.At, c.Turn, c.Undone, c.Told = at, e.Turn, false, false
 		e.Pending, e.Tried = &c, at
 		return e.check()
 	})
@@ -543,6 +545,16 @@ func (s *Store) Done(id string) (Change, bool) {
 		return nil
 	})
 	return done, err == nil
+}
+
+// Told says that Activity has a line for each change that is made.
+func (s *Store) Told(id string) error {
+	return s.change(id, func(e *Site) error {
+		for i := range e.Changes {
+			e.Changes[i].Told = true
+		}
+		return nil
+	})
 }
 
 // Failed says that the change that was begun is not made and will not be. The

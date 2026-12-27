@@ -132,6 +132,9 @@ func (a *AIHelpAuto) round(ctx context.Context) {
 	if len(sites) == 0 || !a.ready() {
 		return
 	}
+	for id := range sites {
+		a.tell(id)
+	}
 	accounts, err := a.o.Accounts.List(ctx)
 	if err != nil {
 		return // nothing is known, so nothing is done
@@ -454,16 +457,33 @@ func (a *AIHelpAuto) raise(ctx context.Context, id string, turn, revision uint64
 
 // told ends a change that is made: the record, then Activity.
 func (a *AIHelpAuto) told(id string) {
-	c, ok := a.store.Done(id)
-	if !ok {
+	if _, ok := a.store.Done(id); !ok {
 		a.log("AI help by itself: a change could not be written down as made; the next look does it")
 		return
 	}
-	ids := map[string]string{"setting": c.Setting, "from": c.From, "to": c.To}
-	if c.Memory != "" {
-		ids["memory"] = c.Memory
+	a.tell(id)
+}
+
+// tell writes Activity's line for each change that has none. The mark that it
+// has one comes after the line is written, so a panel that stops in between
+// writes it again at its next look: two lines for one raise, and never none.
+func (a *AIHelpAuto) tell(id string) {
+	site, _ := a.store.Get(id)
+	untold := slices.DeleteFunc(site.Changes, func(c aiauto.Change) bool { return c.Told })
+	if len(untold) == 0 {
+		return
 	}
-	a.record(id, activitylog.Entry{Operation: "set-website-php-settings", Route: phpSettingsRoute, Variant: "raised", IDs: ids})
+	for _, c := range untold {
+		ids := map[string]string{"setting": c.Setting, "from": c.From, "to": c.To}
+		if c.Memory != "" {
+			ids["memory"] = c.Memory
+		}
+		a.record(id, activitylog.Entry{Operation: "set-website-php-settings", Route: phpSettingsRoute, Variant: "raised", IDs: ids})
+	}
+	a.o.Activity.Sync()
+	if err := a.store.Told(id); err != nil {
+		a.log("AI help by itself: the panel could not write down that Activity has its line; the next look writes it again: " + err.Error())
+	}
 }
 
 // settle finds out what became of a change that was begun and not heard of

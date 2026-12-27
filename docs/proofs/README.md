@@ -1012,6 +1012,14 @@ Run 2026-12-26 with `scripts/devvm/proof.sh git-deploy` on the same VM: a browse
 
 Not run: a private repository on GitHub or GitLab itself, and a repository large enough to meet the limits on size and time.
 
+## WordPress updates from the website's page, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh wordpress-updates` on the same VM, at commit `8b1aa38`: a browser against the real panel and broker, and a WordPress website that the wizard made, with an old version of the Classic Editor put in. "Check for updates" listed it and LiteSpeed Cache with their new versions, and changed nothing. "Update all" made a backup first, updated both, and said so; every WP-CLI process that was seen ran as the website's user, all files stayed that user's, the website answered as before, and nothing was left behind. Then the VM could not reach downloads.wordpress.org: the page said that the update stopped at the plugins and where the backup is, the old plugin was whole, and the website still answered. A suspended website refuses the check and says who can resume it. 47 checks passed, none failed: [transcript](wordpress-updates-vm/transcript.txt), and in pictures [what the check found](wordpress-updates-vm/1440-updates-found.webp), [after the update](wordpress-updates-vm/1440-updated.webp) and [the failed one on a phone](wordpress-updates-vm/390-failed.webp).
+
+An earlier run the same night passed its 45 checks, but its pictures showed two wrong texts: the page said that WordPress itself was updated when only plugins were, and the header still promised a first backup. Both were corrected and are checked now.
+
+Not run: an update of WordPress itself or of a theme (there was none to install), and an update after which the home page no longer answers; tests cover them.
+
 ## The file manager, on the dev VM
 
 Run 2026-12-26 with `scripts/devvm/proof.sh files` on the same VM, at commit `503b9cc`: the broker runs the file helper as the website's own user, on a website with the smallest disk quota. An upload is the user's and counts against the quota, and one that does not fit is refused with that reason and leaves nothing. A folder was packed into a `.zip` that is private to its user and leaves out links, unpacked again with the same bytes and permissions, and copied. An archive with a name that climbs out of the folder, one with a full path, one that expands a thousandfold, one larger than the quota and a text file named `.zip` were refused, and none left a file; links and devices inside an archive are left out. A name that is there is never replaced unless asked. The files of a suspended website can be read, not changed. 88 checks passed, none failed: [transcript](files-vm/transcript.txt).

@@ -4,11 +4,17 @@
 
 ### Added
 
+- AI help may suggest a change to the website whose errors it explains: a
+  higher PHP memory, size, time or form-field limit, or another installed PHP
+  version. A card under the answer opens a review, and nothing is ever changed
+  without an admin's press on **Change it**, which uses the website's own
+  Settings routes. The text sent now also holds those limits and the versions
+  on offer.
 - AI help, off until an admin turns it on under **Settings > AI help**. A
   website's error log gets **Explain these errors**: the panel shows the
   exact text first, with secrets, addresses and names taken out, and sends it
   to Claude (Anthropic) or another service that speaks the OpenAI chat format
-  only when the admin presses **Send**. It only reads. The service key is new
+  only when the admin presses **Send**. The service key is new
   to the panel's state: needs human review.
 - Servers. An admin can see other Sifruno servers beside this one: whether
   each answers, its version and whether an update waits, disk, memory, and one

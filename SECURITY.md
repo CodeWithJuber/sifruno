@@ -52,6 +52,13 @@ Sifruno for paying customers' sites yet.
 - What arrives from outside and is read here: a Git repository, a DNS zone
   file, a cPanel, DirectAdmin or CyberPanel backup file, and the answers of an old
   server during a move, or what another panel answers to the Servers page.
+- AI help. A website's log is written by strangers and reaches a model, so its
+  answer is treated as hostile. In scope: an answer that changes anything
+  without an admin's press, or gets a change offered or made that is not a
+  higher value of a listed PHP limit or another installed PHP version within
+  the rules in [AI help](docs/installation.md#ai-help). A log line that
+  persuades the model to suggest a change inside those rules is a known limit,
+  not a vulnerability: a person still decides.
 - Backups: a way to read, change or lose them, or the backup password, other
   than by being root on the server.
 - The installer and release build (`scripts/install/`): files or services left

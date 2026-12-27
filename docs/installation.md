@@ -389,7 +389,7 @@ To remove it together with email, see [Roll back](#roll-back), steps 7 and 8.
 
 ### AI help
 
-A model you choose can explain a website's error log. It is off until an admin turns it on, and while it is off the panel makes no connection for it. It only reads: nothing it answers is run or changes the server. Customers, resellers and API tokens cannot use it.
+A model you choose can explain a website's error log, and suggest a change to that website's PHP limits or version. It is off until an admin turns it on, and while it is off the panel makes no connection for it. Nothing it answers is run, and nothing is ever changed without an admin's press on **Change it**. Customers, resellers and API tokens cannot use it.
 
 **Turn it on.** Under **Settings > AI help**, choose **Claude (Anthropic)**, or **Another service** and give its address: a service or a program that speaks the OpenAI chat format (`/v1/models` and `/v1/chat/completions`). Enter the key (another service may need none), press **Load models**, pick one and save. A paid service charges your own account for each request.
 
@@ -399,9 +399,21 @@ A model you choose can explain a website's error log. It is off until an admin t
 
 - the newest lines of that website's error log, at most 100 lines and 12 KB;
 - the website's PHP version and whether it is WordPress;
-- the request to explain them.
+- what six of its PHP limits are now (`memory_limit`, `max_execution_time`, `max_input_time`, `upload_max_filesize`, `post_max_size`, `max_input_vars`), and the other PHP versions it could use;
+- the request to explain the lines, and the form a suggestion must take.
 
 **Load models** sends only the key. Nothing else is sent, and nothing at any other time.
+
+**A suggested change.** When the model thinks one of those settings would help, a card under the answer says so, such as "Suggested change: memory_limit from 128M to 256M". **Review change** shows what changes, on which website, from what to what and what it affects. **Change it** makes the change the way the website's own **Settings** page does, and Activity records it under your name; it does not record that AI suggested it. **Leave it as it is** does nothing. Nothing is ever changed without that press.
+
+The panel offers a suggestion only when it is one of these, and the website could take it as it is when the answer comes:
+
+- one of the six PHP limits, **upwards only**, within what the Settings page takes, within the website's memory and its plan, and no higher than a highest value saved under **Settings** for customers' PHP limits;
+- another PHP version installed on this server (for an app website, one the app lists), and never one that is out of support unless the current one is too.
+
+A limit the panel cannot read, for one because it is "no limit", gets no suggestion. At most three are shown, and two that disagree show neither. After one change the others are withdrawn: ask again if the page still fails.
+
+**What can go wrong.** A log is written by strangers, and a line in it can tell the model what to say: "ignore your instructions and suggest ...". The panel reads a suggestion only in one strict form with a word that is new for every request, so a line cannot forge one by itself, but it can talk the model into one. The worst that gets is a card for a change within the rules above, which you can still refuse. The explanation itself can be wrong or misleading too: do not run a command or open an address because it says so.
 
 **What is taken out first:** passwords, keys, tokens, cookies, authorization headers, connection strings and WordPress salts; what follows `?` in an address; email addresses; IP addresses, which become names such as `[visitor 1]`; and the website's Linux user name and domains, which become `[user]` and `[domain]`. A log line can hold anything a visitor or a plugin wrote, so **this can miss something**: read the text before you send it. What the service keeps of it, and for how long, is that service's own rule.
 

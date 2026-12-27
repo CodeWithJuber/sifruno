@@ -1764,8 +1764,7 @@ the broker. A refusal comes before that, as on every other route.
   in `~/.bashrc` gets a history again.
 - **The website's own programs can read a terminal of the same website.**
   They run as the same user: they can open its `/dev/pts` file, trace bash
-  with ptrace where `kernel.yama.ptrace_scope` is 0 (what AlmaLinux 9 ships),
-  and write the `~/.bashrc` it starts with. A terminal that belonged to root
+  with ptrace where `kernel.yama.ptrace_scope` is 0, and write the `~/.bashrc` it starts with. A terminal that belonged to root
   would close the first of these and not the others, and would break programs
   that open it by name. So the page says that no server password belongs in
   it.

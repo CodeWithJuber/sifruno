@@ -139,9 +139,10 @@ func registerActivity(a huma.API, o Options) {
 // ---- Recording, for the request gate --------------------------------------
 
 // activityChange is a request the record is about: one that may change
-// something (not GET, HEAD or OPTIONS) on the panel API.
+// something (not GET, HEAD or OPTIONS) on the panel API. What an open terminal
+// is typed is none, and must not look like one (website_terminal.go).
 func activityChange(r *http.Request) bool {
-	return r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/")
+	return !terminalTyping(r) && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/")
 }
 
 // activityNote is where the gate notes who a change acts for, as soon as
@@ -203,6 +204,8 @@ var activityVariants = map[string][]string{
 	"send-ai-help":        {"not-answered"},
 
 	"set-website-git-automatic": {"on", "off"},
+	"save-website-terminals":    {"on", "off"},
+	"close-website-terminal":    terminalEndWords(),
 }
 
 // noteActivityID adds to the change's entry an id its address does not

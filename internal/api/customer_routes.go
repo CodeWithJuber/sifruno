@@ -291,9 +291,17 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/php-versions": adminOnly,
 	"GET /api/v1/websites/php-limits":    adminOnly,
 	"POST /api/v1/websites/php-limits":   adminOnly,
-	"GET /api/v1/websites/jobs":          resellerMakes,
-	"GET /api/v1/websites/jobs/{id}":     resellerMakes,
-	"GET /api/v1/websites/allowance":     resellerMakes,
+	// A shell on the server, as a website's user (website_terminal.go): an
+	// admin's own sign-in only, and never while it views as a customer.
+	"GET /api/v1/websites/terminals":                                         adminOnly,
+	"POST /api/v1/websites/terminals":                                        adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/terminals":                     adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/output": adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/input": adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/close": adminOnly,
+	"GET /api/v1/websites/jobs":                                              resellerMakes,
+	"GET /api/v1/websites/jobs/{id}":                                         resellerMakes,
+	"GET /api/v1/websites/allowance":                                         resellerMakes,
 
 	// Updating Sifruno on the server (updates.go).
 	"GET /api/v1/updates":  adminOnly,

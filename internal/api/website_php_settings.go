@@ -40,6 +40,7 @@ type WebsitePHPSettings struct {
 	Limits         []WebsitePHPLimit   `json:"limits" doc:"For a customer, the highest value of each setting in editable. Empty for an admin, whom only each setting's own range limits."`
 	LimitsRevision *uint64             `json:"limits_revision,omitempty" doc:"For a customer only: the revision of what an admin allows. A customer's change sends it back."`
 	Settings       []WebsitePHPSetting `json:"settings" doc:"What the website runs with, one per name, sorted by name: every setting a move carried and every one set on this page. A name not listed has PHP's default."`
+	RaisedByAI     []WebsitePHPRaised  `json:"raised_by_ai" doc:"The limits AI help raised by itself, where an admin turned that on, and that nobody changed since."`
 }
 
 // WebsitePHPSetting is one setting the website runs with.
@@ -218,7 +219,7 @@ func phpSettingsShape(raw json.RawMessage) bool {
 
 // websitePHPSettings is the answer for a view the account service gave.
 func websitePHPSettings(v hostaccounts.PHPSettingsView) WebsitePHPSettings {
-	out := WebsitePHPSettings{AccountID: v.AccountID, Revision: v.Revision, MemoryLimitMax: hostaccounts.MemoryLimitMax(v.MemoryMiB), Editable: append([]string{}, hostaccounts.PHPSettingNames...), Limits: []WebsitePHPLimit{}, Settings: []WebsitePHPSetting{}}
+	out := WebsitePHPSettings{AccountID: v.AccountID, Revision: v.Revision, MemoryLimitMax: hostaccounts.MemoryLimitMax(v.MemoryMiB), Editable: append([]string{}, hostaccounts.PHPSettingNames...), Limits: []WebsitePHPLimit{}, Settings: []WebsitePHPSetting{}, RaisedByAI: []WebsitePHPRaised{}}
 	for _, s := range v.InEffect() {
 		out.Settings = append(out.Settings, WebsitePHPSetting{Name: s.Name, Value: s.Value, Source: s.Source, Locked: s.Locked})
 	}
@@ -297,6 +298,7 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 	// answer is a view as this session gets it.
 	answer := func(ctx context.Context, view hostaccounts.PHPSettingsView) WebsitePHPSettings {
 		out := websitePHPSettings(view)
+		out.RaisedByAI = o.AIHelpAuto.raised(ctx, view)
 		if !mayNameOthers(ctx) {
 			out = out.forCustomer(customerPHP(o.PHPLimits))
 		}
@@ -364,6 +366,7 @@ func registerWebsitePHPSettings(a huma.API, o Options) {
 		if err != nil {
 			return nil, websiteChangeError(err, rejected)
 		}
+		o.AIHelpAuto.changedByHand(account.ID, settings)
 		// The answer is the settings as the account service now has them;
 		// if it does not answer the read, they are the ones just sent, in
 		// the form it records them (sizes upper case).

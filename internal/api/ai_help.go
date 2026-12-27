@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,8 +14,9 @@ import (
 )
 
 // AI help (internal/aihelp): a model the admin chooses explains a website's
-// error log. These are its settings; ai_help_explain.go asks. Off until an
-// admin turns it on, and off means no connection is made. The settings hold a
+// error log. These are its settings; ai_help_explain.go asks when an admin
+// presses a button, and ai_help_auto.go by itself on the websites an admin
+// chose. Off until an admin turns it on, and off means no connection is made. The settings hold a
 // key, so they are an admin's own session only, as outgoing email is: the
 // customer table refuses a restricted session (adminOnly) and no token area
 // holds these routes. The key is taken in and never answered, noted or
@@ -40,20 +42,23 @@ func aiHelpFields(p string) []wizardField {
 		return []wizardField{{name: "kind"}, {name: "address"}, {name: "key"}}
 	case strings.HasSuffix(p, "/send"):
 		return []wizardField{{name: "id"}}
+	case strings.HasSuffix(p, "/automatic"):
+		return aiAutoFields()
 	}
 	return nil
 }
 
 // AIHelp is what is saved, without the key.
 type AIHelp struct {
-	On       bool   `json:"on"`
-	Kind     string `json:"kind" doc:"claude, or other: a service that speaks the OpenAI chat format. Empty while off."`
-	Address  string `json:"address" doc:"The other service's address; empty for Claude."`
-	Model    string `json:"model"`
-	KeySaved bool   `json:"key_saved" doc:"Whether a key is saved. It is never answered."`
-	Service  string `json:"service" doc:"The service's name: Claude (Anthropic), or the other service's host."`
-	Local    bool   `json:"local" doc:"Whether the address is loopback, so the text stays on this server."`
-	Revision uint64 `json:"revision" doc:"The settings' revision, which a save names as expected_revision."`
+	On        bool            `json:"on"`
+	Kind      string          `json:"kind" doc:"claude, or other: a service that speaks the OpenAI chat format. Empty while off."`
+	Address   string          `json:"address" doc:"The other service's address; empty for Claude."`
+	Model     string          `json:"model"`
+	KeySaved  bool            `json:"key_saved" doc:"Whether a key is saved. It is never answered."`
+	Service   string          `json:"service" doc:"The service's name: Claude (Anthropic), or the other service's host."`
+	Local     bool            `json:"local" doc:"Whether the address is loopback, so the text stays on this server."`
+	Revision  uint64          `json:"revision" doc:"The settings' revision, which a save names as expected_revision."`
+	Automatic []AIHelpWebsite `json:"automatic" doc:"The websites where AI help may raise PHP limits by itself. A save ends that on all of them: it was agreed to for the settings before."`
 }
 
 // AIHelpBody is a save, or with off turning AI help off.
@@ -155,14 +160,7 @@ func (s *aiHelpState) begin(admin string, counted bool) (end func(), err error) 
 		return nil, huma.Error429TooManyRequests(aiHelpBusy)
 	}
 	if counted {
-		recent := s.sent[:0]
-		for _, at := range s.sent {
-			if time.Since(at) < time.Hour {
-				recent = append(recent, at)
-			}
-		}
-		s.sent = recent
-		if len(s.sent) >= aiHelpPerHour {
+		if s.fullLocked() {
 			return nil, huma.Error429TooManyRequests(aiHelpTooMany)
 		}
 		s.sent = append(s.sent, time.Now())
@@ -173,6 +171,18 @@ func (s *aiHelpState) begin(admin string, counted bool) (end func(), err error) 
 		delete(s.running, admin)
 		s.mu.Unlock()
 	}, nil
+}
+
+// full reports whether the server's sends for the hour are used up.
+func (s *aiHelpState) full() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.fullLocked()
+}
+
+func (s *aiHelpState) fullLocked() bool {
+	s.sent = slices.DeleteFunc(s.sent, func(at time.Time) bool { return time.Since(at) >= time.Hour })
+	return len(s.sent) >= aiHelpPerHour
 }
 
 // aiHelpAdmin refuses anyone but an admin's own session (the second lock:
@@ -201,6 +211,7 @@ func registerAIHelp(a huma.API, o Options) {
 		if s.On() {
 			out.Service, out.Local = s.Service(), s.Local()
 		}
+		out.Automatic = o.AIHelpAuto.websites()
 		return &aiHelpOutput{Body: out}
 	}
 	huma.Register(a, huma.Operation{OperationID: "get-ai-help", Method: http.MethodGet, Path: aiHelpPath, SkipValidateParams: true,
@@ -219,7 +230,7 @@ func registerAIHelp(a huma.API, o Options) {
 
 	huma.Register(a, huma.Operation{OperationID: "save-ai-help", Method: http.MethodPost, Path: aiHelpPath, MaxBodyBytes: 8192, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Turn AI help on, change it, or turn it off",
-		Description: "An admin's own session only, with Origin and the CSRF header. Takes kind (claude or other), address (other only), key, model and expected_revision; key may be left out to keep the saved one while the service and address stay as they are. off: true turns AI help off and forgets the key. A field that cannot be saved: 422. A newer saved setting is kept (409). Nothing is sent."},
+		Description: "An admin's own session only, with Origin and the CSRF header. Takes kind (claude or other), address (other only), key, model and expected_revision; key may be left out to keep the saved one while the service and address stay as they are. off: true turns AI help off and forgets the key. A field that cannot be saved: 422. A newer saved setting is kept (409). A save, and turning AI help off, also stop it from raising PHP limits by itself on every website where that was on. Nothing is sent."},
 		func(ctx context.Context, in *aiHelpInput) (*aiHelpOutput, error) {
 			if _, err := aiHelpAdmin(ctx, o); err != nil {
 				return nil, err
@@ -248,6 +259,8 @@ func registerAIHelp(a huma.API, o Options) {
 			if err != nil {
 				return nil, aiHelpSettingsError(o, err)
 			}
+			// Admins let it raise limits by itself for the settings before.
+			o.AIHelpAuto.settingsSaved()
 			return view(saved), nil
 		})
 
@@ -276,4 +289,8 @@ func registerAIHelp(a huma.API, o Options) {
 		})
 
 	registerAIHelpExplain(a, o, client, state)
+	if o.AIHelpAuto != nil {
+		o.AIHelpAuto.attach(o, client, state)
+	}
+	registerAIHelpAutomatic(a, o)
 }

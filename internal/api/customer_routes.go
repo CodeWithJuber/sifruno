@@ -327,14 +327,17 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/outgoing-email/test":       adminOnly,
 	"POST /api/v1/outgoing-email/setup-link": adminOnly,
 	// AI help (ai_help.go): the settings hold a key, and a website's log
-	// lines leave through the last two.
-	"GET /api/v1/ai-help":                                adminOnly,
-	"POST /api/v1/ai-help":                               adminOnly,
-	"POST /api/v1/ai-help/models":                        adminOnly,
-	"POST /api/v1/ai-help/websites/{account_id}/preview": adminOnly,
-	"POST /api/v1/ai-help/websites/{account_id}/send":    adminOnly,
-	"GET /api/v1/alerts/email":                           adminOnly,
-	"POST /api/v1/alerts/email":                          adminOnly,
+	// lines leave through preview and send, and by themselves where an admin
+	// turned automatic on (ai_help_auto_routes.go).
+	"GET /api/v1/ai-help":                                  adminOnly,
+	"POST /api/v1/ai-help":                                 adminOnly,
+	"POST /api/v1/ai-help/models":                          adminOnly,
+	"POST /api/v1/ai-help/websites/{account_id}/preview":   adminOnly,
+	"POST /api/v1/ai-help/websites/{account_id}/send":      adminOnly,
+	"GET /api/v1/ai-help/websites/{account_id}/automatic":  adminOnly,
+	"POST /api/v1/ai-help/websites/{account_id}/automatic": adminOnly,
+	"GET /api/v1/alerts/email":                             adminOnly,
+	"POST /api/v1/alerts/email":                            adminOnly,
 
 	// The record of changes (activity.go): it names every customer and
 	// website on the server. Admin only.

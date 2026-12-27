@@ -139,6 +139,9 @@ type Options struct {
 	// than its own.
 	AIHelp       *aihelp.Store
 	AIHelpClient *aihelp.Client
+	// AIHelpAuto raises PHP limits by itself on the websites an admin chose
+	// (ai_help_auto.go). Nil: it cannot be turned on.
+	AIHelpAuto *AIHelpAuto
 	// Servers keeps the other servers the Servers page shows (servers.go);
 	// ServersClient asks them, and is set by tests only.
 	Servers       *servers.Store

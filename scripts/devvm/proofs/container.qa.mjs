@@ -332,7 +332,7 @@ try {
 
   step("9. A change that does not work");
   await by("container-change").click();
-  await fill({ port: "3001", command: "node -e require('node:http').createServer().listen(8123)" });
+  await fill({ port: "3001", command: `node -e "require('node:http').createServer().listen(8123)"` });
   await by("container-submit").click();
   await by("container-form-problem").waitFor(long);
   const wrong = await by("container-form-problem").innerText();
@@ -377,7 +377,7 @@ try {
   console.log(inGuest("panel").trimEnd().replace(/^/gm, "  "));
 
   step("12. Back to PHP, and a deleted website");
-  await signIn(a, root);
+  // The panel keeps its sessions over a restart.
   await page.goto(settings);
   await shows(page, "container-remove");
   await by("container-remove").click();

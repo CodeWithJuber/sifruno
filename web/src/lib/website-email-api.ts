@@ -31,6 +31,9 @@ export interface WebsiteEmail {
   domain: string;
   hosted: boolean;
   mail_host: string;
+  // Where webmail is for the mailboxes: https://mail_host/, when it runs here
+  // and no website on this server has the mail host's name. Absent otherwise.
+  webmail_url?: string;
   allowance_mb: number;
   mailboxes: Mailbox[];
   forwarders: Forwarder[];
@@ -125,6 +128,9 @@ export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || typeof v.live !== "boolean" || typeof v.available !== "boolean" || typeof v.hosted !== "boolean" || !hostName(v.domain)) return undefined;
   const mailHost = v.mail_host ?? "", allowance = v.allowance_mb ?? 0;
   if (!text(mailHost) || !whole(allowance) || (v.hosted && (!v.available || !hostName(mailHost) || allowance === 0))) return undefined;
+  // Only the mail host's own address, as the server builds it.
+  const webmailURL = v.webmail_url;
+  if (webmailURL !== undefined && (!text(webmailURL) || webmailURL !== `https://${mailHost}/`)) return undefined;
   const mailboxes = parseList(v.mailboxes, maxMailboxes, (m): Mailbox | undefined => {
     const by = namedByOf(m.named_by);
     return validName(m.name) && whole(m.quota_mb) && m.quota_mb > 0 && whole(m.used_bytes) && text(m.created_at) && by !== undefined
@@ -157,6 +163,7 @@ export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   if (!whole(serial) || (dns.state === "hosted" && serial === 0) || (!v.hosted && (mailboxes.length > 0 || forwarders.length > 0 || catchAll !== "" || records.length > 0)) || (forwardersOff && forwarders.length > 0)) return undefined;
   return {
     account_id: v.account_id, revision: v.revision, live: v.live, available: v.available, domain: v.domain, hosted: v.hosted, mail_host: mailHost, allowance_mb: allowance,
+    ...(webmailURL === undefined ? {} : { webmail_url: webmailURL }),
     mailboxes, forwarders, catch_all: catchAll, missing, missing_more: missingMore, version, forwarders_off: forwardersOff, records, dns: { state: dns.state, serial }, recent, written,
   };
 }
@@ -164,6 +171,12 @@ export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
 // ---- Checking what a person typed ---------------------------------------------
 
 export const address = (name: string, domain: string) => `${name}@${domain}`;
+
+// Webmail's sign-in page with a mailbox's address filled in (Roundcube reads
+// it from _user). No password is ever in the link. undefined when webmail is
+// not shown for the website.
+export const webmailSignIn = (webmailURL: string | undefined, mailboxAddress: string): string | undefined =>
+  webmailURL ? `${webmailURL}?_user=${encodeURIComponent(mailboxAddress)}` : undefined;
 export const recordHost = (name: string, domain: string) => (name === "@" ? domain : `${name}.${domain}`);
 
 // A mailbox's name as typed: lowercase, and a whole address of this domain

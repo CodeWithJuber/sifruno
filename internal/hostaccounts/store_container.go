@@ -53,6 +53,8 @@ type containerWork struct {
 	action string
 	cancel context.CancelFunc
 	done   chan struct{} // closed when it is settled
+	// over: the change before it was unfinished when it began.
+	over bool
 	// leaving: the website is being suspended or deleted, which ended it.
 	leaving bool
 }
@@ -70,6 +72,11 @@ func (s *store) loadContainers() error {
 	}
 	s.apps = map[string]containerRecord{}
 	for _, c := range records {
+		// A removal that a stopped broker left goes on (settleApp), so the
+		// first render has public_html already.
+		if c.removes() {
+			c = c.settled()
+		}
 		s.apps[c.AccountID] = c
 	}
 	for _, id := range damaged {
@@ -226,8 +233,11 @@ func (s *store) beginContainer(ctx context.Context, id, action string, revision 
 		return none(ErrConflict)
 	}
 	// The last change is neither done nor undone. It is brought to an end
-	// first; a removal needs that of nothing.
-	if has && c.Pending != nil && action != "remove" {
+	// first; a removal does not need that, and is unfinished itself if it is
+	// refused.
+	over := has && c.Pending != nil
+	freed := has && c.removes() && c.Pending.Settled
+	if over && action != "remove" {
 		if err := s.settleNow(ctx, items, r, c); err != nil {
 			return none(unfinished(r, "bring the last change to an end", err))
 		}
@@ -243,7 +253,7 @@ func (s *store) beginContainer(ctx context.Context, id, action string, revision 
 		now := time.Now().UTC()
 		c = containerRecord{Version: 1, AccountID: id, UID: r.Account.UID, Name: name, Revision: uint64(now.UnixMicro()), CreatedAt: now, Events: []containerEvent{}}
 	}
-	c.Pending = &containerPending{Action: action, Actor: actor, Reason: reason, At: time.Now().UTC()}
+	c.Pending = &containerPending{Action: action, Actor: actor, Reason: reason, At: time.Now().UTC(), Settled: freed && action == "remove"}
 	if err := s.saveContainer(c); err != nil {
 		return none(err)
 	}
@@ -255,7 +265,7 @@ func (s *store) beginContainer(ctx context.Context, id, action string, revision 
 	}
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), containerWorkTime)
 	s.installing[id] = true
-	s.containerWork[id] = &containerWork{action: action, cancel: cancel, done: make(chan struct{})}
+	s.containerWork[id] = &containerWork{action: action, over: over, cancel: cancel, done: make(chan struct{})}
 	return work, r, c, nil
 }
 
@@ -562,9 +572,8 @@ func (s *store) ChangeContainer(ctx context.Context, id string, in ContainerChan
 // a crash the next start of the broker does what it says.
 func (s *store) switchContainer(ctx context.Context, r record, c containerRecord, on bool) error {
 	before := c.Stopped
-	pending := *c.Pending
-	pending.Settled = true
-	c.Stopped, c.Pending = !on, &pending
+	c = c.settled()
+	c.Stopped = !on
 	s.mu.Lock()
 	err := s.saveContainer(c)
 	s.mu.Unlock()
@@ -601,17 +610,20 @@ func (s *store) removeContainer(ctx context.Context, r record, c containerRecord
 	s.mu.Lock()
 	items, err := s.mutationReady(ctx)
 	if err == nil {
-		// c.Pending says "remove", so the site list has public_html again.
-		err = s.applySites(ctx, items, r.Account.ID)
-		if err != nil && !errors.Is(err, ErrWebRejected) {
+		var half bool
+		if half, err = s.freeDomain(ctx, items, r, c); half {
 			s.mu.Unlock()
 			return unfinished(r, "site list without the app", err)
 		}
 	}
 	if err != nil {
 		defer s.mu.Unlock()
-		// Nothing is changed: another account's unfinished operation holds up
-		// every change, or the web server refused the config.
+		if s.containerWork[c.AccountID].over {
+			return unfinished(r, "remove an app whose last change is unfinished", err)
+		}
+		// Nothing is changed, and every render until now had the app: another
+		// account's unfinished operation holds up every change, or the web
+		// server refused the config.
 		if errors.Is(err, ErrWebRejected) {
 			err = &ContainerError{Step: StepWeb}
 		}
@@ -623,6 +635,19 @@ func (s *store) removeContainer(ctx context.Context, r record, c containerRecord
 	}
 	s.mu.Unlock()
 	return s.dropContainer(ctx, r, c.AccountID)
+}
+
+// freeDomain writes the site list without the app that is being removed. s.mu
+// is held, so no other render comes between the record and the list. After an
+// error with half false the domain is whose it was; with half true the config
+// may be half written.
+func (s *store) freeDomain(ctx context.Context, items []record, r record, c containerRecord) (half bool, err error) {
+	if err := s.saveContainer(c.settled()); err != nil {
+		return false, err
+	}
+	err = s.applySites(ctx, items, r.Account.ID)
+	// After a refusal the old config is back.
+	return err != nil && !errors.Is(err, ErrWebRejected), err
 }
 
 // ---- What the account's own changes do to its app ------------------------------
@@ -859,8 +884,17 @@ func (s *store) settleApp(ctx context.Context, r record, c containerRecord) (ren
 // settleNow is settleApp for one app outside the broker's start, with the
 // site list. Until all of it is done the record stays as it was.
 func (s *store) settleNow(ctx context.Context, items []record, r record, c containerRecord) error {
+	removes := c.removes()
+	if removes {
+		// The domain first, as in removeContainer: with a config that is
+		// refused the app stays where it is.
+		if _, err := s.freeDomain(ctx, items, r, c); err != nil {
+			return err
+		}
+		c = c.settled()
+	}
 	render, err := s.settleApp(ctx, r, c)
-	if err == nil && render {
+	if err == nil && render && !removes {
 		err = s.applySites(ctx, items, c.AccountID)
 	}
 	if _, has := s.apps[c.AccountID]; err != nil && has {

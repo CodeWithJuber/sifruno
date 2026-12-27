@@ -110,6 +110,54 @@ func TestContainerIsPutBackWhenEveryChangeIsHeldUp(t *testing.T) {
 	}
 }
 
+// Another website's change can write the site list between the moment a removal
+// is recorded and its own turn. The app has its domain then, and has it still
+// when the removal is refused.
+func TestContainerKeepsItsDomainWhenARemovalIsRefused(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		held    bool   // another account's operation is left unfinished
+		then    string // what the web server does with the removal
+		refused func(error) bool
+	}{
+		"held up by an unfinished operation": {true, "", func(err error) bool { return errors.Is(err, ErrRecovery) }},
+		"refused by the web server":          {false, "sites-reject", func(err error) bool { return stepOf(err) == StepWeb }},
+	} {
+		s, f, c, r := containerStore(t)
+		id := r.Account.ID
+		revision := setApp(t, s, r).Revision
+		shown := f.serves(id)
+		other := createFixtureNamed(t, s, "secondacct", "second.test")
+		work, begun, app, err := s.beginContainer(ctx, id, "remove", revision, "test operator", "x")
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		before := f.siteApplies
+		if err := s.reloadWebServer(ctx); err != nil || f.siteApplies == before {
+			t.Fatalf("%s: no render in between: %v", name, err)
+		}
+		if tc.held {
+			f.failure = "state-after"
+			if _, err := s.setState(ctx, other.ID, StateInput{State: "suspended", ExpectedRevision: other.Revision, Reason: "x"}, "test operator"); !errors.Is(err, ErrRecovery) {
+				t.Fatal(name, err)
+			}
+		}
+		f.failure = tc.then
+		err = s.removeContainer(work, begun, app)
+		s.endContainer(id)
+		if !tc.refused(err) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, err := s.Container(ctx, id)
+		if err != nil || !got.SetUp || got.Unfinished != "" || got.Status.State != "running" || !c.running[r.Account.UID] {
+			t.Fatalf("%s: %+v, %v", name, got, err)
+		}
+		if shown == "" || f.serves(id) != shown {
+			t.Errorf("%s: the page shows an app that runs, and the web server has %q for its domain", name, f.serves(id))
+		}
+	}
+}
+
 // What cannot be brought to an end is told as that, not as a change that runs,
 // and the next change ends it.
 func TestContainerUnfinishedChangeIsToldAndTriedAgain(t *testing.T) {
@@ -153,6 +201,62 @@ func TestContainerUnfinishedChangeIsToldAndTriedAgain(t *testing.T) {
 		if len(c.records)+len(c.units)+len(c.env) != 0 {
 			t.Fatalf("left %v %v", c.records, c.units)
 		}
+	})
+	t.Run("a removal that is refused then", func(t *testing.T) {
+		s, f, c, r := containerStore(t)
+		setApp(t, s, r)
+		id, uid := r.Account.ID, r.Account.UID
+		c.fail["uninstall"] = ErrUnavailable
+		_, err := change(s, id, "remove")
+		endedAt(t, err, StepUnfinished)
+		// The domain is public_html's already, also while it is tried again.
+		_, _, _, err = s.beginContainer(ctx, id, "remove", s.apps[id].Revision, "test operator", "x")
+		if err != nil || s.reloadWebServer(ctx) != nil || f.serves(id) != "" {
+			t.Fatalf("a render in between gave the domain to %q, %v", f.serves(id), err)
+		}
+		s.endContainer(id)
+		// Neither the same again nor
+		// another change may say that it is the app's again, or take the app
+		// away, when the web server refuses the site list.
+		c.fail["uninstall"], f.failure = nil, "sites-reject"
+		for _, action := range []string{"remove", "start"} {
+			_, err := change(s, id, action)
+			endedAt(t, err, StepUnfinished)
+			shows(t, s, id, "remove", true)
+			if _, has := c.units[uid]; !has {
+				t.Fatalf("%s took the units away", action)
+			}
+		}
+		f.failure = ""
+		if err := s.reloadWebServer(ctx); err != nil || f.serves(id) != "" {
+			t.Fatalf("another render gave the domain to %q, %v", f.serves(id), err)
+		}
+		// A start has nothing to start: the removal is done first.
+		if _, err := change(s, id, "start"); !errors.Is(err, ErrConflict) {
+			t.Fatal(err)
+		}
+		shows(t, s, id, "", false)
+		if len(c.records)+len(c.units)+len(c.env) != 0 {
+			t.Fatalf("left %v %v", c.records, c.units)
+		}
+	})
+	t.Run("a setup, and its removal is refused", func(t *testing.T) {
+		s, f, _, r := containerStore(t)
+		id := r.Account.ID
+		f.failure = "sites"
+		_, err := s.SetContainer(ctx, id, appInput(0), "test operator")
+		endedAt(t, err, StepUnfinished)
+		// Whether the domain is the app's is not known, so this is not
+		// "nothing changed".
+		f.failure = "sites-reject"
+		_, err = change(s, id, "remove")
+		endedAt(t, err, StepUnfinished)
+		shows(t, s, id, "remove", true)
+		f.failure = ""
+		if _, err := change(s, id, "remove"); err != nil || f.serves(id) != "" {
+			t.Fatal(err, f.serves(id))
+		}
+		shows(t, s, id, "", false)
 	})
 	t.Run("a first setup", func(t *testing.T) {
 		s, f, c, r := containerStore(t)

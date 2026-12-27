@@ -338,7 +338,8 @@ type containerPending struct {
 	At     time.Time `json:"at"`
 	// Next are the settings a "set" or "newest" is bringing in.
 	Next *containerSettings `json:"next,omitempty"`
-	// Settled says that the record holds what the change was for already.
+	// Settled says that the record holds what the change was for already: the
+	// new settings, or for a removal that the domain is public_html's.
 	Settled bool `json:"settled,omitempty"`
 }
 
@@ -356,9 +357,23 @@ type containerEvent struct {
 
 const maxContainerEvents = 50
 
-// serves says whether the website's domain shows the app.
+// serves says whether the website's domain shows the app. A removal that has
+// begun does not take the domain yet: another website's change can write the
+// site list before this one's turn, and the removal may still be refused.
 func (c containerRecord) serves() bool {
-	return c.Settings.Image != "" && (c.Pending == nil || c.Pending.Action != "remove")
+	return c.Settings.Image != "" && !(c.removes() && c.Pending.Settled)
+}
+
+func (c containerRecord) removes() bool {
+	return c.Pending != nil && c.Pending.Action == "remove"
+}
+
+// settled is the record with its pending change marked as Settled.
+func (c containerRecord) settled() containerRecord {
+	pending := *c.Pending
+	pending.Settled = true
+	c.Pending = &pending
+	return c
 }
 
 func validContainerSettings(v containerSettings) bool {

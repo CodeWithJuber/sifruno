@@ -358,7 +358,8 @@ try {
     await cust.screenshot({ path: join(outDir, "1440-customer-browse-backup.png") });
     await row.getByTestId("backup-file-choose").click();
     await cust.locator('[data-testid="restore-item-now"][data-state="there"]').waitFor({ timeout: 60_000 });
-    const both = `${await cust.getByTestId("restore-item-then").innerText()} | ${await cust.getByTestId("restore-item-now").innerText()}`;
+    // The panel keeps a size on one line with a no-break space.
+    const both = `${await cust.getByTestId("restore-item-then").innerText()} | ${await cust.getByTestId("restore-item-now").innerText()}`.replaceAll("\u00a0", " ");
     check("the preview shows the backup's file beside the website's", both.startsWith("14 B, changed ") && both.includes("| 8 B, changed "), both);
     await cust.getByTestId("restore-copy").click();
     const proposed = await cust.getByTestId("restore-copy-name").inputValue();
@@ -594,8 +595,8 @@ try {
   await cust.getByTestId("account-changed").filter({ hasText: "Your password was changed" }).waitFor({ timeout: 180_000 });
   // The dialog's content leaves the page once its closing transition ends.
   const closed = await cust.getByTestId("account-password-form").waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false);
-  const kept = (await call(cust, "GET", "/api/v1/session")).status;
-  check("the password change works, its dialog closes and this session stays", kept === 200 && closed, `session HTTP ${kept}, dialog ${closed ? "closed" : "still open"}`);
+  const kept = JSON.parse((await call(cust, "GET", "/api/v1/session")).text).authenticated;
+  check("the password change works, its dialog closes and this session stays", kept === true && closed, `signed in: ${kept}, dialog ${closed ? "closed" : "still open"}`);
   const fresh = await context();
   await fresh.page.goto(customerOrigin + "/websites");
   await fresh.page.getByTestId("admin-sign-in").waitFor();
@@ -653,8 +654,11 @@ try {
   await admin.getByTestId("turn-off").click();
   await admin.getByTestId("confirm-off").click();
   await admin.getByTestId("customers-notice").waitFor();
-  const ended = await call(cust, "GET", "/api/v1/session");
-  check("turning the login off signs the customer out at once", ended.status === 401, `HTTP ${ended.status}`);
+  // Nobody signed in is an answer of the session route, HTTP 200 with exactly
+  // {"authenticated":false}; the customer's own routes refuse with 401.
+  const [ended, list] = [await call(cust, "GET", "/api/v1/session"), await call(cust, "GET", "/api/v1/websites/sites")];
+  check("turning the login off signs the customer out at once", ended.status === 200 && ended.text.trim() === '{"authenticated":false}', `HTTP ${ended.status} ${ended.text.slice(0, 200)}`);
+  check("and its websites are closed to it", list.status === 401 && !list.text.includes(siteA.domain), `HTTP ${list.status} ${list.text.slice(0, 200)}`);
 
   check("no unexpected browser errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (error) {

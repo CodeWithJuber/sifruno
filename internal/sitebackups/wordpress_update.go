@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"sifruno/internal/hostaccounts"
@@ -151,10 +152,7 @@ func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts Word
 		return
 	}
 	result.Version = got.Version
-	updated := "WordPress was updated"
-	if got.Version != "" {
-		updated += " to " + got.Version
-	}
+	updated := updatedWords(parts, got.Version)
 	if !homeUp(before, beforeErr) {
 		// Nothing to compare with, so the home page is not asked again.
 		result.Status = "succeeded"
@@ -173,6 +171,40 @@ func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts Word
 		result.Step, result.Detail = "home page", "before the update: "+homeDetail(before, beforeErr)+"; after it: "+homeDetail(after, afterErr)
 	}
 	record()
+}
+
+// updatedWords says what an update that ran to its end updated. version is
+// WordPress's own after it, "" when unknown: also an update of the plugins
+// alone answers it, so it is named only when WordPress itself was a part.
+func updatedWords(parts WordPressParts, version string) string {
+	count := func(n int, one string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %ss", n, one)
+	}
+	var rest []string
+	if n := len(parts.Plugins); n > 0 {
+		rest = append(rest, count(n, "plugin"))
+	}
+	if n := len(parts.Themes); n > 0 {
+		rest = append(rest, count(n, "theme"))
+	}
+	if !parts.Core {
+		verb := " were updated"
+		if len(parts.Plugins)+len(parts.Themes) == 1 {
+			verb = " was updated"
+		}
+		return strings.Join(rest, " and ") + verb
+	}
+	updated := "WordPress was updated"
+	if version != "" {
+		updated += " to " + version
+	}
+	if len(rest) > 0 {
+		updated += ", with " + strings.Join(rest, " and ")
+	}
+	return updated
 }
 
 // explainUpdate says what a failed update did: which step stopped and that

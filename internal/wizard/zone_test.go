@@ -162,12 +162,22 @@ func TestCPanelSource(t *testing.T) {
 	f := newMigrationFixture(t)
 	job := f.migrate(t)
 	account := job.Result.AccountID
-	for via, want := range map[string]string{"": job.Migration.SourceHost, hostaccounts.ViaWHM: job.Migration.SourceHost, hostaccounts.ViaArchive: "", hostaccounts.ViaServer: "-"} {
+	for via, want := range map[string]string{"": job.Migration.SourceHost, hostaccounts.ViaWHM: job.Migration.SourceHost, hostaccounts.ViaServer: "-"} {
 		f.runner.store.mu.Lock()
 		f.runner.store.jobs[len(f.runner.store.jobs)-1].Migration.Via = via
 		f.runner.store.mu.Unlock()
 		if host, moved := f.runner.CPanelSource(account, job.Domain); moved != (want != "-") || moved && host != want {
 			t.Errorf("%q: %q %v", via, host, moved)
+		}
+	}
+	// Of the backup files, only cPanel's is cPanel.
+	for panel := range hostaccounts.ArchivePanels {
+		f.runner.store.mu.Lock()
+		m := f.runner.store.jobs[len(f.runner.store.jobs)-1].Migration
+		m.Via, m.SourceHost = hostaccounts.ViaArchive, sourceName(hostaccounts.Migration{Via: hostaccounts.ViaArchive, Archive: &hostaccounts.MigrationArchive{Panel: panel}})
+		f.runner.store.mu.Unlock()
+		if host, moved := f.runner.CPanelSource(account, job.Domain); moved != (panel == "") || host != "" {
+			t.Errorf("%q file: %q %v", panel, host, moved)
 		}
 	}
 	// Under another domain it has none of the old server's addresses.

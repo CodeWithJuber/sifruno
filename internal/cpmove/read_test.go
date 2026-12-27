@@ -2,6 +2,7 @@ package cpmove
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -25,6 +26,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 
 	"sifruno/internal/cpsource"
 	"sifruno/internal/sitemodel"
@@ -328,6 +331,26 @@ func TestReadRefusesUnsafeArchives(t *testing.T) {
 		if _, _, err := readShop(t, c.archive); !errors.Is(err, c.want) {
 			t.Errorf("%s: err = %v, want %v", name, err, c.want)
 		}
+	}
+}
+
+// A .htaccess that the tar holds as a second name of another file would be
+// left out, and the folder it protects would arrive open: the read stops and
+// names it. One that was never in force for the website stops nothing.
+func TestReadRefusesHardLinkedRules(t *testing.T) {
+	p := "cpmove-shop/homedir/"
+	second := func(name string) syntheticEntry {
+		return syntheticEntry{h: tar.Header{Name: p + name, Typeflag: tar.TypeLink, Linkname: p + "public_html/index.php"}}
+	}
+	for _, name := range []string{".htaccess", "public_html/blog/.htaccess", "public_html/staff/.htaccess"} {
+		_, _, err := readShop(t, shopArchive(t, second(name)))
+		var hard *HardLinkError
+		if !errors.As(err, &hard) || hard.Name != name || !errors.Is(err, ErrArchive) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, _, err := readShop(t, shopArchive(t, second("old-copy/.htaccess"), second("public_html/x.htaccess"))); err != nil {
+		t.Errorf("rules that were not in force: %v", err)
 	}
 }
 
@@ -857,5 +880,27 @@ func TestRootSinkStaysInside(t *testing.T) {
 	entries, err := os.ReadDir(top)
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("top holds %v", entries)
+	}
+}
+
+// A zstd frame says how much memory reading it takes. What the zstd program
+// takes by default is read; one step more is refused before the memory is
+// taken.
+func TestZstdWindow(t *testing.T) {
+	// The magic number, no content size, a window of 2^(10+n) and one empty
+	// last block.
+	frame := func(n byte) []byte { return []byte{0x28, 0xb5, 0x2f, 0xfd, 0, n << 3, 1, 0, 0} }
+	for n, want := range map[byte]error{17: nil, 18: zstd.ErrWindowSizeExceeded, 31: zstd.ErrWindowSizeExceeded} {
+		r, err := decompress(bufio.NewReader(bytes.NewReader(frame(n))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAll(r); !errors.Is(err, want) {
+			t.Errorf("window of 2^%d: %v, want %v", 10+n, err, want)
+		}
+		r.Close()
+	}
+	if err := Members(context.Background(), bytes.NewReader(frame(18)), DefaultLimits(), func(string, *tar.Header, io.Reader) error { return nil }); err != ErrArchive {
+		t.Errorf("read: %v", err)
 	}
 }

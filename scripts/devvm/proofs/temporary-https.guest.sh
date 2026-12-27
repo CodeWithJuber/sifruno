@@ -61,7 +61,7 @@ install -d -o sifpanel -g sifpanel -m 0700 "$WORK"
 trap 'rm -rf -- "$WORK"' EXIT
 ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
-systemctl stop sifruno-broker-proof 2>/dev/null
+systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null
 started="$(date '+%F %T')"
 systemd-run --quiet --unit sifruno-broker-proof --collect \

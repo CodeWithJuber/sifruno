@@ -125,10 +125,10 @@ export function websitesCount(count: number): string {
 
 // The line under a login's websites: how many there are, and what the admin
 // should know about them before reading "sign-in turned off" as "offline".
-// read: whether the websites list was read. Without it only the number of
-// websites given to the login is known.
-export function websitesSummary(info: LoginWebsites, read: boolean): string {
-  if (!read) return info.missing === 0 ? "No websites" : `${websitesCount(info.missing)}, names not read`;
+// read: whether the websites list was read, or is being read. Without it only
+// the number of websites given to the login is known.
+export function websitesSummary(info: LoginWebsites, read: boolean | "reading"): string {
+  if (read !== true) return info.missing === 0 ? "No websites" : `${websitesCount(info.missing)}, ${read ? "reading names…" : "names not read"}`;
   const suspended = info.sites.filter((site) => site.state === "suspended").length;
   const attention = info.sites.filter((site) => site.state !== "active" && site.state !== "suspended").length;
   return [
@@ -143,8 +143,8 @@ export function websitesSummary(info: LoginWebsites, read: boolean): string {
 // The disk a login's websites use together, in words. format writes bytes
 // the way the panel does (lib/format). A website that reported nothing is
 // not counted as zero: the note says how many did report.
-export function loginDisk(info: LoginWebsites, read: boolean, format: (bytes: number) => string): { text: string; known: boolean; note: string } {
-  if (!read) return { text: "Not read", known: false, note: "" };
+export function loginDisk(info: LoginWebsites, read: boolean | "reading", format: (bytes: number) => string): { text: string; known: boolean; note: string } {
+  if (read !== true) return { text: read ? "Reading…" : "Not read", known: false, note: "" };
   if (info.sites.length === 0) return { text: "None", known: false, note: "" };
   if (info.diskReported === 0) return { text: "Not reported", known: false, note: "" };
   return { text: format(info.diskBytes), known: true, note: info.diskReported < info.sites.length ? `${info.diskReported} of ${info.sites.length} websites reported` : "" };

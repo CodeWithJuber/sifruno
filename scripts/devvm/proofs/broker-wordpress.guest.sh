@@ -42,7 +42,7 @@ echo
 echo "## 1. The broker runs with the web operation on"
 ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
-systemctl stop sifruno-broker-proof 2>/dev/null
+systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null
 systemd-run --quiet --unit sifruno-broker-proof --collect \
   "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"

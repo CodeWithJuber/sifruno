@@ -417,7 +417,8 @@ func registerSiteBackups(a huma.API, o Options) {
 			items, err := o.Backups.Snapshots(list, account.ID)
 			if err != nil {
 				out.SnapshotsError, out.SnapshotsErrorTechnical = sitebackups.ExplainList(err)
-			} else {
+			} else if items != nil {
+				// The Backups tab requires a list, so none stays [].
 				out.Snapshots = items
 			}
 		}

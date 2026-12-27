@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createDatabaseUser, createSiteDatabase, deleteDatabaseUser, deleteSiteDatabase, listSiteDatabases, openPhpMyAdmin, setDatabaseUserPassword } from "@/lib/databases-api";
-import type { NameKind, NewDatabaseUser, PhpMyAdminLink, SiteDatabases } from "@/lib/databases-api";
+import type { MadeFor, NameKind, NewDatabaseUser, PhpMyAdminLink, SiteDatabases } from "@/lib/databases-api";
 import { getWebsite } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { useAnnouncer, useChange, useRead } from "./state";
@@ -11,7 +11,7 @@ import { useAnnouncer, useChange, useRead } from "./state";
 // read back, shown again or stored. Each change reads the lists again.
 
 export type DatabaseChange = "database" | "user" | `password:${string}` | "delete" | "phpmyadmin";
-export interface DeleteTarget { kind: NameKind; name: string; wordpress: boolean }
+export interface DeleteTarget { kind: NameKind; name: string; made?: MadeFor }
 
 export function useSiteDatabases(accountId: string) {
   const read = useRead<{ site: Website; list: SiteDatabases }>("site-databases", async (signal) => {

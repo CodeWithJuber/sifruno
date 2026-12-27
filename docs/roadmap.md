@@ -29,25 +29,27 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | --- | --- |
 | New website wizard, WordPress and PHP | Done: [dev VM](proofs/phase1-wordpress-wizard.txt), [a real server](proofs/README.md#phase-1-on-a-real-server-2026-11-25) |
 | Domains, redirects, certificates, "Always use HTTPS" | Done: [domains](proofs/real-server-2026-11-25/site-domains.txt), [certificates](proofs/real-server-2026-11-25/auto-certificates.txt), [HTTPS](proofs/real-server-2026-11-25/always-https.txt) |
-| Files, cron jobs, logs, disk and traffic | Done: [files](proofs/real-server-2026-11-25/files.txt), [the rest](proofs/real-server-2026-11-25/site-tools.txt) |
+| Files, cron jobs, logs, disk and traffic | Done: [files](proofs/README.md#the-file-manager-on-the-dev-vm), [the rest](proofs/real-server-2026-11-25/site-tools.txt) |
 | Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
 | Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |
 | Backups off the server, restore, restore test | Done: [run](proofs/README.md#website-backups-and-restore-on-the-dev-vm) |
 | A lost server's websites and settings on a new one | Done: [websites](proofs/README.md#a-lost-servers-website-on-a-new-one-on-the-dev-vm), [settings](proofs/README.md#the-panels-newer-screens-against-the-real-broker-on-the-dev-vm) |
-| Updates from the panel, and going back | Done: [run](proofs/README.md#going-back-after-an-update-on-the-dev-vm) |
+| Updates from the panel, and going back | Done: [going back](proofs/README.md#going-back-after-an-update-on-the-dev-vm), [from 0.4.0 to 0.5.0](proofs/README.md#a-release-in-use-is-updated-on-a-new-dev-vm) |
 | An admin who lost the sign-in | Done: [run](proofs/README.md#an-admin-who-lost-the-sign-in-on-the-dev-vm) |
 | Moving a website from another Linux server | Done: [run](proofs/README.md#phase-1-on-a-real-server-2026-11-25), against stand-ins |
 | Moving a website from a cPanel server, over SSH, with its WHM login or from a backup file | Done against a stand-in: [runs](proofs/README.md#phase-1-on-a-real-server-2026-11-25). See above for real cPanel servers |
+| Moving a website from a DirectAdmin user backup file | Done: [run](proofs/README.md#a-website-from-a-directadmin-backup-file-on-the-dev-vm), with a file made in the documented layout. No backup from a real DirectAdmin server has been read |
+| Moving a website from a CyberPanel website backup file | Done against a stand-in: [run](proofs/README.md#a-website-from-a-cyberpanel-backup-file-on-the-dev-vm). No backup from a real CyberPanel server has been read |
 | DNS zones, zone file import, DNSSEC ([#159](https://github.com/CodeWithJuber/sifruno/issues/159)) | Done, all of it: [zones](proofs/README.md#dns-zones-with-powerdns-on-the-dev-vm), [import](proofs/README.md#importing-a-zone-file-on-the-dev-vm), [DNSSEC](proofs/README.md#dnssec-for-a-dns-zone-on-the-dev-vm). Not shown: a real registrar and a public domain |
 | Email: mailboxes, forwarders, catch-all, records ([#158](https://github.com/CodeWithJuber/sifruno/issues/158)) | Done: [run](proofs/README.md#email-with-the-stalwart-mail-server-on-the-dev-vm). Not shown: mail to and from the internet. Webmail is missing, see [Waiting for a decision](#waiting-for-a-decision) |
 | Old mailboxes, their passwords, mail and forwarders come along | Done against a stand-in: [SSH](proofs/README.md#a-moved-websites-old-mailboxes-on-the-dev-vm), [WHM login](proofs/README.md#mailboxes-that-come-with-the-old-servers-whm-login-on-the-dev-vm), [backup file](proofs/README.md#mailboxes-out-of-a-cpanel-backup-file-on-the-dev-vm) |
 | FOSSBilling server manager | Done against stand-ins of FOSSBilling's classes: [run](proofs/README.md#the-fossbilling-server-manager-on-the-dev-vm) |
 | WHMCS module: create, suspend, unsuspend, terminate | Done: [run](proofs/real-server-2026-11-25/whmcs-module.txt), driven without a WHMCS installation |
-| WHMCS module: change package, client sign-in, usage | Built |
-| A customer restores its own website, a file or a folder | Built |
-| A customer changes PHP settings, as far as the admin allows | Built |
-| One-click phpMyAdmin | Done for an admin: [run](proofs/real-server-2026-11-25/phpmyadmin.txt). Built for customers |
-| WordPress "Check for updates" and "Update all" | Built |
+| WHMCS module: change package, client sign-in, usage | Done: [run](proofs/README.md#the-whmcs-module-with-plans-and-client-sign-in-on-the-dev-vm), driven without a WHMCS installation |
+| A customer restores its own website, a file or a folder | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
+| A customer changes PHP settings, as far as the admin allows | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
+| One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
+| WordPress "Check for updates" and "Update all" | Done: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm) |
 | Webmail | Waiting for a decision |
 
 ## Phase 2: run a hosting business
@@ -57,16 +59,18 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Named plans | Done: [run](proofs/README.md#plans-for-websites-on-the-dev-vm) |
 | Several admins, and a record of sign-ins | Done: [run](proofs/README.md#several-admins-and-the-record-of-sign-ins-on-the-dev-vm) |
 | Several people for one customer | Done: [run](proofs/README.md#several-people-for-one-customer-on-the-dev-vm) |
-| Resellers: a customer with customers of its own | Built. `proof.sh customer-resellers`; no run is saved |
-| Alerts by email and setup links by email, through your SMTP account | Built. `proof.sh outgoing-email`; no run is saved |
-| A reseller makes websites for its customers | Built. `proof.sh reseller-websites`; no run is saved |
+| Resellers: a customer with customers of its own | Done: [run](proofs/README.md#resellers-on-the-dev-vm) |
+| Alerts by email and setup links by email, through your SMTP account | Done: [run](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
+| A reseller makes websites for its customers | Done: [run](proofs/README.md#a-reseller-makes-websites-on-the-dev-vm) |
 
 ## Phase 3: tools for developers
 
 | Part | State |
 | --- | --- |
-| Deploy from Git, by hand and automatically | Built. `proof.sh git-deploy`; no run is saved |
-| CPU and memory use of each website | Built. `proof.sh website-use`; no run is saved |
+| Deploy from Git, by hand and automatically | Done: [run](proofs/git-deploy-vm/transcript.txt) |
+| CPU and memory use of each website | Done: [run](proofs/README.md#a-websites-cpu-and-memory-use-on-the-dev-vm) |
+| Websites from the command line: list, create, follow the job, back up, restore, suspend, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
+| Customers from the command line: list, add, change their websites, a new setup link, turn off, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
 
 ## Waiting for a decision
 
@@ -84,8 +88,7 @@ Each of these needs the maintainer's yes before work starts, because it adds a p
 
 Nothing to decide yet, and nobody works on them:
 
-- moving in from Plesk, DirectAdmin and CyberPanel backup files (a website on such a server can already move over SSH, as from any other Linux server);
-- more commands in `panelctl`;
+- moving in from Plesk backup files (a website on such a server can already move over SSH, as from any other Linux server);
 - AI help that only reads.
 
 ## Not planned

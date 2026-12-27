@@ -63,6 +63,7 @@ check "WP-CLI is installed and its checksum matched" test -x "$BIN/wp-cli.phar"
 
 echo
 echo "## 1. The broker creates the account"
+systemctl stop sifruno-broker 2>/dev/null
 if [ ! -S "$SOCKET" ]; then
   systemctl reset-failed sifruno-broker-proof 2>/dev/null
   systemd-run --quiet --unit sifruno-broker-proof --collect \

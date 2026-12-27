@@ -115,10 +115,10 @@ type migrateEngine interface {
 	Database(ctx context.Context, m migrationRecord, source, db string, r record, l backupLeftover) (MigrateDatabaseResult, error)
 	// SaveArchive makes the migration's folder for an uploaded backup file
 	// and writes exactly size bytes of body into it, root's and 0600, within
-	// the disk margin; then it reads the file once (cpmove.Read) without
-	// extracting anything. For a backup file's migration, Preflight, Files
+	// the disk margin; then it reads the file once (cyberbackup.Open) without
+	// extracting anything, taken saying which account names are in use. For a backup file's migration, Preflight, Files
 	// and Database take their part from the file instead of the old server.
-	SaveArchive(ctx context.Context, id string, size int64, body io.Reader) (*cpmove.Archive, error)
+	SaveArchive(ctx context.Context, id string, size int64, body io.Reader, taken func(string) bool) (*cpmove.Archive, error)
 	// SaveMailFile makes the migration's folder in mailFileRoot and unpacks
 	// the mail of domain into it, out of the size bytes of a backup file in
 	// body, while they arrive (mailfile.go). ReadMailFile and MailFilePart
@@ -898,7 +898,7 @@ func (s *store) planCron(ctx context.Context, m migrationRecord, plan *Migration
 // the others (README, Migration). src is set for a site on another Linux
 // server, whose files are its document root. A cPanel site's folders keep
 // none of their .htaccess PHP lines, which the plan names
-// (cpanelFolderPHPNotes).
+// (folderPHPNotes).
 func (s *store) planTier(ctx context.Context, m migrationRecord, home string, src *serverSource, plan *MigrationPlan) error {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
@@ -930,7 +930,11 @@ func (s *store) planTier(ctx context.Context, m migrationRecord, home string, sr
 	if src != nil {
 		plan.NotCarried = append(plan.NotCarried, serverPHPSettings(&conv, site, src.site)...)
 	} else if conv.Native {
-		plan.NotCarried = append(plan.NotCarried, cpanelFolderPHPNotes(conv.FolderLines)...)
+		why := cpanelFolderPHP
+		if m.Archive != nil && archiveFolderPHP[m.Archive.Panel] != "" {
+			why = archiveFolderPHP[m.Archive.Panel]
+		}
+		plan.NotCarried = append(plan.NotCarried, folderPHPNotes(conv.FolderLines, why)...)
 	}
 	plan.Tier, plan.TierCauses = string(htaccess.VerdictNative), []string{}
 	if !conv.Native {
@@ -964,11 +968,21 @@ func (s *store) planTier(ctx context.Context, m migrationRecord, home string, sr
 // .htaccess's lines carry for the whole site all the same (ConvertSite).
 const cpanelFolderPHP = "cPanel runs a website's PHP with one of several handlers: Apache's PHP module (DSO), mod_lsapi and LiteSpeed apply such lines to the folder, and PHP-FPM, CGI, FastCGI and suPHP do not. Sifruno does not read which handler ran this website, so whether they applied is not known. On the copy the folder runs with the website's PHP settings: check its pages before cutover"
 
-// cpanelFolderPHPNotes names a cPanel site's folder .htaccess PHP lines
-// in the plan, one note for each file (htaccess.FolderPHPFileNotes).
-func cpanelFolderPHPNotes(lines []htaccess.FolderPHPLine) []sitemodel.Item {
+// directAdminFolderPHP is the same for a DirectAdmin backup, whose way of
+// running PHP the move does not read either.
+const directAdminFolderPHP = "Whether such lines applied depends on how the old server ran PHP, which a DirectAdmin backup does not say. On the copy the folder runs with the website's PHP settings: check its pages before cutover"
+
+// cyberPanelFolderPHP is the same for a CyberPanel backup.
+const cyberPanelFolderPHP = "Whether such lines applied depends on which web server the old server ran, which a CyberPanel backup does not say. On the copy the folder runs with the website's PHP settings: check its pages before cutover"
+
+// archiveFolderPHP is the reason for a backup of another panel than cPanel.
+var archiveFolderPHP = map[string]string{PanelDirectAdmin: directAdminFolderPHP, PanelCyberPanel: cyberPanelFolderPHP}
+
+// folderPHPNotes names a site's folder .htaccess PHP lines in the plan,
+// one note for each file (htaccess.FolderPHPFileNotes).
+func folderPHPNotes(lines []htaccess.FolderPHPLine, why string) []sitemodel.Item {
 	var items []sitemodel.Item
-	for _, n := range htaccess.FolderPHPFileNotes(lines, cpanelFolderPHP) {
+	for _, n := range htaccess.FolderPHPFileNotes(lines, why) {
 		item := sitemodel.Item{Part: "php", Text: n.Text}
 		if n.File != "" {
 			item.Where = fmt.Sprintf("%s line %d", n.File, n.Line)

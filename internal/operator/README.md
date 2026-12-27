@@ -190,5 +190,4 @@ The plan moves this file into the single SQLite store with the broker rework.
 
 - Passkeys cannot be renamed yet, and Account does not show which password manager holds one.
 - A reseller that suspends, deletes or moves websites, changes their plan, or shows its own name to its customers (Phase 2).
-- Resellers have not run on the dev VM yet (`scripts/devvm/proof.sh customer-resellers` and `reseller-websites`); tests cover them.
 - An outside review of this package and the broker, which the plan requires before a paying customer.

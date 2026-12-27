@@ -136,7 +136,7 @@ func TestParseVhostPHPAndMap(t *testing.T) {
 	for source, want := range map[string]struct {
 		v     string
 		exact bool
-	}{"ea-php81": {"8.1", true}, "ea-php84": {"8.4", true}, "alt-php82": {"8.2", true}, "ea-php74": {"7.4", true}, "ea-php80": {"8.0", true}, "alt-php74": {"7.4", true}, "ea-php73": {"7.4", false}, "ea-php56": {"7.4", false}, "ea-php85": {"8.4", false}, "inherit": {"8.3", false}, "": {"8.3", false}, "ea-php8": {"8.3", false}, "ea-php7x": {"8.3", false}} {
+	}{"PHP 7.4": {"7.4", true}, "PHP 5.6": {"7.4", false}, "PHP 8": {"8.3", false}, "ea-php81": {"8.1", true}, "ea-php84": {"8.4", true}, "alt-php82": {"8.2", true}, "ea-php74": {"7.4", true}, "ea-php80": {"8.0", true}, "alt-php74": {"7.4", true}, "ea-php73": {"7.4", false}, "ea-php56": {"7.4", false}, "ea-php85": {"8.4", false}, "inherit": {"8.3", false}, "": {"8.3", false}, "ea-php8": {"8.3", false}, "ea-php7x": {"8.3", false}} {
 		if v, exact := PHPVersion(source); v != want.v || exact != want.exact {
 			t.Errorf("%q: %s %v", source, v, exact)
 		}

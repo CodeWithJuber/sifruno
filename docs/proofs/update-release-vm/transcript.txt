@@ -1,0 +1,109 @@
+# An older release, in use, is updated
+# 2026-12-26T19:32:51Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+
+## 1. The old release on a new server
+  this release does not know OpenLiteSpeed 1.9.6: it gets the version before
+PASS  install.sh ends well
+  installed: Sifruno v0.4.0, openlitespeed-1.9.5-2.el9.x86_64
+PASS  both services run and the panel answers
+
+## 2. A small host's panel
+PASS  the access key signs in on the server
+PASS  the first admin is set up
+PASS  the admin signs in
+PASS  the website blog.example.test is made
+PASS  its page is written in the file manager
+PASS  the website shop.example.test is made
+PASS  the admin makes a customer's login
+PASS  the customer sets the login up
+PASS  the admin makes an API token
+PASS  blog.example.test shows its page
+PASS  shop.example.test shows WordPress with its own title from the database
+
+## 3. The update
+PASS  the panel says that the update is available
+PASS  Update now starts it
+  state=succeeded
+  tag=v0.5.0
+  started=2026-12-26T19:53:39Z
+  finished=2026-12-26T19:56:13Z
+  exit=0
+PASS  the update ends well
+  Kept Sifruno v0.4.0 in /var/lib/sifruno-rollback/20261226-195402-721249055
+  Changed in this run:
+    - packages installed: git-core
+    - program /usr/local/lib/sifruno/bin/sifruno installed
+    - program /usr/local/lib/sifruno/bin/hostbroker installed
+    - program /usr/local/lib/sifruno/bin/hostsetup installed
+    - program /usr/local/lib/sifruno/bin/panelctl installed
+    - program /usr/local/lib/sifruno/bin/sifruno-files installed
+    - program /usr/local/lib/sifruno/bin/sifruno-mailcopy installed
+    - program /usr/local/lib/sifruno/bin/sifruno-update installed
+    - program /usr/local/lib/sifruno/bin/sifruno-rollback installed
+    - program /usr/local/lib/sifruno/bin/get.sh installed
+    - panel UI installed in /usr/local/lib/sifruno/ui
+    - sifruno-broker.service restarted with the new files
+    - sifruno.service restarted with the new files
+  installed: Sifruno v0.5.0
+PASS  the installed release is the new one
+PASS  both services run and the panel answers
+  a visitor's answers meanwhile: 184 x HTTP 200
+PASS  the websites answered a visitor during the update
+PASS  and never with an error of the server
+
+## 4. Everything is still there
+  the session from before the update is still signed in
+PASS  the admin signs in with the old password and authenticator
+PASS  shop.example.test is listed as it was
+PASS  blog.example.test is listed as it was
+PASS  the customer signs in with the old password and authenticator
+PASS  and sees its website only
+PASS  the API token still works
+PASS  blog.example.test shows its page
+PASS  shop.example.test shows WordPress with its own title from the database
+PASS  a file saved in the file manager is served
+PASS  the website is suspended, and its page does not show
+PASS  the website is active, and its page shows
+PASS  the new release's plans open
+PASS  the website new.example.test is made
+PASS  the Updates page says that the update succeeded
+PASS  the old release is kept for going back
+
+## 5. Back to the old release, and forward again
+PASS  sifruno-rollback ends well
+  Keep current panel and broker state.
+  Kept Sifruno v0.5.0 in /var/lib/sifruno-rollback/20261226-195717-764498062
+  Restored 20261226-195402-721249055. Both services are active and the panel answers on http://127.0.0.1:8080/.
+PASS  the installed release is the old one: Sifruno v0.4.0
+PASS  both services run and the panel answers
+PASS  the admin signs in with the old password and authenticator
+PASS  shop.example.test is listed as it was
+PASS  blog.example.test is listed as it was
+PASS  the customer signs in with the old password and authenticator
+PASS  and sees its website only
+PASS  the API token still works
+PASS  blog.example.test shows its page
+PASS  shop.example.test shows WordPress with its own title from the database
+PASS  a file saved in the file manager is served
+PASS  the website is suspended, and its page does not show
+PASS  the website is active, and its page shows
+PASS  sifruno-rollback ends well once more
+PASS  the installed release is the new one again
+PASS  both services run and the panel answers
+PASS  the admin signs in with the old password and authenticator
+PASS  shop.example.test is listed as it was
+PASS  blog.example.test is listed as it was
+PASS  the customer signs in with the old password and authenticator
+PASS  and sees its website only
+PASS  the API token still works
+PASS  blog.example.test shows its page
+PASS  shop.example.test shows WordPress with its own title from the database
+PASS  a file saved in the file manager is served
+PASS  the website is suspended, and its page does not show
+PASS  the website is active, and its page shows
+
+## 6. What the logs say
+PASS  nothing was left for the broker to repair
+PASS  SELinux denied Sifruno's programs nothing
+
+All checks passed.

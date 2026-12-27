@@ -50,4 +50,8 @@ func TestUploadACPanelBackupFile(t *testing.T) {
 	if w.Code != 422 || !strings.Contains(w.Body.String(), "The backup file could not be used") || !strings.Contains(w.Body.String(), "not a cPanel account backup") {
 		t.Fatalf("a refused file: %d %s", w.Code, w.Body.String())
 	}
+	// The next step names the button that is there.
+	if next := w.Body.String(); !strings.Contains(next, "then press Upload.") || strings.Contains(next, "Try again") {
+		t.Fatalf("a refused file's next step: %s", next)
+	}
 }

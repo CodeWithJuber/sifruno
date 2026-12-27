@@ -1,6 +1,7 @@
 package wizard
 
 import (
+	"context"
 	"strings"
 
 	"sifruno/internal/cpsource"
@@ -66,10 +67,39 @@ func siteSource(via string) string {
 
 // sourceName names the old server, or the backup file, in the job's words.
 func sourceName(m hostaccounts.Migration) string {
-	if m.Via == hostaccounts.ViaArchive {
-		return "a cPanel backup file"
+	if m.Via != hostaccounts.ViaArchive {
+		return m.Host
 	}
-	return m.Host
+	panel := ""
+	if m.Archive != nil {
+		panel = m.Archive.Panel
+	}
+	return hostaccounts.ArchivePanels[panel]
+}
+
+// renamedTaken refuses a backup file's renamed database when a name it
+// takes is in use here, before anything is made: in the registry, on the
+// database server, or inside another account's prefix.
+func (j *run) renamedTaken(ctx context.Context, w *hostaccounts.ArchiveWordPress, account string) *stepError {
+	accounts, err := j.runner.accounts.List(ctx)
+	if err != nil {
+		return &stepError{why: "The account service is not answering, so the database's new name could not be checked. Nothing was created here.", next: "Check that it is running, then move the website again.", technical: j.technical(err)}
+	}
+	for _, name := range []string{w.Database, w.User} {
+		for _, a := range accounts {
+			if a.Username != account && strings.HasPrefix(name, a.Username+"_") {
+				return &stepError{why: "The database " + w.Source + " would be named " + name + " here, which belongs under the account " + a.Username + ". Nothing was created here.", next: "Move this website by hand: import the backup's dump into a database of another name, and put that name in wp-config.php."}
+			}
+		}
+		taken, err := j.nameTaken(ctx, name)
+		if err != nil {
+			return &stepError{why: "The database server did not answer, so the database's new name could not be checked. Nothing was created here.", next: "Check that MariaDB is running, then move the website again.", technical: j.technical(err)}
+		}
+		if taken {
+			return &stepError{why: "The database " + w.Source + " would be named " + name + " here, and a database or database user of that name is on this server already. Nothing was created here.", next: "Remove it on the Databases tab of the website that has it, if nothing uses it, then move this website again."}
+		}
+	}
+	return nil
 }
 
 // archiveStepTitles are the steps whose words differ for a move from a

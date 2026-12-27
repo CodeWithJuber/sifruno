@@ -78,7 +78,7 @@ case "${1:-}" in
     # shellcheck disable=SC1091
     (SIFRUNO_INSTALL_FUNCTIONS_ONLY=1 . "$BIN/install.sh" && step_lscache) || fail "the installer's LSCache stores step runs"
     check "the LSCache stores folder is root's, mode 0711" test "$(stat -c '%U:%G %a' "$LSCACHE" 2>/dev/null)" = "root:root 711"
-    systemctl stop sifruno-broker-proof 2>/dev/null
+    systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
     systemctl reset-failed sifruno-broker-proof 2>/dev/null
     systemd-run --quiet --unit sifruno-broker-proof --collect \
       "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"

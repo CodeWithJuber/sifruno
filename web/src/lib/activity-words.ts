@@ -141,7 +141,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "install-migration-key": "Installed a key on another server",
   "cancel-migration-source": "Cancelled a connection to another server",
   "clear-stale-migration-key": "Marked a key on another server as removed",
-  "upload-migration-archive": "Uploaded a cPanel backup file to move a website",
+  "upload-migration-archive": "Uploaded a backup file to move a website",
   "start-migration": "Started moving a website here",
   "verify-migration": "Checked a moved website",
   "accept-migration": "Accepted a moved website",

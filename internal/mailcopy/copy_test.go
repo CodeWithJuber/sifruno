@@ -122,6 +122,7 @@ type broker struct {
 	stop    bool
 	kill    func(event string) bool // after which event the program loses its broker
 	killIn  func()
+	over    chan struct{} // closed when the program is
 	log     []string
 	refused []NotCopied
 	earlier []string // what an earlier source could not deliver
@@ -217,7 +218,10 @@ func (b *broker) program() (in io.WriteCloser, out *io.PipeReader, ended chan er
 	outR, outW := io.Pipe()
 	ended = make(chan error, 1)
 	b.killIn = func() { inW.Close() }
+	over := make(chan struct{})
+	b.over = over
 	go func() {
+		defer close(over)
 		defer folder.Close()
 		err := run(folder, inR, outW, func(ctx context.Context, _ time.Duration) error { return ctx.Err() })
 		outW.Close()

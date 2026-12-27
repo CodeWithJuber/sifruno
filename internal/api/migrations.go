@@ -84,7 +84,7 @@ type MigrationSource struct {
 	InstallCommand string                          `json:"install_command" doc:"Run as root on the old server to add the key line."`
 	HostKeys       []hostaccounts.MigrationHostKey `json:"host_keys"`
 	Pinned         string                          `json:"pinned_fingerprint" doc:"The confirmed fingerprint; empty until the admin confirms one."`
-	Via            string                          `json:"via" doc:"whm when connected with the old server's WHM login, archive for an uploaded cPanel backup file, server for another Linux server (Apache or nginx), mail_file for the mail out of a backup file (a website's Email page; no website can be moved from it), empty for the cPanel SSH path."`
+	Via            string                          `json:"via" doc:"whm when connected with the old server's WHM login, archive for an uploaded cPanel, DirectAdmin or CyberPanel backup file, server for another Linux server (Apache or nginx), mail_file for the mail out of a backup file (a website's Email page; no website can be moved from it), empty for the cPanel SSH path."`
 	Archive        *hostaccounts.MigrationArchive  `json:"archive,omitempty" doc:"For an uploaded backup file: the account, domain and databases it holds, and what will not move."`
 	PHP            *MigrationPHP                   `json:"php,omitempty" doc:"For an uploaded backup file: the PHP version the copy runs, and whether it is installed here."`
 	MailFile       *hostaccounts.MigrationMailFile `json:"mail_file,omitempty" doc:"For the mail out of a backup file: the account and domain, and the date of the newest message."`
@@ -284,24 +284,33 @@ func newMigrationProblem(status int, why, next, technical string) *migrationProb
 	return &migrationProblem{ErrorModel: huma.ErrorModel{Status: status, Title: http.StatusText(status), Detail: why}, Next: next, Technical: technical}
 }
 
-// migrationAgain is how the person retries on the Move a website here page.
-const migrationAgain = "press Try again"
+// migrationAgain is how the person retries on the Move a website here page,
+// and migrationUploadAgain where a backup file goes up: its button keeps its
+// name after a failure.
+const (
+	migrationAgain       = "press Try again"
+	migrationUploadAgain = "press Upload"
+)
 
 // migrationBrokerError explains the broker's answers in plain words.
-func migrationBrokerError(err error) error {
+func migrationBrokerError(err error) error { return migrationBrokerErrorAgain(err, migrationAgain) }
+
+// migrationBrokerErrorAgain is migrationBrokerError where the page's button
+// has another name.
+func migrationBrokerErrorAgain(err error, again string) error {
 	var failed *hostaccounts.MigrationError
 	switch {
 	case errors.As(err, &failed):
-		e := wizard.ExplainMigration(failed, migrationAgain)
+		e := wizard.ExplainMigration(failed, again)
 		return newMigrationProblem(http.StatusUnprocessableEntity, e.Why, e.Next, e.Technical)
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return newMigrationProblem(http.StatusNotFound, "That connection to the old server has ended (it lasts 24 hours), so Sifruno no longer holds its key.", "Connect to the old server again.", "")
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return newMigrationProblem(http.StatusUnprocessableEntity, "The old server's address must be a host name or IPv4 address and its SSH port 1 to 65535.", "Correct the address or the port, then press Connect again.", "")
 	case errors.Is(err, hostaccounts.ErrConflict):
-		return newMigrationProblem(http.StatusConflict, "Too many connections to old servers are open (16 at most), or this one changed meanwhile.", "Finish a move or press Stop and remove the key on another one, then press Try again. One whose page is gone ends by itself after 24 hours.", "")
+		return newMigrationProblem(http.StatusConflict, "Too many connections to old servers are open (16 at most), or this one changed meanwhile.", "Finish a move or press Stop and remove the key on another one, then "+again+". One whose page is gone ends by itself after 24 hours.", "")
 	}
-	return newMigrationProblem(http.StatusServiceUnavailable, "The account service, which holds the migration key, is not answering.", "Check that the sifruno-broker service is running on this server, then press Try again.", "")
+	return newMigrationProblem(http.StatusServiceUnavailable, "The account service, which holds the migration key, is not answering.", "Check that the sifruno-broker service is running on this server, then "+again+".", "")
 }
 
 // migrationAccountsError is migrationBrokerError for the list of hosting

@@ -4,6 +4,20 @@
 
 ### Added
 
+- `panelctl customers`: on the server, list the customers, add one and get the
+  setup link to send to them, change which websites they manage and what name
+  and email you keep, make a new setup link, turn a login off and on, and
+  delete it. What takes a working sign-in away asks for the username twice.
+- `panelctl websites restore`, `suspend`, `resume` and `delete`. A restore and
+  a delete need the domain a second time with `--confirm`, as the panel's own
+  dialogs do, and a restore backs the website up as it is first unless
+  `--no-backup-first` is given. `websites backups` also says how the last
+  restore ended.
+- `panelctl websites`: on the server, list the websites, create a WordPress or
+  PHP website and follow its job with `--wait`, back a website up and list its
+  backups. It uses the panel's own routes and access key. A password comes
+  from a file only its owner can read or from standard input, never from an
+  argument, and is never printed.
 - A reseller can make websites. "Make a reseller" and "Change reseller limit"
   also ask how many websites it may have in all, up to 64, and which plans it
   may use. The reseller then has New website: a domain, WordPress or an empty
@@ -20,6 +34,34 @@
   reseller may make websites, an older release does not start:
   `docs/installation.md` says what to do before going back. (Needs human
   review: permissions.)
+- "Move a website here" takes a DirectAdmin user backup file
+  (`user.ADMIN.NAME.tar.zst`, as DirectAdmin makes it unless told otherwise,
+  or `.tar.gz`) as well as a cPanel one, on the same card: the
+  website's files, databases with their data and password hashes, cron jobs,
+  certificate and `.htaccess` rules. The plan names what does not move
+  (email, FTP, DNS, other domains as websites) and that the file names no PHP
+  version. zstd files are read with a new module, `klauspost/compress`. The
+  layout comes from public pages: no backup from a real DirectAdmin server has been
+  read yet. Before going back to a release without this, finish or stop each
+  move from a DirectAdmin backup file: an older release cannot read its
+  record, and every move there fails until it is gone. (Needs human review:
+  the broker and migration cutover.)
+- "Move a website here" takes a CyberPanel website backup
+  (`backup-DOMAIN-DATE.tar.gz`) on the same card: the website's files and
+  its databases with their data and password hashes, the certificate and
+  `.htaccess`. The database a WordPress `wp-config.php` names by the random
+  name of a one-click installer takes a name with the account's prefix, and
+  `wp-config.php` is changed to it. A website with password protection, an
+  access rule, a rule that answers an error (403, 404, 410) or an included
+  file in CyberPanel's web server settings is refused, and so is one served
+  from another folder than `public_html` or by a program, or whose backup does not hold those
+  settings. The plan names what does not move (email, DNS, scheduled jobs,
+  other domains as websites, rewrite rules in those settings) and the old
+  path `/home/DOMAIN` that files may still name.
+  The layout comes from CyberPanel's public source: no backup from a real
+  CyberPanel server has been read yet. Before going back to a release without
+  this, finish or stop each move from a CyberPanel backup file, as for a
+  DirectAdmin one. (Needs human review: the broker and migration cutover.)
 
 ### Changed
 
@@ -29,6 +71,37 @@
 
 ### Fixed
 
+- "Update all" says what it updated. After an update of the plugins alone the
+  page said that WordPress was updated, with the version it already had. The
+  website's header also shows the backup made before the update without a reload.
+- A file upload that the website's disk quota stops, or whose name is taken,
+  says so. The page often said only that the service was not available, because
+  the server closed the connection while the file was still being sent. The same
+  goes for a backup file that this server has no room for.
+- Move a website from a cPanel or DirectAdmin backup file: a `.htaccess` that
+  the file holds as a second name (hard link) of another file, or one above the
+  website that is a link out of the account's home, was left out with a note,
+  so a folder it protected could arrive open. The move is refused now and says
+  what to change on the old server.
+- A move from a DirectAdmin backup file names the second names (hard links) it
+  left out. The note did not say which, and said the file itself was copied even
+  when it was not. The note of a cPanel backup file's move no longer claims that
+  either.
+- Move a website from a backup file: after an upload that failed, the next step
+  says to press Upload, the button that is there, not "Try again".
+- A PHP website's database that the New website form made was marked "Used by
+  WordPress" on the Databases page, and deleting it warned about WordPress. It
+  says "Made with the website" now.
+- A move of a WordPress website whose first `DB_NAME` or `DB_USER` define in
+  `wp-config.php` is not a plain string no longer reads or rewrites a later
+  one in its place, and a define written inside a string or heredoc is not
+  read.
+- Customers: while a slow server still reads the websites, a row says that it
+  is reading their names and disk use, not that they were not read.
+- The site backups route answers `"snapshots": []`, never `null`, which the
+  Backups tab could not read.
+- `panelctl` builds for Windows and macOS again, without the `accounts`,
+  `websites` and `whm-token` commands, which are for the Linux server.
 - New website: when the server refused a website, the reason could be hidden
   behind the buttons at the bottom of the page. It is now at the field it is
   about, and a reason about no field is scrolled into view.

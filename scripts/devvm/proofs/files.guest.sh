@@ -4,8 +4,10 @@
 # in its slice, an upload lands owned by that user and counts against its
 # quota, a link to /etc/shadow in the home cannot be read through it, an
 # edit of index.php changes what the site serves, and a delete of a folder
-# with links inside leaves the links' targets alone. Prints PASS/FAIL per
-# check.
+# with links inside leaves the links' targets alone. A folder is packed into
+# a .zip, unpacked and copied, and archives made to climb out of their
+# folder, to go through a link or to fill the disk get nowhere. Prints
+# PASS/FAIL per check.
 # shellcheck disable=SC2317 # the helpers are called through check
 set -uo pipefail
 
@@ -52,6 +54,16 @@ refused() {
   out="$("$@" 2>&1)" && return 1
   printf '%s\n' "$out" | grep -q "file operation failed: $want"
 }
+# conflict COMMAND... and invalid COMMAND...: the account's state, or the
+# request itself, is what was refused.
+conflict() { said 'native account identity or revision conflict' "$@"; }
+invalid() { said 'invalid native account input' "$@"; }
+said() {
+  local want="$1" out
+  shift
+  out="$("$@" 2>&1)" && return 1
+  printf '%s\n' "$out" | grep -qF "broker refused: $want"
+}
 # not COMMAND...: the command failed.
 not() { ! "$@"; }
 # Used blocks (KiB) of the site user on the homes filesystem.
@@ -77,7 +89,7 @@ check "the helper is root's, 0755, one link" bash -c "[ \"\$(stat -c '%U:%G %a %
 check "the helper refuses to run as root" bash -c "! echo '{\"op\":\"list\",\"path\":\"\"}' | (cd /tmp && $HELPER)"
 ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
-systemctl stop sifruno-broker-proof 2>/dev/null
+systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null
 systemd-run --quiet --unit sifruno-broker-proof --collect \
   "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"
@@ -193,18 +205,159 @@ check "the linked folder and its file are untouched" bash -c "[ \"\$(cat $HOME_D
 check "/etc is untouched" bash -c "[ \"\$(sha256sum /etc/hostname)\" = '$hostname_sum' ]"
 
 echo
-echo "## 8. A suspended site's files can be read, not changed"
+echo "## 8. A folder is packed into a .zip, without what its links point to"
+as_user() { runuser -u "$SITE_USER" -- "$@"; }
+SHOP="$HOME_DIR/public_html/shop"
+as_user mkdir -p "$SHOP/img" "$SHOP/empty"
+printf '<?php echo "files proof shop %s";\n' "$RUNID" | as_user tee "$SHOP/index.php" >/dev/null
+head -c 204800 /dev/urandom | as_user tee "$SHOP/img/logo.bin" >/dev/null
+printf '#!/bin/sh\necho run\n' | as_user tee "$SHOP/run.sh" >/dev/null
+as_user chmod 0644 "$SHOP/index.php" "$SHOP/img/logo.bin"
+as_user chmod 0755 "$SHOP" "$SHOP/img" "$SHOP/empty" "$SHOP/run.sh"
+as_user ln -s /etc/shadow "$SHOP/shadow"
+as_user ln -s /etc "$SHOP/etc"
+as_user mkfifo "$SHOP/pipe"
+# holds FILE NAME...: the archive holds exactly these names.
+holds() {
+  python3 -I -c "import sys,zipfile; sys.exit(sorted(zipfile.ZipFile(sys.argv[1]).namelist()) != sorted(sys.argv[2:]))" "$@"
+}
+# answer FILE EXPRESSION: the saved answer holds this.
+answer() { python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(not eval(sys.argv[2]))" "$work/$1" "$2"; }
+no_leftover() { [ -d "$HOME_DIR/keep" ] && [ -z "$(find "$HOME_DIR" -name '.sifruno-*' -print -quit)" ]; }
+drive files-compress --id "$id" --file-path public_html/shop --file-to public_html/shop.zip > "$work/zip.json" 2>&1
+echo "  $(tr -d ' \n' < "$work/zip.json")"
+check "it packed three files and two folders, and left out two links and a pipe" answer zip.json "(d['files'],d['folders'],d['links'],d['special'])==(3,2,2,1)"
+check "the .zip holds those names and no other" holds "$HOME_DIR/public_html/shop.zip" index.php run.sh img/ img/logo.bin empty/
+check "the .zip is the site user's, and private to it (0600)" test "$(stat -c '%U:%G %a' "$HOME_DIR/public_html/shop.zip")" = "$SITE_USER:$SITE_USER 600"
+zip_code="$(code /shop.zip)"
+check "the site does not serve it ($zip_code)" test "$zip_code" = 403
+zip_sum="$(sha256sum < "$HOME_DIR/public_html/shop.zip")"
+check "a second .zip of the same name is refused" refused exists drive files-compress --id "$id" --file-path public_html/shop --file-to public_html/shop.zip
+check "and the first is as it was" test "$(sha256sum < "$HOME_DIR/public_html/shop.zip")" = "$zip_sum"
+drive files-compress --id "$id" --file-path public_html/shop --file-name index.php --file-name img --file-to public_html/shop/part.zip >/dev/null || fail "the broker packs two ticked names"
+check "two ticked names make a .zip of those two" holds "$SHOP/part.zip" index.php img/ img/logo.bin
+as_user rm -f "$SHOP/part.zip"
+check "packing a linked folder is refused" refused is_link drive files-compress --id "$id" --file-path public_html/etc --file-to public_html/etc.zip
+check "and made no .zip" test ! -e "$HOME_DIR/public_html/etc.zip"
+
+echo
+echo "## 9. An archive is unpacked as the site's user, and a hostile one gets nowhere"
+drive files-extract --id "$id" --file-path public_html/shop.zip --file-to public_html/shop2 > "$work/unzip.json" 2>&1
+echo "  $(tr -d ' \n' < "$work/unzip.json")"
+NEW="$HOME_DIR/public_html/shop2"
+check "it made a new folder with three files and two folders" answer unzip.json "(d['new_folder'],d['files'],d['folders'])==(True,3,2)"
+check "the files are the same bytes" bash -c "cmp '$SHOP/index.php' '$NEW/index.php' && cmp '$SHOP/img/logo.bin' '$NEW/img/logo.bin' && cmp '$SHOP/run.sh' '$NEW/run.sh'"
+check "all of it is the site user's" test "$(find "$NEW" -printf '%u:%g\n' | sort -u)" = "$SITE_USER:$SITE_USER"
+check "a file is 0644, a program 0755 and a folder 0755" test "$(stat -c %a "$NEW/index.php" "$NEW/run.sh" "$NEW/img" "$NEW" | paste -sd ' ')" = "644 755 755 755"
+check "the site serves the unpacked page" wait_for /shop2/index.php 200 "files proof shop $RUNID"
+printf 'changed\n' | as_user tee "$NEW/run.sh" >/dev/null
+printf 'mine\n' | as_user tee "$NEW/mine.txt" >/dev/null
+check "unpacking over files that are there is refused" refused exists drive files-extract --id "$id" --file-path public_html/shop.zip --file-to public_html/shop2
+check "and changed nothing" test "$(cat "$NEW/run.sh")" = changed
+drive files-extract --id "$id" --file-path public_html/shop.zip --file-to public_html/shop2 --overwrite > "$work/again.json" 2>&1
+check "with leave to replace, three files are replaced" answer again.json "d['replaced']==3"
+check "a file the archive does not have stays" test "$(cat "$NEW/mine.txt")" = mine
+# The hostile archives are made here and uploaded as anyone's would be.
+python3 -I - "$work" <<'MAKE'
+import io, os, sys, tarfile, zipfile
+os.chdir(sys.argv[1])
+with zipfile.ZipFile("climb.zip", "w") as z:
+    z.writestr("good.txt", "good")
+    z.writestr("../../climbed.txt", "climbed")
+with zipfile.ZipFile("absolute.zip", "w") as z:
+    z.writestr("/etc/sifruno-files-proof.txt", "absolute")
+def add(t, name, data=None, **kw):
+    i = tarfile.TarInfo(name)
+    i.mode, i.uid, i.gid, i.uname, i.gname = 0o644, 0, 0, "root", "root"
+    for k, v in kw.items():
+        setattr(i, k, v)
+    i.size = len(data or b"")
+    t.addfile(i, io.BytesIO(data) if data is not None else None)
+with tarfile.open("through.tar.gz", "w:gz") as t:
+    add(t, "out", type=tarfile.SYMTYPE, linkname="/etc")
+    add(t, "out/sifruno-files-proof.txt", b"through the link")
+    add(t, "hard", type=tarfile.LNKTYPE, linkname="/etc/shadow")
+    add(t, "null", type=tarfile.CHRTYPE, devmajor=1, devminor=3)
+    add(t, "suid", b"#!/bin/sh\nid\n", mode=0o6755)
+with zipfile.ZipFile("bomb.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("zeros.bin", bytes(40 << 20))
+with tarfile.open("quota.tar.gz", "w:gz", compresslevel=1) as t:
+    add(t, "small.bin", os.urandom(1 << 20))
+    add(t, "zeros.bin", bytes(70 << 20))
+open("text.zip", "w").write("not an archive\n")
+MAKE
+chown sifpanel "$work"/*.zip "$work"/*.tar.gz
+for name in climb.zip absolute.zip through.tar.gz bomb.zip quota.tar.gz text.zip; do
+  drive files-upload --id "$id" --file-path "$name" --from "$work/$name" >/dev/null || fail "$name is uploaded"
+done
+unpack() { drive files-extract --id "$id" --file-path "$1" --file-to "unpacked-$1"; }
+before="$(find "$HOME_DIR" | sort | sha256sum)"
+check "a name that climbs out of the folder refuses the whole archive" refused unsafe_entry unpack climb.zip
+check "so does a full path" refused unsafe_entry unpack absolute.zip
+check "40 MiB of nothing in $(( $(stat -c %s "$work/bomb.zip") / 1024 )) KiB is refused" refused too_large unpack bomb.zip
+check "71 MiB is refused at the 64 MiB quota" refused quota unpack quota.tar.gz
+check "a text file named .zip is refused" refused not_archive unpack text.zip
+check "none of the five left a file or a folder" test "$(find "$HOME_DIR" | sort | sha256sum)" = "$before"
+check "nothing was written in /etc or beside the home" bash -c "[ ! -e /etc/sifruno-files-proof.txt ] && [ ! -e /home/climbed.txt ] && [ ! -e $HOME_DIR/climbed.txt ]"
+unpack through.tar.gz > "$work/through.json" 2>&1
+echo "  $(tr -d ' \n' < "$work/through.json")"
+check "an archive's links and its device are left out, and counted" answer through.json "(d['files'],d['links'],d['special'])==(2,2,1)"
+OUT="$HOME_DIR/unpacked-through.tar.gz"
+check "a name behind its link lands in a real folder" bash -c "[ ! -L '$OUT/out' ] && [ \"\$(cat '$OUT/out/sifruno-files-proof.txt')\" = 'through the link' ]"
+check "and nothing in /etc" test ! -e /etc/sifruno-files-proof.txt
+check "root's setuid program in it is the site user's, 0755" test "$(stat -c '%U:%G %a' "$OUT/suid")" = "$SITE_USER:$SITE_USER 755"
+
+echo
+echo "## 10. Files and folders are copied, never over a name that is there"
+as_user chmod 0640 "$SHOP/img/logo.bin"
+drive files-copy --id "$id" --file-path public_html --file-name shop --file-name index.php --file-to keep > "$work/copy.json" 2>&1
+echo "  $(tr -d ' \n' < "$work/copy.json")"
+COPY="$HOME_DIR/keep"
+check "it copied four files and three folders, and left out two links and a pipe" answer copy.json "(d['files'],d['folders'],d['links'],d['special'])==(4,3,2,1)"
+check "the copies are the same bytes" bash -c "cmp '$SHOP/img/logo.bin' '$COPY/shop/img/logo.bin' && cmp '$HOME_DIR/public_html/index.php' '$COPY/index.php'"
+check "with the same permissions, and the site user's" test "$(stat -c '%U %a' "$COPY/shop/img/logo.bin" "$COPY/shop/run.sh" | paste -sd ' ')" = "$SITE_USER 640 $SITE_USER 755"
+check "no link and no pipe came along" test "$(find "$COPY" -printf '%y\n' | sort -u | paste -sd ' ')" = "d f"
+printf 'kept\n' | as_user tee "$COPY/index.php" >/dev/null
+as_user rm -r "$COPY/shop"
+check "a copy over a name that is there is refused" refused exists drive files-copy --id "$id" --file-path public_html --file-name shop --file-name index.php --file-to keep
+check "it replaced nothing, and copied nothing of the rest" bash -c "[ \"\$(cat '$COPY/index.php')\" = kept ] && [ ! -e '$COPY/shop' ]"
+check "a copy into a linked folder is refused" refused is_link drive files-copy --id "$id" --file-path public_html --file-name index.php --file-to public_html/etc
+check "a folder is not copied into itself" invalid drive files-copy --id "$id" --file-path public_html --file-name shop --file-to public_html/shop/img
+head -c $((35 * 1024 * 1024)) /dev/zero | as_user tee "$HOME_DIR/public_html/half.bin" >/dev/null
+check "a copy that does not fit the quota is refused" refused quota drive files-copy --id "$id" --file-path public_html --file-name half.bin --file-to keep
+check "and left nothing behind" test ! -e "$COPY/half.bin"
+as_user rm -f "$HOME_DIR/public_html/half.bin"
+
+echo
+echo "## 11. Permissions and names"
+drive files-mode --id "$id" --file-path public_html/shop/run.sh --file-mode 0600 >/dev/null || fail "the broker sets 0600"
+check "a file's permissions are set" test "$(stat -c %a "$SHOP/run.sh")" = 600
+check "a setuid bit is refused" invalid drive files-mode --id "$id" --file-path public_html/shop/run.sh --file-mode 4755
+check "permissions through a link are refused" refused is_link drive files-mode --id "$id" --file-path public_html/shadow.txt --file-mode 0644
+drive files-rename --id "$id" --file-path public_html/shop/run.sh --file-to keep/moved.sh >/dev/null || fail "the broker moves a file"
+check "a file is moved to another folder" bash -c "[ ! -e '$SHOP/run.sh' ] && [ \"\$(tail -1 '$COPY/moved.sh')\" = 'echo run' ]"
+check "a rename over a name that is there is refused" refused exists drive files-rename --id "$id" --file-path keep/moved.sh --file-to keep/index.php
+check "and that file stays" test "$(cat "$COPY/index.php")" = kept
+check "no hidden file of an unfinished job is left in the home" no_leftover
+check "no helper is left running" bash -c "! pgrep -u $SITE_USER -x sifruno-files"
+
+echo
+echo "## 12. A suspended site's files can be read, not changed"
 suspended="$(drive state --id "$id" --revision "$rev" --state suspended --reason 'Files proof suspend')" || fail "the broker suspends the account"
 rev="$(printf '%s' "$suspended" | revision)"
 check "the files list while suspended" drive files-list --id "$id" --file-path public_html
 check "a new folder is refused while suspended" not drive files-mkdir --id "$id" --file-path public_html/new
+check "so is a .zip" conflict drive files-compress --id "$id" --file-path public_html/shop --file-to public_html/late.zip
+check "so is unpacking an archive" conflict drive files-extract --id "$id" --file-path public_html/shop.zip --file-to public_html/late
+check "so is a copy" conflict drive files-copy --id "$id" --file-path public_html --file-name shop --file-to keep
+check "and nothing was made" bash -c "[ ! -e $HOME_DIR/public_html/late.zip ] && [ ! -e $HOME_DIR/public_html/late ] && [ ! -e $HOME_DIR/keep/shop ]"
 resumed="$(drive state --id "$id" --revision "$rev" --state active --reason 'Files proof resume')" || fail "the broker resumes the account"
 rev="$(printf '%s' "$resumed" | revision)"
 check "a new folder is made once resumed" drive files-mkdir --id "$id" --file-path public_html/new
 check "the new folder is the site user's, 0755" bash -c "[ \"\$(stat -c '%U %a' $HOME_DIR/public_html/new)\" = '$SITE_USER 755' ]"
 
 echo
-echo "## 9. Nothing of this is in the account's journal, and the delete still works"
+echo "## 13. Nothing of this is in the account's journal, and the delete still works"
 at_revision() {
   drive list | python3 -c "import json,sys; a=[x for x in json.load(sys.stdin) if x['id']=='$id']; sys.exit(0 if a and a[0]['revision']==$rev else 1)"
 }

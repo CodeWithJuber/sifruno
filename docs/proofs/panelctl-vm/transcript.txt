@@ -1,0 +1,283 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers
+## A new panel has no websites
+$ panelctl websites list
+  There are no websites. Make one with panelctl websites create.
+  (exit 0)
+PASS  the list says there are none
+## Make a PHP website with a database and wait for it
+PASS  the database password is 20 characters or more
+$ panelctl websites create --domain ctl318854.proof.test --type php --php 8.3 --database-password-file /root/panelctl-proof.RNMlSlqh/dbpass --wait
+  Started ctl318854.proof.test. Job ID: 479324a221da6ce1148af05af9f36536
+  Create the hosting account: running
+  Create the hosting account: done. Created the hosting account ctl318854.
+  Put the site live with PHP: running
+  Put the site live with PHP: done. The site is live with PHP 8.3.
+  Turn on HTTPS: skipped. Certificates are not set up on this server.
+  Create the database: running
+  Create the database: done. Created the database ctl318854_wp and its user ctl318854_wp.
+  Add a placeholder page: done. Added a placeholder page, public_html/index.php. Replace it with your website's files.
+  The website is ready: http://ctl318854.proof.test/
+  Database and database user: ctl318854_wp
+  (exit 0)
+PASS  create --wait exits 0
+PASS  it says the website is ready
+PASS  the step "Create the hosting account" is said done, once
+PASS  the step "Put the site live with PHP" is said done, once
+PASS  the step "Create the database" is said done, once
+PASS  the step "Add a placeholder page" is said done, once
+PASS  the sample saw the command's arguments
+PASS  no process had the password in its arguments
+PASS  the panel keeps the job
+PASS  the password is in no output, job record or panel log
+$ panelctl websites job --id 479324a221da6ce1148af05af9f36536
+  ctl318854.proof.test: succeeded
+  Create the hosting account: done. Created the hosting account ctl318854.
+  Put the site live with PHP: done. The site is live with PHP 8.3.
+  Turn on HTTPS: skipped. Certificates are not set up on this server.
+  Create the database: done. Created the database ctl318854_wp and its user ctl318854_wp.
+  Add a placeholder page: done. Added a placeholder page, public_html/index.php. Replace it with your website's files.
+  The website is ready: http://ctl318854.proof.test/
+  Database and database user: ctl318854_wp
+  (exit 0)
+PASS  job --id says it succeeded
+## It answers
+PASS  http://ctl318854.proof.test/ serves the new website's page
+## It is listed
+$ panelctl websites list
+  DOMAIN                TYPE  STATE   PHP  HTTPS  LAST BACKUP
+  ctl318854.proof.test  php   active  8.3  off    -
+  (exit 0)
+PASS  the list shows it, php and active on PHP 8.3
+PASS  --json gives the same website
+## Refused, each in the panel's words
+$ panelctl websites create --domain ctl318854.proof.test --type php --php 8.3
+  ctl318854.proof.test already belongs to the hosting account ctl318854. Use another domain, or remove that account first.
+  (exit 1)
+PASS  refused: already belongs to the hosting account
+$ panelctl websites create --domain Bad_Domain --type php --php 8.3
+  domain must be a lowercase domain name with at least one dot, such as example.com.
+  (exit 1)
+PASS  refused: must be a lowercase domain name
+$ panelctl websites backup --domain no-ctl318854.proof.test
+  No website has the domain no-ctl318854.proof.test. Nothing was done. Run panelctl websites list and give a domain exactly as it is shown.
+  (exit 1)
+PASS  refused: No website has the domain
+$ panelctl websites create --domain open-ctl318854.proof.test --type php --php 8.3 --database-password-file /root/panelctl-proof.RNMlSlqh/open-pass
+  The password file can be read or written by others than its owner, so it was not used. Nothing was started. Run chmod 600 on it, and change the password if others may have read it.
+  (exit 1)
+PASS  refused: chmod 600
+PASS  the refusals made no website
+## Back it up to the stand-in storage
+PASS  restic and the broker's backup key are there (run proof.sh backups first)
+PASS  the backup storage is set up
+$ panelctl websites backup --domain ctl318854.proof.test --wait
+  Backup of ctl318854.proof.test started.
+  The site and its databases were backed up.
+  (exit 0)
+PASS  backup --wait exits 0
+PASS  it says the website was backed up
+$ panelctl websites backups --domain ctl318854.proof.test
+  Last backup succeeded at 2026-12-26 21:01 UTC: The site and its databases were backed up.
+  MADE                  FILES  BYTES  DATABASES     ID
+  2026-12-26 21:01 UTC  2      1954   ctl318854_wp  7a4cfc3c25ccb1b09885b4b274f6a96d1594035f3e4da787801c4554c5d07b52
+  (exit 0)
+PASS  backups lists a backup with its id
+## Restore it from that backup
+PASS  the website's page is spoiled
+$ panelctl websites restore --domain ctl318854.proof.test --backup 7a4cfc3c25ccb1b09885b4b274f6a96d1594035f3e4da787801c4554c5d07b52 --what files
+  This restore replaces the website's files by the backup's copies. Files added since the backup stay. Nothing was done. Give --confirm with the website's domain again to do it.
+  (exit 1)
+PASS  refused: Give --confirm
+$ panelctl websites restore --domain ctl318854.proof.test --backup 7a4cfc3c25ccb1b09885b4b274f6a96d1594035f3e4da787801c4554c5d07b52 --what files --confirm www.ctl318854.proof.test
+  This restore replaces the website's files by the backup's copies. Files added since the backup stay. Nothing was done. Give --confirm with the website's domain again to do it.
+  (exit 1)
+PASS  refused: Nothing was done
+PASS  neither changed the page
+$ panelctl websites restore --domain ctl318854.proof.test --backup 7a4cfc3c25ccb1b09885b4b274f6a96d1594035f3e4da787801c4554c5d07b52 --what both --confirm ctl318854.proof.test --wait
+  Restore of ctl318854.proof.test started.
+  The site's files and database were restored from the backup. Files added since the backup were kept. The website as it was just before is kept as a backup. Restoring that one puts back what this restore replaced; files and tables this restore added stay.
+  (exit 0)
+PASS  restore --wait exits 0
+PASS  the page is the backup's again
+PASS  a file made since the backup stays
+$ panelctl websites backups --domain ctl318854.proof.test
+  Last backup succeeded at 2026-12-26 21:02 UTC: The site and its databases were backed up.
+  Last restore succeeded at 2026-12-26 21:02 UTC: The site's files and database were restored from the backup. Files added since the backup were kept. The website as it was just before is kept as a backup. Restoring that one puts back what this restore replaced; files and tables this restore added stay.
+  MADE                  FILES  BYTES  DATABASES     ID
+  2026-12-26 21:02 UTC  3      1332   ctl318854_wp  119fa52de1cc0f5b11001c3cd68d878a316611a176d4c3829e7d519cbb100bca
+  2026-12-26 21:01 UTC  2      1954   ctl318854_wp  7a4cfc3c25ccb1b09885b4b274f6a96d1594035f3e4da787801c4554c5d07b52
+  (exit 0)
+PASS  the website as it was before the restore is a backup too
+PASS  backups says how the restore ended
+## Suspend it, and let it answer again
+$ panelctl websites suspend --domain ctl318854.proof.test --reason Invoice 1042 is unpaid
+  ctl318854.proof.test is suspended: visitors get an error page, its PHP and scheduled jobs stop, and nobody can sign in to its hosting account or its mailboxes. Nothing is deleted. Undo it with panelctl websites resume --domain ctl318854.proof.test.
+  (exit 0)
+PASS  suspend exits 0
+$ panelctl websites list
+  DOMAIN                TYPE  STATE      PHP  HTTPS  LAST BACKUP
+  ctl318854.proof.test  php   suspended  8.3  off    succeeded 2026-12-26 21:02 UTC
+  (exit 0)
+PASS  the list says suspended
+PASS  the panel keeps the reason
+  a visitor gets HTTP 403
+PASS  a visitor is refused (403)
+PASS  nor any of its words
+$ panelctl websites resume --domain ctl318854.proof.test
+  ctl318854.proof.test is active again.
+  (exit 0)
+PASS  resume exits 0
+PASS  the website answers again
+$ panelctl websites resume --domain ctl318854.proof.test
+  ctl318854.proof.test is not suspended. Nothing was changed.
+  (exit 0)
+PASS  a resume of an active website changes nothing and exits 0
+## A second website, and a customer for both
+$ panelctl websites create --domain two-ctl318854.proof.test --type php --php 8.3 --wait
+  Started two-ctl318854.proof.test. Job ID: d78dfa9854d40026246dac4429988582
+  Create the hosting account: running
+  Create the hosting account: done. Created the hosting account twoctl318854.
+  Put the site live with PHP: running
+  Put the site live with PHP: done. The site is live with PHP 8.3.
+  Turn on HTTPS: skipped. Certificates are not set up on this server.
+  Create the database: skipped. No database was asked for.
+  Add a placeholder page: done. Added a placeholder page, public_html/index.php. Replace it with your website's files.
+  The website is ready: http://two-ctl318854.proof.test/
+  (exit 0)
+PASS  the second website is made
+$ panelctl customers list
+  There are no customers. Add one with panelctl customers add.
+  (exit 0)
+PASS  there are no customers
+$ panelctl customers add --username anna318854 --website no-ctl318854.proof.test
+  No website has the domain no-ctl318854.proof.test. Nothing was done. Run panelctl websites list and give a domain exactly as it is shown.
+  (exit 1)
+PASS  refused: No website has the domain
+$ panelctl customers add --username anna318854 --website ctl318854.proof.test --name Anna Example --email anna@example.com
+  The login anna318854 was made. It opens ctl318854.proof.test.
+
+  Send this link to them in a private message; whoever opens it first gets the login:
+    /setup#(kept out of this file)
+  Put the address your customers open the panel at in front of it, such as https://panel.example.com:2083: this panel was not told its own.
+
+  They choose a password there and connect an authenticator app. The link works once, until 2026-12-27 21:03 UTC. It is shown only here; panelctl customers link makes a new one.
+  (exit 0)
+PASS  add exits 0
+PASS  it prints a setup link
+$ panelctl customers list
+  USERNAME    SIGN-IN                                     NAME          EMAIL             BELONGS TO  WEBSITES
+  anna318854  waits for setup until 2026-12-27 21:03 UTC  Anna Example  anna@example.com  -           ctl318854.proof.test
+  (exit 0)
+PASS  the list says that the login waits for setup
+$ panelctl customers link --username anna318854
+  anna318854 has a new setup link. A link made before it no longer works.
+
+  Send this link to them in a private message; whoever opens it first gets the login:
+    /setup#(kept out of this file)
+  Put the address your customers open the panel at in front of it, such as https://panel.example.com:2083: this panel was not told its own.
+
+  They choose a password there and connect an authenticator app. The link works once, until 2026-12-27 21:03 UTC. It is shown only here; panelctl customers link makes a new one.
+  (exit 0)
+PASS  until it is set up a new link needs no --confirm
+PASS  the first link does not open any more
+PASS  the new one does: a password and an authenticator are set
+PASS  the customer is signed in and sees the one website
+$ panelctl customers list
+  USERNAME    SIGN-IN  NAME          EMAIL             BELONGS TO  WEBSITES
+  anna318854  works    Anna Example  anna@example.com  -           ctl318854.proof.test
+  (exit 0)
+PASS  the list says that the sign-in works
+$ panelctl customers websites --username anna318854 --add two-ctl318854.proof.test
+  anna318854 now opens ctl318854.proof.test, two-ctl318854.proof.test.
+  (exit 0)
+PASS  it is given the second website
+PASS  the customer sees both at once
+$ panelctl customers websites --username anna318854 --remove ctl318854.proof.test
+  anna318854 now opens two-ctl318854.proof.test.
+  (exit 0)
+PASS  and only the second when the first is taken away
+$ panelctl customers websites --username anna318854 --remove two-ctl318854.proof.test
+  Choose at least one website for this login.
+  (exit 1)
+PASS  refused: Choose at least one website
+$ panelctl customers websites --username anna318854 --add ctl318854.proof.test
+  anna318854 now opens ctl318854.proof.test, two-ctl318854.proof.test.
+  (exit 0)
+$ panelctl customers edit --username anna318854 --name Anna B. Example
+  anna318854 is now kept as: name Anna B. Example, email anna@example.com.
+  (exit 0)
+PASS  a new name keeps the email
+$ panelctl customers off --username anna318854
+  The login anna318854 is off: it cannot sign in and was signed out everywhere. Its websites go on. Undo it with panelctl customers on --username anna318854.
+  (exit 0)
+PASS  off exits 0
+PASS  the customer is signed out at once
+PASS  and cannot sign in
+PASS  its website goes on
+$ panelctl customers on --username anna318854
+  The login anna318854 is on again.
+  (exit 0)
+PASS  on again, the same password signs in
+$ panelctl customers link --username anna318854
+  anna318854 has a password and signs in with it. A new setup link takes away its password, authenticator app and passkeys and signs it out everywhere, until it is set up again. Nothing was done. Give --confirm with the username again to do it.
+  (exit 1)
+PASS  refused: Give --confirm
+PASS  that refusal left the customer signed in
+$ panelctl customers link --username anna318854 --confirm anna318854
+  The sign-in of anna318854 was reset: its old password, authenticator app and passkeys no longer work, and it is signed out everywhere.
+
+  Send this link to them in a private message; whoever opens it first gets the login:
+    /setup#(kept out of this file)
+  Put the address your customers open the panel at in front of it, such as https://panel.example.com:2083: this panel was not told its own.
+
+  They choose a password there and connect an authenticator app. The link works once, until 2026-12-27 21:04 UTC. It is shown only here; panelctl customers link makes a new one.
+  (exit 0)
+PASS  with --confirm the sign-in is reset
+PASS  the customer is signed out
+PASS  and the old password is refused
+$ panelctl websites delete --domain two-ctl318854.proof.test --confirm two-ctl318854.proof.test
+  two-ctl318854.proof.test is deleted. Removed: the hosting account twoctl318854 with its files and its site on the web server.
+  (exit 0)
+$ panelctl customers list
+  USERNAME    SIGN-IN                                     NAME             EMAIL             BELONGS TO  WEBSITES
+  anna318854  waits for setup until 2026-12-27 21:04 UTC  Anna B. Example  anna@example.com  -           ctl318854.proof.test
+  (exit 0)
+PASS  a deleted website is off the customer's list
+$ panelctl customers delete --username anna318854
+  Deleting a customer removes the login anna318854. It cannot be undone; the websites stay on this server. Nothing was done. Give --confirm with the username again to do it.
+  (exit 1)
+PASS  refused: cannot be undone
+$ panelctl customers delete --username anna318854 --confirm anna318854
+  The login anna318854 was removed. Its websites stay on this server.
+  (exit 0)
+PASS  delete exits 0
+$ panelctl customers list
+  There are no customers. Add one with panelctl customers add.
+  (exit 0)
+PASS  the list says there are no customers
+PASS  the customer's website is still there
+## Delete it
+$ panelctl websites delete --domain ctl318854.proof.test
+  Deleting a website removes its files, database, certificate, scheduled jobs and hosting account from this server, and it cannot be undone. Backups on the backup storage stay. Nothing was done. Give --confirm with the website's domain again to do it.
+  (exit 1)
+PASS  refused: cannot be undone
+PASS  it is still there
+$ panelctl websites delete --domain ctl318854.proof.test --confirm ctl318854.proof.test
+  ctl318854.proof.test is deleted. Removed: the hosting account ctl318854 with its files and its site on the web server, the database user ctl318854_wp, the database ctl318854_wp.
+  (exit 0)
+PASS  delete exits 0
+PASS  it says so
+$ panelctl websites list
+  There are no websites. Make one with panelctl websites create.
+  (exit 0)
+PASS  the list says there are no websites
+PASS  its files are gone
+PASS  and its Linux user
+PASS  its database is gone
+$ panelctl websites delete --domain ctl318854.proof.test --confirm ctl318854.proof.test
+  No website has the domain ctl318854.proof.test. Nothing was done. Run panelctl websites list and give a domain exactly as it is shown.
+  (exit 1)
+PASS  refused: No website has the domain
+# failures: 0

@@ -62,9 +62,18 @@ func TestACutAtAnyStepLosesAndDoublesNothing(t *testing.T) {
 	}
 }
 
+// killAt takes the broker away in a hook of the server. The program sees that
+// a moment later, and could have asked the server and told the broker what
+// arrived by then. So the server says nothing more until the program is over.
+func (b *broker) killAt(s *imapServer) {
+	s.quiet = b.over
+	b.killIn()
+}
+
 // The server's side of a cut: the connection breaks while a batch is under
-// way, or after it was stored and before the answer. With kill the program
-// goes as well, without it the program goes on by itself.
+// way, or after it was stored and before the answer. The program goes on by
+// itself, or its broker goes: at the cut, or once it has noted what arrived
+// and before the program hears that.
 func TestACutInTheMiddleOfABatch(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -116,18 +125,27 @@ func TestACutInTheMiddleOfABatch(t *testing.T) {
 			}
 		}},
 	} {
-		for _, kill := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, kill %v", c.name, kill), func(t *testing.T) {
+		for _, kill := range []string{"never", "at the cut", "when it is noted"} {
+			t.Run(fmt.Sprintf("%s, kill %s", c.name, kill), func(t *testing.T) {
 				s, o := newServer(t), newOldBox(t)
 				b := newBroker(t, s.server)
 				want := twelve(o)
 				c.cut(s, func() {
-					if kill {
-						b.killIn()
+					if kill == "at the cut" {
+						b.killAt(s)
 					}
 				})
+				if kill == "when it is noted" {
+					b.kill = func(event string) bool {
+						if event == "answered" {
+							b.kill = nil
+							b.killIn()
+						}
+						return false
+					}
+				}
 				a, err := b.copy(o)
-				if kill != (err != nil) || a.Unanswered != kill {
+				if (kill == "never") != (err == nil) || a.Unanswered != (kill == "at the cut") || a.Unanswered != (b.read("intent") != nil) {
 					t.Fatalf("first run = %+v, %v", a, err)
 				}
 				if a := b.mustCopy(o); a.Doubtful != 0 {
@@ -173,7 +191,7 @@ func TestMailThatArrivesAtTheSameMomentLosesNothing(t *testing.T) {
 						return len(batch), ""
 					}
 					if kill {
-						b.killIn()
+						b.killAt(s)
 					}
 					return c.append(f, batch), "cut"
 				}
@@ -217,7 +235,7 @@ func TestTheFolderOfAnUnansweredBatchIsGone(t *testing.T) {
 		o.put(".Work/cur/1.a:2,S", body(1))
 		s.append = func(n int, _ *folder, batch []mail) (int, string) {
 			if n == 1 {
-				b.killIn()
+				b.killAt(s)
 				return 1, "cut"
 			}
 			return len(batch), ""

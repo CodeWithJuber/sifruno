@@ -376,7 +376,7 @@ The command saves the current release first, stops both services for the copy an
 
 If an interrupted update left the UI folder missing, rollback still saves the surviving files in a private `partial-` folder. This copy is for manual recovery only. It is not listed or rotated with complete releases. Remove it manually once the restored release works and you no longer need the files.
 
-**Current panel and broker state stays by default.** An older program might not read newer state. If you ran `panelctl admin reset`, or added or reset an admin under **Security › Admins**, have each setup link opened and the setup finished (or remove that admin) before going back to a release without that command: while one is waiting, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. Before going back to a release that has no **People who sign in** in a customer's menu on **Customers**, remove every person there: while one is recorded, such a release refuses `operator/customers.json`, and the panel does not start either. The same goes for a release that has no **Make a reseller** in that menu while there is a reseller: before going back to one, remove the logins of each reseller's customers on **Customers**, then choose **Change reseller limit** and **Make it an ordinary customer** for the reseller. The websites stay as they are. A release that has **Make a reseller** but does not ask there how many websites it may have in all refuses the file too while a reseller may make websites: before going back to one, set that number to 0 for each reseller under **Change reseller limit**. The websites they made stay on their lists. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. Going back to a release without DNSSEC leaves signed zones signed and answering, but the DNS zone part of a website whose zone was signed or unsigned there does not open until you are back on the newer release. Going back to a release without email hosting leaves the mail server running in the same way. Going back to a release that does not copy old mail leaves the messages that were copied where they are; back on the newer release, **Copy the mail** goes on where it stopped. Before going back to a release that cannot bring mailboxes from a backup file, finish or stop each move of a website that came as a backup file, press **Disconnect** on each website's Email page that is connected with one, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: such a release opens no move of a website or its mail while a connection of that kind is recorded, and deletes nothing in `/var/lib/sifruno-mailfile`. To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
+**Current panel and broker state stays by default.** An older program might not read newer state. If you ran `panelctl admin reset`, or added or reset an admin under **Security › Admins**, have each setup link opened and the setup finished (or remove that admin) before going back to a release without that command: while one is waiting, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. Before going back to a release that has no **People who sign in** in a customer's menu on **Customers**, remove every person there: while one is recorded, such a release refuses `operator/customers.json`, and the panel does not start either. The same goes for a release that has no **Make a reseller** in that menu while there is a reseller: before going back to one, remove the logins of each reseller's customers on **Customers**, then choose **Change reseller limit** and **Make it an ordinary customer** for the reseller. The websites stay as they are. A release that has **Make a reseller** but does not ask there how many websites it may have in all refuses the file too while a reseller may make websites: before going back to one, set that number to 0 for each reseller under **Change reseller limit**. The websites they made stay on their lists. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. Going back to a release without DNSSEC leaves signed zones signed and answering, but the DNS zone part of a website whose zone was signed or unsigned there does not open until you are back on the newer release. Going back to a release without email hosting leaves the mail server running in the same way. Going back to a release that does not copy old mail leaves the messages that were copied where they are; back on the newer release, **Copy the mail** goes on where it stopped. Before going back to a release that cannot bring mailboxes from a backup file, finish or stop each move of a website that came as a backup file, press **Disconnect** on each website's Email page that is connected with one, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: such a release opens no move of a website or its mail while a connection of that kind is recorded, and deletes nothing in `/var/lib/sifruno-mailfile`. Before going back to a release that cannot move a DirectAdmin or CyberPanel backup file, finish each move of a website that came as one, or stop it with **Stop and delete the file**: while one is recorded, such a release cannot read it, and every move fails until it is gone (an unfinished one is gone after 24 hours at the latest). To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
 
 If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
 
@@ -594,106 +594,121 @@ Any other `recovery:` line names the account, the operation and the step that st
 
 ## Run from source on your own machine
 
-These steps build the source and run a private loopback panel for development. They do not install services, create hosting accounts or configure DNS, TLS or mail. The commands below were source-reviewed, not replayed on a clean machine.
+These steps build the source and run a private loopback panel for development. They do not install services, create hosting accounts or configure DNS, TLS or mail. The panel builds and runs on Linux; [on Windows and macOS](#windows-and-macos) use a Linux machine inside the computer. Steps 1 to 4 and 8 were run on a fresh clone on 2026-12-26.
 
-### Windows (PowerShell)
+### Linux
 
-1. Install Git, Node.js **24.19.0** (including npm), and Go **1.27.1**. Obtain them from their official distributors. The repository also provides the pinned Windows tool bootstrap described below; it downloads tools only when you explicitly run it. Open PowerShell as your ordinary user.
+1. Install Git, Node.js **24.19.0** (including npm) and Go **1.27.1**, from their official distributors. Work as a normal user, not root; hosting on a server is the installer's job, described above.
 2. Clone the repository and enter its root. Every command below runs from that directory:
 
-   ```powershell
+   ```sh
    git clone https://github.com/CodeWithJuber/sifruno.git
-   Set-Location sifruno
+   cd sifruno
    ```
 
-3. Install the locked root and UI dependencies, without dependency lifecycle scripts:
+3. Install the locked dependencies, without their lifecycle scripts, and build the panel's pages and both programs. Go may download the module versions recorded in `go.mod` and `go.sum`; do not substitute a different set:
 
-   ```powershell
+   ```sh
    npm ci --ignore-scripts --no-audit --no-fund
    npm --prefix web ci --ignore-scripts --no-audit --no-fund
    npm run panel:build
+   mkdir -p bin
+   go build -buildvcs=false -o bin/sifruno ./cmd/sifruno
+   go build -buildvcs=false -o bin/panelctl ./cmd/panelctl
    ```
 
-4. Build the panel and local CLI with your installed Go toolchain:
+4. Choose a private state directory, outside the source and any folder a web server shows, and start the panel. Use the same directory for the panel and `panelctl`:
 
-   ```powershell
-   New-Item -ItemType Directory -Force bin | Out-Null
-   go build -buildvcs=false -o bin/sifruno.exe ./cmd/sifruno
-   go build -buildvcs=false -o bin/panelctl.exe ./cmd/panelctl
-   ```
-
-   Builds may download the module versions recorded by `go.mod`/`go.sum`. Do not substitute a different dependency set. For the repository's pinned Windows Go bootstrap/wrapper, see the toolchain note below.
-
-5. Choose a dedicated private state directory, outside source assets and any web-served directory. Keep the same value for the panel and CLI:
-
-   ```powershell
-   $panelState = Join-Path $env:LOCALAPPDATA 'Sifruno/local-panel'
-   ./bin/sifruno.exe --listen 127.0.0.1:8080 --sites-listen 127.0.0.1:8082 --state "$panelState" --ui web/dist
+   ```sh
+   panel_state="$HOME/.local/share/sifruno/local-panel"
+   ./bin/sifruno --listen 127.0.0.1:8080 --sites-listen 127.0.0.1:8082 --state "$panel_state" --ui web/dist
    ```
 
    Keep this terminal open. Visit **http://127.0.0.1:8080**. The second listener is for app-owned static-site previews; it is not Apache/PHP hosting. Do not expose either listener publicly.
 
-6. Create the admin account. A new panel asks for first-run setup on its first page.
+5. Create the admin account. A new panel asks for first-run setup on its first page.
    - Open the generated access key privately on this machine using a local editor and enter it. The file is `operator/access.key` inside the chosen state directory. Do not print it to the terminal, paste it into chat, commit it, include it in screenshots, or serve the state directory.
    - Choose a username and a password of at least 12 characters.
    - Add the key the panel shows to an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), then enter the 6-digit code it shows.
 
    From then on, sign in with username, password and a fresh code. The access key still signs in on this machine, for example when the phone with the authenticator app is lost; to replace a lost password or authenticator app, see **Lost the admin password or authenticator app** under [Troubleshooting](#troubleshooting-the-local-panel). A session ends after 30 minutes without use, and after 12 hours in any case; **Keep me signed in on this device** makes that 24 hours and 7 days.
 
-7. Optional: reach the panel from another machine. Add `--https-listen 0.0.0.0:2083 --panel-host panel.example.com` (your server's name or IP; several names are comma-separated). Without `--tls-cert` and `--tls-key` the panel makes a self-signed certificate and prints its SHA-256 fingerprint; your browser warns until you use a real certificate, so compare the fingerprint before you continue. With `--acme-email` and `--accounts-socket` as well, the panel asks Let's Encrypt for a certificate for its public `--panel-host` names over HTTP-01 on port 80 (the broker started with the same `--panel-host` serves the challenge), keeps it in its state folder, renews it 30 days before it ends and serves it without a restart; an IP address keeps the self-signed one. A line in its log that starts `Panel certificate:` says what happened and, on a failure, what to do. Over HTTPS only the admin sign-in works: the access key and first-run setup stay on the server. Open the port in your firewall yourself; this guide does not change firewall rules.
+6. Optional: reach the panel from another machine. Add `--https-listen 0.0.0.0:2083 --panel-host panel.example.com` (your server's name or IP; several names are comma-separated). Without `--tls-cert` and `--tls-key` the panel makes a self-signed certificate and prints its SHA-256 fingerprint; your browser warns until you use a real certificate, so compare the fingerprint before you continue. With `--acme-email` and `--accounts-socket` as well, the panel asks Let's Encrypt for a certificate for its public `--panel-host` names over HTTP-01 on port 80 (the broker started with the same `--panel-host` serves the challenge), keeps it in its state folder, renews it 30 days before it ends and serves it without a restart; an IP address keeps the self-signed one. A line in its log that starts `Panel certificate:` says what happened and, on a failure, what to do. Over HTTPS only the admin sign-in works: the access key and first-run setup stay on the server. Open the port in your firewall yourself; this guide does not change firewall rules.
 
-8. To try static hosting without the broker, open **More > Static sites (old)**, create a website and open its files. Choose **Upload file**, select a static asset, review its relative path and confirm. Open the website preview to check the file, then use **More > Static site backups (old)** to create a native ZIP.
+7. To try static hosting without the broker, open **More > Static sites (old)**, create a website and open its files. Choose **Upload file**, select a static asset, review its relative path and confirm. Open the website preview to check the file, then use **More > Static site backups (old)** to create a native ZIP.
 
-9. Verify the panel and CLI using the commands below, from a second terminal in the repository root. Stop the panel with **Ctrl+C** in its original terminal. Preserve its state directory to retain sites, recovery history and operator state; deleting it is not an upgrade procedure.
+8. Check the panel and `panelctl` from a second terminal in the repository root, with the same state directory:
 
-#### Pinned Windows Go toolchain (alternative to installed Go)
+   ```sh
+   panel_state="$HOME/.local/share/sifruno/local-panel"
+   curl --fail http://127.0.0.1:8080/api/v1/session
+   ./bin/panelctl --state "$panel_state" --panel-url http://127.0.0.1:8080 sites list
+   ```
 
-From the repository root, explicitly run the bootstrap, without `-Analysis`:
+   The first answers `authenticated: false`: the panel runs and nobody is signed in. Every other API route, and `/openapi.json`, asks for a sign-in or an API token, on this machine too. `sites list` signs in with the local key without displaying it. `panelctl status` checks local compatibility; `status --require-ready` is expected to fail while compatibility obligations remain unqualified. There is no documented `/health` route.
+
+9. Stop the panel with **Ctrl+C** in its own terminal. Its state directory holds the sites, the recovery history and the sign-ins; deleting it is not a way to upgrade.
+
+### Windows and macOS
+
+The panel does not build on Windows or macOS, because it uses Linux's accounts and files directly. Run the steps above inside Linux: on Windows in [WSL 2](https://learn.microsoft.com/windows/wsl/install), on macOS in a Linux virtual machine. Neither has been tried with this release.
+
+`panelctl` builds on both, and CI checks that it does. Its `accounts`, `websites` and `whm-token` commands are in the Linux build only.
 
 ```powershell
-.\scripts\bootstrap-tools.ps1
-.\scripts\go.ps1 build -buildvcs=false -o bin/sifruno.exe ./cmd/sifruno
-.\scripts\go.ps1 build -buildvcs=false -o bin/panelctl.exe ./cmd/panelctl
+go build -buildvcs=false -o bin/panelctl.exe ./cmd/panelctl
 ```
 
-The bootstrap downloads Go 1.27.1 Windows amd64 and checks its pinned SHA-256. The wrapper uses repository-local tooling/cache. This is a development tool bootstrap, not a panel/service installer.
-
-#### Verify local responses
-
-While the panel is running, in a second PowerShell terminal set the same state path:
-
-```powershell
-$panelState = Join-Path $env:LOCALAPPDATA 'Sifruno/local-panel'
-Invoke-RestMethod http://127.0.0.1:8080/api/v1/session
-./bin/panelctl.exe --state "$panelState" --panel-url http://127.0.0.1:8080 sites list
-```
-
-The first answers `authenticated: false`: the panel runs and nobody is signed in. Every other API route, and `/openapi.json`, asks for a sign-in or an API token, on this machine too. `sites list` signs in with the local key without displaying it. `panelctl status` checks local compatibility; `status --require-ready` is expected to fail while compatibility obligations remain unqualified. There is no documented `/health` route.
-
-On Linux/macOS, use `curl --fail http://127.0.0.1:8080/api/v1/session` and `./bin/panelctl --state "$panel_state" --panel-url http://127.0.0.1:8080 sites list` from a second terminal, with the same state value. Keep authentication material private.
-
-### Linux and macOS
-
-Use an installed Git/Node.js/npm/Go toolchain matching the versions above. Run as a normal nonroot user; hosting on a server is the installer's job, described above.
-
-```sh
-git clone https://github.com/CodeWithJuber/sifruno.git
-cd sifruno
-npm ci --ignore-scripts --no-audit --no-fund
-npm --prefix web ci --ignore-scripts --no-audit --no-fund
-npm run panel:build
-mkdir -p bin
-go build -buildvcs=false -o bin/sifruno ./cmd/sifruno
-go build -buildvcs=false -o bin/panelctl ./cmd/panelctl
-panel_state="$HOME/.local/share/sifruno/local-panel"
-./bin/sifruno --listen 127.0.0.1:8080 --sites-listen 127.0.0.1:8082 --state "$panel_state" --ui web/dist
-```
-
-Open the same loopback URL and complete first-run setup as in step 6. Stop with Ctrl+C and retain state. Windows execution has been observed. Linux qualification covers specific isolated slices described in the evidence guides, not every distribution or a full hosting installation. macOS native execution remains unverified; successful compilation does not establish runtime qualification.
+On Windows without Go installed, `.\scripts\bootstrap-tools.ps1` downloads Go 1.27.1, checks its pinned SHA-256 and keeps it inside the repository; `.\scripts\go.ps1` then takes the place of `go` in the command above.
 
 ### Hosting accounts on a development machine
 
 Accounts and websites need the Linux account broker, which the local-panel steps above do not set up. Use [the installer](#install-on-a-fresh-almalinux-9-server) on an AlmaLinux 9 server, or the [dev VM](../scripts/devvm/README.md), which runs the same installer.
+
+### Websites from the command line
+
+On the server, `panelctl websites` does the everyday jobs of the Websites page, for scripts and over SSH. It talks to the running panel with the access key in the panel's state folder, so run it as root or the panel's user:
+
+```bash
+ctl="/usr/local/lib/sifruno/bin/panelctl --state /var/lib/sifpanel/state"
+$ctl websites list
+(umask 077; head -c 24 /dev/urandom | base64 > /root/blog.password)
+$ctl websites create --domain blog.example.com --type wordpress --php 8.3 \
+  --title "My blog" --admin-user owner --admin-email me@example.com \
+  --password-file /root/blog.password --wait
+$ctl websites create --domain app.example.com --type php --php 8.3 --wait
+$ctl websites backup --domain blog.example.com --wait
+$ctl websites backups --domain blog.example.com
+$ctl websites restore --domain blog.example.com --backup ID --what files \
+  --confirm blog.example.com --wait
+$ctl websites suspend --domain blog.example.com --reason "Invoice 1042 is unpaid"
+$ctl websites resume --domain blog.example.com
+$ctl websites delete --domain blog.example.com --confirm blog.example.com
+```
+
+A password is never an option, because other users can read a command's arguments: it is the first and only line, 12 to 128 characters, of a file that belongs to whoever runs the command and that nobody else can read (`--password-file`, or `--database-password-file` to give a PHP website a database), or `-` with the password piped to standard input. The panel does not keep it and no command prints it, so keep it yourself. `--plan NAME` puts the website on one of your plans; `--disk MiB` sets its disk limit instead.
+
+Without `--wait`, `create` prints a job ID for `websites job --id ID --wait`. `--wait` prints each step as it starts and as it ends, and exits 1 when the job fails (`websites job` exits 1 for a failed job without `--wait` too); it gives up after 30 minutes for a website, 2 hours 10 minutes for a backup and twice that for a restore, and Ctrl+C stops the waiting only. `list`, `create`, `job` and `backups` take `--json`.
+
+`restore` takes an ID that `backups` lists and `--what files`, `database` or `both`. It replaces what the website has now, so it asks for the domain again with `--confirm`. The website is backed up as it is first, and nothing is restored when that fails; `--no-backup-first` leaves that backup out. `suspend` takes a website off until `resume`: visitors get an error page, its PHP and scheduled jobs stop, and nobody can sign in to its hosting account or mailboxes. `--reason` is what its customer reads. `delete` removes the website's files, database, certificate, scheduled jobs and hosting account and cannot be undone, so it needs `--confirm` too; its backups on the backup storage stay, and a website with email is refused until its email is turned off in the panel. A DNS zone hosted here is turned off first as well. A delete that stopped half way goes on when you run it again; if the domain has a new website by then, the command deletes neither and lists both, and `--id` says which one goes.
+
+### Customers from the command line
+
+`panelctl customers` does the same for the Customers page: who signs in, and to which websites.
+
+```bash
+$ctl customers list
+$ctl customers add --username anna --website blog.example.com \
+  --name "Anna Example" --email anna@example.com
+$ctl customers websites --username anna --add app.example.com --remove blog.example.com
+$ctl customers edit --username anna --email office@example.com
+$ctl customers link --username anna
+$ctl customers off --username anna
+$ctl customers on --username anna
+$ctl customers delete --username anna --confirm anna
+```
+
+`add` prints a setup link. Send it to the customer in a private message: whoever opens it first gets the login. It works once and for 24 hours, and there they choose a password and connect an authenticator app. `link` makes a new one. For a customer who signs in already that resets the sign-in: the old password, authenticator app and passkeys stop working at once, so it asks for the username again with `--confirm`. `off` signs the customer and the people they added out and keeps them out until `on`; their websites go on, and the customers of a reseller are not changed. `delete` removes the login, and those of the people the customer added; the websites stay. `list`, `add` and `link` take `--json`, and for the last two that holds the link too. Adding a person to a customer and making a customer a reseller are done in the panel.
 
 ### Troubleshooting the local panel
 

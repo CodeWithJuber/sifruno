@@ -17,6 +17,8 @@ customers.
 | --- | --- | --- |
 | cPanel server, over root SSH or with the WHM login | Yes | [Dev VM](proofs/README.md#moves-from-cpanel-that-keep-the-old-dns-zone-on-the-dev-vm) and [rented servers](proofs/README.md#phase-1-on-a-real-server-2026-11-25), against a stand-in |
 | cPanel backup file | Yes | [Dev VM](proofs/README.md#a-websites-own-backup-file-lies-beside-the-brokers-state-on-the-dev-vm) and rented servers, with files cPanel did not make |
+| DirectAdmin user backup file | Yes | [Dev VM](proofs/README.md#a-website-from-a-directadmin-backup-file-on-the-dev-vm), with a file made from the documented layout. No backup from a real DirectAdmin server has been read |
+| CyberPanel website backup file | Yes | [Dev VM](proofs/README.md#a-website-from-a-cyberpanel-backup-file-on-the-dev-vm), with a file a stand-in made in the layout of CyberPanel's public source. No backup from a real CyberPanel server has been read |
 | Another Linux server over SSH | Yes | [Rented servers](proofs/README.md#phase-1-on-a-real-server-2026-11-25): Apache and nginx with PHP-FPM, whole websites. The configurations of Plesk, HestiaCP, DirectAdmin and CyberPanel were read in containers, without a copy. Not on the dev VM |
 | PHP settings and versions, `.htaccess` | Yes | Rented servers and containers |
 | The old server's certificate and DNS zone | Yes | Dev VM: [certificate](proofs/README.md#a-moved-website-keeps-its-certificate-from-a-slow-server-on-the-dev-vm), [zone](proofs/README.md#moves-from-cpanel-that-keep-the-old-dns-zone-on-the-dev-vm) |
@@ -105,7 +107,9 @@ fixed, typed operations; adapters that run in the panel only read.
      path length bounded, a context deadline;
    - every name must stay inside the archive (no `..`, no absolute path,
      no duplicate), and no entry may lie below one of the archive's own
-     links; hard links, devices and FIFOs are refused;
+     links; hard links, devices and FIFOs are left out, with a note. A
+     `.htaccess` that was in force for the website and is a hard link stops
+     the read, naming it: without its rules a folder would arrive open;
    - every link of the home is followed among the archive's own entries,
      as the kernel will follow it once the home is copied (through other
      links, `..` from where the path really is, at most 40 links). The
@@ -116,7 +120,9 @@ fixed, typed operations; adapters that run in the panel only read.
      its own address, not through a link). A link outside `public_html`
      that leads out of the home (an app's links to `/opt/alt` from
      CloudLinux's Python and Node.js selectors) is left out, with one note
-     that names it and says to set the app up again here. Every other link
+     that names it and says to set the app up again here; a `.htaccess`
+     above the website is refused instead, because its rules were the
+     website's and nothing here can read them. Every other link
      moves as a link, and the files step checks the same again before `cp`.
      The work of placing every name and following every link is charged to
      one budget, so a hostile file stops in bounded time;
@@ -135,6 +141,62 @@ fixed, typed operations; adapters that run in the panel only read.
    external `tar`; the copy that reaches the tenant's home runs as the
    tenant. A separate unprivileged extraction process is left for later
    (see below).
+   **The same upload takes a DirectAdmin user backup**
+   (`user.ADMIN.NAME.tar.zst` or `.tar.gz`). `dabackup.Open` tells the two apart by what
+   is in the file, never by its name, and `internal/dabackup` reads this one
+   into the same model through the same guards. Its package comment lists
+   each fact of the layout with the public page it comes from. **No backup
+   from a real DirectAdmin server has been read yet**; what two sources or
+   DirectAdmin's documentation do not confirm is refused or named as not
+   carried.
+   - The default domain (`backup/user.conf`) is the website:
+     `domains/DOMAIN/public_html` becomes `public_html`, and the old path
+     stays as a link to it, so full paths in PHP files and cron jobs still
+     work. It cannot stay the real folder: this panel serves `public_html`
+     and takes none that is a link. A relative link that left it is written
+     anew for the new place; PHP code is not rewritten, and the plan says to
+     check it when the domain's folder holds anything DirectAdmin does not
+     put there.
+   - An `.htaccess` in `domains/` or the domain's folder applied to the old
+     website, so the site moves as Compat or not at all, as with one in a
+     cPanel home.
+     Other domains' files come along in `domains/`, and the plan says they
+     are not set up as websites. `backup/home.tar.zst` or `.gz` (the rest of the
+     home) is unpacked into the home.
+   - Carried: files, databases with their users' password hashes, cron jobs,
+     the certificate, redirects and rules in `.htaccess`. The file names no
+     PHP version, so the site runs the default one, which the plan says.
+   - Not carried, and named: email, FTP accounts, the DNS zone, subdomains
+     as websites, DirectAdmin's own redirects, and database privileges
+     beyond all of them on the user's own database.
+   - `.tar.zst`, which DirectAdmin writes unless it is told otherwise, is
+     read with `github.com/klauspost/compress` (approved 2026-12-26), as is
+     the `backup/home.tar.zst` in it.
+   - Refused: compressed dumps, a zstd file that needs more than 128 MiB of
+     memory to unpack, and a backup with files in `non_readable_files`.
+   **The same upload takes a CyberPanel website backup**
+   (`backup-DOMAIN-DATE.tar.gz`), read by `internal/cyberbackup`, which
+   `cyberbackup.Open` tells apart by what is in the file. Its package
+   comment lists each fact with the files of CyberPanel's public source it
+   comes from. **No backup from a real CyberPanel server has been read yet.**
+   - The home `/home/DOMAIN` becomes the account's home, so
+     `public_html` stays `public_html`.
+   - Carried: files, databases with their users' password hashes, the
+     certificate and `.htaccess`. One database a plain `wp-config.php` names
+     without the account's prefix (a one-click installer's random name)
+     takes the prefix, and `wp-config.php` is changed to the new names.
+   - Refused, for the folders the website serves: password protection, an
+     access rule, a rule that answers an error (403, 404, 410), a client
+     certificate or an included file in `vhost.conf` or `apache.conf`; a
+     document root other than `public_html`, or a program that answers for
+     the whole website; a backup without the `vhost.conf` that would show
+     these. Also compressed dumps, and a backup from an older release laid
+     out another way.
+   - Not carried, and named: email, DNS, scheduled jobs, child domains as
+     websites, the other web server settings (rewrite rules and redirects
+     among them), databases without the prefix that no `wp-config.php`
+     names, and the change of path from `/home/DOMAIN` to
+     `/home/ACCOUNT`.
 3. **Another Linux server over SSH.** For Plesk, DirectAdmin, CyberPanel,
    HestiaCP and bare servers. The broker signs in with the migration key
    exactly as for cPanel, but reads the web server's own files instead of
@@ -799,7 +861,7 @@ once it is connected), so a reload resumes the same step:
   (address and port, then one line to run as root there). Steps: Connect,
   Confirm the key (WHM) or Add the key (SSH), Choose, Copy and compare,
   Cutover.
-- **cPanel backup file** ("Upload the full backup file from cPanel"):
+- **Backup file** ("Upload a backup file from cPanel, DirectAdmin or CyberPanel"):
   Upload (up to 32 GiB, with progress and Stop the upload), then Check
   what the backup file holds (website, www. alias, hosting account,
   databases, PHP, how long the file is kept, and what will not move).

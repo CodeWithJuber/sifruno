@@ -498,8 +498,8 @@ func ParseVhostPHP(out []byte, user, domain string) (string, error) {
 // knows: the installer's.
 const DefaultPHP = "8.3"
 
-// PHPVersion maps the source's PHP package (ea-php81, alt-php81, inherit)
-// to a version this server can run (olsweb.PHPVersions, 7.4 to 8.4). exact
+// PHPVersion maps the source's PHP package (ea-php81, alt-php81, inherit, or
+// "PHP 8.1" of a CyberPanel backup) to a version this server can run (olsweb.PHPVersions, 7.4 to 8.4). exact
 // is false when the copy would run another version than the old site
 // (OnList), or the source names none: then it is DefaultPHP.
 func PHPVersion(source string) (version string, exact bool) {
@@ -507,6 +507,9 @@ func PHPVersion(source string) (version string, exact bool) {
 		if rest, ok := strings.CutPrefix(source, prefix); ok && len(rest) == 2 && rest[0] >= '0' && rest[0] <= '9' && rest[1] >= '0' && rest[1] <= '9' {
 			return OnList(rest[:1] + "." + rest[1:])
 		}
+	}
+	if v, ok := strings.CutPrefix(source, "PHP "); ok && len(v) == 3 && v[0] >= '0' && v[0] <= '9' && v[1] == '.' && v[2] >= '0' && v[2] <= '9' {
+		return OnList(v)
 	}
 	return DefaultPHP, false
 }

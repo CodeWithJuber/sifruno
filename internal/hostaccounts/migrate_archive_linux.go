@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
+	"sifruno/internal/cyberbackup"
 )
 
 // archiveName is the backup file in its migration's folder.
@@ -25,8 +26,8 @@ const archiveName = "archive"
 // root's and 0700, as the file root's 0600, then reads it once. That folder is
 // in mailFileRoot, beside the broker's state, so no update or rollback keeps a
 // copy of the file. The bytes come from the panel; nothing in them runs, and
-// the read is cpmove's.
-func (m *migrator) SaveArchive(ctx context.Context, id string, size int64, body io.Reader) (*cpmove.Archive, error) {
+// the read is cpmove's, dabackup's or cyberbackup's.
+func (m *migrator) SaveArchive(ctx context.Context, id string, size int64, body io.Reader, taken func(string) bool) (*cpmove.Archive, error) {
 	if size <= 0 || size > maxArchiveBytes || m.e.prepare() != nil {
 		return nil, ErrUnavailable
 	}
@@ -59,7 +60,7 @@ func (m *migrator) SaveArchive(ctx context.Context, id string, size int64, body 
 	// The first read has its own time, whatever the upload took.
 	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), archiveReadTimeout)
 	defer cancel()
-	return m.readArchive(read, id, nil)
+	return m.readArchive(read, id, nil, accountNames(taken))
 }
 
 // archiveReadTimeout bounds one read of a kept backup file.
@@ -80,7 +81,7 @@ func (m *migrator) ReadArchive(ctx context.Context, rec migrationRecord) (*cpmov
 	if rec.Via != ViaArchive {
 		return nil, ErrInvalid
 	}
-	return m.readArchive(ctx, rec.ID, nil)
+	return m.readArchive(ctx, rec.ID, nil, archiveAccountNames(rec))
 }
 
 // archiveFolder opens the folder of an uploaded backup file. A broker before
@@ -95,7 +96,7 @@ func (m *migrator) archiveFolder(id string) (*os.File, error) {
 
 // readArchive reads the backup file of migration id; sink takes what is
 // extracted (nil: nothing).
-func (m *migrator) readArchive(ctx context.Context, id string, sink cpmove.Sink) (*cpmove.Archive, error) {
+func (m *migrator) readArchive(ctx context.Context, id string, sink cpmove.Sink, names cyberbackup.Names) (*cpmove.Archive, error) {
 	d, err := m.archiveFolder(id)
 	if err != nil {
 		return nil, err
@@ -120,7 +121,7 @@ func (m *migrator) readArchive(ctx context.Context, id string, sink cpmove.Sink)
 	if sink == nil {
 		sink = discardSink{}
 	}
-	a, err := cpmove.Read(ctx, f, limits, sink)
+	a, err := cyberbackup.Open(ctx, f, limits, sink, names)
 	if err != nil {
 		var failed *MigrationError
 		if errors.As(err, &failed) {
@@ -237,14 +238,21 @@ func inHome(name string) (string, bool) {
 
 // homeHtaccess keeps what the tier check reads, as the SSH path's
 // htaccessArgs does: the folders of public_html, the .htaccess files of
-// the home and of public_html's tree, and public_html's .user.ini.
+// the home and of public_html's tree, and public_html's .user.ini; and of a
+// DirectAdmin home the .htaccess files of domains/ and of each domain's own
+// folder, above where its website was (aboveWebsite).
 func homeHtaccess(name string, dir bool) (string, bool) {
 	rest, ok := inHome(name)
 	if !ok {
 		return "", false
 	}
+	parts := strings.Split(rest, "/")
+	above := parts[0] == "domains" && len(parts) <= 3
+	if above && !dir && parts[len(parts)-1] == ".htaccess" {
+		return rest, true
+	}
 	if dir {
-		return rest, rest == "." || rest == "public_html" || strings.HasPrefix(rest, "public_html/")
+		return rest, above && len(parts) <= 2 || rest == "." || rest == "public_html" || strings.HasPrefix(rest, "public_html/")
 	}
 	return rest, (path.Base(rest) == ".htaccess" && (rest == ".htaccess" || strings.HasPrefix(rest, "public_html/"))) || rest == "public_html/.user.ini"
 }
@@ -263,7 +271,7 @@ func (m *migrator) extractArchive(ctx context.Context, rec migrationRecord, dir 
 	}
 	defer root.Close()
 	sink := &stageSink{root: cpmove.RootSink{Root: root}, keep: keep, budget: min(most, roomLeft(avail, total)), mark: mark}
-	a, err := m.readArchive(ctx, rec.ID, sink)
+	a, err := m.readArchive(ctx, rec.ID, sink, archiveAccountNames(rec))
 	if sink.full {
 		return nil, &MigrationError{Step: "space", Detail: "The copy from the backup file reached the free space this server keeps (or, for a database dump, the 32 GiB one may take), so it was stopped."}
 	}
@@ -336,7 +344,11 @@ func (m *migrator) archiveDatabase(ctx context.Context, rec migrationRecord, db 
 // archiveDump stages one database's dump from the backup file at
 // <stage>/db/<db>.sql, as the SSH path's dump lands there.
 func (m *migrator) archiveDump(ctx context.Context, rec migrationRecord, stagePath, db string) error {
-	want := "mysql/" + db + ".sql"
+	source := db
+	if r := rec.Archive; r != nil && r.WordPress != nil && r.WordPress.Database == db {
+		source = r.WordPress.Source
+	}
+	want := "mysql/" + source + ".sql"
 	_, err := m.extractArchive(ctx, rec, filepath.Join(stagePath, "db"), maxDumpBytes, 0, func(name string, dir bool) (string, bool) {
 		return db + ".sql", !dir && name == want
 	})

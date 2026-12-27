@@ -1,0 +1,113 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:32985 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Two customers with websites; one becomes a reseller
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl13252.proof.test is made
+PASS  the website kept-cl13252.proof.test is made
+PASS  the website other-cl13252.proof.test is made
+PASS  the admin makes one login
+PASS  the admin makes a billing system's token
+PASS  the billing system makes the other, for two websites, with its setup link
+PASS  before, its menu has no Customers, and the server refuses it that list
+PASS  the admin signs in
+PASS  a number that cannot be is said at its field
+PASS  make-reseller: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the admin makes it a reseller with room for one customer
+PASS  its row says so
+
+## 2. The reseller adds a customer and gives it one website
+PASS  without signing in again it has a Customers page, empty, with its number
+PASS  reseller-empty: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  it chooses among its own two websites, and no other
+PASS  reseller-new-customer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the login is made
+PASS  Escape meanwhile does not lose the setup link
+PASS  nor does Escape close it
+PASS  reseller-setup-link: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the login has that website and is under the reseller
+PASS  it is full now: the page says to ask the host, and offers no other
+PASS  and the server refuses one more
+PASS  reseller-customers: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 3. Its customer signs in, and is a customer like any other
+PASS  it sees its website and no other
+PASS  it reaches that website
+PASS  it makes a file on it
+PASS  the reseller's other website, and another customer's, answer it 404
+PASS  its menu has no Customers, and the server refuses it that list
+PASS  resellers-customer-home: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 4. What the reseller may not do
+PASS  it cannot change a customer that is not its own: turn off, websites, name, link or remove
+PASS  it cannot change itself: turn off, websites, name, link or remove
+PASS  that customer is still signed in, with its website
+PASS  it cannot give a website that is not its own
+PASS  the admin's customer routes refuse it, also to raise its own limit
+PASS  it cannot suspend a website, its own included
+
+## 5. The admin sees who belongs to whom, and is told why a website stays
+PASS  the rows say it
+PASS  the other customer's row says neither
+PASS  admin-customers: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  searching for the reseller finds it and its customer, not the other
+PASS  beside the website its customer has, the dialog says so
+PASS  the server refuses to take that website away
+PASS  and the dialog says who has it
+PASS  website-with-customer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  nothing changed
+PASS  Remove says its customer goes first, and offers nothing to press that removes it
+PASS  remove-reseller: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the server refuses it too
+PASS  its button shows that customer
+
+## 6. The reseller looks after its customer
+PASS  it writes down a name and an email
+PASS  it gives its other website as well
+PASS  the customer reaches that one at once
+PASS  it resets the customer's sign-in
+PASS  the customer is signed out at once
+PASS  its old password and code do not sign in
+PASS  the new link lets it in again
+PASS  turning a sign-in off sends it to its host for the website itself
+PASS  reseller-turn-off: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  it turns the customer's sign-in off
+PASS  the customer is signed out, and cannot sign in
+PASS  and turns it on again
+
+## 7. The admin turns the reseller off: its customer carries on
+PASS  the dialog says its customer is not changed
+PASS  turn-reseller-off: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the admin turns it off
+PASS  the reseller is signed out, and cannot sign in
+PASS  its customer stays signed in, on its website
+PASS  the admin turns it on again
+PASS  and it signs in again
+PASS  the admin resets the reseller's sign-in
+PASS  until it is set up, the billing system gets no link for its customer's website
+PASS  then that link opens the reseller, the billing system's client
+PASS  and an admin's link opens its customer
+
+## 8. An admin viewing the panel as the reseller; then the end of it
+PASS  the admin reads the reseller's list, with nothing to change it
+PASS  and the server refuses a change
+PASS  admin-views-as-reseller: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the reseller removes its customer
+PASS  who is signed out at once and cannot sign in
+PASS  both websites are still the reseller's
+PASS  change-reseller: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the admin makes it an ordinary customer again
+PASS  its Customers page is gone, and the server refuses it that list
+PASS  Activity names the reseller for what it did
+PASS  the other customer noticed nothing of all this
+PASS  no page error and no unexpected message in any browser
+PASS  no secret in those messages
+
+All checks passed.
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

@@ -1636,20 +1636,21 @@ or Git deploy), which does not follow the caller:
 A refusal of the helper's answers 422 `{"error": "file_failed", "reason":
 "<code>"}`, with a code of `internal/sitefiles/protocol.go`, such as
 `not_found`, `exists`, `is_link`, `changed`, `too_large`, `permission` or
-`quota`; the quota applies because the helper writes as the tenant.
-`docs/proofs/real-server-2026-11-25/files.txt` shows the reads, writes,
-uploads and folders on a server. `extract`, `compress` and `copy` have not run
-there yet: an extract ran with the helper alone
-(`docs/proofs/files-extract`), the other two in tests only, and the page for a
-copy in a browser against a stand-in (`docs/proofs/files-copy`).
+`quota`; the quota applies because the helper writes as the tenant. An upload
+refused before its end is answered at once, and what is still on its way is
+read and dropped, so the caller gets the reason and not a closed connection.
+Proof on the dev VM: `proof.sh files`
+([run](../../docs/proofs/files-vm/transcript.txt)); the reads, writes, uploads
+and folders also ran on a rented server
+(`docs/proofs/real-server-2026-11-25/files.txt`).
 
 ### Deploy from Git
 
 `git_status`, `git_connect`, `git_deploy` and `git_disconnect` are file
 operations too (`POST /v1/accounts/{id}/files/{op}`), with the same helper,
 user, slice, checks and limits as the others. Root runs no git and no ssh,
-and reads nothing that a repository holds. Built; not yet run on the dev VM
-(`proof.sh git-deploy` is the proof to run).
+and reads nothing that a repository holds. Proof on the dev VM:
+`proof.sh git-deploy` ([run](../../docs/proofs/git-deploy-vm/transcript.txt)).
 
 ![A person's Deploy now, or the panel every five minutes, has the file helper ask the Git server for the branch's newest commit, as the website's own user. The same commit again changes nothing. A new one goes into the website's folder, unless a file there did not come from Git or was edited since: then nothing is changed until a person keeps those files or replaces them.](../../docs/diagrams/git-deploy.svg)
 
@@ -3033,7 +3034,7 @@ rollback copy whole; a file that an older broker put in
 it with `cpmove.Read` (docs/migration-design.md): one TAR stream, every size, count and path
 bounded (100,000 files and folders, and two million more of mail, logs and
 the other parts that do not move, one per message in a mailbox), names
-outside the archive's one top folder refused, links out of the home, hard links and special files left out with a reason, setuid,
+outside the archive's one top folder refused, links out of the home, hard links and special files left out with a reason (a website's `.htaccess` that is one, or that leads out of the home from above the website, stops the move instead), setuid,
 setgid and sticky bits dropped. The record has `via: "archive"`, no host,
 port or keys, and what the file holds (account, domain, databases, the
 old home's path, what does not move); it lives 24 hours like any
@@ -3055,6 +3056,24 @@ through the temporary MariaDB user; with no live database to count
 against, each table's source count is the copy's. The certificate step
 reads `apache_tls/DOMAIN` and checks it as an SSH move's certificate. No
 command runs on any other server.
+
+The same route takes a DirectAdmin user backup
+(`user.ADMIN.NAME.tar.zst` or `.tar.gz`) and a CyberPanel website backup
+(`backup-DOMAIN-DATE.tar.gz`): the three are told apart by what is in the
+file, never by its name. `internal/dabackup` and `internal/cyberbackup` read
+those two into the same model. The record's `archive.panel` is `directadmin`
+or `cyberpanel`, empty for cPanel, and a file that no longer reads as that
+panel's is refused. The operations and their fields are the same. A backup
+that reads and is not moved fails at `archive_refused`, with the reader's
+words. In a DirectAdmin backup `domains/DOMAIN/public_html` is the home's
+`public_html`: an `.htaccess` in `domains/` or the domain's folder is treated
+as one in the home (`home_htaccess`), and an `AuthUserFile` under
+`domains/DOMAIN/public_html` is read from `public_html`. A release from
+before this field cannot read such a record (docs/installation.md, going
+back). A file in zstd is read as one in gzip is, with the same bounds on
+what it may unpack to; one that needs more than 128 MiB of memory to unpack
+(`zstd --long`, which neither panel uses) is refused. No backup from a real
+DirectAdmin server has been read yet.
 
 ### From another Linux server
 

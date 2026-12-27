@@ -69,7 +69,7 @@ serves() { # serves TEXT: the website's home page holds it, within 5 minutes
   return 1
 }
 start_broker() { # start_broker STATE
-  systemctl stop sifruno-broker-proof 2>/dev/null
+  systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
   systemctl reset-failed sifruno-broker-proof 2>/dev/null
   systemd-run --quiet --unit sifruno-broker-proof --collect \
     "$BIN/hostbroker" --state "$1" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"

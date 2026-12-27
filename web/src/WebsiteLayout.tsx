@@ -65,6 +65,7 @@ interface Website {
   patch: PatchWebsite;
   reload: () => void;
   reloadUsage: () => void;
+  reloadBackups: () => void;
   announcer: Announcer;
   onDeleted: (done: WebsiteDeleted) => void;
 }
@@ -154,7 +155,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
   const site = w.site;
   const shown = w.sections.some((t) => t.id === tab);
-  const website: Website = { site, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, patch: w.patch, reload: w.retry, reloadUsage: w.retryUsage, announcer: w.announcer, onDeleted: w.onDeleted };
+  const website: Website = { site, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, patch: w.patch, reload: w.retry, reloadUsage: w.retryUsage, reloadBackups: w.retryBackups, announcer: w.announcer, onDeleted: w.onDeleted };
 
   return <WebsiteContext.Provider value={website}>
     <div className="flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
@@ -346,7 +347,7 @@ function TabBody({ testId, children }: { testId: string; children: ReactNode }) 
 // look ends in a step its reader can take: a tab to open, or, for a
 // customer where only an admin can act, that its host can.
 export function WebsiteOverviewTab() {
-  const { site, usage, usageFailed, backups, backupsFailed, backupsReading } = useWebsiteContext();
+  const { site, usage, usageFailed, backups, backupsFailed, backupsReading, reloadUsage, reloadBackups } = useWebsiteContext();
   const { viewer } = useShell();
   const hostName = useHostName();
   const ids = useId();
@@ -421,7 +422,7 @@ export function WebsiteOverviewTab() {
       </section>
     </div>
     {!partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use") && <ResourceUseSection key={site.account_id} accountId={site.account_id} />}
-    {canCheckUpdates && <WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} />}
+    {canCheckUpdates && <WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} onEnded={() => { reloadUsage(); reloadBackups(); }} />}
     <DetailsSection />
   </TabBody>;
 }

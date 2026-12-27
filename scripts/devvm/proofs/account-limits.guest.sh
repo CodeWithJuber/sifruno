@@ -99,7 +99,7 @@ has_limits() { # has_limits JSON PROCESSES MEMORY_MIB CPU_PERCENT IO_MIB_PER_SEC
   printf '%s' "$1" | python3 -c "import json,sys; d=json.load(sys.stdin); l=d.get('account', d).get('limits'); sys.exit(0 if l == {'processes': $2, 'memory_mib': $3, 'cpu_percent': $4, 'io_mib_per_second': $5, 'iops': $6} else 1)"
 }
 start_broker() {
-  systemctl stop sifruno-broker-proof 2>/dev/null
+  systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
   systemctl reset-failed sifruno-broker-proof 2>/dev/null
   systemd-run --quiet --unit sifruno-broker-proof --collect \
     "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"

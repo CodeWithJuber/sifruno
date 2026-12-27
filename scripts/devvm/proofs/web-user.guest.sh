@@ -43,7 +43,7 @@ acl_users() { getfacl -n --omit-header --absolute-names "$1" 2>/dev/null | grep 
 installer_user() { bash -c 'SIFRUNO_INSTALL_FUNCTIONS_ONLY=1 . "$0" && ols_worker' "$BIN/install.sh"; }
 worker_users() { ps -o user= -C litespeed,openlitespeed,lshttpd --sort user | sort | uniq -c | paste -sd ';' | tr -s ' '; }
 start_broker() { # start_broker WEB_USER
-  systemctl stop sifruno-broker-proof 2>/dev/null
+  systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
   systemctl reset-failed sifruno-broker-proof 2>/dev/null
   local since
   since="$(date '+%F %T')"

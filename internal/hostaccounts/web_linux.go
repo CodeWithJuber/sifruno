@@ -202,6 +202,74 @@ func (n *linuxSystem) RemoveSiteCache(ctx context.Context, id string) error {
 	return removeTreeAt(ctx, int(root.Fd()), olsweb.NamePrefix+siteName(id), 0)
 }
 
+// EmptySiteCache removes the pages in a live site's LSCache store, so the
+// site makes each one again. OpenLiteSpeed looks at a page's file before it
+// serves it, at most once a second, and takes a missing one as not cached; a
+// page it is still writing (.tmp) is then not kept either
+// (src/modules/cache/dirhashcachestore.cpp at v1.9.6: isChanged,
+// getCacheEntry, renameDiskEntry). The store's folders stay, and so do the
+// server's own files in it, whose names start with a dot (.cacheman.shm,
+// .cacheman.lock): the running server has them open.
+func (n *linuxSystem) EmptySiteCache(ctx context.Context, id string) error {
+	if ctx == nil || ctx.Err() != nil {
+		return ErrUnavailable
+	}
+	if !idPattern.MatchString(id) {
+		return ErrInvalid
+	}
+	if authority(olsweb.CacheRoot) != nil {
+		return ErrUnavailable
+	}
+	root, e := openRootDir(olsweb.CacheRoot)
+	if e != nil {
+		return e
+	}
+	defer root.Close()
+	return emptyStoreAt(ctx, int(root.Fd()), olsweb.NamePrefix+siteName(id), 0)
+}
+
+// emptyStoreAt removes what is not a directory in the directory name and
+// below it, but for names that start with a dot. As in removeTreeAt every
+// directory is opened relative to its parent's handle without following a
+// link, and a link is removed itself. A name that is not there is no error.
+func emptyStoreAt(ctx context.Context, parent int, name string, depth int) error {
+	if ctx.Err() != nil || depth > maxTreeDepth || name == "" || name == "." || name == ".." || strings.ContainsRune(name, '/') {
+		return ErrUnavailable
+	}
+	fd, e := unix.Openat(parent, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if errors.Is(e, unix.ENOENT) {
+		return nil
+	}
+	if e != nil {
+		return ErrUnavailable
+	}
+	dir := os.NewFile(uintptr(fd), name)
+	defer dir.Close()
+	for {
+		names, e := dir.Readdirnames(1024)
+		for _, child := range names {
+			if strings.HasPrefix(child, ".") {
+				continue
+			}
+			switch e := unix.Unlinkat(fd, child, 0); {
+			case e == nil, errors.Is(e, unix.ENOENT):
+			case errors.Is(e, unix.EISDIR):
+				if e := emptyStoreAt(ctx, fd, child, depth+1); e != nil {
+					return e
+				}
+			default:
+				return ErrUnavailable
+			}
+		}
+		if errors.Is(e, io.EOF) {
+			return nil
+		}
+		if e != nil {
+			return ErrUnavailable
+		}
+	}
+}
+
 // removeTreeAt removes name in the directory parent and, when it is a
 // directory, everything in it. A file or a link is removed by name with
 // unlinkat; a directory (unlinkat answers EISDIR) is opened relative to its

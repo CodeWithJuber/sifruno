@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A restore no longer leaves pages from before it in the page cache.** After
+  a restore of the database alone, visitors went on getting the page as it
+  was before the restore, for up to a week, because the web server does not
+  see that the database changed. Every restore of a live website now empties
+  that website's page cache. Affects v0.9.0 and earlier. Needs human review:
+  the root broker.
+
 ## [0.9.0] - 2026-12-27
 
 A security release. Two faults that were found by review, each needing a

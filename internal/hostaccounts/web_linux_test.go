@@ -509,6 +509,73 @@ func TestRemoveTreeAtFollowsNoLink(t *testing.T) {
 	}
 }
 
+// A site's cache store loses its pages, also those being written, and keeps
+// its folders and the running server's own files. A link in it goes itself,
+// and one in the store's own place is refused: what they point at stays.
+func TestEmptyStoreAtKeepsTheStore(t *testing.T) {
+	ctx := context.Background()
+	base := t.TempDir()
+	outside := filepath.Join(base, "outside")
+	cache := filepath.Join(base, "cachedata")
+	hash := filepath.Join(cache, "sifruno-uone", "w994", "7", "9", "b")
+	private := filepath.Join(cache, "sifruno-uone", "w994", "priv", "a")
+	for _, d := range []string{outside, hash, private} {
+		if os.MkdirAll(d, 0755) != nil {
+			t.Fatal("fixture")
+		}
+	}
+	pages := []string{filepath.Join(hash, "79b5e5c52e57e58a"), filepath.Join(hash, "79b5e5c52e57e58b.S"), filepath.Join(hash, "79b5e5c52e57e58c.tmp"), filepath.Join(private, "79b5e5c52e57e58d")}
+	kept := []string{filepath.Join(cache, "sifruno-uone", "w994", ".cacheman.shm"), filepath.Join(cache, "sifruno-uone", "w994", ".cacheman.lock"), filepath.Join(outside, "file")}
+	for _, f := range append(slices.Clone(pages), kept...) {
+		if os.WriteFile(f, []byte("x"), 0644) != nil {
+			t.Fatal("fixture")
+		}
+	}
+	links := map[string]string{filepath.Join(hash, "dir-link"): outside, filepath.Join(hash, "file-link"): filepath.Join(outside, "file")}
+	for link, target := range links {
+		if os.Symlink(target, link) != nil {
+			t.Fatal("fixture")
+		}
+		pages = append(pages, link)
+	}
+	if os.Symlink(outside, filepath.Join(cache, "sifruno-utwo")) != nil {
+		t.Fatal("fixture")
+	}
+	root, e := openRootDir(cache)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer root.Close()
+	for _, name := range []string{"sifruno-uone", "sifruno-uthree"} {
+		if e := emptyStoreAt(ctx, int(root.Fd()), name, 0); e != nil {
+			t.Fatalf("empty %s: %v", name, e)
+		}
+	}
+	for _, page := range pages {
+		if _, e := os.Lstat(page); !os.IsNotExist(e) {
+			t.Fatalf("%s is still there: %v", page, e)
+		}
+	}
+	for _, name := range append(kept, hash, private) {
+		if _, e := os.Lstat(name); e != nil {
+			t.Fatalf("%s went too: %v", name, e)
+		}
+	}
+	for _, bad := range []string{"", ".", "..", "a/b", "sifruno-utwo"} {
+		if emptyStoreAt(ctx, int(root.Fd()), bad, 0) == nil {
+			t.Fatalf("name %q accepted", bad)
+		}
+	}
+	if _, e := os.Lstat(kept[2]); e != nil {
+		t.Fatalf("a file behind a link went: %v", e)
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if emptyStoreAt(gone, int(root.Fd()), "sifruno-uone", 0) == nil {
+		t.Fatal("it went on after its time was up")
+	}
+}
+
 // The broker makes the suspended sites' directory, root's and empty, when it
 // is missing, accepts it as it is, and refuses one that holds anything or
 // that others can write.

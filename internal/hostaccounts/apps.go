@@ -31,8 +31,13 @@ type App struct {
 	PHP []string
 	// Settings are the PHP limits the app needs, set on the website.
 	Settings []PHPSettingInput
-	// MinDiskMiB and MinMemoryMiB are what a website needs to hold and run it.
-	MinDiskMiB, MinMemoryMiB int
+	// MinDiskMiB and MinMemoryMiB are what a website needs to hold and run
+	// it, MinCPUPercent and MinIOMiB what lets its install end well inside
+	// appTimeout.
+	MinDiskMiB, MinMemoryMiB, MinCPUPercent, MinIOMiB int
+	// AdminUserMin and AdminUserMax are the lengths the app's own installer
+	// takes for its admin's name.
+	AdminUserMin, AdminUserMax int
 	// SiteName says the app asks for the website's name.
 	SiteName bool
 	// AdminPath is where the app's admin signs in.
@@ -72,7 +77,8 @@ var apps = []App{
 		Compression: "--gzip", MaxArchive: 48 << 20, MaxUnpacked: 160 << 20, MaxEntries: 20000,
 		PHP:        []string{"8.3", "8.4"},
 		Settings:   []PHPSettingInput{{"memory_limit", "256M"}, {"upload_max_filesize", "32M"}, {"post_max_size", "40M"}, {"max_execution_time", "120"}},
-		MinDiskMiB: 1024, MinMemoryMiB: 256, SiteName: true, AdminPath: "administrator/",
+		MinDiskMiB: 1024, MinMemoryMiB: 256, MinCPUPercent: minLimitCPUPercent, MinIOMiB: minLimitIOMiB,
+		AdminUserMin: 2, AdminUserMax: 30, SiteName: true, AdminPath: "administrator/",
 		secrets: []appSecret{adminSecret, databaseSecret},
 		entry:   "installation/index.php", config: "configuration.php",
 	},
@@ -86,7 +92,10 @@ var apps = []App{
 		Settings: []PHPSettingInput{{"memory_limit", "512M"}, {"upload_max_filesize", "512M"}, {"post_max_size", "512M"}, {"max_execution_time", "3600"}, {"max_input_time", "3600"}},
 		// The archive and the unpacked files are both on disk for a while,
 		// about 1.1 GiB before a single file of the person's.
-		MinDiskMiB: 2048, MinMemoryMiB: 512, AdminPath: "index.php/settings/admin",
+		// Its bzip2 archive is read twice, 23 seconds of one CPU each time
+		// when measured, and about 1 GB is written.
+		MinDiskMiB: 2048, MinMemoryMiB: 512, MinCPUPercent: 25, MinIOMiB: 5,
+		AdminUserMin: 1, AdminUserMax: 60, AdminPath: "index.php/settings/admin",
 		secrets: []appSecret{databaseSecret, adminSecret},
 		entry:   "index.php", restore: true,
 	},
@@ -102,6 +111,13 @@ func AppByID(id string) (App, bool) {
 		return App{}, false
 	}
 	return apps[i], true
+}
+
+// ValidAdminUser reports whether the app takes name for its admin. It is
+// WordPress's rule here without a leading dot: Nextcloud names a folder after
+// its admin and refuses "." and "..", and the names of its own hidden files.
+func (a App) ValidAdminUser(name string) bool {
+	return wpAdminPattern.MatchString(name) && name[0] != '.' && len(name) >= a.AdminUserMin && len(name) <= a.AdminUserMax
 }
 
 // AppDataDir is where an app keeps what people put into it: in the account's
@@ -163,7 +179,7 @@ func validApp(in AppInput, username string) bool {
 	title := !a.SiteName && in.Title == "" || a.SiteName && validText(in.Title, 200) && strings.TrimSpace(in.Title) != ""
 	prefix := username + "_"
 	return ok && title && in.ExpectedRevision != 0 &&
-		wpAdminPattern.MatchString(in.AdminUser) && validAdminEmail(in.AdminEmail) &&
+		a.ValidAdminUser(in.AdminUser) && validAdminEmail(in.AdminEmail) &&
 		validSecret(in.AdminPassword) && validSecret(in.DBPassword) &&
 		wpDBNamePattern.MatchString(in.DBName) && strings.HasPrefix(in.DBName, prefix) && len(in.DBName) > len(prefix) &&
 		wpDBNamePattern.MatchString(in.DBUser) && len(in.DBUser) <= 47 && strings.HasPrefix(in.DBUser, prefix) && len(in.DBUser) > len(prefix)

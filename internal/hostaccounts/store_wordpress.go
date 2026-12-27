@@ -31,7 +31,7 @@ func (s *store) installWordPress(ctx context.Context, id string, in WordPressInp
 	if err == nil {
 		// WordPress's plugins ship .htaccess files that close their
 		// folders: the new site has their rules before the install answers.
-		s.refreshAfterInstall(r, started)
+		s.refreshAfterInstall(r, started, wordpressTimeout)
 	}
 	return result, err
 }
@@ -124,7 +124,7 @@ func (s *store) updateWordPress(ctx context.Context, id string, in UpdateWordPre
 	// stopped update may have written some. Nothing ran when the site's PHP
 	// or WP-CLI was missing, or WordPress is not installed.
 	if !errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrNotWordPress) {
-		s.refreshAfterInstall(r, started)
+		s.refreshAfterInstall(r, started, wordpressUpdateTimeout)
 	}
 	return result, err
 }

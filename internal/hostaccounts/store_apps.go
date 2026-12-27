@@ -31,7 +31,7 @@ func (s *store) installApp(ctx context.Context, id string, in AppInput, actor st
 	}
 	if err == nil {
 		// The apps ship .htaccess files that close their folders.
-		s.refreshAfterInstall(r, started)
+		s.refreshAfterInstall(r, started, appTimeout)
 	}
 	return result, err
 }

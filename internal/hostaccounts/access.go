@@ -54,10 +54,9 @@ var accessBucket = []byte("hostbroker-access-v1")
 // public_html; a check that does not finish keeps the rules the site had.
 const accessCheckTimeout = 30 * time.Second
 
-// afterInstallWait is the longest a WordPress install's answer waits for
-// the check of the new site: the panel waits a minute longer than the
-// install's own limit (wordpressTimeout), and a check that takes longer
-// finishes after the answer.
+// afterInstallWait is the longest an install's answer waits for the check of
+// the new site: the panel waits a minute or more longer than the install's
+// own limit, and a check that takes longer finishes after the answer.
 const afterInstallWait = 45 * time.Second
 
 // maxAccessNotes bounds the notes kept for one website: what LiveRules
@@ -320,16 +319,16 @@ func (s *store) refreshAccess(r record) {
 	}
 }
 
-// refreshAfterInstall is refreshAccess after a WordPress install, whose
-// plugins ship .htaccess files. The install's answer waits for it at most
-// afterInstallWait; a check that takes longer finishes after the answer.
-func (s *store) refreshAfterInstall(r record, started time.Time) {
+// refreshAfterInstall is refreshAccess after an install or an update that may
+// take up to limit, whose files hold .htaccess files. The answer waits for it
+// at most afterInstallWait; a check that takes longer finishes after it.
+func (s *store) refreshAfterInstall(r record, started time.Time, limit time.Duration) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		s.refreshAccess(r)
 	}()
-	wait := min(afterInstallWait, time.Until(started.Add(wordpressTimeout+30*time.Second)))
+	wait := min(afterInstallWait, time.Until(started.Add(limit+30*time.Second)))
 	timer := time.NewTimer(max(wait, 0))
 	defer timer.Stop()
 	select {

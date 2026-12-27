@@ -20,7 +20,8 @@ func TestEveryAppIsWhole(t *testing.T) {
 		if seen[a.ID] || a.ID == "" || a.Name == "" || a.Maker == "" || a.About == "" || a.Version == "" ||
 			a.Compression != "--gzip" && a.Compression != "--bzip2" ||
 			a.MaxArchive <= 0 || a.MaxUnpacked <= a.MaxArchive || a.MaxEntries <= 0 ||
-			len(a.PHP) == 0 || a.MinDiskMiB < 1024 || a.MinMemoryMiB <= 0 || len(a.secrets) != 2 || a.entry == "" || a.AdminPath == "" {
+			len(a.PHP) == 0 || a.MinDiskMiB < 1024 || a.MinMemoryMiB <= 0 || a.MinCPUPercent < minLimitCPUPercent || a.MinCPUPercent > DefaultLimits.CPUPercent ||
+			a.MinIOMiB < minLimitIOMiB || a.MinIOMiB > DefaultLimits.IOMiBPerSecond || a.AdminUserMin < 1 || a.AdminUserMax < a.AdminUserMin || a.AdminUserMax > 60 || len(a.secrets) != 2 || a.entry == "" || a.AdminPath == "" {
 			t.Errorf("%s: entry is not whole: %+v", a.ID, a)
 		}
 		seen[a.ID] = true
@@ -103,6 +104,9 @@ func TestAppInputIsChecked(t *testing.T) {
 		"no name for Joomla":         func(in *AppInput) { in.Title = " " },
 		"a name for Nextcloud":       func(in *AppInput) { in.App = AppNextcloud },
 		"an option as user":          func(in *AppInput) { in.AdminUser = "--help" },
+		"a name Joomla finds short":  func(in *AppInput) { in.AdminUser = "a" },
+		"a name Joomla finds long":   func(in *AppInput) { in.AdminUser = strings.Repeat("a", 31) },
+		"a folder as user":           func(in *AppInput) { in.App, in.Title, in.AdminUser = AppNextcloud, "", ".." },
 		"a short password":           func(in *AppInput) { in.AdminPassword = "short" },
 		"two lines":                  func(in *AppInput) { in.DBPassword = "a long password\nmore" },
 		"another account's database": func(in *AppInput) { in.DBName = "other_wp" },

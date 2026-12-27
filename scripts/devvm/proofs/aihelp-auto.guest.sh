@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs inside the dev VM as root (proof.sh aihelp-auto copies it in).
-#   aihelp-auto.guest.sh prepare WORK DIR PORT TLS_PORT  the stand-in, its certificate, its name
+#   aihelp-auto.guest.sh prepare WORK DIR PORT TLS_PORT DOMAIN...
+#                                            the stand-in, its certificate, its name; DIR is the
+#                                            panel's folder, DOMAIN a website the proof will make
 #   aihelp-auto.guest.sh resolves WORK       the stand-in's name leads to it and nowhere else
 #   aihelp-auto.guest.sh key WORK            print the made-up key
 #   aihelp-auto.guest.sh site WORK LETTER DOMAIN   a page that says what PHP runs with
@@ -19,7 +21,8 @@
 #   aihelp-auto.guest.sh look WORK           start it again; it looks half a minute later
 #   aihelp-auto.guest.sh saved WORK          the panel's record is private and holds no planted word
 #   aihelp-auto.guest.sh check WORK          nothing planted arrived; the key is in no log
-#   aihelp-auto.guest.sh finish WORK         put the server back
+#   aihelp-auto.guest.sh finish WORK DIR     put the server back: this proof's websites, the
+#                                            panel's folder and the stand-in are removed
 # The panel and broker are customer-login.guest.sh's. The stand-in is both the
 # AI service and the receiver of the alerts. It runs in a network namespace of
 # its own at a private address, under a name that ends in .test, so nothing
@@ -33,6 +36,7 @@ NS=sifruno-aiauto
 NEAR=10.213.45.1
 FAR=10.213.45.2
 NAME=ai.proof.test
+TRASH=/home/.sifruno-trash
 fails=0
 
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -51,6 +55,30 @@ errors() { drive log --id "$id" --kind error; }
 # could not look: no words, or a place that is gone or empty.
 absent() { local words="$1" place; shift; [ -s "$words" ] && [ $# -gt 0 ] || return 1; for place; do [ -n "$(find "$place" -type f -size +0 -print -quit 2>/dev/null)" ] || return 1; grep -rqaFf "$words" -- "$place"; [ $? -eq 1 ] || return 1; done; }
 
+# account DOMAIN: the user, id and revision of the website, of a list on stdin.
+account() { python3 -c 'import json,sys
+for a in json.load(sys.stdin):
+    if a["domain"] == sys.argv[1]: print(a["username"], a["id"], a["revision"])' "$1"; }
+# panel_folder DIR: DIR is a folder that a proof made for its panel, by its
+# full name, and not one that somebody's panel uses.
+panel_folder() { [[ "$1" =~ ^/var/lib/sifpanel/customers-[0-9]{8}T[0-9]{6}Z$ ]]; }
+# remove DOMAIN: deletes a website of this proof through the broker.
+remove() {
+  local listed user="" id="" rev="" said
+  listed="$(drive list)" || { fail "the broker says whether the website $1 is there"; return; }
+  read -r user id rev < <(account "$1" <<<"$listed")
+  if [ -z "$rev" ]; then
+    # Never made, when the run stopped before that.
+    if grep -qsF -- " $1" "$work"/website-*; then fail "the website $1 is there to be deleted"; else echo "  the website $1 was not made"; fi
+    return
+  fi
+  if said="$(drive delete --id "$id" --revision "$rev" --reason 'AI help proof done' 2>&1 >/dev/null)"; then pass "the broker deletes the website $1"; else fail "the broker deletes the website $1: $said"; fi
+  check "its Linux user is gone" bash -c "! getent passwd '$user'"
+  # The broker empties its trash by itself, and is stopped after this.
+  for _ in $(seq 60); do [ -e "/home/$user" ] || [ -e "$TRASH/$id" ] || break; sleep 2; done
+  check "and so are its files" test ! -e "/home/$user" -a ! -e "$TRASH/$id"
+}
+
 cmd="${1:-}"
 work="${2:-}"
 case "$work" in /opt/sifruno-proof/aihelp-auto-?*) ;; *) echo "usage: aihelp-auto.guest.sh COMMAND WORK ..." >&2; exit 2 ;; esac
@@ -61,6 +89,7 @@ case "$cmd" in
     install -d -m 0700 "$work"
     cd "$work" || exit 1
     printf '%s %s %s\n' "$dir" "$4" "$5" >panel
+    printf '%s\n' "${@:6}" >domains
     printf 'test-key-not-real-%s\n' "$(made_up)" >key
     cat >standin.py <<'PY'
 import json, re, ssl, sys
@@ -155,9 +184,7 @@ PY
     cat "$work/key"
     ;;
   site)
-    read -r user id < <(drive list | python3 -c 'import json,sys
-for a in json.load(sys.stdin):
-    if a["domain"] == sys.argv[1]: print(a["username"], a["id"])' "$4")
+    read -r user id _ < <(drive list | account "$4")
     [ -n "${id:-}" ] || { fail "the website $4 is there"; exit 1; }
     printf '%s %s %s\n' "$user" "$id" "$4" >"$work/website-$3"
     printf '%s\n' '<?php echo json_encode(["memory_limit" => ini_get("memory_limit"), "max_input_vars" => ini_get("max_input_vars"), "max_execution_time" => ini_get("max_execution_time"), "version" => PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION]);' |
@@ -275,18 +302,25 @@ PHP
     exit "$fails"
     ;;
   finish)
-    [ -d "$work" ] || exit 0
+    dir="${3:-}"
+    panel_folder "$dir" || { echo "not a folder of this proof: $dir" >&2; exit 2; }
+    # Twice is once: the way out of proof.sh calls it again.
+    [ -d "$work" ] || [ -d "$dir" ] || exit 0
     # The panel first: it asks by itself, and is not to look for the name
     # when the stand-in is gone.
     pkill -x sifruno
     for _ in $(seq 60); do pgrep -x sifruno >/dev/null || break; sleep 1; done
+    if [ -s "$work/domains" ]; then
+      while read -r domain; do remove "$domain" </dev/null; done <"$work/domains"
+    fi
     systemctl stop sifruno-broker-proof 2>/dev/null
     ip netns pids "$NS" 2>/dev/null | xargs -r kill
     [ ! -f "$work/hosts.before" ] || cat "$work/hosts.before" >/etc/hosts
     ip netns del "$NS" 2>/dev/null # takes both ends of the link with it
     check "$NAME leads nowhere" bash -c "! getent ahosts '$NAME'"
     check "the network namespace is gone" bash -c "! ip netns list | grep -q '^$NS'"
-    rm -rf -- "$work"
+    rm -rf -- "$work" "$dir"
+    check "this proof's folders are gone" test ! -e "$work" -a ! -e "$dir"
     exit "$fails"
     ;;
   *)

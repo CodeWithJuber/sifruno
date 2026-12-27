@@ -1074,7 +1074,7 @@ GUEST
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     guest="/var/lib/sifpanel/customers-$stamp"
     work="/opt/sifruno-proof/aihelp-auto-$stamp"
-    trap 'if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/aihelp-auto.guest.sh finish $work" || true; rm -rf -- "$stage"' EXIT
+    trap 'if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/aihelp-auto.guest.sh finish $work $guest" || true; rm -rf -- "$stage"' EXIT
     free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
     port="$(free_port)"
     tls_port="$(free_port)"
@@ -1110,6 +1110,7 @@ GUEST
     mkdir -p "$OUT"
     run="$OUT/aihelp-auto-$stamp"
     transcript="$run.txt"
+    # Of this run alone: finish deletes the websites with these names.
     domain="aa$(date +%s | tail -c 6).proof.test"
     second="ab$(date +%s | tail -c 6).proof.test"
     "$HERE/vm.sh" forward "$port" &
@@ -1117,7 +1118,7 @@ GUEST
     "$HERE/vm.sh" forward "$tls_port" &
     tunnel_tls=$!
     {
-      "$stage/guest" prepare "$guest" "$port" "$tls_port" || touch "$stage/failed"
+      "$stage/guest" prepare "$guest" "$port" "$tls_port" "$domain" "$second" || touch "$stage/failed"
       # SSL_CERT_FILE: only this panel trusts the stand-in's certificate.
       "$HERE/vm.sh" ssh "SSL_CERT_FILE=$guest/ca.pem /opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port" || touch "$stage/failed"
       for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
@@ -1126,7 +1127,9 @@ GUEST
       "$stage/guest" check || touch "$stage/failed"
       # Here and not only in the trap, so that the transcript says what was
       # left behind and the proof fails for it.
-      "$stage/guest" finish || touch "$stage/failed"
+      # The panel's folder goes with it, so a failed run shows its log first.
+      [ ! -e "$stage/failed" ] || "$HERE/vm.sh" ssh "tail -n 40 $guest/panel.log" || true
+      "$stage/guest" finish "$guest" || touch "$stage/failed"
     } 2>&1 | tee "$transcript"
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]

@@ -87,7 +87,7 @@ The installer's part is the same on a real server, and [the installation guide](
 
 For the proofs only, `provision.sh` then:
 
-- moves Apache to loopback port 8080, so the migrate-verify proof can start it next to OpenLiteSpeed. The installed panel listens on 127.0.0.1:8080 too, so the two cannot run at once;
+- moves Apache to loopback port 8008, so the migrate-verify proof can start it next to OpenLiteSpeed and the installed panel;
 - creates `/opt/sifruno-proof`, where `proof.sh` copies each proof's programs;
 - installs Let's Encrypt's test CA Pebble (pinned release and checksums) and its DNS test server as the `pebble` and `pebble-challtestsrv` units, off at boot: the DNS server answers 127.0.0.1 for every name, and Pebble's ACME directory is `https://127.0.0.1:14000/dir`, served with a certificate from `/etc/pebble/api-ca.pem`. Pebble makes a new issuing CA at every start; fetch it from `https://127.0.0.1:15000/roots/0`.
 

@@ -733,6 +733,27 @@ func TestMoveFailuresSayToMoveAgain(t *testing.T) {
 	}
 }
 
+// The mail server's own name is no website's: a move and the wizard say so,
+// and do not try other account names.
+func TestTheMailServersNameIsNoWebsites(t *testing.T) {
+	refuse := func(context.Context) error { return hostaccounts.ErrMailHostName }
+	m := newMigrationFixture(t)
+	m.acc.createFn = refuse
+	e := m.migrate(t).Error
+	if e == nil || !strings.HasPrefix(e.Why, "shop.example.test is the name of this server's mail server") || !strings.HasPrefix(e.Next, "Move another website") {
+		t.Fatalf("a move: %+v", e)
+	}
+	f := newFixture(t)
+	f.acc.createFn = refuse
+	e = f.runJob(t, input("example.com")).Error
+	if e == nil || !strings.HasPrefix(e.Why, "example.com is the name of this server's mail server") || e.Next != "Use another domain for the website." {
+		t.Fatalf("the wizard: %+v", e)
+	}
+	if n := strings.Count(strings.Join(f.acc.calls, ","), "create "); n != 1 {
+		t.Fatalf("%d tries: %q", n, f.acc.calls)
+	}
+}
+
 // A comparison that finds differences says so in plain words, with the
 // next step; one that matches says nothing more.
 func TestVerifyDifferencesSayWhatToDo(t *testing.T) {

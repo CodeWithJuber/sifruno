@@ -132,7 +132,7 @@ function customerPage(host: HostFacts): EmailPage {
         id: "email-here",
         heading: "What this panel does for email",
         blocks: [
-          { kind: "p", text: "This panel does not create mailboxes, forwarders or webmail, and it has no email settings to change.", testId: "email-no-mailboxes" },
+          { kind: "p", text: "This panel does not create mailboxes or forwarders, and it has no email settings to change.", testId: "email-no-mailboxes" },
           { kind: "p", text: "You read and send email where you do today, with the same addresses and passwords.", testId: "email-keep-using" },
           { kind: "p", text: `If your mailboxes are with your old host, they end when that hosting account is closed. Move them to an email provider before then, and ask your old host, or ${hostLabel(nameOf(host))} if they moved your website, when it closes.`, testId: "email-old-host-closes" },
         ],
@@ -198,7 +198,7 @@ function adminPage(host: HostFacts): EmailPage {
         id: websiteEmail.admin.section,
         heading: "What this server does for email",
         blocks: [
-          { kind: "p", text: "The panel's screens do not create mailboxes, forwarders or webmail, and have no email settings.", testId: "email-no-mailboxes" },
+          { kind: "p", text: "The panel's screens do not create mailboxes or forwarders, and have no email settings.", testId: "email-no-mailboxes" },
           // main.go: the WHM API server with mailhost; customer-routes.json: /json-api/ adminOnly.
           { kind: "p", text: "The older cPanel-compatible API (WHM API 1), for admins only, still answers its email calls and keeps what they create in the panel's own files. Nothing connects them to a mail server, so a mailbox made that way receives no mail.", testId: "email-whm-api" },
           // install.sh: PACKAGES, firewall_wanted, step_firewall.

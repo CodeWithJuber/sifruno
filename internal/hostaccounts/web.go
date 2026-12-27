@@ -27,6 +27,9 @@ type WebOptions struct {
 	// case, each once counting its www. form). Port 80 serves them for the
 	// panel's certificate challenges only (olsweb.Server.ChallengeHosts).
 	PanelHosts []string
+	// WebmailHost is the mail server's own name when webmail runs there, or
+	// "" (olsweb.Server.WebmailHost).
+	WebmailHost string
 }
 
 // ValidPanelHosts reports whether hosts may be WebOptions.PanelHosts: at
@@ -229,8 +232,8 @@ func webServer(sites []olsweb.Site) olsweb.Server {
 	}, Sites: sites}
 }
 
-// anyCertificate reports whether a site list renders the HTTPS listener,
-// which needs the listener's own certificate on disk: a site has its own
+// anyCertificate reports whether a site list renders the HTTPS listener (as
+// webmail does without one), which needs the listener's own certificate on disk: a site has its own
 // certificate, or temporary https.
 func anyCertificate(sites []olsweb.Site) bool {
 	for _, s := range sites {

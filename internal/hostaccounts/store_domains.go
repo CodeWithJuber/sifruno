@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -99,6 +100,10 @@ func (s *store) setSiteDomains(ctx context.Context, id string, in SiteDomainsInp
 	for _, alias := range want.Aliases {
 		if domainTaken(items, id, alias) {
 			return SiteDomainsResult{}, ErrDomainTaken
+		}
+		// One that has the mail server's name already keeps it.
+		if s.webmailName(alias) && !slices.Contains(recordSiteDomains(r).Aliases, alias) {
+			return SiteDomainsResult{}, ErrMailHostName
 		}
 	}
 	// An unchanged set changes nothing; SetWeb repairs a drifted config.

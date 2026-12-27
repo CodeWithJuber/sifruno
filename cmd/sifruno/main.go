@@ -92,6 +92,7 @@ func run() error {
 	backupRoot := flag.String("backup-root", "", "Backup archive root; empty disables the backup surface")
 	httpsListen := flag.String("https-listen", "", "Optional HTTPS address for the panel beyond loopback, e.g. 0.0.0.0:2083; admins and customers sign in there with a password and code, the access key does not work there")
 	mailHost := flag.String("mail-host", "", "Host name of this server's mail server (install.sh --email): with --acme-email and --accounts-socket the panel gets its Let's Encrypt certificate and renews it")
+	webmail := flag.Bool("webmail", false, "Webmail runs at https://MAIL_HOST/ (install.sh --email); needs --mail-host")
 	panelHosts := flag.String("panel-host", "", "Comma-separated host names or IPs the HTTPS listener answers for; required with --https-listen")
 	tlsCert := flag.String("tls-cert", "", "Certificate chain for --https-listen; without it a self-signed certificate is kept in the state directory")
 	tlsKey := flag.String("tls-key", "", "Private key for --tls-cert")
@@ -482,6 +483,9 @@ func run() error {
 	// phpMyAdmin's sign-in script through a one-time code on a Unix socket
 	// only its PHP user is answered on, and phpMyAdmin's own HTTPS origin,
 	// which proxies to its listener and serves nothing of the panel's.
+	if *webmail && *mailHost == "" {
+		return errors.New("--webmail needs --mail-host: webmail runs at the mail server's own name, https://MAIL_HOST/")
+	}
 	var pma *phpmyadmin.Service
 	var pmaListener, pmaOriginListener net.Listener
 	var pmaServer *http.Server
@@ -624,7 +628,7 @@ func run() error {
 			fmt.Fprintln(os.Stderr, "automatic Git deploys: off, websites are deployed by hand only:", listErr)
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.

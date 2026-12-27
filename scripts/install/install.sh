@@ -112,6 +112,49 @@ readonly PMA_VHOST=sifruno_phpmyadmin
 readonly PMA_OLS_CONF="$LSWS/conf/sifruno-phpmyadmin.conf"
 readonly PMA_VHCONF_DIR="$LSWS/conf/vhosts/$PMA_VHOST"
 readonly PMA_LOG_DIR="$LSWS/logs/$PMA_VHOST"
+# Webmail, with --email: Roundcube at the mail server's own name. The pins
+# are the trust root, as phpMyAdmin's: of the download, and of the unpacked
+# tree without what webmail_files leaves out (webmail_tree_sha256).
+#
+# They were made on 2026-12-26 from a tarball with a good OpenPGP signature
+# of "Roundcube Developers <devs@roundcube.net>", primary key fingerprint
+# F3E4C04BB3DB5D4215C45F7F5AB2BAA141C4F7D5. To check them again, in an empty
+# folder:
+#   base=https://github.com/roundcube/roundcubemail/releases/download/1.7.7/roundcubemail-1.7.7-complete.tar.gz
+#   curl -fsSLO "$base" && curl -fsSLO "$base.asc"
+#   curl -fsSL https://roundcube.net/download/pubkey.asc | gpg --import
+#   gpg --verify roundcubemail-1.7.7-complete.tar.gz.asc roundcubemail-1.7.7-complete.tar.gz
+#     (expect a good signature and the fingerprint above)
+#   sha256sum roundcubemail-1.7.7-complete.tar.gz
+#     (must equal WEBMAIL_TARBALL_SHA256)
+#   mkdir tree && tar -xzf roundcubemail-1.7.7-complete.tar.gz -C tree --strip-components=1 --no-same-owner --no-same-permissions
+#   rm -rf tree/installer tree/public_html/installer.php
+#   (cd tree/plugins && ls | grep -vxE 'archive|filesystem_attachments|jqueryui|markasjunk|zipdownload' | xargs rm -rf)
+#   (cd tree && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
+#     (must equal WEBMAIL_TREE_SHA256)
+readonly WEBMAIL_VERSION=1.7.7
+readonly WEBMAIL_TARBALL_SHA256=cc9358a27cda7b3e62c4b6758897bc0f132fe58420d02b2e842be7e10a1dd3fb
+readonly WEBMAIL_TREE_SHA256=1505f5a3d3718ed0440b7dca8f3c08b633a350420a6b925968537e51199aa661
+# The plugins that work without more setup; Roundcube itself needs
+# filesystem_attachments and jqueryui.
+readonly WEBMAIL_PLUGINS=(archive filesystem_attachments jqueryui markasjunk zipdownload)
+# Sifruno's own files in the release's webmail folder (webmail_own_files).
+readonly WEBMAIL_OWN_FILES=(config.inc.php forget.php database.php
+  sifruno_signin/sifruno_signin.php sifruno_signin/attempts.php sifruno_signin/localization/en_US.inc)
+readonly WEBMAIL_DIR="$PREFIX/webmail"
+readonly WEBMAIL_USER=sifwebmail
+readonly WEBMAIL_STATE=/var/lib/sifruno-webmail
+# The mail host's name, Roundcube's secret, and the mail server's public
+# certificate, mail-cert.pem, which the broker writes.
+readonly WEBMAIL_ETC=/etc/sifruno/webmail
+# While this is there, webmail's pages say that it is being updated.
+readonly WEBMAIL_PAUSED="$WEBMAIL_ETC/paused"
+readonly WEBMAIL_VHOST=sifruno_webmail
+readonly WEBMAIL_OLS_CONF="$LSWS/conf/sifruno-webmail.conf"
+readonly WEBMAIL_VHCONF_DIR="$LSWS/conf/vhosts/$WEBMAIL_VHOST"
+readonly WEBMAIL_LOG_DIR="$LSWS/logs/$WEBMAIL_VHOST"
+readonly WEBMAIL_CLEAN_UNIT=sifruno-webmail-clean
+readonly WEBMAIL_PHP="$LSWS/lsphp83/bin/php"
 # systemd makes it for the panel (RuntimeDirectory); phpMyAdmin's sign-in
 # script redeems its codes on the socket inside.
 readonly PANEL_RUN=/run/sifruno-panel
@@ -239,11 +282,13 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
                       port on 127.0.0.1 only, and with firewalld running,
                       the four ports opened in its default zone. It needs
                       --mail-host and 2 GB of memory, and stops when another
-                      mail server holds one of the ports.
+                      mail server holds one of the ports. Webmail (Roundcube)
+                      comes with it, at https:// and the mail host.
   --mail-host NAME    with --email, the mail server's own host name, such as
                       mail.example.com: what other mail servers and mail
                       apps connect to. Point it at this server, and have
                       your provider set the address's reverse name to it.
+                      With one of the --panel-host names there is no webmail.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -909,7 +954,7 @@ preflight_email() {
     echo "Email hosting: not installed (it needs --email)"
     if [ -d "$MAIL_ETC" ] && [ -e "$UNIT_DIR/$STALWART_UNIT" ]; then
       warn "This server hosts email, but this run has no --email." \
-        "The mail server keeps running, but the panel no longer knows its host name, so it stops renewing the mail certificate, and updates from the panel leave email out." \
+        "The mail server keeps running, but the panel no longer knows its host name, so it stops renewing the mail certificate, webmail closes, and updates from the panel leave email out." \
         "Run this again with --email --mail-host NAME, unless you are ending email hosting here."
     fi
     return 0
@@ -957,6 +1002,51 @@ preflight_email() {
     echo "ok: $total MiB of memory, $free MiB available"
   fi
   preflight_mail_dns
+  preflight_webmail
+}
+
+# webmail_on: whether this server gets webmail: with --email, at a name that
+# is not the panel's. Browsers send a name's cookies to all its ports, so at
+# the panel's name they would send webmail the panel's sign-in cookie.
+webmail_on() {
+  [ "$EMAIL" = yes ] && [[ ",${PANEL_HOST,,}," != *",$MAIL_HOST,"* ]]
+}
+
+webmail_off_words() {
+  echo "Webmail: not installed, because the mail server's name $MAIL_HOST is also the panel's (--panel-host), and browsers would send the panel's sign-in cookie to webmail as well. To get webmail, give the mail server a name of its own, such as --mail-host mail.example.com."
+}
+
+preflight_webmail() {
+  local conf="$LSWS/conf/sifruno.conf" vhost installed
+  if ! webmail_on; then
+    webmail_off_words
+    return 0
+  fi
+  # A name and its www. form are one to the web server; the broker's own
+  # vhosts for the panel and for webmail are not websites.
+  vhost=""
+  if [ -r "$conf" ]; then
+    vhost="$(awk -v host="${MAIL_HOST#www.}" -v own="$WEBMAIL_VHOST" '
+      $1 == "map" && $2 != "sifruno-panel" && $2 != own {
+        for (i = 3; i <= NF; i++) { d = $i; sub(/,$/, "", d); sub(/^www\./, "", d); if (d == host) { print $2; exit } } }' "$conf")"
+  fi
+  if [ -n "$vhost" ]; then
+    warn "--mail-host $MAIL_HOST is also the domain of a website on this server (OpenLiteSpeed vhost $vhost)." \
+      "The website keeps that name on ports 80 and 443, so webmail does not open there." \
+      "Move that website to another domain, or give the mail server another name. The install goes on."
+    return 0
+  fi
+  installed="$(webmail_installed)"
+  if version_newer "$installed" "$WEBMAIL_VERSION"; then
+    echo "ok: webmail stays Roundcube $installed, which is newer than this release's $WEBMAIL_VERSION"
+  else
+    echo "ok: webmail opens at https://$MAIL_HOST/"
+  fi
+}
+
+# version_newer A B: whether version A is newer than B.
+version_newer() {
+  [ -n "$1" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort -V | tail -n 1)" = "$1" ]
 }
 
 # preflight_mail_dns looks up, in DNS only, what other mail servers look at:
@@ -1029,7 +1119,7 @@ verify_release() {
     "Every file the installer copies must be a verified one." \
     "Unpack the release tarball into an empty folder and run its install.sh."
   for name in "${PROGRAMS[@]/#/bin/}" ui/index.html phpmyadmin/config.inc.php phpmyadmin/sifruno-signon.php \
-    email/stalwart-setup.py email/stalwart-backups; do
+    email/stalwart-setup.py email/stalwart-backups "${WEBMAIL_OWN_FILES[@]/#/webmail/}"; do
     [ -f "$HERE/$name" ] || die "The release has no $name." \
       "The release is incomplete." \
       "Build it again with scripts/install/build-release.sh."
@@ -1052,10 +1142,13 @@ ensure_dir() { # ensure_dir OWNER GROUP MODE PATH
 }
 
 relabel() { # relabel PATH...: restore the default SELinux labels
-  local out
+  local out lines
   out="$(restorecon -v "$@" 2>&1)" || true
   if [ -n "$out" ]; then
-    printf '%s\n' "$out"
+    # It has a line for each file of a folder that was just unpacked.
+    lines="$(wc -l <<<"$out")"
+    head -n 5 <<<"$out"
+    [ "$lines" -le 5 ] || echo "and $((lines - 5)) more like these"
     changed "SELinux labels restored on: $*"
   fi
 }
@@ -1962,58 +2055,74 @@ RewriteRule ^/?(config\.inc\.php|composer\.(json|lock)|package\.json|yarn\.lock|
 CONF
 }
 
-# phpMyAdmin's OpenLiteSpeed config: the fragment, its vhost, the include
-# line in httpd_config.conf (backup first), a config test that puts the old
-# files back on a new error, and a graceful reload.
-pma_openlitespeed() {
-  local include="include $PMA_OLS_CONF" conf_owner log_owner work before after added name has_include=no
+# ols_own_vhost WHAT CONF VHCONF_DIR LOG_DIR SERVER VHOST: puts a vhost of the
+# installer's own in place: the server-level fragment SERVER, its vhost VHOST,
+# the include line in httpd_config.conf (backup first), a config test that
+# puts the old files back on a new error, and a graceful reload.
+ols_own_vhost() {
+  local what="$1" conf="$2" vhconf_dir="$3" log_dir="$4" include="include $2"
+  local conf_owner log_owner work before after added name has_include=no
   conf_owner="$(stat -c '%U %G' "$LSWS/conf")"
   log_owner="$(stat -c '%U %G' "$LSWS/logs")"
   # Folders as the broker makes a site's: the owner of their parent, 0750.
-  ensure_dir "${conf_owner% *}" "${conf_owner#* }" 0750 "$PMA_VHCONF_DIR"
-  ensure_dir "${log_owner% *}" "${log_owner#* }" 0750 "$PMA_LOG_DIR"
+  ensure_dir "${conf_owner% *}" "${conf_owner#* }" 0750 "$vhconf_dir"
+  ensure_dir "${log_owner% *}" "${log_owner#* }" 0750 "$log_dir"
+  # A run that was cut off after it wrote these files and before the web
+  # server accepted them left this mark. The line goes out again, so that the
+  # test below still compares with a config without it.
+  if [ -e "$conf.untested" ]; then
+    sed -i "\\|^$include\$|d" "$OLS_CONF"
+  fi
   grep -qxF "$include" "$OLS_CONF" && has_include=yes
   work="$(mktemp -d)"
-  pma_ols_server > "$work/server.conf"
-  pma_ols_vhost > "$work/vhconf.conf"
-  if [ ! -L "$PMA_OLS_CONF" ] && [ ! -L "$PMA_VHCONF_DIR/vhconf.conf" ] &&
-    cmp -s "$work/server.conf" "$PMA_OLS_CONF" && cmp -s "$work/vhconf.conf" "$PMA_VHCONF_DIR/vhconf.conf" && [ "$has_include" = yes ]; then
+  printf '%s\n' "$5" > "$work/server.conf"
+  printf '%s\n' "$6" > "$work/vhconf.conf"
+  if [ ! -L "$conf" ] && [ ! -L "$vhconf_dir/vhconf.conf" ] &&
+    cmp -s "$work/server.conf" "$conf" && cmp -s "$work/vhconf.conf" "$vhconf_dir/vhconf.conf" && [ "$has_include" = yes ]; then
     rm -rf -- "$work"
     return 0
   fi
   before="$(ols_test_errors)"
-  for name in "$PMA_OLS_CONF" "$PMA_VHCONF_DIR/vhconf.conf"; do
+  for name in "$conf" "$vhconf_dir/vhconf.conf"; do
     if [ -e "$name" ]; then cp -a -- "$name" "$name.old"; fi
   done
   [ -n "$OLS_BACKUP" ] || OLS_BACKUP="$(backup_file "$OLS_CONF")"
   cp -a -- "$OLS_CONF" "$OLS_CONF.old"
-  install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/server.conf" "$PMA_OLS_CONF.new"
-  install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/vhconf.conf" "$PMA_VHCONF_DIR/vhconf.conf.new"
+  : > "$conf.untested"
+  install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/server.conf" "$conf.new"
+  install -o "${conf_owner% *}" -g "${conf_owner#* }" -m 0600 "$work/vhconf.conf" "$vhconf_dir/vhconf.conf.new"
   rm -rf -- "$work"
-  mv -f -- "$PMA_OLS_CONF.new" "$PMA_OLS_CONF"
-  mv -f -- "$PMA_VHCONF_DIR/vhconf.conf.new" "$PMA_VHCONF_DIR/vhconf.conf"
+  mv -f -- "$conf.new" "$conf"
+  mv -f -- "$vhconf_dir/vhconf.conf.new" "$vhconf_dir/vhconf.conf"
   if [ "$has_include" = no ]; then
     printf '%s\n' "$include" >> "$OLS_CONF"
   fi
-  relabel "$PMA_OLS_CONF" "$PMA_VHCONF_DIR" "$PMA_VHCONF_DIR/vhconf.conf" "$PMA_LOG_DIR" "$OLS_CONF"
+  relabel "$conf" "$vhconf_dir" "$vhconf_dir/vhconf.conf" "$log_dir" "$OLS_CONF"
   after="$(ols_test_errors)"
   added="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
   if [ -n "$added" ]; then
     mv -f -- "$OLS_CONF.old" "$OLS_CONF"
-    for name in "$PMA_OLS_CONF" "$PMA_VHCONF_DIR/vhconf.conf"; do
+    for name in "$conf" "$vhconf_dir/vhconf.conf"; do
       if [ -e "$name.old" ]; then mv -f -- "$name.old" "$name"; else rm -f -- "$name"; fi
     done
+    rm -f -- "$conf.untested"
     relabel "$OLS_CONF"
     printf '%s\n' "$added" | sed 's/^/  openlitespeed -t:/' >&2
-    die "OpenLiteSpeed's config test reports a new error with phpMyAdmin's vhost, so the installer put the old files back." \
+    die "OpenLiteSpeed's config test reports a new error with $what, so the installer put the old files back." \
       "The installer changes OpenLiteSpeed's config only when OpenLiteSpeed accepts the result; the errors are above." \
       "Fix what they name, check with $LSWS/bin/openlitespeed -t, then run this again."
   fi
-  rm -f -- "$OLS_CONF.old" "$PMA_OLS_CONF.old" "$PMA_VHCONF_DIR/vhconf.conf.old"
+  rm -f -- "$OLS_CONF.old" "$conf.old" "$vhconf_dir/vhconf.conf.old"
   if systemctl is-active --quiet lsws; then
     systemctl reload lsws
   fi
-  changed "OpenLiteSpeed: phpMyAdmin's vhost and its listener on $PMA_LISTEN ($PMA_OLS_CONF, included from $OLS_CONF; backup: $OLS_BACKUP)"
+  rm -f -- "$conf.untested"
+  changed "OpenLiteSpeed: $what ($conf, included from $OLS_CONF; backup: $OLS_BACKUP)"
+}
+
+pma_openlitespeed() {
+  ols_own_vhost "phpMyAdmin's vhost and its listener on $PMA_LISTEN" "$PMA_OLS_CONF" "$PMA_VHCONF_DIR" "$PMA_LOG_DIR" \
+    "$(pma_ols_server)" "$(pma_ols_vhost)"
 }
 
 step_phpmyadmin() {
@@ -2910,6 +3019,432 @@ step_stalwart_start() {
   echo "The mail server listens on $(printf '%s\n' "${MAIL_PORTS[@]}" | join_words) as $STALWART_USER; $STALWART_API_LISTEN takes the broker's certificate and key, and nobody without them"
 }
 
+# ------------------------------------------------------------------ webmail
+
+# The Roundcube version in the webmail folder, or nothing.
+webmail_installed() {
+  sed -n "s/^define('RCMAIL_VERSION', '\([0-9.]*\)');.*/\1/p" "$WEBMAIL_DIR/program/include/iniset.php" 2>/dev/null || true
+}
+
+# The sha256 of Roundcube's own files in DIR, Sifruno's left out, as for
+# phpMyAdmin (pma_tree_sha256).
+webmail_tree_sha256() { # webmail_tree_sha256 DIR
+  (cd "$1" && find . \( -path ./config/config.inc.php -o -path ./sifruno -o -path ./plugins/sifruno_signin \) -prune -o -type f -print0 |
+    LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+}
+
+webmail_user() {
+  local uid
+  if ! id "$WEBMAIL_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir "$WEBMAIL_STATE" --no-create-home --shell /usr/sbin/nologin "$WEBMAIL_USER"
+    changed "system user $WEBMAIL_USER created for webmail's PHP"
+  fi
+  uid="$(id -u "$WEBMAIL_USER")"
+  if [ "$uid" -eq 0 ] || { [ "$uid" -ge 20000 ] && [ "$uid" -le 60000 ]; } || [ "$(id -G "$WEBMAIL_USER")" != "$(id -g "$WEBMAIL_USER")" ]; then
+    die "The user $WEBMAIL_USER (ID $uid, groups: $(id -Gn "$WEBMAIL_USER")) cannot run webmail." \
+      "Webmail's PHP runs as its own system user: not root, outside the hosting accounts' IDs 20000 to 60000, and in no other group, so it can open no website's files." \
+      "Remove that user, or give it only its own group, then run this again."
+  fi
+}
+
+# Webmail's folders, the mail host's name and Roundcube's secret.
+webmail_settings() {
+  local folder name key="$WEBMAIL_ETC/des_key"
+  ensure_dir root "$WEBMAIL_USER" 0750 "$WEBMAIL_ETC"
+  if [ ! -s "$key" ] || [ -L "$key" ]; then
+    # 32 random bytes as hex, never a command argument. It encrypts the
+    # passwords of open sessions, so a new one only ends those.
+    rm -f -- "$key.new"
+    install -o root -g "$WEBMAIL_USER" -m 0640 /dev/null "$key.new"
+    od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > "$key.new"
+    mv -f -- "$key.new" "$key"
+    changed "webmail's secret made in $key"
+  elif [ "$(stat -c '%U:%G %a' "$key")" != "root:$WEBMAIL_USER 640" ]; then
+    chown root:"$WEBMAIL_USER" "$key"
+    chmod 0640 "$key"
+    changed "$key set to root:$WEBMAIL_USER 640"
+  fi
+  name="$(mktemp)"
+  printf '%s\n' "$MAIL_HOST" > "$name"
+  if put_file root "$WEBMAIL_USER" 0640 "$name" "$WEBMAIL_ETC/mail_host"; then
+    changed "webmail's name $MAIL_HOST written in $WEBMAIL_ETC/mail_host"
+  fi
+  rm -f -- "$name"
+  ensure_dir root root 0755 "$WEBMAIL_STATE"
+  for folder in db tmp logs backups; do
+    ensure_dir "$WEBMAIL_USER" "$WEBMAIL_USER" 0700 "$WEBMAIL_STATE/$folder"
+  done
+  relabel "$WEBMAIL_ETC" "$key" "$WEBMAIL_ETC/mail_host" "$WEBMAIL_STATE" "$WEBMAIL_STATE"/{db,tmp,logs,backups}
+}
+
+# Sifruno's files in Roundcube's folder DIR. Answers true when it wrote one.
+webmail_own_files() { # webmail_own_files DIR
+  local file target folder wrote=no
+  for folder in sifruno plugins/sifruno_signin plugins/sifruno_signin/localization; do
+    [ -d "$1/$folder" ] || install -d -o root -g root -m 0755 "$1/$folder"
+  done
+  for file in "${WEBMAIL_OWN_FILES[@]}"; do
+    case "$file" in
+      config.inc.php) target="$1/config/$file" ;;
+      sifruno_signin/*) target="$1/plugins/$file" ;;
+      *) target="$1/sifruno/$file" ;;
+    esac
+    if put_file root root 0644 "$HERE/webmail/$file" "$target"; then wrote=yes; fi
+    # Bash does not stop at an error in a function that an "if" calls.
+    cmp -s "$HERE/webmail/$file" "$target" || die "$target could not be written." \
+      "Webmail does not run safely without each of Sifruno's files (the message above says what went wrong)." \
+      "Check that the disk has room (df -h $1), then run this again."
+  done
+  [ "$wrote" = yes ]
+}
+
+# Makes and brings up to date the databases for the Roundcube in DIR, as
+# webmail's user. Its last line says why when it fails, and then the
+# databases are as they were.
+webmail_database() { # webmail_database DIR
+  local what said line
+  for what in make upgrade; do
+    said="$(cd / && setpriv --reuid="$WEBMAIL_USER" --regid="$WEBMAIL_USER" --clear-groups --no-new-privs \
+      env -i PATH=/usr/bin:/bin "$WEBMAIL_PHP" "$1/sifruno/database.php" "$what")" || return 1
+    while IFS= read -r line; do
+      [ -z "$line" ] || changed "webmail: $line"
+    done <<<"$said"
+  done
+}
+
+# Whether the databases in place are not yet of the Roundcube in DIR.
+webmail_database_old() { # webmail_database_old DIR
+  local file newest=0 schema
+  [ -e "$WEBMAIL_STATE/db/roundcube.db" ] || return 1
+  for file in "$1"/SQL/sqlite/*.sql; do
+    file="$(basename "$file" .sql)"
+    [ "$file" -le "$newest" ] || newest="$file"
+  done
+  schema="$(cd / && setpriv --reuid="$WEBMAIL_USER" --regid="$WEBMAIL_USER" --clear-groups --no-new-privs \
+    env -i PATH=/usr/bin:/bin "$WEBMAIL_PHP" "$1/sifruno/database.php" schema)" || return 0
+  [ "$schema" != "$newest" ]
+}
+
+# Closes webmail for the change of its files and database. A page that is
+# being made gets a few seconds to finish, so nothing it saves is lost.
+webmail_pause() {
+  install -o root -g "$WEBMAIL_USER" -m 0640 /dev/null "$WEBMAIL_PAUSED"
+  sleep 5
+}
+
+webmail_database_failed() { # webmail_database_failed
+  rm -rf -- "$WEBMAIL_DIR.new"
+  rm -f -- "$WEBMAIL_PAUSED"
+  die "Webmail's database could not be made or changed for Roundcube $WEBMAIL_VERSION." \
+    "Roundcube's own program for it failed (its message is above). Webmail's files and its database are as they were before this run." \
+    "Check that the disk has room (df -h $WEBMAIL_STATE), then run this again; if it fails the same way, report it with the installer's output."
+}
+
+# Roundcube's files: root's, read-only, exactly the pinned release. A new
+# release is put together beside the old one, the database is changed on a
+# copy, and both take the old ones' places only when all of it worked.
+webmail_files() {
+  local work plugin from had=no
+  ensure_dir root root 0755 "$PREFIX"
+  if [ -d "$WEBMAIL_DIR" ] && [ ! -L "$WEBMAIL_DIR" ] && [ "$(webmail_tree_sha256 "$WEBMAIL_DIR")" = "$WEBMAIL_TREE_SHA256" ] &&
+    [ -z "$(find "$WEBMAIL_DIR" \( -type l -o ! -user root -o -perm /022 \) -print -quit)" ]; then
+    # Left by a run that was cut off after the new files took its place.
+    rm -rf -- "$WEBMAIL_DIR.old"
+    if webmail_own_files "$WEBMAIL_DIR"; then
+      relabel -R "$WEBMAIL_DIR"
+      changed "Sifruno's files for webmail written in $WEBMAIL_DIR"
+    fi
+    return 0
+  fi
+  from="https://github.com/roundcube/roundcubemail/releases/download/${WEBMAIL_VERSION}/roundcubemail-${WEBMAIL_VERSION}-complete.tar.gz"
+  work="$(mktemp -d)"
+  if ! curl -fsSL -o "$work/roundcube.tar.gz" "$from"; then
+    rm -rf -- "$work"
+    die "Roundcube $WEBMAIL_VERSION could not be downloaded for webmail." \
+      "curl could not fetch $from (its message is above). Nothing of webmail was changed." \
+      "Check the server's connection to github.com, then run this again."
+  fi
+  if [ "$(sha256sum "$work/roundcube.tar.gz" | cut -d' ' -f1)" != "$WEBMAIL_TARBALL_SHA256" ]; then
+    rm -rf -- "$work"
+    die "The download of Roundcube $WEBMAIL_VERSION does not match its pinned sha256." \
+      "The installer uses only the exact file this release was built and tested with. Nothing of webmail was changed." \
+      "Run this again; if it fails the same way, report it with the installer's output."
+  fi
+  mkdir -- "$work/tree"
+  tar -xzf "$work/roundcube.tar.gz" -C "$work/tree" --strip-components=1 --no-same-owner --no-same-permissions
+  # Roundcube's own installer is a web page that shows and writes settings.
+  rm -rf -- "$work/tree/installer" "$work/tree/public_html/installer.php"
+  for plugin in "$work"/tree/plugins/*; do
+    [[ " ${WEBMAIL_PLUGINS[*]} " == *" ${plugin##*/} "* ]] || rm -rf -- "$plugin"
+  done
+  if [ "$(webmail_tree_sha256 "$work/tree")" != "$WEBMAIL_TREE_SHA256" ] || [ -n "$(find "$work/tree" ! -type f ! -type d -print -quit)" ]; then
+    rm -rf -- "$work"
+    die "The unpacked Roundcube $WEBMAIL_VERSION does not match its pinned list of files." \
+      "Webmail runs only the exact files this release was built for. Nothing of webmail was changed." \
+      "Run this again; if it fails the same way, report it with the installer's output."
+  fi
+  rm -rf -- "$WEBMAIL_DIR.new" "$WEBMAIL_DIR.old"
+  mv -- "$work/tree" "$WEBMAIL_DIR.new"
+  rm -rf -- "$work"
+  chown -R root:root "$WEBMAIL_DIR.new"
+  chmod -R u=rwX,go=rX "$WEBMAIL_DIR.new"
+  webmail_own_files "$WEBMAIL_DIR.new" || true
+  if [ -e "$WEBMAIL_DIR" ]; then
+    had=yes
+    webmail_pause
+  fi
+  webmail_database "$WEBMAIL_DIR.new" || webmail_database_failed
+  if [ "$had" = yes ]; then
+    mv -- "$WEBMAIL_DIR" "$WEBMAIL_DIR.old"
+  fi
+  mv -- "$WEBMAIL_DIR.new" "$WEBMAIL_DIR"
+  relabel -R "$WEBMAIL_DIR"
+  rm -f -- "$WEBMAIL_PAUSED"
+  rm -rf -- "$WEBMAIL_DIR.old"
+  changed "webmail: Roundcube $WEBMAIL_VERSION installed in $WEBMAIL_DIR (root's, read-only)"
+}
+
+# The server-level fragment httpd_config.conf includes. It has no listener:
+# the broker maps the mail host to this vhost on its listeners for 80 and 443,
+# while its unit has --webmail-host.
+webmail_ols_server() {
+  cat <<CONF
+# Written by Sifruno's installer (install.sh); a new run puts it back.
+# Webmail (Roundcube). The host broker maps the mail server's name to it.
+
+virtualhost $WEBMAIL_VHOST {
+  vhRoot                  $WEBMAIL_DIR/
+  configFile              $WEBMAIL_VHCONF_DIR/vhconf.conf
+  allowSymbolLink         0
+  enableScript            1
+  restrained              1
+  setUIDMode              2
+  user                    $WEBMAIL_USER
+  group                   $WEBMAIL_USER
+}
+CONF
+}
+
+# Webmail's vhost: Roundcube's public_html alone, with a PHP of its own as
+# $WEBMAIL_USER that is held to webmail's folders and opens no URL as a file
+# (its connections to the mail server are sockets, which that leaves alone).
+# Only index.php and static.php run; every other path is refused. There is no
+# access log: a search and a message's number are in the query string.
+#
+# Every rewrite rule comes after the one for the certificate's challenge,
+# which is answered over plain http; everything else goes to https.
+#
+# The content policy lets Roundcube run (it has scripts in its pages and
+# uses eval) and shows pictures of a message once the reader asks for them.
+# It is added, not set, so the stricter one Roundcube sends with an
+# attachment counts too. It may hold no comma: OpenLiteSpeed splits there.
+webmail_ols_vhost() {
+  cat <<CONF
+# Written by Sifruno's installer (install.sh); a new run puts it back.
+docRoot                   $WEBMAIL_DIR/public_html/
+
+index  {
+  useServer               0
+  indexFiles              index.php
+  autoIndex               0
+}
+
+errorlog $WEBMAIL_LOG_DIR/error.log {
+  useServer               0
+  logLevel                WARN
+  rollingSize             10M
+  keepDays                30
+}
+
+accesslog $WEBMAIL_LOG_DIR/access.log {
+  useServer               2
+}
+
+vhssl  {
+  keyFile                 $STALWART_TLS/mail.pem
+  certFile                $STALWART_TLS/mail.pem
+  certChain               1
+}
+
+extprocessor $WEBMAIL_VHOST {
+  type                    lsapi
+  address                 uds://tmp/lshttpd/$WEBMAIL_VHOST.sock
+  maxConns                8
+  env                     PHP_LSAPI_CHILDREN=8
+  env                     LSAPI_AVOID_FORK=200M
+  initTimeout             60
+  retryTimeout            0
+  persistConn             1
+  respBuffer              0
+  autoStart               2
+  path                    $LSWS/lsphp83/bin/lsphp
+  backlog                 100
+  instances               1
+  runOnStartUp            0
+  extUser                 $WEBMAIL_USER
+  extGroup                $WEBMAIL_USER
+  priority                0
+  memSoftLimit            2047M
+  memHardLimit            2047M
+  procSoftLimit           500
+  procHardLimit           500
+}
+
+scripthandler  {
+  add                     lsapi:$WEBMAIL_VHOST php
+}
+
+phpIniOverride  {
+php_admin_value open_basedir "$WEBMAIL_DIR/:$WEBMAIL_STATE/:$WEBMAIL_ETC/"
+php_admin_value upload_tmp_dir "$WEBMAIL_STATE/tmp"
+php_admin_value sys_temp_dir "$WEBMAIL_STATE/tmp"
+php_admin_flag allow_url_fopen off
+php_admin_value upload_max_filesize 25M
+php_admin_value post_max_size 30M
+php_admin_value memory_limit 256M
+php_admin_value max_execution_time 300
+php_admin_flag display_errors off
+php_admin_flag display_startup_errors off
+php_admin_flag log_errors on
+php_admin_value error_log "$WEBMAIL_STATE/logs/php-error.log"
+}
+
+context /.well-known/acme-challenge/ {
+  location                $ACME_DIR/
+  allowBrowse             1
+  autoIndex               0
+  forceType               text/plain
+  rewrite  {
+    enable                0
+  }
+}
+
+context / {
+  location                \$DOC_ROOT/
+  allowBrowse             1
+  extraHeaders            <<<END_extraHeaders
+Header set X-Content-Type-Options nosniff
+Header set Referrer-Policy same-origin
+Header set X-Robots-Tag noindex
+Header unset X-Powered-By
+Header add Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+  END_extraHeaders
+}
+
+rewrite  {
+  enable                  1
+  autoLoadHtaccess        0
+  rules                   <<<END_rules
+RewriteRule ^/?\.well-known/acme-challenge/ - [L]
+RewriteCond %{HTTPS} !on
+RewriteRule ^/?(.*)$ https://$MAIL_HOST/\$1 [R=301,L]
+RewriteRule (^|/)\. - [F,L]
+RewriteRule ^/?((index\.php)?|static\.php/.+)$ - [L]
+RewriteRule .* - [F,L]
+  END_rules
+}
+CONF
+}
+
+webmail_openlitespeed() {
+  ols_own_vhost "webmail's vhost for $MAIL_HOST" "$WEBMAIL_OLS_CONF" "$WEBMAIL_VHCONF_DIR" "$WEBMAIL_LOG_DIR" \
+    "$(webmail_ols_server)" "$(webmail_ols_vhost)"
+}
+
+# The daily work: a copy of the address books, which exist nowhere else, then
+# Roundcube's own clean-up of ended sessions, caches and deleted entries.
+webmail_clean_service() {
+  cat <<UNIT
+# Written by the Sifruno installer (install.sh); a new run rewrites it.
+[Unit]
+Description=Copy webmail's address books and remove what it no longer needs
+# The installer is changing the database.
+ConditionPathExists=!$WEBMAIL_PAUSED
+
+[Service]
+Type=oneshot
+User=$WEBMAIL_USER
+Group=$WEBMAIL_USER
+ExecStart=$WEBMAIL_PHP $WEBMAIL_DIR/sifruno/database.php daily
+ExecStart=$WEBMAIL_PHP $WEBMAIL_DIR/bin/gc.sh
+ExecStart=$WEBMAIL_PHP $WEBMAIL_DIR/bin/cleandb.sh 7
+Nice=10
+UMask=0077
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=$WEBMAIL_STATE
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+UNIT
+}
+
+webmail_clean_timer() {
+  cat <<UNIT
+# Written by the Sifruno installer (install.sh); a new run rewrites it.
+[Unit]
+Description=Copy webmail's address books and clean up every day at 03:40
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+# A server that was off then makes the copy after its start.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+}
+
+webmail_timer() {
+  local units="$UNITS_WRITTEN" timer="$WEBMAIL_CLEAN_UNIT.timer"
+  # UNITS_WRITTEN restarts the panel and the broker, which these do not need.
+  UNITS_WRITTEN=no
+  write_unit "$WEBMAIL_CLEAN_UNIT.service" "$(webmail_clean_service)"
+  write_unit "$timer" "$(webmail_clean_timer)"
+  [ "$UNITS_WRITTEN" = no ] || systemctl daemon-reload
+  UNITS_WRITTEN="$units"
+  if ! systemctl is-enabled --quiet "$timer" 2>/dev/null; then
+    systemctl enable "$timer"
+    changed "$timer enabled"
+  fi
+  systemctl is-active --quiet "$timer" || systemctl start "$timer"
+}
+
+step_webmail() {
+  local missing installed
+  missing="$(comm -23 <(printf '%s\n' ctype dom fileinfo filter iconv intl json mbstring openssl pdo pdo_sqlite session | sort) \
+    <("$WEBMAIL_PHP" -m | tr '[:upper:]' '[:lower:]' | sort) | join_words)"
+  [ -z "$missing" ] || die "The PHP for webmail lacks: $missing." \
+    "Webmail runs on $WEBMAIL_PHP and keeps its address books in SQLite, so it needs each of these PHP extensions." \
+    "Run dnf reinstall 'lsphp83*', check with $WEBMAIL_PHP -m, then run this again."
+  webmail_user
+  webmail_settings
+  installed="$(webmail_installed)"
+  if version_newer "$installed" "$WEBMAIL_VERSION"; then
+    # After going back to an earlier Sifruno release. The database has the
+    # newer Roundcube's schema, and nothing changes it back.
+    log "Note: webmail stays Roundcube $installed with its database, which is newer than this release's $WEBMAIL_VERSION: an older Roundcube cannot work with it."
+  else
+    webmail_files
+    # The files are right; an older database can be a copy that was put back.
+    if webmail_database_old "$WEBMAIL_DIR"; then webmail_pause; fi
+    webmail_database "$WEBMAIL_DIR" || webmail_database_failed
+  fi
+  # A run that was cut off can have left it.
+  rm -f -- "$WEBMAIL_PAUSED"
+  webmail_openlitespeed
+  webmail_timer
+  echo "Webmail is Roundcube $(webmail_installed), for https://$MAIL_HOST/"
+}
+
 step_acme() {
   # The panel (sifpanel) writes each challenge token here and every vhost
   # the broker renders serves /.well-known/acme-challenge/ from it. One
@@ -3127,6 +3662,9 @@ broker_unit() { # broker_unit CONTROLLER_UID WEB_USER
   # nothing else at them there.
   names="$(broker_panel_names)"
   panel="${names:+ --panel-host $names}"
+  if webmail_on; then
+    panel="$panel --webmail-host $MAIL_HOST"
+  fi
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
 [Unit]
@@ -3185,6 +3723,9 @@ panel_unit() { # panel_unit PHPMYADMIN_UID
   # Encrypt for its certificate.
   if [ "$EMAIL" = yes ]; then
     remote="$remote --mail-host $MAIL_HOST"
+  fi
+  if webmail_on; then
+    remote="$remote --webmail"
   fi
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
@@ -3505,6 +4046,17 @@ TEXT
   copies it to $STALWART_BACKUPS, on this server only: the newest two
   copies stay. Copy that folder to another machine as well.
 TEXT
+  if ! webmail_on; then
+    webmail_off_words
+    return 0
+  fi
+  cat <<TEXT
+Webmail: https://$MAIL_HOST/
+  A mailbox's owner signs in there with the whole address and the mailbox's
+  password. It opens once $MAIL_HOST points here and TCP 80 and 443 are open.
+  Address books are kept only in $WEBMAIL_STATE/db; a daily copy
+  goes to $WEBMAIL_STATE/backups (seven stay). Copy that folder too.
+TEXT
 }
 
 print_first_run() {
@@ -3639,6 +4191,26 @@ print_email_rollback() {
 TEXT
 }
 
+print_webmail_rollback() {
+  if ! webmail_on; then
+    echo " 12. Webmail: not installed (it needs --email and a mail host that is not the panel's name)."
+    return 0
+  fi
+  cat <<TEXT
+ 12. Webmail comes and goes with email (step 11); its certificate is the mail
+     server's. Take the line
+     "include $WEBMAIL_OLS_CONF" out of $OLS_CONF.
+     If Sifruno stays, do that before the installer runs without --email, and
+     run "systemctl restart $BROKER_UNIT" then, so that the web server's
+     config no longer names webmail. Then
+       systemctl disable --now $WEBMAIL_CLEAN_UNIT.timer
+       rm $UNIT_DIR/$WEBMAIL_CLEAN_UNIT.service $UNIT_DIR/$WEBMAIL_CLEAN_UNIT.timer && systemctl daemon-reload
+       rm -f $WEBMAIL_OLS_CONF && rm -rf $WEBMAIL_VHCONF_DIR $WEBMAIL_DIR $WEBMAIL_ETC
+       systemctl reload lsws
+     Address books and settings stay in $WEBMAIL_STATE.
+TEXT
+}
+
 print_rollback() {
   if [ -n "$KEPT_RELEASE" ]; then
     echo "Previous release: $KEPT_RELEASE"
@@ -3710,9 +4282,11 @@ TEXT
   print_firewall_rollback
   print_pdns_rollback
   print_email_rollback
+  print_webmail_rollback
   cat <<TEXT
-  Packages, the $PANEL_USER and $PMA_USER users, websites and databases
-  stay. Remove them by hand if you want them gone.
+  Packages, the $PANEL_USER and $PMA_USER users (with --email also $STALWART_USER
+  and $WEBMAIL_USER), websites and databases stay. Remove them by hand if you
+  want them gone.
 TEXT
 }
 
@@ -3833,6 +4407,11 @@ main() {
     step "Make the certificates of the mail server's management port, and a self-signed one for $MAIL_HOST where there is none" step_stalwart_tls
     step "Set the mail server's settings and make the broker's API key $MAIL_ETC/api.key (root, 0600), with the mail server cut off from the network" step_stalwart_setup
     step "Write $STALWART_UNIT and the nightly $STALWART_BACKUPS_UNIT.timer, start them, check the mail ports, the certificate check and the key" step_stalwart_start
+  fi
+  if webmail_on; then
+    step "Install webmail for $MAIL_HOST: Roundcube $WEBMAIL_VERSION in $WEBMAIL_DIR (pinned sha256), its user $WEBMAIL_USER, its databases in $WEBMAIL_STATE, its OpenLiteSpeed vhost (backup, config test) and the daily $WEBMAIL_CLEAN_UNIT.timer" step_webmail
+  elif [ "$EMAIL" = yes ] && [ "$DRY_RUN" = yes ]; then
+    echo "   -- no webmail: $MAIL_HOST is also the panel's name"
   fi
   step "Create the ACME challenge folder $ACME_DIR" step_acme
   step "Create the LSCache stores folder $CACHE_DIR and remove unused stores earlier releases left in $LSWS/cachedata (as OpenLiteSpeed's user)" step_lscache

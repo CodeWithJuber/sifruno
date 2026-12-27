@@ -120,13 +120,24 @@ func emailFixture(t *testing.T) (siteFixture, *emailBroker, Website) {
 // emailFixtureWith is emailFixture with a record of changes.
 func emailFixtureWith(t *testing.T, activity *activitylog.Store) (siteFixture, *emailBroker, Website) {
 	t.Helper()
+	return emailFixtureOptions(t, activity, nil)
+}
+
+// emailFixtureOptions is emailFixtureWith with the panel's options changed by
+// edit, when it is set.
+func emailFixtureOptions(t *testing.T, activity *activitylog.Store, edit func(*Options)) (siteFixture, *emailBroker, Website) {
+	t.Helper()
 	f, runner, broker, _, site := actionsFixture(t)
 	b := &emailBroker{
 		dnsBroker: &dnsBroker{sitesBroker: broker, zone: hostaccounts.DNSZone{Available: true, Domain: "example.com", Hosted: true, Serial: 7, RecordSets: []hostaccounts.DNSRecordSet{}, Recent: []hostaccounts.DNSEvent{}}},
 		email: hostaccounts.EmailDomain{Available: true, Domain: "example.com", Hosted: true, MailHost: "mail.host.test", AllowanceMB: 2048,
 			Mailboxes: []hostaccounts.Mailbox{{Name: "info", QuotaMB: 1024, UsedBytes: 5}}, Records: emailRecords(), Recent: []hostaccounts.EmailEvent{}},
 	}
-	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", Activity: activity, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	o := Options{Operator: f.manager, Accounts: b, Wizard: runner, ServerAddress: "203.0.113.10", Activity: activity, AllowedOrigins: []string{"http://127.0.0.1:8080"}}
+	if edit != nil {
+		edit(&o)
+	}
+	f.handler = New(o)
 	return f, b, site
 }
 
@@ -191,6 +202,59 @@ func TestWebsiteEmailReadComparesTheZone(t *testing.T) {
 	b.err = hostaccounts.ErrUnavailable
 	if w := websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, cookie, ""); w.Code != 503 || !strings.Contains(w.Body.String(), "The mail server did not answer") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+// The Email page links to webmail only where it runs, the website's email is
+// hosted here, and no website on this server has the mail host's name.
+func TestWebsiteEmailWebmailURL(t *testing.T) {
+	webmail := func(on bool, host string, panel ...string) func(*Options) {
+		return func(o *Options) { o.Webmail, o.MailHost, o.PanelHosts = on, host, panel }
+	}
+	cases := []struct {
+		name  string
+		edit  func(*Options)
+		setup func(*emailBroker)
+		want  string
+	}{
+		{"webmail is not installed", webmail(false, "mail.host.test"), nil, ""},
+		{"no mail host", webmail(true, ""), nil, ""},
+		{"runs at the mail host", webmail(true, "Mail.Host.Test"), nil, "https://mail.host.test/"},
+		{"Stalwart has another name", webmail(true, "mail2.host.test"), nil, ""},
+		{"email is not hosted here", webmail(true, "mail.host.test"), func(b *emailBroker) { b.email.Hosted = false }, ""},
+		{"a website has the name", webmail(true, "mail.host.test"), func(b *emailBroker) {
+			b.accounts = append(b.accounts, hostaccounts.Account{ID: strings.Repeat("c", 32), Domain: "mail.host.test", State: "active"})
+		}, ""},
+		{"an alias has the name with www.", webmail(true, "mail.host.test"), func(b *emailBroker) {
+			b.accounts[0].SiteDomains = &hostaccounts.SiteDomainsSummary{Aliases: []string{"www.mail.host.test"}}
+		}, ""},
+		{"the panel has the name", webmail(true, "mail.host.test", "mail.host.test"), nil, ""},
+	}
+	for _, c := range cases {
+		f, b, site := emailFixtureOptions(t, nil, c.edit)
+		if c.setup != nil {
+			c.setup(b)
+		}
+		cookie, _ := websiteSignIn(t, f)
+		w := websiteRequest(f.handler, "GET", sitePath(site, "email"), nil, cookie, "")
+		got := readEmail(t, w)
+		if got.WebmailURL != c.want || (c.want == "") == strings.Contains(w.Body.String(), `"webmail_url"`) {
+			t.Errorf("%s: webmail_url %q, want %q", c.name, got.WebmailURL, c.want)
+		}
+	}
+}
+
+type listFails struct{ hostaccounts.Service }
+
+func (listFails) List(context.Context) ([]hostaccounts.Account, error) {
+	return nil, hostaccounts.ErrUnavailable
+}
+
+// While the panel cannot tell whose the name is, it shows no link.
+func TestWebsiteEmailWebmailURLWithoutTheList(t *testing.T) {
+	o := Options{Webmail: true, MailHost: "mail.host.test", Accounts: listFails{}}
+	if got := webmailURL(context.Background(), o, hostaccounts.EmailDomain{Hosted: true, MailHost: "mail.host.test"}); got != "" {
+		t.Fatal(got)
 	}
 }
 
@@ -504,6 +568,7 @@ func TestWebsiteEmailRefusalsSayWhatToDo(t *testing.T) {
 		{"mailboxes", hostaccounts.ErrEmailNotHosted, 409, emailNotHosted},
 		{"enable", hostaccounts.ErrEmailDomainTaken, 409, emailDomainTaken},
 		{"mailboxes", hostaccounts.ErrMailboxTaken, 409, emailMailboxTaken},
+		{"mailboxes", hostaccounts.ErrWebmailData, 503, emailWebmailData},
 		{"mailboxes/delete", hostaccounts.ErrMailboxNotFound, 409, emailNoMailbox},
 		{"mailboxes", hostaccounts.ErrMailboxLimit, 409, emailMailboxLimit},
 		{"mailboxes", hostaccounts.ErrEmailAllowance, 409, emailOverNew},

@@ -17,7 +17,7 @@ The audit below is of 2026-12-08 and is kept as written; "today" in it means tha
 | 9 Sessions and recovery | Sessions are built. There is no "forgot password": the host makes a new setup link |
 | 10 First sign-in | Built: a welcome that names the panel's address, and the link by email |
 | 11 Usage and limits | Built: use beside each limit with a warning from 80%, and CPU and memory over time |
-| 14 Email | Built: mailboxes, forwarders and a catch-all on a server that hosts email. No webmail |
+| 14 Email | Built: mailboxes, forwarders and a catch-all on a server that hosts email, with a link to webmail |
 | 15 WordPress tools | Partly: updates, for the admin only |
 | 16 Another website by itself | Open: only an admin makes websites |
 | 17 Cron output, log statistics | Open |

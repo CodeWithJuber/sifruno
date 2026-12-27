@@ -192,6 +192,7 @@ func TestWebsiteEmailMoveRefusalsSayWhatToDo(t *testing.T) {
 		{"mailboxes", box(hostaccounts.ErrMailMoveStopped), 503, "stopped", "The mail server stopped answering while it made info@example.com", "Wait a minute"},
 		{"mailboxes", box(hostaccounts.ErrMailMoveUnsaved), 503, "stopped", "This server could not write to its own disk while it made info@example.com, so that one is not finished. The ones before it are here.", "free disk space"},
 		{"mailboxes", hostaccounts.ErrMailMoveNotStarted, 503, "", "The mail server or the account service on this server did not answer.", "press Try again"},
+		{"mailboxes", box(hostaccounts.ErrWebmailData), 503, "stopped", "Webmail on this server could not remove what an earlier mailbox of this name left there, so info@example.com was not made.", "bring the others again"},
 		{"mailboxes", box(hostaccounts.ErrMailboxTaken), 409, "changed", "info@example.com exists here already. It was not touched", "Look again"},
 		{"mailboxes", box(hostaccounts.ErrForwarderTaken), 409, "changed", "info@example.com is a forwarder here. It was not touched", "Look again"},
 		{"mailboxes", box(hostaccounts.ErrMailboxPasswordWeak), 422, "stopped", "The mail server refused the new password for info@example.com", "Choose a longer password"},

@@ -258,6 +258,13 @@ try {
     check("and the SPF record", spf.includes("v=spf1"), spf);
     const read = guestReads(mailPassword, "mail", `info@${domain}`);
     check("a message from outside is read with the password the page made", read.includes("from outside"), read);
+    const webmailHost = guest("webmail-host");
+    if (webmailHost) {
+      const opens = await by("open-webmail").getAttribute("href"), signIn = await by("open-webmail-mailbox").getAttribute("href");
+      check("the page has a link to webmail at the mail server's name", opens === `https://${webmailHost}/`, opens);
+      const filled = guest("webmail-filled", signIn);
+      check("and one beside the mailbox, which opens webmail's sign-in page with its address filled in", filled === `info@${domain}`, `${signIn}: ${filled}`);
+    } else console.log("SKIP  the links to webmail: proof.sh webmail installs it");
     console.log("## Its forwarders, and mail for addresses that do not exist");
     await page.reload();
     await by("open-new-forwarder").click();
@@ -308,6 +315,7 @@ try {
     const suspended = await state("suspended");
     await page.reload();
     await by("email-not-live").waitFor();
+    check("a suspended website's page has no link to webmail", (await by("open-webmail").count()) + (await by("open-webmail-mailbox").count()) + (await by("email-webmail").count()) === 0);
     await shoot("email-suspended");
     await page.locator('[data-testid="forwarder"][data-name="extra"]').getByTestId("open-delete-forwarder").click();
     await by("delete-forwarder-dialog-confirm").click();

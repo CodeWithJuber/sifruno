@@ -717,6 +717,7 @@ func (s *store) disableEmail(ctx context.Context, id string, in DisableEmailInpu
 	}
 	if !hosted {
 		// A broker stopped after the removal left the record.
+		s.webmailForget(work, "@"+domain)
 		s.mailMoveForget(id, domain, "")
 		if s.removeEmailAllowance(id) != nil {
 			return EmailDomain{}, ErrUnavailable
@@ -727,6 +728,7 @@ func (s *store) disableEmail(ctx context.Context, id string, in DisableEmailInpu
 	if err = s.emailJournaled(event, func() error { return s.destroyMailDomain(work, d) }); err != nil {
 		return EmailDomain{}, err
 	}
+	s.webmailForget(work, "@"+domain)
 	s.mailMoveForget(id, domain, "")
 	if s.removeEmailAllowance(id) != nil {
 		return EmailDomain{}, ErrUnavailable
@@ -821,6 +823,9 @@ func (s *store) createMailbox(ctx context.Context, id string, in CreateMailboxIn
 	if !ok || mailboxTotalMB(boxes)+uint64(in.QuotaMB) > uint64(allowance) {
 		return EmailDomain{}, ErrEmailAllowance
 	}
+	if err = s.webmailClean(work, in.Name+"@"+r.Account.Domain); err != nil {
+		return EmailDomain{}, err
+	}
 	// One of this name that a move made is gone.
 	s.mailMoveForget(id, r.Account.Domain, in.Name)
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_created", Mailbox: in.Name, SizeMB: in.QuotaMB, Actor: actor}
@@ -907,6 +912,11 @@ func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxIn
 	}
 	i := slices.IndexFunc(m.boxes, func(a stalwartAccount) bool { return a.Name == in.Name })
 	if i < 0 {
+		// Of one deleted by a try whose answer was lost, webmail may still
+		// keep something.
+		if !m.hasAccount(in.Name) {
+			s.webmailForget(work, in.Name+"@"+r.Account.Domain)
+		}
 		return EmailDomain{}, ErrMailboxNotFound
 	}
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_deleted", Mailbox: in.Name, Actor: actor}
@@ -916,6 +926,7 @@ func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxIn
 	if err = s.emailJournaled(event, func() error { return s.mail.DestroyAccounts(work, []string{m.boxes[i].ID}) }); err != nil {
 		return EmailDomain{}, err
 	}
+	s.webmailForget(work, in.Name+"@"+r.Account.Domain)
 	s.mailMoveForget(id, r.Account.Domain, in.Name)
 	return s.readEmail(work, r)
 }
@@ -1126,6 +1137,10 @@ func (s *store) emailGone(ctx context.Context, id string) error {
 		return ErrEmailUnchecked
 	case hosted:
 		return ErrEmailHosted
+	}
+	// Webmail may have failed to forget them when they went.
+	if events, e := s.emailEvents(id); e != nil || len(events) > 0 {
+		s.webmailForget(context.WithoutCancel(ctx), "@"+r.Account.Domain)
 	}
 	return nil
 }

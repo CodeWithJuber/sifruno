@@ -62,6 +62,7 @@ type WebsiteEmail struct {
 	Domain        string                        `json:"domain"`
 	Hosted        bool                          `json:"hosted" doc:"Email is on for the website's domain."`
 	MailHost      string                        `json:"mail_host,omitempty" doc:"The name mail programs connect to and the MX record names."`
+	WebmailURL    string                        `json:"webmail_url,omitempty" doc:"Where webmail is, for the website's mailboxes: https://mail_host/. Left out when webmail does not run here, the website's email is not hosted here, or a website on this server has the mail host's name."`
 	AllowanceMB   uint32                        `json:"allowance_mb,omitempty" doc:"What the mailboxes' sizes may add up to, in MiB."`
 	Mailboxes     []hostaccounts.Mailbox        `json:"mailboxes" doc:"named_by stands with a mailbox that another website's forwarder on this server leads to: when it is deleted, that mail is lost and the name cannot become a forwarder. Only the admin's own session is told which websites: domains, at most ten, and more, the number of the others."`
 	Forwarders    []hostaccounts.Forwarder      `json:"forwarders" doc:"The addresses that pass their mail on, each with the 1 to 10 addresses it goes to. lost names those of them whose domain's email is on this server and that do not exist there: mail to them is lost."`
@@ -102,6 +103,32 @@ type WebsiteEmailWritten struct {
 }
 
 type websiteEmailOutput struct{ Body WebsiteEmail }
+
+// webmailURL is where webmail is for a website's mailboxes, or "" when there
+// is none to show. Webmail runs at the mail server's own name, and the web
+// server gives that name to no website: a website with it would take webmail's
+// page. So the link is shown only while no website on this server has the
+// name, as its domain or an alias, with or without its www. form. A list that
+// fails hides the link rather than guess. Only the answer is looked at, so
+// no one is told which website it is.
+func webmailURL(ctx context.Context, o Options, e hostaccounts.EmailDomain) string {
+	host := strings.ToLower(strings.TrimSpace(o.MailHost))
+	// Webmail shows the mail server's own name; one that Stalwart does not
+	// use (yet) would name another server than the rest of the page.
+	if !o.Webmail || host == "" || !e.Hosted || e.MailHost != host || o.Accounts == nil || panelHost(o.PanelHosts, host) {
+		return ""
+	}
+	accounts, err := o.Accounts.List(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, a := range accounts {
+		if sameHost(a, host) {
+			return ""
+		}
+	}
+	return "https://" + host + "/"
+}
 
 // The request bodies. Huma echoes nothing of them: prepareEmailJSON refuses
 // whatever it could not decode.
@@ -184,6 +211,8 @@ const (
 	emailNotHosted     = "Email is not on for this website, so nothing was changed. Reload the page to see it as it is now. Whoever runs this server can turn email on."
 	emailDomainTaken   = "The mail server already has this domain, or another website uses that name, so email was not turned on. Check the other websites' domains on this server."
 	emailMailboxTaken  = "A mailbox with this name already exists, so nothing was made. Choose another name, or use that mailbox."
+	emailWebmailData   = "Webmail on this server could not remove what an earlier mailbox of this name left there, such as its contacts, so no mailbox was made. Try again in a minute. If it keeps failing, whoever runs this server can check it."
+	emailWebmailStep   = "journalctl -u sifruno-broker says when it failed; run install.sh again if webmail's files are missing"
 	emailNoMailbox     = "There is no mailbox with this name, so nothing was changed. It may have been deleted. Reload the page to see the mailboxes as they are now."
 	emailMailboxLimit  = "This website has the most mailboxes it may have (100), so nothing was made. Delete one you no longer need, then try again."
 	emailNameForwards  = "A forwarder with this name already exists, so nothing was made. Choose another name, or change or delete that forwarder."
@@ -660,6 +689,8 @@ func websiteEmailError(err error, over, invalid string) error {
 		return huma.Error409Conflict(emailDomainTaken, technical)
 	case errors.Is(err, hostaccounts.ErrMailboxTaken):
 		return huma.Error409Conflict(emailMailboxTaken, technical)
+	case errors.Is(err, hostaccounts.ErrWebmailData):
+		return huma.Error503ServiceUnavailable(emailWebmailData, errors.New(err.Error()+"; "+emailWebmailStep))
 	case errors.Is(err, hostaccounts.ErrForwarderTaken):
 		return huma.Error409Conflict(emailNameForwards, technical)
 	case errors.Is(err, hostaccounts.ErrForwarderNotFound):
@@ -779,7 +810,7 @@ func registerWebsiteEmail(mux *routeMux, a huma.API, o Options) {
 	shown := func(ctx context.Context, account hostaccounts.Account, e hostaccounts.EmailDomain) WebsiteEmail {
 		body := WebsiteEmail{
 			AccountID: account.ID, Revision: account.Revision, Live: account.State == "active", Available: e.Available, Domain: e.Domain, Hosted: e.Hosted,
-			MailHost: e.MailHost, AllowanceMB: e.AllowanceMB, Mailboxes: append([]hostaccounts.Mailbox{}, e.Mailboxes...),
+			MailHost: e.MailHost, WebmailURL: webmailURL(ctx, o, e), AllowanceMB: e.AllowanceMB, Mailboxes: append([]hostaccounts.Mailbox{}, e.Mailboxes...),
 			Forwarders: append([]hostaccounts.Forwarder{}, e.Forwarders...), CatchAll: e.CatchAll, ForwardersOff: e.ForwardersOff,
 			Missing: slices.Clone(e.Missing), MissingMore: e.MissingMore, Version: e.Version,
 			Records: []WebsiteEmailRecord{}, DNS: WebsiteEmailDNS{State: "elsewhere"}, Recent: append([]hostaccounts.EmailEvent{}, e.Recent...),

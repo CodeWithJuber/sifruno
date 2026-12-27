@@ -19,7 +19,7 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 5. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
 6. **A Customer cannot update WordPress from the panel.** "Check for updates" and "Update all" are the Admin's; WordPress's own admin pages still do it.
 7. **Nobody hears of a failed cron job, or of a mail or DNS server that stopped**: alerts watch the web server, MariaDB and the broker. Logs show their last lines without statistics.
-8. **No webmail**, and SFTP takes keys only.
+8. **SFTP takes keys only**, no password.
 
 ## Fixed since
 

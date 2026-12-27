@@ -212,3 +212,17 @@ test("words for events and for who did them", () => {
   assert.equal(api.actorWords("you", true), "you");
   assert.match(api.actorWords("host", true, "HostLelo"), /HostLelo/);
 });
+
+test("webmail's address is read only as the mail host's own, and a mailbox's link fills in its address and no password", () => {
+  const withWebmail = api.parseWebsiteEmail({ ...on, webmail_url: "https://mail.host.test/" });
+  assert.equal(withWebmail.webmail_url, "https://mail.host.test/");
+  assert.equal("webmail_url" in api.parseWebsiteEmail(on), false);
+  assert.equal(api.parseWebsiteEmail({ ...on, webmail_url: "https://elsewhere.test/" }), undefined);
+  assert.equal(api.parseWebsiteEmail({ ...on, webmail_url: "http://mail.host.test/" }), undefined);
+  assert.equal(api.parseWebsiteEmail({ ...on, webmail_url: 7 }), undefined);
+  assert.equal(api.webmailSignIn(undefined, "info@example.com"), undefined);
+  assert.equal(api.webmailSignIn("", "info@example.com"), undefined);
+  assert.equal(api.webmailSignIn("https://mail.host.test/", "info@example.com"), "https://mail.host.test/?_user=info%40example.com");
+  assert.equal(api.webmailSignIn("https://mail.host.test/", "anna+sales@example.com"), "https://mail.host.test/?_user=anna%2Bsales%40example.com");
+  assert.doesNotMatch(api.webmailSignIn("https://mail.host.test/", "info@example.com"), /pass/i);
+});

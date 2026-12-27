@@ -114,7 +114,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 **DNS and email**, each installed only when you ask for it
 
 - **DNS** (`--dns`): zones on this server with PowerDNS, with their records edited in the panel or taken over from a cPanel, Cloudflare or BIND zone file, a check of the domain's name servers, and DNSSEC.
-- **Email** (`--email`): mailboxes, forwarders and a catch-all for a website's domain on the Stalwart mail server, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. No webmail yet.
+- **Email** (`--email`): mailboxes, forwarders and a catch-all for a website's domain on the Stalwart mail server, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. Webmail (Roundcube) opens at the mail server's own name, `https://mail.example.com/`, with the mailbox's address and password.
 
 **Backups and moves**
 
@@ -142,7 +142,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 | Phase | What it is | Where it stands |
 | --- | --- | --- |
 | 0 | Prove the ground: a site on OpenLiteSpeed, a user made by the root broker, a move compared with the original | Done, but for a comparison with a site on a real cPanel server |
-| 1 | Host WordPress and PHP websites: the wizard, sign-in, backups, moves, DNS, email, billing | Built. Webmail is missing, and the two things at the top of this page come before a paying customer |
+| 1 | Host WordPress and PHP websites: the wizard, sign-in, backups, moves, DNS, email, billing | Built. The two things at the top of this page come before a paying customer |
 | 2 | Run a hosting business: plans, several admins, people and resellers, email from the panel | Built, and each part has [a saved run](docs/roadmap.md) on the dev VM |
 | 3 | Tools for developers: deploy from Git, CPU and memory use | Started |
 

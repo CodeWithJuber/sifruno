@@ -7,6 +7,8 @@
 #   panel-screens.guest.sh page DOMAIN [PATH]  the website's home page, or PATH, over http
 #   panel-screens.guest.sh limits USER         what systemd enforces for a website's account
 #   panel-screens.guest.sh mail-host           the mail server's name, "" without one
+#   panel-screens.guest.sh webmail-host        webmail's name, "" without webmail
+#   panel-screens.guest.sh webmail-filled URL  the address its sign-in page has filled in
 #   panel-screens.guest.sh mail ADDRESS [TO]   as another server and as a mail program:
 #                                              deliver a message, to the forwarder TO
 #                                              when given, and read it in ADDRESS,
@@ -41,24 +43,28 @@ put_back() {
 }
 # The name install.sh --email set the mail server up for.
 mail_host() { awk '{print $2}' /etc/sifruno/mail/setup 2>/dev/null; }
+# Its name again when webmail is installed for it (proof.sh webmail, install.sh).
+webmail_host() { [ -d /usr/local/lib/sifruno/webmail ] && grep -xF "$(mail_host)" /etc/sifruno/webmail/mail_host 2>/dev/null; }
 start_broker() {
-  local ols_user
+  local ols_user webmail
+  webmail="$(webmail_host)"
   ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
   systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
   systemctl reset-failed sifruno-broker-proof 2>/dev/null
   systemd-run --quiet --unit sifruno-broker-proof --collect \
-    "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"
+    "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}" ${webmail:+--webmail-host "$webmail"}
   for _ in $(seq 1 120); do [ -S "$SOCKET" ] && break; sleep 1; done
   [ -S "$SOCKET" ] || fail "the broker runs"
 }
 start_panel() { # start_panel DIR PORT
   # "cd && nohup &" would leave a shell that holds this script's output open,
   # and ssh waits for that.
-  local mail
+  local mail webmail
   mail="$(mail_host)"
+  webmail="$(webmail_host)"
   runuser -u sifpanel -- sh -c "cd $1 || exit 1; nohup ./sifruno --listen 127.0.0.1:$2 --sites-listen '' --state $PANEL_STATE --ui ./dist \
     --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf \
-    --dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10 ${mail:+--mail-host $mail} >> panel.log 2>&1 &"
+    --dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10 ${mail:+--mail-host $mail} ${webmail:+--webmail} >> panel.log 2>&1 &"
   for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$2/" && return 0; sleep 2; done
   tail -5 "$1/panel.log"
   fail "the panel answers"
@@ -108,6 +114,17 @@ case "${1:-}" in
     systemctl show -p TasksMax -p MemoryMax -p CPUQuotaPerSecUSec "user-$(id -u "$2").slice"
     ;;
   mail-host) mail_host ;;
+  webmail-host) webmail_host || true ;;
+  # The address that webmail's sign-in page at URL has filled in.
+  webmail-filled)
+    host="$(webmail_host)"
+    for _ in $(seq 1 60); do
+      filled="$(curl -sk --max-time 60 --resolve "$host:443:127.0.0.1" "$2" | grep -o '<input[^>]*id="rcmloginuser"[^>]*>' | sed -n 's/.* value="\([^"]*\)".*/\1/p')"
+      [ -n "$filled" ] && break
+      sleep 3
+    done
+    echo "$filled"
+    ;;
   hit)
     # A page that runs for minutes (website-use): asked for and left running.
     nohup curl -s --max-time 280 -o /dev/null -H "Host: $2" "http://127.0.0.1/$3" >/dev/null 2>&1 < /dev/null &
@@ -219,7 +236,7 @@ case "${1:-}" in
     rm -rf -- "$STORE_HOME"/screens-* "$OLD" "$ASIDE"
     ;;
   *)
-    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | hit DOMAIN PAGE | slice UID | login UID | mail-host | mail ADDRESS [TO] | finish" >&2
+    echo "usage: panel-screens.guest.sh start DIR PORT | storage KEY | dig NAME TYPE | page DOMAIN | hit DOMAIN PAGE | slice UID | login UID | mail-host | webmail-host | webmail-filled URL | mail ADDRESS [TO] | finish" >&2
     exit 2
     ;;
 esac

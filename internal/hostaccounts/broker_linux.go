@@ -207,6 +207,10 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	s.moveFiles = mailMoveDir{state: s.opts.StateDir, owner: 0}
 	// The mail host's certificate is a file Stalwart reads again when told.
 	s.mailTLS.system = linuxMailTLS{dir: mailTLSDir, gid: stalwartGID, reload: stalwart.ReloadCertificates}
+	// Webmail runs at the mail host's name when the installer said so.
+	if web != nil && web.WebmailHost != "" {
+		s.webmail = newLinuxWebmail()
+	}
 	// Old mail is copied by a program in a transient unit of its own
 	// (store_mailcopy.go). What an earlier broker left running of that
 	// ends now, before the next copy or a delete.
@@ -300,13 +304,25 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// rendered and loaded once before the socket accepts requests, as the
 	// .htaccess watcher does. A failure does not stop the broker: every web
 	// change renders the names again.
+	// The web server reads the mail host's certificate for webmail then too;
+	// the follower gives webmail the same one, and has each later one read.
+	var following *webmailFollower
+	var shown string
+	if s.webmail != nil {
+		following = newWebmailFollower(s.reloadWebServer)
+		s.webmailWake = following.wake
+		shown = s.webmailStart()
+	}
 	var rendered time.Time // zero: the config was not rendered at start
-	if web != nil && len(web.PanelHosts) > 0 {
+	if web != nil && (len(web.PanelHosts) > 0 || web.WebmailHost != "") {
 		started := time.Now()
 		if e := s.reloadWebServer(ctx); e != nil {
 			fmt.Fprintln(os.Stderr, "sifruno broker: the web server config with the panel's own names (for its certificate) could not be loaded at start; the next website change loads it")
 		} else {
 			rendered = started
+			if following != nil {
+				following.shown = shown
+			}
 		}
 	}
 	// Without a render at start, a certificate that expired while the
@@ -315,6 +331,9 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 		expiring, stopExpiry := context.WithCancel(ctx)
 		defer stopExpiry()
 		go expiry.run(expiring, rendered)
+	}
+	if following != nil {
+		go following.run(ctx, s)
 	}
 	listener, e := net.ListenUnix("unix", &net.UnixAddr{Name: opts.SocketPath, Net: "unix"})
 	if e != nil {

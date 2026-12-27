@@ -418,6 +418,9 @@ func applyDomains(ctx context.Context, o Options, t domainsTargetSite, next host
 	changeCtx, cancel := context.WithTimeout(ctx, websiteChangeLimit)
 	defer cancel()
 	res, err := t.service.SetSiteDomains(changeCtx, t.account.ID, hostaccounts.SiteDomainsInput{Aliases: next.Aliases, Redirects: next.Redirects, ExpectedRevision: t.account.Revision, Reason: reason}, siteActor(ctx))
+	if errors.Is(err, hostaccounts.ErrMailHostName) {
+		return nil, huma.Error422UnprocessableEntity(panelHostTaken, errors.New(err.Error()))
+	}
 	if errors.Is(err, hostaccounts.ErrDomainTaken) {
 		return nil, domainTakenError(ctx, o, t.account.ID, subject, err)
 	}

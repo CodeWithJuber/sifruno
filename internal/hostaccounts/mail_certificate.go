@@ -161,6 +161,9 @@ func (s *store) setMailCertificate(ctx context.Context, in MailCertificateInput,
 		return MailCertificateResult{}, ErrUnavailable
 	}
 	s.mailTLS.reloadDue = s.mailTLS.system.Reload(ctx) != nil
+	if s.webmailWake != nil {
+		s.webmailWake()
+	}
 	fmt.Fprintf(os.Stderr, "sifruno broker: the mail host's certificate was replaced (by %s): %s until %s, SHA-256 %s; read by the mail server: %t\n",
 		actor, next.Host, time.Unix(next.NotAfter, 0).UTC().Format(time.DateOnly), next.Fingerprint, !s.mailTLS.reloadDue)
 	return MailCertificateResult{Certificate: next, Reloaded: !s.mailTLS.reloadDue}, nil

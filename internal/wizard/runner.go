@@ -463,6 +463,9 @@ func (j *run) account(ctx context.Context) (string, *stepError) {
 			return "Created the hosting account " + a.Username + on + ".", nil
 		}
 		last = err
+		if errors.Is(err, hostaccounts.ErrMailHostName) {
+			return "", &stepError{why: mailHostName(j.in.Domain), next: "Use another domain for the website.", technical: j.technical(err)}
+		}
 		if !errors.Is(err, hostaccounts.ErrConflict) || ctx.Err() != nil {
 			break
 		}

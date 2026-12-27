@@ -248,6 +248,12 @@ try {
 } catch (error) {
   failed++;
   console.log(`FAIL  the run stopped: ${error.message.split("\n")[0]}`);
+  // What every open page showed then, to find the cause.
+  for (const [i, page] of browser.contexts().flatMap((context) => context.pages()).entries()) {
+    await page.screenshot({ path: join(outDir, `stopped-${i + 1}.png`), fullPage: true, timeout: 30_000 }).catch(() => {});
+    const text = await page.locator("main").innerText({ timeout: 10_000 }).catch(() => "");
+    console.log(`  page ${i + 1}: ${new URL(page.url()).pathname}: ${text.replace(/\s+/g, " ").slice(0, 600)}`);
+  }
 } finally {
   await browser.close();
 }

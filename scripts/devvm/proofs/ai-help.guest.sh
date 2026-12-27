@@ -191,7 +191,7 @@ PHP
       # panel does with a log is still shown.
       fail "the panel's error log holds the errors PHP wrote"
       printf '2026-01-01 00:00:00 [NOTICE] proof-marker password=%s mail %s from %s Cookie: wordpress_logged_in_x=%s Authorization: Bearer %s https://%s/checkout?session=%s in /home/%s/public_html/errors.php\n' \
-        "$password" "$mail" "$visitor" "$cookie" "$token" "$domain" "$query" "$user" >>"/usr/local/lsws/logs/sifruno/$user/error.log"
+        "$password" "$mail" "$visitor" "$cookie" "$token" "$domain" "$query" "$user" >>"/usr/local/lsws/logs/sifruno/u${id:0:31}/error.log"
     fi
     check "what is to be taken out is in the log to start with" bash -c "log=\"\$(runuser -u sifpanel -- $BIN/brokerdrive --socket $SOCKET log --id $id --kind error)\" && grep -qF '$password' <<<\"\$log\" && grep -qF '$token' <<<\"\$log\""
     exit "$fails"

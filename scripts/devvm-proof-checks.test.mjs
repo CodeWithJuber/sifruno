@@ -68,7 +68,7 @@ test("the terminal proof's killed broker counts only when it left something", ()
 
 test("the terminal proof ends in the guest what a failed run left there", () => {
   const script = readFileSync(fileURLToPath(new URL("devvm/proof.sh", import.meta.url)), "utf8");
-  const branch = script.match(/^ {2}customer-login \| .*\| terminal\)\n[\s\S]*?^ {4};;$/m)?.[0] ?? "";
+  const branch = script.match(/^ {2}customer-login \| .*\| terminal \| container\)\n[\s\S]*?^ {4};;$/m)?.[0] ?? "";
   // The lines that set the way out, as the script has them, in their order.
   const lines = branch.split("\n").filter((line) => /^ *(finish=|script=|tunnel_\w+=""|trap |if \[ "\$proof" = terminal \]; then finish=)/.test(line) && !/git-deploy/.test(line));
   assert.ok(lines.some((line) => /^ *trap .* EXIT$/.test(line)), "the EXIT trap");
@@ -77,6 +77,8 @@ test("the terminal proof ends in the guest what a failed run left there", () => 
   const asked = (proof) => {
     const calls = join(dir, `${proof}-calls`), stage = join(dir, `${proof}-stage`);
     mkdirSync(stage);
+    // A tunnel that a restart of the VM has ended must not stop the clean-up.
+    writeFileSync(join(stage, "tunnels"), "999999999\n");
     writeFileSync(join(dir, "vm.sh"), `#!/bin/sh\necho "$*" >> "$CALLS"\n`, { mode: 0o755 });
     writeFileSync(calls, "");
     const run = spawnSync("bash", ["-c", `set -euo pipefail\n${lines.join("\n")}\nfalse`], { env: { ...process.env, HERE: dir, CALLS: calls, proof, stage }, encoding: "utf8" });

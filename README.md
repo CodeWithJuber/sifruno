@@ -25,7 +25,7 @@ Sifruno is written in Go, with a React web panel. The goal:
 The first customer is HostLelo itself.
 
 > [!IMPORTANT]
-> **Status: Phase 1, not yet for paying customers.** Sifruno installs on a fresh AlmaLinux 9 server and hosts WordPress and PHP sites. Each [published release](https://github.com/CodeWithJuber/sifruno/releases) is a Phase 1 test release. Parts of Phase 2 and Phase 3 are already built: [Progress](#progress) says which.
+> **Status: Phase 1, not yet for paying customers.** Sifruno installs on a fresh AlmaLinux 9 server and hosts WordPress and PHP sites. Each [published release](https://github.com/CodeWithJuber/sifruno/releases) is a Phase 1 test release. Phase 2 and Phase 3 are built too: [Progress](#progress) says how far each is proven.
 >
 > Two things come before a paying customer:
 >
@@ -144,7 +144,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 | 0 | Prove the ground: a site on OpenLiteSpeed, a user made by the root broker, a move compared with the original | Done, but for a comparison with a site on a real cPanel server |
 | 1 | Host WordPress and PHP websites: the wizard, sign-in, backups, moves, DNS, email, billing | Built. The two things at the top of this page come before a paying customer |
 | 2 | Run a hosting business: plans, several admins, people and resellers, email from the panel | Built, and each part has [a saved run](docs/roadmap.md) on the dev VM |
-| 3 | Tools for developers: deploy from Git, CPU and memory use | Started |
+| 3 | Tools for developers: deploy from Git, CPU and memory use, websites and customers from the command line | Built, and each part has [a saved run](docs/roadmap.md) on the dev VM |
 
 [The roadmap](docs/roadmap.md) lists every part: done and with which proof, built but not yet run on the dev VM, waiting for a decision, and not planned.
 

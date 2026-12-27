@@ -1,0 +1,170 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:55281 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Two websites, a customer, a reseller and two admins
+wp yes
+leftovers: 0
+PASS  no terminal is left from another run
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl89874.proof.test is made
+PASS  the website other-cl89874.proof.test is made
+PASS  the website may run 40 processes and use half a CPU
+PASS  a customer has the website, and a reseller the other
+PASS  the admin signs in
+PASS  the admin adds a second one
+PASS  the first admin signs in again elsewhere
+
+## 2. Off until an admin turns it on
+PASS  the tab says that terminals are off and has no button to open one
+PASS  the server opens none either
+PASS  off: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  settings: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 3. A shell as the website's own user, in its folder
+PASS  Open terminal gives a prompt
+PASS  the page says that the website's programs can see what is typed
+  | uid=20000(cl89874) gid=20000(cl89874) groups=20000(cl89874) context=system_u:system_r:unconfined_service_t:s0
+  | /home/cl89874/public_html
+  | /home/cl89874 cl89874 xterm-256color 0022
+PASS  id says the website's user and its one group
+PASS  it starts in public_html, with the website's home
+PASS  php is the website's own version
+PASS  wp answers
+PASS  16, 256 and true colours, a background and bold show
+PASS  the shell follows the size of the page, smaller and larger
+PASS  top draws its screen
+PASS  top: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  less shows the first page
+PASS  and the last
+PASS  Ctrl+C interrupts
+PASS  5 MB of output arrive
+  in 7 s
+PASS  Paste pastes
+PASS  a copied text cannot end its own paste and run what follows
+PASS  dropped: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  a paste that the program does not take is dropped, and the page says so
+PASS  Ctrl+C still reaches the program, and no line of that paste ran
+PASS  the Content-Security-Policy refused nothing, and one that it refuses is seen
+PASS  open: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 4. Where it runs, and what is closed to it
+PASS  two things that would go on by themselves are started
+scopes 1
+process bash uid 20000,20000,20000 gid 20000,20000,20000 groups [] NoNewPrivs 1 capabilities none in /user.slice/user-20000.slice/sifruno-terminal-20000-e2aba3e2435abc6b.scope
+process sleep uid 20000,20000,20000 gid 20000,20000,20000 groups [] NoNewPrivs 1 capabilities none in /user.slice/user-20000.slice/sifruno-terminal-20000-e2aba3e2435abc6b.scope
+process sleep uid 20000,20000,20000 gid 20000,20000,20000 groups [] NoNewPrivs 1 capabilities none in /user.slice/user-20000.slice/sifruno-terminal-20000-e2aba3e2435abc6b.scope
+PASS  the shell and what it started are the website's user, in one scope of the website's slice, with no new privileges and no capability
+PASS  the shell holds its terminal open and nothing of the broker's
+website pids.max 40 pids.current 3 max 0 memory.max 1073741824 cpu.max 50000 100000
+terminal pids.max 40 pids.current 3 max 0
+PASS  the website's limits hold for it
+PASS  the places that must be closed are there
+PASS  closed to it: /home/othercl89874/public_html
+PASS  closed to it: PANEL/state/operator/access.key
+PASS  closed to it: /var/lib/sifruno-broker/hostaccounts.db
+PASS  closed to it: /etc/shadow
+PASS  closed to it: the broker's socket
+PASS  sudo and su give it nothing
+ptrace_scope 0
+terminal 20000 600
+the website's user opens it
+another user is refused
+PASS  as the page says, another program of the website can open the terminal; another user cannot
+
+## 5. Everybody else
+PASS  a third is refused, and why
+PASS  on the server's own address, over plain HTTP, a second one opens on the website
+PASS  the admin signs in a third time and opens one on the other website
+PASS  a customer, on its own website: has no Terminal tab
+PASS  a customer, on its own website: refused by the server on all 6 routes
+PASS  a reseller: has no Terminal tab
+PASS  a reseller: refused by the server on all 6 routes
+PASS  an API token with full access: refused by the server on all 6 routes
+PASS  nobody's session: refused by the server on all 6 routes
+PASS  a second admin's session: cannot read, type in or end it
+PASS  the same admin, signed in again: cannot read, type in or end it
+PASS  the second admin views the panel as the customer
+PASS  an admin who views the panel as a customer: refused by the server on all 6 routes
+PASS  and has no Terminal tab meanwhile
+PASS  after 201 s and all of that the terminal is as it was, and nobody typed in it
+
+## 6. A word typed in it is kept nowhere
+PASS  the word was typed, pasted and shown
+PASS  and typed at a prompt that does not show it
+
+## 7. A fork bomb stays inside the website's limits
+website pids.max 40 pids.current 39 max 516 memory.max 1073741824 cpu.max 50000 100000
+terminal pids.max 40 pids.current 39 max 534
+PASS  it never ran more than 40 processes, and the kernel refused it more
+PASS  the panel and the other website answer meanwhile
+PASS  End terminal ends it
+PASS  after the bomb: nothing is left running
+PASS  ended: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 8. Each way it ends
+PASS  Open again opens another
+PASS  the shell's own end says so
+PASS  after exit: nothing is left running
+PASS  the website is suspended with a terminal open, in 9 s
+PASS  the page says that it ended with the suspend
+PASS  after the suspend: nothing is left running
+PASS  a suspended website gets none
+PASS  the tab says so and its button is off
+PASS  the website is resumed
+PASS  another opens on the resumed website
+PASS  after going to another tab of the website: nothing is left running
+PASS  after closing the page: nothing is left running
+PASS  signing out in another tab ends it, and the page says so
+PASS  after signing out: nothing is left running
+  waiting for the one left alone
+PASS  the one left alone was warned after 839 s and ended after 899 s
+PASS  after 15 minutes without a key: nothing is left running
+PASS  turning them off ends both admins' terminals, and says so
+PASS  after the switch: nothing is left running
+PASS  after the switch, on the other website: nothing is left running
+PASS  the other website is deleted with a terminal open, in 19 s
+PASS  the page says that it ended with the website
+PASS  after the delete: nothing is left running
+before: scopes 1 sleep 2
+without a broker: scopes 0 sleep 0
+with the next: scopes 0 sleep 0
+PASS  a broker that is told to stop ends its terminals itself
+PASS  the page says so
+PASS  with the next broker one opens again
+before: scopes 1 sleep 2
+without a broker: scopes 1 sleep 2
+with the next: scopes 0 sleep 0
+PASS  a killed broker leaves what goes on by itself
+PASS  the next broker ends that
+PASS  the page says that the broker was lost
+
+## 9. What is kept
+  10 opened on the website, 10 ended: closed, deleted, exited, idle, left, lost, signed-out, stopping, suspended, switched-off
+PASS  Activity has each opening on the website and one end for each
+PASS  with the admin's name
+PASS  and why each ended
+PASS  typing is no entry
+PASS  the Activity page says it in words
+PASS  activity: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the search finds what was typed in a file that holds it
+PASS  what was typed is not in the panel's state, with Activity
+PASS  what was typed is not in the panel's log
+PASS  what was typed is not in the broker's state
+PASS  what was typed is not in the journal since this proof began
+PASS  what was typed is not in /var/log
+PASS  what was typed is not in the website's home, where bash would keep its history
+history files: 0
+memory images: 0
+PASS  no history file and no memory image was left
+PASS  no error in any browser
+  panel 45741 then 50693, told to stop at 1798391098604
+PASS  after the panel was restarted: nothing is left running
+
+all checks passed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

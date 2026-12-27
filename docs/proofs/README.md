@@ -782,6 +782,16 @@ In pictures: [before signing](dnssec-vm/sign-dialog-desktop.webp), [the old host
 
 Not run: a real registrar and a public domain, resolvers of internet providers, the page in a browser on the VM, and going back to an older release with a signed zone.
 
+## A terminal on a website, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh terminal` on the same VM, at commit `b121d48`, SELinux enforcing, with Chromium on the panel's real pages. Terminals were off until an admin turned them on in Settings. The shell then ran as the website's own user with no capabilities and no way to gain any, in the website's folder, with its PHP version and within its limits: a fork bomb never got past 40 processes, and the panel and another website went on answering. The shell could read neither another website's files, the panel's access key, the broker's records, `/etc/shadow` nor the broker's socket. A customer, a reseller, an API token, nobody's session and an admin viewing the panel as a customer were refused on all six routes, and another admin could not read, type in or end it.
+
+A terminal ended with everything running in it, processes started to outlive it too: by `exit`, by the button, with a suspend, on leaving the tab or closing the page, on signing out, after 15 minutes without a key (warned a minute before), when terminals were turned off, when the website was deleted, and when the broker or the panel stopped. What a killed broker left behind was ended by the next. Activity said who opened each and why it ended; a word typed in one was found nowhere on the server.
+
+120 checks passed, none failed: [transcript](terminal-vm/transcript.txt). In pictures: [a terminal](terminal-vm/1440-light-ltr-top.webp), [one that has ended, on a phone](terminal-vm/390-light-ltr-ended.webp) and [the switch in Settings](terminal-vm/1440-light-ltr-settings.webp).
+
+Not run: browsers other than Chromium, a real phone's keyboard, and a panel behind another proxy.
+
 ## A second name server, on the dev VM
 
 Run 2026-12-27 with `scripts/devvm/proof.sh dns-second` on the same VM, at commit `ff6274b`, with PowerDNS 5.1.8 on both sides. The second server was a small AlmaLinux 9 with systemd and firewalld in a container on the VM, at an address of its own. `nameserver.sh` set it up from the key that the first server shows: with a wrong key it failed and said that the list had not arrived, and a second run changed nothing. From then on it took a new record, a new zone, a signed zone with the same key, a change to that zone, the end of signing and a removed zone by itself, each within 20 seconds. Neither server gave a zone to anyone without the key. While the second was off the first went on answering, and a record made meanwhile arrived after it was back. `--remove` took it all away, and without `--dns-second` the first server's PowerDNS config was byte for byte the one from before.

@@ -77,7 +77,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | AI help raises one website's PHP limits by itself, up to a ceiling an admin sets, when its error log says PHP hit one. There, error lines are sent without anyone reading them first. AI does nothing else by itself | Built. Off until an admin turns it on for a website; no run saved yet |
 | See your other Sifruno servers in one panel. It shows them; it changes nothing there | Done: [run](proofs/README.md#your-other-sifruno-servers-in-one-panel-on-the-dev-vm) |
 | Joomla or Nextcloud in "New website": two apps from a fixed list, each updated from its own admin pages | Done: [run](proofs/README.md#joomla-and-nextcloud-from-new-website-on-the-dev-vm) |
-| A terminal in the browser, on a website's page and as its own user, for admins | Built. Off until an admin turns it on; no run saved yet |
+| A terminal in the browser, on a website's page and as its own user, for admins | Done, off until an admin turns it on: [run](proofs/README.md#a-terminal-on-a-website-on-the-dev-vm) |
 
 ## Waiting for a decision
 

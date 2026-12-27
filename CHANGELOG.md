@@ -26,6 +26,8 @@
 - **New website** opens the setup when a busy server started it but answered
   too late. The page stayed on the form and said the website could not be
   confirmed, while the server was making it.
+- **Settings > AI spending** said that paid AI work stops at this month's
+  limit. AI help was never counted there, and the page now says so.
 
 ## [0.7.0] - 2026-12-27
 

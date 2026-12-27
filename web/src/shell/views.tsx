@@ -170,7 +170,7 @@ export function SettingsView() {
       </section>}
       <PanelAddress />
       <section id="ai-spending" aria-labelledby="ai-spending-heading" className="flex scroll-mt-20 flex-col gap-3">
-        <div><h2 id="ai-spending-heading" tabIndex={-1} className="outline-none">AI spending</h2><div className="mt-1 text-sm text-muted-foreground">Paid AI work stops at this month's limit.</div></div>
+        <div><h2 id="ai-spending-heading" tabIndex={-1} className="outline-none">AI spending</h2><div className="mt-1 max-w-prose text-sm text-muted-foreground">Only paid work recorded with <code>panelctl budget</code> counts here. AI help does not: set a limit for it with your AI service.</div></div>
         <DataState resource={budget} retry={shell.refresh}>{budget.data && <Budget report={budget.data} />}</DataState>
       </section>
       {/* Where the other settings an admin looks for live. */}

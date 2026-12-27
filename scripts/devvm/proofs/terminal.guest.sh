@@ -109,7 +109,9 @@ case "${1:-}" in
     # cannot, and the next one does it as it starts.
     if [ "$2" = stop ]; then echo "without a broker: $(left "$3" 10)"; else echo "without a broker: $(left "$3" 0)"; fi
     systemctl reset-failed "$UNIT" 2>/dev/null
-    systemd-run --quiet --unit "$UNIT" --collect "${command[@]}"
+    # As in the installed unit, systemd removes the socket's folder when the
+    # broker ends: a killed one leaves its socket, and none starts beside it.
+    systemd-run --quiet --unit "$UNIT" --collect --property=RuntimeDirectory=sifruno-broker --property=RuntimeDirectoryMode=0755 "${command[@]}"
     for _ in $(seq 1 120); do [ -S "$SOCKET" ] && systemctl is-active --quiet "$UNIT" && break; sleep 0.5; done
     echo "with the next: $(left "$3" 60)"
     ;;

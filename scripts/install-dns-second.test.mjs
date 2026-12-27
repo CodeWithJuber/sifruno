@@ -109,6 +109,16 @@ test("the second server's PowerDNS has no API, gives no zone away and takes word
   assert.ok(!lines.some((line) => /^(api|webserver)/.test(line)), lines.join("\n"));
 });
 
+test("a second name server that only PowerDNS's config names is kept, and one taken away stays away", () => {
+  const recall = (options, conf) => sh('DNS=yes; DNS_NS2=ns2.example.com; printf "%b" "$1" > "$CASE/options"; printf "%b" "$2" > "$CASE/conf"; recall_dns_second "$CASE/options" "$CASE/conf" >/dev/null; echo "[$DNS_SECOND]"', [options, conf]).stdout;
+  const sending = "primary=yes\\nalso-notify=198.51.100.20\\n";
+  // After going back to a release without the option.
+  assert.equal(recall("dns=yes\\ndns_ns2=ns2.example.com\\n", sending), "[198.51.100.20]\n");
+  // The last run had the option, and this one takes it away.
+  assert.equal(recall("dns_second=198.51.100.20\\n", sending), "[]\n");
+  assert.equal(recall("dns=yes\\n", "disable-axfr=yes\\n"), "[]\n");
+});
+
 test("nameserver.sh takes the key from a file or stdin only, in its form", () => {
   const good = `${"A".repeat(43)}=`;
   assert.equal(ns('KEY_FILE=-; printf "%s\\n" "$1" | read_key', [good]).stdout, `${good}\n`);

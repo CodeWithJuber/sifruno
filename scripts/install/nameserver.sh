@@ -26,6 +26,9 @@ readonly OUR_DIR=/etc/sifruno-nameserver
 readonly KEYS_SCRIPT=/usr/local/lib/sifruno-nameserver/keys.sh
 readonly KEYS_UNIT=sifruno-nameserver-keys.service
 readonly UNIT_DIR=/etc/systemd/system
+# PowerDNS's own default for its API, which SELinux lets it listen on. It is
+# open only while the transfer key is handed over (import_key).
+readonly API_PORT=8081
 
 PRIMARY=""
 KEY_FILE=""
@@ -184,10 +187,14 @@ version-string=anonymous
 CONF
 }
 
-# keys_script: PowerDNS copies the catalog's list of zones but gives none of
-# them the key, so this does, and asks for each one that has not arrived.
-# It looks every 5 seconds whether the list changed, and reads it anew once
-# a minute for a zone that was removed and made again meanwhile.
+# keys_script PRIMARY: PowerDNS copies the catalog's list of zones but gives
+# none of them the key, so this does, and asks for each one that has not
+# arrived. It looks every 5 seconds whether the list changed, and reads it
+# anew once a minute for a zone that was removed and made again meanwhile.
+# PowerDNS tells of a change a few times and then no more, so a change made
+# while this server was off or cut off would wait for the zone's refresh,
+# hours away: every zone is asked for when this starts, and every five
+# minutes each one whose serial is not the Sifruno server's.
 keys_script() {
   cat <<CONF
 #!/usr/bin/env bash
@@ -195,25 +202,38 @@ $MARK.
 set -u
 CATALOG=$CATALOG
 KEY=$KEY_NAME
+PRIMARY=$1
 CONF
   cat <<'KEYS'
-last="" pending="" pass=0
+# serials SERVER ZONES: "zone serial" of each zone that server answers for.
+serials() {
+  dig +noall +answer +norecurse +time=2 +tries=1 "@$1" -f <(printf '%s. SOA\n' $2) 2>/dev/null |
+    awk '$4 == "SOA" { sub(/\.$/, "", $1); print tolower($1), $7 }' | sort
+}
+last="" list="" pending="" started="" pass=0
 while true; do
-  serial="$(dig +short +time=2 +tries=1 @127.0.0.1 "$CATALOG" SOA 2>/dev/null | awk '{print $3}')"
+  serial="$(serials 127.0.0.1 "$CATALOG" | awk '{print $2}')"
   if [ -n "$serial" ] && { [ "$serial" != "$last" ] || [ $((pass % 12)) -eq 0 ]; }; then
-    if list="$(runuser -u pdns -- pdnsutil catalog list-members "$CATALOG")"; then
-      pending="$list" last="$serial"
+    if read_list="$(runuser -u pdns -- pdnsutil catalog list-members "$CATALOG")"; then
+      list="$read_list" pending="$read_list" last="$serial"
     fi
   fi
   if [ -n "$pending" ]; then
-    answered="$(dig +noall +answer +time=2 +tries=1 @127.0.0.1 -f <(printf '%s. SOA\n' $pending) 2>/dev/null |
-      awk '$4 == "SOA" { sub(/\.$/, "", $1); print tolower($1) }')"
+    answered="$(serials 127.0.0.1 "$pending" | awk '{print $1}')"
     pending="$(printf '%s\n' $pending | grep -vxF -f <(printf '%s\n' "$answered" ""))"
     for zone in $pending; do
       if ! runuser -u pdns -- pdnsutil metadata get "$zone" AXFR-MASTER-TSIG | grep -qxF "AXFR-MASTER-TSIG = $KEY"; then
         runuser -u pdns -- pdnsutil metadata set "$zone" AXFR-MASTER-TSIG "$KEY" >/dev/null &&
           echo "gave $zone the transfer key"
       fi
+      pdns_control retrieve "$zone" >/dev/null
+    done
+  fi
+  if [ -z "$started" ] && [ -n "$list" ]; then
+    for zone in $list; do pdns_control retrieve "$zone" >/dev/null; done
+    started=yes
+  elif [ -n "$list" ] && [ $((pass % 60)) -eq 59 ] && [ -n "$(serials "$PRIMARY" "$CATALOG")" ]; then
+    for zone in $(comm -13 <(serials 127.0.0.1 "$list") <(serials "$PRIMARY" "$list") | awk '{print $1}'); do
       pdns_control retrieve "$zone" >/dev/null
     done
   fi
@@ -229,7 +249,7 @@ $MARK.
 [Unit]
 Description=Sifruno second name server: give each copied zone the transfer key
 After=pdns.service
-Requires=pdns.service
+Wants=pdns.service
 
 [Service]
 ExecStart=/usr/bin/bash $KEYS_SCRIPT
@@ -270,35 +290,93 @@ install_packages() {
   CHANGED=yes
 }
 
-# set_up_zones KEY: the transfer key (when one was given) and the catalog.
-# pdnsutil runs as pdns, so the database stays PowerDNS's. It takes a key
-# only as an argument, which this server's other users could see for the
-# moment it runs; a name server has none.
-set_up_zones() {
-  local zones
-  if [ -n "$1" ]; then
-    # Through -f, so that the key is no argument of grep's.
-    if ! as_pdns pdnsutil tsigkey list | grep -qF -f <(printf ' %s\n' "$1"); then
-      as_pdns pdnsutil tsigkey import "$KEY_NAME" hmac-sha256 "$1" >/dev/null
-      CHANGED=yes
-      echo "took the transfer key"
+# has_key KEY: PowerDNS has the transfer key, and it is this one. The list
+# is read into a variable: piped into grep -q, pdnsutil can be cut off, which
+# pipefail takes for a no. The key goes through -f, so it is no argument.
+has_key() {
+  local keys
+  keys="$(as_pdns pdnsutil tsigkey list)"
+  grep "^$KEY_NAME\\." <<<"$keys" | grep -qF -f <(printf ' %s\n' "$1")
+}
+
+# api_ours: PowerDNS, and nobody else, listens on the API port.
+api_ours() {
+  local uid listeners
+  uid="$(id -u pdns)"
+  listeners="$(ss -Hltne "sport = :$API_PORT" 2>/dev/null)"
+  [ -n "$listeners" ] && ! grep -qv " uid:$uid " <<<"$listeners"
+}
+
+api() { # api TOKEN METHOD PATH [BODY_FILE]: prints the HTTP status
+  printf 'header = "X-API-Key: %s"\n' "$1" |
+    curl -sS -K - -o /dev/null -w '%{http_code}' -X "$2" ${4:+-H 'Content-Type: application/json' --data-binary "@$4"} \
+      "http://127.0.0.1:$API_PORT/api/v1/servers/localhost$3"
+}
+
+# import_key KEY PRIMARY: give PowerDNS the transfer key without it ever
+# being a program's argument, which any user of this server could read.
+# pdnsutil takes a key no other way, so PowerDNS's API is opened on loopback,
+# with a token made for this once, and closed again.
+import_key() {
+  local token body status="" method=POST path=/tsigkeys tmp
+  [ -z "$(ss -Hltn "sport = :$API_PORT")" ] || die "Another program listens on port $API_PORT." \
+    "PowerDNS takes the transfer key there for a moment, and the key is not sent to another program." \
+    "Stop that program and run this again."
+  token="$(head -c 32 /dev/urandom | base64 -w 0 | tr -d '/+=')"
+  tmp="$(mktemp)"
+  body="$(mktemp)"
+  { pdns_conf "$2"; printf 'api=yes\nwebserver-address=127.0.0.1\nwebserver-port=%s\nwebserver-allow-from=127.0.0.1\napi-key=%s\n' "$API_PORT" "$token"; } > "$tmp"
+  printf '{"name":"%s","algorithm":"hmac-sha256","key":"%s"}\n' "$KEY_NAME" "$1" > "$body"
+  install -o root -g pdns -m 0640 "$tmp" "$PDNS_CONF"
+  if systemctl restart pdns; then
+    for _ in $(seq 1 30); do
+      api_ours && break
+      sleep 1
+    done
+    if api_ours; then
+      if [ "$(api "$token" GET "/tsigkeys/$KEY_NAME.")" = 200 ]; then
+        method=PUT path="/tsigkeys/$KEY_NAME."
+      fi
+      status="$(api "$token" "$method" "$path" "$body")" || true
     fi
+  fi
+  # Closed again before anything else, whatever happened.
+  pdns_conf "$2" > "$tmp"
+  install -o root -g pdns -m 0640 "$tmp" "$PDNS_CONF"
+  rm -f -- "$tmp" "$body"
+  systemctl restart pdns
+  case "$status" in
+    200 | 201) CHANGED=yes; echo "took the transfer key" ;;
+    *) die "PowerDNS did not take the transfer key." \
+      "Without it this server can copy no zone." \
+      "Read journalctl -u pdns, then run this again." ;;
+  esac
+}
+
+# set_up_zones KEY: the transfer key (when one was given) and the catalog.
+# pdnsutil runs as pdns, so the database stays PowerDNS's.
+set_up_zones() {
+  local shown meta
+  if [ -n "$1" ]; then
+    has_key "$1" || import_key "$1" "$PRIMARY"
     : > "$OUR_DIR/key-set"
   fi
-  zones="$(as_pdns pdnsutil zone list-all)"
-  if ! grep -qx "$CATALOG\.\?" <<<"$zones"; then
+  # Not zone list-all, which leaves out a zone that never arrived.
+  if ! shown="$(as_pdns pdnsutil zone show "$CATALOG" 2>/dev/null)"; then
     as_pdns pdnsutil zone create-secondary "$CATALOG" "$PRIMARY"
     CHANGED=yes
+    shown="$(as_pdns pdnsutil zone show "$CATALOG" 2>/dev/null)"
   fi
-  if ! as_pdns pdnsutil zone show "$CATALOG" | grep '^Primar' | grep -qF " $PRIMARY:53 "; then
+  if ! grep '^Primar' <<<"$shown" | grep -qF " $PRIMARY:53 "; then
     as_pdns pdnsutil zone change-primary "$CATALOG" "$PRIMARY"
     CHANGED=yes
   fi
-  if ! as_pdns pdnsutil zone show "$CATALOG" | grep -qx 'This is a Consumer zone'; then
+  if ! grep -qx 'This is a Consumer zone' <<<"$shown"; then
     as_pdns pdnsutil zone set-kind "$CATALOG" consumer
     CHANGED=yes
   fi
-  if ! as_pdns pdnsutil metadata get "$CATALOG" AXFR-MASTER-TSIG | grep -qxF "AXFR-MASTER-TSIG = $KEY_NAME"; then
+  meta="$(as_pdns pdnsutil metadata get "$CATALOG" AXFR-MASTER-TSIG)"
+  if ! grep -qxF "AXFR-MASTER-TSIG = $KEY_NAME" <<<"$meta"; then
     as_pdns pdnsutil tsigkey activate "$CATALOG" "$KEY_NAME" secondary >/dev/null
     CHANGED=yes
   fi
@@ -317,22 +395,40 @@ open_firewall() {
   fi
 }
 
-# check_copy waits for the list of zones, which only the right key and the
-# Sifruno server's own config give.
+# catalog_serial SERVER: the serial of the list of zones as SERVER has it;
+# nothing when it gives none. Not dig +short, which prints its errors too.
+catalog_serial() {
+  dig +noall +answer +norecurse +time=2 +tries=1 "@$1" "$CATALOG" SOA 2>/dev/null |
+    awk '$4 == "SOA" { print $7; exit }'
+}
+
+# check_copy waits until this server's list of zones is the Sifruno server's
+# of now, and that server gives it to this server's key now. An old copy
+# alone says neither.
 check_copy() {
-  local members
+  local keys key file there given members ok=no
+  keys="$(as_pdns pdnsutil tsigkey list)"
+  key="$(awk -v n="$KEY_NAME." '$1 == n { print $3 }' <<<"$keys")"
+  file="$(mktemp)"
+  printf 'key "%s" {\n  algorithm hmac-sha256;\n  secret "%s";\n};\n' "$KEY_NAME" "$key" > "$file"
   for _ in $(seq 1 45); do
     pdns_control retrieve "$CATALOG" >/dev/null 2>&1 || true
-    if [ -n "$(dig +short +time=2 +tries=1 @127.0.0.1 "$CATALOG" SOA 2>/dev/null)" ]; then
-      members="$(as_pdns pdnsutil catalog list-members "$CATALOG" | grep -c . || true)"
-      echo "ok: the list of zones arrived from $PRIMARY: $members zone(s). Each is copied within about a minute."
-      return 0
+    there="$(catalog_serial "$PRIMARY" || true)"
+    if [ -n "$there" ] && [ "$(catalog_serial 127.0.0.1 || true)" = "$there" ]; then
+      given="$(dig -k "$file" +time=3 +tries=1 "@$PRIMARY" "$CATALOG" AXFR 2>/dev/null || true)"
+      if [ "$(awk '$4 == "SOA"' <<<"$given" | wc -l)" -eq 2 ]; then
+        ok=yes
+        break
+      fi
     fi
     sleep 2
   done
-  die "The list of zones did not arrive from $PRIMARY." \
+  rm -f -- "$file"
+  [ "$ok" = yes ] || die "The list of zones did not arrive from $PRIMARY." \
     "PowerDNS is set up and keeps trying. The usual reasons: the Sifruno server was not installed with --dns-second and this server's address; the key is not its key; its port 53 cannot be reached over TCP; or the two clocks differ." \
     "Put that right and run this again. journalctl -u pdns on both servers says what was refused."
+  members="$(as_pdns pdnsutil catalog list-members "$CATALOG" | grep -c . || true)"
+  echo "ok: the list of zones arrived from $PRIMARY: $members zone(s). Each is copied within about a minute."
 }
 
 remove_all() {
@@ -394,7 +490,7 @@ PLAN
   set_up_zones "$key"
   conf_changed="$CHANGED"
   CHANGED=no
-  keys_script | put root:root 0755 "$KEYS_SCRIPT"
+  keys_script "$PRIMARY" | put root:root 0755 "$KEYS_SCRIPT"
   keys_unit | put root:root 0644 "$UNIT_DIR/$KEYS_UNIT"
   local keys_changed="$CHANGED"
   [ "$keys_changed" = no ] || systemctl daemon-reload

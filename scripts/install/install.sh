@@ -428,6 +428,7 @@ parse_args() {
   fi
   check_dns_nameservers
   check_mail_host
+  recall_dns_second "$INSTALL_OPTIONS" "$PDNS_CONF"
   check_dns_second
   local refused
   refused="$(acme_email_refused)"
@@ -470,6 +471,21 @@ check_dns_nameservers() {
       "A zone names two different name servers, so resolvers have a second to ask." \
       "Give two names, such as ns1.example.com and ns2.example.com, and point both at this server."
   fi
+}
+
+# recall_dns_second keeps a second name server that the options no longer
+# name. Going back to a release without the option puts back that release's
+# install-options and leaves PowerDNS's config as it was, so the next update
+# would turn the option off without a word. A run that takes it away has it
+# in install-options; this one finds it in PowerDNS's config only.
+recall_dns_second() { # recall_dns_second INSTALL_OPTIONS PDNS_CONF
+  local address
+  [ "$DNS" = yes ] && [ -z "$DNS_SECOND" ] && [ -n "$DNS_NS2" ] || return 0
+  ! grep -q '^dns_second=' "$1" 2>/dev/null || return 0
+  address="$(sed -n 's/^also-notify=//p' "$2" 2>/dev/null)" || return 0
+  [ -n "$address" ] || return 0
+  DNS_SECOND="$address"
+  printf 'Kept the second name server %s: PowerDNS still sends it the zones, though the options did not name it (after going back to an older release). To take it away, run this again without --dns-second.\n' "$address"
 }
 
 # check_dns_second refuses --dns-second unless it is another server's public

@@ -25,8 +25,9 @@ usage: vm.sh <command>
   ssh [cmd]   run a command (or open a shell) as root in the VM
   put SRC DST copy a local file into the VM
   get SRC DST copy a file out of the VM
-  forward PORT
-              forward 127.0.0.1:PORT on this host to 127.0.0.1:PORT in the VM
+  forward PORT [GUEST_PORT]
+              forward 127.0.0.1:PORT on this host to 127.0.0.1:GUEST_PORT in
+              the VM, or to the same port there
               over SSH until stopped (the panel binds loopback only)
   status      say whether the VM is running and on which ports
   stop        power the VM off
@@ -182,10 +183,13 @@ cmd_get() {
 }
 
 cmd_forward() {
-  [ $# -eq 1 ] || { usage >&2; exit 2; }
-  case "$1" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac
+  [ $# -eq 1 ] || [ $# -eq 2 ] || { usage >&2; exit 2; }
+  local port
+  for port in "$@"; do
+    case "$port" in ''|*[!0-9]*) usage >&2; exit 2 ;; esac
+  done
   ssh_base
-  exec ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" -N -o ExitOnForwardFailure=yes -L "127.0.0.1:$1:127.0.0.1:$1" "root@$VM_HOST"
+  exec ssh "${SSH_OPTS[@]}" -p "$SSH_PORT" -N -o ExitOnForwardFailure=yes -L "127.0.0.1:$1:127.0.0.1:${2:-$1}" "root@$VM_HOST"
 }
 
 cmd_status() {

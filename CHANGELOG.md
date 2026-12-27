@@ -17,6 +17,10 @@
   API token with the new **Look only** access, which reads that one thing and
   is refused everywhere else. Needs human review: permissions and kept
   credentials.
+- **New website** can install Joomla or Nextcloud: "Another app", from a fixed
+  list of two, each downloaded from its own project and checked against a
+  SHA-512. The app is updated from its own admin pages, not from the panel.
+  The broker's part needs human review.
 
 ### Fixed
 

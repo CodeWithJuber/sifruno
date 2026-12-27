@@ -52,12 +52,14 @@ The code: [`internal/api/api.go`](../internal/api/api.go) is the gate, [`custome
 Read from its routes. Each takes typed values, never a command:
 
 - **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
-- **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, cron jobs, logs, use.
+- **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, Joomla or Nextcloud from a fixed list, cron jobs, logs, use.
 - **Files:** the file manager, deploy from Git, both as the website's own user.
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
 - **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
 - **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
 - **The server:** install a PHP version, start an update.
+
+For an app, the broker downloads one release from `update.joomla.org` or `download.nextcloud.com`, as the website's own user, over HTTPS and without following redirects, and unpacks it only when its SHA-512 is the one in [`apps.go`](../internal/hostaccounts/apps.go). A request names an app from that list and never an address.
 
 [`internal/hostaccounts/README.md`](../internal/hostaccounts/README.md) describes each one, with its limits and what happens when it fails.
 

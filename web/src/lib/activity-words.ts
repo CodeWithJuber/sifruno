@@ -45,6 +45,7 @@ export const sentences: Readonly<Record<string, string>> = {
   // Websites
   "create-wordpress-website": "Started creating a WordPress website",
   "create-php-website": "Started creating a PHP website",
+  "create-app-website": "Started creating a Joomla or Nextcloud website",
   "set-website-state": "Suspended or resumed a website",
   "set-website-state:suspended": "Suspended a website",
   "set-website-state:active": "Resumed a website",

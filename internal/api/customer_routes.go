@@ -283,6 +283,8 @@ var customerRoutes = map[string]customerAccess{
 	// website's, a reseller's its own.
 	"POST /api/v1/websites/wordpress": resellerMakes,
 	"POST /api/v1/websites/php":       resellerMakes,
+	"GET /api/v1/websites/apps":       resellerMakes,
+	"POST /api/v1/websites/apps":      resellerMakes,
 	// Installing a PHP version changes the server, not one website; the
 	// list of versions is read by New website.
 	"GET /api/v1/websites/php-versions":  resellerMakes,

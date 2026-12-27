@@ -81,6 +81,7 @@ var createQuota = wizardField{name: "quota_mib", whole: true, optionalLimit: tru
 var wizardFields = map[string][]wizardField{
 	"wordpress": {{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}, createQuota, {name: "plan", optional: true}, {name: "customer", optional: true}},
 	"php-site":  {{name: "domain"}, {name: "php_version"}, {name: "database"}, {name: "database_password"}, createQuota, {name: "plan", optional: true}, {name: "customer", optional: true}},
+	"app-site":  {{name: "domain"}, {name: "app"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}, createQuota, {name: "plan", optional: true}, {name: "customer", optional: true}},
 	"php":       {{name: "php_version"}, {name: "expected_revision", whole: true}},
 	"disk":      {{name: "quota_mib", whole: true}, {name: "expected_revision", whole: true}},
 	// Named plans (plans.go).
@@ -130,6 +131,8 @@ func wizardRoute(r *http.Request) string {
 		return "wordpress"
 	case "/api/v1/websites/php":
 		return "php-site"
+	case appSitesPath:
+		return "app-site"
 	case phpInstallPath:
 		return "php-install"
 	}
@@ -212,6 +215,7 @@ func registerWizard(a huma.API, o Options) {
 		noteActivityID(ctx, "domain", out.Body.Job.Domain)
 		return out, nil
 	})
+	registerWebsiteApps(a, o, op)
 	huma.Register(a, op("get-website-job", http.MethodGet, "/api/v1/websites/jobs/{id}", http.StatusOK), func(ctx context.Context, in *websiteJobInput) (*websiteJobOutput, error) {
 		if runner == nil {
 			return nil, huma.Error503ServiceUnavailable(wizardUnavailable)

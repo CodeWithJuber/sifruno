@@ -884,7 +884,7 @@ Run 2026-12-25 with `scripts/devvm/proof.sh panel-screens` on the same VM: Chrom
 
 Run again 2026-12-26 with the changes since 0.5.0 and the email screens in the same run: 107 checks passed, none failed ([transcript](panel-screens-vm/transcript-2026-12-26.txt)).
 
-Run a third time the same day, with a part on a website's Files page: a folder is packed into `shop.zip`, unpacked into a new folder whose page the website then serves, and copied to the home folder; a visitor does not get the `.zip`, and a second copy over the first is refused, naming the folder. 128 checks passed, none failed ([transcript](panel-screens-vm/transcript-files.txt)), and in pictures [packing](panel-screens-vm/1440-files-compress.webp), [unpacking on a phone](panel-screens-vm/390-files-extract.webp) and [the page after the copy](panel-screens-vm/1440-files-done.webp).
+Run again 2026-12-27 at commit `2d531fc`, with a part on a website's Files page: a folder is packed into `shop.zip`, unpacked into a new folder whose page the website then serves, and copied to the home folder; a visitor does not get the `.zip`, and a second copy over the first is refused, naming the folder. 129 checks passed, none failed ([transcript](panel-screens-vm/transcript-files.txt)), and in pictures [packing](panel-screens-vm/1440-files-compress.webp), [unpacking on a phone](panel-screens-vm/390-files-extract.webp), and the page after the copy [on a computer](panel-screens-vm/1440-files-done.webp) and [on a phone](panel-screens-vm/390-files-done.webp).
 
 Earlier runs stopped on mistakes of the script's own, which were corrected. They also showed that Activity called a deleted website only "a deleted website"; the panel was changed to name it.
 

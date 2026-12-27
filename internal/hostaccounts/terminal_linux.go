@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -217,7 +218,8 @@ type ptyShell struct {
 // as sshd does, so that a program can open it by its name (tmux, script). The
 // program is in a session of its own with that terminal as its controlling
 // one, and has it as its three standard files and nothing else of the
-// broker's: Go opens every file with O_CLOEXEC, and so does this.
+// broker's: Go opens every file with O_CLOEXEC, and so does this. What the
+// broker was itself started with is marked here.
 //
 // rest ends what the program started and left; it is called only when the
 // program itself has ended.
@@ -232,6 +234,10 @@ func startOnTerminal(cmd *exec.Cmd, in TerminalInput, uid int, rest func() error
 	defer tty.Close()
 	p := &ptyShell{pty: pty, cmd: cmd, rest: rest, ended: make(chan struct{})}
 	if p.Resize(in.Columns, in.Rows) != nil {
+		pty.Close()
+		return nil, ErrUnavailable
+	}
+	if unix.CloseRange(3, math.MaxUint32, unix.CLOSE_RANGE_CLOEXEC) != nil {
 		pty.Close()
 		return nil, ErrUnavailable
 	}

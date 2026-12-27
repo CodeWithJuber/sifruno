@@ -196,6 +196,11 @@ func TestTerminalHasNothingOfTheBrokers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer secret.Close()
+	// As a file that the broker was started with: it goes to every program
+	// that is not kept from it.
+	if _, err := unix.FcntlInt(secret.Fd(), unix.F_SETFD, 0); err != nil {
+		t.Fatal(err)
+	}
 	_, term, home := realTerminal(t)
 	say(t, term, "ls -l /proc/$$/fd | cat; echo done:$((40+2))\n")
 	text := shown(t, term, "done:42")

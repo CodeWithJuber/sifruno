@@ -39,7 +39,8 @@ export interface AutomaticLimit {
   name: LimitName;
   // What the website has; "" when it is not known or is no limit.
   now: string;
-  // The admin's highest value while it is on; "" for a limit left alone.
+  // The admin's highest value, while it is on or the last time it was; "" for
+  // a limit left alone.
   ceiling: string;
   // The highest ceiling that can be set here; "" when it cannot be raised.
   most: string;

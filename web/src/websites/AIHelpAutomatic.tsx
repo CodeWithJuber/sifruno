@@ -8,9 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { AIHelpError, agreement, automaticRoute, automaticTitle, getAutomatic, turnedOnBy, turnOffAutomatic, turnOnAutomatic, whatFailed } from "@/lib/aihelp-api";
-import type { Automatic, AutomaticLimit, LimitName } from "@/lib/aihelp-api";
+import type { Automatic } from "@/lib/aihelp-api";
+import { canRise, ceilingsToSave, keptCeilings, startCeilings } from "@/lib/ai-ceilings";
+import type { Ceilings } from "@/lib/ai-ceilings";
 import { when } from "@/lib/alerts-api";
-import { checkValue, normalizeValue, overLimit, putBackSentence, putBackTo, raisedLead, raisedWhy, ruleOf, savePhpSettings, valueText } from "@/lib/php-settings-api";
+import { putBackSentence, putBackTo, raisedLead, raisedWhy, ruleOf, savePhpSettings, valueText } from "@/lib/php-settings-api";
 import type { PhpSettings, RaisedByAI } from "@/lib/php-settings-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
@@ -64,11 +66,6 @@ export function RaisedByAIHelp({ site, view, blocked, onSaved, onStale, announce
   </div>;
 }
 
-type Draft = Partial<Record<LimitName, string>>;
-
-// A limit that can go higher than it is, so that a ceiling means something.
-const canRise = (l: AutomaticLimit) => l.now !== "" && l.most !== "" && overLimit(ruleOf(l.name), l.most, l.now);
-
 // revision is the website's: after any change of it, the switch is read again.
 export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDetail; revision: number; announcer: Announcer }) {
   const ids = useId();
@@ -76,8 +73,10 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
   const allowed = viewer.can(automaticRoute);
   const read = useRead<Automatic>(undefined, (signal) => getAutomatic(site.account_id, { signal }), whatFailed.automatic, allowed);
   const c = useChange<"on" | "off">(announcer);
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<Draft>({});
+  const [editing, setEditing] = useState(false);
+  // No limit may be left to set, since the form was opened.
+  const open = editing && Boolean(read.data?.limits.some(canRise));
+  const [draft, setDraft] = useState<Ceilings>({});
   const [wrong, setWrong] = useState<Record<string, string>>({});
   const heading = useRef<HTMLHeadingElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -99,27 +98,19 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
 
   const csrf = viewer.session?.csrf_token ?? "";
   const busy = Boolean(c.busy);
-  const rising = a.limits.filter(canRise);
-  const others = a.limits.filter((l) => !canRise(l));
+  const rising = a.limits.filter(canRise), kept = keptCeilings(a);
+  const unshown = a.limits.filter((l) => kept[l.name]), others = a.limits.filter((l) => !canRise(l) && !kept[l.name]);
   const words = agreement(a);
   const active = site.state === "active";
   const begin = () => {
     c.reset(); setWrong({});
-    setDraft(Object.fromEntries(rising.map((l) => [l.name, a.on ? l.ceiling : l.ceiling || l.most])));
-    setOpen(true);
+    setDraft(startCeilings(a));
+    setEditing(true);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    const found: Record<string, string> = {}, ceilings: Draft = {};
-    for (const l of rising) {
-      const rule = ruleOf(l.name), value = normalizeValue(rule, draft[l.name] ?? "");
-      if (!value) continue;
-      const problem = checkValue(rule, value) ?? (overLimit(rule, value, l.most) ? `The ceiling can be at most ${l.most} here.` : !overLimit(rule, value, l.now) ? `The website has ${l.now} already, so a ceiling must be higher. Leave it empty to keep AI help away from this limit.` : undefined);
-      if (problem) found[l.name] = problem;
-      ceilings[l.name] = value;
-    }
-    if (Object.keys(ceilings).length === 0) found[rising[0].name] = "Enter a ceiling for at least one limit.";
+    const { ceilings, wrong: found } = ceilingsToSave(a, draft);
     const show = (fields: Record<string, string>) => {
       setWrong(fields);
       const first = rising.find((l) => fields[l.name]);
@@ -130,7 +121,7 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
     void c.run("on", whatFailed.automaticOn, async () => {
       try { return await turnOnAutomatic(site.account_id, ceilings, a.ai_help_revision, csrf); }
       catch (error) { if (error instanceof AIHelpError) show({ ...error.fields }); throw error; }
-    }, (next) => { read.replace(next); setOpen(false); return `Saved. AI help may raise PHP limits of ${site.domain} by itself, up to your ceilings.`; });
+    }, (next) => { read.replace(next); setEditing(false); return `Saved. AI help may raise PHP limits of ${site.domain} by itself, up to your ceilings.`; });
   };
   const off = () => void c.run("off", whatFailed.automaticOff, () => turnOffAutomatic(site.account_id, csrf), (next) => {
     read.replace(next);
@@ -138,7 +129,7 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
   });
   const failure = (name: "on" | "off") => {
     const failed = c.failed(name);
-    return failed && <ProblemAlert problem={failed} testId={`ai-automatic-${name}-problem`} {...(failed.status === 409 || failed.status === 0 ? { onRetry: () => { c.reset(); setOpen(false); retry(); }, retryLabel: "Load it as it is now" } : {})} />;
+    return failed && <ProblemAlert problem={failed} testId={`ai-automatic-${name}-problem`} {...(failed.status === 409 || failed.status === 0 ? { onRetry: () => { c.reset(); setEditing(false); retry(); }, retryLabel: "Load it as it is now" } : {})} />;
   };
   const code = (name: string) => <code translate="no" className="font-mono text-xs font-normal text-muted-foreground"><bdi>{name}</bdi></code>;
 
@@ -150,9 +141,10 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
           ? <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="ai-automatic-since">Since {when(a.since)}, turned on by {turnedOnBy(a)}. New log lines that say PHP hit a limit go to <bdi translate="no">{a.service}</bdi> without anyone reading them first. The panel looks at the log every {a.every_minutes} minutes; {a.asked_today} of {a.asks_a_day} requests were used in the last 24 hours.</div>
           : <div className="text-sm text-muted-foreground">When a page runs out of memory or time, the panel can ask your AI service and raise that one limit, up to a ceiling you set.</div>}
         {!a.on && !active && <div className="text-sm text-muted-foreground">This website is not active, so it cannot be turned on now.</div>}
+        {rising.length === 0 && (a.on || (a.ai_help_on && active)) && <div className="text-sm text-muted-foreground" data-testid="ai-automatic-none">No PHP limit can go higher on this website now, so there is no ceiling to set.</div>}
       </div>
       {!open && <div className="flex flex-wrap gap-2">
-        {a.on && <Button type="button" variant="outline" disabled={busy} onClick={begin} data-testid="ai-automatic-change">Change the ceilings</Button>}
+        {a.on && rising.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={begin} data-testid="ai-automatic-change">Change the ceilings</Button>}
         {a.on && <Button type="button" variant="outline" disabled={busy} focusableWhenDisabled onClick={off} data-testid="ai-automatic-off">{c.busy === "off" ? spinner : null}Turn off</Button>}
         {!a.on && a.ai_help_on && active && rising.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={begin} data-testid="ai-automatic-begin">{a.stopped ? "Turn it on again…" : "Turn on…"}</Button>}
       </div>}
@@ -196,13 +188,14 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
         })}
       </div>
       <p className="m-0 max-w-prose text-sm text-muted-foreground">
+        {unshown.length > 0 && <>Kept as you set them, because the website has the most it can now or its value is not known: <bdi translate="no">{unshown.map((l) => `${l.name} up to ${kept[l.name]}`).join(", ")}</bdi>. </>}
         {others.length > 0 && <>Not raised here, because the website has the most it can or its value is not known: <bdi translate="no">{others.map((l) => l.name).join(", ")}</bdi>. </>}
         The largest upload is never raised by itself: PHP does not write to the log when a file is too large.
       </p>
       {failure("on")}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy} focusableWhenDisabled data-testid="ai-automatic-on">{c.busy === "on" ? spinner : null}{c.busy === "on" ? "Saving…" : a.on ? "Agree and save" : "Agree and turn on"}</Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={() => { c.reset(); setOpen(false); }} data-testid="ai-automatic-cancel">Cancel</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => { c.reset(); setEditing(false); }} data-testid="ai-automatic-cancel">Cancel</Button>
       </div>
     </form>}
     {!open && failure("off")}

@@ -1245,6 +1245,8 @@ func TestAIHelpAutomaticHomePageDownAndPutBack(t *testing.T) {
 	r.has("max_input_vars=2000")
 	if s := r.shown(r.id); s.On || s.Stopped != nil {
 		t.Fatalf("still warned of: %+v", s.Stopped)
+	} else if s.Limits[0].Ceiling != "512M" || s.Limits[1].Ceiling != "" {
+		t.Fatalf("what was agreed to is not shown when it is turned on again: %+v", s.Limits)
 	}
 	if got := r.alerts(later); len(got) != 0 {
 		t.Fatalf("still an alert: %q", got)

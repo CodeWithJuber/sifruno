@@ -86,7 +86,7 @@ type AIHelpAutomaticEvent struct {
 type AIHelpAutomaticLimit struct {
 	Name    string `json:"name" enum:"memory_limit,post_max_size,max_execution_time,max_input_time,max_input_vars"`
 	Now     string `json:"now" doc:"What the website has; empty when that is not known, or is no limit. It is then left alone."`
-	Ceiling string `json:"ceiling" doc:"The highest value an admin allowed while it is on; empty for a limit that is left alone."`
+	Ceiling string `json:"ceiling" doc:"The highest value an admin allowed, while it is on or, where the panel still has it, the last time it was; empty for a limit that is left alone."`
 	Most    string `json:"most" doc:"The highest ceiling that can be set here: what the website's memory, its plan and the server's PHP limits for customers allow, and never more than a fixed value. Empty when the limit cannot be raised."`
 }
 
@@ -197,11 +197,7 @@ func registerAIHelpAutomatic(a huma.API, o Options) {
 		}
 		now := aiHelpNow{current: map[string]string{}}.with(account, view)
 		for _, name := range aiauto.Limits {
-			limit := AIHelpAutomaticLimit{Name: name, Now: now.current[name], Most: aiAutoMost(o, account, view.MemoryMiB, name)}
-			if site.On || site.Stopped != nil {
-				limit.Ceiling = site.Ceilings[name]
-			}
-			out.Limits = append(out.Limits, limit)
+			out.Limits = append(out.Limits, AIHelpAutomaticLimit{Name: name, Now: now.current[name], Ceiling: site.Ceilings[name], Most: aiAutoMost(o, account, view.MemoryMiB, name)})
 		}
 		return &aiAutoOutput{Body: out}
 	}

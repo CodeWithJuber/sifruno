@@ -376,12 +376,22 @@ func TestSecureListenerOnlyWithCertificates(t *testing.T) {
 	}
 }
 
+// davPath is what notDAV's lookahead refuses to match.
+var davPath = regexp.MustCompile(`(?i)^/?(remote|public)\.php/`)
+
 // TestDenyRules runs the rendered rule patterns, with Go's regexp standing in
-// for OpenLiteSpeed's PCRE (the patterns use only syntax both share), against
-// paths WordPress must keep and paths that must be refused. A RewriteCond
-// on the request's path, which must not match, holds for the rule after it.
+// for OpenLiteSpeed's PCRE, against paths WordPress must keep and paths that
+// must be refused. Both share the patterns' syntax but for notDAV's
+// lookahead, which is taken off and tried by itself. A RewriteCond on the
+// request's path, which must not match, holds for the rule after it.
 func TestDenyRules(t *testing.T) {
-	type rule struct{ unless, pattern *regexp.Regexp }
+	type rule struct {
+		unless, pattern *regexp.Regexp
+		dav             bool
+	}
+	if notDAV != "^(?!"+strings.TrimPrefix(davPath.String(), "(?i)^")+")" {
+		t.Fatalf("notDAV is %q", notDAV)
+	}
 	var rules []rule
 	var unless *regexp.Regexp
 	for _, line := range denyRules {
@@ -393,7 +403,11 @@ func TestDenyRules(t *testing.T) {
 		if len(fields) != 4 || fields[0] != "RewriteRule" || fields[2] != "-" || fields[3] != "[F,L,NC]" {
 			t.Fatalf("unexpected rule shape %q", line)
 		}
-		rules = append(rules, rule{unless, regexp.MustCompile("(?i)" + fields[1])})
+		pattern, apart := strings.CutPrefix(fields[1], notDAV)
+		if apart {
+			pattern = "^" + pattern
+		}
+		rules = append(rules, rule{unless, regexp.MustCompile("(?i)" + pattern), apart})
 		unless = nil
 	}
 	if unless != nil {
@@ -402,7 +416,7 @@ func TestDenyRules(t *testing.T) {
 	denied := func(path string) bool {
 		for _, r := range rules {
 			uri := "/" + strings.TrimPrefix(path, "/")
-			if r.pattern.MatchString(path) && (r.unless == nil || !r.unless.MatchString(uri)) {
+			if r.pattern.MatchString(path) && !(r.dav && davPath.MatchString(path)) && (r.unless == nil || !r.unless.MatchString(uri)) {
 				return true
 			}
 		}
@@ -426,6 +440,8 @@ func TestDenyRules(t *testing.T) {
 		// hidden name below /.well-known/.
 		"/.npmrc", "/.DS_Store", "/wp-content/.bash_history", "/a/b/.cache/x.json", ".npmrc",
 		"/.well-known/.hidden", "/.well-known/acme-challenge/.x", "/.WELL-KNOWN/.x", "/.well-known-not/x",
+		// Only what is below Nextcloud's own scripts is a person's file name.
+		"/remote.php.bak", "/remote.php5", "/x/remote.php/dump.sql", "/remote.phpx/.env", "/public/.env", "/nextcloud/config/.htaccess",
 	} {
 		if !denied(path) {
 			t.Errorf("%s is not denied", path)
@@ -442,9 +458,12 @@ func TestDenyRules(t *testing.T) {
 		"/sql/", "/sql-tips/", "/bakery/", "/save-the-date/", "/original.jpg", "/a.sql.gz", "/backup.zip",
 		"/~user/", "/sql.html",
 		"/.well-known/acme-challenge/abc.def", "/.well-known/apple-app-site-association", "/a.b/c.d", "/wp-content/x.y.z/",
+		// A person's files in Nextcloud, and the end of a large upload.
+		"/remote.php/dav/files/me/dump.sql", "/remote.php/dav/files/me/.config/app.inc", "/remote.php/dav/uploads/me/web-file-upload-1/.file",
+		"/remote.php/dav/files/me/draft.txt~", "/remote.php/dav/files/me/wp-config.php.bak", "/public.php/dav/files/share/notes.bak",
 	} {
 		if denied(path) {
-			t.Errorf("%s is denied but WordPress needs it", path)
+			t.Errorf("%s is denied but WordPress or Nextcloud needs it", path)
 		}
 	}
 }

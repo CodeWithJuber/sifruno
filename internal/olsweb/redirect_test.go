@@ -281,6 +281,14 @@ func rewriteAnswer(t *testing.T, vhost string, https bool, host, uri string) str
 		vars["%{HTTPS}"] = "on"
 	}
 	compile := func(pattern, flags string) *regexp.Regexp {
+		// Go's regexp has no lookahead: what notDAV leaves out is tried
+		// by itself.
+		if rest, apart := strings.CutPrefix(pattern, notDAV); apart {
+			if davPath.MatchString(path) {
+				return regexp.MustCompile(`$.^`)
+			}
+			pattern = "^" + rest
+		}
 		if strings.Contains(flags, "NC") {
 			pattern = "(?i)" + pattern
 		}

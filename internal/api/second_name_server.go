@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -31,9 +33,15 @@ func registerSecondNameServer(api huma.API, server alerts.SecondNameServer) {
 			if server == nil {
 				return &secondNameServerOutput{}, nil
 			}
+			// The loopback listener gives up on an answer after 10 seconds.
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
 			status, err := server.Status(ctx)
+			if errors.Is(err, dnssecond.ErrReading) {
+				return nil, huma.Error503ServiceUnavailable("The second name server is still being compared. This page asks again by itself.")
+			}
 			if err != nil {
-				return nil, huma.Error503ServiceUnavailable("This server's websites or DNS could not be read, so the second name server was not compared. Check that the Sifruno broker and PowerDNS run.")
+				return nil, huma.Error503ServiceUnavailable("This server's websites or DNS could not be read, so the second name server was not compared. Check that the Sifruno broker and PowerDNS run, and that the second server answers quickly.")
 			}
 			return &secondNameServerOutput{Body: SecondNameServerState{Enabled: true, Status: &status}}, nil
 		})

@@ -605,8 +605,8 @@ func run() error {
 	var secondNameServer alerts.SecondNameServer
 	var secondNameServerAt api.NameServerAt
 	if *dnsSecond != "" {
-		if ip := net.ParseIP(*dnsSecond); ip == nil || ip.To4() == nil || *accountsSocket == "" {
-			return errors.New("--dns-second takes the second name server's IPv4 address, with --accounts-socket")
+		if !hostaccounts.ValidDNSZoneAddress(*dnsSecond) || *accountsSocket == "" {
+			return errors.New("--dns-second takes the second name server's public IPv4 address, with --accounts-socket")
 		}
 		accounts := hostaccounts.NewClient(*accountsSocket)
 		checker := dnssecond.New(*dnsSecond, func(ctx context.Context) ([]string, error) {

@@ -38,3 +38,22 @@ func TestASecondNameServerIsReportedOnlyWhenItStaysWrong(t *testing.T) {
 		t.Fatal(found)
 	}
 }
+
+// Two checks that each catch another zone on its way say nothing; a zone
+// that both find is named alone.
+func TestOnlyZonesThatStayBehindAreReported(t *testing.T) {
+	f := &fakeSecond{}
+	c := &SecondNameServerCheck{Server: f}
+	run := func(behind ...string) ([]Finding, error) {
+		f.status = dnssecond.Reading{Address: "198.51.100.20", State: dnssecond.Behind, Behind: behind, Listed: true}
+		return c.Run(context.Background(), time.Now())
+	}
+	run("a.test")
+	if found, err := run("b.test"); !errors.Is(err, ErrUnavailable) || found != nil {
+		t.Fatal(found, err)
+	}
+	found, err := run("b.test", "c.test")
+	if err != nil || len(found) != 1 || !strings.Contains(found[0].Detail, "b.test") || strings.Contains(found[0].Detail, "c.test") {
+		t.Fatal(found, err)
+	}
+}

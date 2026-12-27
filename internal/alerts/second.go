@@ -19,8 +19,8 @@ type SecondNameServer interface {
 // on its way, a restart or lost packets say nothing.
 type SecondNameServerCheck struct {
 	Server SecondNameServer
-	// seen says that the last check found something wrong.
-	seen bool
+	// seen is what the last check found wrong.
+	seen map[string]bool
 }
 
 func (*SecondNameServerCheck) Kind() string { return KindSecondNameServer }
@@ -28,16 +28,33 @@ func (*SecondNameServerCheck) Kind() string { return KindSecondNameServer }
 func (c *SecondNameServerCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
 	status, err := c.Server.Status(ctx)
 	if err != nil {
-		c.seen = false
+		c.seen = nil
 		return nil, ErrUnavailable
 	}
 	if status.State == dnssecond.InStep {
-		c.seen = false
+		c.seen = nil
 		return nil, nil
 	}
-	if !c.seen {
-		c.seen = true
+	// What is wrong now: the state, or each zone that is behind. Only what
+	// the last check found too is reported, so that two different zones,
+	// each on its way, say nothing.
+	wrong := status.Behind
+	if status.State == dnssecond.NoAnswer || len(wrong) == 0 {
+		wrong = []string{"(" + status.State + ")"}
+	}
+	still, seen := []string{}, map[string]bool{}
+	for _, what := range wrong {
+		seen[what] = true
+		if c.seen[what] {
+			still = append(still, what)
+		}
+	}
+	c.seen = seen
+	if len(still) == 0 {
 		return nil, ErrUnavailable
+	}
+	if len(status.Behind) > 0 {
+		status.Behind = still
 	}
 	f := Finding{Key: KindSecondNameServer + ":" + status.State, Kind: KindSecondNameServer}
 	switch {

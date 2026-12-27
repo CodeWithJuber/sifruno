@@ -37,5 +37,5 @@ export function secondWords(status: NonNullable<SecondNameServer["status"]>): Se
     return { tone: "warning", label: "Has not received the list of zones", next: "Run nameserver.sh on the second server again, and check that it can reach TCP port 53 of this server." };
   }
   const count = status.behind.length === 1 ? "1 website" : `${status.behind.length} websites`;
-  return { tone: "warning", label: `Behind on ${count}`, next: "A change takes up to a minute. If this stays, run journalctl -u pdns on both servers and check that both clocks are synchronized." };
+  return { tone: "warning", label: `Behind on ${count}`, next: "A change takes up to a minute, or five after the second server was off. If this stays, run journalctl -u pdns on both servers and check that both clocks are synchronized." };
 }

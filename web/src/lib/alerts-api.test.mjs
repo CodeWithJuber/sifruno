@@ -41,6 +41,7 @@ test("the checks are stated with their thresholds", () => {
     "The last restore test failed.",
     "OpenLiteSpeed, MariaDB, the Sifruno broker, or the DNS or mail server, where this server has one, has stopped.",
     "A second name server, where this server has one, does not answer or stays behind.",
+    "AI help raised a website's PHP limit by itself, where an admin turned that on, or gave up on one.",
   ]);
   assert.match(al.webhookHelp, /incoming webhook/);
   assert.doesNotMatch(al.webhookHelp, /Slack|Discord|Teams|Zapier/);
@@ -152,6 +153,14 @@ test("the answer with the new kinds, and a kind this page does not know", () => 
   for (const f of [disk, cert, ...all]) assert.equal(al.knownKind(f.kind), true, f.kind);
 });
 
+test("what AI help did by itself leads to the website's Settings tab", () => {
+  const website = "a".repeat(32);
+  const raised = { key: `ai-help:${website}:memory_limit:1`, kind: "ai-help", title: "AI help raised memory_limit on bakery.example.com from 128M to 256M", detail: "x", since, website };
+  assert.deepEqual(al.parseAlerts(state({ findings: [raised] })).findings, [raised]);
+  assert.equal(al.fixHref(al.fixLink(raised)), `/websites/sites/${website}/settings`);
+  assert.equal(al.fixLink({ ...raised, website: undefined }), undefined);
+});
+
 // The numbers and kinds the page states are the server's: the Go
 // constants (internal/alerts/alerts.go), and the website page's own disk
 // line (site-tools-api.ts usageWarningPercent).
@@ -165,7 +174,7 @@ test("the thresholds and kinds are the server's", () => {
   assert.equal(al.websiteDiskPercent, Number(/export const usageWarningPercent = (\d+);/.exec(tools)[1]));
   const kinds = [...go.matchAll(/\bKind[A-Za-z]+\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...al.findingKinds].sort(), [...kinds].sort());
-  assert.equal(kinds.length, 12);
+  assert.equal(kinds.length, 13);
 });
 
 test("read: the answer, and a failure in the house form", async () => {

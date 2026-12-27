@@ -3,7 +3,8 @@
 // service, a volume nearly full, a
 // website near or at its own disk limit, a website's certificate about to
 // end, a website's last backup failed, a hosting account that needs a
-// check, the last restore test failed), keeps what it found for Settings,
+// check, the last restore test failed, a PHP limit AI help raised by
+// itself), keeps what it found for Settings,
 // and sends one message to one webhook address, by email (email.go) or
 // both when something starts or stops needing attention.
 //
@@ -37,6 +38,9 @@ const (
 	KindMailService     = "mail-service"
 	// The second name server (second.go).
 	KindSecondNameServer = "second-name-server"
+	// AI help that raises PHP limits by itself (internal/api/ai_help_auto.go):
+	// what it did, and where it gave up.
+	KindAIHelp = "ai-help"
 )
 
 // The thresholds, as the Settings page states them. WebsiteDiskNearPercent

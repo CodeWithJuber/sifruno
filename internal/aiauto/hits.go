@@ -114,26 +114,39 @@ func amount(value string) string {
 // read (hostaccounts.MaxLogTailLines, 200).
 const maxSeen = 256
 
-// fresh is the lines of a log's end that came after the last one that was
-// seen before, and what is then remembered. The web server only adds to a log,
-// and starts a new one when it rotates it, so when no line is known all of
-// them are newer. Nothing before a known line is new, whatever it says, and an
-// empty or missing log forgets nothing.
+// fresh is the lines of a log's end that were not there when it was last read,
+// and what is then remembered. The web server only adds to a log, so what was
+// read before is what the end now begins with: the longest such stretch is
+// old, and all after it is new, a line that repeats an older one word for word
+// too. When there is no such stretch the log is another one, a new one after a
+// rotation or an older one put back, and only a line that was never seen is
+// new. An empty or missing log forgets nothing.
 func fresh(lines, seen []string) (after, remembered []string) {
+	digests := make([]string, len(lines))
+	for i, line := range lines {
+		digests[i] = digest(line)
+	}
+	for n := min(len(seen), len(digests)); n > 0; n-- {
+		if slices.Equal(seen[len(seen)-n:], digests[:n]) {
+			return lines[n:], last(slices.Concat(seen, digests[n:]))
+		}
+	}
 	known := make(map[string]bool, len(seen))
 	for _, d := range seen {
 		known[d] = true
 	}
-	from := 0
-	digests := make([]string, len(lines))
 	for i, line := range lines {
-		if digests[i] = digest(line); known[digests[i]] {
-			from = i + 1
+		if !known[digests[i]] {
+			after = append(after, line)
 		}
 	}
-	remembered = slices.Concat(seen, digests[from:])
-	return lines[from:], remembered[max(len(remembered)-maxSeen, 0):]
+	if len(after) == 0 {
+		return nil, seen
+	}
+	return after, last(slices.Concat(seen, digests))
 }
+
+func last(digests []string) []string { return digests[max(len(digests)-maxSeen, 0):] }
 
 // digest names a line without keeping its words.
 func digest(line string) string {

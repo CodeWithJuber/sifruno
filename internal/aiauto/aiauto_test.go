@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,11 @@ func TestHits(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
+	// With both times the same, PHP's line does not say which: the run time.
+	both := map[string]string{"max_execution_time": "60", "max_input_time": "60"}
+	if got := Hits([]string{"PHP Fatal error:  Maximum execution time of 60 seconds exceeded"}, both); len(got) != 1 || got[0].Setting != "max_execution_time" {
+		t.Errorf("both times the same: %v", got)
+	}
 	// A limit that is not known, or is no limit, is never hit.
 	memory := prefix + "PHP Fatal error:  Allowed memory size of 33554432 bytes exhausted"
 	for _, value := range []string{"", "-1", "0", "32MB", "33554433"} {
@@ -141,14 +147,26 @@ func TestNewLines(t *testing.T) {
 	want("a new log", look([]string{"new 0", "new 1"}), "new 0,new 1")
 	want("the new log again", look([]string{"new 0", "new 1", "new 2"}), "new 2")
 	want("the old log in its place again", look(lines(2, 7)), "")
+	want("the old log goes on", look(lines(2, 8)), "line 7")
+	want("and on", look(lines(2, 9)), "line 8")
 	// More lines than one look reads: all of it is newer.
 	if got := s.Look(site, turn, "example.com", lines(1000, 1200)); len(got) != 200 {
 		t.Fatalf("a flood: %d", len(got))
 	}
 	want("the flood again", look(lines(1000, 1200)), "")
-	// A line that is written again word for word hides what is before it, and
-	// makes nothing new.
-	want("an old line at the end", look(append(lines(1199, 1200), "other", "line 1199")), "")
+	// A line with no time of its own, such as the end of a stack trace, says
+	// the same each time: it hides nothing before it.
+	again := slices.Concat(lines(1100, 1200), []string{"hit", "#0 {main}"})
+	want("a line that will repeat", look(again), "hit,#0 {main}")
+	again = append(again, "hit", "#0 {main}")
+	want("the same two again", look(again), "hit,#0 {main}")
+	want("and no third time", look(again), "")
+	want("one repeated at the end", look(append(again, "other", "line 1199")), "other,line 1199")
+	same := slices.Repeat([]string{"x"}, 200)
+	if got := s.Look(site, turn, "example.com", same); len(got) != 200 {
+		t.Fatalf("a new log of one line: %d", len(got))
+	}
+	want("the same line only, over all that is read", look(same), "")
 	if e, _ := s.Get(site); len(e.Seen) > maxSeen {
 		t.Fatalf("%d lines remembered", len(e.Seen))
 	}

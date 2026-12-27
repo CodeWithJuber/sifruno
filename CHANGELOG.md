@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-27
+
+A security release. Two faults that were found by review, each needing a
+person's reading of the code, are fixed. Both are hard to reach: the first
+needs a WHM API token, which only a server administrator holds; the second
+needs a deleted website's leftover files outside its home. Servers should
+update.
+
+### Security
+
+- **The WHM-compatible API no longer hands one account's database, or its
+  record of a database user, to another account.** Account names may hold
+  `_` and a database is `<account>_<suffix>`, so account `abc` asking for
+  `d_shop` gets `abc_d_shop`, which can already belong to account `abc_d`.
+  `create_database`, `create_user` and `setup_db_and_user` ran
+  `CREATE ... IF NOT EXISTS` and then wrote the caller as the owner without
+  checking who held the name, and `rename_user` accepted a name inside
+  another account's prefix. One account could then reach another's database
+  or database user. It needs a WHM API token (any token already controls
+  every account); the panel's own pages always refused these names.
+  Affects v0.1.0 through v0.8.0. Needs human review: the frozen
+  WHM-compatible API and credentials.
+- **A deleted website's Linux user number is no longer given to the next
+  website at once.** It was the lowest free number, so a deleted account's,
+  and files that account had left outside its home (in `/tmp`, say) then
+  belonged to the next customer. The next free number after the highest ever
+  used is taken now, and an older one only once the range is spent. Affects
+  v0.1.0 through v0.8.0. Needs human review: the root broker.
+
 ## [0.8.0] - 2026-12-27
 
 This is a Phase 1 test release. Before hosting paying customers, the changes

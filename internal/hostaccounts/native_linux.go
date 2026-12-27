@@ -424,20 +424,24 @@ func systemGroups() ([]nativeGroup, error) {
 	return out, nil
 }
 
-// Plan is the only allocator of account IDs: the lowest ID in the account
-// range that is no user's, group's, the controller's or a trash entry's
-// owner (usedIDs), for a name nothing has yet.
-func (n *linuxSystem) Plan(ctx context.Context, name string) (int, int, error) {
+// Plan is the only allocator of account IDs: the next ID of the account
+// range after last, the highest any account ever had (highestID), that is no
+// user's, group's, the controller's or a trash entry's owner (usedIDs), for a
+// name nothing has yet. A deleted account can have left files outside its
+// home, in /tmp for one, and they are its number's: a new account with that
+// number would own them, and a program among them that runs as its owner would
+// run as the new account. Only when the range has come to its end is the
+// lowest free ID given again.
+func (n *linuxSystem) Plan(ctx context.Context, name string, last int) (int, int, error) {
 	used, e := n.usedIDs(ctx, name)
 	if e != nil {
 		return 0, 0, e
 	}
-	for id := firstAccountID; id <= lastAccountID; id++ {
-		if !used[id] {
-			return id, id, nil
-		}
+	id := nextID(used, last)
+	if id == 0 {
+		return 0, 0, ErrConflict
 	}
-	return 0, 0, ErrConflict
+	return id, id, nil
 }
 
 // usedIDs answers every ID no new account may take: the controller's, every

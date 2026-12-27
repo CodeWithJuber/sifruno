@@ -107,10 +107,26 @@ func (s *Server) handleRenameMySQLUser(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) uapiMysqlOwner(user string) string { return user }
 
+// nameOfAnother refuses a new name that is inside a longer account's prefix,
+// also before that account has made it: usernames may hold "_", so abc's
+// d_shop would be the abc_d_shop of account abc_d.
+func (s *Server) nameOfAnother(w http.ResponseWriter, fn, user, name string) bool {
+	for _, a := range s.backend.ListAccounts() {
+		if len(a.User) > len(user) && strings.HasPrefix(name, a.User+"_") {
+			writeUAPIError(w, "Mysql", fn, []string{"The name " + name + " is kept for another account on this server. Choose another name."})
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) uapiMysqlCreateDatabase(w http.ResponseWriter, r *http.Request, account Account, user string) {
 	name := dbhost.PrefixedName(user, r.URL.Query().Get("name"))
 	if s.db == nil {
 		s.dbOfflineUAPI(w, "create_database")
+		return
+	}
+	if s.nameOfAnother(w, "create_database", user, name) {
 		return
 	}
 	if err := s.db.CreateDatabase(r.Context(), user, name); err != nil {
@@ -160,6 +176,9 @@ func (s *Server) uapiMysqlCreateUser(w http.ResponseWriter, r *http.Request, acc
 	}
 	if s.db == nil {
 		s.dbOfflineUAPI(w, "create_user")
+		return
+	}
+	if s.nameOfAnother(w, "create_user", user, name) {
 		return
 	}
 	if err := s.db.CreateUser(r.Context(), user, name, password); err != nil {
@@ -285,6 +304,9 @@ func (s *Server) uapiMysqlRenameUser(w http.ResponseWriter, r *http.Request, acc
 		s.dbOfflineUAPI(w, "rename_user")
 		return
 	}
+	if s.nameOfAnother(w, "rename_user", user, newName) {
+		return
+	}
 	if err := s.db.RenameUser(r.Context(), user, name, newName); err != nil {
 		writeUAPIError(w, "Mysql", "rename_user", []string{err.Error()})
 		return
@@ -305,6 +327,9 @@ func (s *Server) uapiMysqlSetupDbAndUser(w http.ResponseWriter, r *http.Request,
 	}
 	dbName := dbhost.PrefixedName(user, suffix)
 	userName := dbhost.PrefixedName(user, suffix)
+	if s.nameOfAnother(w, "setup_db_and_user", user, dbName) {
+		return
+	}
 	if err := s.db.CreateDatabase(r.Context(), user, dbName); err != nil {
 		writeUAPIError(w, "Mysql", "setup_db_and_user", []string{err.Error()})
 		return

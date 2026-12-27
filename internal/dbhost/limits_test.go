@@ -96,7 +96,6 @@ func TestCreateUserKeepsASettledLimit(t *testing.T) {
 		"there without one":                 {nil, []string{"0"}, false},
 		"registered, not looked at yet":     {entry("acct", false), []string{"0"}, false},
 		"an admin took its limit away":      {entry("acct", true), []string{"0"}, true},
-		"settled for another account":       {entry("beta", true), []string{"0"}, false},
 		"an answer that is no number":       {nil, []string{"many"}, false},
 	} {
 		svc, f := newTestService(t)
@@ -119,8 +118,20 @@ func TestCreateUserKeepsASettledLimit(t *testing.T) {
 		}
 	}
 
-	// Its limit cannot be read: nothing is made and nothing registered.
+	// Another account's user is refused, and its entry stays as it was.
 	svc, f := newTestService(t)
+	if err := svc.Registry.putUser(*entry("beta", true)); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CreateUser(ctx, "acct", "acct_u", "pw"); err == nil || len(f.stmts) != 0 {
+		t.Fatalf("another account's user: %v, %q", err, f.stmts)
+	}
+	if users, _ := svc.ListUsers(ctx, "beta"); len(users) != 1 || !users[0].LimitChecked {
+		t.Fatalf("another account's user changed: %+v", users)
+	}
+
+	// Its limit cannot be read: nothing is made and nothing registered.
+	svc, f = newTestService(t)
 	f.errs = map[string]error{sqlUserConnections("acct_u", "localhost"): errors.New("ERROR 1142 (42000)")}
 	if err := svc.CreateUser(ctx, "acct", "acct_u", "pw"); err == nil || slices.ContainsFunc(f.stmts, func(s string) bool { return strings.HasPrefix(s, "CREATE") }) || len(svc.Registry.users("")) != 0 {
 		t.Fatalf("unreadable limit: %v, %q", err, f.stmts)

@@ -97,8 +97,10 @@ func PrefixedName(account, suffix string) string {
 	return account + "_" + suffix
 }
 
-func (s *LocalService) ownCheck(owner, name string) error {
-	o, ok := s.Registry.ownerOf(name)
+// ownCheck asks about one kind, "database" or "user": both may have the same
+// name, and owning one says nothing about the other.
+func (s *LocalService) ownCheck(kind, owner, name string) error {
+	o, ok := s.Registry.ownerOf(kind, name)
 	if !ok {
 		return errors.New("not found: " + name)
 	}
@@ -108,8 +110,23 @@ func (s *LocalService) ownCheck(owner, name string) error {
 	return nil
 }
 
+// freeFor refuses a name another account holds, as a database or as a user:
+// the creates that adopt what exists would hand it to the caller. Usernames
+// may hold "_", so abc's d_shop is the abc_d_shop of account abc_d.
+func (s *LocalService) freeFor(owner, name string) error {
+	for _, kind := range []string{"database", "user"} {
+		if o, ok := s.Registry.ownerOf(kind, name); ok && o != owner {
+			return errors.New("access denied: " + name + " belongs to another account")
+		}
+	}
+	return nil
+}
+
 func (s *LocalService) CreateDatabase(ctx context.Context, owner, name string) error {
 	if err := ValidateIdentifier("database", name, MaxDatabaseLen); err != nil {
+		return err
+	}
+	if err := s.freeFor(owner, name); err != nil {
 		return err
 	}
 	if _, err := s.Probe(ctx); err != nil {
@@ -118,11 +135,14 @@ func (s *LocalService) CreateDatabase(ctx context.Context, owner, name string) e
 	if _, err := s.Run.Run(ctx, sqlCreateDatabase(name)); err != nil {
 		return err
 	}
+	if _, ok := s.Registry.ownerOf("database", name); ok {
+		return nil // made again by its own account: its users stay recorded
+	}
 	return s.Registry.putDatabase(Database{Name: name, Owner: owner})
 }
 
 func (s *LocalService) DropDatabase(ctx context.Context, owner, name string) error {
-	if err := s.ownCheck(owner, name); err != nil {
+	if err := s.ownCheck("database", owner, name); err != nil {
 		return err
 	}
 	if _, err := s.Probe(ctx); err != nil {
@@ -162,6 +182,9 @@ func (s *LocalService) dropDatabaseAndGrants(ctx context.Context, name string) e
 
 func (s *LocalService) CreateUser(ctx context.Context, owner, name, password string) error {
 	if err := ValidateIdentifier("user", name, MaxUserLen); err != nil {
+		return err
+	}
+	if err := s.freeFor(owner, name); err != nil {
 		return err
 	}
 	if strings.ContainsAny(password, "\x00\n\r") {
@@ -333,7 +356,7 @@ func (s *LocalService) ServerHas(ctx context.Context, kind, name string) (bool, 
 }
 
 func (s *LocalService) DropUser(ctx context.Context, owner, name string) error {
-	if err := s.ownCheck(owner, name); err != nil {
+	if err := s.ownCheck("user", owner, name); err != nil {
 		return err
 	}
 	if _, err := s.Probe(ctx); err != nil {
@@ -361,7 +384,7 @@ func (s *LocalService) DropUser(ctx context.Context, owner, name string) error {
 }
 
 func (s *LocalService) SetPassword(ctx context.Context, owner, name, password string) error {
-	if err := s.ownCheck(owner, name); err != nil {
+	if err := s.ownCheck("user", owner, name); err != nil {
 		return err
 	}
 	if strings.ContainsAny(password, "\x00\n\r") {
@@ -375,10 +398,10 @@ func (s *LocalService) SetPassword(ctx context.Context, owner, name, password st
 }
 
 func (s *LocalService) SetPrivileges(ctx context.Context, owner, user, db string, privs []string) error {
-	if err := s.ownCheck(owner, user); err != nil {
+	if err := s.ownCheck("user", owner, user); err != nil {
 		return err
 	}
-	if err := s.ownCheck(owner, db); err != nil {
+	if err := s.ownCheck("database", owner, db); err != nil {
 		return err
 	}
 	if len(privs) == 0 {
@@ -395,7 +418,7 @@ func (s *LocalService) SetPrivileges(ctx context.Context, owner, user, db string
 	if _, err := s.Run.Run(ctx, sqlGrant(db, user, s.host(), privs)); err != nil {
 		return err
 	}
-	d, _ := s.Registry.ownerOf(db)
+	d, _ := s.Registry.ownerOf("database", db)
 	entry := Database{Name: db, Owner: d}
 	for _, x := range s.Registry.databases("") {
 		if x.Name == db {
@@ -415,10 +438,10 @@ func (s *LocalService) SetPrivileges(ctx context.Context, owner, user, db string
 }
 
 func (s *LocalService) RevokeAccess(ctx context.Context, owner, user, db string) error {
-	if err := s.ownCheck(owner, user); err != nil {
+	if err := s.ownCheck("user", owner, user); err != nil {
 		return err
 	}
-	if err := s.ownCheck(owner, db); err != nil {
+	if err := s.ownCheck("database", owner, db); err != nil {
 		return err
 	}
 	if _, err := s.Probe(ctx); err != nil {
@@ -446,10 +469,15 @@ func (s *LocalService) RevokeAccess(ctx context.Context, owner, user, db string)
 }
 
 func (s *LocalService) RenameUser(ctx context.Context, owner, name, newName string) error {
-	if err := s.ownCheck(owner, name); err != nil {
+	if err := s.ownCheck("user", owner, name); err != nil {
 		return err
 	}
 	if err := ValidateIdentifier("user", newName, MaxUserLen); err != nil {
+		return err
+	}
+	// The WHM view gives no owner: the user's own account decides then.
+	holder, _ := s.Registry.ownerOf("user", name)
+	if err := s.freeFor(holder, newName); err != nil {
 		return err
 	}
 	if _, err := s.Probe(ctx); err != nil {

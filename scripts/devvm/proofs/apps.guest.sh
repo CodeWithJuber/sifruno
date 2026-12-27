@@ -130,13 +130,15 @@ case "${1:-}" in
     kind="$2" domain="$3" admin="$4"
     if [ "$kind" = joomla ]; then
       python3 -I -c '
-import http.cookiejar, re, sys, urllib.parse, urllib.request
+import http.cookiejar, re, socket, sys, urllib.parse, urllib.request
 domain, admin = sys.argv[1], sys.argv[2]
+resolve = socket.getaddrinfo
+socket.getaddrinfo = lambda host, *rest, **more: resolve("127.0.0.1" if host == domain else host, *rest, **more)
 password = sys.stdin.readline().rstrip("\n")
 browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 def page(path, form=None):
     data = None if form is None else urllib.parse.urlencode(form).encode()
-    return browser.open(urllib.request.Request("http://127.0.0.1" + path, data, {"Host": domain}), timeout=120).read().decode("utf-8", "replace")
+    return browser.open(urllib.request.Request("http://" + domain + path, data), timeout=120).read().decode("utf-8", "replace")
 first = page("/administrator/index.php")
 token = re.search(r"\"csrf\.token\":\"([0-9a-f]{32})\"", first) or re.search(r"name=\"([0-9a-f]{32})\" value=\"1\"", first)
 back = re.search(r"name=\"return\" value=\"([^\"]*)\"", first)

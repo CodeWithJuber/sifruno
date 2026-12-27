@@ -1,0 +1,30 @@
+== take webmail away, as if it had never been there
+== release 0.5.0 as published, with email
+  exit 0
+  Packages, the sifpanel and sifpma users, websites and databases
+  stay. Remove them by hand if you want them gone.
+  Sifruno v0.5.0; flags: []; active active active active
+  no webmail: 000 Failed to connect to mail.example.test port 443: Connection refused
+== this release over it, with the options it was installed with
+  exit 0
+  Sifruno dev (ae325ee); flags: [--webmail-host mail.example.test --webmail]; active active active active
+  webmail answers
+  total   12
+  drwxr-x---. root sifwebmail .
+  drwxr-xr-x. root root ..
+  -rw-r-----. root sifwebmail des_key
+  -rw-r--r--. root root mail-cert.pem
+  -rw-r-----. root sifwebmail mail_host
+== back to 0.5.0 (20261227-070257-736837278)
+  exit 0
+Keep current panel and broker state.
+Kept Sifruno dev (ae325ee) in /var/lib/sifruno-rollback/20261227-070458-514385060
+Restored 20261227-070257-736837278. Both services are active and the panel answers on http://127.0.0.1:8080/.
+  Sifruno v0.5.0; flags: []; active active active active
+  no webmail: 000 Failed to connect to mail.example.test port 443: Connection refused
+== forward again (20261227-070458-514385060)
+  exit 0
+  Sifruno dev (ae325ee); flags: [--webmail-host mail.example.test --webmail]; active active active active
+  webmail answers
+  webmail has the certificate of 993
+<no matches>

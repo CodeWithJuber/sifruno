@@ -50,7 +50,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A customer changes PHP settings, as far as the admin allows | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
 | One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
 | WordPress "Check for updates" and "Update all" | Done: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm) |
-| Webmail, at the mail server's own name | Built |
+| Webmail, at the mail server's own name | Done: [run](proofs/README.md#webmail-on-the-dev-vm). Not shown: mail to and from the internet |
 
 ## Phase 2: run a hosting business
 

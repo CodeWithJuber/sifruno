@@ -13,7 +13,8 @@
   What it keeps of a mailbox (contacts, settings, open sign-ins) goes when the
   mailbox does. It stays off when the mail server's name is also one of the
   panel's (`--panel-host`), and a website that has that name keeps it. No new
-  website and no alias can take it. (Needs human review: root broker.)
+  website and no alias can take it. (Needs human review: root broker and
+  webmail's sign-in.)
 - `panelctl customers`: on the server, list the customers, add one and get the
   setup link to send to them, change which websites they manage and what name
   and email you keep, make a new setup link, turn a login off and on, and

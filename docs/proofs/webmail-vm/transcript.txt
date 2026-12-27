@@ -1,0 +1,235 @@
+# 2026-12-27T07:36:37Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+# openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64
+PASS  SELinux is enforcing
+PASS  Stalwart runs for mail.proof.test (run proof.sh email first)
+PASS  the audit log records every program started from now on
+PASS  the proof's certificates are made
+
+## 1. The installer's webmail step
+ACME challenge folder: sifpanel 755 /var/lib/sifruno-acme
+Webmail is Roundcube 1.7.7, for https://mail.proof.test/
+PASS  a second run changes nothing
+PASS  no new port listens
+  uid=988(sifwebmail) gid=987(sifwebmail) groups=987(sifwebmail)
+PASS  sifwebmail is a system user outside the accounts' 20000 to 60000, in its own group only
+PASS  which cannot sign in to the server
+  Roundcube 1.7.7, 1936 files in /usr/local/lib/sifruno/webmail
+PASS  Roundcube 1.7.7 is there
+PASS  every file of it is root's and no one else can write it
+PASS  without Roundcube's own installer
+PASS  its data is sifwebmail's alone
+PASS  its settings are for root and sifwebmail to read
+PASS  OpenLiteSpeed's config includes its vhost once
+PASS  and its config test has nothing against it
+PASS  the daily clean-up is planned
+
+## 2. The broker serves it at the mail server's name
+PASS  the broker started with --webmail-host mail.proof.test
+PASS  https://mail.proof.test/ opens Roundcube's sign-in page
+PASS  its PHP runs as sifwebmail
+  the certificate on 443: a3aaba331552814a000bc428bbdb63ac93770eee59e89e11c714f159c8007057
+PASS  with the certificate the mail server shows on 993
+PASS  webmail was given that certificate
+PASS  its public part only, root's and 0644
+PASS  http sends the browser to https (301 https://mail.proof.test/)
+PASS  nothing listens but the web server's 80 and 443 and what did before
+PASS  a certificate authority's question is still answered over http
+
+## 3. Two websites with email, and their mailboxes
+PASS  no website gets the mail server's name: broker refused: native account identity or revision conflict: the name is the mail server's own
+PASS  nor its www. form: broker refused: native account identity or revision conflict: the name is the mail server's own
+PASS  nor may a website add it: broker refused: native account identity or revision conflict: the name is the mail server's own
+PASS  the website's own https name still shows the website
+PASS  with its own certificate
+PASS  https://wmb57038.proof.test/ does not open webmail
+PASS  https://unknown.proof.test/ does not open webmail
+PASS  while mail.proof.test still does
+PASS  a mail program signs in to info@wma57038.proof.test
+PASS  a mail program signs in to sales@wma57038.proof.test
+PASS  a mail program signs in to info@wmb57038.proof.test
+PASS  a mail program signs in to sales@wmb57038.proof.test
+
+## 4. Webmail in a browser
+PASS  the address opens a sign-in page
+PASS  which names no version of the program
+PASS  the sign-in page fits a 390 px screen
+  a wrong password: This address and password do not go together. Check both and try again. Whoever runs the email of your website can set a new password.
+PASS  a wrong password is refused in plain words
+PASS  the right one opens the mailbox
+PASS  which is the mailbox's own
+  cookies: __Host-roundcube_sessid Secure HttpOnly SameSite=Lax for mail.proof.test; __Host-roundcube_sessauth Secure HttpOnly SameSite=Lax for mail.proof.test
+PASS  the two cookies of the session are Secure, HttpOnly and for this name only
+PASS  a cookie of the same name for the whole domain changes nothing
+PASS  writing a mail fits a 390 px screen
+PASS  a mail with an attachment and an Arabic subject is sent
+PASS  the owner of the other website's mailbox signs in
+PASS  and has the mail, its Arabic subject readable
+PASS  the mail shows what was written
+PASS  and names the attachment
+PASS  which downloads byte for byte
+PASS  the answer keeps the Arabic subject
+PASS  and is to the one who wrote
+PASS  the answer is sent
+PASS  the first one gets the answer
+PASS  the same mailbox opens on a phone
+PASS  the inbox fits a 390 px screen
+PASS  a mail fits a 390 px screen
+PASS  after signing out the mailbox is closed
+PASS  signing in again works
+PASS  and the contact is still there
+PASS  an Arabic browser gets the sign-in page in Arabic
+PASS  and signs in
+PASS  the mailbox is in Arabic
+NOTE  its layout runs from left to right: Roundcube's skin has no right-to-left one
+PASS  the Arabic inbox fits a 390 px screen
+  a mail program sees: Deleted Items \Trash; Drafts \Drafts; INBOX ; Junk Mail \Junk; Sent Items \Sent
+PASS  the mail sent in the browser is in "Sent Items", the folder a mail program puts sent mail in, with its attachment
+PASS  and in the other website's inbox
+PASS  the answer is in the sent folder of the one who wrote it
+PASS  webmail made no folder of its own, so there is no second one for sent mail
+  webmail's logs: php-error.log.20261227 userlogins.log userlogins.log.20261227
+PASS  webmail's log says who signed in, and from where
+PASS  and no error of its PHP code
+
+## 5. The limit on wrong passwords
+PASS  the browser's wrong password was counted
+PASS  within the limit the owner signs in
+PASS  and the mail server's journal shows it
+  10 times: This address and password do not go together. Check both and try again. Whoever runs the email of your website can set a new password.
+PASS  each of 10 wrong passwords is refused with the same words, for a mailbox that exists and one that does not
+  then: Too many wrong passwords came from your internet connection, so nobody there can sign in for a while. That keeps strangers from guessing passwords. Try again in 15 minutes.
+PASS  the next one is stopped, in other words
+PASS  which are the same for a mailbox that does not exist
+PASS  and for the right password
+PASS  which did not get as far as the mail server
+PASS  the mail server itself shut nobody out: a mail program signs in from 127.0.0.1
+PASS  and from the server's own address 10.0.2.15
+PASS  a day later, by the clock of its database
+  20 wrong passwords at once, from 20 open pages: 10 were tried, 10 stopped
+PASS  20 at once do not get past the limit
+PASS  and the right password is stopped after them
+PASS  a day later, by the clock of its database
+  13 wrong passwords, each with another visitor's address in its headers: 10 were tried, 3 stopped
+PASS  who names another address with each try does not get past the limit
+PASS  nor into the log
+  the page says: Too many wrong passwords came from your internet connection, so nobody there can sign in for a while. That keeps strangers from guessing passwords. Try again in 15 minutes.
+PASS  past the limit a person is told so, and when to try again, also with the right password
+PASS  who is signed in already goes on
+PASS  a day later, by the clock of its database
+PASS  once the time has passed the right password works again
+
+## 6. The mail server's certificate
+PASS  the mail server confirmed that it reads it
+PASS  443 shows the new one after 3 seconds
+PASS  as 993 does
+PASS  webmail was given it, without its key
+PASS  and signs in to the mail server with it
+PASS  the browser is shown the new one and signs in
+PASS  with the mail server's own certificate the owner signs in
+  the page says: Webmail cannot reach the mail server now, so it could not check your password. Try again in a few minutes. If it stays like this, tell your hosting provider.
+PASS  when the mail server shows another certificate than webmail knows, the page says it cannot be reached
+PASS  and the right password was not sent to it
+PASS  webmail's log has the reason for whoever runs the server
+PASS  the same without any certificate to compare with
+PASS  and no password was sent either
+  the page says: Webmail cannot reach the mail server now, so it could not check your password. Try again in a few minutes. If it stays like this, tell your hosting provider.
+PASS  webmail that does not know the mail server says that it cannot reach it
+PASS  with its own certificate back, signing in works
+PASS  with the mail server's own certificate it signs in again
+
+## 7. A mailbox deleted, and made again by another person
+PASS  the daily clean-up runs
+PASS  as sifwebmail, and ends well
+  /var/lib/sifruno-webmail/backups/roundcube-20261227.db, sifwebmail 600, 200704 bytes
+PASS  it leaves a copy of the address books, for sifwebmail alone
+PASS  with the contact in it
+PASS  and no open session, which would hold a password
+PASS  before that the first owner is signed in and sees the contact
+PASS  in another window with the same session too
+  webmail keeps 4 rows of info@wma57038.proof.test
+PASS  before, webmail keeps contacts of the mailbox
+PASS  the broker deletes the mailbox
+PASS  webmail forgot it: no user and no row of theirs is left
+PASS  and kept what it has of the others
+PASS  the open session ended with the mailbox
+PASS  something of the first owner is still in webmail
+PASS  the broker makes the mailbox again
+PASS  and had webmail forget that first
+PASS  the old password does not open the new mailbox
+PASS  the new one does
+PASS  no mail of the first owner is there
+PASS  nor a contact
+PASS  a request of the first owner ends only now, and saves their session again
+PASS  the next owner has another number in webmail than the first one had
+PASS  the first owner's session does not become the next one's
+PASS  who stays signed in
+
+## What the pages asked for
+  1055 requests to https://mail.proof.test/, 4 sign-ins refused on purpose
+PASS  every request of every page went to the mail host
+PASS  no other error in a console, no script error and no failed request
+Every browser check passed.
+
+## 8. What the web must not serve
+PASS  webmail's secret is here to look for
+PASS  a picture of the skin is served, so the next answers are not a closed door
+PASS  /config/config.inc.php is refused (403)
+PASS  /../config/config.inc.php is refused (400)
+PASS  /..%2fconfig/config.inc.php is refused (400)
+PASS  /%2e%2e/config/config.inc.php is refused (400)
+PASS  /static.php/config/config.inc.php is refused (404)
+PASS  /static.php/../config/config.inc.php is refused (403)
+PASS  /static.php/sifruno/forget.php is refused (404)
+PASS  /static.php/plugins/sifruno_signin/sifruno_signin.php is refused (404)
+PASS  /sifruno/forget.php is refused (403)
+PASS  /plugins/sifruno_signin/sifruno_signin.php is refused (403)
+PASS  /installer.php is refused (403)
+PASS  /installer/ is refused (403)
+PASS  /installer/index.php is refused (403)
+PASS  /logs/ is refused (403)
+PASS  /logs/errors.log is refused (403)
+PASS  /temp/ is refused (403)
+PASS  /.htaccess is refused (403)
+PASS  /bin/ is refused (403)
+PASS  /bin/initdb.sh is refused (403)
+PASS  /SQL/ is refused (403)
+PASS  /SQL/sqlite.initial.sql is refused (403)
+PASS  /vendor/ is refused (403)
+PASS  /vendor/autoload.php is refused (403)
+PASS  /composer.json is refused (403)
+PASS  /static.php/composer.json is refused (404)
+  x-frame-options: sameorigin
+  x-content-type-options: nosniff
+  referrer-policy: same-origin
+  x-robots-tag: noindex
+  content-security-policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; font-src 'self' data:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+PASS  no other website can show webmail in a frame
+PASS  a browser does not guess types, and search engines stay out
+
+## 9. Turning email off, a website's own processes, and secrets
+PASS  webmail knows mailboxes of wmb57038.proof.test
+PASS  email is turned off for wmb57038.proof.test
+PASS  webmail forgot all of that domain, and nothing of wma57038.proof.test
+PASS  a website's user cannot read /etc/sifruno/webmail/des_key
+PASS  a website's user cannot read /var/lib/sifruno-webmail/db/roundcube.db
+PASS  a website's user cannot read /var/lib/sifruno-webmail/db/signin.db
+PASS  a website's user cannot read /var/lib/sifruno-webmail/logs
+  1969 programs were started since the installer ran
+PASS  the broker ran webmail's forget.php among them, with no address in its arguments
+PASS  no program was given webmail's secret as an argument
+PASS  nor one of the mailboxes' passwords
+PASS  no password is in webmail's or the web server's logs
+PASS  nor in the journal, nor the secret
+PASS  SELinux denied webmail, the web server, the mail server and the broker nothing
+
+## 10. The server as it was
+PASS  email is turned off again for wma57038.proof.test
+PASS  the website wma57038.proof.test is deleted again
+PASS  the website wmb57038.proof.test is deleted again
+PASS  Stalwart answers again, with the certificate it had
+PASS  a broker that starts gives webmail and 443 the mail server's certificate as it is now
+PASS  a broker without --webmail-host takes webmail off the web, and leaves its files
+PASS  it no longer answers at mail.proof.test
+PASS  OpenLiteSpeed runs and answers
+PASS  and its config test has nothing against it
+PASS  the run's folder is removed

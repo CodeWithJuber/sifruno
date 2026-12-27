@@ -91,7 +91,8 @@ Every other option goes to install.sh unchanged:
   --dns               also host DNS zones here, with PowerDNS
   --dns-ns1 NAME      with --dns, the zones' first and second name servers
   --dns-ns2 NAME      (both, each pointed at this server)
-  --email             also host email here, with the Stalwart mail server
+  --email             also host email here, with the Stalwart mail server and
+                      webmail
   --mail-host NAME    with --email, the mail server's host name, such as
                       mail.example.com, pointed at this server
   --no-start          install everything, but leave the Sifruno units off

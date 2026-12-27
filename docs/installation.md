@@ -164,7 +164,7 @@ The programs say which Sifruno they are (`sifruno --version`, and the panel's **
 
    `--public-ip ADDR` is the public IPv4 address that DNS records should point at. Without it the installer takes the address of the server's default route when that one is public. Behind NAT it is not, so give it yourself: until the panel knows the address, a moved website cannot be marked ready for its DNS change and no DNS zone can be hosted here.
 
-   `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server; `--dns-ns1` and `--dns-ns2` name its two name servers (see [DNS hosting](#dns-hosting)). `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)).
+   `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server; `--dns-ns1` and `--dns-ns2` name its two name servers (see [DNS hosting](#dns-hosting)). `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)) and [webmail](#webmail).
 
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
@@ -187,11 +187,11 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | --- | --- |
 | Repositories | Adds LiteSpeed, EPEL and Remi, and enables CRB. With `--dns` also PowerDNS's for Authoritative 5.1. |
 | Packages | OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, Podman, Git and the SSH client (for a website's Deploy from Git), cron, and Apache for the Compat tier (installed, left off), plus a few tools. MariaDB, OpenLiteSpeed and crond are enabled and started. |
-| Users | Creates the system users `sifpanel`, which the panel runs as, and `sifpma`, which phpMyAdmin runs as. |
+| Users | Creates the system users `sifpanel`, which the panel runs as, and `sifpma`, which phpMyAdmin runs as. With `--email` also `stalwart` for the mail server and `sifwebmail` for webmail. |
 | Process limit | Writes `/etc/security/limits.d/90-sifruno-accounts.conf`: a website's user has at most 4096 processes in its SFTP sessions and cron jobs. Its plan's own limits, which the broker sets, come on top. |
 | `/etc/nsswitch.conf` | Sets `passwd`, `group` and `shadow` to `files`. Users from SSSD or LDAP no longer resolve. If authselect manages the file, do not apply an authselect profile afterwards. A backup is kept beside the file. |
 | sshd | Writes `/etc/ssh/sshd_config.d/40-sifruno.conf`: password sign-in off, and every user except root and members of `wheel` is SFTP-only with keys the broker manages in `/etc/sifruno/ssh/authorized_keys`. Checked with `sshd -t`, then sshd is reloaded. |
-| OpenLiteSpeed | In `/usr/local/lsws/conf/httpd_config.conf`, adds Sifruno's `include` line, one more for phpMyAdmin, and the page cache module, turns on namespace isolation, has each website's PHP run within that website's limits (`cgroups 1`), and removes the package's sample site from it (`virtualHost Example` and its listener on port 8088). Moves the WebAdmin console to `127.0.0.1:7080` in `/usr/local/lsws/admin/conf/admin_config.conf`; Sifruno writes OpenLiteSpeed's config itself. When a listener moves, OpenLiteSpeed is stopped and started once, so websites are down for a few seconds. A backup is kept beside each file. |
+| OpenLiteSpeed | In `/usr/local/lsws/conf/httpd_config.conf`, adds Sifruno's `include` line, one more for phpMyAdmin, one for webmail with `--email`, and the page cache module, turns on namespace isolation, has each website's PHP run within that website's limits (`cgroups 1`), and removes the package's sample site from it (`virtualHost Example` and its listener on port 8088). Moves the WebAdmin console to `127.0.0.1:7080` in `/usr/local/lsws/admin/conf/admin_config.conf`; Sifruno writes OpenLiteSpeed's config itself. When a listener moves, OpenLiteSpeed is stopped and started once, so websites are down for a few seconds. A backup is kept beside each file. |
 | MariaDB | Writes `/etc/my.cnf.d/sifruno.cnf` with `bind-address=127.0.0.1`: MariaDB answers on loopback only (websites connect to 127.0.0.1, the panel and phpMyAdmin through its socket). A running MariaDB that still listens elsewhere restarts once. Creates the admin user `sifpanel_dbadmin`; its password is only in `/var/lib/sifpanel/db-admin.cnf` (0600, `sifpanel`). |
 | phpMyAdmin | phpMyAdmin 5.2.3 (pinned checksum) in `/usr/local/lib/sifruno/phpmyadmin`, its settings in `/etc/sifruno/phpmyadmin` and its data in `/var/lib/sifruno-phpmyadmin`. OpenLiteSpeed serves it on `127.0.0.1:8090`; with `--panel-host` the panel opens it to people on port 8444. |
 | Files | Programs in `/usr/local/lib/sifruno/bin` (with the updater `sifruno-update` and this release's `get.sh`), this run's options in `/etc/sifruno/install-options` (root's, 0600; [Update Sifruno](#update-sifruno)), the panel UI in `/usr/local/lib/sifruno/ui`, WP-CLI (pinned checksum) in `/usr/local/lib/sifruno/wp-cli.phar`, restic 0.20.0 for backups (pinned checksum) in `/usr/local/lib/sifruno/restic`. |
@@ -199,6 +199,7 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | Services | `sifruno-broker.service` (root; the only part that changes the host) and `sifruno.service` (the panel, as `sifpanel`), enabled and started. |
 | DNS | Only with `--dns`: PowerDNS with its LMDB backend, its zones in `/var/lib/pdns`, its API key in `/etc/sifruno/pdns-api.key` ([DNS hosting](#dns-hosting)). |
 | Email | Only with `--email`: the mail server Stalwart, its user, folders and two units ([Email hosting](#email-hosting)). |
+| Webmail | Only with `--email`: Roundcube 1.7.7 (pinned checksum), its user, folders, web server settings and a daily timer ([Webmail](#webmail)). |
 | firewalld | Only when it runs: opens `http` and `https`, `8443/tcp` with `--panel-host`, `dns` with `--dns`, and the mail ports with `--email`, in its default zone ([The firewall](#the-firewall)). |
 
 It never changes the SELinux mode, and it never installs, enables or starts a firewall. Backups are named `<file>.bak-YYYYMMDD-HHMM`. If sshd rejects the new policy, or the system cannot look up root after the nsswitch change, the installer puts the previous file back by itself and stops.
@@ -245,7 +246,7 @@ Without `--dns` nothing about DNS is installed, and an update from the panel add
 
 ### Email hosting
 
-With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.3.2 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name. Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
+With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.3.2 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name, but then there is no [webmail](#webmail). Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
 
 **Before you start:**
 
@@ -257,7 +258,7 @@ The installer warns when the first two are not in place, and goes on. It refuses
 
 | What | Where |
 | --- | --- |
-| Ports for everyone | 25 (mail from other servers), 465 and 587 (mail apps sending), 993 (mail apps reading, IMAP). IPv4 only. No POP3, no webmail, no web administration |
+| Ports for everyone | 25 (mail from other servers), 465 and 587 (mail apps sending), 993 (mail apps reading, IMAP). IPv4 only. No POP3, no web administration. [Webmail](#webmail) is on the web server's port 443 |
 | Management port | `127.0.0.1:18054`. It answers only a caller with the client certificate, and takes orders only with the API key besides |
 | Program | `/usr/local/lib/sifruno/stalwart`, downloaded from Stalwart's GitHub release and checked against a pinned SHA-256 |
 | User | `stalwart`, a system user in no other group. The service may open ports below 1024 and has no other privilege |
@@ -326,6 +327,53 @@ truncate -s 0 /etc/sifruno/mail/setup
 
 **An update with a newer Stalwart** stops the mail server, keeps its program (`/usr/local/lib/sifruno/stalwart.previous`) and a copy of the mail (`/var/lib/stalwart.before-upgrade`), and starts the newer one. If that one does not work, the installer puts both back, keeps what the newer one left in `/var/lib/stalwart.failed-DATE`, and stops with the reason. The copy stays until the next such update; remove it earlier if you need the room. Mail sent to you while the server is stopped is tried again by the sender.
 
+### Webmail
+
+With `--email` the installer also sets up webmail: Roundcube 1.7.7 at the mail host's own name, such as `https://mail.example.com/`. Anyone with a mailbox on this server signs in there with the whole email address and the mailbox's password. Nobody else can: it talks to this server's mail server only. It needs no other port than the websites' 80 and 443, and the mail host's certificate is used for it too.
+
+**There is no webmail when `--mail-host` is also a name in `--panel-host`.** Browsers send a name's cookies to every port, so webmail would get the panel's sign-in cookie. The installer says so and goes on. Give the mail server a name of its own to get webmail ("Changing the mail host" above). A website that already has the mail host's name keeps it, and webmail does not open there.
+
+| What | Where |
+| --- | --- |
+| Program | `/usr/local/lib/sifruno/webmail` (root's, read-only), downloaded from Roundcube's GitHub release and checked against pinned SHA-256 sums. Roundcube's own web installer is left out |
+| User | `sifwebmail`, a system user in no other group. Its PHP can open webmail's folders only |
+| Address books, settings, open sign-ins | `/var/lib/sifruno-webmail/db` (the user's, 0700). The mail itself stays in the mail server |
+| Logs | `/var/lib/sifruno-webmail/logs`: errors, and who signed in or used a wrong password, from which address. Kept for 30 days |
+| Settings | `/etc/sifruno/webmail`: the secret that encrypts the passwords of open sign-ins, and the mail server's public certificate, the only one webmail accepts |
+
+**Limits**
+
+- One visitor's address has 10 wrong passwords in 15 minutes and 100 in a day. One mailbox has 50 in an hour, from all addresses together. Webmail then says when to try again. The second limit means that a stranger can keep a mailbox's owner out of webmail for up to an hour at a time; mail apps go on working.
+- Attachments of one message may be 25 MB together.
+- A sign-in ends after an hour without use.
+- Pictures from other servers in a message load only when the reader asks for them. There is no spelling check, because Roundcube's own sends the text to an outside server.
+- A mailbox's password is changed on the website's Email page, not in webmail.
+
+**When a mailbox is deleted**, webmail forgets its address book and settings and ends its open sign-ins, so the next owner of the address starts with nothing. The daily copies hold them for seven days more.
+
+**Copies.** Every day at 03:40, server time, `sifruno-webmail-clean.timer` copies the address books and settings to `/var/lib/sifruno-webmail/backups` and keeps the last seven. They are on the same server, and no website backup holds them: keep one somewhere else as well. To put one back, as root (changes since that day are lost, and everyone signs in again):
+
+```bash
+touch /etc/sifruno/webmail/paused && sleep 5
+cd /var/lib/sifruno-webmail
+rm -f db/roundcube.db-wal db/roundcube.db-shm
+install -o sifwebmail -g sifwebmail -m 0600 backups/roundcube-YYYYMMDD.db db/roundcube.db
+rm /etc/sifruno/webmail/paused
+```
+
+If the copy is from before the last update of Sifruno, run the installer again with the options you installed with instead of the last line: it brings the copy up to date and opens webmail. While the file `paused` is there, webmail is closed and the panel makes no mailbox.
+
+**An update with a newer Roundcube** closes webmail for some seconds. The database is changed on a copy first. If that fails, the old program and the old database stay in use, and the installer stops with the reason. If it works, the database from before stays in `backups` for 30 days. An installer that finds a newer Roundcube than its own, after [going back to an earlier release](#go-back-to-the-previous-release), leaves webmail as it is, because an older Roundcube cannot use the newer database.
+
+**To close webmail and keep email**, take its line out of OpenLiteSpeed's configuration and restart the broker, which then stops serving webmail at the mail host's name. The next run of the installer or update opens webmail again; there is no option to leave it out for good:
+
+```bash
+sed -i '\|^include /usr/local/lsws/conf/sifruno-webmail.conf$|d' /usr/local/lsws/conf/httpd_config.conf
+systemctl reload lsws && systemctl restart sifruno-broker
+```
+
+To remove it together with email, see [Roll back](#roll-back), steps 7 and 8.
+
 ### Update Sifruno
 
 An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
@@ -361,7 +409,7 @@ With sudo, keep the SSH connection's details for the check above: `sudo --preser
 
 Before replacing an installed release, the installer checks free space and briefly stops the panel and broker so neither writes during the copy. A new website that is being made is finished first, for up to a minute; one that takes longer is cut off, and its page says what to do. It does not wait for a website that is being moved here. Schedule a quiet period. It keeps the last three complete copies in `/var/lib/sifruno-rollback/`, named by UTC date and time. The store and each copy are root-only (0700). They contain private keys and account records. Keep them private.
 
-Each copy contains `bin`, the panel UI, both systemd units, `/etc/sifruno/install-options` if present, `/var/lib/sifpanel/state` and `/var/lib/sifruno-broker`. The manifest records the old version, target and time. **This is not a site backup**, and it is lost with the server: see [Rebuild on a new server](#rebuild-on-a-new-server) for the copy that is not. Websites, homes, databases, mail and backups are not copied. Going back does not undo package upgrades, host configuration or changes to Linux users.
+Each copy contains `bin`, the panel UI, both systemd units, `/etc/sifruno/install-options` if present, `/var/lib/sifpanel/state` and `/var/lib/sifruno-broker`. The manifest records the old version, target and time. **This is not a site backup**, and it is lost with the server: see [Rebuild on a new server](#rebuild-on-a-new-server) for the copy that is not. Websites, homes, databases, mail, webmail and backups are not copied. Webmail's program and its address books both stay as they are, so they fit each other; going back to a release that has no webmail closes it. Going back does not undo package upgrades, host configuration or changes to Linux users.
 
 Wait for the update to finish. As root, list the copies, replace `NAME` with the exact name from the first column, preview, then run:
 
@@ -391,6 +439,7 @@ Set up a storage server under **Server > Backups** once: any machine you can rea
 | Each website: its files and databases | The storage server | Every night from 02:30, server time, and when an admin presses **Back up now** |
 | The panel's own settings: admins, customers, plans, alerts | The storage server | Every night, before the websites, and with **Copy now** |
 | Email, with `--email` | `/var/lib/stalwart-backups` on this server only ([Email hosting](#email-hosting)) | Every night at 03:00 |
+| Webmail's address books and settings, with `--email` | `/var/lib/sifruno-webmail/backups` on this server only ([Webmail](#webmail)) | Every day at 03:40; the last seven stay |
 | The programs and the panel's records before an update | `/var/lib/sifruno-rollback` on this server only | At each install or update; the last three stay |
 | DNS zones, with `--dns` | Nowhere. Losing `/var/lib/pdns` loses them | |
 
@@ -413,7 +462,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs and automatic Git deploys | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page |
 
-**Not brought back:** the history of each website's CPU and memory use, DNS zones with their DNSSEC keys, the PowerDNS key, mail, database users other than each website's own, certificates (they are asked for again once DNS points at the new server), open sign-ins, tokens for the WHM-compatible API, the reasons kept for suspended websites, the results of earlier backups and moves, the firewall, SSH and other system settings, and everything changed since the last copy or backup. A passkey works again only if the panel keeps its host name; the password and code always work.
+**Not brought back:** the history of each website's CPU and memory use, DNS zones with their DNSSEC keys, the PowerDNS key, mail, webmail's address books, database users other than each website's own, certificates (they are asked for again once DNS points at the new server), open sign-ins, tokens for the WHM-compatible API, the reasons kept for suspended websites, the results of earlier backups and moves, the firewall, SSH and other system settings, and everything changed since the last copy or backup. A passkey works again only if the panel keeps its host name; the password and code always work.
 
 **The old broker state cannot be put into service on a new server.** Each hosting account's record names the exact folders of its home on the old disk, and the broker refuses an account whose folders are not those. The copy holds that state (`broker/`) so that you can look something up. Do not copy it into `/var/lib/sifruno-broker`.
 
@@ -467,7 +516,7 @@ Run the commands as root, on the new server:
 
 1. Back up the server and verify that you can sign in over SSH without the panel. Wait for updates, backups and restores to finish. Finish or stop each move of a website that came as a backup file. On each website's Email page that is connected with a backup file press **Disconnect**, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: once the services are gone, nothing deletes the backup files, the mail and the password hashes there.
 2. As root, follow **step 1 only** of [Roll back](#roll-back) to disable and remove the two units. Check that neither service is active with `systemctl is-active sifruno.service sifruno-broker.service`.
-3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements. With `--email` the mail server runs on as well.
+3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements. With `--email` the mail server and webmail run on as well.
 
 ### Roll back
 
@@ -530,27 +579,38 @@ The installer prints these steps with the real backup names at the end of every 
 
    Then run the installer again without `--email`. Remove the API key, or the broker keeps waiting for a mail server that is gone and refuses to delete an account that had email. Leave the folder `/etc/sifruno/mail` itself: by it a later run with `--email` knows the mail as its own and takes it up again, with a new API key and a self-signed certificate; domains, mailboxes and messages are as they were. Without the folder that run refuses, as it would for somebody else's mail server. Remove the folder only together with `/var/lib/stalwart`, once you do not need the mail.
 
-8. Let MariaDB listen on every address again:
+8. Webmail goes with email, because its certificate is the mail server's. First take the line `include /usr/local/lsws/conf/sifruno-webmail.conf` out of `/usr/local/lsws/conf/httpd_config.conf` if it is still there. If Sifruno stays and only email goes, do that before step 7 runs the installer again, and then run `systemctl restart sifruno-broker`, so that the web server's config no longer names webmail. The address books stay in `/var/lib/sifruno-webmail`:
+
+   ```bash
+   systemctl disable --now sifruno-webmail-clean.timer
+   rm /etc/systemd/system/sifruno-webmail-clean.service /etc/systemd/system/sifruno-webmail-clean.timer
+   systemctl daemon-reload
+   rm -f /usr/local/lsws/conf/sifruno-webmail.conf
+   rm -rf /usr/local/lsws/conf/vhosts/sifruno_webmail /usr/local/lib/sifruno/webmail /etc/sifruno/webmail
+   systemctl reload lsws
+   ```
+
+9. Let MariaDB listen on every address again:
 
    ```bash
    rm /etc/my.cnf.d/sifruno.cnf && systemctl restart mariadb
    ```
 
-9. Put the config of OpenLiteSpeed's WebAdmin console back. A moved listener needs OpenLiteSpeed stopped and started, not restarted:
+10. Put the config of OpenLiteSpeed's WebAdmin console back. A moved listener needs OpenLiteSpeed stopped and started, not restarted:
 
-   ```bash
-   cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-YYYYMMDD-HHMM /usr/local/lsws/admin/conf/admin_config.conf
-   systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
-   ```
+    ```bash
+    cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-YYYYMMDD-HHMM /usr/local/lsws/admin/conf/admin_config.conf
+    systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+    ```
 
-10. Close the ports the installer opened in firewalld, in the zone its rollback list names. Leave out any you had open before Sifruno; without `--panel-host`, leave out `--remove-port=8443/tcp`. With `--dns` or `--email` the list names their ports too. Websites and the panel then stop answering from other machines:
+11. Close the ports the installer opened in firewalld, in the zone its rollback list names. Leave out any you had open before Sifruno; without `--panel-host`, leave out `--remove-port=8443/tcp`. With `--dns` or `--email` the list names their ports too. Websites and the panel then stop answering from other machines:
 
     ```bash
     firewall-cmd --permanent --zone=public --remove-service=http --remove-service=https --remove-port=8443/tcp
     firewall-cmd --reload
     ```
 
-11. With `--dns`: stop PowerDNS and remove its key and repository. The zones stay in `/var/lib/pdns`; the `semanage` line is for a server with SELinux on:
+12. With `--dns`: stop PowerDNS and remove its key and repository. The zones stay in `/var/lib/pdns`; the `semanage` line is for a server with SELinux on:
 
     ```bash
     systemctl disable --now pdns
@@ -558,7 +618,7 @@ The installer prints these steps with the real backup names at the end of every 
     semanage port -d -p tcp 18053
     ```
 
-Packages, the `sifpanel` and `sifpma` users, websites and databases stay. Remove them by hand if you want them gone.
+Packages, the `sifpanel` and `sifpma` users (with `--email` also `stalwart` and `sifwebmail`), websites and databases stay. Remove them by hand if you want them gone.
 
 ### If the installer stops
 

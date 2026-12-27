@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""A mail program and an outside mail server for email.guest.sh and
-migrate-mail.guest.sh.
+"""A mail program and an outside mail server for email.guest.sh,
+migrate-mail.guest.sh and webmail.guest.sh.
 
-email.client.py --host NAME [--ca FILE] COMMAND ...
+email.client.py --host NAME [--at ADDRESS] [--ca FILE] COMMAND ...
 
 Prints what the server answered and exits 0 when it accepted, 1 when it
-refused, 2 when it could not be asked. The mail server is always 127.0.0.1;
-NAME is the name its certificate is checked against. Passwords are read from
-files, never from the arguments.
+refused, 2 when it could not be asked. The mail server is 127.0.0.1, or
+ADDRESS, another one of this machine's (the server then sees that one as the
+sender's too); NAME is the name its certificate is checked against.
+Passwords are read from files, never from the arguments.
 """
 import argparse
 import datetime
 import email
+import email.policy
 import email.utils
 import hashlib
 import imaplib
@@ -24,6 +26,7 @@ import time
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--host", required=True)
+parser.add_argument("--at", default="127.0.0.1", help="the address of this machine to connect to")
 parser.add_argument("--ca", help="authority to trust; without it the certificate is only read, not checked")
 sub = parser.add_subparsers(dest="command", required=True)
 p = sub.add_parser("deliver", help="as another mail server, on port 25")
@@ -54,6 +57,9 @@ p.add_argument("--subject", default="Set up your website panel login")
 p = sub.add_parser("dump", help="sign in over IMAP and print a line for each message: folder, SHA-256, flags, date")
 p.add_argument("user")
 p.add_argument("password_file")
+p = sub.add_parser("mail", help="sign in over IMAP and print a line for each folder and for each message in it")
+p.add_argument("user")
+p.add_argument("password_file")
 p = sub.add_parser("add", help="add an old message to the inbox over IMAP, then try to read and to delete it")
 p.add_argument("user")
 p.add_argument("password_file")
@@ -74,7 +80,7 @@ else:
     tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
 
 real = socket.getaddrinfo
-socket.getaddrinfo = lambda host, *a, **k: real("127.0.0.1" if host == args.host else host, *a, **k)
+socket.getaddrinfo = lambda host, *a, **k: real(args.at if host == args.host else host, *a, **k)
 
 
 def secret(path):
@@ -174,6 +180,23 @@ def dump():
     return "end"
 
 
+def mail():
+    """Every folder with its flags, and each message's subject, sender,
+    recipient and attachments (name and SHA-256) as a person would read them."""
+    box = imaplib.IMAP4_SSL(args.host, 993, ssl_context=tls, timeout=120)
+    box.login(args.user, secret(args.password_file))
+    for line in box.list()[1]:
+        flags, folder = re.fullmatch(r'\(([^)]*)\) "/" "?([^"]*)"?', line.decode()).groups()
+        print("folder", folder, flags, sep="\t")
+        ok, _ = box.select(f'"{folder}"', readonly=True)
+        for number in box.search(None, "ALL")[1][0].split() if ok == "OK" else []:
+            m = email.message_from_bytes(box.fetch(number, "(BODY.PEEK[])")[1][0][1], policy=email.policy.default)
+            files = [f"{a.get_filename()} {hashlib.sha256(a.get_payload(decode=True)).hexdigest()}" for a in m.iter_attachments()]
+            print("message", folder, m["subject"], m["from"], m["to"], "; ".join(files), sep="\t")
+    box.logout()
+    return "end"
+
+
 def add():
     # Each try has a connection of its own: Stalwart ends the connection of
     # a key that asks for what it may not do.
@@ -213,7 +236,7 @@ def expand():
 
 
 try:
-    print({"deliver": deliver, "submit": submit, "read": read, "link": link, "dump": dump, "add": add, "certificate": certificate, "before-tls": before_tls, "expand": expand}[args.command]())
+    print({"deliver": deliver, "submit": submit, "read": read, "link": link, "dump": dump, "mail": mail, "add": add, "certificate": certificate, "before-tls": before_tls, "expand": expand}[args.command]())
 except smtplib.SMTPRecipientsRefused as e:
     print("; ".join(f"{code} {text.decode()}" for code, text in e.recipients.values()))
     sys.exit(1)

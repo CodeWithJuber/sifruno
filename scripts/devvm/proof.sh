@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | panelctl-websites | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | panelctl-websites | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -415,6 +415,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 mailbox and that the password is in no log, process argument
                 or other file. Needs Node, Playwright's Chromium (or
                 SIFRUNO_PROOF_CHROME) and the web packages.
+  webmail       Run email first: it installs Stalwart. The installer's webmail
+                step runs twice, the broker serves Roundcube at the mail
+                server's name, and a browser on this host reads and writes
+                mail between two websites' mailboxes, in English and Arabic,
+                at 1440 and 390 px. Wrong passwords reach their limit, also 20
+                at once; the certificate is replaced; a mailbox that is made
+                again does not get the last owner's contacts; and what the web
+                must not serve is refused. Needs Node and Playwright's
+                Chromium (or SIFRUNO_PROOF_CHROME).
   update-rollback
                 Going back after an update with the real units: install.sh of
                 the release in artifacts/release (or SIFRUNO_RELEASE) updates
@@ -905,6 +914,61 @@ case "${1:-}" in
       # Here and not only in the trap, so that the transcript says what was
       # left behind and the proof fails for it.
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh finish $guest" || touch "$stage/failed"
+    } 2>&1 | tee "$transcript"
+    echo "Transcript: $transcript (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
+    ;;
+  webmail)
+    stage="$(mktemp -d)"
+    tunnel=""
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/webmail-$stamp"
+    trap 'if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/webmail.guest.sh finish $guest" || true; rm -rf -- "$stage"' EXIT
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    # The four mailboxes', the one info gets when it is made again, and a
+    # wrong one. The files have no newline: a form sends them as they are.
+    (umask 077 && mkdir "$stage/pw" && for name in info-a sales-a info-b sales-b again wrong; do
+      python3 -c 'import secrets, string; print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(24)), end="")' >"$stage/pw/$name"
+    done)
+    tar -czf "$stage/pw.tgz" -C "$stage" pw
+    # The installer's step reads its webmail/ files from beside install.sh.
+    tar -czf "$stage/install.tgz" -C "$REPO/scripts/install" install.sh webmail
+    # An installed panel is left for the guest script, which notes that it ran.
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; rm -rf /opt/sifruno-proof/install/webmail; install -d -m 0755 /opt/sifruno-proof /opt/sifruno-proof/install; install -d -o sifpanel -g sifpanel -m 0700 $guest"
+    for file in hostbroker brokerdrive install.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" put "$stage/pw.tgz" "$guest/pw.tgz"
+    for file in email.client.py webmail.guest.sh; do
+      "$HERE/vm.sh" put "$HERE/proofs/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" ssh "tar -xzf /opt/sifruno-proof/install.tgz -C /opt/sifruno-proof/install --no-same-owner && rm /opt/sifruno-proof/install.tgz && tar -xzf $guest/pw.tgz -C $guest --no-same-owner && rm $guest/pw.tgz && chown -R sifpanel: $guest && chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/install/install.sh /opt/sifruno-proof/webmail.guest.sh && chmod 0644 /opt/sifruno-proof/email.client.py && restorecon -R /opt/sifruno-proof"
+    # The browser script asks for a step in the VM by its name.
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/webmail.guest.sh \$(printf '%q' "\$1") $guest"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/webmail-$stamp"
+    transcript="$run.txt"
+    "$HERE/vm.sh" forward "$port" 443 &
+    tunnel=$!
+    {
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/webmail.guest.sh start $guest" || touch "$stage/failed"
+      # The first part writes this file last, when the mailboxes are there.
+      if read -r domain_a domain_b keys < <("$HERE/vm.sh" ssh "cat $guest/browser"); then
+        (cd "$REPO" && node scripts/devvm/proofs/webmail.qa.mjs mail.proof.test "$port" "$keys" "$run" "$stage/pw" "$domain_a" "$domain_b" "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+      else
+        echo "FAIL  the browser part did not run: the first part did not get to its end"
+        touch "$stage/failed"
+      fi
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/webmail.guest.sh check $guest" || touch "$stage/failed"
+      # Here and not only in the trap, so that the transcript says what was
+      # left behind and the proof fails for it.
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/webmail.guest.sh finish $guest" || touch "$stage/failed"
     } 2>&1 | tee "$transcript"
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]

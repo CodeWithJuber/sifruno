@@ -188,10 +188,10 @@ test("install-options keeps the mail host, and an update from the panel passes b
 test("the panel and the broker get the mail host, each name once", () => {
   const units = (...args) => sh('parse_args "$@"; panel_unit 990 | grep "^ExecStart="; broker_unit 991 lswrkr | grep "^ExecStart="', { args }).stdout.split("\n");
   const [panel, broker] = units("--panel-host", "panel.acme.io,203.0.113.10", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io");
-  assert.match(panel, / --mail-host mail\.acme\.io$/);
-  assert.match(broker, / --web-user lswrkr --panel-host panel\.acme\.io,mail\.acme\.io$/);
+  assert.match(panel, / --mail-host mail\.acme\.io --webmail$/);
+  assert.match(broker, / --web-user lswrkr --panel-host panel\.acme\.io,mail\.acme\.io --webmail-host mail\.acme\.io$/);
   assert.match(units("--panel-host", "mail.acme.io", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io$/);
-  assert.match(units("--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io$/, "without a --panel-host too");
+  assert.match(units("--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io --webmail-host mail\.acme\.io$/, "without a --panel-host too");
   const without = units("--panel-host", "panel.acme.io");
   assert.doesNotMatch(without.join("\n"), /mail/);
   assert.match(without[1], / --web-user lswrkr$/);
@@ -719,8 +719,8 @@ test("the nightly helper keeps one finished copy before the next, and closes the
 test("the release holds both programs, and install.sh wants them", () => {
   const build = readFileSync(at("./install/build-release.sh"), "utf8");
   assert.match(build, /cp -- "\$HERE\/email\/stalwart-setup\.py" "\$HERE\/email\/stalwart-backups" "\$root\/email\/"/);
-  assert.match(build, /find bin ui phpmyadmin email install\.sh LICENSE NOTICE LICENSING\.md LICENSES third-party -type f/);
-  assert.match(source, /for name in [^;]*email\/stalwart-setup\.py email\/stalwart-backups; do/);
+  assert.match(build, /find bin ui phpmyadmin email webmail install\.sh LICENSE NOTICE LICENSING\.md LICENSES third-party -type f/);
+  assert.match(source, /for name in [^;]*email\/stalwart-setup\.py email\/stalwart-backups [^;]*; do/);
   assert.match(sh("print_email_rollback").stdout, /^ 11\. Email: not installed \(it needs --email\)\.\n$/);
   const rollback = sh('parse_args "$@"; print_email_rollback', { args: email }).stdout;
   assert.match(rollback, /systemctl disable --now stalwart\.service sifruno-mail-backups\.timer/);

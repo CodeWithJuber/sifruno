@@ -36,6 +36,10 @@
   pass for the other website and set cookies for it. Names below the customer's
   own domains stay free, an admin may still add any, and domains added earlier
   stay as they are. (Needs human review: permissions.)
+- A Nextcloud on a PHP website takes files with names such as `dump.sql` or
+  `.config`, and uploads of 100 MiB and more. The web server's rules for hidden
+  files and backup copies refused them, though they are a person's own files
+  that Nextcloud keeps. (Needs human review: root broker.)
 
 ## [0.6.0] - 2026-12-27
 

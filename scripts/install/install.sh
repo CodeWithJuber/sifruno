@@ -1142,10 +1142,13 @@ ensure_dir() { # ensure_dir OWNER GROUP MODE PATH
 }
 
 relabel() { # relabel PATH...: restore the default SELinux labels
-  local out
+  local out lines
   out="$(restorecon -v "$@" 2>&1)" || true
   if [ -n "$out" ]; then
-    printf '%s\n' "$out"
+    # It has a line for each file of a folder that was just unpacked.
+    lines="$(wc -l <<<"$out")"
+    head -n 5 <<<"$out"
+    [ "$lines" -le 5 ] || echo "and $((lines - 5)) more like these"
     changed "SELinux labels restored on: $*"
   fi
 }

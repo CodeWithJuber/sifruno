@@ -348,6 +348,7 @@ With `--email` the installer also sets up webmail: Roundcube 1.7.7 at the mail h
 - A sign-in ends after an hour without use.
 - Pictures from other servers in a message load only when the reader asks for them. There is no spelling check, because Roundcube's own sends the text to an outside server.
 - A mailbox's password is changed on the website's Email page, not in webmail.
+- It speaks the language of the visitor's browser. In Arabic, Hebrew and other languages written from right to left the words are translated, but the page still runs from left to right, because Roundcube's look has no other layout. Sifruno's own messages on the sign-in page are in English.
 
 **When a mailbox is deleted**, webmail forgets its address book and settings and ends its open sign-ins, so the next owner of the address starts with nothing. The daily copies hold them for seven days more.
 

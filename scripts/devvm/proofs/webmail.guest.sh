@@ -222,7 +222,8 @@ case "${1:-}" in
     check "SELinux is enforcing" test "$(getenforce)" = Enforcing
     check "Stalwart runs for $HOST (run proof.sh email first)" bash -c "systemctl is-active --quiet stalwart && openssl x509 -in $MAILPEM -noout -checkhost $HOST | grep -q 'does match'"
     date '+%F %T' >"$dir/since"
-    date '+%m/%d/%Y %H:%M:%S' >"$dir/since.audit"
+    # In the form ausearch takes in this locale.
+    LC_ALL=C date '+%x %X' >"$dir/since.audit"
     auditctl -D -k sifruno-webmail-proof >/dev/null 2>&1
     check "the audit log records every program started from now on" auditctl -a "${AUDIT_RULE[@]}"
     install -d -m 0700 "$dir/work"
@@ -555,7 +556,7 @@ case "${1:-}" in
     done
     auditctl -d "${AUDIT_RULE[@]}" >/dev/null 2>&1
     # shellcheck disable=SC2046 # the saved date and time are two words
-    ausearch --input-logs -i -k sifruno-webmail-proof --start $(cat "$dir/since.audit") >"$dir/work/execs" 2>/dev/null
+    LC_ALL=C ausearch --input-logs -i -k sifruno-webmail-proof --start $(cat "$dir/since.audit") >"$dir/work/execs" 2>/dev/null
     execs="$(grep -c '^type=EXECVE ' "$dir/work/execs")"
     echo "  $execs programs were started since the installer ran"
     check "the broker ran webmail's forget.php among them, with no address in its arguments" bash -c "grep '^type=EXECVE ' '$dir/work/execs' | grep -F $WEBMAIL/sifruno/forget.php >'$dir/work/forget' && ! grep -qF @ '$dir/work/forget'"

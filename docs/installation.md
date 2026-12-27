@@ -344,13 +344,14 @@ With `--email` the installer also sets up webmail: Roundcube 1.7.7 at the mail h
 **Limits**
 
 - One visitor's address has 10 wrong passwords in 15 minutes and 100 in a day. One mailbox has 50 in an hour, from all addresses together. Webmail then says when to try again. The second limit means that a stranger can keep a mailbox's owner out of webmail for up to an hour at a time; mail apps go on working.
+- If Cloudflare holds the domain's DNS, set the mail host's record to **DNS only**. Mail does not pass Cloudflare's proxy, and webmail would count all visitors behind one of its addresses as one.
 - Attachments of one message may be 25 MB together.
 - A sign-in ends after an hour without use.
 - Pictures from other servers in a message load only when the reader asks for them. There is no spelling check, because Roundcube's own sends the text to an outside server.
 - A mailbox's password is changed on the website's Email page, not in webmail.
 - It speaks the language of the visitor's browser. In Arabic, Hebrew and other languages written from right to left the words are translated, but the page still runs from left to right, because Roundcube's look has no other layout. Sifruno's own messages on the sign-in page are in English.
 
-**When a mailbox is deleted**, webmail forgets its address book and settings and ends its open sign-ins, so the next owner of the address starts with nothing. The daily copies hold them for seven days more.
+**When a mailbox is deleted**, webmail forgets its address book and settings and ends its open sign-ins, so the next owner of the address starts with nothing. The daily copies hold them for seven days more, and a copy from before a newer Roundcube for 30 days.
 
 **Copies.** Every day at 03:40, server time, `sifruno-webmail-clean.timer` copies the address books and settings to `/var/lib/sifruno-webmail/backups` and keeps the last seven. They are on the same server, and no website backup holds them: keep one somewhere else as well. To put one back, as root (changes since that day are lost, and everyone signs in again):
 
@@ -363,6 +364,17 @@ rm /etc/sifruno/webmail/paused
 ```
 
 If the copy is from before the last update of Sifruno, run the installer again with the options you installed with instead of the last line: it brings the copy up to date and opens webmail. While the file `paused` is there, webmail is closed and the panel makes no mailbox.
+
+The copy also brings back the address books of mailboxes that were deleted since that day, and the next owner of such an address would get them. So once webmail is open again, have it forget each of those addresses, one a line; `@example.com` stands for a whole domain that was removed:
+
+```bash
+runuser -u sifwebmail -- /usr/local/lsws/lsphp83/bin/php /usr/local/lib/sifruno/webmail/sifruno/forget.php <<'END'
+info@example.com
+@old.example.org
+END
+```
+
+It prints nothing when it worked. For an address that is in use again, do this before anyone signs in: it removes the present owner's address book too.
 
 **An update with a newer Roundcube** closes webmail for some seconds. The database is changed on a copy first. If that fails, the old program and the old database stay in use, and the installer stops with the reason. If it works, the database from before stays in `backups` for 30 days. An installer that finds a newer Roundcube than its own, after [going back to an earlier release](#go-back-to-the-previous-release), leaves webmail as it is, because an older Roundcube cannot use the newer database.
 
@@ -410,7 +422,7 @@ With sudo, keep the SSH connection's details for the check above: `sudo --preser
 
 Before replacing an installed release, the installer checks free space and briefly stops the panel and broker so neither writes during the copy. A new website that is being made is finished first, for up to a minute; one that takes longer is cut off, and its page says what to do. It does not wait for a website that is being moved here. Schedule a quiet period. It keeps the last three complete copies in `/var/lib/sifruno-rollback/`, named by UTC date and time. The store and each copy are root-only (0700). They contain private keys and account records. Keep them private.
 
-Each copy contains `bin`, the panel UI, both systemd units, `/etc/sifruno/install-options` if present, `/var/lib/sifpanel/state` and `/var/lib/sifruno-broker`. The manifest records the old version, target and time. **This is not a site backup**, and it is lost with the server: see [Rebuild on a new server](#rebuild-on-a-new-server) for the copy that is not. Websites, homes, databases, mail, webmail and backups are not copied. Webmail's program and its address books both stay as they are, so they fit each other; going back to a release that has no webmail closes it. Going back does not undo package upgrades, host configuration or changes to Linux users.
+Each copy contains `bin`, the panel UI, both systemd units, `/etc/sifruno/install-options` if present, `/var/lib/sifpanel/state` and `/var/lib/sifruno-broker`. The manifest records the old version, target and time. **This is not a site backup**, and it is lost with the server: see [Rebuild on a new server](#rebuild-on-a-new-server) for the copy that is not. Websites, homes, databases, mail, webmail and backups are not copied. Webmail's program and its address books both stay as they are, so they fit each other; going back to a release that has no webmail closes it. Such a release also does not tell webmail of a mailbox it deletes. When you update again, have webmail forget the addresses that were deleted meanwhile, with the command under [Webmail](#webmail). Going back does not undo package upgrades, host configuration or changes to Linux users.
 
 Wait for the update to finish. As root, list the copies, replace `NAME` with the exact name from the first column, preview, then run:
 

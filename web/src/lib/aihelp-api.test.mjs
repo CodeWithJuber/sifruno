@@ -48,12 +48,28 @@ test("send names the preview only, and shows the server's words", async () => {
     assert.equal(url, "/api/v1/ai-help/websites/site%2F1/send");
     assert.deepEqual(JSON.parse(options.body), { id: "p1" });
     assert.equal(options.headers["X-CSRF-Token"], csrf);
-    return json({ answer: "It is the database.", cut: false, $schema: "x" });
-  }, async () => assert.deepEqual(await ai.send("site/1", "p1", csrf), { answer: "It is the database.", cut: false }));
+    return json({ answer: "It is the database.", cut: false, suggestions: [], $schema: "x" });
+  }, async () => assert.deepEqual(await ai.send("site/1", "p1", csrf), { answer: "It is the database.", cut: false, suggestions: [] }));
   await withFetch(async () => json({ detail: "The service refused the key.", errors: [{ message: "status 401" }] }, 502), async () => {
     await assert.rejects(ai.send("a", "p1", csrf), (e) => e.why === "The service refused the key." && e.message === "The errors were not explained" && e.technical.includes("status 401") && e.next === "");
   });
   await withFetch(async () => json({ nothing: true }), async () => {
     await assert.rejects(ai.getSettings(), (e) => e.status === 0 && /expects/.test(e.why));
   });
+});
+
+test("a suggestion is taken only in the listed form, and names what its set does", () => {
+  const limit = { setting: "memory_limit", from: "128M", to: "256M", revision: 4, settings: [{ name: "memory_limit", value: "256M" }] };
+  const version = { setting: "php_version", from: "8.3", to: "8.4", revision: 4 };
+  const answer = (...suggestions) => ({ answer: "Why.", cut: false, suggestions });
+  assert.deepEqual(ai.parseAnswer(answer(limit, version)), answer(limit, version));
+  assert.equal(ai.suggestionTitle(limit), "Suggested change: memory_limit from 128M to 256M");
+  assert.equal(ai.suggestionTitle(version), "Suggested change: PHP version from 8.3 to 8.4");
+  for (const wrong of [
+    { ...limit, setting: "disable_functions" }, { ...limit, to: "<b>1G</b>" }, { ...limit, from: "128M\u202e" }, { ...limit, revision: 0 },
+    { ...limit, settings: [{ name: "display_errors", value: "1" }] }, { ...limit, settings: [{ name: "memory_limit", value: "512M" }] },
+    { ...limit, settings: undefined }, { ...version, to: "/usr/bin/php" },
+  ]) assert.equal(ai.parseAnswer(answer(wrong)), undefined, JSON.stringify(wrong));
+  assert.equal(ai.parseAnswer(answer(version, version, version, version)), undefined);
+  assert.equal(ai.parseAnswer({ answer: "Why.", cut: false }), undefined);
 });

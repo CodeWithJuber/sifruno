@@ -529,6 +529,6 @@ export function WebsiteCronTab() {
 }
 
 export function WebsiteLogsTab() {
-  const { site } = useWebsiteContext();
-  return <TabBody testId="site-logs-tab"><SiteLogsSection site={site} /></TabBody>;
+  const { site, patch, replace } = useWebsiteContext();
+  return <TabBody testId="site-logs-tab"><SiteLogsSection site={site} changes={{ onSaved: (revision) => patch({ revision }), onPhpChanged: replace }} /></TabBody>;
 }

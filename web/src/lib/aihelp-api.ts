@@ -1,5 +1,5 @@
 // AI help (GET and POST /api/v1/ai-help, its models, and a website's preview
-// and send). An admin's own session only. The key is sent once and never
+// and send, whose answer may suggest a change). An admin's own session only. The key is sent once and never
 // read back. The server checks every field, makes the text that is sent and
 // words its own refusals; here they are shown. Pure pieces and the requests;
 // no React.
@@ -9,7 +9,22 @@ export interface AIHelp {
   service: string; local: boolean; revision: number;
 }
 export interface Preview { id: string; text: string; lines: number; service: string; model: string; local: boolean }
-export interface Answer { answer: string; cut: boolean }
+export interface Answer { answer: string; cut: boolean; suggestions: Suggestion[] }
+
+// A change the model suggested and the server checked against the website.
+// Nothing is changed until a person asks the website's own route for it, with
+// this revision. settings is the whole set the php-settings route takes.
+export const limitNames = ["memory_limit", "max_execution_time", "max_input_time", "upload_max_filesize", "post_max_size", "max_input_vars"] as const;
+export type LimitName = (typeof limitNames)[number];
+export type Suggestion =
+  | { setting: "php_version"; from: string; to: string; revision: number }
+  | { setting: LimitName; from: string; to: string; revision: number; settings: { name: LimitName; value: string }[] };
+
+// The card's words are ours: only the setting's listed name and two checked
+// values come from the server.
+export function suggestionTitle(s: Pick<Suggestion, "setting" | "from" | "to">): string {
+  return `Suggested change: ${s.setting === "php_version" ? "PHP version" : s.setting} from ${s.from} to ${s.to}`;
+}
 
 export const settingsURL = "/api/v1/ai-help";
 export const modelsURL = "/api/v1/ai-help/models";
@@ -81,8 +96,29 @@ export function parsePreview(v: unknown): Preview | undefined {
   return { id: v.id, text: v.text, lines: v.lines as number, service: v.service, model: v.model, local: v.local };
 }
 
+const isLimit = (v: unknown): v is LimitName => (limitNames as readonly unknown[]).includes(v);
+const amount = /^[1-9][0-9]{0,6}[KMGkmg]?$/;
+const version = /^[1-9]\.[0-9]$/;
+
+function parseSuggestion(v: unknown): Suggestion | undefined {
+  if (!object(v) || !text(v.from, 16) || !text(v.to, 16) || !Number.isSafeInteger(v.revision) || (v.revision as number) < 1) return undefined;
+  const { from, to } = v, revision = v.revision as number;
+  if (v.setting === "php_version") return version.test(from) && version.test(to) ? { setting: v.setting, from, to, revision } : undefined;
+  if (!isLimit(v.setting) || !amount.test(from) || !amount.test(to) || !Array.isArray(v.settings) || v.settings.length > limitNames.length) return undefined;
+  const settings: { name: LimitName; value: string }[] = [];
+  for (const item of v.settings) {
+    if (!object(item) || !isLimit(item.name) || !text(item.value, 16) || !amount.test(item.value)) return undefined;
+    settings.push({ name: item.name, value: item.value });
+  }
+  // The set sent makes the change the card names.
+  if (!settings.some((s) => s.name === v.setting && s.value === to)) return undefined;
+  return { setting: v.setting, from, to, revision, settings };
+}
+
 export function parseAnswer(v: unknown): Answer | undefined {
-  return object(v) && text(v.answer, 64 << 10) && typeof v.cut === "boolean" ? { answer: v.answer, cut: v.cut } : undefined;
+  if (!object(v) || !text(v.answer, 64 << 10) || typeof v.cut !== "boolean" || !Array.isArray(v.suggestions) || v.suggestions.length > 3) return undefined;
+  const suggestions = v.suggestions.map(parseSuggestion);
+  return suggestions.every((s): s is Suggestion => s !== undefined) ? { answer: v.answer, cut: v.cut, suggestions } : undefined;
 }
 
 // ---- Errors and requests --------------------------------------------------------

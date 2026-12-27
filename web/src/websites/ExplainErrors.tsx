@@ -6,16 +6,20 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { destinationLine, getSettings, preview, readRoute, send, whatFailed } from "@/lib/aihelp-api";
-import type { AIHelp, Answer, Preview } from "@/lib/aihelp-api";
+import type { AIHelp, Answer, Preview, Suggestion } from "@/lib/aihelp-api";
+import type { Website } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
 import { useProblemFrom, useRead } from "@/websites/state";
+import { Changed, ReviewChange, SuggestionCards } from "@/websites/SuggestedChange";
+import type { Changes } from "@/websites/SuggestedChange";
 
 // "Explain these errors" beside a website's error log (lib/aihelp-api.ts),
 // only for an admin and only while AI help is on. The dialog shows the exact
 // text first; Send names it. The answer is shown as text and nothing else:
-// no markup, no links.
+// no markup, no links. A change it suggests is a card under it, made only by
+// a person (SuggestedChange.tsx).
 
-export function ExplainErrors({ accountId, active }: { accountId: string; active: boolean }) {
+export function ExplainErrors({ site, active, changes }: { site: Website; active: boolean; changes: Changes }) {
   const { viewer } = useShell();
   // A read that fails shows no button: the log stays usable.
   const settings = useRead<AIHelp>(undefined, (signal) => getSettings({ signal }), whatFailed.read, active && viewer.can(readRoute));
@@ -30,12 +34,13 @@ export function ExplainErrors({ accountId, active }: { accountId: string; active
         <DialogTitle>Explain these errors</DialogTitle>
         <DialogDescription>A model reads lines of this website's error log and says what may be wrong.</DialogDescription>
       </DialogHeader>
-      {open && <Explain accountId={accountId} />}
+      {open && <Explain site={site} changes={changes} />}
     </DialogContent>
   </Dialog>;
 }
 
-function Explain({ accountId }: { accountId: string }) {
+function Explain({ site, changes }: { site: Website; changes: Changes }) {
+  const accountId = site.account_id;
   const { viewer } = useShell();
   const csrf = viewer.session?.csrf_token ?? "";
   const problemFrom = useProblemFrom();
@@ -44,19 +49,22 @@ function Explain({ accountId }: { accountId: string }) {
   const [problem, setProblem] = useState<Problem>();
   const [sending, setSending] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [review, setReview] = useState<Suggestion>();
+  const [changed, setChanged] = useState("");
   const live = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
     let current = true;
     const controller = new AbortController();
-    setShown(undefined); setAnswer(undefined); setProblem(undefined);
+    setShown(undefined); setAnswer(undefined); setProblem(undefined); setReview(undefined); setChanged("");
     preview(accountId, csrf, controller.signal).then(
       (value) => { if (current) setShown(value); },
       (error) => { if (current) setProblem(problemFrom(error, whatFailed.preview)); });
     return () => { current = false; controller.abort(); };
   }, [accountId, attempt]);
-  useEffect(() => { if (answer) heading.current?.focus(); }, [answer]);
+  // The heading takes focus when the answer comes, and again after a review.
+  useEffect(() => { if (answer && !review) heading.current?.focus(); }, [answer, review]);
 
   const submit = () => {
     if (!shown || sending) return;
@@ -67,14 +75,20 @@ function Explain({ accountId }: { accountId: string }) {
   };
   const again = () => setAttempt((n) => n + 1);
 
+  if (review) {
+    return <ReviewChange suggestion={review} site={site} changes={changes} onLeave={() => setReview(undefined)}
+      onDone={(said) => { setChanged(said); setReview(undefined); }} />;
+  }
+
   return <>
     {problem && <ProblemAlert problem={problem} onRetry={again} retryLabel="Show the text again" testId="explain-problem" />}
     {!shown && !problem && <div role="status" aria-label="Preparing the text…"><Skeleton className="h-40 w-full" /></div>}
     {answer && <div className="flex min-w-0 flex-col gap-2" data-testid="explain-answer">
-      <h3 ref={heading} tabIndex={-1} className="text-sm font-medium outline-none">Written by AI. It can be wrong. Nothing on the server was changed.</h3>
+      <h3 ref={heading} tabIndex={-1} className="text-sm font-medium outline-none">Written by AI. It can be wrong.{changed ? "" : " Nothing on the server was changed."}</h3>
       {/* Text only: React escapes it, and nothing in it is a link or markup. */}
       <div dir="auto" className="max-h-96 overflow-auto rounded-lg border border-border bg-card p-3 text-sm wrap-anywhere whitespace-pre-wrap" data-testid="explain-answer-text">{answer.answer}</div>
       {answer.cut && <p className="text-sm text-muted-foreground" data-testid="explain-cut">The answer stops early: it reached the limit on its length.</p>}
+      {changed ? <Changed said={changed} others={answer.suggestions.length > 1} /> : <SuggestionCards suggestions={answer.suggestions} onReview={setReview} />}
     </div>}
     {shown && !answer && <div className="flex min-w-0 flex-col gap-3">
       <p className="text-sm wrap-anywhere" data-testid="explain-destination">

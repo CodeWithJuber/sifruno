@@ -20,6 +20,7 @@ import { useHostName, useRead } from "@/websites/state";
 import { useSiteCron } from "@/websites/use-site-cron";
 import { BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
 import { ExplainErrors } from "@/websites/ExplainErrors";
+import type { Changes } from "@/websites/SuggestedChange";
 // The disk gauge's look (site-meter) lives with the wizard's progress styles.
 import "./new-website.css";
 
@@ -240,7 +241,7 @@ function CronTable({ cron, headingId, busy, onRemove }: { cron: WebsiteCron; hea
 
 const logNames: Record<LogKind, string> = { access: "Access log", error: "Error log" };
 
-export function SiteLogsSection({ site }: { site: Website }) {
+export function SiteLogsSection({ site, changes }: { site: Website; changes: Changes }) {
   const ids = useId();
   const [kind, setKind] = useState<LogKind>("access");
   return <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="site-logs">
@@ -253,13 +254,13 @@ export function SiteLogsSection({ site }: { site: Website }) {
         <TabsTrigger value="access" data-testid="log-tab-access">{logNames.access}</TabsTrigger>
         <TabsTrigger value="error" data-testid="log-tab-error">{logNames.error}</TabsTrigger>
       </TabsList>
-      <TabsContent value="access"><LogView site={site} kind="access" active={kind === "access"} /></TabsContent>
-      <TabsContent value="error"><LogView site={site} kind="error" active={kind === "error"} /></TabsContent>
+      <TabsContent value="access"><LogView site={site} changes={changes} kind="access" active={kind === "access"} /></TabsContent>
+      <TabsContent value="error"><LogView site={site} changes={changes} kind="error" active={kind === "error"} /></TabsContent>
     </Tabs>
   </section>;
 }
 
-function LogView({ site, kind, active }: { site: Website; kind: LogKind; active: boolean }) {
+function LogView({ site, changes, kind, active }: { site: Website; changes: Changes; kind: LogKind; active: boolean }) {
   const [opened, setOpened] = useState(active);
   useEffect(() => { if (active) setOpened(true); }, [active]);
   const { data, problem, loading, retry } = useRead<WebsiteLog>(undefined, (signal) => getLog(site.account_id, kind, { signal }), "The log could not be loaded.", opened);
@@ -272,7 +273,7 @@ function LogView({ site, kind, active }: { site: Website; kind: LogKind; active:
           : `Last ${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}${data.truncated ? ` of ${formatBytes(data.size_bytes)}` : ""}`) : ""}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {kind === "error" && data && data.lines.length > 0 && <ExplainErrors accountId={site.account_id} active={active} />}
+        {kind === "error" && data && data.lines.length > 0 && <ExplainErrors site={site} active={active} changes={changes} />}
         <Button variant="ghost" size="sm" onClick={retry} disabled={loading} data-testid={`log-refresh-${kind}`}><RefreshCw data-icon="inline-start" aria-hidden="true" />Refresh<span className="sr-only"> {name.toLowerCase()}</span></Button>
       </div>
     </div>

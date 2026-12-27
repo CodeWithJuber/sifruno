@@ -151,8 +151,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 on the VM stands in for the storage server (a wrong host
                 key is refused), a WordPress site is backed up, its files
                 deleted and a table dropped, both restored, the site serves
-                its title again, the restore drill passes, and no password
-                is in any process's arguments.
+                its title again, a restore of the database alone leaves no
+                later page in the page cache, the restore drill passes, and
+                no password is in any process's arguments.
   lost-server   Losing the server: an old server (a broker with its own
                 state folder) backs up a WordPress site whose database has a
                 view, trigger, function, procedure and event, and copies its

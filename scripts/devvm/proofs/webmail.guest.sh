@@ -12,10 +12,11 @@
 #   webmail.guest.sh clean DIR        the daily clean-up, by hand
 #   webmail.guest.sh delete DIR       delete the mailbox info of the first website
 #   webmail.guest.sh again DIR        and make it again with another password
+#   webmail.guest.sh late DIR         the first owner's session is saved again after that
 #   webmail.guest.sh check DIR        what the web must not serve, turning email off, secrets, SELinux
 #   webmail.guest.sh finish DIR       put the server back, remove DIR
 # Run proof.sh email first: it installs Stalwart for mail.proof.test. The
-# steps from mail to again are run by webmail.qa.mjs between its own. DIR
+# steps from mail to late are run by webmail.qa.mjs between its own. DIR
 # holds the mailboxes' passwords, made on the host. The installer's step is
 # this release's install.sh, in /opt/sifruno-proof/install with the files it
 # needs beside it. No mail leaves the VM. Prints PASS/FAIL per check; fails
@@ -112,12 +113,12 @@ open_page() {
   visit / -c "$1" | grep -o 'name="_token" value="[^"]*"' | head -1 | cut -d'"' -f4 >"$1.token"
   [ -s "$1.token" ]
 }
-# try JAR ADDRESS PASSWORDFILE: sends the form of that page; prints "in", or
-# what the page says.
+# try JAR ADDRESS PASSWORDFILE [CURL OPTION...]: sends the form of that page;
+# prints "in", or what the page says.
 try() {
   local answer
   answer="$(visit '/?_task=login' -b "$1" -c "$1" -o "$1.page" -w '%{http_code} %{redirect_url}' \
-    -d _task=login -d _action=login -d "_token=$(cat "$1.token")" --data-urlencode "_user=$2" --data-urlencode "_pass@$3")"
+    -d _task=login -d _action=login -d "_token=$(cat "$1.token")" --data-urlencode "_user=$2" --data-urlencode "_pass@$3" "${@:4}")"
   case "$answer" in
     "302 https://$HOST/"*_task=mail*) echo in ;;
     *) python3 -I -c 'import json, re, sys
@@ -164,6 +165,24 @@ tables = [t for (t,) in db.execute("SELECT name FROM sqlite_master WHERE type = 
 assert "users" in tables and "contacts" in tables
 print(sum(db.execute(f"SELECT count(*) FROM {t} WHERE user_id = ?", (sys.argv[2],)).fetchone()[0] for t in tables))' "$BOOK" "$1"
 }
+# open_sessions ID: the open sessions of a user of webmail, as lines that
+# put_back writes into its database again, over what stands there by now: the
+# browser goes on with the same cookie on the sign-in page.
+open_sessions() {
+  runuser -u sifwebmail -- python3 -I -c 'import base64, json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1], timeout=30)
+for row in db.execute("SELECT sess_id, expires_at, ip, vars FROM session"):
+    if f"user_id|i:{sys.argv[2]};".encode() in base64.b64decode(row[3]):
+        print(json.dumps(row))' "$BOOK" "$1"
+}
+put_back() {
+  runuser -u sifwebmail -- python3 -I -c 'import json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1], timeout=30)
+rows = [json.loads(line) for line in sys.stdin]
+db.executemany("INSERT OR REPLACE INTO session (sess_id, expires_at, ip, vars) VALUES (?, ?, ?, ?)", rows)
+db.commit()
+print(len(rows))' "$BOOK"
+}
 # rewind: moves every time in the plugin's database 25 hours back, past the
 # longest limit; prints how many. It names no table, so that it does not
 # depend on how the plugin keeps them.
@@ -208,7 +227,7 @@ ols_user="${ols_user:-nobody}"
 dir="${2:-}"
 case "$dir" in
   /var/lib/sifpanel/webmail-?*) ;;
-  *) echo "usage: webmail.guest.sh start|mail|limit|rewind|certificate|foreign|own|clean|delete|again|check|finish /var/lib/sifpanel/webmail-NAME" >&2; exit 2 ;;
+  *) echo "usage: webmail.guest.sh start|mail|limit|rewind|certificate|foreign|own|clean|delete|again|late|check|finish /var/lib/sifpanel/webmail-NAME" >&2; exit 2 ;;
 esac
 pw="$dir/pw"
 if [ -f "$dir/websites" ]; then
@@ -426,6 +445,19 @@ case "${1:-}" in
     echo "  20 wrong passwords at once, from $ready open pages: $tried were tried, $held stopped"
     check "20 at once do not get past the limit" test "$ready" = 20 -a "$tried" -ge 1 -a "$tried" -le "$LIMIT" -a $((tried + held)) = 20
     check "and the right password is stopped after them" test "$(alike "$(sign_in "$owner" "$pw/sales-a")")" = "$(alike "$stopped")"
+
+    check "a day later, by the clock of its database" test "$(rewind)" -ge "$LIMIT"
+    # As the PHP of any website on this server could ask.
+    tried=0 held=0
+    for n in $(seq $((LIMIT + 3))); do
+      open_page "$dir/work/one"
+      said="$(try "$dir/work/one" "$owner" "$pw/wrong" -H "X-Forwarded-For: 198.51.100.$n" -H "X-Real-IP: 198.51.100.$n" -H "CF-Connecting-IP: 198.51.100.$n")"
+      if [ "$said" = "$wrong" ]; then tried=$((tried + 1)); fi
+      if [ "$(alike "$said")" = "$(alike "$stopped")" ]; then held=$((held + 1)); fi
+    done
+    echo "  $((LIMIT + 3)) wrong passwords, each with another visitor's address in its headers: $tried were tried, $held stopped"
+    check "who names another address with each try does not get past the limit" test "$tried" = "$LIMIT" -a "$held" = 3
+    check "nor into the log" bash -c "grep -rqF 'Wrong password: $owner from 127.0.0.1' $DATA/logs && ! grep -rqF 198.51.100. $DATA/logs"
     done_now
     ;;
 
@@ -499,6 +531,8 @@ case "${1:-}" in
     echo "  webmail keeps $held rows of info@$A"
     check "before, webmail keeps contacts of the mailbox" test "${held:-0}" -gt 1
     printf '%s\n' "$id" >"$dir/work/first-owner"
+    # These hold the encrypted password: for root alone, like the rest here.
+    (umask 077 && open_sessions "${id:-0}" >"$dir/work/first-sessions")
     check "the broker deletes the mailbox" drive mailbox-delete --id "$a_id" --revision "$(revision "$a_id")" --mailbox info
     check "webmail forgot it: no user and no row of theirs is left" test "$(user_id "info@$A")$(kept "${id:-0}")" = 0
     check "and kept what it has of the others" test -n "$(user_id "info@$B")"
@@ -513,6 +547,15 @@ case "${1:-}" in
     check "something of the first owner is still in webmail" test "$(kept "${id:-0}")" = 2
     check "the broker makes the mailbox again" drive mailbox-create --id "$a_id" --revision "$(revision "$a_id")" --mailbox info --password-file "$pw/again" --mailbox-mib 100
     check "and had webmail forget that first" test "$(user_id "info@$A")$(kept "${id:-0}")" = 0
+    done_now
+    ;;
+
+  late)
+    # A request of the first owner that was running while the mailbox went,
+    # such as a mail with a large attachment, saves its session at its end.
+    check "a request of the first owner ends only now, and saves their session again" test "$(put_back <"$dir/work/first-sessions")" -ge 1
+    first="$(cat "$dir/work/first-owner")" next="$(user_id "info@$A")"
+    check "the next owner has another number in webmail than the first one had" test -n "$first" -a -n "$next" -a "$first" != "$next"
     done_now
     ;;
 
@@ -614,14 +657,15 @@ case "${1:-}" in
       if grep -qx "$unit" "$dir/running" 2>/dev/null; then check "$unit runs again" systemctl start "$unit"; fi
     done
     check "OpenLiteSpeed runs and answers" bash -c "systemctl is-active --quiet lsws && curl -s --max-time 60 -o /dev/null http://127.0.0.1/"
-    if ols_test; then pass "and its config test has nothing against it"; else fail "and its config test has nothing against it"; fi
+    # The installed broker writes the config of its own websites as it starts.
+    if within 60 ols_test >/dev/null || ols_test; then pass "and its config test has nothing against it"; else fail "and its config test has nothing against it"; fi
     # It holds the mailboxes' passwords and the certificate's key.
     rm -rf -- "$dir"
     check "the run's folder is removed" test ! -e "$dir"
     done_now
     ;;
   *)
-    echo "usage: webmail.guest.sh start|mail|limit|rewind|certificate|foreign|own|clean|delete|again|check|finish DIR" >&2
+    echo "usage: webmail.guest.sh start|mail|limit|rewind|certificate|foreign|own|clean|delete|again|late|check|finish DIR" >&2
     exit 2
     ;;
 esac

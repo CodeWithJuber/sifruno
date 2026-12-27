@@ -312,6 +312,11 @@ try {
   guest("clean");
   names = await contacts(a);
   check("before that the first owner is signed in and sees the contact", names.some((n) => n.includes(friend)), names.join(", "));
+  // The same session in another window, which asks for nothing until later.
+  const late = await person("the first owner, later");
+  await late.context.addCookies(await a.context.cookies());
+  names = await contacts(late);
+  check("in another window with the same session too", names.some((n) => n.includes(friend)), names.join(", "));
   guest("delete");
   await a.page.goto(`https://${host}/?_task=addressbook`);
   check("the open session ended with the mailbox", (await a.page.locator("#rcmloginuser").count()) === 1 && !(await a.page.content()).includes(friend));
@@ -325,6 +330,12 @@ try {
   names = await contacts(next);
   check("nor a contact", names.length === 0, names.join(", "));
   await shot(next, "next-owner-contacts-1440");
+  guest("late");
+  await late.page.goto(`https://${host}/?_task=addressbook`);
+  check("the first owner's session does not become the next one's", (await late.page.locator("#rcmloginuser").count()) === 1);
+  await late.context.close();
+  names = await contacts(next);
+  check("who stays signed in", names.length === 0 && (await next.page.locator("#rcmloginuser").count()) === 0, names.join(", "));
   await a.context.close();
   await b.context.close();
   await next.context.close();

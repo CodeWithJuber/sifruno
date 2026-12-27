@@ -113,7 +113,9 @@ type websiteEmailOutput struct{ Body WebsiteEmail }
 // no one is told which website it is.
 func webmailURL(ctx context.Context, o Options, e hostaccounts.EmailDomain) string {
 	host := strings.ToLower(strings.TrimSpace(o.MailHost))
-	if !o.Webmail || host == "" || !e.Hosted || o.Accounts == nil || panelHost(o.PanelHosts, host) {
+	// Webmail shows the mail server's own name; one that Stalwart does not
+	// use (yet) would name another server than the rest of the page.
+	if !o.Webmail || host == "" || !e.Hosted || e.MailHost != host || o.Accounts == nil || panelHost(o.PanelHosts, host) {
 		return ""
 	}
 	accounts, err := o.Accounts.List(ctx)
@@ -209,6 +211,8 @@ const (
 	emailNotHosted     = "Email is not on for this website, so nothing was changed. Reload the page to see it as it is now. Whoever runs this server can turn email on."
 	emailDomainTaken   = "The mail server already has this domain, or another website uses that name, so email was not turned on. Check the other websites' domains on this server."
 	emailMailboxTaken  = "A mailbox with this name already exists, so nothing was made. Choose another name, or use that mailbox."
+	emailWebmailData   = "Webmail on this server could not remove what an earlier mailbox of this name left there, such as its contacts, so no mailbox was made. Try again in a minute. If it keeps failing, whoever runs this server can check it."
+	emailWebmailStep   = "journalctl -u sifruno-broker says when it failed; run install.sh again if webmail's files are missing"
 	emailNoMailbox     = "There is no mailbox with this name, so nothing was changed. It may have been deleted. Reload the page to see the mailboxes as they are now."
 	emailMailboxLimit  = "This website has the most mailboxes it may have (100), so nothing was made. Delete one you no longer need, then try again."
 	emailNameForwards  = "A forwarder with this name already exists, so nothing was made. Choose another name, or change or delete that forwarder."
@@ -685,6 +689,8 @@ func websiteEmailError(err error, over, invalid string) error {
 		return huma.Error409Conflict(emailDomainTaken, technical)
 	case errors.Is(err, hostaccounts.ErrMailboxTaken):
 		return huma.Error409Conflict(emailMailboxTaken, technical)
+	case errors.Is(err, hostaccounts.ErrWebmailData):
+		return huma.Error503ServiceUnavailable(emailWebmailData, errors.New(err.Error()+"; "+emailWebmailStep))
 	case errors.Is(err, hostaccounts.ErrForwarderTaken):
 		return huma.Error409Conflict(emailNameForwards, technical)
 	case errors.Is(err, hostaccounts.ErrForwarderNotFound):

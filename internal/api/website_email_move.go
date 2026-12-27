@@ -150,6 +150,8 @@ func emailMoveError(err error, domain string, bring bool) error {
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "This server could not write to its own disk while it made "+box+", so that one is not finished. The ones before it are here.", "Check that this server has free disk space (df -h), then bring the others again.", err)
 	case errors.Is(err, hostaccounts.ErrMailMoveStopped):
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The mail server stopped answering while it made "+box+", so that one is not finished. The ones before it are here.", "Wait a minute, then bring the others again. Mail people already have here is not touched.", err)
+	case errors.Is(err, hostaccounts.ErrWebmailData):
+		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "Webmail on this server could not remove what an earlier mailbox of this name left there, so "+box+" was not made. The ones before it are here.", "Wait a minute, then bring the others again. If it keeps failing, check the account service's log on the server (journalctl -u sifruno-broker).", err)
 	case errors.Is(err, hostaccounts.ErrMailboxTaken), errors.Is(err, hostaccounts.ErrForwarderTaken):
 		what := " exists here already."
 		if errors.Is(err, hostaccounts.ErrForwarderTaken) {

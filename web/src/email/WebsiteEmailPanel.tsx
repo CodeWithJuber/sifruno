@@ -83,7 +83,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
           <Badge variant="outline" data-testid="email-state">{off ? "Off" : "On"}</Badge>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!off && email.webmail_url && <a href={email.webmail_url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline" })} data-testid="open-webmail"><ExternalLink aria-hidden="true" />Open webmail<span className="sr-only"> (opens in a new tab)</span></a>}
+          {!off && email.live && email.webmail_url && <a href={email.webmail_url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline" })} data-testid="open-webmail"><ExternalLink aria-hidden="true" />Open webmail<span className="sr-only"> (opens in a new tab)</span></a>}
           {!off && email.live && allows("mailboxes") && <Button disabled={busy || email.mailboxes.length >= maxMailboxes} onClick={() => show({ kind: "create" })} data-testid="open-new-mailbox"><Plus aria-hidden="true" />New mailbox</Button>}
         </div>
       </div>
@@ -110,7 +110,8 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
               {email.mailboxes.map((m) => {
                 const full = address(m.name, email.domain);
                 const used = `${sizeOf(m.used_bytes / (1024 * 1024))} of ${sizeOf(m.quota_mb)}`;
-                const webmail = webmailSignIn(email.webmail_url, full);
+                // A suspended website's mailboxes cannot sign in.
+                const webmail = email.live ? webmailSignIn(email.webmail_url, full) : undefined;
                 return <TableRow key={m.name} data-testid="mailbox" data-name={m.name}>
                   <TableCell className="whitespace-normal">
                     <bdi translate="no" className="wrap-anywhere">{full}</bdi>

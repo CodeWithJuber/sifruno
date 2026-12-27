@@ -220,6 +220,7 @@ func TestWebsiteEmailWebmailURL(t *testing.T) {
 		{"webmail is not installed", webmail(false, "mail.host.test"), nil, ""},
 		{"no mail host", webmail(true, ""), nil, ""},
 		{"runs at the mail host", webmail(true, "Mail.Host.Test"), nil, "https://mail.host.test/"},
+		{"Stalwart has another name", webmail(true, "mail2.host.test"), nil, ""},
 		{"email is not hosted here", webmail(true, "mail.host.test"), func(b *emailBroker) { b.email.Hosted = false }, ""},
 		{"a website has the name", webmail(true, "mail.host.test"), func(b *emailBroker) {
 			b.accounts = append(b.accounts, hostaccounts.Account{ID: strings.Repeat("c", 32), Domain: "mail.host.test", State: "active"})
@@ -553,6 +554,7 @@ func TestWebsiteEmailRefusalsSayWhatToDo(t *testing.T) {
 		{"mailboxes", hostaccounts.ErrEmailNotHosted, 409, emailNotHosted},
 		{"enable", hostaccounts.ErrEmailDomainTaken, 409, emailDomainTaken},
 		{"mailboxes", hostaccounts.ErrMailboxTaken, 409, emailMailboxTaken},
+		{"mailboxes", hostaccounts.ErrWebmailData, 503, emailWebmailData},
 		{"mailboxes/delete", hostaccounts.ErrMailboxNotFound, 409, emailNoMailbox},
 		{"mailboxes", hostaccounts.ErrMailboxLimit, 409, emailMailboxLimit},
 		{"mailboxes", hostaccounts.ErrEmailAllowance, 409, emailOverNew},

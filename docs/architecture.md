@@ -54,6 +54,7 @@ Read from its routes. Each takes typed values, never a command:
 - **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
 - **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, Joomla or Nextcloud from a fixed list, cron jobs, logs, use.
 - **Files:** the file manager, deploy from Git, both as the website's own user.
+- **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
 - **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
 - **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
@@ -62,6 +63,14 @@ Read from its routes. Each takes typed values, never a command:
 For an app, the broker downloads one release from `update.joomla.org` or `download.nextcloud.com`, as the website's own user, over HTTPS and without following redirects, and unpacks it only when its SHA-512 is the one in [`apps.go`](../internal/hostaccounts/apps.go). A request names an app from that list and never an address.
 
 [`internal/hostaccounts/README.md`](../internal/hostaccounts/README.md) describes each one, with its limits and what happens when it fails.
+
+### A terminal in the browser
+
+The browser reads one long answer that shows what the shell prints, and sends what is typed in numbered requests, one at a time. So each keystroke passes the same gate as any other change: the session, the CSRF value, the origin and the admin rule. The panel ([`internal/siteterminal`](../internal/siteterminal)) holds the switch and the open terminals, each bound to the sign-in that opened it, and passes bytes between that answer and one connection to the broker. The broker starts bash in a scope of its own in the website's slice, with less than a cron job of the website has. Nobody in between keeps, logs or looks at the bytes. A side that is slow to read stops the shell from printing; nothing is stored for later. When the answer is cut, for whatever reason, the terminal ends and all that ran in it.
+
+The website's own programs can read such a terminal, and Sifruno does not claim otherwise. They run as the same Linux user: tried on Linux 6.18, another process of that user opened the terminal's `/dev/pts` file and attached to the shell with ptrace. A kernel with `kernel.yama.ptrace_scope` at 1 or higher refuses the second, never the first, and such a program can also change the `~/.bashrc` that the shell starts with. That is why the page says that no password of the server belongs in it.
+
+What a website's program prints is not trusted by the page either: it can draw on the terminal's screen, but not make a link, change the page's title or write to the clipboard.
 
 ## Who reaches what
 
@@ -109,7 +118,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `servers/` (other servers and their tokens), `php-limits/`, `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
@@ -164,6 +173,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/wizard`, `acme`, `panelcert` | The New website and move jobs; websites' certificates; the panel's own |
 | `internal/dbhost`, `phpmyadmin` | Databases; one-click sign-in to phpMyAdmin |
 | `internal/sitefiles`, `gitauto` | The file helper, with Git; automatic deploys |
+| `internal/siteterminal`, `termwire` | Open terminals and their switch; the frames between browser, panel and broker |
 | `internal/sitebackups`, `panelstate` | When backups run; the copy of the panel's state |
 | `internal/cpsource`, `whmsource`, `cpmove`, `sitesource`, `sitemodel`, `migrateverify`, `keyinstall` | Moves: reading a cPanel server, its WHM, a backup file, another Linux server; the model they share; the comparison before the switch; the move's key |
 | `internal/mailmove`, `mailcopy`, `rsynclist` | Moving old mail |

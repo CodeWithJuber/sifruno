@@ -76,6 +76,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | AI help may suggest a change to a website's PHP settings or version; an admin makes it | Done with stand-ins: [run](proofs/README.md#ai-help-on-a-websites-error-log-on-the-dev-vm) |
 | See your other Sifruno servers in one panel. It shows them; it changes nothing there | Done: [run](proofs/README.md#your-other-sifruno-servers-in-one-panel-on-the-dev-vm) |
 | Joomla or Nextcloud in "New website": two apps from a fixed list, each updated from its own admin pages | Done: [run](proofs/README.md#joomla-and-nextcloud-from-new-website-on-the-dev-vm) |
+| A terminal in the browser, on a website's page and as its own user, for admins | Built. Off until an admin turns it on; no run saved yet |
 
 ## Waiting for a decision
 
@@ -83,7 +84,6 @@ Each of these needs the maintainer's yes before work starts, because it adds a p
 
 - **Containers for each customer**, for apps in other languages.
 - **AI that changes things by itself**, with no person pressing a button for each change.
-- **A terminal in the browser.**
 
 ## Later
 

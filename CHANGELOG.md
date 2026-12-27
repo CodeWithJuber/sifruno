@@ -10,6 +10,14 @@
   with a transfer key (TSIG). **Server health** says whether it is in step,
   behind or not answering, with an alert. Off unless asked for. The broker's
   and the key's parts need human review.
+- **Terminal**, a tab of each website for admins, off until one turns it on
+  under **Settings > Terminals on websites**: a command line in the browser as
+  the website's own Linux user, in its files, with its PHP version, `wp` and
+  its limits. Never root, and not for customers, resellers or API tokens. It
+  ends with the page, the sign-in, 15 minutes without a key pressed, or a
+  suspend. Activity says who opened one, never what was typed. New packages in
+  the panel's pages: xterm.js and its fit add-on (MIT), loaded when a terminal
+  is opened. Needs human review: root broker, sign-in and permissions.
 
 ### Fixed
 

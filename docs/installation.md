@@ -450,6 +450,24 @@ A limit the panel cannot read, for one because it is "no limit", gets no suggest
 
 An older release ignores this folder: going back to one leaves the key on the disk, so turn AI help off first if you want it gone.
 
+### Terminal on a website
+
+An admin can open a command line in the browser on a website's page, as that website's own Linux user: `git`, `php` (the website's own version), `wp`, `composer` if the server has it, `tail -f` and so on. There is never a shell as root or as any other user. It is off until an admin turns it on.
+
+**Turn it on** under **Settings > Terminals on websites**. Turning it off ends every terminal that is open.
+
+**Use it.** Open the website, then **Terminal**, then **Open terminal**. It starts in `public_html`. Everything in it counts against the website's own limits for processes, memory, CPU and disk. It has no more rights than the website: `sudo` does not work, and neither does `crontab`, so use the **Cron jobs** tab for that. The commands you type are not kept in a history file.
+
+**Who may.** Only an admin's own sign-in. A customer, a reseller, an API token and an admin who views the panel as a customer are refused, and nobody can see or type in a terminal that another sign-in opened.
+
+**When it ends**, with everything that was started in it, a `nohup` job too: when you leave the page, end it, sign out or lose the connection; after 15 minutes without a key pressed, with a warning a minute before; after 8 hours; when the website is suspended or deleted; when terminals are turned off; and when Sifruno restarts, so also during an update. At most two are open on one website, six on the server and four for one sign-in.
+
+**Do not type a password of this server in it.** The website's own programs run as the same user and can read the terminal: one that a stranger broke into could see what you type.
+
+**Activity** says who opened a terminal on which website, when it ended and why. What was typed or shown is kept nowhere.
+
+An older release has no terminal. It ignores the folder `terminals` in the panel's state, which holds only the switch, and a newer one finds the switch as it was.
+
 ### See your other servers
 
 A panel can show your other Sifruno servers beside its own. It only looks: nothing on one server can change another, you sign in to each panel as before, and customers and resellers see none of it.
@@ -576,7 +594,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 
 | What | How it comes back |
 |---|---|
-| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the AI help settings with their key, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the AI help settings with their key, whether terminals are on, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs and automatic Git deploys | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page |
@@ -609,7 +627,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact php-limits alerts outmail ai-help servers plans activity packages.json; do
+   for name in operator host-contact php-limits terminals alerts outmail ai-help servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

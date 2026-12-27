@@ -38,10 +38,14 @@ async function open(name, base) {
   const page = await context.newPage();
   page.setDefaultTimeout(180_000);
   page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
-  const call = async (method, path, body, headers = {}) => {
-    const session = await (await context.request.get(`${base}/api/v1/session`)).json().catch(() => ({}));
-    const response = await context.request.fetch(base + path, { method, headers: { Origin: base, ...(session.csrf_token ? { "X-CSRF-Token": session.csrf_token } : {}), ...headers }, ...(method === "GET" ? {} : { data: body ?? {} }) });
-    return { status: response.status(), value: await response.json().catch(() => ({})) };
+  // From the page itself: only the browser resolves the HTTPS name.
+  const call = async (method, path, body) => {
+    if (!page.url().startsWith(base)) await page.goto(base);
+    return page.evaluate(async ([method, path, body]) => {
+      const session = await (await fetch("/api/v1/session")).json().catch(() => ({}));
+      const response = await fetch(path, { method, headers: { ...(session.csrf_token ? { "X-CSRF-Token": session.csrf_token } : {}), ...(method === "GET" ? {} : { "Content-Type": "application/json" }) }, ...(method === "GET" ? {} : { body: JSON.stringify(body ?? {}) }) });
+      return { status: response.status, value: await response.json().catch(() => ({})) };
+    }, [method, path, body]);
   };
   return { context, page, call, base };
 }

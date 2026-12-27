@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "tour";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "tour";
 
 export interface Page {
   id: PageId;
@@ -68,9 +68,9 @@ export const menuGroups: readonly { id: MenuGroupId; label: string }[] = [
 export const pages: readonly Page[] = [
   { id: "home", path: "/", label: "Home", title: "Home", subtitle: "", icon: Home, testId: "nav-overview", audience: "both", menu: "main", needs: websitesRead },
   { id: "tour", path: "/tour", label: "Panel tour", title: "Panel tour", subtitle: "Websites, Files and Backups with sample content.", icon: Layers, testId: "nav-panel-preview", audience: "preview", menu: "main" },
-  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The WordPress and PHP websites on this server.", customerSubtitle: "Your websites on this server.", icon: Globe, testId: "nav-websites", audience: "private", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
+  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The websites on this server.", customerSubtitle: "Your websites on this server.", icon: Globe, testId: "nav-websites", audience: "private", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
   { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "View and edit your website's files.", icon: Folder, testId: "nav-files", audience: "private", menu: "main", group: "hosting", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
-  { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "Create a WordPress or PHP website on this server.", customerSubtitle: "Create a WordPress or PHP website, for yourself or for one of your customers.", icon: Plus, testId: "nav-new-website", audience: "private", parent: "websites", keywords: "create add site wordpress php" },
+  { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "Create a WordPress, PHP or app website on this server.", customerSubtitle: "Create a WordPress, PHP or app website, for yourself or for one of your customers.", icon: Plus, testId: "nav-new-website", audience: "private", parent: "websites", keywords: "create add site wordpress php app joomla nextcloud" },
   // The job's own heading says where it stands (creating, ready, failed), so
   // the page's title stays true in every state.
   { id: "website-job", path: "/websites/jobs/$jobId", label: "New website", title: "New website", subtitle: "", icon: ListChecks, testId: "nav-website-job", audience: "private", parent: "websites", pattern: /^\/websites\/jobs\/[^/]+$/ },
@@ -105,6 +105,9 @@ export const pages: readonly Page[] = [
   { id: "server", path: "/server", label: "Health", title: "Server health", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "server services health status cpu memory uptime" },
   { id: "storage", path: "/server/storage", label: "Storage", title: "Server health", subtitle: "", icon: HardDrive, testId: "nav-storage", audience: "both", parent: "server", keywords: "disk space usage volumes full" },
   { id: "network", path: "/server/network", label: "Network", title: "Server health", subtitle: "", icon: Network, testId: "nav-network", audience: "both", parent: "server", keywords: "traffic bandwidth" },
+  // An admin's other Sifruno servers. The sidebar lists it once there is one
+  // (sidebarMenu); before that it is reached from Settings and from search.
+  { id: "servers", path: "/servers", label: "Servers", title: "Servers", subtitle: "This server and your other Sifruno servers, to look at.", icon: Network, testId: "nav-servers", audience: "private", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
   { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
   { id: "admins", path: "/security/admins", label: "Admins", title: "Admins", subtitle: "Who can do everything on this server.", icon: ShieldUser, testId: "nav-admins", audience: "private", parent: "security", keywords: "add another admin administrator team invite staff second reset remove" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", audience: "private", parent: "security", keywords: "whmcs billing api key" },
@@ -165,8 +168,9 @@ export function visiblePages(publicPreview: boolean, role: MenuRole = "admin", m
 // The sidebar: the jobs, the older screens folded under More, and the
 // Account entry for the foot.
 export interface Menu { main: Page[]; more: Page[]; account?: Page }
-export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin"): Menu {
-  const shown = visiblePages(publicPreview, role).filter((p) => !p.menuFor || p.menuFor === (role === "admin" ? "admin" : "customer"));
+// otherServers: whether another server is saved.
+export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin", otherServers = false): Menu {
+  const shown = visiblePages(publicPreview, role).filter((p) => (!p.menuFor || p.menuFor === (role === "admin" ? "admin" : "customer")) && (p.id !== "servers" || otherServers));
   return { main: shown.filter((p) => p.menu === "main"), more: shown.filter((p) => p.menu === "more"), account: shown.find((p) => p.menu === "account") };
 }
 
@@ -174,8 +178,8 @@ export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin"): M
 // pages, in the pages' order, empty groups left out. Pages with no group
 // (Home) come first, under no heading.
 export interface MenuSection { id: MenuGroupId | "top"; label: string; pages: Page[] }
-export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin"): MenuSection[] {
-  const main = sidebarMenu(publicPreview, role).main;
+export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin", otherServers = false): MenuSection[] {
+  const main = sidebarMenu(publicPreview, role, otherServers).main;
   if (role !== "admin") return [{ id: "top", label: "", pages: main }];
   const top: MenuSection = { id: "top", label: "", pages: main.filter((p) => !p.group) };
   const grouped = menuGroups.map((g) => ({ id: g.id, label: g.label, pages: main.filter((p) => p.group === g.id) }));

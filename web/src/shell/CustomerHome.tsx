@@ -107,7 +107,7 @@ function WebsiteCard({ site, choosable, picked, onPick }: { site: CustomerSite; 
     </div>
     {(site.visit || site.admin || files) && <div className="relative z-10 mt-0.5 flex min-w-0 flex-wrap gap-2">
       {site.visit && <ExternalButton href={site.visit} label="Visit" testId="customer-website-visit" />}
-      {site.admin && <ExternalButton href={site.admin} label="WordPress admin" testId="customer-website-admin" />}
+      {site.admin && <ExternalButton href={site.admin} label={site.kind === "WordPress" ? "WordPress admin" : "Open admin"} testId="customer-website-admin" />}
       {files && <Link to={files.to} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="customer-website-files">Files<span className="sr-only"> of <Domain name={site.domain} /></span></Link>}
     </div>}
   </li>;

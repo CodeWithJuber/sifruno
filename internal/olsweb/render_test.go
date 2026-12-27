@@ -376,33 +376,51 @@ func TestSecureListenerOnlyWithCertificates(t *testing.T) {
 	}
 }
 
+// davPath is what notDAV's lookahead refuses to match.
+var davPath = regexp.MustCompile(`(?i)^/?(remote|public)\.php/`)
+
+// davOrWellKnownPath is what notDAVOrWellKnown refuses to match.
+var davOrWellKnownPath = regexp.MustCompile(`(?i)^/?((remote|public)\.php|\.well-known)/`)
+
+// cutLookahead takes the lookahead, which Go's regexp lacks, off a pattern
+// and returns what it leaves out, or nil for a pattern without one.
+func cutLookahead(pattern string) (string, *regexp.Regexp) {
+	if rest, ok := strings.CutPrefix(pattern, notDAVOrWellKnown); ok {
+		return "^" + rest, davOrWellKnownPath
+	}
+	if rest, ok := strings.CutPrefix(pattern, notDAV); ok {
+		return "^" + rest, davPath
+	}
+	return pattern, nil
+}
+
 // TestDenyRules runs the rendered rule patterns, with Go's regexp standing in
-// for OpenLiteSpeed's PCRE (the patterns use only syntax both share), against
-// paths WordPress must keep and paths that must be refused. A RewriteCond
-// on the request's path, which must not match, holds for the rule after it.
+// for OpenLiteSpeed's PCRE, against paths WordPress must keep and paths that
+// must be refused. Both share the patterns' syntax but for the lookahead,
+// which is taken off and tried by itself. A rule may have no RewriteCond on
+// the request's address: a pattern sees it with ".." resolved, a condition
+// as it was sent.
 func TestDenyRules(t *testing.T) {
-	type rule struct{ unless, pattern *regexp.Regexp }
+	type rule struct {
+		pattern, leaves *regexp.Regexp
+	}
+	for pattern, path := range map[string]*regexp.Regexp{notDAV: davPath, notDAVOrWellKnown: davOrWellKnownPath} {
+		if pattern != "^(?!"+strings.TrimPrefix(path.String(), "(?i)^")+")" {
+			t.Fatalf("%q does not leave out %q", pattern, path)
+		}
+	}
 	var rules []rule
-	var unless *regexp.Regexp
 	for _, line := range denyRules {
 		fields := strings.Fields(line)
-		if len(fields) == 3 && fields[0] == "RewriteCond" && fields[1] == "%{REQUEST_URI}" && strings.HasPrefix(fields[2], "!") && unless == nil {
-			unless = regexp.MustCompile(fields[2][1:])
-			continue
-		}
 		if len(fields) != 4 || fields[0] != "RewriteRule" || fields[2] != "-" || fields[3] != "[F,L,NC]" {
 			t.Fatalf("unexpected rule shape %q", line)
 		}
-		rules = append(rules, rule{unless, regexp.MustCompile("(?i)" + fields[1])})
-		unless = nil
-	}
-	if unless != nil {
-		t.Fatal("a RewriteCond ends the rules")
+		pattern, leaves := cutLookahead(fields[1])
+		rules = append(rules, rule{regexp.MustCompile("(?i)" + pattern), leaves})
 	}
 	denied := func(path string) bool {
 		for _, r := range rules {
-			uri := "/" + strings.TrimPrefix(path, "/")
-			if r.pattern.MatchString(path) && (r.unless == nil || !r.unless.MatchString(uri)) {
+			if r.pattern.MatchString(path) && (r.leaves == nil || !r.leaves.MatchString(path)) {
 				return true
 			}
 		}
@@ -426,6 +444,8 @@ func TestDenyRules(t *testing.T) {
 		// hidden name below /.well-known/.
 		"/.npmrc", "/.DS_Store", "/wp-content/.bash_history", "/a/b/.cache/x.json", ".npmrc",
 		"/.well-known/.hidden", "/.well-known/acme-challenge/.x", "/.WELL-KNOWN/.x", "/.well-known-not/x",
+		// Only what is below Nextcloud's own scripts is a person's file name.
+		"/remote.php.bak", "/remote.php5", "/x/remote.php/dump.sql", "/remote.phpx/.env", "/public/.env", "/nextcloud/config/.htaccess",
 	} {
 		if !denied(path) {
 			t.Errorf("%s is not denied", path)
@@ -442,9 +462,12 @@ func TestDenyRules(t *testing.T) {
 		"/sql/", "/sql-tips/", "/bakery/", "/save-the-date/", "/original.jpg", "/a.sql.gz", "/backup.zip",
 		"/~user/", "/sql.html",
 		"/.well-known/acme-challenge/abc.def", "/.well-known/apple-app-site-association", "/a.b/c.d", "/wp-content/x.y.z/",
+		// A person's files in Nextcloud, and the end of a large upload.
+		"/remote.php/dav/files/me/dump.sql", "/remote.php/dav/files/me/.config/app.inc", "/remote.php/dav/uploads/me/web-file-upload-1/.file",
+		"/remote.php/dav/files/me/draft.txt~", "/remote.php/dav/files/me/wp-config.php.bak", "/public.php/dav/files/share/notes.bak",
 	} {
 		if denied(path) {
-			t.Errorf("%s is denied but WordPress needs it", path)
+			t.Errorf("%s is denied but WordPress or Nextcloud needs it", path)
 		}
 	}
 }

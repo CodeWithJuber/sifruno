@@ -40,7 +40,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 182);
+  assert.equal(Object.keys(aw.sentences).length, 193);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });
   assert.equal(aw.what(disk), "Increased a website's disk quota");
   assert.deepEqual(aw.targets(disk, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
@@ -218,4 +218,11 @@ test("which admin or token is shown and searchable, and old entries read as befo
   assert.ok(aw.matches(token, "billing", domains));
   assert.ok(aw.matches(entry({ admin: "root" }), "root", domains));
   assert.match(aw.technical(token), /^API token ID 0123456789abcdef0123456789abcdef$/m);
+});
+
+test("an AI help request says which website, how many lines and which service", () => {
+  const asked = entry({ operation: "send-ai-help", route: "/api/v1/ai-help/websites/{account_id}/send", ids: { account_id: siteId, lines: "12", service: "api.anthropic.com" } });
+  assert.equal(aw.what(asked), "Asked AI help to explain an error log");
+  assert.deepEqual(aw.targets(asked, domains).map(aw.targetText), ["bakery.example.com", "Log lines 12", "AI service api.anthropic.com"]);
+  assert.match(aw.what({ ...asked, variant: "not-answered" }), /without an answer/);
 });

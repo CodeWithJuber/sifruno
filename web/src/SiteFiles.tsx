@@ -30,7 +30,7 @@ import { filterEntries, findActive, findAnnouncement, findCountText, findHint } 
 import { allShownState, checkMoveMany, countWords, moveManyEffects, deleteQuestion, fileRights, filesSearch, findFromAddress, haltReason, moreText, moveManySummary, progressLine, pruneSelection, rightsNote, runSummary, selectable, selectAgain, selectAllLabel, selectedText, selectionAnnouncement, stopsTheRun, toggleAllShown } from "@/lib/files-select";
 import type { FileRights, RunKind } from "@/lib/files-select";
 import type { CopyResult, FileEntry, Folder as FolderList, Permissions, Triple } from "@/lib/files-api";
-import { getWebsite, listWebsites } from "@/lib/websites-api";
+import { getWebsite, listWebsites, websiteKindName } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -1633,7 +1633,7 @@ export function FilesSitePicker() {
           {usable.map((site) => <li key={site.account_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3" data-testid="files-site">
             <div className="flex min-w-0 flex-col">
               <span className="font-medium wrap-anywhere text-foreground" translate="no">{site.domain}</span>
-              <span className="text-sm text-muted-foreground">{site.state === "suspended" ? "Suspended: files are read-only" : site.kind === "php" ? "PHP website" : "WordPress"}</span>
+              <span className="text-sm text-muted-foreground">{site.state === "suspended" ? "Suspended: files are read-only" : site.kind === "php" ? "PHP website" : websiteKindName(site)}</span>
             </div>
             <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} search={{ path: "public_html" }} className={linkButton("outline", "sm")} data-testid="files-site-open"><FolderOpen aria-hidden="true" />Open files<span className="sr-only"> of {site.domain}</span></Link>
           </li>)}

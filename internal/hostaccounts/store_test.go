@@ -187,6 +187,14 @@ func (f *fakeNative) ApplyCertificate(_ context.Context, r record, next Certific
 	return nil
 }
 
+func (f *fakeNative) InstallApp(_ context.Context, _ record, in AppInput) (AppResult, error) {
+	if f.failure == "app-fail" {
+		return AppResult{}, &InstallError{Step: "checksum", Detail: installDetail([]byte("archive: FAILED "+in.AdminPassword), in.AdminPassword)}
+	}
+	a, _ := AppByID(in.App)
+	return AppResult{Version: a.Version}, nil
+}
+
 func (f *fakeNative) InstallWordPress(_ context.Context, r record, in WordPressInput) (WordPressResult, error) {
 	f.wpInstalls++
 	if f.wpGate != nil {

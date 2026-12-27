@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | panelctl-websites | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | git-deploy | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | ai-help | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -301,6 +301,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 another from Customers; the customer's own login turned off or
                 removed takes its people along. Screens in light and dark, left
                 to right and right to left, at 1280 and 390 px.
+  servers       Two panels in the VM: one shows the other on its Servers page with a
+                Look only token, which is refused for everything else.
   customer-resellers
                 A customer with customers of its own, with the same panel and
                 broker: an admin makes a customer with two websites a reseller;
@@ -415,6 +417,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 mailbox and that the password is in no log, process argument
                 or other file. Needs Node, Playwright's Chromium (or
                 SIFRUNO_PROOF_CHROME) and the web packages.
+  ai-help       AI help on a website's error log, against stand-in services in
+                the VM: nothing connects while off, what is shown is what
+                arrives, nothing planted arrives, a suggested change is made
+                only by a press (PHP is asked), turning off removes the
+                key. No real service is called. Needs Node, Playwright's
+                Chromium (or SIFRUNO_PROOF_CHROME) and the web packages.
   webmail       Run email first: it installs Stalwart. The installer's webmail
                 step runs twice, the broker serves Roundcube at the mail
                 server's name, and a browser on this host reads and writes
@@ -441,6 +449,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 websites must be as they were and still change, a visitor
                 must get no server error meanwhile, and all of it again after
                 sifruno-rollback to the old release and forward once more.
+  apps          Joomla and Nextcloud from the New website wizard, in a
+                browser against the real broker. The VM downloads them from
+                their own projects.
   admin-reset   An admin who lost the authenticator app, on the installed
                 release: root runs panelctl admin reset, the old login and
                 its sessions end, the one-time link sets it up again, and
@@ -914,6 +925,69 @@ case "${1:-}" in
       # Here and not only in the trap, so that the transcript says what was
       # left behind and the proof fails for it.
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh finish $guest" || touch "$stage/failed"
+    } 2>&1 | tee "$transcript"
+    echo "Transcript: $transcript (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
+    ;;
+  ai-help)
+    stage="$(mktemp -d)"
+    tunnel_web=""
+    tunnel_tls=""
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/customers-$stamp"
+    work="/opt/sifruno-proof/ai-help-$stamp"
+    trap 'if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/ai-help.guest.sh finish $work" || true; rm -rf -- "$stage"' EXIT
+    free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+    port="$(free_port)"
+    tls_port="$(free_port)"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its operator key from a file.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    for file in customer-login.guest.sh ai-help.guest.sh; do
+      "$HERE/vm.sh" put "$HERE/proofs/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/ai-help.guest.sh; restorecon -R /opt/sifruno-proof'
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+# COMMAND ARGS...: ai-help.guest.sh COMMAND in the VM, with this run's folder.
+command="/opt/sifruno-proof/ai-help.guest.sh \$1 $work"
+shift
+[ \$# -eq 0 ] || command+="\$(printf ' %q' "\$@")"
+exec "$HERE/vm.sh" ssh "\$command"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/ai-help-$stamp"
+    transcript="$run.txt"
+    domain="ai$(date +%s | tail -c 6).proof.test"
+    "$HERE/vm.sh" forward "$port" &
+    tunnel_web=$!
+    "$HERE/vm.sh" forward "$tls_port" &
+    tunnel_tls=$!
+    {
+      "$stage/guest" prepare "$guest" || touch "$stage/failed"
+      # SSL_CERT_FILE: only this panel trusts the stand-in's certificate.
+      "$HERE/vm.sh" ssh "SSL_CERT_FILE=$guest/ca.pem /opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port" || touch "$stage/failed"
+      for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+      (cd "$REPO" && node scripts/devvm/proofs/ai-help.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "$domain" \
+        "${SIFRUNO_PROOF_CHROME:-}" "https://panel.sifruno.test:$tls_port" "$stage/guest") || touch "$stage/failed"
+      "$stage/guest" check || touch "$stage/failed"
+      # Here and not only in the trap, so that the transcript says what was
+      # left behind and the proof fails for it.
+      "$stage/guest" finish || touch "$stage/failed"
     } 2>&1 | tee "$transcript"
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
@@ -1483,6 +1557,84 @@ GUEST
     echo "Transcript: $transcript"
     exit "$status"
     ;;
+  servers)
+    stage="$(mktemp -d)"
+    tunnels=()
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/customers-$stamp"
+    other="/var/lib/sifpanel/servers-$stamp"
+    work="/opt/sifruno-proof/servers-$stamp"
+    finish="/opt/sifruno-proof/servers.guest.sh finish $work $guest $other"
+    trap 'for t in "${tunnels[@]}"; do kill "$t" 2>/dev/null || true; done; "$HERE/vm.sh" ssh "$finish" || true; rm -rf -- "$stage"' EXIT
+    free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+    port="$(free_port)"
+    tls_port="$(free_port)"
+    other_port="$(free_port)"
+    other_tls="$(free_port)"
+    off_port="$(free_port)"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    # Seed both states here so the browser can read each access key from a file.
+    for name in here other; do
+      timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/$name/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+      test -s "$stage/$name/state/operator/access.key"
+      tar -czf "$stage/$name.tgz" -C "$stage/$name" state
+    done
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest $other" || true
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for dir in "$guest" "$other"; do
+      "$HERE/vm.sh" put "$stage/sifruno" "$dir/sifruno"
+      "$HERE/vm.sh" put "$stage/dist.tgz" "$dir/dist.tgz"
+    done
+    "$HERE/vm.sh" put "$stage/here.tgz" "$guest/state.tgz"
+    "$HERE/vm.sh" put "$stage/other.tgz" "$other/state.tgz"
+    for file in customer-login.guest.sh servers.guest.sh; do
+      "$HERE/vm.sh" put "$HERE/proofs/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/servers.guest.sh; restorecon -R /opt/sifruno-proof'
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+# token TLSPORT OFFPORT | kept | gone: servers.guest.sh in the VM with this
+# run's folders; the token comes on stdin.
+command="/opt/sifruno-proof/servers.guest.sh \$1 $work"
+case "\$1" in
+  token) command+=" $guest \$2 \$3" ;;
+  kept) command+=" $guest $other" ;;
+  gone) command+=" $guest" ;;
+esac
+exec "$HERE/vm.sh" ssh "\$command"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/servers-$stamp"
+    transcript="$run.txt"
+    for p in "$port" "$other_port" "$other_tls"; do
+      "$HERE/vm.sh" forward "$p" &
+      tunnels+=("$!")
+    done
+    {
+      # The CA first: a panel reads the trust store when it first needs it.
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/servers.guest.sh prepare $work" || touch "$stage/failed"
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port" || touch "$stage/failed"
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/servers.guest.sh start-other $work $other $other_port $other_tls" || touch "$stage/failed"
+      for p in "$port" "$other_port"; do
+        for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$p/" && break; sleep 1; done
+      done
+      (cd "$REPO" && node scripts/devvm/proofs/servers.qa.mjs "http://127.0.0.1:$port" "$stage/here/state/operator/access.key" \
+        "http://127.0.0.1:$other_port" "$stage/other/state/operator/access.key" "$other_tls" "$off_port" "$run" "$(date +%s | tail -c 6)" \
+        "${SIFRUNO_PROOF_CHROME:-}" "$stage/guest") || touch "$stage/failed"
+      # Here and not only in the trap, so that the transcript says what was
+      # left behind and the proof fails for it.
+      "$HERE/vm.sh" ssh "$finish" || touch "$stage/failed"
+    } 2>&1 | tee "$transcript"
+    echo "Transcript: $transcript (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
+    ;;
   customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy)
     proof="$1"
     stage="$(mktemp -d)"
@@ -1690,6 +1842,50 @@ GUEST
       for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
       (cd "$REPO" && node scripts/devvm/proofs/plans.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" \
         "pl$(date +%s | tail -c 6).proof.test" "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+    } 2>&1 | tee "$run.txt"
+    echo "Transcript: $run.txt (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
+    ;;
+  apps)
+    stage="$(mktemp -d)"
+    tunnel=""
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/apps-$stamp"
+    trap 'if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/apps.guest.sh finish $guest" >/dev/null 2>&1 || true; rm -rf -- "$stage"' EXIT
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/panelctl" ./cmd/panelctl
+    build "$stage/sifruno-files" ./cmd/sifruno-files
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its access key from a file.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno sifruno-broker sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    for file in hostbroker panelctl sifruno-files; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/apps.guest.sh" /opt/sifruno-proof/apps.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/panelctl /opt/sifruno-proof/apps.guest.sh; restorecon -R /opt/sifruno-proof'
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/apps.guest.sh\$(printf ' %q' "\$@")"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/apps-$stamp"
+    "$HERE/vm.sh" forward "$port" &
+    tunnel=$!
+    {
+      "$HERE/vm.sh" ssh "/opt/sifruno-proof/apps.guest.sh start $guest $port" || touch "$stage/failed"
+      for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+      (cd "$REPO" && node scripts/devvm/proofs/apps.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" \
+        "a$(date +%s | tail -c 6).proof.test" "$stage/guest" "$guest" "$port" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
     } 2>&1 | tee "$run.txt"
     echo "Transcript: $run.txt (screenshots in $run/)"
     [ ! -e "$stage/failed" ]

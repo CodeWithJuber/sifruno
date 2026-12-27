@@ -6,7 +6,7 @@ What is planned and how far it is. Three words are used in one way here:
 - **Built:** in the code, with tests, and not yet run on the dev VM, or run without a saved transcript.
 - **Now, waiting, later, not planned:** not built.
 
-The latest release is v0.6.0, of 2026-12-27. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
+The latest release is v0.7.0, of 2026-12-27. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
 
 ## Before the first paying customer
 
@@ -71,6 +71,10 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | CPU and memory use of each website | Done: [run](proofs/README.md#a-websites-cpu-and-memory-use-on-the-dev-vm) |
 | Websites from the command line: list, create, follow the job, back up, restore, suspend, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
 | Customers from the command line: list, add, change their websites, a new setup link, turn off, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
+| AI help explains: a model you choose explains a website's error log, after you have read what is sent. Off until an admin turns it on | Done with stand-ins, not yet against a real service: [run](proofs/README.md#ai-help-on-a-websites-error-log-on-the-dev-vm) |
+| AI help may suggest a change to a website's PHP settings or version; an admin makes it | Done with stand-ins: [run](proofs/README.md#ai-help-on-a-websites-error-log-on-the-dev-vm) |
+| See your other Sifruno servers in one panel. It shows them; it changes nothing there | Done: [run](proofs/README.md#your-other-sifruno-servers-in-one-panel-on-the-dev-vm) |
+| Joomla or Nextcloud in "New website": two apps from a fixed list, each updated from its own admin pages | Done: [run](proofs/README.md#joomla-and-nextcloud-from-new-website-on-the-dev-vm) |
 
 ## Waiting for a decision
 
@@ -78,17 +82,14 @@ Each of these needs the maintainer's yes before work starts, because it adds a p
 
 - **A second name server**, so that a zone does not hang on one machine.
 - **Containers for each customer**, for apps in other languages.
-- **An app store.**
-- **Several servers in one panel.**
-- **AI that acts on the server.**
+- **AI that changes things by itself**, with no person pressing a button for each change.
 - **A terminal in the browser.**
 
 ## Later
 
 Nothing to decide yet, and nobody works on them:
 
-- moving in from Plesk backup files (a website on such a server can already move over SSH, as from any other Linux server);
-- AI help that only reads.
+- moving in from Plesk backup files (a website on such a server can already move over SSH, as from any other Linux server).
 
 ## Not planned
 

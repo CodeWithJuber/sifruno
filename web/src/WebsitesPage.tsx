@@ -396,8 +396,8 @@ function NoWebsites({ canCreate, canMove, restricted, make }: { canCreate: boole
     <EmptyHeader>
       <EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia>
       <EmptyTitle><h2 className="text-sm font-medium">No websites yet</h2></EmptyTitle>
-      <EmptyDescription>{make ? "Create a WordPress or PHP website, for yourself or for one of your customers."
-        : canCreate ? "Create a WordPress or PHP website, or move one here."
+      <EmptyDescription>{make ? "Create a WordPress, PHP or app website, for yourself or for one of your customers."
+        : canCreate ? "Create a WordPress, PHP or app website, or move one here."
         : nextStepFor(restricted, "This sign-in cannot create websites.", `${onlyYourHostCan("add a website to your login", hostName)} ${contactHost(hostName)}`)}</EmptyDescription>
     </EmptyHeader>
     {(canCreate || canMove) && <EmptyContent className="flex-row flex-wrap justify-center gap-2">
@@ -598,7 +598,7 @@ function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website
               {site.state === "partly_deleted" ? <span className="text-muted-foreground">None</span> : <StatusLight fact={certificateFact(site.https, now, certificatesOff)} />}
             </TableCell>
             <TableCell data-label="PHP" className={`${stackedCell} tabular-nums`} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
-            <TableCell data-label="Type" className={stackedCell} data-testid="website-type">{site.kind === "php" ? "PHP website"
+            <TableCell data-label="Type" className={stackedCell} data-testid="website-type">{site.kind === "php" ? "PHP website" : site.app ? site.app.name
               : <span>WordPress <span className="text-muted-foreground tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></span>}</TableCell>
             <TableCell data-label="Disk" className={`${stackedCell} whitespace-normal`} data-testid="website-usage">{site.usage
               ? <span className="flex flex-col gap-1" title={`Traffic: ${trafficText(site.usage)}`}><DiskMeter usage={site.usage} /></span>

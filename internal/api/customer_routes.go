@@ -125,6 +125,15 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/my-customers/{username}/state":      customerOpen,
 	"POST /api/v1/session/my-customers/{username}/setup-link": customerOpen,
 	"POST /api/v1/session/my-customers/{username}/delete":     customerOpen,
+	// What another Sifruno's Servers page reads (look.go).
+	"GET /api/v1/look": adminOnly,
+	// The other servers, and their tokens (servers.go).
+	"GET /api/v1/servers":              adminOnly,
+	"GET /api/v1/servers/readings":     adminOnly,
+	"POST /api/v1/servers":             adminOnly,
+	"POST /api/v1/servers/{id}":        adminOnly,
+	"POST /api/v1/servers/{id}/remove": adminOnly,
+
 	// The panel's own management: admins only. A customer's name and
 	// contact email (profile) are the admin's records: the customer neither
 	// reads nor changes them.
@@ -274,6 +283,8 @@ var customerRoutes = map[string]customerAccess{
 	// website's, a reseller's its own.
 	"POST /api/v1/websites/wordpress": resellerMakes,
 	"POST /api/v1/websites/php":       resellerMakes,
+	"GET /api/v1/websites/apps":       resellerMakes,
+	"POST /api/v1/websites/apps":      resellerMakes,
 	// Installing a PHP version changes the server, not one website; the
 	// list of versions is read by New website.
 	"GET /api/v1/websites/php-versions":  resellerMakes,
@@ -307,8 +318,15 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/outgoing-email":            adminOnly,
 	"POST /api/v1/outgoing-email/test":       adminOnly,
 	"POST /api/v1/outgoing-email/setup-link": adminOnly,
-	"GET /api/v1/alerts/email":               adminOnly,
-	"POST /api/v1/alerts/email":              adminOnly,
+	// AI help (ai_help.go): the settings hold a key, and a website's log
+	// lines leave through the last two.
+	"GET /api/v1/ai-help":                                adminOnly,
+	"POST /api/v1/ai-help":                               adminOnly,
+	"POST /api/v1/ai-help/models":                        adminOnly,
+	"POST /api/v1/ai-help/websites/{account_id}/preview": adminOnly,
+	"POST /api/v1/ai-help/websites/{account_id}/send":    adminOnly,
+	"GET /api/v1/alerts/email":                           adminOnly,
+	"POST /api/v1/alerts/email":                          adminOnly,
 
 	// The record of changes (activity.go): it names every customer and
 	// website on the server. Admin only.

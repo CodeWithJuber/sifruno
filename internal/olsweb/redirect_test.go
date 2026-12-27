@@ -281,6 +281,10 @@ func rewriteAnswer(t *testing.T, vhost string, https bool, host, uri string) str
 		vars["%{HTTPS}"] = "on"
 	}
 	compile := func(pattern, flags string) *regexp.Regexp {
+		pattern, leaves := cutLookahead(pattern)
+		if leaves != nil && leaves.MatchString(path) {
+			return regexp.MustCompile(`$.^`)
+		}
 		if strings.Contains(flags, "NC") {
 			pattern = "(?i)" + pattern
 		}

@@ -186,7 +186,7 @@ function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: 
       {/* A partly deleted website no longer serves, so it has nothing to open. */}
       {!partly && <div className="flex flex-wrap gap-2">
         <SiteLink href={site.url} label="Visit website" domain={site.domain} variant="outline" size="sm" testId="open-site" />
-        {site.kind === "wordpress" && <SiteLink href={site.admin_url} label="WordPress admin" domain={site.domain} variant="outline" size="sm" testId="open-admin" />}
+        {site.kind !== "php" && <SiteLink href={site.admin_url} label={site.app ? "Open admin" : "WordPress admin"} domain={site.domain} variant="outline" size="sm" testId="open-admin" />}
       </div>}
     </div>
     {customers && <CustomerLine key={site.account_id} customers={customers} site={site} />}
@@ -443,7 +443,7 @@ function DetailsSection() {
   return <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-heading`}>
     <h3 id={`${ids}-heading`}>Details</h3>
     <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="website-facts-details">
-      <dt className={fact}>Type</dt><dd className={value} data-testid="website-type">{site.kind === "php" ? "PHP website" : <>WordPress <span className="text-muted-foreground tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</dd>
+      <dt className={fact}>Type</dt><dd className={value} data-testid="website-type">{site.kind === "php" ? "PHP website" : site.app ? `${site.app.name} (updated from its own admin pages)` : <>WordPress <span className="text-muted-foreground tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</dd>
       {(site.plan || !viewer.restricted) && <><dt className={fact}>Plan</dt><dd className={`wrap-anywhere ${value}`} data-testid="website-plan">{site.plan ? <bdi>{site.plan.name}</bdi> : site.plan_unknown ? "Not known: the plans could not be read" : "Custom"}{site.plan?.standing && site.plan.standing !== "same" ? ` (${standingWords[site.plan.standing].toLowerCase()})` : ""}</dd></>}
       <dt className={fact}>Aliases</dt>
       <dd className={`wrap-anywhere ${value}`} data-testid="website-aliases">{site.aliases.length === 0 ? "None" : site.aliases.map((alias) => `${alias.name}${alias.https === "on" ? "" : " (http for now)"}`).join(", ")}</dd>
@@ -529,6 +529,6 @@ export function WebsiteCronTab() {
 }
 
 export function WebsiteLogsTab() {
-  const { site } = useWebsiteContext();
-  return <TabBody testId="site-logs-tab"><SiteLogsSection site={site} /></TabBody>;
+  const { site, patch, replace } = useWebsiteContext();
+  return <TabBody testId="site-logs-tab"><SiteLogsSection site={site} changes={{ onSaved: (revision) => patch({ revision }), onPhpChanged: replace }} /></TabBody>;
 }

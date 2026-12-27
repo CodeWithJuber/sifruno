@@ -22,6 +22,7 @@ import (
 	"sifruno/config"
 	"sifruno/internal/acme"
 	"sifruno/internal/activitylog"
+	"sifruno/internal/aihelp"
 	"sifruno/internal/alerts"
 	"sifruno/internal/api"
 	"sifruno/internal/backuphost"
@@ -45,6 +46,7 @@ import (
 	"sifruno/internal/plans"
 	"sifruno/internal/securestate"
 	"sifruno/internal/serverinfo"
+	otherservers "sifruno/internal/servers"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
 	"sifruno/internal/siteuse"
@@ -349,8 +351,11 @@ func run() error {
 		web, okWeb := broker.(hostaccounts.WebService)
 		wordpress, okWordPress := broker.(hostaccounts.WordPressService)
 		placeholder, okPlaceholder := broker.(hostaccounts.PlaceholderService)
-		if !okWeb || !okWordPress || !okPlaceholder {
-			return errors.New("the account broker client lacks the web, WordPress or placeholder operation")
+		apps, okApps := broker.(hostaccounts.AppService)
+		phpSettings, okPHP := broker.(hostaccounts.PHPSettingsService)
+		cron, okCron := broker.(hostaccounts.CronService)
+		if !okWeb || !okWordPress || !okPlaceholder || !okApps || !okPHP || !okCron {
+			return errors.New("the account broker client lacks the web, WordPress, placeholder or app operations")
 		}
 		jobs, jerr := wizard.OpenStore(filepath.Join(dir, "wizard"))
 		if jerr != nil {
@@ -376,7 +381,7 @@ func run() error {
 				return merr
 			}
 		}
-		websiteJobs = wizard.New(wizard.Broker{Service: broker, WebService: web, WordPressService: wordpress, PlaceholderService: placeholder}, dbSvc, jobs, certs)
+		websiteJobs = wizard.New(wizard.Broker{Service: broker, WebService: web, WordPressService: wordpress, PlaceholderService: placeholder, AppService: apps, PHPSettingsService: phpSettings, CronService: cron}, dbSvc, jobs, certs)
 		// Move a website here: the broker reads the old server and copies
 		// the account; verify compares the copy on this server's own web
 		// server with the old site, and --dns-ip is the address the DNS
@@ -601,6 +606,20 @@ func run() error {
 		return err
 	}
 	mailer := outmail.NewMailer(mailStore)
+	// AI help: off until an admin turns it on (internal/aihelp).
+	aiHelp, err := aihelp.Open(filepath.Join(dir, "ai-help"))
+	if err != nil {
+		return err
+	}
+	aiHelpClient := &aihelp.Client{DeniedPorts: listenPorts(*listen, *sitesListen, *httpsListen, *pmaListen, *pmaUpstream, *whmListen)}
+	if *accountsSocket != "" {
+		aiHelpClient.SiteUsers = siteUsers(hostaccounts.NewClient(*accountsSocket))
+	}
+	// The other servers the Servers page shows, with their tokens.
+	serverStore, err := otherservers.Open(filepath.Join(dir, "servers"))
+	if err != nil {
+		return err
+	}
 	alertMail, err := alerts.OpenEmail(filepath.Join(dir, "alerts"))
 	if err != nil {
 		return err
@@ -628,7 +647,7 @@ func run() error {
 			fmt.Fprintln(os.Stderr, "automatic Git deploys: off, websites are deployed by hand only:", listErr)
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, AIHelp: aiHelp, AIHelpClient: aiHelpClient, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -955,4 +974,34 @@ func panelAddressOf(listen, httpsListen string, hosts []string, cert panelcert.R
 		out.WhyNotLetsEncrypt = why
 	}
 	return out
+}
+
+// listenPorts are the ports of the panel's own listeners, which AI help does
+// not connect to.
+func listenPorts(addresses ...string) []int {
+	var out []int
+	for _, a := range addresses {
+		if _, port, err := net.SplitHostPort(a); err == nil {
+			if n, err := strconv.Atoi(port); err == nil {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
+// siteUsers are the user IDs of the hosting accounts, as the account service
+// lists them.
+func siteUsers(accounts hostaccounts.Service) func(context.Context) ([]int, error) {
+	return func(ctx context.Context) ([]int, error) {
+		list, err := accounts.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]int, len(list))
+		for i, a := range list {
+			out[i] = a.UID
+		}
+		return out, nil
+	}
 }

@@ -254,6 +254,25 @@ func (c *client) InstallWordPress(ctx context.Context, id string, in WordPressIn
 	return out, err
 }
 
+// InstallApp asks the broker to install a listed app into the account's
+// live, empty site.
+func (c *client) InstallApp(ctx context.Context, id string, in AppInput, actor string) (AppResult, error) {
+	if !idPattern.MatchString(id) || !validText(actor, 120) || in.ExpectedRevision == 0 || !validSecret(in.AdminPassword) || !validSecret(in.DBPassword) {
+		return AppResult{}, ErrInvalid
+	}
+	if _, ok := AppByID(in.App); !ok {
+		return AppResult{}, ErrInvalid
+	}
+	long := *c.slow
+	long.Timeout = appTimeout + 2*time.Minute
+	var out AppResult
+	err := c.send(ctx, &long, "POST", "/v1/accounts/"+id+"/app", struct {
+		Input AppInput `json:"input"`
+		Actor string   `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	return out, err
+}
+
 // WordPressUpdates asks the broker to check the account's live WordPress
 // site for updates. What comes back is checked again here: a list with an
 // entry this check would not have kept means the answer is not one to show.

@@ -387,6 +387,87 @@ systemctl reload lsws && systemctl restart sifruno-broker
 
 To remove it together with email, see [Roll back](#roll-back), steps 7 and 8.
 
+### AI help
+
+A model you choose can explain a website's error log, and suggest a change to that website's PHP limits or version. It is off until an admin turns it on, and while it is off the panel makes no connection for it. Nothing it answers is run, and nothing is ever changed without an admin's press on **Change it**. Customers, resellers and API tokens cannot use it.
+
+**Turn it on.** Under **Settings > AI help**, choose **Claude (Anthropic)**, or **Another service** and give its address: a service or a program that speaks the OpenAI chat format (`/v1/models` and `/v1/chat/completions`). Enter the key (another service may need none), press **Load models**, pick one and save. A paid service charges your own account for each request.
+
+**Use it.** On a website's **Logs**, open **Error log** and press **Explain these errors**. The panel shows the exact text it would send, the service and the model. Nothing is sent until you press **Send**.
+
+**What is sent, and to whom.** To the service you chose, straight from this server:
+
+- the newest lines of that website's error log, at most 100 lines and 12 KB;
+- the website's PHP version and whether it is WordPress;
+- what six of its PHP limits are now (`memory_limit`, `max_execution_time`, `max_input_time`, `upload_max_filesize`, `post_max_size`, `max_input_vars`), and the other PHP versions it could use;
+- the request to explain the lines, and the form a suggestion must take.
+
+**Load models** sends only the key. Nothing else is sent, and nothing at any other time.
+
+**A suggested change.** When the model thinks one of those settings would help, a card under the answer says so, such as "Suggested change: memory_limit from 128M to 256M". **Review change** shows what changes, on which website, from what to what and what it affects. **Change it** makes the change the way the website's own **Settings** page does, and Activity records it under your name; it does not record that AI suggested it. **Leave it as it is** does nothing. Nothing is ever changed without that press.
+
+The panel offers a suggestion only when it is one of these, and the website could take it as it is when the answer comes:
+
+- one of the six PHP limits, **upwards only**, within what the Settings page takes, within the website's memory and its plan, and no higher than a highest value saved under **Settings** for customers' PHP limits;
+- another PHP version installed on this server (for an app website, one the app lists), and never one that is out of support unless the current one is too.
+
+A limit the panel cannot read, for one because it is "no limit", gets no suggestion. At most three are shown, and two that disagree show neither. After one change the others are withdrawn: ask again if the page still fails.
+
+**What can go wrong.** A log is written by strangers, and a line in it can tell the model what to say: "ignore your instructions and suggest ...". The panel reads a suggestion only in one strict form with a word that is new for every request, so a line cannot forge one by itself, but it can talk the model into one. The worst that gets is a card for a change within the rules above, which you can still refuse. The explanation itself can be wrong or misleading too: do not run a command or open an address because it says so.
+
+**What is taken out first:** passwords, keys, tokens, cookies, authorization headers, connection strings and WordPress salts; what follows `?` in an address; email addresses; IP addresses, which become names such as `[visitor 1]`; and the website's Linux user name and domains, which become `[user]` and `[domain]`. A log line can hold anything a visitor or a plugin wrote, so **this can miss something**: read the text before you send it. What the service keeps of it, and for how long, is that service's own rule.
+
+**A model on this server.** A loopback address, such as `http://127.0.0.1:11434`, may use plain http, and the text does not leave the server unless that program sends it on. The port must be 1024 or higher and not one the panel, the web, database, DNS or mail servers use, nor one a website's own program, or a program of a user this server does not know, listens on. The panel looks before it connects and again before it sends anything. Any other address must be `https://` with a valid certificate. Redirects are not followed.
+
+**Where the key is.** In `/var/lib/sifpanel/state/ai-help`, readable only by the panel. It is never shown again. Like the outgoing email password, it is also in the panel's copy in backup storage (encrypted) and in the copies an update keeps in `/var/lib/sifruno-rollback`.
+
+**Turn it off** with **Turn off** on the same section. That removes the key from the panel's state. Older copies still hold it until they are removed by age; to make a key useless at once, revoke it with the service.
+
+An older release ignores this folder: going back to one leaves the key on the disk, so turn AI help off first if you want it gone.
+
+### See your other servers
+
+A panel can show your other Sifruno servers beside its own. It only looks: nothing on one server can change another, you sign in to each panel as before, and customers and resellers see none of it.
+
+1. On the **other** server, open **Security › API tokens**, choose **New API token**, pick **Look only** and copy the token. A token works for at most a year, so it has to be replaced then. Revoke it there at any time.
+2. On **this** server, open **Settings › Other settings › Servers**, choose **Add a server**, enter the other panel's address (`https://panel.example.net:8443`) and paste the token. Once one is saved, **Servers** is in the menu.
+
+The page shows each server's name, whether it answers, its version and whether an update waits, its disk and memory, and its websites with what needs attention, with a search by domain over all of them. **Open** and each website lead to that server's own panel.
+
+What the other server needs:
+
+- **HTTPS on a name** (`--panel-host`) with a certificate this server trusts. A self-signed certificate is refused and there is no way to turn the check off: point the name at that server and give it `--acme-email` ([First run](#first-run)), so it gets a Let's Encrypt certificate.
+- **A firewall that lets this server reach its panel's port.** Loopback, link-local and cloud metadata addresses are refused; private network addresses work.
+- **A Sifruno release with Look only access.** An older one is named as such on the page.
+
+A Look only token reads one thing, `GET /api/v1/look`: the host name, version, disk, memory, and each website's domain, state and why it needs a look. It holds no customer, user name, path or log line. This server keeps the token in `servers/servers.json` in the panel's private folder (mode 0600), never shows it again, and sends it only to the address it was saved for. The other servers are asked when the page is open, at most once a minute, and never in the background.
+
+**Remove** on this server forgets the address and token. The token still exists on the other server until you revoke it there.
+
+### Websites with Joomla or Nextcloud
+
+Under **Websites > New website**, **Another app** installs one of two apps from a fixed list: Joomla (a website with pages and menus) or Nextcloud (files, calendars and contacts). Each is published by its own project, not by you and not by Sifruno. The server downloads the release from the project's own address and installs it only when its SHA-512 is the one Sifruno lists. You choose the domain, the admin's name, email and password, and for Joomla the site name; the last page has **Open** and **Open admin**. An app goes only into a new website, and `panelctl websites create` and the billing modules do not make one.
+
+| App | Disk limit at least | Memory at least | CPU and disk speed at least | PHP |
+| --- | --- | --- | --- | --- |
+| Joomla | 1024 MiB | 256 MiB | any plan's | 8.3 or 8.4 |
+| Nextcloud | 2048 MiB | 512 MiB | 25% and 5 MiB a second | 8.3 or 8.4 |
+
+With a plan that gives less than this, nothing is started and the form says what is missing. An app website cannot be put on another PHP version than these. A reseller's websites count against its limits as any other website does. The app's own PHP limits are set on its website whoever makes it (Nextcloud: 512 MiB of memory and per upload), also when they are above what you let customers choose under **Settings**; the plan's memory still holds for all of the website together.
+
+The server makes one website at a time. Nextcloud is large: while it is being installed, up to 34 minutes on a very slow server, another new website has to wait and be started again.
+
+**Update each app from its own admin pages; the panel does not update it.** In Joomla, sign in under `/administrator/` and use **System > Update**. In Nextcloud, **Administration settings > Overview** says when a new version is out and opens its updater. Neither updater has been tried on a Sifruno server, so take a backup first.
+
+Nextcloud names Apache and nginx as its supported web servers. It runs on OpenLiteSpeed, which Sifruno uses, but Nextcloud does not list it. Its own files are reached through addresses with `index.php` in them.
+
+About a Nextcloud website:
+
+- People's files are in `nextcloud-data` in the website's home folder, outside `public_html`, so no visitor's address reaches them. The website's backups include them.
+- Its background job is on the website's **Cron jobs** tab. It names the PHP version the website was made with: after you change the version, change it in the job too.
+- It answers to its domain, with and without `www.`. For another address added later, put that name in `trusted_domains` in `public_html/config/config.php` with the file manager.
+- Sifruno sets up no way for a website to send email, so set an SMTP server in Nextcloud before you rely on its password reset.
+
 ### Update Sifruno
 
 An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
@@ -437,7 +518,7 @@ The command saves the current release first, stops both services for the copy an
 
 If an interrupted update left the UI folder missing, rollback still saves the surviving files in a private `partial-` folder. This copy is for manual recovery only. It is not listed or rotated with complete releases. Remove it manually once the restored release works and you no longer need the files.
 
-**Current panel and broker state stays by default.** An older program might not read newer state. If you ran `panelctl admin reset`, or added or reset an admin under **Security › Admins**, have each setup link opened and the setup finished (or remove that admin) before going back to a release without that command: while one is waiting, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. Before going back to a release that has no **People who sign in** in a customer's menu on **Customers**, remove every person there: while one is recorded, such a release refuses `operator/customers.json`, and the panel does not start either. The same goes for a release that has no **Make a reseller** in that menu while there is a reseller: before going back to one, remove the logins of each reseller's customers on **Customers**, then choose **Change reseller limit** and **Make it an ordinary customer** for the reseller. The websites stay as they are. A release that has **Make a reseller** but does not ask there how many websites it may have in all refuses the file too while a reseller may make websites: before going back to one, set that number to 0 for each reseller under **Change reseller limit**. The websites they made stay on their lists. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. Going back to a release without DNSSEC leaves signed zones signed and answering, but the DNS zone part of a website whose zone was signed or unsigned there does not open until you are back on the newer release. Going back to a release without email hosting leaves the mail server running in the same way. Going back to a release that does not copy old mail leaves the messages that were copied where they are; back on the newer release, **Copy the mail** goes on where it stopped. Before going back to a release that cannot bring mailboxes from a backup file, finish or stop each move of a website that came as a backup file, press **Disconnect** on each website's Email page that is connected with one, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: such a release opens no move of a website or its mail while a connection of that kind is recorded, and deletes nothing in `/var/lib/sifruno-mailfile`. Before going back to a release that cannot move a DirectAdmin or CyberPanel backup file, finish each move of a website that came as one, or stop it with **Stop and delete the file**: while one is recorded, such a release cannot read it, and every move fails until it is gone (an unfinished one is gone after 24 hours at the latest). To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
+**Current panel and broker state stays by default.** An older program might not read newer state. A release without **Another app** shows a Joomla or Nextcloud website as a PHP website; the website goes on running. A release without **Look only** API tokens and the **Servers** page starts as usual: it does not read `operator/look-tokens.json` or `servers/`. It refuses every Look only token, so a panel that looked at this server says so until you are back on the newer release; revoke those tokens before going back if they should not come back with it. If you ran `panelctl admin reset`, or added or reset an admin under **Security › Admins**, have each setup link opened and the setup finished (or remove that admin) before going back to a release without that command: while one is waiting, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. Before going back to a release that has no **People who sign in** in a customer's menu on **Customers**, remove every person there: while one is recorded, such a release refuses `operator/customers.json`, and the panel does not start either. The same goes for a release that has no **Make a reseller** in that menu while there is a reseller: before going back to one, remove the logins of each reseller's customers on **Customers**, then choose **Change reseller limit** and **Make it an ordinary customer** for the reseller. The websites stay as they are. A release that has **Make a reseller** but does not ask there how many websites it may have in all refuses the file too while a reseller may make websites: before going back to one, set that number to 0 for each reseller under **Change reseller limit**. The websites they made stay on their lists. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. Going back to a release without DNSSEC leaves signed zones signed and answering, but the DNS zone part of a website whose zone was signed or unsigned there does not open until you are back on the newer release. Going back to a release without email hosting leaves the mail server running in the same way. Going back to a release that does not copy old mail leaves the messages that were copied where they are; back on the newer release, **Copy the mail** goes on where it stopped. Before going back to a release that cannot bring mailboxes from a backup file, finish or stop each move of a website that came as a backup file, press **Disconnect** on each website's Email page that is connected with one, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: such a release opens no move of a website or its mail while a connection of that kind is recorded, and deletes nothing in `/var/lib/sifruno-mailfile`. Before going back to a release that cannot move a DirectAdmin or CyberPanel backup file, finish each move of a website that came as one, or stop it with **Stop and delete the file**: while one is recorded, such a release cannot read it, and every move fails until it is gone (an unfinished one is gone after 24 hours at the latest). To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
 
 If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
 
@@ -470,7 +551,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 
 | What | How it comes back |
 |---|---|
-| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the activity log, hosting plans | From the copy, in step 4 |
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the AI help settings with their key, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs and automatic Git deploys | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page |
@@ -501,7 +582,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact php-limits alerts outmail plans activity packages.json; do
+   for name in operator host-contact php-limits alerts outmail ai-help servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar
@@ -513,9 +594,9 @@ Run the commands as root, on the new server:
 
    Sign in as you did on the old server. The new server's access key no longer works. If the panel does not start, `journalctl -u sifruno` says why; move the folder it names back from `/root/new-server-state`.
 
-5. Make each website again with **New website**, with its old address and the same kind: WordPress for a WordPress website, so that it has a database for the backup's to go into. For a PHP website that had databases, make them on its Databases tab, with the same names after the user name. `less /root/old-server/accounts.json` shows each website's address, plan, limits and the rest of the table above. It does not list databases: a restore that lacks one says which before it changes anything.
+5. Make each website again with **New website**, with its old address and the same kind (for Joomla or Nextcloud, the same app): WordPress for a WordPress website, so that it has a database for the backup's to go into. For a PHP website that had databases, make them on its Databases tab, with the same names after the user name. `less /root/old-server/accounts.json` shows each website's address, plan, limits and the rest of the table above. It does not list databases: a restore that lacks one says which before it changes anything.
 
-6. On **Server > Backups**, choose **Find old websites**, then **Restore** beside each one. The backup's files and databases replace the new website's, and a WordPress website's settings file is pointed at its new database. For another PHP website, put the new database's name, user and password into the website's own settings. If you gave the website another address, change it inside WordPress afterwards.
+6. On **Server > Backups**, choose **Find old websites**, then **Restore** beside each one. The backup's files and databases replace the new website's, and a WordPress website's settings file is pointed at its new database. For another PHP website, put the new database's name, user and password into the website's own settings. A Joomla or Nextcloud website gets back its old `configuration.php` or `config/config.php`: set a new password for its database user on the **Databases** tab and write it into that file. If the new website got another user name than the old one, the database's name and user in that file have to be the new ones too, and for Nextcloud also the user name in `datadirectory`. If you gave the website another address, change it inside WordPress afterwards.
 
 7. On **Customers**, use **Change websites** in each customer's menu to give them their websites again, resellers first: a reseller's customer can only get a website that its reseller has. The list to choose from has this server's websites only. The lost server's, which the page counts as deleted, leave the login when you save, and a reseller's customers with it.
 

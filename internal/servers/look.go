@@ -1,0 +1,54 @@
+// Package servers shows an admin its other Sifruno servers. Each one answers a
+// short reading (Look) to a Look only API token made there; this panel keeps
+// the address and the token and asks while the Servers page is open. Nothing
+// here changes anything on another server: the one request is a GET.
+package servers
+
+// Look is what a server answers at GET /api/v1/look. It leaves the server with
+// a token, so it holds no secret, no customer, no path and no log line. A
+// field added here goes to every server that looks at this one.
+type Look struct {
+	Name          string     `json:"name" doc:"The server's host name."`
+	Version       string     `json:"version" doc:"The Sifruno version: a release tag, dev (<commit>) or unknown."`
+	Update        string     `json:"update" doc:"available: a newer release than this server runs is published. none. unknown: the server could not tell."`
+	Disk          *LookSpace `json:"disk,omitempty" doc:"All disks together. Left out while it cannot be measured."`
+	Memory        *LookSpace `json:"memory,omitempty" doc:"Memory. Left out while it cannot be measured."`
+	WebsitesKnown bool       `json:"websites_known" doc:"False when the websites could not be listed: website_count and websites then say nothing."`
+	WebsiteCount  int        `json:"website_count" doc:"How many websites there are; websites holds at most 5000 of them."`
+	Websites      []LookSite `json:"websites"`
+}
+
+// What Look.Update says.
+const (
+	UpdateAvailable = "available"
+	UpdateNone      = "none"
+	UpdateUnknown   = "unknown"
+)
+
+// LookSpace is how much of a disk or of memory is used.
+type LookSpace struct {
+	UsedBytes  uint64 `json:"used_bytes"`
+	TotalBytes uint64 `json:"total_bytes"`
+}
+
+// LookSite is one website, by its domain.
+type LookSite struct {
+	ID        string   `json:"id" doc:"The hosting account's ID, for the website's own page."`
+	Domain    string   `json:"domain"`
+	State     string   `json:"state" doc:"active, suspended, recovery_required or partly_deleted."`
+	Attention []string `json:"attention" doc:"Why the website needs a look, as words from a fixed list: repair, folder_changed, certificate_expired, certificate_not_renewed, no_certificate, disk, backup, or other for one the asking panel does not know. Empty when nothing does."`
+}
+
+// MaxSites is the most websites a Look holds.
+const MaxSites = 5000
+
+// The reasons a website needs a look.
+const (
+	Repair                = "repair"
+	FolderChanged         = "folder_changed"
+	CertificateExpired    = "certificate_expired"
+	CertificateNotRenewed = "certificate_not_renewed"
+	NoCertificate         = "no_certificate"
+	Disk                  = "disk"
+	Backup                = "backup"
+)

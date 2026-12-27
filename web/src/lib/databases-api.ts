@@ -85,13 +85,13 @@ export function checkConfirmName(name: string, typed: string): string | undefine
 }
 
 // The New website wizard names the database it makes, and its user,
-// <username>_wp, for a PHP website too. Only on a WordPress website is it
-// known what uses them: there, deleting either, or changing that user's
-// password, stops the site until wp-config.php is changed to match.
-export type MadeFor = "wordpress" | "website";
-export const madeFor = (username: string, name: string, kind: "wordpress" | "php"): MadeFor | undefined =>
-  name !== `${username}_wp` ? undefined : kind === "wordpress" ? "wordpress" : "website";
-export const madeForLabel: Record<MadeFor, string> = { wordpress: "Used by WordPress", website: "Made with the website" };
+// <username>_wp, for a PHP or app website too. On a WordPress or app website
+// it is known what uses them: there, deleting either, or changing that user's
+// password, stops the site until its configuration file is changed to match.
+export type MadeFor = "wordpress" | "app" | "website";
+export const madeFor = (username: string, name: string, kind: "wordpress" | "php" | "app"): MadeFor | undefined =>
+  name !== `${username}_wp` ? undefined : kind === "php" ? "website" : kind;
+export const madeForLabel: Record<MadeFor, string> = { wordpress: "Used by WordPress", app: "Used by the app", website: "Made with the website" };
 
 // The databases a user was given access to.
 export function databasesFor(databases: readonly SiteDatabase[], user: string): string[] {

@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"sifruno/internal/activitylog"
+	"sifruno/internal/aihelp"
 	"sifruno/internal/alerts"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
@@ -29,6 +30,7 @@ import (
 	"sifruno/internal/plans"
 	"sifruno/internal/platform"
 	"sifruno/internal/serverinfo"
+	"sifruno/internal/servers"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
 	"sifruno/internal/siteuse"
@@ -124,6 +126,16 @@ type Options struct {
 	// Outmail sends email through the admin's account (outgoing_email.go).
 	// Nil answers 503 on its routes.
 	Outmail *outmail.Mailer
+	// AIHelp keeps the service that explains error logs (ai_help.go); off
+	// until an admin turns it on. Nil answers 503 on its routes.
+	// AIHelpClient makes the requests; nil is a client with no more limits
+	// than its own.
+	AIHelp       *aihelp.Store
+	AIHelpClient *aihelp.Client
+	// Servers keeps the other servers the Servers page shows (servers.go);
+	// ServersClient asks them, and is set by tests only.
+	Servers       *servers.Store
+	ServersClient *servers.Client
 	// SuspendNotes keeps the reason an admin gave when suspending a
 	// website, which its customer is shown. Nil: no reason is kept.
 	SuspendNotes *suspendnote.Store
@@ -179,7 +191,10 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerPlans(api, o)
 	registerAlerts(api, o)
 	registerOutgoingEmail(api, o)
+	registerAIHelp(api, o)
 	registerActivity(api, o)
+	registerLook(api, o)
+	registerServers(api, o)
 	registerPanelAddress(api, o)
 	registerWebsiteDomains(api, o)
 	registerDNSCheck(api, o)
@@ -366,7 +381,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -413,7 +428,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -423,7 +438,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -607,6 +622,41 @@ func build(o Options) (http.Handler, *routeMux) {
 			// A test email may take 30 seconds.
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(45 * time.Second))
 		}
+		if isAIHelpPath(r.URL.Path) {
+			// As the alerts routes: an admin's own session, and for a POST
+			// Origin, CSRF and only its own keys, rechecked after the body is
+			// read.
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				if !prepareStrictJSONWithin(w, r, aiHelpFields(r.URL.Path), 8192) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+			// A model may take 60 seconds.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(75 * time.Second))
+		}
+		if isServersPath(r.URL.Path) {
+			// An admin's own session; each POST also needs Origin and CSRF
+			// and only its own keys, rechecked after the body is read.
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				if !prepareStrictJSONWithin(w, r, serversFields(r.URL.Path), 8192) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+			// The other servers have 5 seconds to answer.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(20 * time.Second))
+		}
 		if isActivityPath(r.URL.Path) {
 			// An admin's own session reads it; the customer table refuses a
 			// restricted one (adminOnly) and the token check above a token.
@@ -620,6 +670,12 @@ func build(o Options) (http.Handler, *routeMux) {
 			// customer table refuses a restricted one (adminOnly) and the
 			// token check above a token. There is no change to it (405 above).
 			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+		}
+		if r.URL.Path == lookPath {
+			// An admin's session or a Look only token (look.go).
+			if r, ok = admit(w, r, mutation); !ok || !lookAdmitted(w, r) {
 				return
 			}
 		}

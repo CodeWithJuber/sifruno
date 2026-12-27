@@ -13,7 +13,7 @@ Two rules shape the rest:
 
 | Program | Runs as | What it may do |
 | --- | --- | --- |
-| `sifruno`, the panel | `sifpanel`, no root, no capabilities | Serves the pages and the API, signs people in, decides who may do what, makes databases as a MariaDB admin, plans the nightly backups, asks Let's Encrypt for certificates. It can write only its own state and the folder for certificate checks |
+| `sifruno`, the panel | `sifpanel`, no root, no capabilities | Serves the pages and the API, signs people in, decides who may do what, makes databases as a MariaDB admin, plans the nightly backups, asks Let's Encrypt for certificates, and, only while an admin has turned AI help on, sends cleaned error log lines, with the website's PHP limits and versions, to the service the admin chose. What the model answers runs nothing: it may suggest a change, which an admin makes through the website's own routes. It can write only its own state and the folder for certificate checks |
 | `hostbroker`, the root broker | root | Runs one of its fixed operations when the panel asks. It has no network port and no shell |
 | `sifruno-files` | the website's own user | Started by the broker for the file manager, deploy from Git and reading `.htaccess`. Root opens no path inside a website for it |
 | `sifruno-mailcopy` | a user that exists only while it runs | Started by the broker to add a mailbox's old mail. It reaches `127.0.0.1` only |
@@ -26,6 +26,8 @@ The services beside them come from their own projects: OpenLiteSpeed with LSPHP,
 Without `--panel-host` the panel answers on `127.0.0.1:8080` only. With it, it also answers over HTTPS on port 8443, and phpMyAdmin on 8444, as an address of its own that shares nothing with the panel's. PowerDNS's API (`127.0.0.1:18053`) and Stalwart's (`127.0.0.1:18054`) are not reachable from outside, and only the broker holds their keys.
 
 Webmail has an address of its own too: the mail server's name, on ports 80 and 443 with the mail server's certificate, served by OpenLiteSpeed beside the websites. It signs in to Stalwart as the mailbox, with the password the person typed, and has no key of Sifruno's. When the mail server's name is also a name of the panel's, webmail stays off, because a browser would send it the panel's cookies.
+
+The panel makes connections of its own only to what an admin set up: Let's Encrypt, GitHub for the latest release, the alert webhook, the email server, and the other Sifruno servers of the **Servers** page. To those it sends one `GET /api/v1/look` each, over HTTPS with a checked certificate, while the page is open ([`internal/servers`](../internal/servers/)).
 
 ## The way of a change
 
@@ -50,12 +52,14 @@ The code: [`internal/api/api.go`](../internal/api/api.go) is the gate, [`custome
 Read from its routes. Each takes typed values, never a command:
 
 - **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
-- **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, cron jobs, logs, use.
+- **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, Joomla or Nextcloud from a fixed list, cron jobs, logs, use.
 - **Files:** the file manager, deploy from Git, both as the website's own user.
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
 - **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
 - **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
 - **The server:** install a PHP version, start an update.
+
+For an app, the broker downloads one release from `update.joomla.org` or `download.nextcloud.com`, as the website's own user, over HTTPS and without following redirects, and unpacks it only when its SHA-512 is the one in [`apps.go`](../internal/hostaccounts/apps.go). A request names an app from that list and never an address.
 
 [`internal/hostaccounts/README.md`](../internal/hostaccounts/README.md) describes each one, with its limits and what happens when it fails.
 
@@ -72,6 +76,7 @@ Read from its routes. Each takes typed values, never a command:
 | API token "Websites only" | The calls a billing module makes: list, make, suspend, resume, resize and delete websites | An admin |
 | API token "Websites and client sign-in" | The same, and a sign-in link for a website's customer | An admin |
 | API token "Full admin access" | The hosting parts of the API. Not: sessions, logins, settings, backup storage, restores, moves, Git, or changing a website's files | An admin |
+| API token "Look only" | One reading for another Sifruno's Servers page: name, version, disk, memory, and each website's domain and state. Nothing else | An admin |
 
 The access key opens the panel on the server itself only: for the first admin, and to get back in. An admin can view the panel as a customer; it then has that customer's rights, and Activity names both.
 
@@ -104,7 +109,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `php-limits/`, `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `servers/` (other servers and their tokens), `php-limits/`, `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
@@ -164,6 +169,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/mailmove`, `mailcopy`, `rsynclist` | Moving old mail |
 | `internal/zonefile` | Reading a DNS zone file |
 | `internal/alerts`, `outmail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the rule for which addresses the panel may connect to; the activity record |
+| `internal/aihelp`, `logclean` | AI help: its settings, the connection to the chosen service and the form of a suggested change; taking secrets, addresses and names out of log lines |
 | `internal/plans`, `phplimits`, `hostcontact`, `suspendnote`, `siteuse`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; suspend reasons; CPU and memory; the server's readings |
 | `internal/updates`, `version`, `securestate` | Releases on GitHub; which version this is; private files on disk |
 | [`web/`](../web/README.md) | The panel's pages |
@@ -177,7 +183,7 @@ These parts are read line by line by a person before a merge, and their commits 
 - **the root broker:** `cmd/hostbroker` and `internal/hostaccounts`. Start at `http.go`, then follow one operation to its `store_….go` file and from there to the program it runs;
 - **sign-in:** `internal/operator`;
 - **permissions:** `internal/api/customer_routes.go`, and the token rules in `internal/api/sites.go`;
-- **credentials:** the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`;
+- **credentials:** the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`;
 - **the switch of a moved website:** `internal/migrateverify` and `internal/wizard/migrate.go`.
 
 Questions worth asking of a new broker operation: can a website's own user change what root is about to open? Is every value checked before the journal? What is left when it is stopped in the middle? Does the refusal say what to do?

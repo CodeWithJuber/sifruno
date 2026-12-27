@@ -225,12 +225,12 @@ function NewUserDialog({ open, onOpenChange, username, databases, busy, problem,
   </FormDialog>;
 }
 
-function PasswordDialog({ user, wordpress, onClose, busy, problem, announcer, onSave }: { user?: string; wordpress: boolean; onClose: () => void; busy: boolean; problem?: Problem; announcer: Announcer; onSave: (password: string) => void }) {
+function PasswordDialog({ user, made, onClose, busy, problem, announcer, onSave }: { user?: string; made?: MadeFor; onClose: () => void; busy: boolean; problem?: Problem; announcer: Announcer; onSave: (password: string) => void }) {
   const [values, setValues] = useState({ password: "" });
   useEffect(() => { if (user) setValues({ password: "" }); }, [user]);
   const { errors, bind, markEdited, fieldId } = useUserValidity("change-password", { password: { label: "New password", check: checkPassword } }, values, announcer);
   return <FormDialog open={user !== undefined} onOpenChange={(open) => { if (!open) onClose(); }} busy={busy} title={<>New password for <code translate="no">{user}</code></>}
-    description={wordpress ? "WordPress signs in with this user: put the new password in wp-config.php too, or the website stops working." : "Apps that use this user need the new password too."}
+    description={made === "wordpress" ? "WordPress signs in with this user: put the new password in wp-config.php too, or the website stops working." : made === "app" ? "The website’s app signs in with this user: put the new password in its configuration file too, or the website stops working." : "Apps that use this user need the new password too."}
     problem={problem} problemId="change-password-problem" testId="change-password-dialog" submit="Save password" busyLabel="Saving…" onSubmit={() => { if (!checkPassword(values.password)) onSave(values.password); }}>
     <Field data-invalid={errors.password ? true : undefined}>
       <FieldLabel htmlFor={fieldId("password")}>New password</FieldLabel>
@@ -242,8 +242,8 @@ function PasswordDialog({ user, wordpress, onClose, busy, problem, announcer, on
 }
 
 const deleteCopy: Record<NameKind, { effect: string; action: string } & Record<MadeFor, string>> = {
-  database: { effect: "Everything stored in it goes. Its users are kept.", wordpress: "WordPress keeps its pages, posts and settings here: the website goes down.", website: "If the website's code still uses it, the website goes down.", action: "Delete database" },
-  user: { effect: "Apps that sign in as this user stop working. Databases are kept.", wordpress: "WordPress signs in as this user: the website goes down.", website: "If the website's code still signs in as this user, the website goes down.", action: "Delete user" },
+  database: { effect: "Everything stored in it goes. Its users are kept.", wordpress: "WordPress keeps its pages, posts and settings here: the website goes down.", app: "The website’s app keeps everything here: the website goes down.", website: "If the website's code still uses it, the website goes down.", action: "Delete database" },
+  user: { effect: "Apps that sign in as this user stop working. Databases are kept.", wordpress: "WordPress signs in as this user: the website goes down.", app: "The website’s app signs in as this user: the website goes down.", website: "If the website's code still signs in as this user, the website goes down.", action: "Delete user" },
 };
 
 function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: { target?: DeleteTarget; onClose: () => void; busy: boolean; problem?: Problem; announcer: Announcer; onDelete: (typed: string) => void }) {
@@ -445,7 +445,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
       onCreate={(suffix) => void d.createDatabase(suffix).then(done(databasesHeading.current))} />
     <NewUserDialog open={dialog === "user"} onOpenChange={(next) => setDialog(next ? "user" : undefined)} username={username} databases={list.databases} busy={d.busy === "user"} problem={d.failed("user")} announcer={d.announcer}
       onCreate={(form) => void d.createUser(form).then(done(usersHeading.current))} />
-    <PasswordDialog user={passwordFor} wordpress={passwordFor !== undefined && madeFor(username, passwordFor, kind) === "wordpress"} onClose={() => setPasswordFor(undefined)} busy={d.busy === `password:${passwordFor}`}
+    <PasswordDialog user={passwordFor} made={passwordFor === undefined ? undefined : madeFor(username, passwordFor, kind)} onClose={() => setPasswordFor(undefined)} busy={d.busy === `password:${passwordFor}`}
       problem={passwordFor ? d.failed(`password:${passwordFor}`) : undefined} announcer={d.announcer} onSave={(password) => { if (passwordFor) void d.changePassword(passwordFor, password).then(done(usersHeading.current)); }} />
     <DeleteDialog target={target} onClose={() => setTarget(undefined)} busy={d.busy === "delete"} problem={d.failed("delete")} announcer={d.announcer}
       onDelete={(typed) => { if (target) void d.remove(target, typed).then(done(target.kind === "database" ? databasesHeading.current : usersHeading.current)); }} />

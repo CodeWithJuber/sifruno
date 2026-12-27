@@ -1533,6 +1533,33 @@ the broker does not.
   tenant's rights. The `.htaccess` rules are read again afterwards, as after
   the install, because plugins ship their own.
 
+## Apps
+
+`InstallApp` (`POST /v1/accounts/{id}/app`) installs Joomla or Nextcloud into
+an account whose site is live and whose public_html is empty. The list is Go
+code (`apps.go`): each entry has its version, its address on the project's own
+host, its SHA-512 and the limits an archive must keep to. A request names an
+entry; no address, path or command comes from it.
+
+Every step runs as the account's user inside its slice, as the WordPress
+steps do, and the whole install has 30 minutes. In a work folder in the home:
+download with curl (HTTPS only, no redirect), check the SHA-512, unpack into
+public_html and refuse anything but files, folders and neighbour links under
+the archive's own root, run the app's own command-line installer, remove the
+work folder. The admin and database passwords reach the installer
+on stdin only.
+
+The file that would let a visitor run the app's setup in a browser
+(`installation/index.php`, or Nextcloud's `index.php`) is not in its place until
+the installer has finished: Joomla's is never unpacked, and Nextcloud's is
+unpacked as `.sifruno-app-entry`, which the web server neither opens nor runs,
+and renamed afterwards. Nextcloud's data is in `nextcloud-data` in the
+home, outside public_html; `trusted_domains`, `overwrite.cli.url` and cron
+background jobs are set with `occ`.
+
+A failure names the step. What it left is in an account made for this job,
+which the panel removes.
+
 ## Placeholder page
 
 `InstallPlaceholder` (`POST /v1/accounts/{id}/placeholder`, input

@@ -1004,9 +1004,37 @@ Not run: WHMCS itself, whose own order, cron and client area pages would call th
 
 ## A customer restores a website and changes its PHP settings, on the dev VM
 
-Run 2026-12-26 with `scripts/devvm/proof.sh customer-login` on the same VM: a browser against the real panel and broker, two PHP websites, one of them the customer's, and a stand-in SFTP storage. The customer set up their login over HTTPS, saw their one website and no other, and spoiled a page of it. They restored the website from a backup and the page was back; the website as it was just before had become a backup of its own, and restoring that one undid it. They then [brought back one page as a copy, one in its place, and one folder they had deleted](customer-login-vm/1440-customer-browse-backup.webp), with their permissions, while the rest of the website stayed as it was. The other website, paths out of the website and a suspended website were refused. The customer could only read the PHP settings until the admin said how far customers may go; then they [changed the allowed ones](customer-login-vm/390-customer-php.webp), and a page of the website showed PHP running with them. A value above the limit, a setting that was not opened and the other website were refused, also when sent past the page. The run also covers signing out and in, a new password, "View as customer" and a login turned off. 146 checks passed, none failed: [transcript](customer-login-vm/transcript.txt).
+Run 2026-12-27 with `scripts/devvm/proof.sh customer-login` on the same VM, at commit `afea6f0`: a browser against the real panel and broker, two PHP websites, one of them the customer's, and a stand-in SFTP storage. The customer set up their login over HTTPS, saw their one website and no other, and spoiled a page of it. They restored the website from a backup and the page was back; the website as it was just before had become a backup of its own, and restoring that one undid it. They then [brought back one page as a copy, one in its place, and one folder they had deleted](customer-login-vm/1440-customer-browse-backup.webp), with their permissions, while the rest of the website stayed as it was. The other website, paths out of the website and a suspended website were refused. The customer could only read the PHP settings until the admin said how far customers may go; then they [changed the allowed ones](customer-login-vm/390-customer-php.webp), and a page of the website showed PHP running with them. A value above the limit, a setting that was not opened and the other website were refused, also when sent past the page. A domain inside the other website's was refused on the customer's own website. The run also covers signing out and in, a new password, "View as customer" and a login turned off. 147 checks passed, none failed: [transcript](customer-login-vm/transcript.txt).
 
 Not run: a customer who restores a database (these websites had none; the admin's restore of one is in [website backups and restore](#website-backups-and-restore-on-the-dev-vm)), and a storage server that goes away during a restore.
+
+## Joomla and Nextcloud from "New website", on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh apps` on the same VM, at commit `73d6d88`, with the real downloads from `update.joomla.org` and `download.nextcloud.com`, over HTTP, in Chromium.
+
+[Another app](apps-vm/new-website-joomla.webp) made a Joomla 6.2.2 and [a Nextcloud 35.0.4](apps-vm/nextcloud-ready.webp). The config of each gave a visitor nothing, and the admin signed in with the password typed in the form. Joomla's own web setup was gone, and a hidden file there answered 403 at five spellings of its address; in Nextcloud a `.sql` file in the website's folder did at four. Nextcloud took a file, one named `dump.sql` and one sent in parts, as its apps send large files; its background job is in the website's cron. A backup and a restore brought back a file deleted in between.
+
+With a download whose SHA-512 was not the listed one, the job [stopped at the checksum](apps-vm/wrong-checksum.webp) and removed what it had made. A WordPress made afterwards worked as before. No password was found in a process's arguments, a log or a state file. 80 checks passed, none failed: [transcript](apps-vm/transcript.txt).
+
+This VM is emulated and slow. Before this run the Nextcloud install ran into its limit of 20 minutes; since then its archive is read once, not three times, and the limit is 30 minutes. This one took 20.
+
+Not run: the apps' own updaters, HTTPS with a trusted certificate, and Nextcloud's phone and desktop apps.
+
+## AI help on a website's error log, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh ai-help` on the same VM, at commit `42a974b`, light and dark, both directions, at 1440 and 390 px. No real AI service was asked: two stand-ins in the VM recorded what they were sent, one on this server and one at the name `api.anthropic.com`, with a throwaway certificate that only this panel trusted. The key was made up.
+
+A page of the website wrote real PHP errors that held a password, a token, a cookie, an email address and a visitor's address. While AI help was off, nothing was offered and nothing connected. A customer and an API token were refused on all five routes. Once on, [the panel showed the exact text](ai-help-vm/1440-light-ltr-other-preview.webp) with none of those values in it, connected to nothing until **Send**, and what arrived was exactly what it had shown.
+
+Then the stand-in suggested changes. Unknown, downward, too high, forged, marked-up and hidden ones showed no card, though a line in the log told the model to make one. A good one showed [a card](ai-help-vm/1440-light-ltr-suggestion-card.webp) ([on a phone, dark, right to left](ai-help-vm/390-dark-rtl-suggestion-card.webp)) and [a review](ai-help-vm/1440-light-ltr-suggestion-review.webp). **Leave it as it is** changed nothing; **Change it** took `memory_limit` from 128M to 256M, which PHP itself confirmed, and Activity named the admin. After **Turn off**, no file of the panel held the key. 92 checks passed, none failed: [transcript](ai-help-vm/transcript.txt).
+
+Not run: a real service, a real model's answers, a suggested PHP version on this VM, and a program on this server that is a real model.
+
+## Your other Sifruno servers in one panel, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh servers` on the same VM, at commit `494afc2`, light and dark, both directions, at 1440 and 390 px. The VM ran a second panel at an address and a name of its own, over HTTPS with a certificate from a throwaway authority. There an admin made a **Look only** token: it read `/api/v1/look` and was refused for 16 change routes and six other readings. The first panel did not trust a certificate for another name, asked for the token again when the address changed, and refused a token with more access. Then [one page showed both servers and a third that is off](servers-vm/1440-light-ltr-list.webp) ([on a phone, dark, right to left](servers-vm/390-dark-rtl-list.webp)), and one list of their websites, which said that it is not complete. A token the other server does not know was said to be refused. [Remove](servers-vm/1440-light-ltr-remove.webp) said that the token still exists on the other server, and it did. The token was in one private file of the first panel, in no log, page or answer, and in no file after the removal. 66 checks passed, none failed: [transcript](servers-vm/transcript.txt).
+
+Not run: a token that is revoked while the server is in the list, two real servers with the internet between them, a server with a few hundred websites, and two different releases beside each other.
 
 ## A website from a Git repository, on the dev VM
 

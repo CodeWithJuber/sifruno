@@ -283,7 +283,7 @@ func Open(dir string) (*Manager, error) {
 	}
 	tokens, err := loadTokens(dir)
 	if err != nil {
-		return nil, errors.New("operator API tokens unavailable: " + tokensFile + " in the panel's private folder is damaged or has the wrong mode (it must be 0600). Move " + tokensFile + " aside and start the panel again; then create new API tokens, because the old ones stop working")
+		return nil, errors.New("operator API tokens unavailable: " + tokensFile + " or " + lookTokensFile + " in the panel's private folder is damaged or has the wrong mode (it must be 0600). Move the damaged one aside and start the panel again; then create new API tokens, because the old ones stop working")
 	}
 	cookies := sessions.NewCookieStore(keys[:32], keys[32:])
 	// The codecs accept a cookie for as long as a kept session can last; the

@@ -25,7 +25,7 @@ export interface WordPressInput {
 }
 export type WordPressField = keyof WordPressInput;
 
-export const websiteKinds = ["wordpress", "php"] as const;
+export const websiteKinds = ["wordpress", "php", "app"] as const;
 export type WebsiteKind = (typeof websiteKinds)[number];
 // A job is one of the wizard's kinds, or a website moved from another server
 // ("Move a website here").
@@ -41,6 +41,15 @@ export interface PhpSiteInput {
   database_password: string;
 }
 export type PhpSiteField = keyof PhpSiteInput;
+
+// An app the server can install (GET /api/v1/websites/apps): the list is the
+// server's own, and each app is published by its own project.
+export interface ListedApp {
+  id: string; name: string; maker: string; about: string; version: string;
+  php_versions: string[]; min_disk_mib: number; min_memory_mib: number; admin_user_min: number; admin_user_max: number; site_name: boolean;
+}
+export interface AppSiteInput extends WordPressInput { app: string }
+export interface JobApp { id: string; name: string; version: string }
 
 export type JobState = "running" | "succeeded" | "failed";
 export type StepState = "pending" | "running" | "done" | "failed" | "undone" | "skipped";
@@ -69,6 +78,8 @@ export interface WebsiteJob {
   updated_at: string;
   // A moved website's record; null for the wizard's kinds.
   migration: MigrationRecord | null;
+  // The app of an "app" website; null otherwise.
+  app: JobApp | null;
   // The reseller a website is made for; null for an admin's own.
   for: MadeFor | null;
 }
@@ -258,8 +269,15 @@ function parseResult(v: unknown, kind: JobKind): JobResult | null | undefined {
   // A WordPress site links to its admin; a PHP site has none; a moved site
   // links to it when its files are WordPress.
   if (kind === "migration" ? !(v.admin_url === "" || webURL(v.admin_url)) || v.wordpress_version !== ""
-    : kind === "wordpress" ? !webURL(v.admin_url) : v.admin_url !== "" || v.wordpress_version !== "") return undefined;
+    : kind === "php" ? v.admin_url !== "" || v.wordpress_version !== ""
+    : !webURL(v.admin_url) || (kind === "app" && v.wordpress_version !== "")) return undefined;
   return { url: v.url, admin_url: v.admin_url as string, wordpress_version: v.wordpress_version, account_id: (v.account_id as string | undefined) ?? "", database: (v.database as string | undefined) ?? "" };
+}
+
+function parseJobApp(v: unknown): JobApp | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !text(v.id) || !v.id || !text(v.name) || !v.name || !text(v.version)) return undefined;
+  return { id: v.id, name: v.name, version: v.version };
 }
 
 const given: readonly unknown[] = ["", "reseller", "customer", "nobody"];
@@ -280,13 +298,15 @@ export function parseJob(v: unknown): WebsiteJob | undefined {
   const kind = v.kind as JobKind;
   const error = parseError(v.error), result = parseResult(v.result, kind);
   const migration = parseMigration(v.migration), madeFor = parseMadeFor(v.for);
+  const app = parseJobApp(v.app);
   if (error === undefined || result === undefined || migration === undefined || madeFor === undefined || (kind === "migration") !== (migration !== null)) return undefined;
+  if (app === undefined || (kind === "app") !== (app !== null)) return undefined;
   if (!optionalText(v.actor) || !date(v.created_at) || !date(v.updated_at) || !(v.php_version === undefined || v.php_version === "" || phpVersion(v.php_version))) return undefined;
   if (v.state === "succeeded" && !result) return undefined;
   return {
     id: v.id, kind, domain: v.domain, username: v.username, php_version: (v.php_version as string | undefined) ?? "", state: v.state as JobState,
     steps: steps as JobStep[], error, result, actor: (v.actor as string | undefined) ?? "",
-    created_at: v.created_at, updated_at: v.updated_at, migration, for: madeFor,
+    created_at: v.created_at, updated_at: v.updated_at, migration, app, for: madeFor,
   };
 }
 
@@ -497,6 +517,55 @@ export async function createPhpSite(input: PhpSiteInput, options: CreateOptions 
   const url = "/api/v1/websites/php";
   const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
   if (!job || job.domain !== input.domain || job.kind !== "php") throw unexpected("create", `POST ${url}`);
+  return job;
+}
+
+const appId = (v: unknown): v is string => text(v) && /^[a-z]{1,32}$/.test(v);
+const size = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
+
+export function parseApps(v: unknown): ListedApp[] | undefined {
+  if (!object(v) || !Array.isArray(v.apps) || v.apps.length < 1 || v.apps.length > 20) return undefined;
+  const apps = v.apps.map((a: unknown): ListedApp | undefined => {
+    if (!object(a) || !appId(a.id) || !text(a.name) || !a.name || !text(a.maker) || !text(a.about) || !text(a.version) || !versionList(a.php_versions) || a.php_versions.length === 0 || !size(a.min_disk_mib) || !size(a.min_memory_mib) || !size(a.admin_user_min) || !size(a.admin_user_max) || typeof a.site_name !== "boolean") return undefined;
+    return { id: a.id, name: a.name, maker: a.maker, about: a.about, version: a.version, php_versions: [...a.php_versions], min_disk_mib: a.min_disk_mib, min_memory_mib: a.min_memory_mib, admin_user_min: a.admin_user_min, admin_user_max: a.admin_user_max, site_name: a.site_name };
+  });
+  return apps.some((a) => !a) ? undefined : apps as ListedApp[];
+}
+
+export async function getWebsiteApps(options: { signal?: AbortSignal } = {}): Promise<ListedApp[]> {
+  const url = "/api/v1/websites/apps";
+  const apps = parseApps(await request("read", url, { timeoutMs: readTimeoutMs, signal: options.signal, what: "The list of apps could not be loaded." }));
+  if (!apps) throw unexpected("read", `GET ${url}`);
+  return apps;
+}
+
+// The fields' checks for one app: its disk floor, its PHP versions, how long
+// its admin's name may be, and a site name only where it asks for one.
+export function appChecks(app: ListedApp | undefined): Record<WordPressField, (value: string) => string | undefined> {
+  if (!app) return fieldChecks;
+  const least = Math.max(defaultQuotaMiB, app.min_disk_mib);
+  return {
+    ...fieldChecks,
+    title: app.site_name ? checkTitle : () => undefined,
+    admin_user: (value) => !value ? `Enter a username for the ${app.name} admin.`
+      : value.length < app.admin_user_min || value.length > app.admin_user_max ? `${app.name} takes a username of ${app.admin_user_min} to ${app.admin_user_max} characters.`
+        : value.startsWith(".") ? "Start with a letter, a digit, or one of _ @" : checkAdminUser(value),
+    php_version: (value) => app.php_versions.includes(value) ? undefined : `${app.name} needs PHP ${app.php_versions.join(" or ")}.`,
+    quota_mib: (value) => checkQuotaMiB(value) ?? (value && Number(value) < least ? `${app.name} needs at least ${least} MiB.` : undefined),
+  };
+}
+
+export async function createAppSite(input: AppSiteInput, app: ListedApp, options: CreateOptions = {}): Promise<WebsiteJob> {
+  const checks = appChecks(app);
+  const fields = (Object.keys(checks) as WordPressField[]).filter((field) => checks[field](fieldValue(field, input[field])));
+  if (fields.length) throw new WordPressApiError(422, whatFailed.create, checks[fields[0]](fieldValue(fields[0], input[fields[0]])) ?? "", "Fix the marked fields, then press Create website again.", `not sent: ${fields.join(", ")} failed the panel's checks`);
+  const csrf = await csrfToken(options.signal);
+  // A blank disk limit is left out, so the server gives the app its minimum.
+  const body = { domain: input.domain, app: app.id, title: app.site_name ? input.title.trim() : "", admin_user: input.admin_user, admin_email: input.admin_email, admin_password: input.admin_password,
+    php_version: input.php_version, ...extras(options, input.quota_mib) };
+  const url = "/api/v1/websites/apps";
+  const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
+  if (!job || job.domain !== input.domain || job.kind !== "app") throw unexpected("create", `POST ${url}`);
   return job;
 }
 

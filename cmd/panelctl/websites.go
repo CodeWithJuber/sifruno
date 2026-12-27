@@ -719,7 +719,11 @@ func (c *websitesClient) result(out io.Writer, job wizard.Job) {
 	}
 	fmt.Fprintf(out, "The website is ready: %s\n", c.plain(r.URL))
 	if r.AdminURL != "" {
-		fmt.Fprintf(out, "WordPress admin: %s\n", c.plain(r.AdminURL))
+		admin := "WordPress admin"
+		if job.App != nil {
+			admin = c.plain(job.App.Name) + " admin"
+		}
+		fmt.Fprintf(out, "%s: %s\n", admin, c.plain(r.AdminURL))
 	}
 	if r.Database != "" {
 		fmt.Fprintf(out, "Database and database user: %s\n", c.plain(r.Database))

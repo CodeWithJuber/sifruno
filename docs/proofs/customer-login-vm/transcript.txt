@@ -1,17 +1,17 @@
 # guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
 PASS  the broker runs
-PASS  the panel answers on 127.0.0.1:35795 as sifpanel
+PASS  the panel answers on 127.0.0.1:49167 as sifpanel
 PASS  the panel answers over HTTPS for panel.sifruno.test
 PASS  the start-up note says customers sign in over HTTPS
 ## Admin: first-run setup and sign-in
 PASS  the admin is signed in
 ## Two websites
-PASS  the wizard starts a PHP site for a.cl22623.proof.test
-PASS  the site a.cl22623.proof.test is made
-PASS  the wizard starts a PHP site for b.cl22623.proof.test
-PASS  the site b.cl22623.proof.test is made
+PASS  the wizard starts a PHP site for a.cl67598.proof.test
+PASS  the site a.cl67598.proof.test is made
+PASS  the wizard starts a PHP site for b.cl67598.proof.test
+PASS  the site b.cl67598.proof.test is made
 PASS  the admin's list has both websites
-  websites: a.cl22623.proof.test (the customer's) and b.cl22623.proof.test (not the customer's)
+  websites: a.cl67598.proof.test (the customer's) and b.cl67598.proof.test (not the customer's)
 ## Admin: a login for the first website
 PASS  Customers opens the customer logins page at /customers
 PASS  the old hosting-accounts screen is in the menu, folded under More
@@ -27,7 +27,7 @@ PASS  the setup link works only once
 ## Customer: what it sees
 PASS  the customer's menu is Home, Websites, Files and Email, with Account at its foot
 PASS  the customer sees one website
-PASS  the customer's list shows a.cl22623.proof.test and not b.cl22623.proof.test
+PASS  the customer's list shows a.cl67598.proof.test and not b.cl67598.proof.test
 PASS  the customer opens its own website's page
 ## Customer: only what it can use
 PASS  the customer's session lists the routes it may use
@@ -118,14 +118,15 @@ PASS  the other website's PHP settings are refused like one that does not exist
 PASS  PHP runs the website with the customer's values and the admin's
 PASS  the customer's PHP settings have no horizontal overflow at 390
 ## Customer: another website is refused
-PASS  the address of b.cl22623.proof.test does not show it
+PASS  the address of b.cl67598.proof.test does not show it
 PASS  the API refuses the other website like one that does not exist
 PASS  a change to the other website is refused
+PASS  a domain inside the other website's is refused on the customer's own
 PASS  the customer cannot use GET /api/v1/server
 PASS  the customer cannot use GET /api/v1/accounts
 PASS  the customer cannot use GET /api/v1/session/customers
 PASS  the customer cannot use GET /api/v1/websites/jobs
-PASS  the customer cannot use POST /api/v1/websites/sites/8261ca3089580bea301ea2f7e3363421/state
+PASS  the customer cannot use POST /api/v1/websites/sites/90b1c81f04e9f1aa96fe434ff597eba4/state
 PASS  an admin page shows a notice to the customer, not its data
 ## Customer: sign out and sign in again
 PASS  the customer signs in with its password and a fresh code
@@ -158,7 +159,7 @@ PASS  the admin's menu has Account, with the same password change
 PASS  turning the login off signs the customer out at once
 PASS  and its websites are closed to it
 PASS  no unexpected browser errors
-139 passed, 0 failed
+140 passed, 0 failed
 PASS  customers.json is the panel's and private (0600)
 PASS  it keeps an Argon2id hash, never a password or a setup link
 PASS  the panel log holds no setup link

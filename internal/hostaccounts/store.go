@@ -193,6 +193,9 @@ type nativeSystem interface {
 	// InstallWordPress runs WP-CLI as the account's user into its live
 	// site; it changes only the tenant's files.
 	InstallWordPress(context.Context, record, WordPressInput) (WordPressResult, error)
+	// InstallApp downloads a listed app, checks it, unpacks it into the
+	// account's empty site and runs its installer, all as the account's user.
+	InstallApp(context.Context, record, AppInput) (AppResult, error)
 	// RunFiles runs the file helper (FilesHelper) as the account's user,
 	// in its home, in a transient unit in the account's slice: stdin is its
 	// request, its answer goes to stdout. It returns nil only when the

@@ -38,6 +38,9 @@ type Broker struct {
 	hostaccounts.WebService
 	hostaccounts.WordPressService
 	hostaccounts.PlaceholderService
+	hostaccounts.AppService
+	hostaccounts.PHPSettingsService
+	hostaccounts.CronService
 }
 
 // Certificates gets a certificate for the site and installs it on the
@@ -125,7 +128,7 @@ type Runner struct {
 // the certificate service. certificates may be nil: the "ssl" step is then
 // skipped and sites use http.
 func New(accounts Accounts, databases Databases, store *Store, certificates Certificates) *Runner {
-	return &Runner{accounts: accounts, databases: databases, certificates: certificates, store: store, running: map[string]string{}, digits: randomDigits, limit: jobLimit, waits: map[string]time.Duration{StepWeb: webWait, StepSSL: sslWait, StepWordPress: installWait, StepPlaceholder: pageWait}, phpPoll: phpPollEvery}
+	return &Runner{accounts: accounts, databases: databases, certificates: certificates, store: store, running: map[string]string{}, digits: randomDigits, limit: jobLimit, waits: map[string]time.Duration{StepWeb: webWait, StepSSL: sslWait, StepWordPress: installWait, StepPlaceholder: pageWait, StepApp: hostaccounts.AppTimeout + 2*time.Minute}, phpPoll: phpPollEvery}
 }
 
 // phpVersions is the broker's typed PHP versions operations
@@ -213,6 +216,9 @@ func (r *Runner) start(ctx context.Context, in Input, actor string, asked *Asked
 			return Job{}, taken("%s is already a domain of the website %s. Use another domain, or remove it from that website first.", in.Domain, a.Domain)
 		}
 	}
+	if _, ok := r.accounts.(appInstaller); in.Kind == KindApp && !ok {
+		return Job{}, refuse(ErrUnavailable, "The account service cannot install apps, so no website was started. Update sifruno-broker to the panel's version, then try again.")
+	}
 	if in.wantsDatabase() {
 		if _, err = r.databases.Probe(ctx); err != nil {
 			return Job{}, refuse(ErrUnavailable, "The database server is not answering, so no website was started. Check that it is running, then try again.")
@@ -224,6 +230,10 @@ func (r *Runner) start(ctx context.Context, in Input, actor string, asked *Asked
 	}
 	job := newKindJob(id, in.Kind, in.Domain, actor, time.Now())
 	job.PHPVersion = in.PHPVersion
+	if app, ok := hostaccounts.AppByID(in.App); ok {
+		job.App = &JobApp{ID: app.ID, Name: app.Name, Version: app.Version}
+		job.Steps[len(job.Steps)-1].Title = "Install " + app.Name
+	}
 	if asked != nil {
 		job.For = &For{Login: asked.For.Login, Since: asked.For.Since, Customer: asked.For.Customer}
 	}
@@ -343,8 +353,11 @@ func (j *run) execute(ctx context.Context) {
 		j.in.AdminPassword, j.in.DBPassword, j.dbPassword, j.secrets = "", "", "", nil
 	}()
 	last := j.wordpress
-	if j.in.Kind == KindPHP {
+	switch j.in.Kind {
+	case KindPHP:
 		last = j.placeholder
+	case KindApp:
+		last = j.app
 	}
 	steps := []func(context.Context) (string, *stepError){j.account, j.web, j.ssl, j.database, last}
 	for i, step := range steps {
@@ -359,6 +372,9 @@ func (j *run) execute(ctx context.Context) {
 				failure.next = "Try again. If it is slow again, check the server's load and its connection to wordpress.org."
 				if j.in.Kind == KindPHP {
 					failure.next = "Try again. If it is slow again, check the server's load."
+				}
+				if j.in.Kind == KindApp {
+					failure.next = "Try again. If it is slow again, check the server's load and its connection to the app's project."
 				}
 				if j.job.Steps[i].Name == StepDatabase && j.job.Username != "" {
 					// MariaDB may have made the database or user after the
@@ -388,12 +404,16 @@ func (j *run) execute(ctx context.Context) {
 		scheme = "https://"
 	}
 	j.job.State = StateSucceeded
-	if j.in.Kind == KindPHP {
+	switch j.in.Kind {
+	case KindPHP:
 		j.job.Result = &Result{URL: scheme + j.in.Domain + "/", AccountID: j.accountID}
 		if j.dbCreated {
 			j.job.Result.Database = j.dbName
 		}
-	} else {
+	case KindApp:
+		app, _ := hostaccounts.AppByID(j.in.App)
+		j.job.Result = &Result{URL: scheme + j.in.Domain + "/", AdminURL: scheme + j.in.Domain + "/" + app.AdminPath, AccountID: j.accountID, Database: j.dbName}
+	default:
 		j.job.Result = &Result{URL: scheme + j.in.Domain + "/", AdminURL: scheme + j.in.Domain + "/wp-admin/", WordPressVersion: j.wpVersion, AccountID: j.accountID}
 	}
 	j.touch()
@@ -404,6 +424,9 @@ func (j *run) execute(ctx context.Context) {
 
 // reasons are what the job tells the broker it is doing, for the journal.
 func (j *run) reasons() (create, undo string) {
+	if j.in.Kind == KindApp {
+		return appReason, appUndoReason
+	}
 	if j.in.Kind == KindPHP {
 		return phpReason, phpUndoReason
 	}
@@ -915,6 +938,7 @@ var stepWhat = map[string]string{
 	StepWeb:         "The site could not be put live.",
 	StepDatabase:    "The database could not be created.",
 	StepWordPress:   "WordPress could not be installed.",
+	StepApp:         "The app could not be installed.",
 	StepPlaceholder: "The placeholder page could not be added.",
 	StepSource:      "The website on the old server cannot be moved as it is.",
 	StepPHP:         "The site's PHP version could not be installed.",

@@ -31,7 +31,8 @@ type Website struct {
 	AccountID        string       `json:"account_id"`
 	Username         string       `json:"username"`
 	Domain           string       `json:"domain"`
-	Kind             string       `json:"kind" enum:"wordpress,php" doc:"What the wizard made: wordpress, or php for a PHP site with no WordPress (its wordpress_version and admin_url are empty)."`
+	Kind             string       `json:"kind" enum:"wordpress,php,app" doc:"What the wizard made: wordpress, php for a PHP site with no WordPress (its wordpress_version and admin_url are empty), or app for one of the listed apps (see app; wordpress_version is empty)."`
+	App              *WebsiteApp  `json:"app,omitempty" doc:"The app of a website of kind app. Left out otherwise."`
 	State            string       `json:"state" doc:"The hosting account's state: active, suspended or recovery_required; partly_deleted when a delete removed the hosting account but not yet the site's database."`
 	HTTPS            WebsiteHTTPS `json:"https"`
 	AlwaysHTTPS      bool         `json:"always_https" doc:"Always use HTTPS: true unless the site's owner turned it off. While it is on and the site is live with a certificate that has not expired, plain http for each domain the certificate covers answers 301 to the same address on https; ACME challenges stay on http. Without such a certificate it waits and changes nothing. Changed with the always-https action."`
@@ -385,6 +386,8 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(websitesNotSetUp, websitesNotSetUpNote)
 		case !slices.Contains(websitePHP, version):
 			return nil, huma.Error422UnprocessableEntity("php_version must be 7.4, 8.0, 8.1, 8.2, 8.3 or 8.4.")
+		case !appRunsOn(site.App, version):
+			return nil, huma.Error422UnprocessableEntity(appPHPRefused(site.App, version))
 		case in.Body.ExpectedRevision == 0:
 			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
 		case in.Body.ExpectedRevision != account.Revision:
@@ -813,7 +816,7 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 // with what this server does about certificates.
 func partlyDeletedWebsite(j wizard.Job, certs SiteCertificates) Website {
 	return Website{
-		AccountID: j.Result.AccountID, Username: j.Username, Domain: j.Domain, Kind: siteKind(j), State: partlyDeleted,
+		AccountID: j.Result.AccountID, Username: j.Username, Domain: j.Domain, Kind: siteKind(j), App: websiteApp(j), State: partlyDeleted,
 		WordPressVersion: j.Result.WordPressVersion, URL: j.Result.URL, AdminURL: j.Result.AdminURL, CreatedAt: j.CreatedAt, Revision: j.DeleteRevision,
 		Aliases: []WebsiteDomain{}, CertificatesSetUp: certs != nil,
 	}
@@ -873,7 +876,7 @@ func website(a hostaccounts.Account, j wizard.Job, certs SiteCertificates) Websi
 		}
 	}
 	site := Website{
-		AccountID: a.ID, Username: a.Username, Domain: a.Domain, Kind: siteKind(j), State: a.State, HTTPS: https, AlwaysHTTPS: !a.PlainHTTP,
+		AccountID: a.ID, Username: a.Username, Domain: a.Domain, Kind: siteKind(j), App: websiteApp(j), State: a.State, HTTPS: https, AlwaysHTTPS: !a.PlainHTTP,
 		PHPVersion: a.Web.PHPVersion, WordPressVersion: j.Result.WordPressVersion, URL: j.Result.URL, AdminURL: j.Result.AdminURL, CreatedAt: j.CreatedAt, Revision: a.Revision,
 		SiteFolderChanged: a.SiteFolderChanged, Limits: websiteLimits(a.Limits), CertificatesSetUp: certs != nil,
 	}

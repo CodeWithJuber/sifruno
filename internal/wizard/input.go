@@ -14,13 +14,14 @@ import (
 )
 
 // Input is what the person typed. Kind is KindWordPress ("" means it too) or
-// KindPHP. A WordPress site has a title and an admin account; a PHP site has
+// KindPHP or KindApp. A WordPress site has a title and an admin account; a PHP site has
 // neither, and a database only if Database is set, with the password the
 // person chose for its user. The passwords are held in memory only and never
 // stored; the run drops its references when it ends, after the step that
 // last uses them or after undoing a failed job.
 type Input struct {
 	Kind          string
+	App           string // a KindApp website's app, by ID
 	Domain        string
 	Title         string
 	AdminUser     string
@@ -81,6 +82,12 @@ var deniedNames = map[string]bool{"root": true, "daemon": true, "bin": true, "sy
 // input with the title's outer spaces removed (the broker refuses them) and
 // the defaults for Kind and QuotaMiB filled in.
 func Validate(in Input) (Input, error) {
+	if in.Kind == KindApp {
+		return validateApp(in)
+	}
+	if in.App != "" {
+		return in, refuseField("app", "is only for an app website.")
+	}
 	if in.QuotaMiB == 0 {
 		in.QuotaMiB = quotaMiB
 	}

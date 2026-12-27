@@ -2,6 +2,53 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
+This is a Phase 1 test release. Before hosting paying customers, the changes
+below marked "Needs human review" need it, and website moves need testing on
+HostLelo's own cPanel servers. [The roadmap](docs/roadmap.md) says what each
+part's saved run shows and what it does not.
+
+This release closes a security hole in every release before it: see
+"Security" below. New for people who run a server: AI help that explains a
+website's error log, other Sifruno servers on one page, and Joomla or
+Nextcloud in **New website**.
+
+Before you update:
+
+- If a website had a hidden file with a password or a token inside
+  `public_html`, such as `.npmrc`, change that password or token.
+- An older release shows a Joomla or Nextcloud website as a PHP website, and
+  refuses **Look only** tokens. It leaves AI help's key on the disk: turn AI
+  help off first if you want it gone. `docs/installation.md` says what else to
+  do before going back.
+
+### Added
+
+- AI help may suggest a change to the website whose errors it explains: a
+  higher PHP memory, size, time or form-field limit, or another installed PHP
+  version. A card under the answer opens a review, and nothing is ever changed
+  without an admin's press on **Change it**, which uses the website's own
+  Settings routes. The text sent now also holds those limits and the versions
+  on offer.
+- AI help, off until an admin turns it on under **Settings > AI help**. A
+  website's error log gets **Explain these errors**: the panel shows the
+  exact text first, with secrets, addresses and names taken out, and sends it
+  to Claude (Anthropic) or another service that speaks the OpenAI chat format
+  only when the admin presses **Send**. The service key is new
+  to the panel's state: needs human review.
+- Servers. An admin can see other Sifruno servers beside this one: whether
+  each answers, its version and whether an update waits, disk, memory, and one
+  list of all websites with what needs attention. It changes nothing on them,
+  and **Open** leads to each server's own panel. On the other server, make an
+  API token with the new **Look only** access, which reads that one thing and
+  is refused everywhere else. Needs human review: permissions and kept
+  credentials.
+- **New website** can install Joomla or Nextcloud: "Another app", from a fixed
+  list of two, each downloaded from its own project and checked against a
+  SHA-512. The app is updated from its own admin pages, not from the panel.
+  The broker's part needs human review.
+
 ### Fixed
 
 - A customer can no longer add a domain to their website that lies under or
@@ -10,6 +57,24 @@
   pass for the other website and set cookies for it. Names below the customer's
   own domains stay free, an admin may still add any, and domains added earlier
   stay as they are. (Needs human review: permissions.)
+- A website's **Errors** log shows what its PHP writes: warnings, fatal errors
+  and `error_log()`. OpenLiteSpeed files those as notices, and Sifruno asked
+  for warnings and up, so they reached only the server's own log. Existing
+  websites get this by themselves after the update.
+- A Nextcloud on a PHP website takes files with names such as `dump.sql` or
+  `.config`, and uploads of 100 MiB and more. The web server's rules for hidden
+  files and backup copies refused them, though they are a person's own files
+  that Nextcloud keeps. (Needs human review: root broker.)
+
+### Security
+
+- A visitor could read a website's hidden files, such as `.npmrc` or
+  `.bash_history`, by asking for them through `/.well-known/../`. This needs a
+  hidden file inside `public_html`; `.env`, `.git`, `.htaccess`, `.user.ini`
+  and `wp-config.php` have rules of their own and stayed closed. Every release
+  up to 0.6.0 has this. The update closes it for all websites by itself; if
+  such a file held a password or a token, change that. (Needs human review:
+  root broker.)
 
 ## [0.6.0] - 2026-12-27
 

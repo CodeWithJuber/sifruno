@@ -186,12 +186,23 @@ test("a tool is left out where it has no place or the login may not open it", ()
 // same.
 test("a customer reads its own line under Websites and Account", () => {
   const line = (id, role) => pages.pageSubtitle(pages.pageById(id), role);
-  assert.equal(line("websites", "admin"), "The WordPress and PHP websites on this server.");
+  assert.equal(line("websites", "admin"), "The websites on this server.");
   assert.equal(line("websites", "customer"), "Your websites on this server.");
   assert.equal(line("account", "admin"), "Your password, authenticator app and passkeys.");
   assert.equal(line("account", "customer"), "Your password, authenticator app, passkeys and where you are signed in.");
   assert.equal(line("files", "customer"), line("files", "admin"));
   for (const page of pages.pages.filter(pages.customerPage)) {
     assert.doesNotMatch(line(page.id, "customer"), /\bthe (WordPress and PHP )?websites on this server\b/i, page.id);
+  }
+});
+
+test("Servers is in an admin's menu only once another server is saved, and always in search", () => {
+  const ids = (sections) => sections.flatMap((s) => s.pages.map((p) => p.id));
+  assert.equal(ids(pages.sidebarSections(false, "admin")).includes("servers"), false);
+  assert.equal(pages.sidebarSections(false, "admin", true).find((s) => s.id === "server").pages.some((p) => p.id === "servers"), true);
+  assert.equal(pages.visiblePages(false, "admin").some((p) => p.id === "servers"), true);
+  for (const role of ["customer", "reseller"]) {
+    assert.equal(ids(pages.sidebarSections(false, role, true)).includes("servers"), false, role);
+    assert.equal(pages.visiblePages(false, role).some((p) => p.id === "servers"), false, role);
   }
 });

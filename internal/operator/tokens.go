@@ -24,7 +24,8 @@ import (
 // API tokens let a program, such as the WHMCS module, call the panel API
 // without a browser session. An admin token has the access an admin session
 // has on every route Authorize guards; a websites token only the routes in
-// websitesTokenRoutes. Neither has any on /api/v1/session/...: a token cannot
+// websitesTokenRoutes; a look token only the one reading in lookTokenRoutes,
+// which another Sifruno's Servers page makes. None has any on /api/v1/session/...: a token cannot
 // sign in, list or end sessions, run setup, or create, list or revoke tokens.
 // A token is not a session: no cookie, no CSRF token, no Origin check.
 //
@@ -34,10 +35,16 @@ import (
 // already carries 256 random bits, so a keyed hash is enough; a slow password
 // hash would only slow every API call. tokens.json follows admins.json: 0600,
 // at most 64 KiB, written atomically.
+//
+// Look tokens are kept in a file of their own, look-tokens.json, written the
+// same way. A release from before them refuses a token file that names a scope
+// it does not know, and does not start; it never reads this one, so going back
+// to it leaves the panel running and the look tokens refused.
 
 const (
 	tokensFile       = "tokens.json"
 	tokensKeyFile    = "tokens.key"
+	lookTokensFile   = "look-tokens.json"
 	maxTokensBytes   = 64 << 10
 	maxTokens        = 32
 	maxTokenName     = 64 // characters
@@ -63,7 +70,17 @@ const (
 	// more than the websites routes give, so it is a scope of its own that
 	// nothing grants by default.
 	scopeWebsitesSignIn = "websites_sign_in"
+	// scopeLook reads what another panel's Servers page shows, and nothing
+	// else: the token is kept on another server.
+	scopeLook = "look"
 )
+
+// lookTokenRoutes are the only requests a look token may make. Its answer
+// (internal/api/look.go) holds no secret, no customer, no path and no log
+// line. A route added here leaves this server with every look token.
+var lookTokenRoutes = []struct{ method, path string }{
+	{http.MethodGet, "/api/v1/look"},
+}
 
 // websitesTokenRoutes are the only requests a websites token may make: the
 // calls the WHMCS module makes (integrations/whmcs/modules/servers/sifruno).
@@ -105,15 +122,20 @@ func routeListed(routes []struct{ method, path string }, method, path string) bo
 }
 
 // scopeAllows reports whether a token of this scope may make the request.
-// An admin token may make any request that reaches here.
+// An admin token may make any request that reaches here; a scope this does
+// not know may make none.
 func scopeAllows(scope, method, path string) bool {
 	switch scope {
+	case scopeAdmin:
+		return true
+	case scopeLook:
+		return routeListed(lookTokenRoutes, method, path)
 	case scopeWebsites:
 		return websitesTokenAllowed(method, path)
 	case scopeWebsitesSignIn:
 		return websitesTokenAllowed(method, path) || routeListed(signInTokenRoutes, method, path)
 	}
-	return true
+	return false
 }
 
 func routeMatches(pattern, segments []string) bool {
@@ -219,7 +241,7 @@ func (f tokenFile) validate() error {
 		if !validManagementID(t.ID) || ids[t.ID] || tokenNameProblem(t.Name) != "" || names[tokenNameKey(t.Name)] ||
 			!shownPrefixPattern.MatchString(t.Prefix) || err != nil || len(hash) != sha256.Size || hashes[t.Hash] ||
 			t.CreatedAt.IsZero() || !t.ExpiresAt.After(t.CreatedAt) || t.ExpiresAt.Sub(t.CreatedAt) > maxTokenDays*24*time.Hour ||
-			(t.LastUsedAt != nil && t.LastUsedAt.IsZero()) || (t.Scope != "" && t.Scope != scopeAdmin && t.Scope != scopeWebsites && t.Scope != scopeWebsitesSignIn) {
+			(t.LastUsedAt != nil && t.LastUsedAt.IsZero()) || (t.Scope != "" && t.Scope != scopeAdmin && t.Scope != scopeWebsites && t.Scope != scopeWebsitesSignIn && t.Scope != scopeLook) {
 			return errors.New("invalid token record")
 		}
 		ids[t.ID], names[tokenNameKey(t.Name)], hashes[t.Hash] = true, true, true
@@ -227,26 +249,54 @@ func (f tokenFile) validate() error {
 	return nil
 }
 
+// loadTokens reads both token files as one list. Each file is checked on its
+// own: a release without look tokens may have given one of its tokens a name a
+// look token has, and that must not stop the panel.
 func loadTokens(dir string) (tokenFile, error) {
-	var out tokenFile
-	found, err := readPrivateJSON(dir, tokensFile, maxTokensBytes, &out)
-	if err != nil {
-		return tokenFile{}, err
-	}
-	if !found {
-		return tokenFile{Version: 1, Tokens: []tokenRecord{}}, nil
-	}
-	if err := out.validate(); err != nil {
-		return tokenFile{}, err
+	out := tokenFile{Version: 1, Tokens: []tokenRecord{}}
+	for _, look := range []bool{false, true} {
+		var one tokenFile
+		found, err := readPrivateJSON(dir, tokenFileName(look), maxTokensBytes, &one)
+		if err != nil {
+			return tokenFile{}, err
+		}
+		if !found {
+			continue
+		}
+		if err := one.validate(); err != nil {
+			return tokenFile{}, err
+		}
+		for _, t := range one.Tokens {
+			if (t.Scope == scopeLook) != look {
+				return tokenFile{}, errors.New("a token in the wrong file")
+			}
+		}
+		out.Tokens = append(out.Tokens, one.Tokens...)
 	}
 	return out, nil
 }
 
-func saveTokens(dir string, file tokenFile) error {
+func tokenFileName(look bool) string {
+	if look {
+		return lookTokensFile
+	}
+	return tokensFile
+}
+
+// saveTokenFile writes the one file that holds the look tokens, or the one
+// that holds the others, from the whole list. A change touches one record, so
+// one file, and each write is atomic.
+func saveTokenFile(dir string, all tokenFile, look bool) error {
+	file := tokenFile{Version: 1, Tokens: []tokenRecord{}}
+	for _, t := range all.Tokens {
+		if (t.Scope == scopeLook) == look {
+			file.Tokens = append(file.Tokens, t)
+		}
+	}
 	if err := file.validate(); err != nil {
 		return err
 	}
-	return writePrivateJSON(dir, tokensFile, maxTokensBytes, file)
+	return writePrivateJSON(dir, tokenFileName(look), maxTokensBytes, file)
 }
 
 func (m *Manager) tokenHash(token string) []byte {
@@ -312,6 +362,7 @@ func (m *Manager) bearerLimiters(r *http.Request) (global, peer *rate.Limiter) {
 var scopeWords = map[string]string{
 	scopeWebsites:       "Websites only, which covers what the WHMCS module does",
 	scopeWebsitesSignIn: "Websites and client sign-in, which covers what the WHMCS module does, signing a website's customer in and making that customer's login",
+	scopeLook:           "Look only, which covers what another Sifruno's Servers page reads",
 }
 
 // authorizeToken admits a request that carries an Authorization header. Every
@@ -354,7 +405,7 @@ func (m *Manager) authorizeToken(w http.ResponseWriter, r *http.Request) (Princi
 			WriteError(w, 403, "token_scope", "This API token cannot use this part of the panel API: its access is "+scopeWords[token.scope()]+". If the program needs more, create a token with other access under Security › API tokens: Full admin access, or Websites and client sign-in.")
 			return Principal{}, false
 		}
-		return Principal{Actor: "local-operator", TokenID: token.ID, TokenName: token.Name}, true
+		return Principal{Actor: "local-operator", TokenID: token.ID, TokenName: token.Name, LookToken: token.scope() == scopeLook}, true
 	}
 	global, peer := m.bearerLimiters(r)
 	if (peer != nil && peer.Tokens() < 1) || global.Tokens() < 1 {
@@ -386,7 +437,7 @@ func (m *Manager) recordTokenUseLocked(index int, now time.Time) {
 	}
 	next := tokenFile{Version: 1, Tokens: append([]tokenRecord(nil), m.tokens.Tokens...)}
 	next.Tokens[index].LastUsedAt = &used
-	_ = saveTokens(m.dir, next) // see above: the in-memory copy carries the time.
+	_ = saveTokenFile(m.dir, next, next.Tokens[index].Scope == scopeLook) // see above: the in-memory copy carries the time.
 	m.tokens = next
 }
 
@@ -424,7 +475,9 @@ func (m *Manager) listTokens(w http.ResponseWriter, r *http.Request) {
 	}
 	now := m.now()
 	m.tokenMu.Lock()
-	out := TokenList{Items: make([]APIToken, 0, len(m.tokens.Tokens)), Capacity: maxTokens}
+	// More than maxTokens only after a release without look tokens filled
+	// its own file and this one came back.
+	out := TokenList{Items: make([]APIToken, 0, len(m.tokens.Tokens)), Capacity: max(maxTokens, len(m.tokens.Tokens))}
 	for _, t := range m.tokens.Tokens {
 		out.Items = append(out.Items, t.public(now))
 	}
@@ -468,8 +521,8 @@ func (m *Manager) createToken(w http.ResponseWriter, r *http.Request) {
 	if input.Scope != nil {
 		scope = *input.Scope
 	}
-	if scope != scopeAdmin && scope != scopeWebsites && scope != scopeWebsitesSignIn {
-		WriteError(w, 422, "invalid_scope", "Choose the token's access: websites (Websites only, for WHMCS), websites_sign_in (Websites and client sign-in, for WHMCS) or admin (Full admin access).")
+	if scope != scopeAdmin && scope != scopeWebsites && scope != scopeWebsitesSignIn && scope != scopeLook {
+		WriteError(w, 422, "invalid_scope", "Choose the token's access: websites (Websites only, for WHMCS), websites_sign_in (Websites and client sign-in, for WHMCS), look (Look only, for another Sifruno's Servers page) or admin (Full admin access).")
 		return
 	}
 	secret, err := randomToken()
@@ -503,7 +556,7 @@ func (m *Manager) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := tokenFile{Version: 1, Tokens: append(append([]tokenRecord(nil), m.tokens.Tokens...), record)}
-	if err := saveTokens(m.dir, next); err != nil {
+	if err := saveTokenFile(m.dir, next, record.Scope == scopeLook); err != nil {
 		WriteError(w, 503, "operator_unavailable", "The token could not be saved on the server, so it was not made. Check the panel's disk, then try again.")
 		return
 	}
@@ -544,7 +597,7 @@ func (m *Manager) revokeToken(w http.ResponseWriter, r *http.Request) {
 	removed := m.tokens.Tokens[index]
 	next := tokenFile{Version: 1, Tokens: make([]tokenRecord, 0, len(m.tokens.Tokens)-1)}
 	next.Tokens = append(append(next.Tokens, m.tokens.Tokens[:index]...), m.tokens.Tokens[index+1:]...)
-	if err := saveTokens(m.dir, next); err != nil {
+	if err := saveTokenFile(m.dir, next, removed.Scope == scopeLook); err != nil {
 		WriteError(w, 503, "operator_unavailable", "The token was not revoked: the change could not be saved on the server. Check the panel's disk, then try again.")
 		return
 	}

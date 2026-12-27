@@ -32,14 +32,19 @@ export interface WebsiteLimits {
   iops?: number;
 }
 // A customer's answer has the name alone.
+// The app of an "app" website; version is the one installed, and the app
+// updates itself since.
+export interface WebsiteApp { id: string; name: string; version: string }
 export interface WebsitePlan { id?: string; name: string; standing?: "same" | "earlier" | "own" }
 export interface Website {
   account_id: string;
   username: string;
   domain: string;
   // What the wizard made. A PHP site has no WordPress: its
-  // wordpress_version and admin_url are empty.
-  kind: "wordpress" | "php";
+  // wordpress_version and admin_url are empty. An "app" website runs the
+  // app named in app.
+  kind: "wordpress" | "php" | "app";
+  app?: WebsiteApp;
   // "active", "suspended", "recovery_required" or "partly_deleted" (a delete
   // removed the hosting account but not yet the database) today; any other
   // word is shown as unknown.
@@ -200,14 +205,25 @@ function webURL(v: unknown): v is string {
   try { const url = new URL(v); return url.protocol === "http:" || url.protocol === "https:"; } catch { return false; }
 }
 
+function parseWebsiteApp(v: unknown): WebsiteApp | undefined {
+  if (!object(v) || !text(v.id) || !/^[a-z]{1,32}$/.test(v.id) || !shortText(v.name, 40) || !v.name || !shortText(v.version, 40)) return undefined;
+  return { id: v.id, name: v.name, version: v.version };
+}
+
+// What a website is, in one or two words.
+export const websiteKindName = (site: Pick<Website, "kind" | "app">) => site.app?.name ?? (site.kind === "php" ? "PHP" : "WordPress");
+
 export function parseWebsite(v: unknown): Website | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !text(v.username) || !/^[a-z][a-z0-9_]{2,31}$/.test(v.username)) return undefined;
   if (!shortText(v.domain, 253) || !v.domain || !text(v.state) || !/^[a-z_]{1,40}$/.test(v.state)) return undefined;
   const https = v.https;
   if (!object(https) || typeof https.on !== "boolean" || !(https.not_after === "" || date(https.not_after)) || !(https.source === undefined || https.source === "copied") || !(https.temporary === undefined || typeof https.temporary === "boolean")) return undefined;
-  if (v.kind !== "wordpress" && v.kind !== "php") return undefined;
+  if (v.kind !== "wordpress" && v.kind !== "php" && v.kind !== "app") return undefined;
+  const app = v.kind === "app" ? parseWebsiteApp(v.app) : undefined;
+  if ((v.kind === "app") !== Boolean(app)) return undefined;
   if (!shortText(v.php_version, 10) || !shortText(v.wordpress_version, 40) || !webURL(v.url) || !date(v.created_at)) return undefined;
-  if (v.kind === "wordpress" ? !webURL(v.admin_url) : v.admin_url !== "" || v.wordpress_version !== "") return undefined;
+  if (v.kind === "php" ? v.admin_url !== "" : !webURL(v.admin_url)) return undefined;
+  if (v.kind !== "wordpress" && v.wordpress_version !== "") return undefined;
   if (!Number.isSafeInteger(v.revision) || (v.revision as number) < 1 || typeof v.site_folder_changed !== "boolean") return undefined;
   const limits = v.limits === undefined ? undefined : parseLimits(v.limits);
   if (v.limits !== undefined && !limits) return undefined;
@@ -228,7 +244,7 @@ export function parseWebsite(v: unknown): Website | undefined {
   const atLimit = v.at_limit as { cpu?: unknown; memory?: unknown; server_memory?: unknown } | null | undefined;
   if (atLimit !== undefined && (typeof atLimit !== "object" || atLimit === null || typeof atLimit.cpu !== "boolean" || typeof atLimit.memory !== "boolean" || typeof atLimit.server_memory !== "boolean")) return undefined;
   return {
-    account_id: v.account_id, username: v.username, domain: v.domain, kind: v.kind, state: v.state,
+    account_id: v.account_id, username: v.username, domain: v.domain, kind: v.kind, ...(app ? { app } : {}), state: v.state,
     https: { on: https.on, not_after: https.not_after as string, ...(https.source === "copied" ? { source: "copied" as const } : {}), ...(https.temporary === true ? { temporary: true as const } : {}) },
     ...(typeof v.always_https === "boolean" ? { always_https: v.always_https } : {}),
     php_version: v.php_version, wordpress_version: v.wordpress_version, url: v.url, admin_url: v.admin_url as string, created_at: v.created_at,

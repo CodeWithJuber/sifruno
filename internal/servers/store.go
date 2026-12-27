@@ -197,7 +197,13 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir}, nil
+	s := &Store{dir: dir}
+	// What a stop in the middle of a write left behind: it holds tokens.
+	left, _ := filepath.Glob(s.Path() + ".tmp-*")
+	for _, path := range left {
+		_ = os.Remove(path)
+	}
+	return s, nil
 }
 
 // Path is the file, for an admin's Technical details.

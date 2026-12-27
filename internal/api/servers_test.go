@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"sifruno/internal/activitylog"
 	"sifruno/internal/operator"
@@ -143,6 +145,26 @@ func TestServersPageReadsAnotherPanel(t *testing.T) {
 	for _, path := range []string{serversPath, serverReadingsPath} {
 		if w := do("GET", path, nil, ""); w.Code != 503 {
 			t.Errorf("damaged list at %s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+}
+
+// Servers with a kept answer beside servers that fail at once: under the race
+// detector, or often enough, a write outside the lock stops the program.
+func TestServerCacheKeepsAndAsksTogether(t *testing.T) {
+	c := &serverCache{}
+	list := []servers.Server{}
+	for i := range servers.MaxServers {
+		list = append(list, servers.Server{ID: strconv.Itoa(i), Address: "https://127.0.0.1:1", Token: "x"})
+	}
+	for round := range 200 {
+		for i := range len(list) / 2 {
+			list[i].Token = strconv.Itoa(round)
+		}
+		for i, got := range c.read(t.Context(), &servers.Client{}, list, time.Now) {
+			if got.ID != list[i].ID || got.Problem == nil {
+				t.Fatalf("round %d: %+v", round, got)
+			}
 		}
 	}
 }

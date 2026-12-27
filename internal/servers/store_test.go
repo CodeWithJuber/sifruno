@@ -126,3 +126,29 @@ func TestStore(t *testing.T) {
 		}
 	}
 }
+
+// A write the panel was stopped in leaves its file with the tokens; the next
+// start takes it away and nothing else.
+func TestOpenRemovesAHalfWrittenFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "servers")
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Add(Change{Address: "https://one.example.com", Token: &testToken}, 0); err != nil {
+		t.Fatal(err)
+	}
+	left := s.Path() + ".tmp-123"
+	if err := os.WriteFile(left, []byte(testToken), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("it is still there: %v", err)
+	}
+	if got, err := s.Read(); err != nil || len(got.Servers) != 1 {
+		t.Errorf("the list: %v", err)
+	}
+}

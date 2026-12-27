@@ -124,7 +124,9 @@ func (c *serverCache) read(ctx context.Context, client *servers.Client, list []s
 	for _, server := range list {
 		kept, found := c.kept[server.ID]
 		if found && kept.server.Address == server.Address && kept.server.Token == server.Token && now().Sub(kept.at) < serverAskEvery {
+			mu.Lock() // those asked before this one may be answering
 			next[server.ID] = kept
+			mu.Unlock()
 			continue
 		}
 		wait.Go(func() {

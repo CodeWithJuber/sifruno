@@ -782,6 +782,18 @@ In pictures: [before signing](dnssec-vm/sign-dialog-desktop.webp), [the old host
 
 Not run: a real registrar and a public domain, resolvers of internet providers, the page in a browser on the VM, and going back to an older release with a signed zone.
 
+## An app in a container, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh container` on the same VM, at commit `8dd314b`, SELinux enforcing, with Chromium on the panel's real pages, light and dark, both directions, at 1440 and 390 px. [An image that does not exist](container-vm/1440-light-ltr-no-such-image.webp) and an app on another port left the website as it was, and the page said why. Then a small Node app from Docker Hub's `node:24-alpine` [ran](container-vm/1440-light-ltr-running.webp) and answered at the website's domain: over the website's certificate, with a WebSocket and an upload of 100 MB, and with the visitor's real address, not the one the visitor claimed. The customer [saw it](container-vm/390-dark-rtl-customer.webp) and could change nothing.
+
+It ran as the website's own user in its slice, under its memory limit, with no capability, no way to gain any, a system call filter and SELinux. It wrote to `/data` and `/tmp` alone, opened no port of the server, and did not reach MariaDB or phpMyAdmin there. [A variable's value](container-vm/1440-light-ltr-change.webp) (covered in the picture) was in one file that only root reads, and found nowhere else on the server. Another website's PHP and its `.htaccess` got nothing of the app: 21 guessed names of it all failed, where its true name, given as a check, worked.
+
+It came back after `kill -9` and after a restart of the VM. With the web server's config as a release from before containers writes it, the app no longer had the domain, and had it again once this broker had started. A program of the website's own then held the app with `ptrace` and never let go: the suspend took about 40 seconds and left nothing running or mounted, and so did a delete. **Back to PHP** showed `public_html` again. 85 checks passed, none failed: [transcript](container-vm/transcript.txt).
+
+Tried apart from this script, without a saved transcript: a terminal and an app on one website, where stopping the app left the terminal and a suspend or a delete ended both; the broker killed in the middle of a first setup, a change and a removal, where the next one left the website as it was or finished the removal; and an app that kept ending, given up with a limit shorter than the real half hour, which came back with Start.
+
+Not run: images other than Node's, `ghcr.io` and `quay.io`, a real `install.sh --containers`, release 0.7.0 itself after this one, a disk full below the website's limit, a processor other than x86-64, and browsers other than Chromium.
+
 ## A terminal on a website, on the dev VM
 
 Run 2026-12-27 with `scripts/devvm/proof.sh terminal` on the same VM, at commit `b121d48`, SELinux enforcing, with Chromium on the panel's real pages. Terminals were off until an admin turned them on in Settings. The shell then ran as the website's own user with no capabilities and no way to gain any, in the website's folder, with its PHP version and within its limits: a fork bomb never got past 40 processes, and the panel and another website went on answering. The shell could read neither another website's files, the panel's access key, the broker's records, `/etc/shadow` nor the broker's socket. A customer, a reseller, an API token, nobody's session and an admin viewing the panel as a customer were refused on all six routes, and another admin could not read, type in or end it.

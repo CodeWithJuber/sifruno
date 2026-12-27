@@ -1,0 +1,168 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:33195 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Two websites, one with a customer
+podman-5.8.5-6.el9_9.x86_64 passt-0^20260728.gf8df3f1-1.el9.x86_64 crun-1.29.1-1.el9.x86_64 openlitespeed-1.9.6-2.el9.x86_64
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl95582.proof.test is made
+PASS  the website other-cl95582.proof.test is made
+PASS  the admin makes a login for the customer
+PASS  the website has a page of its own
+PASS  the app's program is put into app-data in the file manager
+
+## 2. The form, and an image that does not exist
+PASS  the admin signs in
+PASS  not-set-up: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  an empty form says what is missing
+PASS  an image from another place is not taken, and the form says from where
+  The app was not started. docker.io has no image docker.io/library/node:this-tag-does-not-exist, or it is a private one. The website still shows its own files. Compare the name and the part after the colon with the image's page. A private image cannot be used.
+PASS  an image that does not exist: the page says so, and the website stays as it is
+PASS  no-such-image: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  and nothing of it is left on the server
+
+## 3. A Node app from Docker Hub
+PASS  the page says what the server is at
+PASS  starting: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the app runs
+  it took 195 seconds
+PASS  the website's domain shows it instead of public_html
+PASS  the page shows its last lines
+PASS  running: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the server's answer has the variables' names and no value
+
+## 4. What it runs as, and what it reaches
+  app: uid 20000 cgroup /user.slice/user-20000.slice/sifruno-app-20000.service
+  rights: CapEff: 0000000000000000 CapBnd: 0000000000000000 NoNewPrivs: 1 Seccomp: 2
+  selinux: system_u:system_r:container_t:s0:c32,c551 Enforcing
+  limits: 1073741824 of 1073741824 bytes
+  server's own: 2 of 2 listen on the server's 127.0.0.1
+  opened: 0 ports of the server
+  socket: lswrkr 600, web server runs as lswrkr
+  image: 171 MB in the home, owned by others: 0
+  lingering: 0, user managers: 0
+PASS  it runs as the website's user, in its slice, without a user session
+PASS  with no capability, no new privileges, a system call filter and SELinux on
+PASS  under the website's own memory limit
+PASS  no port of the server is opened, and only the web server's user may open its socket
+PASS  its image is in the website's home, and every file there is the website's
+  {"app":"node v24.24.0","version":"one","started":"1798395877658","path":"/look","x-forwarded-for":"","x-forwarded-proto":"http","key":"(compared)","memory":1073741824,"uids":"1 1","writes":{"/x":"EROFS","/usr/x":"EROFS","/tmp/x":"yes","/data/x":"yes"},"reaches":{"3306":"ECONNREFUSED","8090":"ECONNREFUSED","own":"HTTP 200"}}
+PASS  it gets the variable's value
+PASS  it has one user, and writes to /data and /tmp alone
+PASS  it reaches itself on 127.0.0.1, and not the server's MariaDB or phpMyAdmin there, which do listen
+  the root-only file: yes, root 600, folder root 700
+  the app's record: no
+  the unit files: no in 3
+  the accounts' database: no
+  the web server's config and logs: no
+  the panel's state and log: no in 40
+  the journal: no in 6161
+  the programs' arguments: no in 538
+  the image's folder: no
+PASS  the variable's value is in the broker's root-only file, and found nowhere else on the server
+
+## 5. Another website of the server tries to reach it
+PASS  it gets a page that tries
+  {"its own file":"YES","the server's web port":"YES","the app's socket":"no","the app's port":"no","the website's home":"no","its app-data":"no","its image":"no","the variables given to the app":"no","the environment of its process":"no","its root folder":"no","the broker's record":"no","the app's journal":"no","a signal to it":"no"}
+PASS  its PHP reads its own file and reaches the web port, so it can try
+PASS  and gets nothing of the app: not its socket, port, files, variables, process, record or log
+  with the app's true name, before: reached yes
+    refused 500 http://d697430e79b2cf7f9d149d4b05b0e71e
+    refused 500 http://sifruno-d697430e79b2cf7f9d149d4b05b0e71e
+    refused 500 http://ud697430e79b2cf7f9d149d4b05b0e71e
+    refused 500 http://sifruno-ud697430e79b2cf7f9d149d4b05b0e71e
+    refused 500 http://sifruno-ud697430e79b2cf7f9d149d4b05b0e71
+    refused 500 http://20000
+    refused 500 http://cl95582
+    refused 500 http://sifruno-cl95582
+    refused 500 http://sifruno-app-20000
+    refused 500 http://sifruno-app-20000.service
+    refused 500 http://sifruno-app-20000.socket
+    refused 500 http://sifruno-app-web-20000
+    refused 500 http://run/sifruno-apps/20000.sock
+    refused 500 http://uds://run/sifruno-apps/20000.sock
+    refused 500 uds://run/sifruno-apps/20000.sock
+    refused 500 unix:/run/sifruno-apps/20000.sock|http://localhost
+    refused 500 http://127.0.0.1:3000
+    refused 500 http://localhost:3000
+    closed  000 ws://sifruno-d697430e79b2cf7f9d149d4b05b0e71e
+    closed  000 ws://run/sifruno-apps/20000.sock
+    closed  000 ws://127.0.0.1:3000
+  guesses: 21, tried: 21, reached: 0
+  with the app's true name, after: reached yes
+  the true name: in 0 unit files, 0 journal lines, 0 of the 1568 files a website can read
+PASS  its .htaccess reaches the app by none of the names it could guess, and would by the true one
+PASS  the true name is in no unit file, no line of the journal, and no file a website can read
+
+## 6. The website's own certificate
+PASS  a certificate is installed
+PASS  the app answers over it, and knows that it is https
+PASS  http goes to https
+PASS  a WebSocket opens over https and answers
+PASS  100 MB go up
+PASS  the app gets the visitor's address, and not the one the visitor claims
+PASS  another domain of the website shows the app too, and the first one goes on
+PASS  with a new certificate for both, both answer over https
+PASS  without Always use HTTPS the app answers over http
+
+## 7. The customer sees it and changes nothing
+PASS  the customer sees that it runs and its last lines
+PASS  and no command, variable or button
+PASS  customer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  a customer's request to stop it is refused, and another website's app is not found
+
+## 8. Stop, start, change, the newest image
+PASS  stopped: visitors get an error, not public_html, and no process is left
+PASS  stopped: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  Get the newest leaves a stopped app stopped
+PASS  started: the app answers
+PASS  change: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  a changed variable is there, and one left alone keeps its value
+PASS  Get the newest says that it has it
+
+## 9. A change that does not work
+  The app was not started. The app runs, but nothing in it listens on port 3001. The website still shows the app as it was before. It listens on port 8123. Enter that port, then start it again.
+PASS  the page says which port the app does listen on
+PASS  and the website still shows the app as it was
+
+## 10. It ends by itself, and is killed
+PASS  ended by itself: the server starts it again
+  6 processes ended with kill -9
+PASS  killed: it comes back
+
+## 11. Suspended against its will, resumed, and a restart of the server
+  held: MainThread 7/7, catatonit 1/1, conmon 1/1, pasta.avx2 1/1, podman-init 1/1, systemd-socket- 2/2
+PASS  a program of the website holds the app and the way to it
+  suspended in 36 seconds
+PASS  the admin suspends the website all the same
+PASS  suspended: nothing of the app runs or is mounted, and visitors get the error page
+PASS  a suspended website's app cannot be started
+PASS  the admin resumes it
+PASS  resumed: the app answers
+  the VM is up again
+PASS  after a restart of the server the app is back, before the panel or its helper runs
+PASS  a web server config without the app, as an older release writes it, takes the domain away from it
+  PASS  the broker runs
+  PASS  the panel answers on 127.0.0.1:33195
+PASS  with this release's helper back the domain is the app's again, and the app went on
+
+## 12. Back to PHP, and a deleted website
+PASS  back-to-php: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the website shows public_html again
+PASS  nothing of the app is left but app-data
+PASS  an app is set up again
+  held: MainThread 7/7, catatonit 1/1, conmon 1/1, pasta.avx2 1/1, podman-init 1/1, systemd-socket- 2/2
+PASS  a program of the website holds the app and the way to it again
+PASS  the website is deleted all the same
+PASS  nothing of it is left running, mounted or on the disk
+PASS  Activity has each change, the refused ones too
+PASS  and no value of a variable
+PASS  no page reports a script error
+
+all checks passed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

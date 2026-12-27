@@ -814,9 +814,17 @@ func folderPaths(folders []hostaccounts.MigrationFolder) string {
 	return clip(strings.Join(parts, "; "))
 }
 
+// mailHostName says why a website cannot have the mail server's own name.
+func mailHostName(domain string) string {
+	return domain + " is the name of this server's mail server, where people sign in to webmail, so no website here can have it. Nothing was made."
+}
+
 func (j *run) migrateAccount(ctx context.Context) (string, *stepError) {
 	a, err := j.runner.accounts.Create(ctx, hostaccounts.CreateInput{Username: j.job.Username, Domain: j.job.Domain, Reason: migrateReason}, j.actor)
 	if err != nil {
+		if errors.Is(err, hostaccounts.ErrMailHostName) {
+			return "", &stepError{why: mailHostName(j.job.Domain), next: "Move another website, or leave this one where it is.", technical: j.technical(err)}
+		}
 		if errors.Is(err, hostaccounts.ErrConflict) {
 			return "", &stepError{why: "This server already has an account named " + j.job.Username + " or one for " + j.job.Domain + ".", next: "Remove it first, or move another website.", technical: j.technical(err)}
 		}

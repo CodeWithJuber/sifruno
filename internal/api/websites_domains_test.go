@@ -25,6 +25,8 @@ type domainsBroker struct {
 	sets map[string]hostaccounts.SiteDomains
 	// readErr fails the read of a site's set.
 	readErr error
+	// webmailHost is the name the broker keeps for webmail.
+	webmailHost string
 }
 
 func (b *domainsBroker) SiteDomains(_ context.Context, id string) (hostaccounts.SiteDomainsResult, error) {
@@ -52,6 +54,9 @@ func (b *domainsBroker) SetSiteDomains(_ context.Context, id string, in hostacco
 		for _, alias := range in.Aliases {
 			if a.ID != id && sameHost(a, alias) {
 				return hostaccounts.SiteDomainsResult{}, hostaccounts.ErrDomainTaken
+			}
+			if alias == b.webmailHost {
+				return hostaccounts.SiteDomainsResult{}, hostaccounts.ErrMailHostName
 			}
 		}
 	}
@@ -232,8 +237,15 @@ func TestWebsiteDomainAddAndRemove(t *testing.T) {
 		}
 	}
 	_ = other
+	// The mail server's name, which this panel was not told and the broker
+	// was.
+	broker.webmailHost = "mail.example.org"
+	w := websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "mail.example.org", "expected_revision": site.Revision}, cookie, csrf)
+	if w.Code != 422 || problemDetail(t, w) != panelHostTaken {
+		t.Errorf("the mail server's name: %d %s", w.Code, w.Body.String())
+	}
 	// A stale page changes nothing.
-	w := websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "shop.example.com", "expected_revision": site.Revision - 1}, cookie, csrf)
+	w = websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "shop.example.com", "expected_revision": site.Revision - 1}, cookie, csrf)
 	if w.Code != 409 || problemDetail(t, w) != websiteStale {
 		t.Fatalf("stale: %d %s", w.Code, w.Body.String())
 	}

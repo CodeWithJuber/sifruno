@@ -244,6 +244,20 @@ func TestWebsiteEmailWebmailURL(t *testing.T) {
 	}
 }
 
+type listFails struct{ hostaccounts.Service }
+
+func (listFails) List(context.Context) ([]hostaccounts.Account, error) {
+	return nil, hostaccounts.ErrUnavailable
+}
+
+// While the panel cannot tell whose the name is, it shows no link.
+func TestWebsiteEmailWebmailURLWithoutTheList(t *testing.T) {
+	o := Options{Webmail: true, MailHost: "mail.host.test", Accounts: listFails{}}
+	if got := webmailURL(context.Background(), o, hostaccounts.EmailDomain{Hosted: true, MailHost: "mail.host.test"}); got != "" {
+		t.Fatal(got)
+	}
+}
+
 func TestEmailDNSPlan(t *testing.T) {
 	for there, want := range map[string]string{
 		"v=spf1 mx -all":                          "",

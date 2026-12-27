@@ -155,7 +155,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
         </dd>
       </dl>
       <p className="text-sm text-muted-foreground">If your mail program warns about the server's certificate, do not accept it; {view === "customer" ? `tell ${hostName ?? "your host"}.` : "the server may not have a certificate for this name yet."}</p>
-      {email.webmail_url && <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="email-webmail">Mail can also be read in the browser at <a href={email.webmail_url} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-4 hover:underline">{email.webmail_url}<span className="sr-only"> (opens in a new tab)</span></a>, with the full address and the mailbox's password.</p>}
+      {email.live && email.webmail_url && <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="email-webmail">Mail can also be read in the browser at <a href={email.webmail_url} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-4 hover:underline">{email.webmail_url}<span className="sr-only"> (opens in a new tab)</span></a>, with the full address and the mailbox's password.</p>}
     </section>}
 
     {!off && <Alert variant="info" data-testid="email-arrival">

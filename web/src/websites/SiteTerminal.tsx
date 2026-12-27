@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
-import { closeTerminal, endedWords, getSetting, openTerminal, quietWords, readRoute, saveRoute, showTerminal, terminalsSection, typeInTerminal, unanswered, whatFailed } from "@/lib/terminal-api";
+import { closeTerminal, droppedWords, endedWords, getSetting, openTerminal, quietWords, readRoute, saveRoute, showTerminal, TerminalError, terminalsSection, typeInTerminal, unanswered, whatFailed } from "@/lib/terminal-api";
 import type { TerminalSetting } from "@/lib/terminal-api";
 import { FrameReader, Typing } from "@/lib/terminal-wire";
 import type { Website } from "@/lib/websites-api";
@@ -42,11 +42,12 @@ export function SiteTerminal({ site }: { site: Website }) {
 
   const start = () => { setEnd(undefined); setVisit((n) => n + 1); };
   const ended = useCallback((how: End) => { setEnd(how); }, []);
-  // Back to the button, unless the person has gone on to something else.
+  // Back to the button, unless the person has gone on to something else. The
+  // shell puts a lost focus on the page's main region.
   useEffect(() => {
     if (!end) return;
     const active = document.activeElement;
-    if (!active || active === document.body || boxRef.current?.contains(active)) openRef.current?.focus();
+    if (!active || active === document.body || active.id === "panel-main" || boxRef.current?.contains(active)) openRef.current?.focus();
   }, [end]);
 
   return <section className={`${panel} flex flex-col gap-4 p-4 md:p-5`} aria-labelledby="site-terminal-heading" data-testid="site-terminal" data-phase={open ? "open" : end ? "ended" : "closed"}>
@@ -109,6 +110,7 @@ function OpenTerminal({ site, onEnd }: { site: Website; onEnd: (end: End) => voi
   const rootRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLButtonElement>(null);
+  const noteRef = useRef<HTMLParagraphElement>(null);
   const screen = useRef<TerminalScreen>(undefined);
   const typing = useRef<Typing>(undefined);
   const id = useRef("");
@@ -121,6 +123,9 @@ function OpenTerminal({ site, onEnd }: { site: Website; onEnd: (end: End) => voi
     const page = new AbortController();
     let done = false;
     let shownYet = false;
+    let behind = false;
+    // When the page last said that something was dropped.
+    let toldAt = -Infinity;
     const finish = (end: Omit<End, "shown">) => {
       if (done || page.signal.aborted) return;
       done = true;
@@ -136,7 +141,12 @@ function OpenTerminal({ site, onEnd }: { site: Website; onEnd: (end: End) => voi
       if (page.signal.aborted) return;
       const shown = openScreen(host, {
         label: `Terminal of ${domain}`, describedBy: `${ids}-leave`,
-        onType: (bytes) => { setNote(typing.current?.type(bytes) === false ? "That is too much to paste, so nothing of it was typed. Upload it as a file on the Files tab instead." : ""); },
+        onType: (bytes) => {
+          if (typing.current?.type(bytes) === false) setNote("That is too much to paste, so nothing of it was typed. Upload it as a file on the Files tab instead.");
+          // A key already on its way does not take away what was just said.
+          else if (performance.now() - toldAt > 2000) setNote("");
+        },
+        onAnswer: (bytes) => typing.current?.answer(bytes),
         onResize: (columns, rows) => typing.current?.resize(columns, rows),
         onLeave: () => endRef.current?.focus(),
       });
@@ -144,7 +154,16 @@ function OpenTerminal({ site, onEnd }: { site: Website; onEnd: (end: End) => voi
       const size = shown.size();
       const opened = await openTerminal(accountId, size, csrf.current, page.signal);
       id.current = opened;
-      const sender = new Typing({ send: (input) => typeInTerminal(accountId, opened, input, csrf.current, page.signal), unanswered, failed: (error) => { fail(error, whatFailed.type); } });
+      const sender = new Typing({
+        send: (input) => typeInTerminal(accountId, opened, input, csrf.current, page.signal), unanswered,
+        failed: (error) => {
+          if (!(error instanceof TerminalError && error.status === 404)) { fail(error, whatFailed.type); return; }
+          // It has ended, and the last frame says why. A page that is far
+          // behind with what the terminal showed leaves out the rest of that.
+          window.setTimeout(() => { behind = true; }, 1000);
+          window.setTimeout(() => { fail(error, whatFailed.type); }, 10000);
+        },
+      });
       typing.current = sender;
       const reader = await showTerminal(accountId, opened, page.signal);
       shownYet = true;
@@ -157,8 +176,9 @@ function OpenTerminal({ site, onEnd }: { site: Website; onEnd: (end: End) => voi
         const { value, done: over } = await reader.read();
         if (over) break;
         for (const frame of frames.push(value)) {
-          if (frame.kind === "shown") await shown.show(frame.bytes);
+          if (frame.kind === "shown") { if (!behind) await shown.show(frame.bytes); }
           else if (frame.kind === "quiet") setQuiet(frame.seconds);
+          else if (frame.kind === "dropped") { sender.dropped(); toldAt = performance.now(); setNote(droppedWords); }
           else { finish({ words: endedWords(frame) }); return; }
         }
       }
@@ -185,6 +205,9 @@ function OpenTerminal({ site, onEnd }: { site: Website; onEnd: (end: End) => voi
     const root = rootRef.current;
     if (phase === "open" && root) root.scrollIntoView({ block: root.offsetHeight > window.innerHeight - 96 ? "start" : "nearest" });
   }, [phase]);
+
+  // What the page has to say is below the terminal, and may be below the window.
+  useEffect(() => { if (note) noteRef.current?.scrollIntoView({ block: "nearest" }); }, [note]);
 
   const press = (keys: string) => { typing.current?.type(new TextEncoder().encode(keys)); };
   const copy = async () => {
@@ -234,6 +257,6 @@ function OpenTerminal({ site, onEnd }: { site: Website; onEnd: (end: End) => voi
         <Button ref={endRef} variant="outline" size="sm" onClick={() => void stop()} data-testid="terminal-end"><CircleStop data-icon="inline-start" aria-hidden="true" />End terminal</Button>
       </div>
     </>}
-    <p role="status" className="text-sm text-foreground empty:hidden" data-testid="terminal-note">{note}</p>
+    <p ref={noteRef} role="status" className="max-w-prose scroll-mb-4 text-sm text-foreground empty:hidden" data-testid="terminal-note">{note}</p>
   </div>;
 }

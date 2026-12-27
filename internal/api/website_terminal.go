@@ -69,6 +69,8 @@ type TerminalOpened struct {
 type TerminalInputBody struct {
 	Sequence uint64 `json:"sequence" doc:"1 for the terminal's first input, and one more for each after it. The same number again is typed once."`
 	Data     string `json:"data" doc:"What was typed or pasted, in base64, at most 16 KiB of it."`
+	Pressed  bool   `json:"pressed" doc:"Whether a person typed or pasted any of data. What the page answers a program by itself does not keep the terminal open."`
+	Resume   bool   `json:"resume" doc:"True once after the output said that a program did not take what was typed: nothing typed before that follows, so data is typed again."`
 	Columns  int    `json:"columns" doc:"The new width when the size changed, else 0; rows the same."`
 	Rows     int    `json:"rows"`
 }
@@ -119,7 +121,7 @@ var terminalPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/term
 var terminalFields = map[string][]wizardField{
 	"setting": {{name: "on", flag: true}, {name: "expected_revision", whole: true}},
 	"open":    {{name: "columns", whole: true}, {name: "rows", whole: true}},
-	"input":   {{name: "sequence", whole: true}, {name: "data"}, {name: "columns", whole: true}, {name: "rows", whole: true}},
+	"input":   {{name: "sequence", whole: true}, {name: "data"}, {name: "pressed", flag: true}, {name: "resume", flag: true}, {name: "columns", whole: true}, {name: "rows", whole: true}},
 	"close":   {},
 }
 
@@ -200,6 +202,11 @@ func RecordTerminalEnd(store *activitylog.Store) func(siteterminal.Opened, strin
 	}
 }
 
+func terminalInput(b TerminalInputBody) (siteterminal.Input, error) {
+	data, err := base64.StdEncoding.DecodeString(b.Data)
+	return siteterminal.Input{Sequence: b.Sequence, Data: data, Pressed: b.Pressed, Resume: b.Resume, Columns: b.Columns, Rows: b.Rows}, err
+}
+
 func registerWebsiteTerminals(mux *routeMux, a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "get-website-terminals", Method: http.MethodGet, Path: terminalSettingPath, SkipValidateParams: true,
 		Summary:     "Whether admins may open a terminal on a website",
@@ -274,7 +281,7 @@ func registerWebsiteTerminals(mux *routeMux, a huma.API, o Options) {
 		})
 	huma.Register(a, huma.Operation{OperationID: "type-in-website-terminal", Method: http.MethodPost, Path: terminalBase + "/{terminal_id}/input", DefaultStatus: http.StatusNoContent, MaxBodyBytes: terminalBody, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Type in a terminal",
-		Description: "The session that opened the terminal only, with Origin and the CSRF header. One input at a time, numbered from 1. Nothing of it is kept or logged."},
+		Description: "The session that opened the terminal only, with Origin and the CSRF header. One input at a time, numbered from 1. When a program takes nothing for 5 seconds, the rest of the input and what the program had not read are thrown away, the output says so, and nothing more is typed until an input with resume. Nothing of it is kept or logged."},
 		func(ctx context.Context, in *terminalTypeInput) (*struct{}, error) {
 			p, err := terminalAdmin(ctx)
 			if err != nil {
@@ -283,12 +290,11 @@ func registerWebsiteTerminals(mux *routeMux, a huma.API, o Options) {
 			if o.Terminals == nil {
 				return nil, huma.Error503ServiceUnavailable(terminalNotSetUp)
 			}
-			data, err := base64.StdEncoding.DecodeString(in.Body.Data)
+			input, err := terminalInput(in.Body)
 			if err != nil {
 				return nil, huma.Error422UnprocessableEntity(terminalBadInput)
 			}
-			err = o.Terminals.Type(siteterminal.Ref{ID: in.TerminalID, AccountID: in.AccountID, Session: p.Session}, siteterminal.Input{Sequence: in.Body.Sequence, Data: data, Columns: in.Body.Columns, Rows: in.Body.Rows})
-			return nil, terminalError(err)
+			return nil, terminalError(o.Terminals.Type(siteterminal.Ref{ID: in.TerminalID, AccountID: in.AccountID, Session: p.Session}, input))
 		})
 	huma.Register(a, huma.Operation{OperationID: "close-website-terminal", Method: http.MethodPost, Path: terminalBase + "/{terminal_id}/close", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "End a terminal",

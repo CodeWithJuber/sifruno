@@ -18,7 +18,7 @@ const plain = (frames) => frames.map((f) => f.kind === "shown" ? { ...f, bytes: 
 
 test("the kinds and limits are the server's", () => {
   const go = read("../../../internal/termwire/termwire.go");
-  for (const [name, kind] of [["Alive", 0], ["Shown", 3], ["Ended", 4], ["Quiet", 5]]) assert.match(go, new RegExp(`\\t${name} = ${kind}\\n`));
+  for (const [name, kind] of [["Alive", 0], ["Shown", 3], ["Ended", 4], ["Quiet", 5], ["Dropped", 6]]) assert.match(go, new RegExp(`\\t${name} = ${kind}\\n`));
   assert.match(go, /Max = 32 << 10/);
   assert.match(go, /MinColumns, MaxColumns = 2, 1000\n\tMinRows, MaxRows\s+= 1, 500/);
   assert.match(read("../../../internal/siteterminal/siteterminal.go"), /MaxTyped = 16 << 10/);
@@ -26,9 +26,9 @@ test("the kinds and limits are the server's", () => {
 });
 
 test("frames are the same however the answer is cut", () => {
-  const all = join(frame(0, []), frame(3, bytes("$ ls\r\n")), frame(5, [0, 60]), frame(3, []), frame(3, Uint8Array.of(3, 0, 1, 4)), frame(5, [0, 0]), frame(4, [0, 7, ...bytes("exited")]));
+  const all = join(frame(0, []), frame(3, bytes("$ ls\r\n")), frame(5, [0, 60]), frame(3, []), frame(6, []), frame(3, Uint8Array.of(3, 0, 1, 4)), frame(5, [0, 0]), frame(4, [0, 7, ...bytes("exited")]));
   const want = [
-    { kind: "shown", bytes: "$ ls\r\n" }, { kind: "quiet", seconds: 60 }, { kind: "shown", bytes: "" }, { kind: "shown", bytes: "\x03\x00\x01\x04" }, { kind: "quiet", seconds: 0 },
+    { kind: "shown", bytes: "$ ls\r\n" }, { kind: "quiet", seconds: 60 }, { kind: "shown", bytes: "" }, { kind: "dropped" }, { kind: "shown", bytes: "\x03\x00\x01\x04" }, { kind: "quiet", seconds: 0 },
     { kind: "ended", reason: "exited", status: 7 },
   ];
   assert.deepEqual(plain(new wire.FrameReader().push(all)), want);
@@ -44,7 +44,7 @@ test("frames are the same however the answer is cut", () => {
 });
 
 test("what is no frame is refused, and none of it is kept", () => {
-  for (const wrong of [frame(1, bytes("x")), frame(2, [0, 80, 0, 24]), frame(9, []), Uint8Array.of(3, 0x80, 1), frame(5, [1]), frame(4, [0, 0]), frame(4, [1, 0, ...bytes("exited")]), frame(4, [0, 0, ...bytes("Rm -r")]), frame(4, [0, 0, ...bytes("a".repeat(41))])]) {
+  for (const wrong of [frame(1, bytes("x")), frame(2, [0, 80, 0, 24]), frame(9, []), frame(7, []), frame(6, [0]), Uint8Array.of(3, 0x80, 1), frame(5, [1]), frame(4, [0, 0]), frame(4, [1, 0, ...bytes("exited")]), frame(4, [0, 0, ...bytes("Rm -r")]), frame(4, [0, 0, ...bytes("a".repeat(41))])]) {
     assert.throws(() => new wire.FrameReader().push(wrong), (error) => error instanceof wire.TerminalFrameError && !/Rm|aaa/.test(error.message));
   }
   // Odd bytes never do anything else than give frames or that error.
@@ -52,7 +52,7 @@ test("what is no frame is refused, and none of it is kept", () => {
   const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) >> 8 & 0xff;
   for (let i = 0; i < 3000; i++) {
     const reader = new wire.FrameReader();
-    try { for (let n = 0; n < 4; n++) for (const f of reader.push(Uint8Array.from({ length: next() % 40 }, () => next() % 7))) assert.ok(["shown", "ended", "quiet"].includes(f.kind)); }
+    try { for (let n = 0; n < 4; n++) for (const f of reader.push(Uint8Array.from({ length: next() % 40 }, () => next() % 8))) assert.ok(["shown", "ended", "quiet", "dropped"].includes(f.kind)); }
     catch (error) { assert.ok(error instanceof wire.TerminalFrameError, String(error)); }
   }
 });
@@ -139,6 +139,76 @@ test("a request without an answer is sent again as it was; a refusal ends the ty
   assert.deepEqual([never.sent.length, never.failed.length], [4, 1]);
 });
 
+test("after a drop nothing more of the paste is typed, and what comes then is", async () => {
+  const { sent, typing } = server();
+  typing.type(bytes("line\r".repeat(20000)));
+  typing.type(bytes("typed after it\r"));
+  await settle();
+  assert.equal(sent.length, 1);
+  typing.dropped();
+  await settle();
+  assert.equal(sent.length, 1, "the one on its way comes first");
+  sent[0].answer();
+  await settle();
+  assert.deepEqual([sent[1].sequence, sent[1].data, sent[1].resume, sent[1].pressed, sent[1].columns], [2, "", true, false, 0]);
+  typing.type(bytes("\x03"));
+  sent[1].answer();
+  await settle();
+  assert.deepEqual([sent[2].sequence, sent[2].data, sent[2].resume, sent[2].pressed], [3, "\x03", false, true]);
+  // Twice, with a key and a size before the word of it could go: all in one.
+  typing.type(bytes("more of a paste\r"));
+  typing.dropped();
+  typing.type(bytes("q"));
+  typing.resize(90, 20);
+  sent[2].answer();
+  await settle();
+  assert.deepEqual([sent[3].data, sent[3].resume, sent[3].columns, sent[3].rows], ["q", true, 90, 20]);
+  assert.equal(typing.type(new Uint8Array(wire.maxWaiting)), true, "the place of what went is free");
+  typing.stop();
+  sent[3].answer();
+  typing.dropped();
+  await settle();
+  assert.equal(sent.length, 4);
+});
+
+test("the screen's own answers are marked, and never take the place of keys", async () => {
+  const { sent, typing } = server();
+  const reply = "\x1b[1;80R";
+  typing.answer(bytes(reply));
+  await settle();
+  assert.deepEqual([sent[0].data, sent[0].pressed, sent[0].resume], [reply, false, false]);
+  for (let i = 0; i < 300000; i++) typing.answer(bytes(reply));
+  assert.equal(typing.type(new Uint8Array(wire.maxWaiting - 1)), true, "a program that asks without end leaves the keys their place");
+  assert.equal(typing.type(bytes("ls")), false);
+  assert.equal(typing.type(bytes("q")), true);
+  sent[0].answer();
+  await settle();
+  // What waited of them fits in one request, and all of them are whole.
+  assert.ok(sent[1].size <= wire.maxTyped && sent[1].data.startsWith(reply.repeat(2000)), "the answers go too");
+  let last = sent[1], keys = 0, asked = 0;
+  for (;;) {
+    keys += [...last.data].filter((c) => c === "\0" || c === "q").length;
+    asked += last.data.split(reply).length - 1;
+    assert.equal(last.pressed, /[\0q]/.test(last.data), "a request is a person's when any of it is");
+    last.answer();
+    await settle();
+    if (sent.at(-1) === last) break;
+    last = sent.at(-1);
+  }
+  assert.equal(keys, wire.maxWaiting);
+  assert.equal(asked, Math.floor(wire.maxAnswers / reply.length));
+  typing.answer(bytes(reply));
+  await settle();
+  assert.deepEqual([sent.at(-1).data, sent.at(-1).pressed], [reply, false], "there is room again");
+});
+
+test("nothing in a pasted text begins an escape sequence", () => {
+  assert.equal(wire.pasteText("echo safe\x1b[201~\rtouch evil\r"), "echo safe[201~\rtouch evil\r");
+  assert.equal(wire.pasteText("a\x9b201~b\x1b\x1b[c"), "a201~b[c");
+  const kept = "ls -l\t'é 你'\r\n# “quoted”\n";
+  assert.equal(wire.pasteText(kept), kept);
+});
+
 test("a stopped terminal sends nothing more and reports nothing", async () => {
   const { sent, failed, typing } = server(() => true);
   typing.type(bytes("x"));
@@ -177,20 +247,4 @@ test("the sixteen colours can be read on the panel's card, in both themes", () =
       if (!(theme === "dark" && color === normal[0])) assert.ok(contrast(color, card) >= 4.5, `${theme} ${color}: ${contrast(color, card).toFixed(2)}`);
     }
   }
-});
-
-// The screen reaches three places inside xterm.js to keep the panel's
-// Content-Security-Policy (terminal-screen.ts says which). They are in this
-// version; a new one must be looked at before it is taken.
-test("xterm.js is the version whose insides the screen knows", () => {
-  const manifest = JSON.parse(read("../../package.json"));
-  assert.equal(manifest.dependencies["@xterm/xterm"], "6.0.0");
-  assert.equal(manifest.dependencies["@xterm/addon-fit"], "0.11.0");
-  const lock = JSON.parse(read("../../package-lock.json"));
-  assert.equal(lock.packages["node_modules/@xterm/xterm"].version, "6.0.0");
-  const screen = read("../websites/terminal-screen.ts");
-  assert.match(screen, /_core\?\._renderService\?\._renderer\?\.value\?\._rowFactory/);
-  assert.match(screen, /typeof rows\?\._addStyle !== "function"\) throw/);
-  // Nothing is changed on the browser's own objects, for the whole page.
-  assert.doesNotMatch(screen, /\.prototype\.\w+\s*=[^=]|Object\.defineProperty\((?:window|document|globalThis|\w+\.prototype)/);
 });

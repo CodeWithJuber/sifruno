@@ -8,7 +8,7 @@
 // A frame: one byte that says its kind, two for its length, the content.
 const header = 3;
 const maxContent = 32 << 10;
-const kinds = { alive: 0, shown: 3, ended: 4, quiet: 5 } as const;
+const kinds = { alive: 0, shown: 3, ended: 4, quiet: 5, dropped: 6 } as const;
 // The status bytes of a shell whose exit status is not known.
 const noStatus = 0xffff;
 
@@ -17,7 +17,10 @@ export type TerminalFrame =
   // Why the terminal ended, in the server's word, and the shell's exit status.
   | { kind: "ended"; reason: string; status?: number }
   // No key was pressed for a while: the seconds left, or 0 to take it back.
-  | { kind: "quiet"; seconds: number };
+  | { kind: "quiet"; seconds: number }
+  // A program did not take what was typed: the rest of it was thrown away, and
+  // nothing is typed until Typing.dropped has answered.
+  | { kind: "dropped" };
 
 export class TerminalFrameError extends Error {}
 
@@ -57,6 +60,9 @@ function readFrame(kind: number, content: Uint8Array): TerminalFrame | undefined
     case kinds.quiet:
       if (content.length !== 2) break;
       return { kind: "quiet", seconds: (content[0]! << 8) | content[1]! };
+    case kinds.dropped:
+      if (content.length !== 0) break;
+      return { kind: "dropped" };
     case kinds.ended: {
       const reason = String.fromCharCode(...content.subarray(2, 43));
       const status = (content[0]! << 8) | content[1]!;
@@ -71,9 +77,13 @@ function readFrame(kind: number, content: Uint8Array): TerminalFrame | undefined
 
 // The most one request types, which is the server's limit (siteterminal.MaxTyped).
 export const maxTyped = 16 << 10;
-// The most that waits to be typed. More is refused as a whole, so half a paste
-// never runs.
+// The most of what a person typed that waits here. More is refused as a whole:
+// half a paste is not begun. A paste that a program stops reading in the middle
+// ends there (Typing.dropped).
 export const maxWaiting = 1 << 20;
+// The most of the screen's own answers that waits. A program can ask it for
+// something without end, and must not fill the place of the keys.
+export const maxAnswers = 16 << 10;
 // How long to wait before the same request is sent again, when no answer came.
 const waits = [300, 1000, 3000];
 
@@ -82,6 +92,11 @@ export interface TypedInput {
   // number once, so a request whose answer was lost can be sent again.
   sequence: number;
   data: Uint8Array;
+  // Whether a person typed any of it. What the screen answers a program by
+  // itself does not keep a terminal open.
+  pressed: boolean;
+  // Whether this is the first after the server dropped what was typed.
+  resume: boolean;
   // The new size, or 0 and 0 when it did not change.
   columns: number;
   rows: number;
@@ -100,8 +115,11 @@ export interface TypingOptions {
 // it is on its way goes together in the next one.
 export class Typing {
   private readonly options: TypingOptions;
-  private waiting: Uint8Array[] = [];
-  private held = 0;
+  private waiting: { bytes: Uint8Array; pressed: boolean }[] = [];
+  // How many bytes wait: a person's, and the screen's own answers.
+  private typed = 0;
+  private answers = 0;
+  private resume = false;
   private size: { columns: number; rows: number } | undefined;
   private sequence = 0;
   private busy = false;
@@ -109,14 +127,42 @@ export class Typing {
 
   constructor(options: TypingOptions) { this.options = options; }
 
-  // False when too much waits already: nothing of data is typed then.
+  // Types what a person typed or pasted. False when too much waits already:
+  // nothing of data is typed then.
   type(data: Uint8Array): boolean {
     if (this.stopped || data.length === 0) return true;
-    if (this.held + data.length > maxWaiting) return false;
-    this.waiting.push(data);
-    this.held += data.length;
-    void this.run();
+    if (this.typed + data.length > maxWaiting) return false;
+    this.typed += data.length;
+    this.add(data, true);
     return true;
+  }
+
+  // Types what the screen answers a program by itself. An answer too many is
+  // left out.
+  answer(data: Uint8Array): void {
+    if (this.stopped || data.length === 0 || this.answers + data.length > maxAnswers) return;
+    this.answers += data.length;
+    this.add(data, false);
+  }
+
+  private add(bytes: Uint8Array, pressed: boolean): void {
+    this.waiting.push({ bytes, pressed });
+    void this.run();
+  }
+
+  // The server dropped what a program did not take. What still waits here is
+  // the rest of it, so it goes too; then the server is told to type again.
+  dropped(): void {
+    if (this.stopped) return;
+    this.clear();
+    this.resume = true;
+    void this.run();
+  }
+
+  private clear(): void {
+    this.waiting = [];
+    this.typed = 0;
+    this.answers = 0;
   }
 
   // Only the newest size is sent.
@@ -128,26 +174,28 @@ export class Typing {
 
   stop(): void {
     this.stopped = true;
-    this.waiting = [];
-    this.held = 0;
+    this.clear();
     this.size = undefined;
   }
 
   private take(): TypedInput | undefined {
-    if (this.stopped || (this.held === 0 && !this.size)) return undefined;
-    const data = new Uint8Array(Math.min(this.held, maxTyped));
+    if (this.stopped || (this.waiting.length === 0 && !this.size && !this.resume)) return undefined;
+    const data = new Uint8Array(Math.min(this.typed + this.answers, maxTyped));
+    let pressed = false;
     for (let at = 0; at < data.length;) {
       const first = this.waiting[0]!;
-      const part = first.subarray(0, data.length - at);
+      const part = first.bytes.subarray(0, data.length - at);
       data.set(part, at);
       at += part.length;
-      if (part.length === first.length) this.waiting.shift(); else this.waiting[0] = first.subarray(part.length);
+      if (first.pressed) { pressed = true; this.typed -= part.length; } else this.answers -= part.length;
+      if (part.length === first.bytes.length) this.waiting.shift(); else first.bytes = first.bytes.subarray(part.length);
     }
-    this.held -= data.length;
     const { columns, rows } = this.size ?? { columns: 0, rows: 0 };
+    const resume = this.resume;
     this.size = undefined;
+    this.resume = false;
     this.sequence += 1;
-    return { sequence: this.sequence, data, columns, rows };
+    return { sequence: this.sequence, data, pressed, resume, columns, rows };
   }
 
   private async run(): Promise<void> {
@@ -179,6 +227,11 @@ export class Typing {
     }
   }
 }
+
+// Pasted text as it may be typed: without the characters that begin an escape
+// sequence. "\x1b[201~" in a copied text would end the paste for the program
+// there, and what follows would run as if a person had typed it.
+export const pasteText = (text: string): string => text.replaceAll("\x1b", "").replaceAll("\x9b", "");
 
 // ---- What a screen may be --------------------------------------------------------
 

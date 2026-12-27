@@ -270,11 +270,11 @@ func (h *Hub) find(ref Ref) (*terminal, error) {
 	return t, nil
 }
 
-// Stream gives send the terminal's frames (internal/termwire: Shown, Quiet,
-// Alive, and Ended as the last) until it ends, and ends the terminal when send
-// fails or ctx is done. An error means that send was not called. What send
-// gets is good until it returns; while it does not, nothing more is read from
-// the shell.
+// Stream gives send the terminal's frames (internal/termwire: Shown, Dropped,
+// Quiet, Alive, and Ended as the last) until it ends, and ends the terminal
+// when send fails or ctx is done. An error means that send was not called. What
+// send gets is good until it returns; while it does not, nothing more is read
+// from the shell.
 func (h *Hub) Stream(ctx context.Context, ref Ref, send func([]byte) error) error {
 	t, err := h.find(ref)
 	if err != nil {
@@ -297,6 +297,12 @@ func (h *Hub) Stream(ctx context.Context, ref Ref, send func([]byte) error) erro
 type Input struct {
 	Sequence uint64
 	Data     []byte
+	// Pressed says that a person typed or pasted something of Data; the rest
+	// is what the page answers a program by itself.
+	Pressed bool
+	// Resume says that the page saw a Dropped frame and sends nothing more
+	// from before it. Data comes after that.
+	Resume bool
 	// Columns and Rows are the new size, or 0.
 	Columns, Rows int
 }
@@ -390,6 +396,10 @@ func (t *terminal) pump() {
 	var frames [2][]byte
 	for i := 0; ; i ^= 1 {
 		content, end, err := t.shell.Next()
+		kind := byte(termwire.Shown)
+		if errors.Is(err, hostaccounts.ErrTerminalDropped) {
+			kind, content, err = termwire.Dropped, nil, nil
+		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
 				end = termwire.End{Reason: Lost, Status: termwire.NoStatus}
@@ -397,7 +407,7 @@ func (t *terminal) pump() {
 			t.end(end)
 			return
 		}
-		if frames[i], err = termwire.Append(frames[i][:0], termwire.Shown, content); err != nil {
+		if frames[i], err = termwire.Append(frames[i][:0], kind, content); err != nil {
 			t.end(termwire.End{Reason: Lost, Status: termwire.NoStatus})
 			return
 		}
@@ -491,7 +501,8 @@ func (t *terminal) stream(ctx context.Context, send func([]byte) error) {
 // answers are what a terminal says by itself when a program asks it something:
 // its kind, the cursor's place, its state, its colours, whether it has the
 // focus. They are typed like keys, and a program could ask for ever, so they do
-// not count as a key pressed.
+// not count as a key pressed. The page says so itself (Input.Pressed), and
+// knows better, for it cuts long input anywhere; this is the second check.
 var answers = regexp.MustCompile(`^(?:\x1b\[[?>=]?[0-9;]*(?:[cRnt]|\$y)|\x1b\[[IO]|\x1b[\]P][^\x07\x1b]*(?:\x07|\x1b\\))+$`)
 
 func (t *terminal) typed(in Input) error {
@@ -510,7 +521,7 @@ func (t *terminal) typed(in Input) error {
 		return ErrOrder
 	}
 	t.sequence = in.Sequence
-	if len(in.Data) > 0 && !answers.Match(in.Data) {
+	if in.Pressed && len(in.Data) > 0 && !answers.Match(in.Data) {
 		t.mu.Lock()
 		t.pressed = t.hub.now()
 		warned := t.quiet != 0
@@ -523,6 +534,9 @@ func (t *terminal) typed(in Input) error {
 	var err error
 	if in.Columns != 0 {
 		err = t.shell.Resize(in.Columns, in.Rows)
+	}
+	if err == nil && in.Resume {
+		err = t.shell.Resume()
 	}
 	if err == nil && len(in.Data) > 0 {
 		err = t.shell.Type(in.Data)

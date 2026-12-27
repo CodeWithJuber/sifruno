@@ -26,6 +26,7 @@ const (
 // fakeShell shows what a test puts in show and keeps what is typed.
 type fakeShell struct {
 	show   chan []byte
+	drop   chan struct{}
 	finish chan termwire.End
 	closed chan struct{}
 	once   sync.Once
@@ -44,6 +45,8 @@ func (s *fakeShell) Next() ([]byte, termwire.End, error) {
 	select {
 	case b := <-s.show:
 		return b, termwire.End{}, nil
+	case <-s.drop:
+		return nil, termwire.End{}, hostaccounts.ErrTerminalDropped
 	case e := <-s.finish:
 		return nil, e, io.EOF
 	case <-s.closed:
@@ -98,7 +101,7 @@ func (r *rig) OpenTerminal(_ context.Context, id string, in hostaccounts.Termina
 	if r.refuse != nil {
 		return nil, r.refuse
 	}
-	s := &fakeShell{show: make(chan []byte), finish: make(chan termwire.End), closed: make(chan struct{})}
+	s := &fakeShell{show: make(chan []byte), drop: make(chan struct{}), finish: make(chan termwire.End), closed: make(chan struct{})}
 	r.shells = append(r.shells, s)
 	return s, nil
 }
@@ -162,6 +165,7 @@ type watcher struct {
 	shown  []byte
 	quiet  []int
 	alive  int
+	drops  int
 	end    termwire.End
 	over   chan struct{}
 	cancel context.CancelFunc
@@ -176,7 +180,7 @@ func (r *rig) watch(ref Ref) *watcher {
 		defer close(w.over)
 		first := true
 		err := r.Stream(ctx, ref, func(b []byte) error {
-			kind, content, err := termwire.NewReader(bytes.NewReader(b), termwire.Alive, termwire.Shown, termwire.Ended, termwire.Quiet).Next()
+			kind, content, err := termwire.NewReader(bytes.NewReader(b), termwire.Alive, termwire.Shown, termwire.Dropped, termwire.Ended, termwire.Quiet).Next()
 			if err != nil {
 				return err
 			}
@@ -187,6 +191,8 @@ func (r *rig) watch(ref Ref) *watcher {
 				w.alive++
 			case termwire.Shown:
 				w.shown = append(w.shown, content...)
+			case termwire.Dropped:
+				w.drops++
 			case termwire.Quiet:
 				w.quiet = append(w.quiet, int(content[0])<<8|int(content[1]))
 			case termwire.Ended:
@@ -269,6 +275,34 @@ func TestShowsTypesAndSaysWhyItEnded(t *testing.T) {
 	}
 	if err := r.Type(ref, Input{Sequence: 4, Data: []byte("x")}); !errors.Is(err, ErrNone) {
 		t.Fatalf("typing after the end: %v", err)
+	}
+}
+
+// A program that did not take what was typed: the page is told, and nothing of
+// the hub decides when typing goes on, but the page.
+func TestSaysWhatWasDropped(t *testing.T) {
+	r := newRig(t).on()
+	ref := r.start("one")
+	w := r.watch(ref)
+	shell := r.last()
+	go func() {
+		shell.show <- []byte("before ")
+		shell.drop <- struct{}{}
+		shell.show <- []byte("after")
+	}()
+	until(t, "both", func() bool { shown, _ := w.saw(); return shown == "before after" })
+	if w.mu.Lock(); w.drops != 1 {
+		t.Errorf("%d drops", w.drops)
+	}
+	w.mu.Unlock()
+	for i, in := range []Input{{Data: []byte("the rest ")}, {Data: []byte("new"), Resume: true, Columns: 90, Rows: 20}, {Resume: true}} {
+		in.Sequence = uint64(i + 1)
+		if err := r.Type(ref, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := shell.got(); got != "the rest <resume>new<resume>" {
+		t.Fatalf("typed %q", got)
 	}
 }
 
@@ -417,7 +451,7 @@ func TestEndsWithItsSession(t *testing.T) {
 }
 
 // Fifteen minutes without a key end it, with a warning; what xterm.js answers
-// a program by itself is no key, or a program could keep it open.
+// a program by itself is no key, whole or cut, or a program could keep it open.
 func TestEndsWhenLeftIdle(t *testing.T) {
 	r := newRig(t).on()
 	ref := r.start("one")
@@ -430,17 +464,23 @@ func TestEndsWhenLeftIdle(t *testing.T) {
 	r.pass(time.Second)
 	until(t, "the warning", func() bool { _, quiet := w.saw(); return slices.Equal(quiet, []int{60}) })
 	replies := "\x1b[?1;2c\x1b[>0;276;0c\x1b[12;40R\x1b[0n\x1b[I\x1b[O\x1b[?2004;1$y\x1b]11;rgb:0000/0000/0000\x1b\\\x1b]10;rgb:ffff/ffff/ffff\x07\x1bP1$r0m\x1b\\"
-	if err := r.Type(ref, Input{Sequence: 1, Data: []byte(replies)}); err != nil || r.last().got() != replies {
-		t.Fatalf("an answer must reach the program: %v", err)
+	// Thousands of answers are cut where the page's limit is, and a page that
+	// would call answers a key is not believed.
+	flood := strings.Repeat("\x1b[1;80R", MaxTyped/7+1)
+	for i, in := range []Input{{Data: []byte(replies)}, {Data: []byte(flood[:MaxTyped])}, {Data: []byte(flood[MaxTyped:])}, {Data: []byte(replies), Pressed: true}, {Resume: true, Pressed: true}, {Columns: 81, Rows: 24}} {
+		in.Sequence = uint64(i + 1)
+		if err := r.Type(ref, in); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := r.Type(ref, Input{Sequence: 2, Columns: 81, Rows: 24}); err != nil {
-		t.Fatal(err)
+	if got := r.last().got(); got != replies+flood+replies+"<resume>" {
+		t.Fatalf("an answer must reach the program: %d bytes", len(got))
 	}
 	time.Sleep(20 * time.Millisecond)
 	if _, quiet := w.saw(); !slices.Equal(quiet, []int{60}) {
 		t.Fatalf("an answer or a size counted as a key: %v", quiet)
 	}
-	if err := r.Type(ref, Input{Sequence: 3, Data: []byte("\x1b[A")}); err != nil {
+	if err := r.Type(ref, Input{Sequence: 7, Data: []byte("\x1b[A"), Pressed: true}); err != nil {
 		t.Fatal(err)
 	}
 	until(t, "the warning to be taken back", func() bool { _, quiet := w.saw(); return slices.Equal(quiet, []int{60, 0}) })

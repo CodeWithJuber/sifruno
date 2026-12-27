@@ -2,7 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import type { ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { ansiColors, clampSize, hexColor } from "@/lib/terminal-wire";
+import { ansiColors, clampSize, hexColor, pasteText } from "@/lib/terminal-wire";
 
 // The terminal's screen: xterm.js, with the panel's colours and inside the
 // panel's rules. Loaded when a terminal is opened, not before (SiteTerminal.tsx
@@ -29,11 +29,18 @@ export interface TerminalScreenOptions {
   // What the screen is called, and the id of the text that says how to leave it.
   label: string;
   describedBy: string;
+  // What a person typed or pasted, and what the screen answers a program that
+  // asks it something: its colours, the cursor's place, whether it has the focus.
   onType: (bytes: Uint8Array) => void;
+  onAnswer: (bytes: Uint8Array) => void;
   onResize: (columns: number, rows: number) => void;
   // The person asked to leave the screen with the keyboard.
   onLeave: () => void;
 }
+
+const encoder = new TextEncoder();
+// Bytes that are no text, such as a mouse's position: one character is one byte.
+const bytesOf = (text: string) => Uint8Array.from(text, (letter) => letter.charCodeAt(0) & 0xff);
 
 // How much may wait to be drawn before show waits.
 const roomBytes = 256 << 10;
@@ -54,8 +61,8 @@ const roomBytes = 256 << 10;
 //   DomRendererRowFactory is given the page's own document too, and sets the
 //   style attribute in one method, _addStyle, which ruleRows replaces on this
 //   terminal's own object. This name is xterm's own and may change, so the
-//   version is pinned, terminal-screen.test.mjs looks for it, and a screen
-//   without it does not open.
+//   version is pinned, lib/terminal-screen.test.mjs looks for it in the
+//   installed package, and a screen without it does not open.
 //
 // Nothing of the browser's own objects is changed for the rest of the page.
 
@@ -105,12 +112,38 @@ function ruledDocument(sheets: Sheets): Document {
 }
 
 interface RowFactory { _addStyle?: (element: HTMLElement, style: string) => void }
-interface Inside { _core?: { _renderService?: { _renderer?: { value?: { _rowFactory?: RowFactory } } } } }
+interface Inside {
+  _core?: {
+    _renderService?: { _renderer?: { value?: { _rowFactory?: RowFactory } } };
+    coreService?: { onUserInput?: (listener: () => void) => unknown };
+  };
+}
+const anotherVersion = "xterm.js is not the version this screen was made for";
 
 function ruleRows(terminal: Terminal): void {
   const rows = (terminal as unknown as Inside)._core?._renderService?._renderer?.value?._rowFactory;
-  if (typeof rows?._addStyle !== "function") throw new Error("xterm.js is not the version this screen was made for");
+  if (typeof rows?._addStyle !== "function") throw new Error(anotherVersion);
   rows._addStyle = (element, style) => { element.style.cssText += `${style};`; };
+}
+
+// ---- Keys and answers -------------------------------------------------------------
+
+// xterm.js gives what a person typed and what it answers a program by itself in
+// one event, onData. Just before that it says inside itself when it was a
+// person. A program can ask for ever, so the two are told apart here: only keys
+// keep a terminal open. This name is xterm's own too.
+function listen(terminal: Terminal, options: TerminalScreenOptions): void {
+  const inside = (terminal as unknown as Inside)._core?.coreService;
+  if (typeof inside?.onUserInput !== "function") throw new Error(anotherVersion);
+  let person = false;
+  inside.onUserInput(() => { person = true; });
+  terminal.onData((text) => {
+    const typed = person;
+    person = false;
+    (typed ? options.onType : options.onAnswer)(encoder.encode(text));
+  });
+  // Where the mouse is, for a program that asked for it in the old form.
+  terminal.onBinary((text) => { options.onType(bytesOf(text)); });
 }
 
 // ---- Colours --------------------------------------------------------------------
@@ -144,10 +177,6 @@ function themeOf(host: HTMLElement): ITheme {
 
 // ---- The screen -----------------------------------------------------------------
 
-const encoder = new TextEncoder();
-// Bytes that are no text, such as a mouse's position: one character is one byte.
-const bytesOf = (text: string) => Uint8Array.from(text, (letter) => letter.charCodeAt(0) & 0xff);
-
 export function openScreen(host: HTMLElement, options: TerminalScreenOptions): TerminalScreen {
   const sheets = new Sheets();
   const terminal = new Terminal({
@@ -178,6 +207,7 @@ export function openScreen(host: HTMLElement, options: TerminalScreenOptions): T
   try {
     terminal.open(host);
     ruleRows(terminal);
+    listen(terminal, options);
   } catch (error) {
     dispose();
     throw error;
@@ -185,8 +215,6 @@ export function openScreen(host: HTMLElement, options: TerminalScreenOptions): T
   terminal.textarea?.setAttribute("aria-label", options.label);
   terminal.textarea?.setAttribute("aria-describedby", options.describedBy);
 
-  terminal.onData((text) => { options.onType(encoder.encode(text)); });
-  terminal.onBinary((text) => { options.onType(bytesOf(text)); });
   terminal.onResize(({ cols, rows }) => { options.onResize(cols, rows); });
   terminal.attachCustomKeyEventHandler((event) => {
     const down = event.type === "keydown";
@@ -208,6 +236,16 @@ export function openScreen(host: HTMLElement, options: TerminalScreenOptions): T
     }
     return !(key === "c" && terminal.hasSelection());
   });
+  // The browser's own paste (Ctrl+V, the menu, the middle button) comes here
+  // before xterm.js sees it, and goes the same way as the Paste button.
+  const paste = (text: string) => { if (text) terminal.paste(pasteText(text)); };
+  const pasted = (event: ClipboardEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    paste(event.clipboardData?.getData("text/plain") ?? "");
+  };
+  host.addEventListener("paste", pasted, { capture: true });
+  cleanups.push(() => { host.removeEventListener("paste", pasted, { capture: true }); });
   // The next Ctrl+C interrupts again.
   const copied = () => { window.setTimeout(() => { terminal.clearSelection(); }, 0); };
   host.addEventListener("copy", copied);
@@ -240,7 +278,7 @@ export function openScreen(host: HTMLElement, options: TerminalScreenOptions): T
       });
       return waiting < roomBytes ? Promise.resolve() : new Promise((resolve) => { room = resolve; });
     },
-    paste: (text) => { terminal.paste(text); },
+    paste,
     selection: () => terminal.getSelection(),
     focus: () => { terminal.focus(); },
     end: () => { terminal.options.disableStdin = true; terminal.options.cursorBlink = false; },

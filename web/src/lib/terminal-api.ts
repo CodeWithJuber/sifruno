@@ -1,6 +1,7 @@
 // Client for terminals on websites: the switch in Settings, and the requests
 // of one open terminal. What an open terminal's requests carry (what was typed,
 // what was shown) is in no error and no message here.
+import type { TypedInput } from "@/lib/terminal-wire";
 
 export const settingURL = "/api/v1/websites/terminals";
 export const readRoute = "GET /api/v1/websites/terminals";
@@ -135,7 +136,7 @@ const base64 = (bytes: Uint8Array): string => {
   return btoa(text);
 };
 
-export async function typeInTerminal(accountId: string, id: string, input: { sequence: number; data: Uint8Array; columns: number; rows: number }, csrf: string, signal?: AbortSignal): Promise<void> {
+export async function typeInTerminal(accountId: string, id: string, input: TypedInput, csrf: string, signal?: AbortSignal): Promise<void> {
   await send("type", { method: "POST", url: siteURL(accountId, `/${id}/input`), route: "POST /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/input", csrf, signal, body: { ...input, data: base64(input.data) } });
 }
 
@@ -168,6 +169,10 @@ export function endedWords(end: { reason: string; status?: number } | undefined)
   if (end.reason === "exited" && end.status !== undefined && end.status !== 0) return `The shell ended with exit status ${end.status}.`;
   return Object.hasOwn(endings, end.reason) ? endings[end.reason]! : "The server ended it.";
 }
+
+// What the page says when a program stopped taking what was typed. The part
+// that it had taken may have done something, so the whole is not to be repeated.
+export const droppedWords = "The program in the terminal took nothing for 5 seconds, so the rest of what you typed or pasted was not typed, and what it had not read yet was thrown away. Press Ctrl+C to stop the program, or wait for it. Then see what was done, and paste only the rest.";
 
 // The warning while a terminal is about to end because nothing is typed.
 export function quietWords(seconds: number): string {

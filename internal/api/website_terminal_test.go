@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -27,7 +28,8 @@ import (
 	"sifruno/internal/termwire"
 )
 
-// echoShell shows what is typed, and ends when it is typed "bye".
+// echoShell shows what is typed, ends when it is typed "bye", and does not take
+// "too much". It shows a Resume too.
 type echoShell struct {
 	show chan []byte
 	over chan struct{}
@@ -37,8 +39,11 @@ type echoShell struct {
 func (s *echoShell) Next() ([]byte, termwire.End, error) {
 	select {
 	case b := <-s.show:
-		if string(b) == "bye" {
+		switch string(b) {
+		case "bye":
 			return nil, termwire.End{Reason: hostaccounts.TerminalExited, Status: 7}, io.EOF
+		case "too much":
+			return nil, termwire.End{}, hostaccounts.ErrTerminalDropped
 		}
 		return b, termwire.End{}, nil
 	case <-s.over:
@@ -52,7 +57,7 @@ func (s *echoShell) Type(p []byte) error {
 	}
 	return nil
 }
-func (s *echoShell) Resume() error         { return nil }
+func (s *echoShell) Resume() error         { return s.Type([]byte("resumed ")) }
 func (s *echoShell) Resize(int, int) error { return nil }
 func (s *echoShell) Close() error          { s.once.Do(func() { close(s.over) }); return nil }
 
@@ -112,7 +117,13 @@ func (f terminalFixture) turn(t *testing.T, on bool, revision int, cookie *http.
 }
 
 func typed(sequence int, data string) map[string]any {
-	return map[string]any{"sequence": sequence, "data": base64.StdEncoding.EncodeToString([]byte(data)), "columns": 0, "rows": 0}
+	return map[string]any{"sequence": sequence, "data": base64.StdEncoding.EncodeToString([]byte(data)), "pressed": true, "resume": false, "columns": 0, "rows": 0}
+}
+
+// but is a body with one field changed.
+func but(body map[string]any, field string, value any) map[string]any {
+	body[field] = value
+	return body
 }
 
 var terminalSize = map[string]any{"columns": 80, "rows": 24}
@@ -183,7 +194,7 @@ func (p page) read(f terminalFixture, id string) output {
 	if response.StatusCode != 200 || response.Header.Get("Content-Type") != "application/octet-stream" || response.Header.Get("Content-Encoding") != "" || response.Header.Get("Cache-Control") != "no-store" {
 		p.t.Fatalf("output: %d %v", response.StatusCode, response.Header)
 	}
-	return output{p.t, response, termwire.NewReader(response.Body, termwire.Alive, termwire.Shown, termwire.Ended, termwire.Quiet)}
+	return output{p.t, response, termwire.NewReader(response.Body, termwire.Alive, termwire.Shown, termwire.Dropped, termwire.Ended, termwire.Quiet)}
 }
 
 // want reads up to the text, and end up to the terminal's end.
@@ -197,6 +208,19 @@ func (o output) want(text string) {
 		}
 		if kind == termwire.Shown {
 			got += string(content)
+		}
+	}
+}
+
+// dropped reads up to the word that a program did not take what was typed.
+func (o output) dropped() {
+	o.t.Helper()
+	for {
+		switch kind, content, err := o.frames.Next(); {
+		case err != nil || kind == termwire.Ended || len(content) != 0:
+			o.t.Fatalf("kind %d, %q, %v; want a drop", kind, content, err)
+		case kind == termwire.Dropped:
+			return
 		}
 	}
 }
@@ -268,11 +292,17 @@ func TestTerminalStreamsPastTheListenersLimits(t *testing.T) {
 			// The last input's answer was lost: the same again types nothing.
 			p.do("POST", f.path("/"+id+"/input"), typed(4, "still here 4"), 204)
 			p.do("POST", f.path("/"+id+"/input"), typed(6, "x"), 409)
-			p.do("POST", f.path("/"+id+"/input"), typed(5, "bye"), 204)
+			// A program that takes nothing: the page is told, and says when what
+			// it types is new again.
+			p.do("POST", f.path("/"+id+"/input"), typed(5, "too much"), 204)
+			o.dropped()
+			p.do("POST", f.path("/"+id+"/input"), but(typed(6, "after it"), "resume", true), 204)
+			o.want("resumed after it")
+			p.do("POST", f.path("/"+id+"/input"), typed(7, "bye"), 204)
 			if end := o.end(); end != (termwire.End{Reason: "exited", Status: 7}) {
 				t.Fatalf("ended with %+v", end)
 			}
-			p.do("POST", f.path("/"+id+"/input"), typed(6, "x"), 404)
+			p.do("POST", f.path("/"+id+"/input"), typed(8, "x"), 404)
 
 			// A page that goes away ends its terminal.
 			id = p.open(f)
@@ -287,6 +317,22 @@ func TestTerminalStreamsPastTheListenersLimits(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestTerminalInputReachesTheHubWhole: what a person pressed keeps the terminal
+// open, so a mark that got lost here would end it while someone types.
+func TestTerminalInputReachesTheHubWhole(t *testing.T) {
+	for _, c := range []struct {
+		body TerminalInputBody
+		want siteterminal.Input
+	}{
+		{TerminalInputBody{Sequence: 7, Data: "bHM=", Pressed: true, Columns: 90, Rows: 20}, siteterminal.Input{Sequence: 7, Data: []byte("ls"), Pressed: true, Columns: 90, Rows: 20}},
+		{TerminalInputBody{Sequence: 8, Resume: true}, siteterminal.Input{Sequence: 8, Data: []byte{}, Resume: true}},
+	} {
+		if got, err := terminalInput(c.body); err != nil || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%+v became %+v, %v", c.body, got, err)
+		}
 	}
 }
 
@@ -531,13 +577,15 @@ func TestTerminalKeepsNothingTyped(t *testing.T) {
 		status int
 	}{
 		{typed(9, secret), 409},
-		{map[string]any{"sequence": 2, "data": secret + "!", "columns": 0, "rows": 0}, 422},
-		{map[string]any{"sequence": 2, "data": coded, "columns": 1, "rows": 1}, 422},
-		{map[string]any{"sequence": 2, "data": coded, "columns": 0, "rows": 0, "more": secret}, 422},
-		{map[string]any{"sequence": coded, "data": coded, "columns": 0, "rows": 0}, 422},
-		{map[string]any{"sequence": -1, "data": coded, "columns": 0, "rows": 0}, 422},
-		{map[string]any{"sequence": 2, "data": []string{coded}, "columns": 0, "rows": 0}, 422},
-		{map[string]any{"sequence": 2, "data": strings.Repeat(coded, 2000), "columns": 0, "rows": 0}, 413},
+		{but(typed(2, secret), "data", secret+"!"), 422},
+		{but(but(typed(2, secret), "columns", 1), "rows", 1), 422},
+		{but(typed(2, secret), "more", secret), 422},
+		{but(typed(2, secret), "sequence", coded), 422},
+		{but(typed(2, secret), "sequence", -1), 422},
+		{but(typed(2, secret), "data", []string{coded}), 422},
+		{but(typed(2, secret), "pressed", coded), 422},
+		{but(typed(2, secret), "resume", 1), 422},
+		{but(typed(2, secret), "data", strings.Repeat(coded, 2000)), 413},
 		{coded, 400},
 	} {
 		keep(p.do("POST", input, bad.body, bad.status))

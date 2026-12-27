@@ -245,25 +245,30 @@ test("create rejects a 202 that does not describe a job for this domain", async 
   }
 });
 
-test("create gives up after 20 seconds and says the site may exist", async (t) => {
+test("create gives up after 20 seconds, and answers with the setup the server runs for that domain, or says the site may exist", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  let posted;
-  await withFetch(async (url, options) => {
-    if (url === "/api/v1/session") return json(session);
-    return new Promise((_, reject) => { posted = true; options.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))); });
-  }, async () => {
-    const pending = api.createWordPressSite(input());
-    while (!posted) await new Promise((resolve) => setImmediate(resolve));
-    t.mock.timers.tick(api.createTimeoutMs - 1);
-    await new Promise((resolve) => setImmediate(resolve));
-    t.mock.timers.tick(1);
-    await assert.rejects(pending, (error) => {
-      assert.equal(error.status, 0);
-      assert.match(error.detail, /20 seconds/);
-      assert.match(error.next, /first try worked/);
-      return true;
+  const other = job({ id: "a".repeat(32), domain: "other.example" }), old = { ...failed(), id: "b".repeat(32) };
+  for (const [jobs, opened] of [[[other, old, job()], true], [[other, old, { ...succeeded(), id: "c".repeat(32) }], false], [undefined, false]]) {
+    let posted = false;
+    await withFetch(async (url, options) => {
+      if (url === "/api/v1/session") return json(session);
+      if (options.method === "GET") { assert.equal(url, "/api/v1/websites/jobs"); return jobs ? json({ jobs }) : json({}, 503); }
+      return new Promise((_, reject) => { posted = true; options.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))); });
+    }, async () => {
+      const pending = api.createWordPressSite(input());
+      while (!posted) await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(api.createTimeoutMs - 1);
+      await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(1);
+      if (opened) return assert.equal((await pending).id, jobId);
+      await assert.rejects(pending, (error) => {
+        assert.equal(error.status, 0);
+        assert.match(error.detail, /20 seconds/);
+        assert.match(error.next, /first try worked/);
+        return true;
+      });
     });
-  });
+  }
 });
 
 test("reading a job validates the id first and the answer after", async () => {

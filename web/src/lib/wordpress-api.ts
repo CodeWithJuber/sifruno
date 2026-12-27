@@ -492,6 +492,22 @@ const extras = (options: CreateOptions, quota?: string) => ({
   ...(options.plan ? { plan: options.plan } : { quota_mib: quotaForRequest(quota) }), ...(options.customer ? { customer: options.customer } : {}),
 });
 
+// create sends one website. A busy server can start the setup and still answer
+// too late, so after a timeout the setup it runs for that domain is the answer.
+async function create(url: string, kind: WebsiteJob["kind"], body: { domain: string }, csrf: string, signal?: AbortSignal): Promise<WebsiteJob> {
+  let job: WebsiteJob | undefined;
+  try {
+    job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal }));
+  } catch (error) {
+    if (!(error instanceof WordPressApiError) || error.status !== 0 || signal?.aborted) throw error;
+    const jobs = await listWebsiteJobs({ signal }).catch(() => []);
+    job = jobs.find((found) => found.domain === body.domain && found.kind === kind && found.state === "running");
+    if (!job) throw error;
+  }
+  if (!job || job.domain !== body.domain || job.kind !== kind) throw unexpected("create", `POST ${url}`);
+  return job;
+}
+
 export async function createWordPressSite(input: WordPressInput, options: CreateOptions = {}): Promise<WebsiteJob> {
   const problems = checkWordPressInput(input);
   const fields = Object.keys(problems) as WordPressField[];
@@ -500,10 +516,7 @@ export async function createWordPressSite(input: WordPressInput, options: Create
   // The title is sent trimmed, as the server would store it.
   const body = { domain: input.domain, title: input.title.trim(), admin_user: input.admin_user, admin_email: input.admin_email, admin_password: input.admin_password,
     php_version: input.php_version, ...extras(options, input.quota_mib) };
-  const url = "/api/v1/websites/wordpress";
-  const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
-  if (!job || job.domain !== input.domain || job.kind !== "wordpress") throw unexpected("create", `POST ${url}`);
-  return job;
+  return create("/api/v1/websites/wordpress", "wordpress", body, csrf, options.signal);
 }
 
 export async function createPhpSite(input: PhpSiteInput, options: CreateOptions = {}): Promise<WebsiteJob> {
@@ -514,10 +527,7 @@ export async function createPhpSite(input: PhpSiteInput, options: CreateOptions 
   // Send the password only with a database.
   const database = input.database === "create" ? "create" : "none";
   const body = { domain: input.domain, php_version: input.php_version, database, database_password: database === "create" ? input.database_password : "", ...extras(options, input.quota_mib) };
-  const url = "/api/v1/websites/php";
-  const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
-  if (!job || job.domain !== input.domain || job.kind !== "php") throw unexpected("create", `POST ${url}`);
-  return job;
+  return create("/api/v1/websites/php", "php", body, csrf, options.signal);
 }
 
 const appId = (v: unknown): v is string => text(v) && /^[a-z]{1,32}$/.test(v);
@@ -563,10 +573,7 @@ export async function createAppSite(input: AppSiteInput, app: ListedApp, options
   // A blank disk limit is left out, so the server gives the app its minimum.
   const body = { domain: input.domain, app: app.id, title: app.site_name ? input.title.trim() : "", admin_user: input.admin_user, admin_email: input.admin_email, admin_password: input.admin_password,
     php_version: input.php_version, ...extras(options, input.quota_mib) };
-  const url = "/api/v1/websites/apps";
-  const job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal: options.signal }));
-  if (!job || job.domain !== input.domain || job.kind !== "app") throw unexpected("create", `POST ${url}`);
-  return job;
+  return create("/api/v1/websites/apps", "app", body, csrf, options.signal);
 }
 
 export async function getWebsiteJob(id: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {

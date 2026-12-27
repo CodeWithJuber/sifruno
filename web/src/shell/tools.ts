@@ -1,4 +1,4 @@
-import { Archive, Clock, Code, Cpu, Database, ExternalLink, Folder, Gauge, GitBranch, Globe, LayoutDashboard, ScrollText, SlidersHorizontal, SquareTerminal, UserRound } from "lucide-react";
+import { Archive, Clock, Code, Container, Cpu, Database, ExternalLink, Folder, Gauge, GitBranch, Globe, LayoutDashboard, ScrollText, SlidersHorizontal, SquareTerminal, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -78,6 +78,7 @@ export const customerTools: readonly Tool[] = [
 export const phpSettingsSection = "php-settings";
 export const limitsSection = "limits";
 export const gitSection = "git";
+export const containerSection = "container";
 
 export const websiteSettingsTools: readonly Tool[] = [
   { id: "terminal", label: "Terminal", description: "A command line as the website's own user.", group: "advanced", icon: SquareTerminal, keywords: "terminal shell ssh command line console bash wp-cli composer", target: { kind: "tab", tab: "terminal" }, adminOnly: true },
@@ -86,6 +87,7 @@ export const websiteSettingsTools: readonly Tool[] = [
   { id: "php-settings", label: "PHP settings", description: "The limits PHP applies to each request to the website.", group: "advanced", icon: SlidersHorizontal,
     keywords: "php.ini ini memory_limit upload_max_filesize post_max_size max_execution_time max_input_time max_input_vars upload size largest upload memory per request run time timeout form fields",
     target: { kind: "tab", tab: "settings", section: phpSettingsSection } },
+  { id: "container", label: "App in a container", description: "Show a program from a container image on the website's domain.", group: "advanced", icon: Container, keywords: "container docker podman image node nodejs python go golang ruby java app port environment variables", target: { kind: "tab", tab: "settings", section: containerSection }, adminOnly: true },
   { id: "limits", label: "Limits", description: "How many processes, how much memory and CPU, and how much disk speed the website may use.", group: "advanced", icon: Cpu, keywords: "limit resources processes memory ram cpu disk speed io iops", target: { kind: "tab", tab: "settings", section: limitsSection }, adminOnly: true },
 ];
 
@@ -130,6 +132,8 @@ export function toolHref(tool: Tool, site: ToolSite, segment: (tab: SiteTabId) =
     case "account":
       return "/account";
     case "tab": {
+      // Only a PHP website can show an app in a container (WebsitesPage.tsx).
+      if (tool.target.section === containerSection && site.kind !== "php") return undefined;
       const part = segment(tool.target.tab);
       return part ? `${base}/${part}` : base;
     }

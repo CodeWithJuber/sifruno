@@ -27,6 +27,7 @@ import { certificatesOffOn } from "@/lib/dns-help";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
+import { containerRoutes } from "@/lib/website-container";
 import type { Website, WebsiteSuspension } from "@/lib/websites-api";
 import {
   certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, stateFact, websiteFilterActive, websiteFilterWords,
@@ -41,6 +42,7 @@ import { useShell } from "@/shell/context";
 import { LimitsSection } from "@/websites/LimitsSection";
 import { PlanSection } from "@/websites/PlanSection";
 import { readPlansRoute, setPlanRoute } from "@/lib/plans-api";
+import { ContainerSection } from "@/websites/ContainerSection";
 import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
@@ -728,6 +730,8 @@ export function SiteActions(props: SiteActionsProps & { onPlanChanged?: SiteActi
     // The website's PHP settings: the admin changes them, a customer
     // those the admin allows.
     phpSettings: viewer.can(phpSettingsRoutes.read),
+    // An app in a container takes the place of a PHP website's own files.
+    container: site.kind === "php" && viewer.can(containerRoutes.read),
     // Limits are part of the hosting account's plan: admins only.
     limits: viewer.can("POST /api/v1/accounts/{id}/plan"),
     // Putting a website on a plan: admins only in the panel.
@@ -807,6 +811,8 @@ export function SiteActions(props: SiteActionsProps & { onPlanChanged?: SiteActi
     </section>}
 
     {can.phpSettings && !s.partly && <PhpSettingsSection site={site} onChanged={({ revision }) => onPatch({ revision })} onReload={onReload} announcer={announcer} />}
+
+    {can.container && !s.partly && <ContainerSection site={site} announcer={announcer} />}
 
     {can.plan && !s.partly && <PlanSection site={site} onChanged={props.onPlanChanged ?? props.onChanged} onReload={onReload} announcer={announcer} />}
 

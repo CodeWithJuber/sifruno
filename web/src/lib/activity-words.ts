@@ -218,6 +218,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "save-ai-help:on": "Turned AI help on",
   "save-ai-help:off": "Turned AI help off",
   "load-ai-help-models": "Asked an AI help service for its list of models",
+  "preview-ai-help": "Prepared log lines for AI help, sending nothing",
+  "send-ai-help": "Asked AI help to explain an error log",
+  "send-ai-help:not-answered": "Asked AI help to explain an error log, without an answer",
   "start-update": "Started updating Sifruno",
   // Static sites (old)
   "create-site": "Created a static site",
@@ -320,7 +323,7 @@ export type Target =
   | { kind: "unlisted"; accountId: string }
   | { kind: "named"; label: string; value: string };
 
-const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user" };
+const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", lines: "Log lines", service: "AI service" };
 
 export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
   const out: Target[] = [];
@@ -338,7 +341,7 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
     for (const [id, domain] of domains ?? []) if (domain === recorded) made = id;
     out.push(made ? { kind: "website", accountId: made, domain: recorded } : { kind: "domain", domain: recorded });
   }
-  for (const key of ["username", "name", "user"]) {
+  for (const key of ["username", "name", "user", "lines", "service"]) {
     const value = e.ids[key];
     if (!value) continue;
     const label = key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);

@@ -200,6 +200,7 @@ var activityVariants = map[string][]string{
 	"email-setup-link":    {"not-sent", "unknown"},
 	"deploy-website-git":  {"stopped"},
 	"save-ai-help":        {"on", "off"},
+	"send-ai-help":        {"not-answered"},
 
 	"set-website-git-automatic": {"on", "off"},
 }

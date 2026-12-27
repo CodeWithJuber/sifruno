@@ -13,7 +13,7 @@ import (
 )
 
 // AI help (internal/aihelp): a model the admin chooses explains a website's
-// error log. These are its settings. Off until an
+// error log. These are its settings; ai_help_explain.go asks. Off until an
 // admin turns it on, and off means no connection is made. The settings hold a
 // key, so they are an admin's own session only, as outgoing email is: the
 // customer table refuses a restricted session (adminOnly) and no token area
@@ -146,9 +146,6 @@ func (s *aiHelpState) forget() {
 	s.mu.Unlock()
 }
 
-// aiHelpPreview is one text shown to an admin and not yet sent.
-type aiHelpPreview struct{}
-
 // begin takes the admin's one place; counted also takes one of the server's
 // sends for the hour. end gives the place back.
 func (s *aiHelpState) begin(admin string, counted bool) (end func(), err error) {
@@ -277,4 +274,6 @@ func registerAIHelp(a huma.API, o Options) {
 			}
 			return &aiHelpModelsOutput{Body: AIHelpModels{Models: models}}, nil
 		})
+
+	registerAIHelpExplain(a, o, client, state)
 }

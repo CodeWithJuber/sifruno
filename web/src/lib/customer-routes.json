@@ -91,6 +91,8 @@
   "POST /api/v1/accounts/{id}/state": "adminOnly",
   "POST /api/v1/ai-help": "adminOnly",
   "POST /api/v1/ai-help/models": "adminOnly",
+  "POST /api/v1/ai-help/websites/{account_id}/preview": "adminOnly",
+  "POST /api/v1/ai-help/websites/{account_id}/send": "adminOnly",
   "POST /api/v1/alerts": "adminOnly",
   "POST /api/v1/alerts/email": "adminOnly",
   "POST /api/v1/alerts/test": "adminOnly",

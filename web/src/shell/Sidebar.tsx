@@ -76,9 +76,11 @@ export interface PanelSidebarProps {
   // The host's name and contact, for a restricted viewer only; shown at
   // the menu's foot when the admin set it.
   hostContact?: HostContact;
+  // Whether another server is saved, so that Servers is in the menu.
+  otherServers: boolean;
 }
 
-export function PanelSidebar({ direction, page, publicPreview, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact }: PanelSidebarProps) {
+export function PanelSidebar({ direction, page, publicPreview, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, otherServers }: PanelSidebarProps) {
   const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // A new page closes the phone menu and empties the filter, so the whole
@@ -88,7 +90,7 @@ export function PanelSidebar({ direction, page, publicPreview, role, makes, them
   const closeMobile = () => setOpenMobile(false);
   const menu = sidebarMenu(publicPreview, role);
   const typed = query.trim();
-  const view = menuView(sidebarSections(publicPreview, role), menu.more, (p) => sidebarActions(p, publicPreview, role, makes), typed);
+  const view = menuView(sidebarSections(publicPreview, role, otherServers), menu.more, (p) => sidebarActions(p, publicPreview, role, makes), typed);
   const toolsShown = typed ? rankTools(tools.filter((t) => paletteMatch(t.search, typed)), typed) : [];
   const found = view.count + toolsShown.length;
   const lit = litEntry(page);

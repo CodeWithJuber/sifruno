@@ -16,6 +16,7 @@ import { allows, currentSession, endViewAs as endViewAsRequest, makesWebsites, r
 import type { AuthSession } from "@/lib/auth-api";
 import { listCustomers } from "@/lib/customers-api";
 import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
+import { listServers, readRoute as serversRoute } from "@/lib/servers-api";
 import type { HostContact } from "@/lib/host-contact";
 import { siteTab } from "@/lib/site-page";
 import { forgetWelcome } from "@/lib/setup-welcome";
@@ -272,6 +273,17 @@ export function AppShell() {
     getHostContact({ signal: controller.signal }).then(setHostContact).catch(() => { /* The generic words stay; Settings shows an admin the problem. */ });
     return () => controller.abort();
   }, [contactSession]);
+  // How many other servers are saved, for the sidebar. Only the saved list is
+  // read, which contacts no server.
+  const [otherServers, setOtherServers] = useState(0);
+  const serversSession = !publicPreview && signedIn && !limited && allows(auth.session, serversRoute) ? auth.session?.username ?? "" : undefined;
+  useEffect(() => {
+    setOtherServers(0);
+    if (serversSession === undefined) return;
+    const controller = new AbortController();
+    listServers({ signal: controller.signal }).then((list) => setOtherServers(list.servers.length)).catch(() => { /* Settings still leads to the page, which shows the problem. */ });
+    return () => controller.abort();
+  }, [serversSession]);
   const findsCustomers = !publicPreview && signedIn && !limited && allows(auth.session, "GET /api/v1/session/customers");
   const customersWanted = findsCustomers && paletteOpen;
   useEffect(() => {
@@ -318,7 +330,7 @@ export function AppShell() {
   const signOutNow = useCallback(() => { void endSession(); }, [endSession]);
   const shell: Shell = { publicPreview, revision, refresh, server, services, platform, range, setRange, setPageResource, setCrumb,
     viewer: { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) }, viewAs, endViewAs, signOut: signOutNow, setSession: (session: AuthSession) => onSession(session, false),
-    hostContact, setHostContact };
+    hostContact, setHostContact, setOtherServers };
 
   // A restricted session's tools: each opens only where its login may read
   // what the tool shows (its tab's routes, as site-page.ts names them).
@@ -416,7 +428,7 @@ export function AppShell() {
     <TooltipProvider>
       {skipLink}
       <SidebarProvider>
-        <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined}
+        <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} otherServers={otherServers > 0}
           query={menuQuery} onQueryChange={setMenuQuery} onSearchEverything={searchEverything} searchRef={menuSearch} tools={menuTools} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:px-6">

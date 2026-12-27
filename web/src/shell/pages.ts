@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "tour";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "tour";
 
 export interface Page {
   id: PageId;
@@ -105,6 +105,9 @@ export const pages: readonly Page[] = [
   { id: "server", path: "/server", label: "Health", title: "Server health", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "server services health status cpu memory uptime" },
   { id: "storage", path: "/server/storage", label: "Storage", title: "Server health", subtitle: "", icon: HardDrive, testId: "nav-storage", audience: "both", parent: "server", keywords: "disk space usage volumes full" },
   { id: "network", path: "/server/network", label: "Network", title: "Server health", subtitle: "", icon: Network, testId: "nav-network", audience: "both", parent: "server", keywords: "traffic bandwidth" },
+  // An admin's other Sifruno servers. The sidebar lists it once there is one
+  // (sidebarMenu); before that it is reached from Settings and from search.
+  { id: "servers", path: "/servers", label: "Servers", title: "Servers", subtitle: "This server and your other Sifruno servers, to look at.", icon: Network, testId: "nav-servers", audience: "private", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
   { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
   { id: "admins", path: "/security/admins", label: "Admins", title: "Admins", subtitle: "Who can do everything on this server.", icon: ShieldUser, testId: "nav-admins", audience: "private", parent: "security", keywords: "add another admin administrator team invite staff second reset remove" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", audience: "private", parent: "security", keywords: "whmcs billing api key" },
@@ -165,8 +168,9 @@ export function visiblePages(publicPreview: boolean, role: MenuRole = "admin", m
 // The sidebar: the jobs, the older screens folded under More, and the
 // Account entry for the foot.
 export interface Menu { main: Page[]; more: Page[]; account?: Page }
-export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin"): Menu {
-  const shown = visiblePages(publicPreview, role).filter((p) => !p.menuFor || p.menuFor === (role === "admin" ? "admin" : "customer"));
+// otherServers: whether another server is saved.
+export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin", otherServers = false): Menu {
+  const shown = visiblePages(publicPreview, role).filter((p) => (!p.menuFor || p.menuFor === (role === "admin" ? "admin" : "customer")) && (p.id !== "servers" || otherServers));
   return { main: shown.filter((p) => p.menu === "main"), more: shown.filter((p) => p.menu === "more"), account: shown.find((p) => p.menu === "account") };
 }
 
@@ -174,8 +178,8 @@ export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin"): M
 // pages, in the pages' order, empty groups left out. Pages with no group
 // (Home) come first, under no heading.
 export interface MenuSection { id: MenuGroupId | "top"; label: string; pages: Page[] }
-export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin"): MenuSection[] {
-  const main = sidebarMenu(publicPreview, role).main;
+export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin", otherServers = false): MenuSection[] {
+  const main = sidebarMenu(publicPreview, role, otherServers).main;
   if (role !== "admin") return [{ id: "top", label: "", pages: main }];
   const top: MenuSection = { id: "top", label: "", pages: main.filter((p) => !p.group) };
   const grouped = menuGroups.map((g) => ({ id: g.id, label: g.label, pages: main.filter((p) => p.group === g.id) }));

@@ -46,6 +46,7 @@ import (
 	"sifruno/internal/plans"
 	"sifruno/internal/securestate"
 	"sifruno/internal/serverinfo"
+	otherservers "sifruno/internal/servers"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
 	"sifruno/internal/siteuse"
@@ -611,6 +612,11 @@ func run() error {
 	if *accountsSocket != "" {
 		aiHelpClient.SiteUsers = siteUsers(hostaccounts.NewClient(*accountsSocket))
 	}
+	// The other servers the Servers page shows, with their tokens.
+	serverStore, err := otherservers.Open(filepath.Join(dir, "servers"))
+	if err != nil {
+		return err
+	}
 	alertMail, err := alerts.OpenEmail(filepath.Join(dir, "alerts"))
 	if err != nil {
 		return err
@@ -638,7 +644,7 @@ func run() error {
 			fmt.Fprintln(os.Stderr, "automatic Git deploys: off, websites are deployed by hand only:", listErr)
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Outmail: mailer, AIHelp: aiHelp, AIHelpClient: aiHelpClient, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, AIHelp: aiHelp, AIHelpClient: aiHelpClient, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.

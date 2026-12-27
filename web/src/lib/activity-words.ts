@@ -221,6 +221,10 @@ export const sentences: Readonly<Record<string, string>> = {
   "preview-ai-help": "Prepared log lines for AI help, sending nothing",
   "send-ai-help": "Asked AI help to explain an error log",
   "send-ai-help:not-answered": "Asked AI help to explain an error log, without an answer",
+  // Other servers
+  "add-server": "Added a server to the Servers page",
+  "change-server": "Changed a server on the Servers page",
+  "remove-server": "Removed a server from the Servers page",
   "start-update": "Started updating Sifruno",
   // Static sites (old)
   "create-site": "Created a static site",

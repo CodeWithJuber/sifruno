@@ -127,6 +127,12 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/session/my-customers/{username}/delete":     customerOpen,
 	// What another Sifruno's Servers page reads (look.go).
 	"GET /api/v1/look": adminOnly,
+	// The other servers, and their tokens (servers.go).
+	"GET /api/v1/servers":              adminOnly,
+	"GET /api/v1/servers/readings":     adminOnly,
+	"POST /api/v1/servers":             adminOnly,
+	"POST /api/v1/servers/{id}":        adminOnly,
+	"POST /api/v1/servers/{id}/remove": adminOnly,
 
 	// The panel's own management: admins only. A customer's name and
 	// contact email (profile) are the admin's records: the customer neither

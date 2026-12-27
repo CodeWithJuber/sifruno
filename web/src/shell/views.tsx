@@ -30,6 +30,7 @@ const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.Api
 const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.Storage })));
 const NetworkResources = lazy(() => import("@/HostResources").then((m) => ({ default: m.NetworkResources })));
 const PanelPreview = lazy(() => import("@/PanelPreview"));
+const Servers = lazy(() => import("@/Servers").then((m) => ({ default: m.Servers })));
 const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
 const NewWebsite = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.NewWebsite })));
 const WebsiteJob = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.WebsiteJob })));
@@ -168,7 +169,7 @@ export function SettingsView() {
       <nav id="other-settings" aria-labelledby="other-settings-heading" className="flex scroll-mt-20 flex-col gap-2">
         <h2 id="other-settings-heading" tabIndex={-1} className="outline-none">Other settings</h2>
         <ul role="list" className="flex flex-col">
-          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, admins, API tokens"], ["backup-storage", "Backup storage and schedule"], ["email", "Where customers' email lives, and what this panel does for it"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
+          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, admins, API tokens"], ["backup-storage", "Backup storage and schedule"], ["email", "Where customers' email lives, and what this panel does for it"], ["servers", "Look at your other Sifruno servers from here"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
             <Link to={pageById(id).path} className="flex items-center gap-3 py-3 text-sm hover:text-primary">
               <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span></span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
@@ -220,6 +221,10 @@ export function CustomerSignInView() {
 
 export function AdminsView() {
   return <Admins />;
+}
+
+export function ServersView() {
+  return <Servers />;
 }
 
 export function ApiTokensView() {

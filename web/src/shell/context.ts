@@ -46,6 +46,9 @@ export interface Shell {
   // admin's save hands the saved record here.
   hostContact: HostContact | undefined;
   setHostContact: (contact: HostContact) => void;
+  // How many other servers are saved, so that the sidebar lists Servers. The
+  // Servers page hands a new number here.
+  setOtherServers: (count: number) => void;
 }
 
 export const ShellContext = createContext<Shell | null>(null);

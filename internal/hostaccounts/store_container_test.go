@@ -140,6 +140,7 @@ func (f *fakeContainers) Uninstall(ctx context.Context, uid int, others func(con
 	delete(f.units, uid)
 	return nil
 }
+func (f *fakeContainers) EndDownloads(context.Context) error { return f.do("end-downloads") }
 func (f *fakeContainers) Sweep(_ context.Context, held map[int]bool) error {
 	for uid := range f.units {
 		if !held[uid] {
@@ -554,7 +555,12 @@ func TestContainerStartOfTheBrokerMakesTheServerMatchTheRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.env[envKey(id, 1)], c.units[uid], c.running[uid] = map[string]string{}, containerSettings{}, true
+	c.did = nil
 	restart(t, s, r)
+	// Its download has ended before the folder it writes to is removed.
+	if end, clear := slices.Index(c.did, "end-downloads"), slices.Index(c.did, "clear "+r.Account.Home); end < 0 || clear < end {
+		t.Fatalf("the start did %q", c.did)
+	}
 	if len(c.records)+len(c.env)+len(c.units)+len(c.running)+len(s.apps) != 0 || f.serves(id) != "" {
 		t.Fatalf("a first setup left %v %v %v", c.records, c.env, c.units)
 	}
@@ -563,7 +569,7 @@ func TestContainerStartOfTheBrokerMakesTheServerMatchTheRecord(t *testing.T) {
 	// Nothing was going on: an app that runs is not touched.
 	c.did = nil
 	restart(t, s, r)
-	if !slices.Equal(c.did, []string{"install aaaa", "sweep"}) || f.serves(id) != good.Name {
+	if !slices.Equal(c.did, []string{"end-downloads", "install aaaa", "sweep"}) || f.serves(id) != good.Name {
 		t.Fatalf("a quiet start did %q", c.did)
 	}
 	// In the middle of a change, before and after the new app was accepted.

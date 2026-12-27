@@ -380,10 +380,16 @@ func (l linuxContainers) Uninstall(ctx context.Context, uid int, others func(con
 	return l.n.reloadSystemd(ctx)
 }
 
-// Sweep ends what an earlier broker left: downloads, and the units of an
-// account that has no app. held are the accounts with one.
-func (l linuxContainers) Sweep(ctx context.Context, held map[int]bool) error {
+// EndDownloads ends those of an earlier broker. A download has a unit of its
+// own, which goes on when the broker is gone.
+func (l linuxContainers) EndDownloads(ctx context.Context) error {
 	_, err := l.n.commandWithin(ctx, containerStopTime, systemctl, "stop", "--", containerPulls)
+	return err
+}
+
+// Sweep removes the units of an account that has no app. held are the user
+// numbers of those with one.
+func (l linuxContainers) Sweep(ctx context.Context, held map[int]bool) (err error) {
 	units, e := l.n.openUnitDir()
 	if e != nil {
 		return e

@@ -32,6 +32,7 @@ type containerSystem interface {
 	// long, others ends what else the website runs.
 	Stop(ctx context.Context, uid int, others func(context.Context) error) error
 	Uninstall(ctx context.Context, uid int, others func(context.Context) error) error
+	EndDownloads(ctx context.Context) error
 	Sweep(ctx context.Context, held map[int]bool) error
 	Status(ctx context.Context, uid, port int) (ContainerStatus, error)
 	// Listens waits until something listens on the port of the app that was
@@ -796,7 +797,8 @@ func (s *store) finishContainersAtStart(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var failed error
+	// First, or one goes on writing into a folder that settleApp removed.
+	failed := s.containers.EndDownloads(ctx)
 	held := map[int]bool{}
 	render := false
 	for _, id := range sortedApps(s.apps) {

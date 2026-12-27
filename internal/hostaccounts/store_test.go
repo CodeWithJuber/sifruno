@@ -311,12 +311,11 @@ func renderAtHomeRoot(sites []olsweb.Site) map[string][]byte {
 
 func (f *fakeNative) GuardState(string) error   { return nil }
 func (f *fakeNative) GuardHomes([]record) error { return nil }
-func (f *fakeNative) Plan(_ context.Context, name string) (int, int, error) {
+func (f *fakeNative) Plan(_ context.Context, name string, last int) (int, int, error) {
 	if _, ok := f.users[name]; ok {
 		return 0, 0, ErrConflict
 	}
-	// Lowest free ID, like the native allocator, so deletes do not make the
-	// fake hand out an ID that is still in use.
+	// Chosen as the native allocator does.
 	used := map[int]bool{}
 	for _, r := range f.users {
 		used[r.Account.UID] = true
@@ -330,10 +329,7 @@ func (f *fakeNative) Plan(_ context.Context, name string) (int, int, error) {
 			used[id] = true
 		}
 	}
-	uid := 20000
-	for used[uid] {
-		uid++
-	}
+	uid := nextID(used, last)
 	return uid, uid, nil
 }
 func fakeOwned(r record) ownership {

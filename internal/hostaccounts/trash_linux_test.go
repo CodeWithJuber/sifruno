@@ -416,7 +416,7 @@ func TestRootOnlyPlanSkipsATrashedUID(t *testing.T) {
 	}
 	n := rootTestSystem(t)
 	name := "sfplan" + strconv.Itoa(os.Getpid())
-	uid, gid, err := n.Plan(t.Context(), name)
+	uid, gid, err := n.Plan(t.Context(), name, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,13 +437,13 @@ func TestRootOnlyPlanSkipsATrashedUID(t *testing.T) {
 	if unix.Mkdirat(int(trash.Fd()), id, 0750) != nil || unix.Fchownat(int(trash.Fd()), id, uid, gid, unix.AT_SYMLINK_NOFOLLOW) != nil {
 		t.Fatal("fixture")
 	}
-	if next, _, err := n.Plan(t.Context(), name); err != nil || next == uid {
+	if next, _, err := n.Plan(t.Context(), name, 0); err != nil || next == uid {
 		t.Fatalf("Plan gave out %d, which owns a trash entry: %v", next, err)
 	}
 	if left := newTrashRemover(n.opts.HomesDir).drain(t.Context()); left {
 		t.Fatal("the remover left the entry")
 	}
-	if again, _, err := n.Plan(t.Context(), name); err != nil || again != uid {
+	if again, _, err := n.Plan(t.Context(), name, 0); err != nil || again != uid {
 		t.Fatalf("Plan after the trash was emptied: %d, want %d: %v", again, uid, err)
 	}
 }

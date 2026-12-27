@@ -158,8 +158,8 @@ func TestDeleteStoppedAfterUserdelFinishesAtStart(t *testing.T) {
 	if _, err := reopened.setState(ctx, other.ID, StateInput{State: "suspended", ExpectedRevision: other.Revision, Reason: "Free again"}, "test operator"); err != nil {
 		t.Fatalf("the other account is still held up: %v", err)
 	}
-	if b, err := reopened.create(ctx, CreateInput{Username: "delacct", Domain: "del.test", Reason: "Free again"}, "test operator"); err != nil || b.UID != a.UID {
-		t.Fatalf("the name and UID are not free again: %+v %v", b, err)
+	if b, err := reopened.create(ctx, CreateInput{Username: "delacct", Domain: "del.test", Reason: "Free again"}, "test operator"); err != nil || b.UID <= max(a.UID, other.UID) {
+		t.Fatalf("the name is not free again, or a UID was given a second time: %+v %v", b, err)
 	}
 }
 

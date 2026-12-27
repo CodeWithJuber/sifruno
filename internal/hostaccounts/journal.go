@@ -96,6 +96,51 @@ func sameIdentity(a, b Account) bool {
 	return a.ID == b.ID && a.Username == b.Username && a.Domain == b.Domain && a.Home == b.Home && a.PublicHTML == b.PublicHTML && a.UID == b.UID && a.GID == b.GID && a.CreatedAt.Equal(b.CreatedAt)
 }
 
+// highestID is the highest UID any account of this server ever had, or 0. The
+// rows of a deleted account stay (endWithRecord), and every row names the
+// UID, so the first row of each account is enough.
+func (s *store) highestID() (int, error) {
+	highest := 0
+	err := s.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket(historyBucket)
+		if b == nil {
+			return ErrRecovery
+		}
+		c := b.Cursor()
+		for key, value := c.First(); key != nil; {
+			id, _, _ := bytes.Cut(key, []byte("/"))
+			var row operationEvent
+			if !idPattern.Match(id) || json.Unmarshal(value, &row) != nil || row.After.UID < firstAccountID || row.After.UID > lastAccountID {
+				return ErrRecovery
+			}
+			highest = max(highest, row.After.UID)
+			// "0" is the byte after "/": past every row of this account.
+			key, value = c.Seek(append(bytes.Clone(id), '0'))
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, recovery("create", record{}, "read the IDs given before", ErrRecovery)
+	}
+	return highest, nil
+}
+
+// nextID is the first ID after last that is not used, else the lowest that is
+// not, else 0.
+func nextID(used map[int]bool, last int) int {
+	for id := max(last+1, firstAccountID); id <= lastAccountID; id++ {
+		if !used[id] {
+			return id
+		}
+	}
+	for id := firstAccountID; id <= lastAccountID; id++ {
+		if !used[id] {
+			return id
+		}
+	}
+	return 0
+}
+
 // firstHistorySequence is the sequence of an account's first kept row: its
 // checkpoint's, or 1 (the create) for a history never compacted.
 func firstHistorySequence(r record) uint64 {

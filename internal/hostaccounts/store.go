@@ -121,7 +121,9 @@ type nativeSystem interface {
 	// siteToolsSystem writes crontabs and reads logs, quotas and traffic
 	// counters (sitetools_linux.go).
 	siteToolsSystem
-	Plan(context.Context, string) (int, int, error)
+	// Plan gives the UID and GID of a new account: the name, and the highest
+	// ID any account ever had (highestID).
+	Plan(context.Context, string, int) (int, int, error)
 	Create(context.Context, record, func(ownership) error) (ownership, error)
 	RecoverCreate(context.Context, record, func(ownership) error) (ownership, error)
 	// AbandonCreate removes what an unfinished create made and nothing else,
@@ -1616,7 +1618,11 @@ func (s *store) create(ctx context.Context, in CreateInput, actor string) (Accou
 	if s.webmailName(in.Domain) {
 		return Account{}, ErrMailHostName
 	}
-	uid, gid, err := s.native.Plan(ctx, in.Username)
+	last, err := s.highestID()
+	if err != nil {
+		return Account{}, err
+	}
+	uid, gid, err := s.native.Plan(ctx, in.Username, last)
 	if err != nil {
 		return Account{}, err
 	}

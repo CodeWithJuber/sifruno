@@ -430,8 +430,8 @@ func TestDeleteRemovesLimits(t *testing.T) {
 }
 
 // A delete whose drop-in removal failed leaves the drop-in of a freed UID
-// with the deleted account's limits. The next account given that UID never
-// runs under them: create writes the default drop-in for its UID before
+// with the deleted account's limits. The next account given that UID, which
+// takes the range of UIDs to have come to its end, never runs under them: create writes the default drop-in for its UID before
 // useradd makes the user.
 func TestLeftoverDropInNeverReachesTheNextAccount(t *testing.T) {
 	s, f, _ := setupStore(t)
@@ -449,6 +449,13 @@ func TestLeftoverDropInNeverReachesTheNextAccount(t *testing.T) {
 	f.failure = ""
 	if f.dropIns[a.UID] != bigger {
 		t.Fatalf("fixture: the leftover drop-in is %+v", f.dropIns[a.UID])
+	}
+	f.planUsed = func() (map[int]bool, error) {
+		above := map[int]bool{}
+		for id := a.UID + 1; id <= lastAccountID; id++ {
+			above[id] = true
+		}
+		return above, nil
 	}
 	b, err := s.create(ctx, CreateInput{Username: "nextacct", Domain: "next.test", Reason: "Same UID"}, "test operator")
 	if err != nil || b.UID != a.UID {

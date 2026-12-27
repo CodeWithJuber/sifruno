@@ -45,6 +45,16 @@
   files and backup copies refused them, though they are a person's own files
   that Nextcloud keeps. (Needs human review: root broker.)
 
+### Security
+
+- A visitor could read a website's hidden files, such as `.npmrc` or
+  `.bash_history`, by asking for them through `/.well-known/../`. This needs a
+  hidden file inside `public_html`; `.env`, `.git`, `.htaccess`, `.user.ini`
+  and `wp-config.php` have rules of their own and stayed closed. Every release
+  up to 0.6.0 has this. The update closes it for all websites by itself; if
+  such a file held a password or a token, change that. (Needs human review:
+  root broker.)
+
 ## [0.6.0] - 2026-12-27
 
 This is a Phase 1 test release. Before hosting paying customers, the changes

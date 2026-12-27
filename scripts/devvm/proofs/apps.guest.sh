@@ -105,6 +105,11 @@ case "${1:-}" in
         answers "$domain" /installation/ '403 404'
         silent "$domain" /configuration.php
         answers "$domain" /.htaccess '403 404'
+        # A hidden file is closed by whatever way it is asked for, also
+        # through the one hidden folder that is open.
+        runuser -u "$user" -- sh -c "echo secret > $web/.npmrc"
+        for path in /.npmrc /.well-known/../.npmrc /.well-known/%2e%2e/.npmrc /.well-known/x/../../.npmrc //.well-known/../.npmrc; do answers "$domain" "$path" 403; done
+        rm -f -- "$web/.npmrc"
         if [ "$(stat -c %a "$web/configuration.php")" = 600 ]; then pass "configuration.php is 0600"; else fail "configuration.php is 0600"; fi
         ;;
       nextcloud)

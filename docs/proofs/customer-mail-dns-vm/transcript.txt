@@ -1,0 +1,102 @@
+# A customer's own login: DNS records and email of its website
+# 2026-12-27T23:20:45Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  pdns-5.1.8-1pdns.el9.x86_64    SELinux Enforcing
+
+## 1. The broker and the panel
+PASS  the broker started
+PASS  the panel answers on 127.0.0.1:42935 as sifpanel
+PASS  the access key signs in on the server
+PASS  the first admin is set up
+PASS  the admin signs in
+PASS  the admin makes the website cma13654.proof.test
+PASS  the admin makes the website cmb13654.proof.test
+PASS  and hosts the DNS zone of cma13654.proof.test
+PASS  and turns email on for cma13654.proof.test, 200 MiB
+PASS  and hosts the DNS zone of cmb13654.proof.test
+PASS  and turns email on for cmb13654.proof.test, 200 MiB
+PASS  and makes the mailbox box@cmb13654.proof.test
+PASS  and makes a customer's login for cma13654.proof.test
+PASS  the customer sets the login up
+PASS  and signs in with it
+PASS  the customer sees its own website and no other
+
+## 2. The customer's DNS records, each read back with dig
+PASS  the customer lists the zone's records
+  shop A: ['198.51.100.20']
+PASS  adds A at shop
+  shop AAAA: ['2001:db8::20']
+PASS  adds AAAA at shop
+  docs CNAME: ['pages.example.net.']
+PASS  adds CNAME at docs
+  lists MX: ['10 mx1.example.net.', '20 mx2.example.net.']
+PASS  adds MX at lists
+  @ TXT: ['proof=\\"quoted\\"; and more']
+PASS  adds TXT at @
+PASS  changes the address
+PASS  and deletes it, and the other type at that name stays
+PASS  the changes are listed as the customer's own
+
+## 3. What the customer may not do with DNS
+PASS  point the domain somewhere else: This record is the website's own address, so nothing was changed. Only a domain of the web
+PASS  point www somewhere else: This record is the website's own address, so nothing was changed. Only a domain of the web
+PASS  delete the domain's address: This record is the website's own address, so nothing was changed. Only a domain of the web
+PASS  change an outdated page: The DNS zone changed after the page loaded it, so nothing was changed. Reload the page to 
+PASS  use the admin's own action enable (403)
+PASS  use the admin's own action disable (403)
+PASS  use the admin's own action sign (403)
+PASS  use the admin's own action unsign (403)
+PASS  use the admin's own action nameservers (403)
+PASS  its zone is as it was
+PASS  read the zone of cmb13654.proof.test (404)
+PASS  write a record into it (404), and it is as it was
+
+## 4. The customer's mailboxes, used by a mail program
+PASS  makes a mailbox with a password and a size
+PASS  mail from another server arrives in it
+PASS  and mail sent from it arrives at box@cmb13654.proof.test
+PASS  gives it another password: the old one stops and the new one works
+PASS  gives it another size
+PASS  but not more than the website's 200 MiB: With this size the mailboxes would add up to more than the website's email allowance, so n
+PASS  nor a password that is easy to guess: The server refused the mailbox as written, so nothing was made. A name holds lowercase let
+PASS  makes a forwarder, and its mail arrives at both addresses
+PASS  makes it the catch-all, and mail for an address that does not exist arrives
+
+## 5. The DNS records the domain's mail needs
+  before: @ MX missing, @ TXT missing, _dmarc TXT missing, v1-ed25519-20261227._domainkey TXT missing, v1-rsa-20261227._domainkey TXT missing
+PASS  the customer sees that they are not there yet
+  after: @ MX ok, @ TXT ok, _dmarc TXT ok, v1-ed25519-20261227._domainkey TXT ok, v1-rsa-20261227._domainkey TXT ok
+PASS  writes them, and each one is there
+PASS  dig reads MX, SPF, DKIM and DMARC
+PASS  and the customer's own text record is still beside SPF
+
+## 6. What the customer may not do with email
+PASS  use the admin's own action enable (403)
+PASS  use the admin's own action allowance (403)
+PASS  use the admin's own action disable (403)
+PASS  use the admin's own action move/look (403)
+PASS  use the admin's own action move/mailboxes (403)
+PASS  read the email of cmb13654.proof.test (404)
+PASS  use mailboxes there (404)
+PASS  use mailboxes/password there (404)
+PASS  use mailboxes/delete there (404)
+PASS  use catch-all there (404)
+PASS  the other website's email is as it was, and its password works
+
+## 7. Taking it down, by the customer and then by the admin
+PASS  the customer turns the catch-all off
+PASS  and deletes the forwarder
+PASS  and the mailbox, and nobody signs in to it any more
+PASS  the admin turns email off for cma13654.proof.test
+PASS  and DNS hosting
+PASS  and deletes the website
+PASS  the admin turns email off for cmb13654.proof.test
+PASS  and DNS hosting
+PASS  and deletes the website
+
+## 8. The passwords
+PASS  the password box is nowhere in the panel's state or log, nor in the broker's journal
+PASS  the password info is nowhere in the panel's state or log, nor in the broker's journal
+PASS  the password fresh is nowhere in the panel's state or log, nor in the broker's journal
+PASS  the password big is nowhere in the panel's state or log, nor in the broker's journal
+PASS  the password in is nowhere in the panel's state or log, nor in the broker's journal
+
+RESULT: all checks passed

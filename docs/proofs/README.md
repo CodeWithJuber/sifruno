@@ -1102,6 +1102,12 @@ An earlier run the same day failed one check: the upload stopped by the quota sa
 
 Not run: a disk that is full below the quota, and an archive anywhere near the largest one allowed, 4 GiB unpacked. The Files page itself ran in [the panel's newer screens](#the-panels-newer-screens-against-the-real-broker-on-the-dev-vm).
 
+## A customer's own login for DNS and email, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh customer-mail-dns` on a new VM of the same kind, at commit `6189703`: the real broker, PowerDNS and Stalwart. An admin made two websites, turned DNS and email on for both and made a login for the first one's customer. From there everything went through that login's own session. The customer added A, AAAA, CNAME, MX and TXT records, changed one and deleted one, each read back with `dig`; made a mailbox and changed its password and size; made a forwarder and the catch-all; and wrote the records the domain's mail needs. A mail program read what arrived, from another server and from the mailbox itself. The customer could not change the website's own address records, go over the allowance, use the admin's actions, or read or change the DNS and email of the other website. 75 checks passed and none failed: [transcript.txt](customer-mail-dns-vm/transcript.txt).
+
+Not run: the same through the pages in a browser, mail to or from the internet, and a public domain at a registrar.
+
 ## Webmail, on the dev VM
 
 Run 2026-12-27 with `scripts/devvm/proof.sh webmail` on the same VM, at commit `1c99909`: the installer's own webmail step, the real broker, OpenLiteSpeed and Stalwart, two websites with two mailboxes each, and Chromium outside the VM. It opened no new port. The owner of a mailbox [signed in at the mail server's own name](webmail-vm/1440-sign-in.webp) and wrote a mail with an Arabic subject and an attachment; [the owner of the other website's mailbox had it](webmail-vm/1440-inbox.webp), also [on a phone](webmail-vm/390-mail.webp), downloaded the attachment byte for byte and answered. A mail program saw the sent mail in its own folder for it. A browser that speaks Arabic got [webmail in Arabic](webmail-vm/1440-inbox-arabic.webp), though laid out from left to right.

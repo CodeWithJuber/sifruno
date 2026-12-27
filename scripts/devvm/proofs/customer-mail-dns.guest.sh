@@ -36,7 +36,7 @@ cleanup() {
 
 exec 2>&1
 echo "# A customer's own login: DNS records and email of its website"
-echo "# $(date -u +%FT%TZ)  $(cat /etc/almalinux-release)  $(rpm -q pdns)  $(/usr/local/bin/stalwart --version 2>/dev/null | head -1)  SELinux $(getenforce)"
+echo "# $(date -u +%FT%TZ)  $(cat /etc/almalinux-release)  $(rpm -q pdns)  SELinux $(getenforce)"
 for service in pdns stalwart; do
   if ! systemctl is-active --quiet "$service"; then
     fail "$service runs: run proof.sh dns and proof.sh email first, they install it"

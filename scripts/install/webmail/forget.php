@@ -155,20 +155,30 @@ try {
         $ids = array_map('strval', $users->fetchAll(PDO::FETCH_COLUMN));
         $users->closeCursor();
 
-        $uploads = $db->prepare('SELECT metadata FROM uploads WHERE session_id = ?');
         foreach (sessions($db, $ids, $addresses) as $session) {
-            $uploads->execute([$session]);
-            foreach ($uploads->fetchAll(PDO::FETCH_COLUMN) as $metadata) {
-                $path = json_decode((string) $metadata, true)['path'] ?? null;
-                if (is_string($path) && $path !== '') {
-                    $files[] = basename($path);
-                }
-            }
-            $db->prepare('DELETE FROM uploads WHERE session_id = ?')->execute([$session]);
             $db->prepare('DELETE FROM session WHERE sess_id = ?')->execute([$session]);
         }
+        // Attachments of messages that were never sent: of these sessions, and
+        // of those that ended before, which nothing says any more whose they were.
+        $ended = 'FROM uploads WHERE session_id NOT IN (SELECT sess_id FROM session)';
+        foreach ($db->query("SELECT metadata {$ended}")->fetchAll(PDO::FETCH_COLUMN) as $metadata) {
+            $path = json_decode((string) $metadata, true)['path'] ?? null;
+            if (is_string($path) && $path !== '') {
+                $files[] = basename($path);
+            }
+        }
+        $db->exec("DELETE {$ended}");
+        $last = (int) $db->query('SELECT max(user_id) FROM users')->fetchColumn();
         foreach ($ids as $id) {
             $db->prepare('DELETE FROM users WHERE user_id = ?')->execute([$id]);
+        }
+        // SQLite gives the highest number again once its row is gone. A request
+        // that is running now still has it, and may save its session with it, so
+        // a row that is nobody's takes the next number: the "@" of an address
+        // is missing in its name, so nobody signs in to it.
+        if ((int) $db->query('SELECT max(user_id) FROM users')->fetchColumn() < $last) {
+            $db->exec("DELETE FROM users WHERE username = '-'");
+            $db->prepare("INSERT INTO users (user_id, username) VALUES (?, '-')")->execute([$last + 1]);
         }
         $db->exec('COMMIT');
         flush_changes($db);

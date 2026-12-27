@@ -103,6 +103,103 @@ test("a counting database that cannot be used is an error, never a free try", ()
   assert.equal(out.stdout, "refused");
 });
 
+// ---- the sign-in
+
+// What the plugin uses of Roundcube, written out: its hooks, words, settings,
+// the user of the session and the mail server's last error.
+const standIn = `
+class rcube_plugin {
+  public array $words = [];
+  public function init() {}
+  public function add_hook($name, $call) { $GLOBALS["hooks"][$name][] = $call; }
+  public function add_texts($dir) { require $GLOBALS["own"] . "/sifruno_signin/localization/en_US.inc"; $this->words = $labels; }
+  public function gettext($what) { $what = is_array($what) ? $what : ["name" => $what]; $text = $this->words[$what["name"]]; foreach ($what["vars"] ?? [] as $k => $v) $text = str_replace("\\$" . $k, (string) $v, $text); return $text; }
+}
+class rcube_utils { public static function idn_to_ascii($name) { return $name; } }
+class rcube { public static function raise_error($what, $log, $end) { $GLOBALS["errors"][] = $what["message"]; } }
+class rcmail {
+  public static ?rcmail $one = null;
+  public object $config, $user;
+  public string $said = "";
+  public static function get_instance() { return self::$one ??= new self(); }
+  public function __construct() {
+    $this->config = new class { public array $set = []; public function get($name) { return $this->set[$name] ?? null; } };
+    $this->user = new class { public ?array $data = null; };
+  }
+  public function get_storage() { return new class($this->said) { public function __construct(private string $said) {} public function get_error_str() { return $this->said; } }; }
+  public function load_language($a, $b, $c) {}
+  public function gettext($name) { return $name; }
+  public function kill_session() { $_SESSION = ["temp" => true]; }
+}
+function hook($name, $args) { foreach ($GLOBALS["hooks"][$name] as $call) $args = $call($args); return $args; }
+// The steps of index.php for one sign-in; $server is what the web server says of the visitor.
+function sign_in($user, $password, $server, $said = "") {
+  global $right;
+  $_SERVER = $server;
+  $plugin = new sifruno_signin(); $GLOBALS["hooks"] = []; $plugin->init();
+  $r = rcmail::get_instance(); $r->said = "";
+  $auth = hook("authenticate", ["user" => $user, "pass" => $password, "valid" => true, "error" => null]);
+  if (!empty($auth["abort"])) $done = $auth["error"];
+  elseif ($password === $right) { $done = "in"; }
+  else { $done = "tried"; $r->said = $said; }
+  $line = hook("write_log", ["name" => "userlogins", "line" => $done === "in" ? "Successful login" : "Failed login"]);
+  hook($done === "in" ? "login_after" : "login_failed", []);
+  return [$done, empty($line["abort"]) ? $line["line"] : ""];
+}
+$own = $argv[1]; $right = "right"; $errors = []; $_SESSION = [];
+rcmail::get_instance()->config->set = ["log_dir" => $argv[2], "sifruno_signin_db" => $argv[2] . "/signin.db", "sifruno_mail_server_known" => true];
+require $own . "/sifruno_signin/sifruno_signin.php";
+`;
+const plugin = (steps, dir = join(place(), "state/db")) => JSON.parse(code(`${standIn} ${steps}`, own, dir));
+
+test("the sign-in stops at the limit before the mail server is asked, and a right password is not counted", () => {
+  const out = plugin(`$from = ["REMOTE_ADDR" => "192.0.2.1"]; $all = [];
+    for ($i = 0; $i < 30; $i++) $all[] = sign_in("Info@Example.com", "right", $from)[0];
+    for ($i = 0; $i < 11; $i++) $all[] = sign_in("a$i@example.com", "wrong", $from)[0];
+    $all[] = sign_in("info@example.com", "right", $from)[0]; $all[] = sign_in("info@example.com", "right", ["REMOTE_ADDR" => "192.0.2.2"])[0]; echo json_encode($all);`);
+  const limit = "Too many wrong passwords came from your internet connection, so nobody there can sign in for a while. That keeps strangers from guessing passwords. Try again in 15 minutes.";
+  assert.deepEqual(out, [...many(30, () => "in"), ...many(10, () => "tried"), limit, limit, "in"]);
+});
+
+test("a visitor counts by the address that connected, not by the one a header names", () => {
+  // What OpenLiteSpeed says when a website on this server connects to webmail
+  // with a header of its own.
+  const out = plugin(`$all = []; for ($i = 1; $i < 13; $i++) $all[] = sign_in("a$i@example.com", "wrong", ["REMOTE_ADDR" => "198.51.100.$i", "PROXY_REMOTE_ADDR" => "127.0.0.1"]);
+    $all[] = sign_in("info@example.com", "right", ["REMOTE_ADDR" => "198.51.100.1"]); echo json_encode($all);`);
+  assert.deepEqual(out.slice(0, 10), many(10, (i) => ["tried", `Wrong password: a${i + 1}@example.com from 127.0.0.1`]));
+  assert.ok(out.slice(10, 12).every(([said, line]) => /^Too many wrong/.test(said) && line === ""));
+  assert.deepEqual(out[12], ["in", "Signed in: info@example.com from 198.51.100.1"], "nobody else is shut out");
+});
+
+test("a mail server that is not reached costs no try; without its certificate, or when tries cannot be counted, nobody gets in", () => {
+  const dir = join(place(), "state/db");
+  assert.deepEqual(plugin(`$all = []; for ($i = 0; $i < 12; $i++) $all[] = sign_in("info@example.com", "x", ["REMOTE_ADDR" => "192.0.2.1"], "Could not connect to ssl://127.0.0.1:993")[0]; echo json_encode(array_count_values($all));`, dir), { tried: 12 });
+  const unknown = plugin(`rcmail::get_instance()->config->set["sifruno_mail_server_known"] = false; $r = sign_in("info@example.com", "right", ["REMOTE_ADDR" => "192.0.2.1"]); echo json_encode([$r[0], hook("storage_connect", ["host" => "ssl://127.0.0.1"])["host"]]);`, dir);
+  assert.match(unknown[0], /^Webmail cannot reach the mail server now/);
+  assert.equal(unknown[1], "", "Roundcube connects to no host");
+  assert.equal(plugin(`sign_in("info@example.com", "right", ["REMOTE_ADDR" => "192.0.2.1"]); echo json_encode(hook("storage_connect", ["host" => "ssl://127.0.0.1"])["host"]);`, dir), "ssl://127.0.0.1");
+  writeFileSync(join(dir, "signin.db"), "not a database, and long enough to be read as a damaged one".repeat(20));
+  const [said, errors] = plugin(`$r = sign_in("info@example.com", "right", ["REMOTE_ADDR" => "192.0.2.1"]); echo json_encode([$r[0], $errors]);`, dir);
+  assert.match(said, /^Webmail cannot count sign-ins now, and without that it lets nobody in/);
+  assert.match(errors[0], /^sifruno_signin cannot count sign-ins, so nobody can sign in: /);
+});
+
+test("what is no mailbox's address is refused and not counted", () => {
+  const out = plugin(`$all = []; foreach (["info", "info@example", "a@b@example.com", "-", "info@example.com\n", "x y@example.com"] as $user) for ($i = 0; $i < 3; $i++) $all[] = sign_in($user, "wrong", ["REMOTE_ADDR" => "192.0.2.1"])[0];
+    $all[] = sign_in("info@example.com", "right", ["REMOTE_ADDR" => "192.0.2.1"])[0]; echo json_encode($all);`);
+  assert.equal(out.pop(), "in");
+  assert.ok(out.every((said) => /^That is not a whole email address/.test(said)), out.join("\n"));
+});
+
+test("a session whose user is gone, or is someone else now, ends", () => {
+  const left = (session, user) => plugin(`(new sifruno_signin())->init(); $_SESSION = json_decode('${JSON.stringify(session)}', true); rcmail::get_instance()->user->data = json_decode('${JSON.stringify(user)}', true); hook("startup", []); echo json_encode($_SESSION);`);
+  const own = { user_id: 7, username: "info@example.com" };
+  assert.deepEqual(left(own, { user_id: 7, username: "info@example.com" }), own);
+  assert.deepEqual(left(own, { user_id: 7, username: "next@example.com" }), { temp: true });
+  assert.deepEqual(left(own, null), { temp: true });
+  assert.deepEqual(left({ temp: true, language: "ar" }, null), { temp: true, language: "ar" }, "the sign-in page's own session goes on");
+});
+
 // ---- the databases
 
 // Roundcube's tables, as far as these programs touch them. updatedb.sh stands
@@ -135,7 +232,7 @@ test("the databases are made once; an upgrade works on a copy, keeps the old one
   const db = join(dir, "state/db/roundcube.db");
   assert.deepEqual(run("make"), { status: 0, stdout: "database made\nsign-in counts made\n", stderr: "" });
   assert.deepEqual([run("make").stdout, run("upgrade").stdout, run("schema").stdout], ["", "", "2025092300\n"]);
-  roundcube(dir, ["UPDATE system SET value = '2022100100'", "INSERT INTO users (username) VALUES ('a@example.com')"]);
+  roundcube(dir, ["PRAGMA journal_mode = WAL", "UPDATE system SET value = '2022100100'", "INSERT INTO users (username) VALUES ('a@example.com')"]);
 
   writeFileSync(join(dir, "fail"), "");
   const before = readFileSync(db);
@@ -150,12 +247,42 @@ test("the databases are made once; an upgrade works on a copy, keeps the old one
   assert.equal(worked.status, 0, worked.stderr);
   assert.match(worked.stdout, /^database changed from schema 2022100100 to 2025092300; the old one is \S+\/backups\/before-schema-2025092300-\d{8}-\d{6}\.db\n$/);
   assert.deepEqual(roundcube(dir, "SELECT username, extra FROM users"), [["a@example.com", null]]);
-  assert.equal(readdirSync(join(dir, "state/backups")).length, 1);
+  const [kept, ...more] = readdirSync(join(dir, "state/backups"));
+  assert.deepEqual(more, []);
+  const old = JSON.parse(code('$d = new PDO("sqlite:" . $argv[1]); echo json_encode($d->query("SELECT value, (SELECT username FROM users) FROM system")->fetchAll(PDO::FETCH_NUM));', join(dir, "state/backups", kept)));
+  assert.deepEqual(old, [["2022100100", "a@example.com"]], "the old one, whole");
 
   // Older files over a newer database.
   roundcube(dir, "UPDATE system SET value = '2027010100'");
   assert.equal(run("make").status, 0);
   assert.match(run("upgrade").stderr, /schema is 2027010100 and this Roundcube's is 2025092300/);
+});
+
+test("a page that still has the database open stops an upgrade, and at no moment is there no database", async (t) => {
+  const { dir, run } = withDatabase();
+  const db = join(dir, "state/db/roundcube.db");
+  run("make");
+  roundcube(dir, ["PRAGMA journal_mode = WAL", "UPDATE system SET value = '2022100100'", "INSERT INTO users (username) VALUES ('a@example.com')"]);
+  const program = join(dir, "webmail/sifruno/database.php");
+  writeFileSync(program, readFileSync(program, "utf8").replace("PDO::ATTR_TIMEOUT => 20", "PDO::ATTR_TIMEOUT => 1"));
+  const page = spawn("php", ["-r", '$d = new PDO("sqlite:" . $argv[1]); $d->query("SELECT count(*) FROM users")->fetchAll(); $d->exec("BEGIN"); $d->query("SELECT count(*) FROM users")->fetchAll(); echo "open"; sleep(60);', "--", db]);
+  t.after(() => page.kill());
+  await new Promise((done) => page.stdout.once("data", done));
+  const busy = run("upgrade");
+  assert.equal(busy.status, 1);
+  assert.match(busy.stderr, /could not take the place of the old one, which is as it was; is a page of webmail still open/);
+  assert.deepEqual([run("schema").stdout, readdirSync(join(dir, "state/backups"))], ["2022100100\n", []]);
+  page.kill();
+  await new Promise((done) => page.once("close", done));
+
+  // Stopped between the two steps: the next run finds the old one in place.
+  writeFileSync(program, readFileSync(program, "utf8").replace("!rename($copy, ROUNDCUBE)", "exit(9)"));
+  assert.equal(run("upgrade").status, 9);
+  writeFileSync(program, readFileSync(program, "utf8").replace("exit(9)", "!rename($copy, ROUNDCUBE)"));
+  assert.equal(run("make").stdout, "");
+  await new Promise((done) => setTimeout(done, 1100)); // the old one's name has the second in it
+  assert.match(run("upgrade").stdout, /^database changed from schema 2022100100/);
+  assert.deepEqual(roundcube(dir, "SELECT username FROM users"), [["a@example.com"]]);
 });
 
 test("the daily copy has the address books and no session; seven stay, and logs for 30 days", () => {
@@ -199,7 +326,7 @@ function withPeople() {
   // Which people are still there, in each place.
   const left = () => {
     const numbers = (sql) => roundcube(made.dir, sql).map(([value]) => Number(String(value).replace(/^\D+/, "")));
-    const all = [numbers("SELECT user_id FROM users ORDER BY 1"), numbers("SELECT user_id FROM contacts ORDER BY 1"), numbers("SELECT sess_id FROM session ORDER BY 1"),
+    const all = [numbers("SELECT user_id FROM users WHERE username <> '-' ORDER BY 1"), numbers("SELECT user_id FROM contacts ORDER BY 1"), numbers("SELECT sess_id FROM session ORDER BY 1"),
       numbers("SELECT upload_id FROM uploads ORDER BY 1"), readdirSync(join(made.dir, "state/tmp")).map((name) => Number(name.slice(5))).sort(),
       JSON.parse(code('echo json_encode((new PDO("sqlite:" . $argv[1]))->query("SELECT mailbox FROM attempts")->fetchAll(PDO::FETCH_COLUMN));', join(made.dir, "state/db/signin.db"))).map((name) => people.findIndex((p) => p.toLowerCase() === name) + 1).sort()];
     for (const place of all) assert.deepEqual(place, all[0]);
@@ -225,6 +352,24 @@ test("forget.php removes one mailbox or one domain everywhere, and nobody with a
   for (const name of files) for (const text of ["friend-of-1@", "1info@example.com"]) assert.ok(!readFileSync(join(dir, "state/db", name)).includes(text), `${name} still holds ${text}`);
   assert.equal(forget("@example.com\na@other.test").status, 0);
   assert.deepEqual(left(), [3, 4]);
+});
+
+test("the next mailbox never gets the number of one that is gone, and attachments nobody has a session for go too", () => {
+  const { dir, forget, left } = withPeople();
+  const next = (name) => Number(roundcube(dir, [`INSERT INTO users (username) VALUES ('${name}')`, "SELECT max(user_id) FROM users"])[0][0]);
+  roundcube(dir, [`INSERT INTO uploads VALUES ('u9', 'ended', '${JSON.stringify({ path: `${dir}/state/tmp/draft9` })}')`]);
+  writeFileSync(join(dir, "state/tmp/draft9"), "a deleted mailbox's");
+  assert.equal(forget("a@other.test").status, 0);
+  assert.ok(!existsSync(join(dir, "state/tmp/draft9")));
+  assert.deepEqual(roundcube(dir, "SELECT user_id, username FROM users WHERE user_id > 5"), [[7, "-"]], "6 was the highest");
+  assert.equal(next("b@other.test"), 8);
+  assert.equal(forget("b@other.test").status, 0);
+  assert.deepEqual(roundcube(dir, "SELECT user_id, username FROM users WHERE user_id > 5"), [[9, "-"]], "one such row, not one more each time");
+  assert.equal(forget("b@other.test").status, 0);
+  assert.equal(next("b@other.test"), 10);
+  assert.equal(forget("info@example.com").status, 0);
+  roundcube(dir, "DELETE FROM users WHERE user_id > 6");
+  assert.deepEqual(left(), [2, 3, 4, 5]);
 });
 
 test("forget.php changes nothing for a line that is no address, no line, or while webmail is updated", () => {

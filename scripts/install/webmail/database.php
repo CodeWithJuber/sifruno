@@ -73,12 +73,28 @@ function move(string $from, string $to): void
     }
 }
 
+/** Removes a database that is not in use, with the files SQLite keeps beside it. */
+function drop(string $file): void
+{
+    foreach (['', '-wal', '-shm', '-journal'] as $part) {
+        @unlink($file . $part);
+    }
+}
+
+/** Puts the last changes, which SQLite keeps in a file beside a database, into the database itself; false while someone has it open. */
+function whole(string $file): bool
+{
+    try {
+        return open($file)->query('PRAGMA journal_mode = DELETE')->fetchColumn() === 'delete';
+    } catch (PDOException) {
+        return false;
+    }
+}
+
 /** A whole copy of a database others are using. */
 function copy_of(string $from, string $to): PDO
 {
-    foreach (['', '-wal', '-shm', '-journal'] as $part) {
-        @unlink($to . $part);
-    }
+    drop($to);
     open($from)->prepare('VACUUM INTO ?')->execute([$to]);
     $copy = open($to);
     if ($copy->query('PRAGMA integrity_check')->fetchColumn() !== 'ok') {
@@ -92,9 +108,7 @@ function make(): void
 {
     if (schema(ROUNDCUBE) === 0) {
         $new = ROUNDCUBE . '.new';
-        foreach (['', '-wal', '-shm', '-journal'] as $part) {
-            @unlink($new . $part);
-        }
+        drop($new);
         $db = open($new);
         $db->exec((string) file_get_contents(dirname(__DIR__) . '/SQL/sqlite.initial.sql'));
         $db = null;
@@ -109,7 +123,7 @@ function make(): void
     echo $had ? '' : "sign-in counts made\n";
 }
 
-/** The change is made on a copy, and the copy takes the old one's place only when all of it worked. */
+/** The change is made on a copy, and the copy takes the old one's place in one step, only when all of it worked. Webmail is closed meanwhile. */
 function upgrade(): void
 {
     [$old, $new] = [schema(ROUNDCUBE), newest()];
@@ -130,14 +144,16 @@ function upgrade(): void
         ['PATH' => '/usr/bin:/bin', 'ROUNDCUBE_DB_DSNW' => "sqlite:///{$copy}"],
     );
     if ($run === false || proc_close($run) !== 0 || schema($copy) !== $new) {
-        foreach (['', '-wal', '-shm', '-journal'] as $part) {
-            @unlink($copy . $part);
-        }
+        drop($copy);
         fail("Roundcube's bin/updatedb.sh could not change the database from schema {$old} to {$new}; the database is as it was");
     }
     $kept = BACKUPS . "/before-schema-{$new}-" . date('Ymd-His') . '.db';
-    move(ROUNDCUBE, $kept);
-    move($copy, ROUNDCUBE);
+    // The old one gets a second name, which the rename leaves it: there is a
+    // database at every moment, also when the server stops in between.
+    if (!whole($copy) || !whole(ROUNDCUBE) || !link(ROUNDCUBE, $kept) || !rename($copy, ROUNDCUBE)) {
+        drop($copy);
+        fail('the changed database could not take the place of the old one, which is as it was; is a page of webmail still open?');
+    }
     echo "database changed from schema {$old} to {$new}; the old one is {$kept}\n";
 }
 

@@ -26,12 +26,28 @@ class sifruno_signin extends rcube_plugin
     #[Override]
     public function init()
     {
+        $this->add_hook('startup', [$this, 'own']);
         $this->add_hook('startup', [$this, 'labels']);
         $this->add_hook('authenticate', [$this, 'before']);
         $this->add_hook('login_after', [$this, 'right']);
         $this->add_hook('login_failed', [$this, 'wrong']);
         $this->add_hook('storage_connect', [$this, 'connect']);
         $this->add_hook('write_log', [$this, 'log']);
+    }
+
+    /**
+     * Ends a session that is not of the user it names. forget.php ends the
+     * sessions of a mailbox that is gone, but a request that was running then
+     * saves its own again at its end.
+     */
+    public function own($args)
+    {
+        $rcmail = rcmail::get_instance();
+        if (!empty($_SESSION['user_id']) && ($_SESSION['username'] ?? '') !== ($rcmail->user->data['username'] ?? null)) {
+            $rcmail->kill_session();
+        }
+
+        return $args;
     }
 
     /** The user name is the whole address, so the field says Email, in Roundcube's own translation. */
@@ -66,7 +82,7 @@ class sifruno_signin extends rcube_plugin
 
         try {
             $this->attempts = new sifruno_signin_attempts((string) rcmail::get_instance()->config->get('sifruno_signin_db'));
-            $answer = $this->attempts->take(sifruno_signin_attempts::visitor((string) ($_SERVER['REMOTE_ADDR'] ?? '')), $mailbox);
+            $answer = $this->attempts->take(sifruno_signin_attempts::visitor(self::address()), $mailbox);
         } catch (Throwable $e) {
             rcube::raise_error(['code' => 500, 'message' => 'sifruno_signin cannot count sign-ins, so nobody can sign in: ' . $e->getMessage()], true, false);
 
@@ -122,11 +138,22 @@ class sifruno_signin extends rcube_plugin
             } else {
                 $words = str_starts_with($args['line'], 'Successful') ? 'Signed in'
                     : ($this->no_connection() ? 'Mail server not reached' : 'Wrong password');
-                $args['line'] = "{$words}: {$this->mailbox} from " . ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+                $args['line'] = "{$words}: {$this->mailbox} from " . (self::address() ?: 'unknown');
             }
         }
 
         return $args;
+    }
+
+    /**
+     * The address that connected. In REMOTE_ADDR OpenLiteSpeed writes what a
+     * header says (X-Forwarded-For and others) when the connection comes from
+     * this server itself, so any website here could choose it, or from
+     * Cloudflare; the real one is then in PROXY_REMOTE_ADDR.
+     */
+    private static function address(): string
+    {
+        return (string) ($_SERVER['PROXY_REMOTE_ADDR'] ?? $_SERVER['REMOTE_ADDR'] ?? '');
     }
 
     private function refuse(array $args, string $text): array

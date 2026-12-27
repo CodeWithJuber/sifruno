@@ -1,7 +1,7 @@
 // A dev VM proof's check must not be able to pass on nothing.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -49,6 +49,44 @@ test("the terminal proof's search fails on a place that is empty, gone or holds 
     assert.equal(passes(words, empty), false);
     assert.equal(passes(words, clean, gone), false);
     assert.equal(passes(gone, clean), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the terminal proof's killed broker counts only when it left something", () => {
+  const found = read("terminal.qa.mjs").match(/^const leftByKilled = (.*);$/m)?.[1];
+  assert.ok(found, "the leftByKilled function");
+  const left = new Function(`return ${found}`)();
+  const says = (without) => `before: scopes 1 sleep 2\nwithout a broker: ${without}\nwith the next: scopes 0 sleep 0\n`;
+  assert.equal(left(says("scopes 1 sleep 2")), true);
+  assert.equal(left(says("scopes 1 sleep 1")), true);
+  assert.equal(left(says("scopes 0 sleep 0")), false);
+  assert.equal(left(says("scopes 1 sleep 0")), false);
+  assert.equal(left("before: scopes 1 sleep 2\nwith the next: scopes 0 sleep 0\n"), false);
+});
+
+test("the terminal proof ends in the guest what a failed run left there", () => {
+  const script = readFileSync(fileURLToPath(new URL("devvm/proof.sh", import.meta.url)), "utf8");
+  const branch = script.match(/^ {2}customer-login \| .*\| terminal\)\n[\s\S]*?^ {4};;$/m)?.[0] ?? "";
+  // The lines that set the way out, as the script has them, in their order.
+  const lines = branch.split("\n").filter((line) => /^ *(finish=|script=|tunnel_\w+=""|trap |if \[ "\$proof" = terminal \]; then finish=)/.test(line) && !/git-deploy/.test(line));
+  assert.ok(lines.some((line) => /^ *trap .* EXIT$/.test(line)), "the EXIT trap");
+  const dir = mkdtempSync(join(tmpdir(), "sifruno-proof-"));
+  // Ends as a failed command does, with a vm.sh that writes down its call.
+  const asked = (proof) => {
+    const calls = join(dir, `${proof}-calls`), stage = join(dir, `${proof}-stage`);
+    mkdirSync(stage);
+    writeFileSync(join(dir, "vm.sh"), `#!/bin/sh\necho "$*" >> "$CALLS"\n`, { mode: 0o755 });
+    writeFileSync(calls, "");
+    const run = spawnSync("bash", ["-c", `set -euo pipefail\n${lines.join("\n")}\nfalse`], { env: { ...process.env, HERE: dir, CALLS: calls, proof, stage }, encoding: "utf8" });
+    assert.equal(run.status, 1, run.stderr);
+    assert.equal(existsSync(stage), false, "the run's own folder is gone");
+    return readFileSync(calls, "utf8");
+  };
+  try {
+    assert.equal(asked("terminal"), "ssh /opt/sifruno-proof/terminal.guest.sh finish\n");
+    assert.equal(asked("customer-login"), "");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -344,7 +344,7 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
   terminal      A terminal on a website, on customer-login's panel and broker
                 with two PHP websites. An admin turns terminals on and opens
                 one: id, php, colours, resizing, top, less, Ctrl+C, 5 MB of
-                output. It runs as the website's user in its slice; another
+                output, and a paste that nothing reads. It runs as the website's user in its slice; another
                 website's home, the panel's state and the broker's socket are
                 closed to it, and a fork bomb stays inside the website's
                 limits. A customer, a reseller, an API token, an admin viewing
@@ -1706,7 +1706,10 @@ GUEST
     stage="$(mktemp -d)"
     tunnel_web=""
     tunnel_tls=""
-    trap 'if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi; rm -rf -- "$stage"' EXIT
+    # What ends in the guest what this proof may leave there, on every way out.
+    # The browser's part asks for it too, but may never start, or be killed.
+    finish=""
+    trap 'if [ -n "$finish" ]; then "$HERE/vm.sh" ssh "$finish" >/dev/null 2>&1 || echo "proof.sh: the guest may still run what this proof started. End it there: $finish" >&2; fi; if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi; rm -rf -- "$stage"' EXIT
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     guest="/var/lib/sifpanel/customers-$stamp"
     free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
@@ -1740,6 +1743,7 @@ GUEST
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
     fi
     "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh /opt/sifruno-proof/$script; restorecon -R /opt/sifruno-proof"
+    if [ "$proof" = terminal ]; then finish="/opt/sifruno-proof/$script finish"; fi
     cat > "$stage/guest" <<GUEST
 #!/usr/bin/env bash
 # restart: the panel as customer-login.guest.sh started it.

@@ -213,6 +213,9 @@ const why = async (page) => { await page.getByTestId("site-terminal-ended-why").
 // that left the shell's session.
 const goOn = "sleep 86399 & setsid nohup sleep 86398 >/dev/null 2>&1 & sleep 1; echo \"$(pgrep -c -u \"$(id -u)\" -x sleep) go on\"";
 const nothing = /^scopes 0 sleep 0$/m;
+// Whether a killed broker left something that goes on by itself. Only then does
+// "nothing is left" with the next broker say what that one did.
+const leftByKilled = (out) => /^before: scopes 1 sleep 2$/m.test(out) && /^without a broker: scopes [1-9]\d* sleep [1-9]\d*$/m.test(out);
 
 try {
   step("1. Two websites, a customer, a reseller and two admins");
@@ -323,6 +326,27 @@ try {
   await sees(a.page, /echo pasted-/);
   await a.page.keyboard.press("Enter");
   check("Paste pastes", await sees(a.page, /^pasted-42$/m));
+  // A copied text that ends the paste in its middle, for a shell that is told
+  // where a paste begins and ends, as this one is.
+  await a.page.keyboard.type("clear\n");
+  await a.page.evaluate(() => navigator.clipboard.writeText("echo one\x1b[201~\necho escaped-$((6*7))\n"));
+  await a.page.getByTestId("terminal-paste").click();
+  const whole = await sees(a.page, /echo one\[201~\s+echo escaped-/);
+  await sleep(3000);
+  check("a copied text cannot end its own paste and run what follows", whole && !/^escaped-42$/m.test(await screen(a.page)));
+  await a.page.keyboard.press("Control+c");
+  // A program that reads nothing, and more than the kernel keeps for it.
+  await a.page.keyboard.type("clear; sleep 600\n");
+  await sleep(3000);
+  await a.page.evaluate(() => navigator.clipboard.writeText(Array.from({ length: 2000 }, (_, n) => `echo ran-$((${n}+0)) a line of a long paste\n`).join("")));
+  await a.page.getByTestId("terminal-paste").click();
+  const told = await a.page.getByTestId("terminal-note").filter({ hasText: "took nothing for 5 seconds" }).waitFor().then(() => true, () => false);
+  await shoot(a.page, "dropped", "terminal-note");
+  await a.page.keyboard.press("Control+c");
+  await a.page.keyboard.type("echo \"went on $((40+2))\"\n");
+  const wentOn = await sees(a.page, /^went on 42$/m);
+  check("a paste that the program does not take is dropped, and the page says so", told);
+  check("Ctrl+C still reaches the program, and no line of that paste ran", wentOn && !/^ran-\d/m.test(await screen(a.page)));
   probing = true;
   const refusals = await a.page.evaluate(async () => {
     const real = [...window.refusals], styles = document.querySelectorAll("style").length;
@@ -542,8 +566,9 @@ try {
   check("with the next broker one opens again", await starts(a.page));
   const killed = inGuest("broker", "kill", uid);
   console.log(killed.trimEnd());
-  check("what a killed broker leaves is ended by the next", /^before: scopes 1 sleep 2$/m.test(killed) && /^with the next: scopes 0 sleep 0$/m.test(killed));
-  await why(a.page);
+  check("a killed broker leaves what goes on by itself", leftByKilled(killed), "nothing was left while no broker ran, so this run does not show that the next one ends it");
+  check("the next broker ends that", leftByKilled(killed) && /^with the next: scopes 0 sleep 0$/m.test(killed));
+  check("the page says that the broker was lost", await why(a.page) === "The panel lost its connection to the server's account service.");
 
   step("9. What is kept");
   const kept = (await send(a.page, "GET", "/api/v1/activity?limit=200")).value.items ?? [];
@@ -554,7 +579,7 @@ try {
   console.log(`  ${total(opens)} opened on the website, ${total(ends)} ended: ${[...variants].sort().join(", ")}`);
   check("Activity has each opening on the website and one end for each", total(opens) >= 10 && total(opens) === total(ends), `${total(opens)} and ${total(ends)}`);
   check("with the admin's name", opens.some((entry) => entry.admin === "admin") && opens.every((entry) => entry.admin === "admin" || entry.access_key) && kept.some((entry) => entry.operation === "open-website-terminal" && entry.admin === "noor"));
-  const wanted = ["closed", "deleted", "exited", "idle", "left", "signed-out", "stopping", "suspended", "switched-off"];
+  const wanted = ["closed", "deleted", "exited", "idle", "left", "lost", "signed-out", "stopping", "suspended", "switched-off"];
   check("and why each ended", wanted.every((variant) => variants.has(variant)), wanted.filter((variant) => !variants.has(variant)).join(", "));
   check("typing is no entry", kept.length > 0 && !kept.some((entry) => entry.operation === "type-in-website-terminal"));
   await a.page.goto(`${base}/activity`);

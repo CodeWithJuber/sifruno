@@ -130,8 +130,9 @@ var (
 	keyEnd   = regexp.MustCompile(`-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-*`)
 
 	// A header that carries a credential: the rest of the line goes.
-	headers = regexp.MustCompile(`(?i)\b((?:proxy-)?authorization|set-cookie2?|cookie|x-api-key|x-auth-token|x-csrf-token|x-xsrf-token|x-wp-nonce|php_auth_pw|http_cookie|http_authorization)\b(["']?\]?\s*(?:=>|:|=)\s*)\S.*`)
-	bearer  = regexp.MustCompile(`(?i)\b(bearer|basic|digest)(\s+)[A-Za-z0-9._~+/=-]{6,}`)
+	headers  = regexp.MustCompile(`(?i)\b((?:proxy-)?authorization|set-cookie2?|cookie|x-api-key|x-auth-token|x-csrf-token|x-xsrf-token|x-wp-nonce|php_auth_pw|http_cookie|http_authorization)\b(["']?\]?\s*(?:=>|:|=)\s*)\S.*`)
+	smtpAuth = regexp.MustCompile(`(?i)\b(auth\s+(?:plain|login|cram-md5|xoauth2)\s+)[A-Za-z0-9+/=]{4,}`)
+	bearer   = regexp.MustCompile(`(?i)\b(bearer|basic|digest)(\s+)[A-Za-z0-9._~+/=-]{6,}`)
 
 	// scheme://user:password@host, and user:password@tcp(host) as Go and
 	// some tools write it.
@@ -143,6 +144,7 @@ var (
 		`|\b(?:sk|pk|rk)[-_](?:live|test|proj|ant)?[-_]?[A-Za-z0-9_*-]{8,}` +
 		`|\b(?:AKIA|ASIA)[0-9A-Z]{12,}` +
 		`|\bgh[pousr]_[A-Za-z0-9]{16,}|\bgithub_pat_[A-Za-z0-9_]{16,}` +
+		`|\bwhsec_[A-Za-z0-9+/=]{8,}` +
 		`|\bxox[abprs]-[A-Za-z0-9-]{8,}` +
 		`|\bAIza[A-Za-z0-9_-]{20,}` +
 		`|\$(?:2[abxy]|1|5|6|P|H|S|wp|argon2[a-z]*|y)\$[^\s'"]+`)
@@ -163,11 +165,13 @@ var (
 	userFlag = regexp.MustCompile(`(\s(?:-u|--user|--proxy-user)[\s=]+)[^\s'"]*:[^\s'"]+`)
 
 	// A name that holds a secret, then what gives it a value.
-	secretName = regexp.MustCompile(`(?i)(?:[A-Za-z0-9_-]*(?:passw(?:or)?d|passwd|passphrase|pwd|secret|token|api[ _-]?key|apikey|private[ _-]?key|access[ _-]?key|_key|-key|salt|nonce|sess(?:ion)?[_-]?id|sessid|cookie|credentials?|authorization|signature)[A-Za-z0-9_-]*|\b(?:key|pass|auth|sig|otp|pin)\b)` +
-		`(?:["']?\]?\s*(?:=>|==|=|:|,)\s*|\s+(?:is|was)\s+|\s+(?:provided\s*:\s*))` +
+	secretName = regexp.MustCompile(`(?i)(?:[A-Za-z0-9_-]*(?:passw(?:or)?d|passwd|passphrase|pwd|secret|token|api[ _-]?key|apikey|private[ _-]?key|access[ _-]?key|_key|-key|salt|nonce|sess(?:ion)?[_-]?id|sessid|cookie|credentials?|authorization|signature)[A-Za-z0-9_-]*|[A-Za-z0-9_-]*pass\b|\b(?:key|auth|sig|otp|pin)\b)` +
+		`(?:(?:\\*["'])?\]?\s*(?:=>|==|=|:|,)\s*|\s+(?:is|was)\s+|\s+(?:provided\s*:\s*))` +
 		// Without a sign between: only after a word that is never a label.
 		`|[A-Za-z0-9_-]*(?:passw(?:or)?d|passwd|passphrase|pwd|secret|token)[A-Za-z0-9_-]*\s+["']`)
-	location = regexp.MustCompile(`\s+in\s+/\S+\.php(?::\d+|\s+on line\s+\d+)?\s*$`)
+	// "with password hunter2": a word with a digit in it is no ordinary one.
+	saidSecret = regexp.MustCompile(`(?i)\b(passw(?:or)?d|passwd|passphrase|pwd|secret|token)(\s+)[^\s"'\x{e000}-\x{e007}]*\d[^\s"']*`)
+	location   = regexp.MustCompile(`\s+in\s+/\S+\.php(?::\d+|\s+on line\s+\d+)?\s*$`)
 
 	queryString = regexp.MustCompile(`([A-Za-z0-9_/.%~\x{e000}-\x{e007}-])\?[^\s"'<>,)]+`)
 
@@ -176,7 +180,13 @@ var (
 	ipv4 = regexp.MustCompile(`(?:\d{1,3}\.){3}\d{1,3}`)
 	ipv6 = regexp.MustCompile(`[0-9A-Fa-f]*:[0-9A-Fa-f:]*:[0-9A-Fa-f]*(?:\.\d{1,3}){0,3}`)
 
+	phone = regexp.MustCompile(`\+\d[\d ().-]{6,}\d`)
+
 	longRun = regexp.MustCompile(`[A-Za-z0-9+_=-]{24,}`)
+	// Base64 may hold slashes, as an AWS secret key does. So does a path,
+	// which says where the error is: one from a folder of the system stays.
+	slashRun   = regexp.MustCompile(`[A-Za-z0-9+/=]{32,}`)
+	systemPath = regexp.MustCompile(`^/(?:home|usr|var|opt|tmp|etc|srv)/`)
 )
 
 // pemState follows a private key printed over several lines.
@@ -207,6 +217,7 @@ func (c *cleaner) line(s string) string {
 	}
 
 	s = headers.ReplaceAllString(s, "${1}${2}"+markRemoved)
+	s = smtpAuth.ReplaceAllString(s, "${1}"+markRemoved)
 	s = bearer.ReplaceAllString(s, "${1}${2}"+markRemoved)
 	s = urlUser.ReplaceAllString(s, "${1}"+markRemoved+"@")
 	// Before the rules for named values, which would take the line's end too.
@@ -229,10 +240,18 @@ func (c *cleaner) line(s string) string {
 	s = mysqlP.ReplaceAllString(s, "${1}"+markRemoved)
 	s = userFlag.ReplaceAllString(s, "${1}"+markRemoved)
 	s = secrets(s)
+	s = saidSecret.ReplaceAllString(s, "${1}${2}"+markRemoved)
 
 	s = email.ReplaceAllString(s, markEmail)
 	s = c.addresses(s, ipv6)
 	s = c.addresses(s, ipv4)
+	s = phone.ReplaceAllString(s, markRemoved)
+	s = slashRun.ReplaceAllStringFunc(s, func(run string) string {
+		if !systemPath.MatchString(run) && strings.ContainsFunc(run, unicode.IsDigit) && strings.ContainsFunc(run, unicode.IsUpper) && strings.ContainsFunc(run, unicode.IsLower) {
+			return markRemoved
+		}
+		return run
+	})
 	s = longRun.ReplaceAllStringFunc(s, func(run string) string {
 		// A hash, a session id or a key has digits among its letters; a long
 		// function or option name mostly has none.

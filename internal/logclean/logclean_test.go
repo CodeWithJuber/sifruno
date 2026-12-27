@@ -60,6 +60,15 @@ var shapesCases = []struct {
 	{"class names", `Return type of Requests_Cookie_Jar::offsetExists($key) in /x/Session_Tokens.php:3, require('wp-load.php')`, nil, []string{"Requests_Cookie_Jar::offsetExists($key)", "require('wp-load.php')"}},
 	{"apostrophe", `Warning: Can't connect to local server (2)`, nil, []string{"Can't connect to local server (2)"}},
 	{"subdomain and upper case", `no vhost for Shop.BAKERY.example.com (user BAKERY7)`, []string{"BAKERY.example.com", "BAKERY7"}, []string{"Shop.[domain]", "[user]"}},
+	{"webhook secret", `bad signature for whsec_abcdefghijklmnopqrstuvwx`, []string{"abcdefghijkl"}, []string{"bad signature"}},
+	{"SMTP sign-in", `CLIENT -> SERVER: AUTH PLAIN AGJvYgBodW50ZXIy`, []string{"AGJvYgBodW50ZXIy"}, []string{"AUTH PLAIN"}},
+	{"JSON inside JSON", `payload "{\"password\":\"hunter2\",\"user\":\"jane\"}"`, []string{"hunter2"}, []string{"payload"}},
+	{"password in a sentence", `login failed for jane with password hunter2`, []string{"hunter2"}, []string{"login failed for jane"}},
+	{"password as an ordinary word", `The password field is empty and the token is missing 2 parts`, nil, []string{"The password field is empty"}},
+	{"names that end in pass", `$dbpass = 'opensesame'; Array ( [user_pass] => opensesame )`, []string{"opensesame"}, []string{"$dbpass", "[user_pass]"}},
+	{"phone number", `order by +92 300 1234567 failed`, []string{"1234567", "300"}, []string{"order by", "failed"}},
+	{"AWS secret with slashes", `signing with wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY failed`, []string{"wJalr", "K7MDENG", "EXAMPLEKEY"}, []string{"signing with", "failed"}},
+	{"long path with capitals", `Class not found in /home/other9/app/vendor/Monolog/Handler/Formatter/StreamHandler.php on line 12`, nil, []string{"/home/other9/app/vendor/Monolog/Handler/Formatter/StreamHandler.php on line 12"}},
 	{"escape codes", "a\x1b[31mred\x00\u202e txt", []string{"\x1b", "\x00", "\u202e"}, []string{"red"}},
 }
 

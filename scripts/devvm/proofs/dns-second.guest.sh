@@ -236,7 +236,8 @@ run)
   check "both services are enabled" in_box systemctl is-enabled pdns sifruno-nameserver-keys.service
   check "firewalld allows dns there" in_box firewall-cmd --permanent --query-service=dns
   in_box ss -Hlntu | awk '{print "    " $1, $5}'
-  check "the second has no API or web server: only DNS listens" bash -c "[ -z \"\$(podman exec $BOX ss -Hlntup | grep pdns | awk '\$5 !~ /:53\$/')\" ]"
+  # Of TCP only: PowerDNS asks other servers from two UDP ports of its own.
+  check "the second has no API or web server: over TCP only DNS listens" bash -c "[ \"\$(podman exec $BOX ss -Hlntp | grep pdns | awk '{print \$4}' | sed 's/.*://' | sort -u)\" = 53 ]"
   check "the second gives no zone away, without the key" refused_axfr dig +time=3 +tries=1 "@$SECOND" "$A_DOMAIN" AXFR
   check "nor with it" refused_axfr dig +time=3 +tries=1 -k "$good" "@$SECOND" "$A_DOMAIN" AXFR
   rm -f -- "$good" "$wrong"

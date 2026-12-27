@@ -1217,3 +1217,43 @@ func TestAIHelpAutomaticPutBackIsNotOfferedWhenItCannotBe(t *testing.T) {
 	r.putBack("post_max_size")
 	r.has("post_max_size=8M", "upload_max_filesize=4M")
 }
+
+func TestAIHelpAutomaticHomePageDownAndPutBack(t *testing.T) {
+	start := func() *autoRig {
+		r := newAutoRig(t)
+		r.home = func(n int) (int, error) { return map[bool]int{true: 200, false: 500}[n == 1], nil }
+		r.turnOn(r.id, memoryOnly)
+		r.log(r.id, memoryHit(1, 128*mib))
+		r.round()
+		r.stopped("down", aiauto.StopDown)
+		return r
+	}
+	r := start()
+	// Another setting does not undo it.
+	r.save(200, "memory_limit=256M", "max_input_vars=2000")
+	r.stopped("another setting", aiauto.StopDown)
+	later := r.at.AddDate(0, 1, 0)
+	if got := r.alerts(later); len(got) != 1 || !strings.Contains(got[0], "until the limit is put back, or an admin") {
+		t.Fatalf("%q", got)
+	}
+	r.putBack("memory_limit")
+	r.has("max_input_vars=2000")
+	if s := r.shown(r.id); s.On || s.Stopped != nil {
+		t.Fatalf("still warned of: %+v", s.Stopped)
+	}
+	if got := r.alerts(later); len(got) != 0 {
+		t.Fatalf("still an alert: %q", got)
+	}
+	// The limit that is still hit after three raises is another matter: that
+	// it was put back does not say the website is well.
+	r = newAutoRig(t)
+	r.turnOn(r.id, memoryOnly)
+	r.log(r.id, memoryHit(1, 128*mib))
+	r.round()
+	e, _ := r.list.Get(r.id)
+	if !r.list.Stop(r.id, e.Turn, aiauto.StopStillHit, "memory_limit") {
+		t.Fatal("not stopped")
+	}
+	r.putBack("memory_limit")
+	r.stopped("still hit", aiauto.StopStillHit)
+}

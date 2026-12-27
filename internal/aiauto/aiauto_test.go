@@ -390,6 +390,36 @@ func TestStops(t *testing.T) {
 	}
 }
 
+// The home page went down with the second raise of a limit. Putting back that
+// one is enough: the value it goes back to is the first raise's.
+func TestTheRaiseThatTookTheHomePageDown(t *testing.T) {
+	for _, first := range []map[string]string{nil, {"memory_limit": "256M", "max_input_vars": "2000"}} {
+		c := newClock()
+		s := open(t, folder(t), c)
+		turn := on(t, s, site)
+		for _, change := range []Change{raise("128M", "192M"), raise("192M", "256M")} {
+			if err := s.Begin(site, turn, change); err != nil {
+				t.Fatal(err)
+			}
+			s.Done(site)
+			c.wait(Day)
+		}
+		if !s.Stop(site, turn, StopDown, "memory_limit") {
+			t.Fatal("not stopped")
+		}
+		if first != nil {
+			s.Hand(site, first)
+		}
+		if e, _ := s.Get(site); e.Stopped == nil {
+			t.Fatal("another setting ended the warning")
+		}
+		s.Hand(site, map[string]string{"memory_limit": "192M"})
+		if e, _ := s.Get(site); e.On || e.Stopped != nil {
+			t.Fatalf("still warned of after %v: %+v", first, e.Stopped)
+		}
+	}
+}
+
 // However the clock is set, and however many other limits were raised in
 // between, no limit gets a fourth raise in one turn.
 func TestThreeRaisesOfOneLimit(t *testing.T) {

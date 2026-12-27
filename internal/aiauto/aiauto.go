@@ -343,9 +343,20 @@ func (e *Site) stop(why, setting string, at time.Time) {
 	e.Stopped = &Stop{Why: why, Setting: setting, At: at}
 }
 
+// undone reports whether the newest raise of a limit is undone.
+func (e *Site) undone(setting string) bool {
+	for _, c := range slices.Backward(e.Changes) {
+		if c.Setting == setting {
+			return c.Undone
+		}
+	}
+	return false
+}
+
 // Hand says that a person changed the website's PHP settings to panel: it
 // stops there, and a limit that no longer has the value AI help gave it is not
-// told as raised any more.
+// told as raised any more. When that was the raise the home page went down
+// with, it is undone, and there is nothing left to warn of.
 func (s *Store) Hand(id string, panel map[string]string) (stopped bool) {
 	e, ok := s.Get(id)
 	if !ok || !e.On && len(e.Changes) == 0 {
@@ -358,6 +369,9 @@ func (s *Store) Hand(id string, panel map[string]string) (stopped bool) {
 		e.Panel = maps.Clone(panel)
 		for i, c := range e.Changes {
 			e.Changes[i].Undone = c.Undone || panel[c.Setting] != c.To
+		}
+		if e.Stopped != nil && e.Stopped.Why == StopDown && e.undone(e.Stopped.Setting) {
+			e.Stopped = nil
 		}
 		return nil
 	})

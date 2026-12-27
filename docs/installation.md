@@ -476,7 +476,7 @@ One other setting can be saved with a raise: a `memory_limit` from a time when t
 - AI help is turned off, or its settings are saved again: you agreed to the service as it was;
 - anyone else changes the website's PHP settings: an admin, a customer, or **Put it back**;
 - the admin who turned it on is removed;
-- the website's home page answered before a raise and does not after it. The raise stays, so that you can look; **Put it back** undoes it;
+- the website's home page answered before a raise and does not after it. The raise stays, so that you can look; **Put it back** undoes it and ends the warning;
 - the same limit is hit again after 3 raises.
 
 While a website is suspended nothing is read, sent or changed. It goes on when the website is resumed, and what was logged up to its first look after that is not sent. Deleting a website ends it. A new PHP version does not. A request that is on its way when one of these happens changes nothing any more, and a panel that restarts in the middle of a change looks at what became of it and does not make it again.

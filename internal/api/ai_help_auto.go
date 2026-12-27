@@ -576,8 +576,12 @@ func aiAutoFindings(sites map[string]aiauto.Site, now time.Time) []alerts.Findin
 			})
 		}
 		if s := site.Stopped; s != nil && (s.Why == aiauto.StopStillHit || s.Why == aiauto.StopDown) {
+			until := " This stays until an admin turns it on again or off."
+			if s.Why == aiauto.StopDown {
+				until = " This stays until the limit is put back, or an admin turns it on again or off."
+			}
 			out = append(out, alerts.Finding{Kind: alerts.KindAIHelp, Website: id, Key: alerts.KindAIHelp + ":" + id + ":stopped",
-				Title: "AI help stopped raising PHP limits on " + site.Domain, Detail: aiAutoStopped(*s) + " This stays until an admin turns it on again or off."})
+				Title: "AI help stopped raising PHP limits on " + site.Domain, Detail: aiAutoStopped(*s) + until})
 		}
 	}
 	slices.SortFunc(out, func(a, b alerts.Finding) int { return strings.Compare(a.Key, b.Key) })

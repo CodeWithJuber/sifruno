@@ -373,6 +373,11 @@ type store struct {
 	// every website's access rules again (nil: no watcher, as in tests); it
 	// never waits.
 	htaccessWake func()
+	// containers is what an app in a container needs of the server (nil
+	// without the web operation), and apps the records of those there are, by
+	// account ID (store_container.go). apps is changed only under mu.
+	containers containerSystem
+	apps       map[string]containerRecord
 }
 
 // auditBatch is how many accounts each refresh verifies in full (identity
@@ -475,6 +480,13 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 	// first, a recovery's at start among them.
 	if err = db.View(func(tx *bolt.Tx) error { s.access = loadAccess(tx); return nil }); err != nil {
 		return nil, ErrUnavailable
+	}
+	// So do the apps in containers.
+	if host, able := system.(interface{ containerSystem() containerSystem }); able {
+		s.containers = host.containerSystem()
+	}
+	if err = s.loadContainers(); err != nil {
+		return nil, err
 	}
 	if err = s.refresh(ctx, true); err != nil {
 		return nil, err
@@ -658,7 +670,7 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 				// any other failure stays pending for the next start.
 				operation := *r.Pending
 				applyCtx, cancel := webContext(ctx)
-				e := s.native.ApplyWeb(applyCtx, r, r.Web, r.WebNext, webSites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
+				e := s.native.ApplyWeb(applyCtx, r, r.Web, r.WebNext, s.sites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
 				cancel()
 				switch {
 				case errors.Is(e, ErrWebRejected):
@@ -688,7 +700,7 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 				// included, stays pending for the next start.
 				operation := *r.Pending
 				applyCtx, cancel := webContext(ctx)
-				e := s.native.ApplyCertificate(applyCtx, r, r.TLSNext, webSites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
+				e := s.native.ApplyCertificate(applyCtx, r, r.TLSNext, s.sites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
 				cancel()
 				switch {
 				case errors.Is(e, ErrWebRejected):
@@ -1163,6 +1175,7 @@ func (s *store) setPlan(ctx context.Context, id string, in PlanInput, actor stri
 	if _, e := s.resultEvent(r, operation, "succeeded"); e != nil {
 		return Account{}, ErrRecovery
 	}
+	s.limitApp(ctx, r)
 	return r.Account, nil
 }
 
@@ -1262,7 +1275,7 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 	// caller that gives up (or a slow site rewrite before it) does not leave
 	// a half-removed user for recovery.
 	removeCtx, cancel := webContext(ctx)
-	e = s.native.Delete(removeCtx, r, s.homeMoved(&r))
+	e = s.deleteUser(removeCtx, &r)
 	cancel()
 	if errors.Is(e, errAccountBusy) || errors.Is(e, errNothingRemoved) {
 		// The native delete stopped before userdel changed anything and put
@@ -1362,7 +1375,7 @@ func (s *store) finishDeleteAtStart(ctx context.Context, items []record, i int, 
 	// The removal runs on its own limit, as in delete: userdel killed by
 	// the start's shorter one would leave the user half removed.
 	removeCtx, cancel := webContext(ctx)
-	e := s.native.Delete(removeCtx, r, s.homeMoved(&r))
+	e := s.deleteUser(removeCtx, &r)
 	cancel()
 	if errors.Is(e, errAccountBusy) || errors.Is(e, errNothingRemoved) {
 		// The user was still there and is as it was: the site goes back and
@@ -1716,6 +1729,9 @@ func (s *store) setAccountState(ctx context.Context, id string, in StateInput, a
 	// suspension made before the site list followed the account.
 	if r.Account.State == in.State && !(in.State == "suspended" && r.Web.enabled()) {
 		// A suspend of a suspended account ends its processes again.
+		if in.State == "suspended" && s.stopApp(ctx, r) != nil {
+			return Account{}, ErrUnavailable
+		}
 		if in.State == "suspended" && s.native.EndProcesses(ctx, r) != nil {
 			return Account{}, ErrUnavailable
 		}
@@ -1727,6 +1743,12 @@ func (s *store) setAccountState(ctx context.Context, id string, in StateInput, a
 	// A live site changes with its account, which needs the web operation:
 	// refused here, before anything is journaled.
 	if r.Web.enabled() && s.web == nil {
+		return Account{}, ErrUnavailable
+	}
+	// Its app ends before anything is journaled: systemd would start it again
+	// under a suspended account.
+	if in.State == "suspended" && s.stopApp(ctx, r) != nil {
+		s.resumeApp(ctx, r)
 		return Account{}, ErrUnavailable
 	}
 	r.Pending = &pending{Action: "state", Target: in.State, Actor: actor, Reason: in.Reason}
@@ -1774,6 +1796,7 @@ func (s *store) setAccountState(ctx context.Context, id string, in StateInput, a
 			if _, e := s.resultEvent(r, operation, "rejected"); e != nil {
 				return Account{}, ErrRecovery
 			}
+			s.resumeApp(ctx, r)
 			return Account{}, ErrWebRejected
 		case e != nil:
 			s.recoveryRequired(r, *r.Pending, "site list", e)
@@ -1796,6 +1819,7 @@ func (s *store) setAccountState(ctx context.Context, id string, in StateInput, a
 	if in.State == "suspended" && s.native.EndProcesses(ctx, next) != nil {
 		return Account{}, ErrUnavailable
 	}
+	s.resumeApp(ctx, next)
 	return withWeb(next), nil
 }
 

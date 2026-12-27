@@ -76,6 +76,7 @@ func (n *linuxSystem) enableWeb(web *WebOptions) error {
 		return ErrInvalid
 	}
 	n.panelHosts, n.webmailHost = slices.Clone(web.PanelHosts), web.WebmailHost
+	n.offersContainers = web.Containers
 	for _, p := range webUtilities {
 		info, e := trustedFile(p, false)
 		if e != nil || info.Mode().Perm()&0111 == 0 {

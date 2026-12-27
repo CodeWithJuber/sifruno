@@ -76,7 +76,7 @@ func (s *store) finishDelete(ctx context.Context, id string, in FinishDeleteInpu
 	}
 	removeCtx, cancel := webContext(ctx)
 	defer cancel()
-	err = s.native.Delete(removeCtx, r, s.homeMoved(&r))
+	err = s.deleteUser(removeCtx, &r)
 	var refused *DeleteRefusedError
 	switch {
 	case errors.As(err, &refused):

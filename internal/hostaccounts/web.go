@@ -30,6 +30,10 @@ type WebOptions struct {
 	// WebmailHost is the mail server's own name when webmail runs there, or
 	// "" (olsweb.Server.WebmailHost).
 	WebmailHost string
+	// Containers lets an admin set up an app in a container on a website:
+	// the installer's --containers. Without it those there are go on, and can
+	// be stopped and removed.
+	Containers bool
 }
 
 // ValidPanelHosts reports whether hosts may be WebOptions.PanelHosts: at

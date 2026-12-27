@@ -329,6 +329,14 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 		s.webmailWake = following.wake
 		shown = s.webmailStart()
 	}
+	// Every app in a container is as its record says: what a stopped broker
+	// left half done ends, before the socket accepts requests. An app that
+	// runs is not touched.
+	settling, cancelSettling := context.WithTimeout(ctx, 5*time.Minute)
+	if e := s.finishContainersAtStart(settling); e != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: not every app in a container could be put in order at start; Start or Stop on its website's page tries again")
+	}
+	cancelSettling()
 	var rendered time.Time // zero: the config was not rendered at start
 	if web != nil && (len(web.PanelHosts) > 0 || web.WebmailHost != "") {
 		started := time.Now()

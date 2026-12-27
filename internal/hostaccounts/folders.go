@@ -469,7 +469,7 @@ func (s *store) setSiteFolders(ctx context.Context, id string, p SiteProtection,
 	r.FoldersNext = encoded
 	next := append([]record(nil), items...)
 	next[index] = r
-	sites := webSites(next, "", s.access)
+	sites := s.sites(next, "", s.access)
 	operationID, e := randomID()
 	if e != nil {
 		return e
@@ -515,7 +515,7 @@ func (s *store) setSiteFolders(ctx context.Context, id string, p SiteProtection,
 func (s *store) finishFolders(ctx context.Context, items []record, r record) error {
 	operation := *r.Pending
 	applyCtx, cancel := webContext(ctx)
-	e := s.native.ApplySites(applyCtx, webSites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
+	e := s.native.ApplySites(applyCtx, s.sites(items, "", s.access), s.tenantBroken(items, r.Account.ID))
 	cancel()
 	switch {
 	case errors.Is(e, ErrWebRejected):

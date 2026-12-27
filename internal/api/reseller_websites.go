@@ -166,35 +166,82 @@ func freeForReseller(o Options, p operator.Principal, domain string, accounts []
 		return &wizard.Refusal{Reason: wizard.ErrConflict, Detail: detail, Field: "domain"}
 	}
 	key := bareDomain(domain)
-	others := slices.Concat(ownHosts(o), o.DNSNameservers)
+	own, others, err := namesHere(o, p, accounts)
+	if err != nil {
+		return &wizard.Refusal{Reason: wizard.ErrUnavailable, Detail: err.Error()}
+	}
+	if slices.Contains(own, key) {
+		return refuse("You have a website with the domain " + domain + " already, so no website was started. Choose another domain.")
+	}
+	suffix, _ := publicsuffix.PublicSuffix(key)
+	if suffix == key || slices.ContainsFunc(others, func(name string) bool { return overlaps(key, name) }) {
+		return refuse(domain + " cannot be used for a website of yours, so none was started: this server uses it already, or a name above or below it that is not yours. Choose another domain, or ask your host.")
+	}
+	return nil
+}
+
+// aliasFreeForCustomer reports whether a customer may add domain to a website
+// it has. Below a name of its own it may: that gives it nothing it could not
+// already do there. Elsewhere freeForReseller's rule holds, because a page at
+// a name above or below another's website can set cookies for it and pass for
+// it. The closest name decides, so a customer with client.example gets
+// nothing below another's shop.client.example. A name another website has
+// already is left to the account service, which refuses it for an admin too.
+func aliasFreeForCustomer(o Options, p operator.Principal, domain string, accounts []hostaccounts.Account) (bool, error) {
+	key := bareDomain(domain)
+	own, others, err := namesHere(o, p, accounts)
+	if err != nil {
+		return false, err
+	}
+	// Of two names above the same one, the longer is the closer.
+	closest := func(names []string) (length int) {
+		for _, name := range names {
+			if key == name || strings.HasSuffix(key, "."+name) {
+				length = max(length, len(name))
+			}
+		}
+		return length
+	}
+	if closest(own) > closest(others) {
+		return true, nil
+	}
+	suffix, _ := publicsuffix.PublicSuffix(key)
+	return suffix != key && !slices.ContainsFunc(others, func(name string) bool { return overlaps(key, name) }), nil
+}
+
+// namesHere lists the names in use on this server, without their www.: those
+// of p's websites, and everybody else's with the server's own.
+func namesHere(o Options, p operator.Principal, accounts []hostaccounts.Account) (own, others []string, err error) {
+	add := func(to *[]string, names ...string) {
+		for _, name := range names {
+			if bare := bareDomain(name); bare != "" {
+				*to = append(*to, bare)
+			}
+		}
+	}
+	add(&others, ownHosts(o)...)
+	add(&others, o.DNSNameservers...)
 	for _, a := range accounts {
-		names := []string{a.Domain}
+		to := &others
+		if p.Owns(a.ID) {
+			to = &own
+		}
+		add(to, a.Domain)
 		if a.SiteDomains != nil {
-			names = append(names, a.SiteDomains.Aliases...)
-		}
-		if !p.Owns(a.ID) {
-			others = append(others, names...)
-			continue
-		}
-		if slices.ContainsFunc(names, func(name string) bool { return bareDomain(name) == key }) {
-			return refuse("You have a website with the domain " + domain + " already, so no website was started. Choose another domain.")
+			add(to, a.SiteDomains.Aliases...)
 		}
 	}
 	if o.Sites != nil {
 		// The older static sites, which only an admin has.
 		static, err := o.Sites.List()
 		if err != nil {
-			return &wizard.Refusal{Reason: wizard.ErrUnavailable, Detail: err.Error()}
+			return nil, nil, err
 		}
 		for _, s := range static {
-			others = append(others, s.Domain)
+			add(&others, s.Domain)
 		}
 	}
-	suffix, _ := publicsuffix.PublicSuffix(key)
-	if suffix == key || slices.ContainsFunc(others, func(name string) bool { return overlaps(key, bareDomain(name)) }) {
-		return refuse(domain + " cannot be used for a website of yours, so none was started: this server uses it already, or a name above or below it that is not yours. Choose another domain, or ask your host.")
-	}
-	return nil
+	return own, others, nil
 }
 
 // bareDomain is the name without www., which is one name with it to the web

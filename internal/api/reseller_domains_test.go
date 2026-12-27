@@ -77,3 +77,65 @@ func TestADomainForAReseller(t *testing.T) {
 		}
 	}
 }
+
+// A customer adds what lies below its own names, and otherwise only what
+// touches nobody else's.
+func TestADomainACustomerMayAdd(t *testing.T) {
+	account := func(id byte, domain string, aliases ...string) hostaccounts.Account {
+		return hostaccounts.Account{ID: strings.Repeat(string(id), 32), Domain: domain, SiteDomains: &hostaccounts.SiteDomainsSummary{Aliases: aliases}}
+	}
+	accounts := []hostaccounts.Account{
+		account('a', "agency.example", "www.studio.example"),
+		account('b', "shop.client.example"),
+		account('c', "client.example", "www.bakery.example"),
+		account('d', "deep.agency.example"),
+	}
+	o := Options{PanelHosts: []string{"panel.host.example", "localhost"}, MailHost: "mail.host.example", DNSNameservers: []string{"ns1.agency.example", "ns2.servers.example"}}
+	may := func(customer string, ids string, names map[string]bool) {
+		t.Helper()
+		p := operator.Principal{Customer: customer, Login: customer}
+		for _, id := range ids {
+			p.Websites = append(p.Websites, strings.Repeat(string(id), 32))
+		}
+		for domain, want := range names {
+			if got, err := aliasFreeForCustomer(o, p, domain, accounts); err != nil || got != want {
+				t.Errorf("%s adds %s: %v, %v", customer, domain, got, err)
+			}
+		}
+	}
+	may("agency", "a", map[string]bool{
+		"new.example":             true,
+		"notclient.example":       true, // no label of its own
+		"www.agency.example":      true, // its own
+		"studio.example":          true,
+		"blog.agency.example":     true, // below its own
+		"a.b.studio.example":      true,
+		"client.example":          false, // another's
+		"blog.client.example":     false, // below another's
+		"www.blog.client.example": false,
+		"a.shop.client.example":   false,
+		"a.bakery.example":        false,
+		"x.deep.agency.example":   false, // below its own, and closer to another's
+		"ns1.agency.example":      false, // the server's own, inside its own
+		"host.example":            false, // above the server's own
+		"x.mail.host.example":     false,
+		"servers.example":         false,
+		"co.uk":                   false, // everybody's
+		"www.co.uk":               false,
+	})
+	// The website inside another customer's domain keeps its own names, and
+	// gets nothing beside them.
+	may("shop", "b", map[string]bool{
+		"www.shop.client.example":  true,
+		"blog.shop.client.example": true,
+		"www.client.example":       false,
+		"other.client.example":     false,
+	})
+	may("client", "c", map[string]bool{
+		"blog.client.example":      true,
+		"blog.shop.client.example": false,
+	})
+	// With both websites, both are its own.
+	may("both", "bc", map[string]bool{"blog.shop.client.example": true, "other.client.example": true})
+	may("nobody", "", map[string]bool{"new.example": true, "blog.agency.example": false})
+}

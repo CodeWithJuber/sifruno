@@ -394,6 +394,25 @@ func TestViewAsIsAttributedToTheAdmin(t *testing.T) {
 	if got := lastActor(); got != "customer:alice" {
 		t.Fatalf("customer's change recorded as %q", got)
 	}
+	// Names that reach into the other website's do not get to the broker, and
+	// the refusal does not say whose they are.
+	changes := func() int {
+		broker.mu.Lock()
+		defer broker.mu.Unlock()
+		return len(broker.changes)
+	}
+	before := changes()
+	for _, domain := range []string{"grab.other.example", "www.grab.other.example"} {
+		if w := add(cookie, csrf, domain, site); w.Code != 409 || problemDetail(t, w) != domain+" was not added: this server uses it, or a name above or below it that is not yours. Choose another domain, or ask your host to add it." {
+			t.Fatalf("customer adds %s: %d %s", domain, w.Code, w.Body.String())
+		}
+	}
+	if w := add(cookie, csrf, "other.example", site); w.Code != 409 || !strings.Contains(problemDetail(t, w), "already belongs to another website") {
+		t.Fatalf("customer adds the other website's domain: %d %s", w.Code, w.Body.String())
+	}
+	if changes() != before {
+		t.Fatal("a refused domain changed something")
+	}
 
 	w = websiteRequest(f.handler, "POST", "/api/v1/session/view-as", map[string]string{"username": "alice"}, adminCookie, adminCSRF)
 	if w.Code != 200 {
@@ -407,6 +426,9 @@ func TestViewAsIsAttributedToTheAdmin(t *testing.T) {
 	}
 	if got := decodeSites(t, websiteRequest(f.handler, "GET", "/api/v1/websites/sites", nil, adminCookie, "").Body.Bytes()); len(got) != 1 {
 		t.Fatalf("viewing as alice lists %d websites", len(got))
+	}
+	if w := add(adminCookie, adminCSRF, "grab.other.example", site); w.Code != 409 {
+		t.Fatalf("viewing as alice adds a name inside the other website's: %d", w.Code)
 	}
 	if w := add(adminCookie, adminCSRF, "grab.example.com", other); w.Code != 404 {
 		t.Fatalf("viewing as alice reaches another website: %d", w.Code)

@@ -67,8 +67,9 @@ export function switchChoices(sites: readonly SwitchWebsite[], currentId: string
 // it, else its Overview. It asks the same question the website's page asks
 // before it shows a tab (websiteSections with the current tab), so the page
 // that opens never shows "This part of the website is gone".
+// Whoever is on Terminal has that tab on every website that still runs.
 export function switchTab(tab: SiteTabId, state: string, siteActions: boolean): SiteTabId {
-  return websiteSections(state, siteActions, tab).some((t) => t.id === tab) ? tab : "overview";
+  return websiteSections(state, siteActions, tab, false, tab === "terminal").some((t) => t.id === tab) ? tab : "overview";
 }
 
 // The list read as the switcher knows it.

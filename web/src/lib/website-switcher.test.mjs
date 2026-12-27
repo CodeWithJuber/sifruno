@@ -77,6 +77,8 @@ test("count words for a short list", () => {
 test("the same tab opens when the chosen website has it, else Overview", () => {
   assert.equal(sw.switchTab("files", "active", true), "files");
   assert.equal(sw.switchTab("databases", "suspended", false), "databases");
+  assert.equal(sw.switchTab("terminal", "active", true), "terminal");
+  assert.equal(sw.switchTab("terminal", "partly_deleted", true), "overview");
   assert.equal(sw.switchTab("files", "partly_deleted", true), "overview");
   assert.equal(sw.switchTab("cron", "partly_deleted", false), "overview");
   assert.equal(sw.switchTab("settings", "partly_deleted", true), "settings");

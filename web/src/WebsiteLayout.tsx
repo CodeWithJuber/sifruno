@@ -37,6 +37,7 @@ import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website"
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
+import { SiteTerminal } from "@/websites/SiteTerminal";
 import { switchedHere, takeSwitched, WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { DiskMeter, SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
 import { linkButton, panel, ProblemAlert, SiteActions, SiteLink, StatusLight, SuspensionReason } from "./WebsitesPage";
@@ -48,8 +49,8 @@ import "./website-tabs.css";
 // Each section is an address of its own, so
 // back, reload and shared links keep it: links in a nav with aria-current,
 // a row of tabs where they fit and one "Section" button on a phone.
-// Overview, Settings, Cron jobs and Logs are drawn here from the website
-// this page read; Domains, Files, Databases and Backups are screens of
+// Overview, Settings, Cron jobs, Logs and Terminal are drawn here from the
+// website this page read; Domains, Files, Databases and Backups are screens of
 // their own.
 
 interface Website {
@@ -531,4 +532,9 @@ export function WebsiteCronTab() {
 export function WebsiteLogsTab() {
   const { site, patch, replace } = useWebsiteContext();
   return <TabBody testId="site-logs-tab"><SiteLogsSection site={site} changes={{ onSaved: (revision) => patch({ revision }), onPhpChanged: replace }} /></TabBody>;
+}
+
+export function WebsiteTerminalTab() {
+  const { site } = useWebsiteContext();
+  return <TabBody testId="site-terminal-tab"><SiteTerminal key={site.account_id} site={site} /></TabBody>;
 }

@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, Layers, ListChecks, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, Layers, ListChecks, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 // One list drives the sidebar, the command palette, the breadcrumb and the
@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "tour";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "tour";
 
 export interface Page {
   id: PageId;
@@ -85,6 +85,8 @@ export const pages: readonly Page[] = [
   { id: "site-files", path: "/websites/sites/$accountId/files", label: "Files", title: "", subtitle: "", icon: Folder, testId: "nav-site-files", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/files$/ },
   { id: "site-cron", path: "/websites/sites/$accountId/cron", label: "Cron jobs", title: "", subtitle: "", icon: Clock, testId: "nav-site-cron", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/cron$/ },
   { id: "site-logs", path: "/websites/sites/$accountId/logs", label: "Logs", title: "", subtitle: "", icon: ScrollText, testId: "nav-site-logs", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/logs$/ },
+  // A shell as the website's user: an admin's own (customerPage leaves it out).
+  { id: "site-terminal", path: "/websites/sites/$accountId/terminal", label: "Terminal", title: "", subtitle: "", icon: SquareTerminal, testId: "nav-site-terminal", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/terminal$/ },
   { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
   { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "The customers you host, and the websites each one can manage.", customerSubtitle: "The customers you gave a login, and which of your websites each one can manage.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
   // The host's named plans, under Customers (Plans.tsx): admins only.
@@ -139,7 +141,8 @@ export function pageById(id: PageId): Page {
   return page;
 }
 
-// A customer (a site owner) sees Home, Websites with each website's tabs,
+// A customer (a site owner) sees Home, Websites with each website's tabs
+// (all but Terminal),
 // Email, and Account (plan, "Panel ka dhancha"); so does an admin viewing
 // the panel as a customer. The server decides what a customer may do; this only shapes
 // the menu and keeps admin pages out of the way. Admins see Account too. A
@@ -148,6 +151,7 @@ export function pageById(id: PageId): Page {
 export type MenuRole = "admin" | "customer" | "reseller";
 
 export function customerPage(p: Page): boolean {
+  if (p.id === "site-terminal") return false;
   return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || p.id === "setup" || p.id === "sign-in" || p.path.startsWith("/websites/sites/");
 }
 

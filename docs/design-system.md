@@ -64,7 +64,7 @@ Charts use `--chart-primary` (teal lifted with mint) and `--chart-memory` (ink o
 
 ### Type
 
-Inter, from the local WOFF2 files. Only 400, 500 and 600 are loaded: use `font-normal`, `font-medium` and `font-semibold`, never `font-bold`. The system monospace stack (`font-mono`) is for code, paths, hashes, keys (`Kbd`), Technical details, and status figures with tabular digits (the status light's time, the "This server" strip on Home), nothing else.
+Inter, from the local WOFF2 files. Only 400, 500 and 600 are loaded: use `font-normal`, `font-medium` and `font-semibold`, never `font-bold`. The system monospace stack (`font-mono`) is for code, paths, hashes, keys (`Kbd`), Technical details, and status figures with tabular digits (the status light's time, the "This server" strip on Home) and a website's terminal, nothing else.
 
 | Size | Utility | Line height | Use |
 | --- | --- | --- | --- |

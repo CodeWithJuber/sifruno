@@ -11,7 +11,7 @@ import type { JobResult, SiteBackups } from "./site-backups-api";
 // ---- Tabs ---------------------------------------------------------------------
 
 export type ViewMode = "simple" | "advanced";
-export type SiteTabId = "overview" | "domains" | "files" | "databases" | "backups" | "cron" | "logs" | "settings";
+export type SiteTabId = "overview" | "domains" | "files" | "databases" | "backups" | "cron" | "logs" | "terminal" | "settings";
 
 export interface SiteTab {
   id: SiteTabId;
@@ -20,9 +20,12 @@ export interface SiteTab {
   segment: string;
   // Simple view keeps cron jobs and logs inside Settings.
   advancedOnly?: true;
+  // Only an admin in its own view has the tab.
+  adminOnly?: true;
   // The API routes the tab reads to show itself, as the server's customer
-  // table names them. A customer sees every tab, so each of these must be
-  // open to customers (customer-routes.test.mjs checks it against the table).
+  // table names them. A customer sees every tab that is not adminOnly, so each
+  // of these must be open to customers there (customer-routes.test.mjs checks
+  // it against the table).
   needs: readonly string[];
 }
 
@@ -38,6 +41,7 @@ export const siteTabs: readonly SiteTab[] = [
   { id: "backups", label: "Backups", segment: "backups", needs: [`${siteRead}/backups`] },
   { id: "cron", label: "Cron jobs", segment: "cron", advancedOnly: true, needs: [siteRead, `${siteRead}/cron`] },
   { id: "logs", label: "Logs", segment: "logs", advancedOnly: true, needs: [siteRead, `${siteRead}/logs/{kind}`] },
+  { id: "terminal", label: "Terminal", segment: "terminal", advancedOnly: true, adminOnly: true, needs: [siteRead, "GET /api/v1/websites/terminals", `POST ${siteRead.slice(4)}/terminals`] },
   // In Simple view Settings also shows the cron jobs and logs.
   { id: "settings", label: "Settings", segment: "settings", needs: [siteRead, `${siteRead}/cron`, `${siteRead}/logs/{kind}`] },
 ];
@@ -68,10 +72,11 @@ export function tabFromPath(pathname: string): SiteTabId | undefined {
 // false for a viewer who may not change PHP, suspend or delete (a customer's
 // login): its Settings tab then holds only Simple view's cron jobs and logs,
 // and is left out where it would be empty, unless it is the current page.
-export function tabsFor(mode: ViewMode, state: string, current?: SiteTabId, siteActions = true): SiteTab[] {
+// admin: whether the viewer has the adminOnly tabs.
+export function tabsFor(mode: ViewMode, state: string, current?: SiteTabId, siteActions = true, admin = false): SiteTab[] {
   const settings = siteActions || (mode === "simple" && state !== "partly_deleted") || current === "settings";
   if (state === "partly_deleted") return siteTabs.filter((t) => t.id === "overview" || (t.id === "settings" && settings));
-  return siteTabs.filter((t) => (!t.advancedOnly || mode === "advanced" || t.id === current) && (t.id !== "settings" || settings));
+  return siteTabs.filter((t) => (!t.advancedOnly || mode === "advanced" || t.id === current) && (!t.adminOnly || admin) && (t.id !== "settings" || settings));
 }
 
 // Settings holds cron jobs and logs in Simple view; in Advanced view they

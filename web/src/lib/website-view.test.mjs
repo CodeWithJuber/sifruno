@@ -174,6 +174,10 @@ test("every section is a tab, and a customer's login has a Settings tab to read 
   const ids = (tabs) => tabs.map((tab) => tab.id);
   const all = ["overview", "domains", "files", "databases", "backups", "cron", "logs", "settings"];
   assert.deepEqual(ids(view.websiteSections("active", true)), all);
+  // An admin in its own view has Terminal too, on a website that still runs.
+  assert.deepEqual(ids(view.websiteSections("active", true, undefined, true, true)), [...all.slice(0, -1), "terminal", "settings"]);
+  assert.deepEqual(ids(view.websiteSections("partly_deleted", true, "terminal", true, true)), ["overview", "settings"]);
+  assert.ok(!ids(view.websiteSections("active", true, "terminal", true)).includes("terminal"), "its address does not open it for anyone else");
   // A customer's login: no Settings actions, and it may read the PHP settings.
   assert.deepEqual(ids(view.websiteSections("active", false, undefined, true)), all);
   assert.deepEqual(ids(view.websiteSections("suspended", false, "overview", true)), all, "a suspended website's PHP settings are read there too");

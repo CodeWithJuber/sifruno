@@ -43,10 +43,12 @@ const SiteOverviewTab = lazy(() => import("@/WebsiteLayout").then((m) => ({ defa
 const SiteSettingsTab = lazy(() => import("@/WebsiteLayout").then((m) => ({ default: m.WebsiteSettingsTab })));
 const SiteCronTab = lazy(() => import("@/WebsiteLayout").then((m) => ({ default: m.WebsiteCronTab })));
 const SiteLogsTab = lazy(() => import("@/WebsiteLayout").then((m) => ({ default: m.WebsiteLogsTab })));
+const SiteTerminalTab = lazy(() => import("@/WebsiteLayout").then((m) => ({ default: m.WebsiteTerminalTab })));
 const siteOverviewRoute = siteTab("/", () => <SiteOverviewTab />);
 const siteSettingsRoute = siteTab("settings", () => <SiteSettingsTab />);
 const siteCronRoute = siteTab("cron", () => <SiteCronTab />);
 const siteLogsRoute = siteTab("logs", () => <SiteLogsTab />);
+const siteTerminalRoute = siteTab("terminal", () => <SiteTerminalTab />);
 
 // The Databases tab. Keyed by the id, so moving from one website to another
 // starts fresh.
@@ -93,7 +95,7 @@ const routeTree = rootRoute.addChildren([
   websiteJobRoute,
   route("/websites/move", MoveWebsiteView, privateOnly),
   moveJobRoute,
-  websiteRoute.addChildren([siteOverviewRoute, siteDomainsRoute, siteFilesRoute, siteDatabasesRoute, siteBackupsRoute, siteCronRoute, siteLogsRoute, siteSettingsRoute]),
+  websiteRoute.addChildren([siteOverviewRoute, siteDomainsRoute, siteFilesRoute, siteDatabasesRoute, siteBackupsRoute, siteCronRoute, siteLogsRoute, siteTerminalRoute, siteSettingsRoute]),
   route("/websites/static", ShellRendered, privateOnly),
   route("/websites/static/files", ShellRendered, privateOnly),
   route("/websites/files", FilesView, privateOnly),

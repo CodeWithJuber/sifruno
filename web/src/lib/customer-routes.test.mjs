@@ -50,10 +50,16 @@ test("the customer's menu needs only routes customers may use", () => {
   for (const page of shell.visiblePages(false, "reseller")) assertCustomerMay(`menu entry ${page.label} (${page.path})`, page.needs);
 });
 
-test("every website tab needs only routes customers may use", () => {
-  for (const tab of site.siteTabs) assertCustomerMay(`website tab ${tab.label}`, tab.needs);
+test("every website tab needs only routes customers may use, but an admin's own", () => {
+  const own = site.siteTabs.filter((t) => t.adminOnly);
+  assert.deepEqual(own.map((t) => t.id), ["terminal"]);
+  for (const route of own.flatMap((t) => t.needs.slice(1))) assert.equal(table[route], "adminOnly", route);
+  const tabs = site.siteTabs.filter((t) => !t.adminOnly);
+  for (const tab of tabs) assertCustomerMay(`website tab ${tab.label}`, tab.needs);
   // The website pages a customer may open are those tabs.
-  const tabPaths = site.siteTabs.map((t) => site.tabRoute(t.id));
+  const tabPaths = tabs.map((t) => site.tabRoute(t.id));
+  for (const role of ["customer", "reseller"]) assert.equal(shell.opensFor(shell.pageById("site-terminal"), role), false, role);
+  assert.equal(shell.opensFor(shell.pageById("site-terminal"), "admin"), true);
   for (const page of shell.pages.filter((p) => shell.customerPage(p) && p.path.startsWith("/websites/sites/"))) {
     assert.ok(tabPaths.includes(page.path), `${page.path} is a customer page but no website tab`);
   }

@@ -458,9 +458,11 @@ An admin can open a command line in the browser on a website's page, as that web
 
 **Use it.** Open the website, then **Terminal**, then **Open terminal**. It starts in `public_html`. Everything in it counts against the website's own limits for processes, memory, CPU and disk. It has no more rights than the website: `sudo` does not work, and neither does `crontab`, so use the **Cron jobs** tab for that. The commands you type are not kept in a history file.
 
+**Paste** takes up to 1 MiB at once. If the program in the terminal takes nothing for 5 seconds, the rest of the paste is thrown away and the page says so. See what was done before you paste the rest. Escape characters are left out of what you paste, so a copied text cannot end its own paste and run what follows. While a command runs, Linux keeps no more than 4,095 bytes of one line that is typed ahead and drops the rest of that line, as in any terminal: paste a longer line at the prompt.
+
 **Who may.** Only an admin's own sign-in. A customer, a reseller, an API token and an admin who views the panel as a customer are refused, and nobody can see or type in a terminal that another sign-in opened.
 
-**When it ends**, with everything that was started in it, a `nohup` job too: when you leave the page, end it, sign out or lose the connection; after 15 minutes without a key pressed, with a warning a minute before; after 8 hours; when the website is suspended or deleted; when terminals are turned off; and when Sifruno restarts, so also during an update. At most two are open on one website, six on the server and four for one sign-in.
+**When it ends**, with everything that was started in it, a `nohup` job too: when you leave the page, end it, sign out or lose the connection; after 15 minutes without a key pressed, with a warning a minute before (what a program makes the terminal answer is no key); after 8 hours; when the website is suspended or deleted; when terminals are turned off; and when Sifruno restarts, so also during an update. At most two are open on one website, six on the server and four for one sign-in.
 
 **Do not type a password of this server in it.** The website's own programs run as the same user and can read the terminal: one that a stranger broke into could see what you type.
 

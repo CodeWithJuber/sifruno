@@ -15,9 +15,11 @@
   the website's own Linux user, in its files, with its PHP version, `wp` and
   its limits. Never root, and not for customers, resellers or API tokens. It
   ends with the page, the sign-in, 15 minutes without a key pressed, or a
-  suspend. Activity says who opened one, never what was typed. New packages in
-  the panel's pages: xterm.js and its fit add-on (MIT), loaded when a terminal
-  is opened. Needs human review: root broker, sign-in and permissions.
+  suspend. When a program stops reading in the middle of a paste, the rest is
+  thrown away and the page says so. Activity says who opened one, never what
+  was typed. New packages in the panel's pages: xterm.js and its fit add-on
+  (MIT), loaded when a terminal is opened. Needs human review: root broker,
+  sign-in and permissions.
 
 ### Fixed
 

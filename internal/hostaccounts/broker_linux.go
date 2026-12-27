@@ -134,7 +134,13 @@ func RunBrokerWithWebPreview(ctx context.Context, opts BrokerOptions, factory We
 // is not part of the pinned BrokerOptions: it can be turned on for a broker
 // whose state already exists.
 func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPreviewFactory, web *WebOptions) error {
-	if ctx == nil || !validBrokerPaths(opts) {
+	return RunBrokerWithDNSSecond(ctx, opts, factory, web, DNSSecond{})
+}
+
+// RunBrokerWithDNSSecond also keeps the zones listed for a second name
+// server when second names one (dns_second.go).
+func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory WebPreviewFactory, web *WebOptions, second DNSSecond) error {
+	if ctx == nil || !validBrokerPaths(opts) || !second.Valid() {
 		return ErrInvalid
 	}
 	if ctx.Err() != nil {
@@ -199,6 +205,9 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// DNS zones: PowerDNS's API on loopback, with the installer's key
 	// (dns.go); without --dns there is no key and zones answer off.
 	s.dns = newLinuxDNS()
+	if s.second = second; second.Address != "" {
+		go s.keepSecond(ctx)
+	}
 	// Email: Stalwart's management API on loopback, with the installer's
 	// client certificate and key (email_store.go); without --email there is
 	// no key and email answers off.

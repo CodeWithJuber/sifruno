@@ -292,6 +292,9 @@ type store struct {
 	// hold until PowerDNS has made it.
 	dns   dnsSystem
 	dnsMu sync.Mutex
+	// second is the second name server, zero without --dns-second
+	// (dns_second.go).
+	second DNSSecond
 	// mailTLS is the mail host's certificate (mail_certificate.go; nil system:
 	// off).
 	mailTLS mailTLSState

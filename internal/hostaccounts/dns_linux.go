@@ -307,6 +307,18 @@ func (p *pdnsHTTP) SignZone(ctx context.Context, name string, sign bool) error {
 	return ErrUnavailable
 }
 
+func (p *pdnsHTTP) Transfer(ctx context.Context, name, kind, catalog string) error {
+	status, err := p.do(ctx, "PUT", "/zones/"+name, struct {
+		Kind         string   `json:"kind"`
+		Catalog      string   `json:"catalog,omitempty"`
+		TransferKeys []string `json:"master_tsig_key_ids"`
+	}{kind, catalog, []string{dnsTransferKey}}, nil)
+	if err != nil {
+		return err
+	}
+	return pdnsStatus(status, 204)
+}
+
 // Keys reads the list, which holds no private key. The path never goes on to
 // one key's number: that answer would.
 func (p *pdnsHTTP) Keys(ctx context.Context, name string) ([]pdnsKey, error) {

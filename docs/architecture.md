@@ -13,7 +13,7 @@ Two rules shape the rest:
 
 | Program | Runs as | What it may do |
 | --- | --- | --- |
-| `sifruno`, the panel | `sifpanel`, no root, no capabilities | Serves the pages and the API, signs people in, decides who may do what, makes databases as a MariaDB admin, plans the nightly backups, asks Let's Encrypt for certificates. It can write only its own state and the folder for certificate checks |
+| `sifruno`, the panel | `sifpanel`, no root, no capabilities | Serves the pages and the API, signs people in, decides who may do what, makes databases as a MariaDB admin, plans the nightly backups, asks Let's Encrypt for certificates, and, only while an admin has turned AI help on, sends cleaned error log lines to the service the admin chose. It can write only its own state and the folder for certificate checks |
 | `hostbroker`, the root broker | root | Runs one of its fixed operations when the panel asks. It has no network port and no shell |
 | `sifruno-files` | the website's own user | Started by the broker for the file manager, deploy from Git and reading `.htaccess`. Root opens no path inside a website for it |
 | `sifruno-mailcopy` | a user that exists only while it runs | Started by the broker to add a mailbox's old mail. It reaches `127.0.0.1` only |
@@ -164,6 +164,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/mailmove`, `mailcopy`, `rsynclist` | Moving old mail |
 | `internal/zonefile` | Reading a DNS zone file |
 | `internal/alerts`, `outmail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the rule for which addresses the panel may connect to; the activity record |
+| `internal/aihelp`, `logclean` | AI help: its settings and the connection to the chosen service; taking secrets, addresses and names out of log lines |
 | `internal/plans`, `phplimits`, `hostcontact`, `suspendnote`, `siteuse`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; suspend reasons; CPU and memory; the server's readings |
 | `internal/updates`, `version`, `securestate` | Releases on GitHub; which version this is; private files on disk |
 | [`web/`](../web/README.md) | The panel's pages |
@@ -177,7 +178,7 @@ These parts are read line by line by a person before a merge, and their commits 
 - **the root broker:** `cmd/hostbroker` and `internal/hostaccounts`. Start at `http.go`, then follow one operation to its `store_….go` file and from there to the program it runs;
 - **sign-in:** `internal/operator`;
 - **permissions:** `internal/api/customer_routes.go`, and the token rules in `internal/api/sites.go`;
-- **credentials:** the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`;
+- **credentials:** the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`;
 - **the switch of a moved website:** `internal/migrateverify` and `internal/wizard/migrate.go`.
 
 Questions worth asking of a new broker operation: can a website's own user change what root is about to open? Is every value checked before the journal? What is left when it is stopped in the middle? Does the refusal say what to do?

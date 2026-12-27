@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- AI help, off until an admin turns it on under **Settings > AI help**. A
+  website's error log gets **Explain these errors**: the panel shows the
+  exact text first, with secrets, addresses and names taken out, and sends it
+  to Claude (Anthropic) or another service that speaks the OpenAI chat format
+  only when the admin presses **Send**. It only reads. The service key is new
+  to the panel's state: needs human review.
+
 ### Fixed
 
 - A customer can no longer add a domain to their website that lies under or

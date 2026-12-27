@@ -71,6 +71,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | CPU and memory use of each website | Done: [run](proofs/README.md#a-websites-cpu-and-memory-use-on-the-dev-vm) |
 | Websites from the command line: list, create, follow the job, back up, restore, suspend, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
 | Customers from the command line: list, add, change their websites, a new setup link, turn off, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
+| AI help that only reads: a model you choose explains a website's error log, after you have read what is sent | Built. Off until an admin turns it on; no run saved yet, and none against a real service |
 
 ## Waiting for a decision
 
@@ -87,8 +88,7 @@ Each of these needs the maintainer's yes before work starts, because it adds a p
 
 Nothing to decide yet, and nobody works on them:
 
-- moving in from Plesk backup files (a website on such a server can already move over SSH, as from any other Linux server);
-- AI help that only reads.
+- moving in from Plesk backup files (a website on such a server can already move over SSH, as from any other Linux server).
 
 ## Not planned
 

@@ -387,6 +387,32 @@ systemctl reload lsws && systemctl restart sifruno-broker
 
 To remove it together with email, see [Roll back](#roll-back), steps 7 and 8.
 
+### AI help
+
+A model you choose can explain a website's error log. It is off until an admin turns it on, and while it is off the panel makes no connection for it. It only reads: nothing it answers is run or changes the server. Customers, resellers and API tokens cannot use it.
+
+**Turn it on.** Under **Settings > AI help**, choose **Claude (Anthropic)**, or **Another service** and give its address: a service or a program that speaks the OpenAI chat format (`/v1/models` and `/v1/chat/completions`). Enter the key (another service may need none), press **Load models**, pick one and save. A paid service charges your own account for each request.
+
+**Use it.** On a website's **Logs**, open **Error log** and press **Explain these errors**. The panel shows the exact text it would send, the service and the model. Nothing is sent until you press **Send**.
+
+**What is sent, and to whom.** To the service you chose, straight from this server:
+
+- the newest lines of that website's error log, at most 100 lines and 12 KB;
+- the website's PHP version and whether it is WordPress;
+- the request to explain them.
+
+**Load models** sends only the key. Nothing else is sent, and nothing at any other time.
+
+**What is taken out first:** passwords, keys, tokens, cookies, authorization headers, connection strings and WordPress salts; what follows `?` in an address; email addresses; IP addresses, which become names such as `[visitor 1]`; and the website's Linux user name and domains, which become `[user]` and `[domain]`. A log line can hold anything a visitor or a plugin wrote, so **this can miss something**: read the text before you send it. What the service keeps of it, and for how long, is that service's own rule.
+
+**A model on this server.** A loopback address, such as `http://127.0.0.1:11434`, may use plain http, and the text does not leave the server unless that program sends it on. The port must be 1024 or higher and not one the panel, the web, database, DNS or mail servers use, nor one a website's own program listens on. Any other address must be `https://` with a valid certificate. Redirects are not followed.
+
+**Where the key is.** In `/var/lib/sifpanel/state/ai-help`, readable only by the panel. It is never shown again. Like the outgoing email password, it is also in the panel's copy in backup storage (encrypted) and in the copies an update keeps in `/var/lib/sifruno-rollback`.
+
+**Turn it off** with **Turn off** on the same section. That removes the key from the panel's state. Older copies still hold it until they are removed by age; to make a key useless at once, revoke it with the service.
+
+An older release ignores this folder: going back to one leaves the key on the disk, so turn AI help off first if you want it gone.
+
 ### Update Sifruno
 
 An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
@@ -470,7 +496,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 
 | What | How it comes back |
 |---|---|
-| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the activity log, hosting plans | From the copy, in step 4 |
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the AI help settings with their key, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs and automatic Git deploys | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page |
@@ -501,7 +527,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact php-limits alerts outmail plans activity packages.json; do
+   for name in operator host-contact php-limits alerts outmail ai-help plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

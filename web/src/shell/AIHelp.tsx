@@ -62,7 +62,7 @@ export function AIHelpSettings() {
   };
   const load = () => {
     if (busy || !check(false)) return;
-    void change.run("models", whatFailed.models, () => noted(() => loadModels(values!, csrf)), (list) => {
+    void change.run("models", whatFailed.models, () => noted(() => loadModels(values!, saved!, csrf)), (list) => {
       setModels(list);
       setValues((v) => v && { ...v, model: list.includes(v.model) ? v.model : "" });
       return list.length ? `${list.length} ${list.length === 1 ? "model" : "models"} loaded. Pick one, then save.` : "The service lists no model. Add one there, then load the list again.";
@@ -71,7 +71,7 @@ export function AIHelpSettings() {
   const save = (event: FormEvent) => {
     event.preventDefault();
     if (busy || !check(true)) return;
-    void change.run("save", whatFailed.save, () => noted(() => saveSettings(values!, saved!.revision, csrf)), (next) => {
+    void change.run("save", whatFailed.save, () => noted(() => saveSettings(values!, saved!, csrf)), (next) => {
       adopt.current = true;
       read.replace(next);
       return `Saved. AI help is on: a website's Logs now offers to explain its errors.`;

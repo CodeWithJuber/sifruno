@@ -34,8 +34,16 @@ test("a new setup needs a service and, to save, a model; another service needs n
 });
 
 test("the key is sent only when typed, and the address only for another service", () => {
-  assert.deepEqual(ai.saveBody({ kind: "claude", address: "left over", key: "", model: "example-model" }, 2), { kind: "claude", model: "example-model", expected_revision: 2 });
-  assert.deepEqual(ai.connectionBody({ kind: "other", address: " http://127.0.0.1:11434 ", key: "not-a-real-key", model: "" }), { kind: "other", address: "http://127.0.0.1:11434", key: "not-a-real-key" });
+  const claude = saved({ kind: "claude", address: "", revision: 2 });
+  assert.deepEqual(ai.saveBody({ kind: "claude", address: "left over", key: "", model: "example-model" }, claude), { kind: "claude", model: "example-model", expected_revision: 2 });
+  assert.deepEqual(ai.connectionBody({ kind: "other", address: " http://127.0.0.1:11434 ", key: "not-a-real-key", model: "" }, claude), { kind: "other", address: "http://127.0.0.1:11434", key: "not-a-real-key" });
+});
+
+test("a service that needs no key can take the place of one with a key", () => {
+  const claude = saved({ kind: "claude", address: "", key_saved: true });
+  assert.deepEqual(ai.connectionBody({ kind: "other", address: "http://127.0.0.1:11434", key: "", model: "" }, claude), { kind: "other", address: "http://127.0.0.1:11434", key: "" });
+  const same = saved({ key_saved: true });
+  assert.equal("key" in ai.connectionBody(ai.valuesOf(same), same), false);
 });
 
 test("the sentence says whether the text leaves the server", () => {

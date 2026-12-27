@@ -64,11 +64,14 @@ export function problems(v: Values, saved: AIHelp, withModel: boolean): Partial<
   return out;
 }
 
-// The key only when one was typed.
-export function connectionBody(v: Values) {
-  return { kind: v.kind, ...(v.kind === "other" ? { address: v.address.trim() } : {}), ...(v.key ? { key: v.key } : {}) };
+// The key only when one was typed. An empty one is sent when a key is saved
+// for some other service: the server then asks for a key or for none, and
+// another service may need none.
+export function connectionBody(v: Values, saved: AIHelp) {
+  const none = v.kind === "other" && saved.key_saved && !sameService(v, saved);
+  return { kind: v.kind, ...(v.kind === "other" ? { address: v.address.trim() } : {}), ...(v.key || none ? { key: v.key } : {}) };
 }
-export const saveBody = (v: Values, revision: number) => ({ ...connectionBody(v), model: v.model, expected_revision: revision });
+export const saveBody = (v: Values, saved: AIHelp) => ({ ...connectionBody(v, saved), model: v.model, expected_revision: saved.revision });
 
 // Where the text goes, in one sentence.
 export function destinationLine(p: Pick<Preview, "local">): string {
@@ -195,8 +198,8 @@ async function request<T>(operation: Operation, parse: (v: unknown) => T | undef
 }
 
 export const getSettings = (options: { signal?: AbortSignal } = {}) => request("read", parseSettings, { url: settingsURL, signal: options.signal });
-export const loadModels = (v: Values, csrf: string) => request("models", parseModels, { url: modelsURL, body: connectionBody(v), csrf });
-export const saveSettings = (v: Values, revision: number, csrf: string) => request("save", parseSettings, { url: settingsURL, body: saveBody(v, revision), csrf });
+export const loadModels = (v: Values, saved: AIHelp, csrf: string) => request("models", parseModels, { url: modelsURL, body: connectionBody(v, saved), csrf });
+export const saveSettings = (v: Values, saved: AIHelp, csrf: string) => request("save", parseSettings, { url: settingsURL, body: saveBody(v, saved), csrf });
 export const turnOff = (revision: number, csrf: string) => request("off", parseSettings, { url: settingsURL, body: { off: true, expected_revision: revision }, csrf });
 export const preview = (accountId: string, csrf: string, signal?: AbortSignal) => request("preview", parsePreview, { url: previewURL(accountId), body: {}, csrf, signal });
 export const send = (accountId: string, id: string, csrf: string) => request("send", parseAnswer, { url: sendURL(accountId), body: { id }, csrf });

@@ -727,6 +727,8 @@ Run 2026-12-25 with `scripts/devvm/proof.sh update-rollback` on the dev VM (Alma
 
 [before-transcript.txt](update-rollback-vm/before-transcript.txt) is the same proof before the fix: `--restore-state` left every account waiting for recovery (4 checks failed).
 
+Run again 2026-12-27 with the published 0.9.0 installed and a build of `8eec872`, which has the broker's change that a restore empties the website's page cache: the update, going back to 0.9.0 and going forward again. 39 checks passed, none failed: [from-0.9.0.txt](update-rollback-vm/from-0.9.0.txt). Three earlier runs that day are not counted. In one, Apache from another proof stood on the panel's port, so the panel could not start; in one, the installed release had been broken on purpose by the first; and one failed a check that counted the kept releases wrongly on a server that had more than three.
+
 Not run: a restore onto another server, and a server with websites under load.
 
 ## An admin who lost the sign-in, on the dev VM

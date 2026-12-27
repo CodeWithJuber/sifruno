@@ -65,8 +65,8 @@ Sifruno for paying customers' sites yet.
 ## Out of scope
 
 - Vulnerabilities in software Sifruno installs (OpenLiteSpeed, LSPHP,
-  MariaDB, PowerDNS, Stalwart, restic, phpMyAdmin, WordPress, WP-CLI,
-  AlmaLinux packages), unless the way
+  MariaDB, PowerDNS, Stalwart, Roundcube, restic, phpMyAdmin, WordPress,
+  WP-CLI, AlmaLinux packages), unless the way
   Sifruno configures or calls it causes them. Report those upstream.
 - Anything that already needs root on the server or a signed-in panel admin,
   unless it lets one customer reach another.

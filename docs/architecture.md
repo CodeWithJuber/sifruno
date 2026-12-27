@@ -21,9 +21,11 @@ Two rules shape the rest:
 | `panelctl` | whoever runs it | The command line. It talks to the panel on the server itself, or works on files |
 | `sifruno-update`, `sifruno-rollback` | root | Install a release, and put the one before back |
 
-The services beside them come from their own projects: OpenLiteSpeed with LSPHP, MariaDB, and restic, which is a program the broker starts, not a service. PowerDNS and Stalwart are there only on a server installed with `--dns` or `--email`.
+The services beside them come from their own projects: OpenLiteSpeed with LSPHP, MariaDB, and restic, which is a program the broker starts, not a service. phpMyAdmin and Roundcube are PHP programs that OpenLiteSpeed runs, each as a system user of its own that no website and no other program shares. PowerDNS and Stalwart are there only on a server installed with `--dns` or `--email`, and Roundcube, the webmail, comes with Stalwart.
 
 Without `--panel-host` the panel answers on `127.0.0.1:8080` only. With it, it also answers over HTTPS on port 8443, and phpMyAdmin on 8444, as an address of its own that shares nothing with the panel's. PowerDNS's API (`127.0.0.1:18053`) and Stalwart's (`127.0.0.1:18054`) are not reachable from outside, and only the broker holds their keys.
+
+Webmail has an address of its own too: the mail server's name, on ports 80 and 443 with the mail server's certificate, served by OpenLiteSpeed beside the websites. It signs in to Stalwart as the mailbox, with the password the person typed, and has no key of Sifruno's. When the mail server's name is also a name of the panel's, webmail stays off, because a browser would send it the panel's cookies.
 
 ## The way of a change
 
@@ -105,10 +107,11 @@ The jobs a website goes through after that have pictures of their own: [moving o
 | `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `php-limits/`, `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), and `backup/`: the storage's SSH key and the backup password | root |
-| `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart, phpMyAdmin's settings | root, or the one service that needs a file |
+| `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
 | `/home/USER` | A website's files | the website's user |
 | `/var/lib/mysql` | Databases | MariaDB |
 | `/var/lib/pdns`, `/var/lib/stalwart` | DNS zones; mail | PowerDNS; Stalwart |
+| `/var/lib/sifruno-webmail` | What webmail keeps of a mailbox: contacts, settings, open sign-ins. No mail | `sifwebmail`, webmail's user |
 | `/var/lib/sifruno-rollback` | The releases kept to go back to, with the panel's and the broker's state | root |
 | The backup storage, on another server | Websites and their databases, and a nightly copy of the panel's and the broker's state, encrypted | whoever has the backup password |
 
@@ -131,7 +134,7 @@ All of these are part of the panel, so they stop with it. The ones that need roo
 | Copy the old mail of moved mailboxes | Until nothing is left |
 | Remove temporary phpMyAdmin logins | Every minute |
 
-The broker has two of its own: it applies the rules of changed `.htaccess` files, and asks the mail server again when it could not turn a suspended website's mailboxes off or on. Stalwart's nightly copy is a systemd timer.
+The broker has three of its own: it applies the rules of changed `.htaccess` files, asks the mail server again when it could not turn a suspended website's mailboxes off or on, and gives webmail the mail server's certificate after each change. Stalwart's nightly copy is a systemd timer.
 
 ## What is frozen or being replaced
 

@@ -41,7 +41,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Moving a website from a DirectAdmin user backup file | Done: [run](proofs/README.md#a-website-from-a-directadmin-backup-file-on-the-dev-vm), with a file made in the documented layout. No backup from a real DirectAdmin server has been read |
 | Moving a website from a CyberPanel website backup file | Done against a stand-in: [run](proofs/README.md#a-website-from-a-cyberpanel-backup-file-on-the-dev-vm). No backup from a real CyberPanel server has been read |
 | DNS zones, zone file import, DNSSEC ([#159](https://github.com/CodeWithJuber/sifruno/issues/159)) | Done, all of it: [zones](proofs/README.md#dns-zones-with-powerdns-on-the-dev-vm), [import](proofs/README.md#importing-a-zone-file-on-the-dev-vm), [DNSSEC](proofs/README.md#dnssec-for-a-dns-zone-on-the-dev-vm). Not shown: a real registrar and a public domain |
-| Email: mailboxes, forwarders, catch-all, records ([#158](https://github.com/CodeWithJuber/sifruno/issues/158)) | Done: [run](proofs/README.md#email-with-the-stalwart-mail-server-on-the-dev-vm). Not shown: mail to and from the internet. Webmail is missing, see [Waiting for a decision](#waiting-for-a-decision) |
+| Email: mailboxes, forwarders, catch-all, records ([#158](https://github.com/CodeWithJuber/sifruno/issues/158)) | Done: [run](proofs/README.md#email-with-the-stalwart-mail-server-on-the-dev-vm). Not shown: mail to and from the internet |
 | Old mailboxes, their passwords, mail and forwarders come along | Done against a stand-in: [SSH](proofs/README.md#a-moved-websites-old-mailboxes-on-the-dev-vm), [WHM login](proofs/README.md#mailboxes-that-come-with-the-old-servers-whm-login-on-the-dev-vm), [backup file](proofs/README.md#mailboxes-out-of-a-cpanel-backup-file-on-the-dev-vm) |
 | FOSSBilling server manager | Done against stand-ins of FOSSBilling's classes: [run](proofs/README.md#the-fossbilling-server-manager-on-the-dev-vm) |
 | WHMCS module: create, suspend, unsuspend, terminate | Done: [run](proofs/real-server-2026-11-25/whmcs-module.txt), driven without a WHMCS installation |
@@ -50,7 +50,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A customer changes PHP settings, as far as the admin allows | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
 | One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
 | WordPress "Check for updates" and "Update all" | Done: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm) |
-| Webmail | Waiting for a decision |
+| Webmail, at the mail server's own name | Built |
 
 ## Phase 2: run a hosting business
 
@@ -76,7 +76,6 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 
 Each of these needs the maintainer's yes before work starts, because it adds a program to every server, widens what may be done as root, or makes a promise that is hard to take back:
 
-- **Webmail:** a new program on the server.
 - **A second name server**, so that a zone does not hang on one machine.
 - **Containers for each customer**, for apps in other languages.
 - **An app store.**

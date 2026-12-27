@@ -195,9 +195,65 @@ func TestListeners(t *testing.T) {
    2: 0100007F:2CAA 0100007F:D000 01 00000000:00000000 00:00000000 00000000  1002        0 3 1
    3: 0100007F:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000    99        0 4 1
 `
-	got, err := listeners(strings.NewReader(table), 0x2CAA)
-	if err != nil || !slices.Equal(got, []int{1001, 0}) {
-		t.Fatalf("%v %v", got, err)
+	for from, want := range map[int][]int{0: {1001, 0}, 0xD000: {1001, 0, 1002}, 0xD001: {1001, 0}} {
+		got, err := listeners(strings.NewReader(table), 0x2CAA, from)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("from %d: %v %v", from, got, err)
+		}
+	}
+}
+
+// A website's program that has the port once the connection stands gets
+// neither the key nor the text, also when it stopped listening by then.
+func TestPortTakenInBetween(t *testing.T) {
+	if _, err := os.Stat("/proc/net/tcp"); err != nil {
+		t.Skip("no /proc/net/tcp")
+	}
+	mine := func(context.Context) ([]int, error) { return []int{os.Getuid()}, nil }
+
+	// The first look finds a program that may be there, the second does not.
+	f := &fake{answer: `{"choices":[{"message":{"content":"x"}}]}`}
+	server := httptest.NewServer(f)
+	defer server.Close()
+	looks := 0
+	c := &Client{SiteUsers: func(ctx context.Context) ([]int, error) {
+		if looks++; looks == 1 {
+			return nil, nil
+		}
+		return mine(ctx)
+	}}
+	_, err := c.Ask(context.Background(), Settings{Kind: KindOther, Address: server.URL, Key: "not-a-real-key", Model: "m"}, "the log")
+	var failed *Error
+	if !errors.As(err, &failed) || failed.Kind != ErrorPort || looks != 2 || len(f.got) != 0 {
+		t.Fatalf("%v after %d looks, %d requests", err, looks, len(f.got))
+	}
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	conn, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	port, from := l.Addr().(*net.TCPAddr).Port, conn.LocalAddr().(*net.TCPAddr).Port
+	c.SiteUsers = mine
+	if err := c.listener(context.Background(), port, from); !errors.Is(err, ErrPort) {
+		t.Errorf("not taken yet: %v", err)
+	}
+	taken, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	l.Close()
+	if err := c.listener(context.Background(), port, 0); err != nil {
+		t.Fatalf("nobody listens any more: %v", err)
+	}
+	if err := c.listener(context.Background(), port, from); !errors.Is(err, ErrPort) {
+		t.Errorf("taken, and no longer listening: %v", err)
 	}
 }
 

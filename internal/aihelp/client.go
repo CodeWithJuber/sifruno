@@ -122,7 +122,7 @@ func (c *Client) call(ctx context.Context, s Settings, method, path string, body
 	// No proxy from the environment: the check below must see the service's
 	// own address. TLS is always checked.
 	transport := &http.Transport{
-		DialContext:       (&net.Dialer{Timeout: ListTimeout, Control: c.guard(ctx, s, r.URL.Scheme == "http")}).DialContext,
+		DialContext:       c.dial(ctx, s, r.URL.Scheme == "http"),
 		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: c.roots},
 		DisableKeepAlives: true,
 		ForceAttemptHTTP2: true,

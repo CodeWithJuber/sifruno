@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/user"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,7 +32,9 @@ import (
 //     with;
 //   - never a port a website's own program listens on. A customer's scheduled
 //     job could take the port of the admin's model while it is down, and be
-//     handed the key and the log of any website.
+//     handed the key and the log of any website. This is asked before the
+//     connection and again once it stands, before anything is sent: a program
+//     may take the port in between.
 //
 // What is left is a program an admin or root started, which the admin could
 // ask from a shell anyway. The rest is bounded by the request itself: no
@@ -72,9 +75,33 @@ func (c *Client) guard(ctx context.Context, s Settings, plain bool) func(string,
 			if err != nil || n < 1024 || slices.Contains(servicePorts, n) || slices.Contains(c.DeniedPorts, n) {
 				return ErrPort
 			}
-			return c.listener(ctx, n)
+			return c.listener(ctx, n, 0)
 		}
 		return nil
+	}
+}
+
+// dial connects for one request. It hands the connection over only when the
+// program at its other end, on this server, is not a website's.
+func (c *Client) dial(ctx context.Context, s Settings, plain bool) func(context.Context, string, string) (net.Conn, error) {
+	dialer := &net.Dialer{Timeout: ListTimeout, Control: c.guard(ctx, s, plain)}
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		conn, err := dialer.DialContext(ctx, network, address)
+		if err != nil || s.Kind != KindOther {
+			return conn, err
+		}
+		here, ok1 := conn.LocalAddr().(*net.TCPAddr)
+		there, ok2 := conn.RemoteAddr().(*net.TCPAddr)
+		if !ok1 || !ok2 {
+			err = netguard.ErrBlocked
+		} else if there.IP.IsLoopback() || c.own(there.IP) {
+			err = c.listener(ctx, there.Port, here.Port)
+		}
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return conn, nil
 	}
 }
 
@@ -89,8 +116,12 @@ func (c *Client) own(ip net.IP) bool {
 	})
 }
 
-// listener refuses a port that a hosting account's program listens on.
-func (c *Client) listener(ctx context.Context, port int) error {
+// listener refuses a port that a hosting account's program listens on, or,
+// for a connection from the port from, whose other end such a program holds:
+// it may have stopped listening once it had the connection. An owner without
+// a name on this server is refused too: a program can take on an ID of its
+// account's subordinate range, which no list of accounts holds.
+func (c *Client) listener(ctx context.Context, port, from int) error {
 	if c.SiteUsers == nil {
 		return nil
 	}
@@ -103,7 +134,7 @@ func (c *Client) listener(ctx context.Context, port int) error {
 		if err != nil {
 			return fmt.Errorf("%w: who listens there cannot be read", ErrPort)
 		}
-		found, err := listeners(f, port)
+		found, err := listeners(f, port, from)
 		f.Close()
 		if err != nil {
 			return fmt.Errorf("%w: who listens there cannot be read", ErrPort)
@@ -121,23 +152,27 @@ func (c *Client) listener(ctx context.Context, port int) error {
 		if slices.Contains(users, uid) {
 			return fmt.Errorf("%w: a website's program listens there", ErrPort)
 		}
+		if _, err := user.LookupId(strconv.Itoa(uid)); err != nil {
+			return fmt.Errorf("%w: a program of user ID %d listens there, which is no user of this server", ErrPort, uid)
+		}
 	}
 	return nil
 }
 
-// listeners are the user IDs of the sockets that listen on port, from a
-// table in the form of /proc/net/tcp.
-func listeners(table io.Reader, port int) ([]int, error) {
+// listeners are the user IDs of the sockets that listen on port, and of the
+// one there that is connected to the port from unless that is 0, from a table
+// in the form of /proc/net/tcp. The kernel prints what listens first, so a
+// program that accepts and stops listening meanwhile is in one or the other.
+func listeners(table io.Reader, port, from int) ([]int, error) {
 	var out []int
 	lines := bufio.NewScanner(table)
 	for first := true; lines.Scan(); first = false {
 		fields := strings.Fields(lines.Text())
 		// sl local_address rem_address st tx:rx tr:when retrnsmt uid ...
-		if first || len(fields) < 8 || fields[3] != "0A" {
+		if first || len(fields) < 8 || tablePort(fields[1]) != port {
 			continue
 		}
-		_, hexPort, ok := strings.Cut(fields[1], ":")
-		if n, err := strconv.ParseUint(hexPort, 16, 16); !ok || err != nil || int(n) != port {
+		if fields[3] != "0A" && (from == 0 || tablePort(fields[2]) != from) {
 			continue
 		}
 		uid, err := strconv.Atoi(fields[7])
@@ -147,4 +182,14 @@ func listeners(table io.Reader, port int) ([]int, error) {
 		out = append(out, uid)
 	}
 	return out, lines.Err()
+}
+
+// tablePort is the port of an address in the table, or -1.
+func tablePort(address string) int {
+	_, port, _ := strings.Cut(address, ":")
+	n, err := strconv.ParseUint(port, 16, 16)
+	if err != nil {
+		return -1
+	}
+	return int(n)
 }

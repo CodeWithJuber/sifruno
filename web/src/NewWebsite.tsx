@@ -17,8 +17,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { makesWebsites } from "@/lib/auth-api";
-import { checkDatabasePassword, createPhpSite, createWordPressSite, defaultPhpVersion, defaultQuotaMiB, fieldChecks, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, maxQuotaMiB, phpVersions, refusedField, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
-import type { JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
+import { appChecks, checkDatabasePassword, createAppSite, createPhpSite, createWordPressSite, defaultPhpVersion, defaultQuotaMiB, fieldChecks, getWebsiteApps, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, maxQuotaMiB, phpVersions, refusedField, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
+import type { ListedApp, JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { installedHint, installedOnly, phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
@@ -30,11 +30,12 @@ import type { Maker } from "@/websites/MakeWebsites";
 import { OwnPlanChoice, PlanChoice } from "@/websites/PlanChoice";
 import { useShell } from "@/shell/context";
 import { useNewSitePhp } from "@/websites/use-new-site-php";
-import { useHostName } from "@/websites/state";
+import { useHostName, useRead } from "@/websites/state";
 import { usePointTo } from "@/websites/use-site-domains";
 import "./new-website.css";
 
-// The "New website" wizard: a form for a WordPress site or a PHP site, then
+// The "New website" wizard: a form for a WordPress site, a PHP site or a
+// listed app, then
 // the setup progress at its own URL (so a reload keeps it), then the result.
 // The passwords (WordPress admin, database user) live only in the form's
 // state until the request is sent; they are never written to storage, the
@@ -96,23 +97,24 @@ const createLoginRoute = "POST /api/v1/session/customers";
 // plan: "" for none, which a reseller cannot choose. customer: the reseller's
 // customer it is for, or "".
 type FormField = WordPressField | "database_password" | "plan" | "customer";
-interface FormValues extends WordPressInput { kind: WebsiteKind; quota_mib: string; database: "none" | "create"; database_password: string; plan: string; customer: string }
+interface FormValues extends WordPressInput { kind: WebsiteKind; app: string; quota_mib: string; database: "none" | "create"; database_password: string; plan: string; customer: string }
 type Draft = Omit<FormValues, "admin_password" | "database_password">;
 const draftKey = "sifruno-new-website-draft";
-const emptyDraft: Draft = { kind: "wordpress", domain: "", title: "", admin_user: "", admin_email: "", php_version: defaultPhpVersion, quota_mib: "", database: "none", plan: "", customer: "" };
+const emptyDraft: Draft = { kind: "wordpress", app: "", domain: "", title: "", admin_user: "", admin_email: "", php_version: defaultPhpVersion, quota_mib: "", database: "none", plan: "", customer: "" };
 
 // Set by "Back to the form" on a failed setup, read once by the form. Never
 // holds a password.
 let retryDraft: Draft | undefined;
 
 // Older drafts may predate the website type, the disk limit or the customer.
-type Later = "kind" | "database" | "quota_mib" | "plan" | "customer";
+type Later = "kind" | "app" | "database" | "quota_mib" | "plan" | "customer";
 type StoredDraft = Omit<Draft, Later> & Partial<Pick<Draft, Later>>;
 function validDraft(value: unknown): value is StoredDraft {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
   return (["domain", "title", "admin_user", "admin_email", "php_version"] as const).every((key) => typeof record[key] === "string" && (record[key] as string).length <= 1000)
     && (record.quota_mib === undefined || (typeof record.quota_mib === "string" && !fieldChecks.quota_mib(record.quota_mib)))
+    && (record.app === undefined || (typeof record.app === "string" && /^[a-z]{0,32}$/.test(record.app)))
     && (record.kind === undefined || (websiteKinds as readonly unknown[]).includes(record.kind))
     && (record.plan === undefined || (typeof record.plan === "string" && /^([0-9a-f]{32})?$/.test(record.plan)))
     && (record.customer === undefined || (typeof record.customer === "string" && record.customer.length <= 32))
@@ -122,16 +124,16 @@ function validDraft(value: unknown): value is StoredDraft {
 // The non-secret fields are kept for this tab only, so "Back to the form"
 // still works after a reload of the progress page.
 function saveDraft(jobId: string, draft: Draft) {
-  const { kind, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer } = draft;
-  try { sessionStorage.setItem(draftKey, JSON.stringify({ jobId, kind, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer })); }
+  const { kind, app, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer } = draft;
+  try { sessionStorage.setItem(draftKey, JSON.stringify({ jobId, kind, app, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer })); }
   catch { /* Optional: private windows can refuse storage; the form then keeps only the domain. */ }
 }
 function loadDraft(jobId: string): Draft | undefined {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
     if (!validDraft(value) || (value as { jobId?: unknown }).jobId !== jobId) return undefined;
-    const { kind = "wordpress", domain, title, admin_user, admin_email, php_version, quota_mib = "", database = "none", plan = "", customer = "" } = value;
-    return { kind, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer };
+    const { kind = "wordpress", app = "", domain, title, admin_user, admin_email, php_version, quota_mib = "", database = "none", plan = "", customer = "" } = value;
+    return { kind, app, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer };
   } catch { return undefined; /* Unreadable or refused storage: start from the job's domain. */ }
 }
 function forgetDraft() {
@@ -157,6 +159,7 @@ type Control = HTMLInputElement | HTMLSelectElement;
 const kindChoices: { value: WebsiteKind; title: string; description: string }[] = [
   { value: "wordpress", title: "WordPress", description: "Installed and ready to sign in to" },
   { value: "php", title: "PHP website", description: "Empty, for your own code" },
+  { value: "app", title: "Another app", description: "Joomla or Nextcloud" },
 ];
 const databaseChoices: { value: FormValues["database"]; title: string; description: string }[] = [
   { value: "none", title: "No database", description: "You can add one later" },
@@ -177,11 +180,29 @@ function Choice({ id, value, title, description }: { id: string; value: string; 
   </FieldLabel>;
 }
 
+// An app's card: a plain letter in place of its logo (the marks are not ours
+// to use), what it is for, and who publishes it.
+function AppChoice({ app }: { app: ListedApp }) {
+  return <FieldLabel htmlFor={`nw-app-${app.id}`}>
+    <Field orientation="horizontal">
+      <RadioGroupItem value={app.id} id={`nw-app-${app.id}`} />
+      <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-lg font-semibold text-secondary-foreground">{app.name.slice(0, 1)}</span>
+      <FieldContent>
+        <FieldTitle><span translate="no">{app.name}</span></FieldTitle>
+        <FieldDescription className="text-start">{app.about} Published by {app.maker}, not by your host.</FieldDescription>
+      </FieldContent>
+    </Field>
+  </FieldLabel>;
+}
+
 // Field feedback follows the browser's :user-invalid: nothing is marked until
 // the person has changed a field and left it, or tried to submit. aria-invalid
 // and the error link in aria-describedby follow the same state, and an error
 // that appears on leaving a field is read once through one polite live region.
-function useUserValidity(values: FormValues) {
+function useUserValidity(values: FormValues, checks: typeof formChecks) {
+  // The chosen app changes some rules; the callbacks below read the latest.
+  const rules = useRef(checks);
+  rules.current = checks;
   const controls = useRef<Partial<Record<FormField, Control | null>>>({});
   // Used where :user-invalid is missing, and after a submit attempt.
   const edited = useRef(new Set<FormField>());
@@ -211,7 +232,7 @@ function useUserValidity(values: FormValues) {
     }
     if (mode === "submit") interacted.current.add(name);
     const invalid = mode === "submit" || userInvalid(name, el);
-    const message = invalid ? (el.validationMessage || formChecks[name](el.value) || "Check this value.") : "";
+    const message = invalid ? (el.validationMessage || rules.current[name](el.value) || "Check this value.") : "";
     setErrors((current) => (current[name] ?? "") === message ? current : { ...current, [name]: message || undefined });
     if (invalid) {
       // After a submit the browser moves focus to the first invalid field,
@@ -238,7 +259,7 @@ function useUserValidity(values: FormValues) {
   useLayoutEffect(() => {
     for (const name of Object.keys(formChecks) as FormField[]) {
       const el = controls.current[name];
-      if (el) el.setCustomValidity(formChecks[name](values[name]) ?? "");
+      if (el) el.setCustomValidity(rules.current[name](values[name]) ?? "");
     }
     for (const name of Object.keys(formChecks) as FormField[]) sync(name, "quiet");
   }, [values, sync]);
@@ -314,9 +335,19 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
   const [showDatabasePassword, setShowDatabasePassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
-  const { errors, announcement, bind, markEdited, clearRefusal, refuse } = useUserValidity(values);
+  // The apps the server offers, read when "Another app" is chosen.
+  const isApp = values.kind === "app";
+  const loadApps = useCallback((signal: AbortSignal) => getWebsiteApps({ signal }), []);
+  const apps = useRead<ListedApp[]>(undefined, loadApps, "The list of apps could not be loaded.", isApp);
+  const app = isApp ? apps.data?.find((a) => a.id === values.app) ?? apps.data?.[0] : undefined;
+  const checks = app ? { ...formChecks, ...appChecks(app) } : formChecks;
+  const { errors, announcement, bind, markEdited, clearRefusal, refuse } = useUserValidity(values, checks);
   const wordpress = values.kind === "wordpress";
-  const withDatabase = !wordpress && values.database === "create";
+  const php_site = values.kind === "php";
+  const withDatabase = php_site && values.database === "create";
+  // What signs in at the end, for the field's words; a PHP site has none.
+  const signsIn = wordpress ? "WordPress" : app?.name;
+  const leastQuota = Math.max(defaultQuotaMiB, app?.min_disk_mib ?? 0);
 
   useEffect(() => { retryDraft = undefined; }, []);
   // The action row covers the foot of a long form, where the reason a start
@@ -338,7 +369,14 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
       return version === current.php_version ? current : { ...current, php_version: version };
     });
   }, [php.status, phpChosen]);
-  const allPhp = phpOptions(phpVersions, php.status);
+  // An app runs on fewer versions than the server offers.
+  const offered: readonly string[] = app ? app.php_versions : phpVersions;
+  useEffect(() => {
+    if (!app) return;
+    setValues((current) => app.php_versions.includes(current.php_version) ? current
+      : { ...current, php_version: settlePhp(current.php_version, false, app.php_versions, php.status, app.php_versions[0]) });
+  }, [app, php.status]);
+  const allPhp = phpOptions(offered, php.status);
   const phpChoices = maker ? installedOnly(allPhp) : allPhp;
   const phpChoice = phpChoices.find((choice) => choice.version === values.php_version);
   const change = (name: FormField, value: string) => {
@@ -353,14 +391,15 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
   useLeaveGuard(entered && !created, "Leave without creating the website? Your entries are lost.");
   // Choosing a type or the database keeps every entry, so switching back
   // and forth loses nothing; only the fields of the chosen type are sent.
-  const choose = (name: "kind" | "database", value: unknown) => {
+  const choose = (name: "kind" | "app" | "database", value: unknown) => {
+    if (name === "app" && typeof value === "string") setValues((current) => ({ ...current, app: value }));
     if (name === "kind" && (websiteKinds as readonly unknown[]).includes(value)) setValues((current) => ({ ...current, kind: value as WebsiteKind }));
     if (name === "database" && (value === "none" || value === "create")) setValues((current) => ({ ...current, database: value }));
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || (isApp && !app)) return;
     // checkValidity marks each wrong field (its error shows under it) with no
     // browser bubble. Skip fieldsets, which also match :invalid.
     if (!event.currentTarget.checkValidity()) { event.currentTarget.querySelector<Control>("input:invalid, select:invalid")?.focus(); return; }
@@ -374,9 +413,9 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
     try {
       const job = input.kind === "php"
         ? await createPhpSite({ domain: input.domain, php_version: input.php_version, quota_mib: input.quota_mib, database: input.database, database_password: input.database === "create" ? input.database_password : "" }, options)
-        : await createWordPressSite(input, options);
+        : app ? await createAppSite({ ...input, app: app.id }, app, options) : await createWordPressSite(input, options);
       // saveDraft copies the non-secret fields only.
-      saveDraft(job.id, input);
+      saveDraft(job.id, { ...input, app: app?.id ?? "" });
       flushSync(() => setCreated(true));
       setValues((current) => ({ ...current, admin_password: "", database_password: "" }));
       await navigate({ to: "/websites/jobs/$jobId", params: { jobId: job.id }, search: forCustomerSearch(customer) });
@@ -404,7 +443,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
       <h2 id="nw-form-heading" className="sr-only">Website details</h2>
       <form method="post" onSubmit={(event) => void submit(event)} noValidate data-testid="new-website-form">
         <FieldGroup className="gap-6">
-          <div className={`grid gap-6 ${wordpress ? "@3xl:grid-cols-2 @3xl:gap-10" : ""}`}>
+          <div className={`grid gap-6 ${!php_site ? "@3xl:grid-cols-2 @3xl:gap-10" : ""}`}>
           <FieldSet>
             <FieldLegend>Website</FieldLegend>
             <FieldSet data-testid="website-type">
@@ -413,6 +452,15 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
                 {kindChoices.map((choice) => <Choice key={choice.value} id={`nw-kind-${choice.value}`} {...choice} />)}
               </RadioGroup>
             </FieldSet>
+            {isApp && <FieldSet data-testid="app-choice">
+              <FieldLegend id="nw-app-legend" variant="label">App</FieldLegend>
+              {apps.problem && !apps.data && <ProblemAlert problem={apps.problem} onRetry={apps.retry} testId="apps-unread" />}
+              {!apps.data && !apps.problem && <Skeleton className="h-40 w-full" />}
+              {apps.data && <RadioGroup name="app" aria-labelledby="nw-app-legend" value={app?.id ?? ""} onValueChange={(value) => choose("app", value)}>
+                {apps.data.map((choice) => <AppChoice key={choice.id} app={choice} />)}
+              </RadioGroup>}
+              {app && <FieldDescription className="text-start" data-testid="app-updates">It installs {app.name} {app.version}. Update it later from {app.name}’s own admin pages; the panel does not update it.</FieldDescription>}
+            </FieldSet>}
             <Field data-invalid={errors.domain ? true : undefined}>
               <FieldLabel htmlFor={fieldId("domain")}>{labels.domain}</FieldLabel>
               <Hint name="domain">Without http://, such as example.com</Hint>
@@ -420,16 +468,16 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
                 value={values.domain} onChange={(e) => change("domain", e.target.value.trim().toLowerCase())} />
               <FieldProblem name="domain" message={errors.domain} />
             </Field>
-            {wordpress && <Field data-invalid={errors.title ? true : undefined}>
-              <FieldLabel htmlFor={fieldId("title")}>{labels.title}</FieldLabel>
-              <Hint name="title">Shown at the top of the website; change it later in WordPress</Hint>
+            {(wordpress || app?.site_name) && <Field data-invalid={errors.title ? true : undefined}>
+              <FieldLabel htmlFor={fieldId("title")}>{wordpress ? labels.title : "Site name"}</FieldLabel>
+              <Hint name="title">Shown at the top of the website; change it later in {signsIn}</Hint>
               <Input {...bind("title")} className="user-invalid:border-destructive" type="text" autoComplete="off" required
                 value={values.title} onChange={(e) => change("title", e.target.value)} />
               <FieldProblem name="title" message={errors.title} />
             </Field>}
             <Field data-invalid={errors.php_version ? true : undefined}>
               <FieldLabel htmlFor={fieldId("php_version")}>{labels.php_version}</FieldLabel>
-              <Hint name="php_version"><span data-testid="php-version-hint">{maker ? installedHint(phpChoices, php.checkFailed, values.kind, contactHost(hostName)) : phpHint(phpChoice, php.checkFailed, values.kind)}</span></Hint>
+              <Hint name="php_version"><span data-testid="php-version-hint">{app && phpChoice?.state === "installed" && !php.checkFailed ? `${app.name} runs on this version; keep it to one it supports.` : maker ? installedHint(phpChoices, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php", contactHost(hostName)) : phpHint(phpChoice, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php")}</span></Hint>
               {/* Each option names its state, so the choice reads out complete. */}
               <NativeSelect {...bind("php_version")} className="max-w-full" autoComplete="off" required
                 value={values.php_version} onChange={(e) => change("php_version", e.target.value)} data-testid="php-version-select">
@@ -452,13 +500,13 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
             {maker?.unread && <ProblemAlert problem={maker.unread.problem} onRetry={maker.unread.retry} retrying={maker.unread.retrying} testId="for-customer-unread" />}
             {!maker && !values.plan && <Field data-invalid={errors.quota_mib ? true : undefined}>
               <FieldLabel htmlFor={fieldId("quota_mib")}>{labels.quota_mib}</FieldLabel>
-              <Hint name="quota_mib">{defaultQuotaMiB} to {maxQuotaMiB} MiB. Leave blank for {defaultQuotaMiB} MiB (1 GiB).</Hint>
-              <Input {...bind("quota_mib")} className="tabular-nums user-invalid:border-destructive" type="text" inputMode="numeric" autoComplete="off" placeholder={String(defaultQuotaMiB)}
+              <Hint name="quota_mib">{leastQuota} to {maxQuotaMiB} MiB. Leave blank for {leastQuota} MiB ({leastQuota / 1024} GiB).</Hint>
+              <Input {...bind("quota_mib")} className="tabular-nums user-invalid:border-destructive" type="text" inputMode="numeric" autoComplete="off" placeholder={String(leastQuota)}
                 value={values.quota_mib} onChange={(e) => change("quota_mib", e.target.value)} />
               <FieldProblem name="quota_mib" message={errors.quota_mib} />
             </Field>}
           </FieldSet>
-          {!wordpress && <FieldSet data-testid="database-choice">
+          {php_site && <FieldSet data-testid="database-choice">
             <FieldLegend id="nw-database-legend">Database</FieldLegend>
             <RadioGroup name="database" aria-labelledby="nw-database-legend" value={values.database} onValueChange={(value) => choose("database", value)}>
               {databaseChoices.map((choice) => <Choice key={choice.value} id={`nw-database-${choice.value}`} {...choice} />)}
@@ -477,8 +525,8 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
               <FieldProblem name="database_password" message={errors.database_password} />
             </Field>}
           </FieldSet>}
-          {wordpress && <FieldSet>
-            <FieldLegend>WordPress sign-in</FieldLegend>
+          {signsIn && <FieldSet>
+            <FieldLegend>{signsIn} sign-in</FieldLegend>
             <Field data-invalid={errors.admin_user ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_user")}>{labels.admin_user}</FieldLabel>
               <Hint name="admin_user">Letters, digits and . _ @ -</Hint>
@@ -488,7 +536,9 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
             </Field>
             <Field data-invalid={errors.admin_email ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_email")}>{labels.admin_email}</FieldLabel>
-              <Hint name="admin_email"><span data-testid="admin-email-hint">{emailHint(maker ? "customer" : "admin")}</span></Hint>
+              {wordpress
+                ? <Hint name="admin_email"><span data-testid="admin-email-hint">{emailHint(maker ? "customer" : "admin")}</span></Hint>
+                : <Hint name="admin_email">{signsIn} keeps this for the admin. {websiteEmail[maker ? "customer" : "admin"].notSent}</Hint>}
               <Input {...bind("admin_email")} className="user-invalid:border-destructive" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={100} required
                 value={values.admin_email} onChange={(e) => change("admin_email", e.target.value)} />
               <FieldProblem name="admin_email" message={errors.admin_email} />
@@ -582,12 +632,13 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
   const fact = "text-muted-foreground", value = "text-foreground";
   return <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="job-facts">
     <dt className={fact}>Domain</dt><dd className={`break-words ${value}`}>{job.domain}</dd>
-    <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.kind === "php" ? "PHP website" : "WordPress"}</dd>
+    <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.app?.name ?? (job.kind === "php" ? "PHP website" : "WordPress")}</dd>
     {job.for && viewer.restricted && job.for.customer && <><dt className={fact}>For your customer</dt><dd className={`wrap-anywhere ${value}`} data-testid="job-for-customer"><bdi translate="no">{job.for.customer}</bdi></dd></>}
     {job.for && !viewer.restricted && <><dt className={fact}>Asked for by</dt><dd className={`wrap-anywhere ${value}`} data-testid="job-made-for">{madeFor(job.for)}</dd></>}
     <dt className={fact}>Hosting account</dt><dd className={value} data-testid="job-username">{job.username ? <code>{job.username}</code> : "Chosen in the first step"}</dd>
     {!result && <><dt className={fact}>Started</dt><dd className={value}>{dateLabel(job.created_at)}</dd></>}
     {result && job.kind === "wordpress" && <><dt className={fact}>WordPress version</dt><dd className={value} data-testid="job-wordpress-version">{result.wordpress_version}</dd></>}
+    {result && job.app && <><dt className={fact}>Version installed</dt><dd className={value} data-testid="job-app-version">{job.app.version}</dd></>}
     {result && job.kind === "php" && <>
       {job.php_version && <><dt className={fact}>PHP version</dt><dd className={value} data-testid="job-php-version">{job.php_version}</dd></>}
       <dt className={fact}>Database</dt>
@@ -689,7 +740,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   // "Back to the form" is a link; on the way it hands the form the entries.
   const keepEntries = () => {
     if (!job) return;
-    retryDraft = loadDraft(job.id) ?? { ...emptyDraft, kind: job.kind === "migration" ? "wordpress" : job.kind, domain: job.domain, customer: job.for?.customer ?? "" };
+    retryDraft = loadDraft(job.id) ?? { ...emptyDraft, app: job.app?.id ?? "", kind: job.kind === "migration" ? "wordpress" : job.kind, domain: job.domain, customer: job.for?.customer ?? "" };
   };
   const retry = () => setAttempt((value) => value + 1);
   const heading = (children: ReactNode) => <h2 id="job-heading" ref={headingRef} tabIndex={-1} className="break-words outline-none">{children}</h2>;
@@ -757,6 +808,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     const reason = secure ? "" : httpReason(job);
     const reasonDetail = secure ? "" : httpReasonDetail(job);
     const php = job.kind === "php";
+    const app = job.app;
     // Whose a reseller's website is: for itself with the next step, for an
     // admin only when nobody got it.
     const whose = reseller && job.for ? whoseNow(job.for) : undefined;
@@ -766,7 +818,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />
         <div className="flex min-w-0 flex-col gap-1">
           {heading(<><bdi translate="no">{job.domain}</bdi> is ready</>)}
-          <p className="text-sm" data-testid="site-protocol">{php ? "The PHP website is live" : "WordPress is installed"}, {secure ? "with HTTPS." : "on http for now."}</p>
+          <p className="text-sm" data-testid="site-protocol">{php ? "The PHP website is live" : `${app?.name ?? "WordPress"} is installed`}, {secure ? "with HTTPS." : "on http for now."}</p>
           {reason && <p className="text-sm text-muted-foreground" data-testid="http-reason">{reason}</p>}
           {reasonDetail && <TechnicalDetails className="mt-1">{reasonDetail}</TechnicalDetails>}
         </div>
@@ -797,10 +849,10 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton(customer || mayGive ? "outline" : "default")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
           : <Link to="/websites" className={linkButton("default")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
-          Open website<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+          {app ? "Open" : "Open website"}<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>
         {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-admin">
-          WordPress admin<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+          {app ? "Open admin" : "WordPress admin"}<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>}
         {php && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} search={{ path: "public_html" }} className={linkButton("outline")} data-testid="open-files">Upload files</Link>}
         {/* The other end of New customer: a login for the website just made. */}
@@ -810,6 +862,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       </div>
       <JobFacts job={job} result={result} />
       {php && <UploadFiles job={job} />}
+      {app && <p className="text-sm" data-testid="app-after">{app.name} is updated from its own admin pages; the panel does not update it.{app.id === "nextcloud" && <> People’s files are kept in <code translate="no">nextcloud-data</code> in this website’s home folder, and the website’s backups include them.</>}</p>}
       {/* With HTTPS working, the domain already points here. */}
       {!secure && <PointNewDomain domain={job.domain} accountId={result.account_id} />}
     </section>;

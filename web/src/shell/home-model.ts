@@ -11,7 +11,7 @@ import { formatWhen } from "../lib/site-backups-api";
 import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab } from "../lib/site-page";
 import { diskUse, monthLabel } from "../lib/site-tools-api";
 import type { ApiToken, TokenList } from "../lib/tokens-api";
-import { limitsSummary } from "../lib/websites-api";
+import { limitsSummary, websiteKindName } from "../lib/websites-api";
 import type { Website, WebsiteUsage } from "../lib/websites-api";
 import type { WebsiteJob } from "../lib/wordpress-api";
 import { backupNote, noBackupRecord } from "../lib/website-view";
@@ -478,7 +478,7 @@ export function homeModel(input: HomeInput): HomeModel {
   const order = { danger: 0, warning: 1, neutral: 2, info: 2, success: 3 };
   const rank = new Map(sites.map((s) => [s, order[siteState(s.state).tone] * 2 + (certificateOf(s, now).state === "valid" ? 1 : 0)]));
   const rows = [...sites].sort((a, b) => rank.get(a)! - rank.get(b)! || a.domain.localeCompare(b.domain)).slice(0, 6).map((s) => ({
-    id: s.account_id, domain: s.domain, kind: s.kind === "php" ? "PHP" : "WordPress", state: siteState(s.state), https: httpsWord(s, now), to: sitePage(s),
+    id: s.account_id, domain: s.domain, kind: websiteKindName(s), state: siteState(s.state), https: httpsWord(s, now), to: sitePage(s),
   }));
 
   const nextId = nextStep(steps);
@@ -828,13 +828,13 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const sites: CustomerSite[] = byAttention.map((site) => {
     const running = site.state === "active";
     return {
-      id: site.account_id, domain: site.domain, kind: site.kind === "php" ? "PHP" : "WordPress", state: customerSiteState(site.state),
+      id: site.account_id, domain: site.domain, kind: websiteKindName(site), state: customerSiteState(site.state),
       ...(running ? { https: httpsWord(site, now) } : {}),
       ...(overview ? { to: sitePage(site) } : {}),
       // A partly deleted website has no hosting account, so no files, databases, backups or domains.
       links: site.state === "partly_deleted" ? [] : jobs.map((job) => ({ id: job, label: siteTab(job).label, to: sitePage(site, siteTab(job).segment) })),
       ...(running && site.url ? { visit: site.url } : {}),
-      ...(running && site.kind === "wordpress" && site.admin_url ? { admin: site.admin_url } : {}),
+      ...(running && site.kind !== "php" && site.admin_url ? { admin: site.admin_url } : {}),
       ...(site.php_version ? { php: site.php_version } : {}),
       toolSite: { account_id: site.account_id, kind: site.kind, url: site.url, admin_url: site.admin_url, state: site.state },
     };

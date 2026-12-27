@@ -555,3 +555,13 @@ test("a website carries whether certificates are set up on this server, or nothi
   // The one-site read keeps it too.
   assert.equal(api.parseWebsiteDetail(site({ certificates_set_up: false, php_versions: ["8.3"] })).certificates_set_up, false);
 });
+
+test("an app website names its app and has an admin address but no WordPress version", () => {
+  const app = { id: "nextcloud", name: "Nextcloud", version: "35.0.4" };
+  const good = site({ kind: "app", app, wordpress_version: "", admin_url: "https://example.com/index.php/settings/admin" });
+  assert.deepEqual(api.parseWebsite(good).app, app);
+  assert.equal(api.websiteKindName(api.parseWebsite(good)), "Nextcloud");
+  for (const bad of [{ app: undefined }, { app: { ...app, name: "" } }, { admin_url: "" }, { wordpress_version: "7.1" }])
+    assert.equal(api.parseWebsite({ ...good, ...bad }), undefined, JSON.stringify(bad));
+  assert.equal(api.parseWebsite(site({ kind: "wordpress", app })).app, undefined);
+});

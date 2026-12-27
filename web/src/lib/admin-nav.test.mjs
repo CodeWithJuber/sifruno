@@ -186,7 +186,7 @@ test("a tool is left out where it has no place or the login may not open it", ()
 // same.
 test("a customer reads its own line under Websites and Account", () => {
   const line = (id, role) => pages.pageSubtitle(pages.pageById(id), role);
-  assert.equal(line("websites", "admin"), "The WordPress and PHP websites on this server.");
+  assert.equal(line("websites", "admin"), "The websites on this server.");
   assert.equal(line("websites", "customer"), "Your websites on this server.");
   assert.equal(line("account", "admin"), "Your password, authenticator app and passkeys.");
   assert.equal(line("account", "customer"), "Your password, authenticator app, passkeys and where you are signed in.");

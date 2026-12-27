@@ -1008,6 +1008,18 @@ Run 2026-12-27 with `scripts/devvm/proof.sh customer-login` on the same VM, at c
 
 Not run: a customer who restores a database (these websites had none; the admin's restore of one is in [website backups and restore](#website-backups-and-restore-on-the-dev-vm)), and a storage server that goes away during a restore.
 
+## Joomla and Nextcloud from "New website", on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh apps` on the same VM, at commit `73d6d88`, with the real downloads from `update.joomla.org` and `download.nextcloud.com`, over HTTP, in Chromium.
+
+[Another app](apps-vm/new-website-joomla.webp) made a Joomla 6.2.2 and [a Nextcloud 35.0.4](apps-vm/nextcloud-ready.webp). The config of each gave a visitor nothing, and the admin signed in with the password typed in the form. Joomla's own web setup was gone, and a hidden file there answered 403 at five spellings of its address; in Nextcloud a `.sql` file in the website's folder did at four. Nextcloud took a file, one named `dump.sql` and one sent in parts, as its apps send large files; its background job is in the website's cron. A backup and a restore brought back a file deleted in between.
+
+With a download whose SHA-512 was not the listed one, the job [stopped at the checksum](apps-vm/wrong-checksum.webp) and removed what it had made. A WordPress made afterwards worked as before. No password was found in a process's arguments, a log or a state file. 80 checks passed, none failed: [transcript](apps-vm/transcript.txt).
+
+This VM is emulated and slow. Before this run the Nextcloud install ran into its limit of 20 minutes; since then its archive is read once, not three times, and the limit is 30 minutes. This one took 20.
+
+Not run: the apps' own updaters, HTTPS with a trusted certificate, and Nextcloud's phone and desktop apps.
+
 ## AI help on a website's error log, on the dev VM
 
 Run 2026-12-27 with `scripts/devvm/proof.sh ai-help` on the same VM, at commit `42a974b`, light and dark, both directions, at 1440 and 390 px. No real AI service was asked: two stand-ins in the VM recorded what they were sent, one on this server and one at the name `api.anthropic.com`, with a throwaway certificate that only this panel trusted. The key was made up.

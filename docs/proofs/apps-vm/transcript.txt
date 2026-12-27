@@ -1,0 +1,104 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), openlitespeed-1.9.6-2.el9.x86_64, SELinux Enforcing
+PASS  the broker and the panel run
+
+## The admin's sign-in
+
+## A joomla website from the wizard
+PASS  the wizard makes joomla-a76277.proof.test
+PASS  the last page has Open and Open admin
+PASS  it says the app updates itself from its own admin pages
+PASS  / answers 200
+PASS  /administrator/ answers 200 with Joomla
+PASS  /installation/index.php answers 404
+PASS  /installation/ answers 404
+PASS  /configuration.php gives a visitor nothing (200)
+PASS  /.htaccess answers 403
+PASS  /.npmrc answers 403
+PASS  /.well-known/../.npmrc answers 403
+PASS  /.well-known/%2e%2e/.npmrc answers 403
+PASS  /.well-known/x/../../.npmrc answers 403
+PASS  //.well-known/../.npmrc answers 403
+PASS  configuration.php is 0600
+PASS  the work folder is gone
+PASS  the admin signs in to joomla
+
+## A nextcloud website from the wizard
+PASS  the wizard makes cloud-a76277.proof.test
+PASS  the last page has Open and Open admin
+PASS  it says the app updates itself from its own admin pages
+PASS  /status.php answers 200 with "installed":true
+PASS  /index.php/login answers 200
+PASS  /config/config.php gives a visitor nothing (404)
+PASS  /config/config.sample.php gives a visitor nothing (404)
+PASS  /config/.htaccess answers 403
+PASS  /.htaccess answers 403
+PASS  /.user.ini answers 403
+PASS  /data/.ncdata answers 403
+PASS  /nextcloud-data/ answers 404
+PASS  /nextcloud-data/.ncdata answers 403
+PASS  /data/nextcloud.log answers 404
+PASS  /data/ gives a visitor nothing (200)
+PASS  /proof-dump.sql answers 403
+PASS  /remote.php/../proof-dump.sql answers 403
+PASS  /remote.php/%2e%2e/proof-dump.sql answers 403
+PASS  /public.php/x/../../proof-dump.sql answers 403
+PASS  the data folder is outside public_html
+PASS  the background job is scheduled
+PASS  the work folder is gone
+PASS  the admin signs in to nextcloud
+
+## A file in Nextcloud, a backup and a restore
+PASS  a file goes up to Nextcloud (201)
+PASS  the file comes down as it went up
+PASS  a file goes up to Nextcloud (201)
+PASS  the file comes down as it went up
+PASS  a file sent in parts is whole (201 201 201 201 )
+PASS  the backup storage is set up (where the VM has no restic, run proof.sh backups first)
+PASS  the Nextcloud website is backed up
+PASS  the file is deleted
+Restore of cloud-a76277.proof.test started.
+The site's files and database were restored from the backup. Files added since the backup were kept. The website as it was just before is kept as a backup. Restoring that one puts back what this restore replaced; files and tables this restore added stay.
+PASS  the website is restored
+PASS  the file comes down as it went up
+
+## A download that is not the listed file
+PASS  the job fails
+PASS  it stopped at the checksum
+PASS  what the job made is removed
+
+## A WordPress website afterwards
+PASS  the wizard makes WordPress
+PASS  /wp-login.php answers 200 with loginform
+PASS  the work folder is gone
+
+## No password left behind
+PASS  the sample saw both installers run
+PASS  no password in /var/lib/sifpanel/apps-20261227T125648Z/cmdlines
+PASS  no password in /var/lib/sifpanel/apps-20261227T125648Z/journal.txt
+PASS  no password in /var/lib/sifpanel/apps-20261227T125648Z/panel.log
+PASS  no password in /var/lib/sifpanel/apps-20261227T125648Z/state
+PASS  no password in /var/lib/sifruno-broker
+PASS  no password in /usr/local/lsws/logs
+PASS  no password in /home
+
+## Delete
+joomla-a76277.proof.test is deleted. Removed: the hosting account joomlaa76277 with its files and its site on the web server, the database user joomlaa76277_wp, the database joomlaa76277_wp.
+PASS  joomla-a76277.proof.test is deleted
+PASS  /home/joomlaa76277 is gone, its app and data with it
+PASS  the Linux user joomlaa76277 is gone
+PASS  its scheduled jobs are gone
+PASS  its database is gone
+cloud-a76277.proof.test is deleted. Removed: the hosting account clouda76277 with its files and its site on the web server, the database user clouda76277_wp, the database clouda76277_wp.
+PASS  cloud-a76277.proof.test is deleted
+PASS  /home/clouda76277 is gone, its app and data with it
+PASS  the Linux user clouda76277 is gone
+PASS  its scheduled jobs are gone
+PASS  its database is gone
+wp-a76277.proof.test is deleted. Removed: the hosting account wpa76277 with its files and its site on the web server, the database user wpa76277_wp, the database wpa76277_wp.
+PASS  wp-a76277.proof.test is deleted
+PASS  /home/wpa76277 is gone, its app and data with it
+PASS  the Linux user wpa76277 is gone
+PASS  its scheduled jobs are gone
+PASS  its database is gone
+
+# failures: 0

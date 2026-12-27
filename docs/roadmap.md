@@ -74,7 +74,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | AI help explains: a model you choose explains a website's error log, after you have read what is sent. Off until an admin turns it on | Done with stand-ins, not yet against a real service: [run](proofs/README.md#ai-help-on-a-websites-error-log-on-the-dev-vm) |
 | AI help may suggest a change to a website's PHP settings or version; an admin makes it | Done with stand-ins: [run](proofs/README.md#ai-help-on-a-websites-error-log-on-the-dev-vm) |
 | See your other Sifruno servers in one panel. It shows them; it changes nothing there | Done: [run](proofs/README.md#your-other-sifruno-servers-in-one-panel-on-the-dev-vm) |
-| Joomla or Nextcloud in "New website": two apps from a fixed list, each updated from its own admin pages | Built. No run saved yet |
+| Joomla or Nextcloud in "New website": two apps from a fixed list, each updated from its own admin pages | Done: [run](proofs/README.md#joomla-and-nextcloud-from-new-website-on-the-dev-vm) |
 
 ## Waiting for a decision
 

@@ -78,6 +78,12 @@ cat > "$OLD/.htaccess" <<'HT'
 HT
 cp -a "$OLD" "$COMPAT"
 chcon -R -t httpd_sys_content_t "$RUN"
+# Apache also takes 127.0.0.1:8080 here, the installed panel's port. If it did
+# not run before, it is stopped at the end.
+apache_before="$(systemctl is-active httpd)"
+# shellcheck disable=SC2317 # called by the EXIT traps
+stop_apache() { [ "$apache_before" = active ] || systemctl stop httpd; }
+trap stop_apache EXIT
 cat > /etc/httpd/conf.d/proof3.conf <<CONF
 Listen 127.0.0.1:8081
 Listen 127.0.0.1:8082
@@ -170,6 +176,7 @@ remove_native() {
     echo "FAIL  the broker deletes the account $NATIVE_USER"
   fi
   systemctl stop "$UNIT" 2>/dev/null
+  stop_apache
 }
 trap remove_native EXIT
 if created="$(drive create --username "$NATIVE_USER" --domain "$NATIVE_DOMAIN" --reason 'Proof 3 Native copy')"; then

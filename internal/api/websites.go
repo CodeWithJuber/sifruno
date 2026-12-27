@@ -386,6 +386,8 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, huma.Error503ServiceUnavailable(websitesNotSetUp, websitesNotSetUpNote)
 		case !slices.Contains(websitePHP, version):
 			return nil, huma.Error422UnprocessableEntity("php_version must be 7.4, 8.0, 8.1, 8.2, 8.3 or 8.4.")
+		case !appRunsOn(site.App, version):
+			return nil, huma.Error422UnprocessableEntity(appPHPRefused(site.App, version))
 		case in.Body.ExpectedRevision == 0:
 			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
 		case in.Body.ExpectedRevision != account.Revision:

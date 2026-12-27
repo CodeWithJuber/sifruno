@@ -81,6 +81,11 @@ func validateApp(in Input) (Input, error) {
 		return in, refuseField("plan", fmt.Sprintf("gives %d MiB of disk, and %s needs %d MiB. Choose a larger plan.", in.QuotaMiB, app.Name, app.MinDiskMiB))
 	case in.Plan != nil && in.Plan.Limits.MemoryMiB < app.MinMemoryMiB:
 		return in, refuseField("plan", fmt.Sprintf("gives %d MiB of memory, and %s needs %d MiB. Choose a larger plan.", in.Plan.Limits.MemoryMiB, app.Name, app.MinMemoryMiB))
+	case in.Plan != nil && in.Plan.Limits.CPUPercent < app.MinCPUPercent:
+		return in, refuseField("plan", fmt.Sprintf("gives %d%% of a CPU, and %s needs %d%% to be installed in time. Choose a larger plan.", in.Plan.Limits.CPUPercent, app.Name, app.MinCPUPercent))
+	// 0 is a plan from before it had a disk speed: the usual one.
+	case in.Plan != nil && in.Plan.Limits.IOMiBPerSecond != 0 && in.Plan.Limits.IOMiBPerSecond < app.MinIOMiB:
+		return in, refuseField("plan", fmt.Sprintf("lets the disk do %d MiB a second, and %s needs %d to be installed in time. Choose a larger plan.", in.Plan.Limits.IOMiBPerSecond, app.Name, app.MinIOMiB))
 	case in.QuotaMiB < app.MinDiskMiB || in.QuotaMiB > 1<<20:
 		return in, refuseField("quota_mib", fmt.Sprintf("must be a whole number from %d to 1048576 MiB: %s needs that much.", max(quotaMiB, app.MinDiskMiB), app.Name))
 	case in.Database || in.DBPassword != "":
@@ -91,8 +96,8 @@ func validateApp(in Input) (Input, error) {
 		return in, refuseField("title", "must be 1 to 200 characters, not only spaces, with no control characters. Letters outside English count as 2 to 4.")
 	case !app.SiteName && in.Title != "":
 		return in, refuseField("title", "is not used by "+app.Name+". Leave it out.")
-	case !adminUserPattern.MatchString(in.AdminUser):
-		return in, refuseField("admin_user", "must be 1 to 60 characters: letters, numbers and . _ @ -, not starting with -.")
+	case !app.ValidAdminUser(in.AdminUser):
+		return in, refuseField("admin_user", fmt.Sprintf("must be %d to %d characters for %s: letters, numbers and . _ @ -, not starting with . or -.", app.AdminUserMin, app.AdminUserMax, app.Name))
 	case !validAdminEmail(in.AdminEmail):
 		return in, refuseField("admin_email", "must be a plain email address such as me@example.com, at most 100 characters.")
 	case !validPassword(in.AdminPassword):

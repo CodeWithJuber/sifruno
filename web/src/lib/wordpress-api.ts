@@ -46,7 +46,7 @@ export type PhpSiteField = keyof PhpSiteInput;
 // server's own, and each app is published by its own project.
 export interface ListedApp {
   id: string; name: string; maker: string; about: string; version: string;
-  php_versions: string[]; min_disk_mib: number; min_memory_mib: number; site_name: boolean;
+  php_versions: string[]; min_disk_mib: number; min_memory_mib: number; admin_user_min: number; admin_user_max: number; site_name: boolean;
 }
 export interface AppSiteInput extends WordPressInput { app: string }
 export interface JobApp { id: string; name: string; version: string }
@@ -526,8 +526,8 @@ const size = (v: unknown): v is number => Number.isSafeInteger(v) && (v as numbe
 export function parseApps(v: unknown): ListedApp[] | undefined {
   if (!object(v) || !Array.isArray(v.apps) || v.apps.length < 1 || v.apps.length > 20) return undefined;
   const apps = v.apps.map((a: unknown): ListedApp | undefined => {
-    if (!object(a) || !appId(a.id) || !text(a.name) || !a.name || !text(a.maker) || !text(a.about) || !text(a.version) || !versionList(a.php_versions) || a.php_versions.length === 0 || !size(a.min_disk_mib) || !size(a.min_memory_mib) || typeof a.site_name !== "boolean") return undefined;
-    return { id: a.id, name: a.name, maker: a.maker, about: a.about, version: a.version, php_versions: [...a.php_versions], min_disk_mib: a.min_disk_mib, min_memory_mib: a.min_memory_mib, site_name: a.site_name };
+    if (!object(a) || !appId(a.id) || !text(a.name) || !a.name || !text(a.maker) || !text(a.about) || !text(a.version) || !versionList(a.php_versions) || a.php_versions.length === 0 || !size(a.min_disk_mib) || !size(a.min_memory_mib) || !size(a.admin_user_min) || !size(a.admin_user_max) || typeof a.site_name !== "boolean") return undefined;
+    return { id: a.id, name: a.name, maker: a.maker, about: a.about, version: a.version, php_versions: [...a.php_versions], min_disk_mib: a.min_disk_mib, min_memory_mib: a.min_memory_mib, admin_user_min: a.admin_user_min, admin_user_max: a.admin_user_max, site_name: a.site_name };
   });
   return apps.some((a) => !a) ? undefined : apps as ListedApp[];
 }
@@ -539,15 +539,17 @@ export async function getWebsiteApps(options: { signal?: AbortSignal } = {}): Pr
   return apps;
 }
 
-// The fields' checks for one app: its disk floor, its PHP versions, and a
-// site name only where it asks for one.
+// The fields' checks for one app: its disk floor, its PHP versions, how long
+// its admin's name may be, and a site name only where it asks for one.
 export function appChecks(app: ListedApp | undefined): Record<WordPressField, (value: string) => string | undefined> {
   if (!app) return fieldChecks;
   const least = Math.max(defaultQuotaMiB, app.min_disk_mib);
   return {
     ...fieldChecks,
     title: app.site_name ? checkTitle : () => undefined,
-    admin_user: (value) => value ? checkAdminUser(value) : `Enter a username for the ${app.name} admin.`,
+    admin_user: (value) => !value ? `Enter a username for the ${app.name} admin.`
+      : value.length < app.admin_user_min || value.length > app.admin_user_max ? `${app.name} takes a username of ${app.admin_user_min} to ${app.admin_user_max} characters.`
+        : value.startsWith(".") ? "Start with a letter, a digit, or one of _ @" : checkAdminUser(value),
     php_version: (value) => app.php_versions.includes(value) ? undefined : `${app.name} needs PHP ${app.php_versions.join(" or ")}.`,
     quota_mib: (value) => checkQuotaMiB(value) ?? (value && Number(value) < least ? `${app.name} needs at least ${least} MiB.` : undefined),
   };

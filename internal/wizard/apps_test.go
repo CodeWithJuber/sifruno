@@ -133,20 +133,27 @@ func TestAppJobFailureUndoes(t *testing.T) {
 }
 
 func TestAppInputRules(t *testing.T) {
-	small := &Plan{Name: "Small", DiskMiB: 1024, Limits: hostaccounts.AccountLimits{MemoryMiB: 1024}}
-	little := &Plan{Name: "Little", DiskMiB: 4096, Limits: hostaccounts.AccountLimits{MemoryMiB: 256}}
+	small := &Plan{Name: "Small", DiskMiB: 1024, Limits: hostaccounts.AccountLimits{MemoryMiB: 1024, CPUPercent: 100}}
+	little := &Plan{Name: "Little", DiskMiB: 4096, Limits: hostaccounts.AccountLimits{MemoryMiB: 256, CPUPercent: 100}}
+	slow := &Plan{Name: "Slow", DiskMiB: 4096, Limits: hostaccounts.AccountLimits{MemoryMiB: 1024, CPUPercent: 10}}
+	slowDisk := &Plan{Name: "Slow disk", DiskMiB: 4096, Limits: hostaccounts.AccountLimits{MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 1}}
+	enough := &Plan{Name: "Enough", DiskMiB: 4096, Limits: hostaccounts.AccountLimits{MemoryMiB: 512, CPUPercent: 25}}
 	for name, c := range map[string]struct {
 		field  string
 		change func(*Input)
 	}{
-		"not listed":       {"app", func(in *Input) { in.App = "drupal" }},
-		"old PHP":          {"php_version", func(in *Input) { in.PHPVersion = "8.1" }},
-		"too little disk":  {"quota_mib", func(in *Input) { in.QuotaMiB = 1024 }},
-		"plan's disk":      {"plan", func(in *Input) { in.Plan, in.QuotaMiB = small, 1024 }},
-		"plan's memory":    {"plan", func(in *Input) { in.Plan, in.QuotaMiB = little, 4096 }},
-		"a name":           {"title", func(in *Input) { in.Title = "Mine" }},
-		"short password":   {"admin_password", func(in *Input) { in.AdminPassword = "short" }},
-		"app on WordPress": {"app", func(in *Input) { in.Kind, in.Title = KindWordPress, "Mine" }},
+		"not listed":        {"app", func(in *Input) { in.App = "drupal" }},
+		"old PHP":           {"php_version", func(in *Input) { in.PHPVersion = "8.1" }},
+		"too little disk":   {"quota_mib", func(in *Input) { in.QuotaMiB = 1024 }},
+		"plan's disk":       {"plan", func(in *Input) { in.Plan, in.QuotaMiB = small, 1024 }},
+		"plan's memory":     {"plan", func(in *Input) { in.Plan, in.QuotaMiB = little, 4096 }},
+		"plan's CPU":        {"plan", func(in *Input) { in.Plan, in.QuotaMiB = slow, 4096 }},
+		"plan's disk speed": {"plan", func(in *Input) { in.Plan, in.QuotaMiB = slowDisk, 4096 }},
+		"a folder as admin": {"admin_user", func(in *Input) { in.AdminUser = ".." }},
+		"Joomla's admin":    {"admin_user", func(in *Input) { in.App, in.Title, in.AdminUser = hostaccounts.AppJoomla, "Mine", "a" }},
+		"a name":            {"title", func(in *Input) { in.Title = "Mine" }},
+		"short password":    {"admin_password", func(in *Input) { in.AdminPassword = "short" }},
+		"app on WordPress":  {"app", func(in *Input) { in.Kind, in.Title = KindWordPress, "Mine" }},
 	} {
 		in := appInput(hostaccounts.AppNextcloud, "example.com")
 		c.change(&in)
@@ -158,6 +165,11 @@ func TestAppInputRules(t *testing.T) {
 	}
 	if in, err := Validate(appInput(hostaccounts.AppJoomla, "example.com")); err != nil || in.QuotaMiB != 1024 {
 		t.Fatal(in.QuotaMiB, err)
+	}
+	in := appInput(hostaccounts.AppNextcloud, "example.com")
+	in.Plan, in.QuotaMiB = enough, 4096
+	if _, err := Validate(in); err != nil {
+		t.Fatalf("a plan that gives just enough: %v", err)
 	}
 	// A broker that cannot install apps starts nothing.
 	f := newFixture(t)

@@ -673,7 +673,7 @@ test("New website reads the PHP versions: installed, still installable and insta
 });
 
 test("the app list is checked, and each app has its own disk floor, PHP versions and site name", () => {
-  const entry = { id: "nextcloud", name: "Nextcloud", maker: "Nextcloud", about: "Files.", version: "35.0.4", php_versions: ["8.3"], min_disk_mib: 2048, min_memory_mib: 512, site_name: false };
+  const entry = { id: "nextcloud", name: "Nextcloud", maker: "Nextcloud", about: "Files.", version: "35.0.4", php_versions: ["8.3"], min_disk_mib: 2048, min_memory_mib: 512, admin_user_min: 2, admin_user_max: 30, site_name: false };
   const [app] = api.parseApps({ apps: [entry] });
   const checks = api.appChecks(app);
   assert.match(checks.quota_mib("1024"), /at least 2048 MiB/);
@@ -681,6 +681,10 @@ test("the app list is checked, and each app has its own disk floor, PHP versions
   assert.equal(checks.php_version("8.3"), undefined);
   assert.match(checks.php_version("8.1"), /needs PHP 8\.3/);
   assert.equal(checks.title(""), undefined);
+  assert.equal(checks.admin_user("me"), undefined);
+  assert.match(checks.admin_user(""), /Nextcloud admin/);
+  for (const name of ["a", "a".repeat(31)]) assert.match(checks.admin_user(name), /2 to 30 characters/);
+  for (const name of ["..", "-me", "a b"]) assert.ok(checks.admin_user(name), name);
   for (const bad of [{ apps: [] }, { apps: [{ ...entry, id: "../x" }] }, { apps: [{ ...entry, php_versions: [] }] }, { apps: [{ ...entry, min_disk_mib: 0 }] }])
     assert.equal(api.parseApps(bad), undefined, JSON.stringify(bad));
 });

@@ -95,6 +95,9 @@ try {
   const cloudPassword = `${passwords.at(-1)}\n`, cloud = domains.nextcloud;
   server(["put", cloud, "siteadmin", "proof.txt", "kept by the backup"], cloudPassword);
   server(["get", cloud, "siteadmin", "proof.txt", "kept by the backup"], cloudPassword);
+  server(["put", cloud, "siteadmin", "dump.sql", "a person's own file"], cloudPassword);
+  server(["get", cloud, "siteadmin", "dump.sql", "a person's own file"], cloudPassword);
+  server(["chunked", cloud, "siteadmin", "large.bin"], cloudPassword);
   server(["storage", dir, port]);
   const backup = server(["roundtrip", cloud, dir, port], "", true);
   check("the Nextcloud website is backed up", /^[0-9a-f]{64}$/.test(backup), backup);

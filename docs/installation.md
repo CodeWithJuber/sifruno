@@ -436,12 +436,14 @@ A Look only token reads one thing, `GET /api/v1/look`: the host name, version, d
 
 Under **Websites > New website**, **Another app** installs one of two apps from a fixed list: Joomla (a website with pages and menus) or Nextcloud (files, calendars and contacts). Each is published by its own project, not by you and not by Sifruno. The server downloads the release from the project's own address and installs it only when its SHA-512 is the one Sifruno lists. You choose the domain, the admin's name, email and password, and for Joomla the site name; the last page has **Open** and **Open admin**. An app goes only into a new website, and `panelctl websites create` and the billing modules do not make one.
 
-| App | Disk limit at least | Memory at least | PHP |
-| --- | --- | --- | --- |
-| Joomla | 1024 MiB | 256 MiB | 8.3 or 8.4 |
-| Nextcloud | 2048 MiB | 512 MiB | 8.3 or 8.4 |
+| App | Disk limit at least | Memory at least | CPU and disk speed at least | PHP |
+| --- | --- | --- | --- | --- |
+| Joomla | 1024 MiB | 256 MiB | any plan's | 8.3 or 8.4 |
+| Nextcloud | 2048 MiB | 512 MiB | 25% and 5 MiB a second | 8.3 or 8.4 |
 
-A plan that gives less than this cannot be chosen for the app. A reseller's websites count against its limits as any other website does.
+With a plan that gives less than this, nothing is started and the form says what is missing. An app website cannot be put on another PHP version than these. A reseller's websites count against its limits as any other website does. The app's own PHP limits are set on its website whoever makes it (Nextcloud: 512 MiB of memory and per upload), also when they are above what you let customers choose under **Settings**; the plan's memory still holds for all of the website together.
+
+The server makes one website at a time. Nextcloud is large: while it is being installed, up to 24 minutes on a slow server, another new website has to wait and be started again.
 
 **Update each app from its own admin pages; the panel does not update it.** In Joomla, sign in under `/administrator/` and use **System > Update**. In Nextcloud, **Administration settings > Overview** says when a new version is out and opens its updater. Neither updater has been tried on a Sifruno server, so take a backup first.
 
@@ -582,7 +584,7 @@ Run the commands as root, on the new server:
 
 5. Make each website again with **New website**, with its old address and the same kind (for Joomla or Nextcloud, the same app): WordPress for a WordPress website, so that it has a database for the backup's to go into. For a PHP website that had databases, make them on its Databases tab, with the same names after the user name. `less /root/old-server/accounts.json` shows each website's address, plan, limits and the rest of the table above. It does not list databases: a restore that lacks one says which before it changes anything.
 
-6. On **Server > Backups**, choose **Find old websites**, then **Restore** beside each one. The backup's files and databases replace the new website's, and a WordPress website's settings file is pointed at its new database. For another PHP website, put the new database's name, user and password into the website's own settings. A Joomla or Nextcloud website gets back its old `configuration.php` or `config/config.php`: set a new password for its database user on the **Databases** tab and write it into that file. If you gave the website another address, change it inside WordPress afterwards.
+6. On **Server > Backups**, choose **Find old websites**, then **Restore** beside each one. The backup's files and databases replace the new website's, and a WordPress website's settings file is pointed at its new database. For another PHP website, put the new database's name, user and password into the website's own settings. A Joomla or Nextcloud website gets back its old `configuration.php` or `config/config.php`: set a new password for its database user on the **Databases** tab and write it into that file. If the new website got another user name than the old one, the database's name and user in that file have to be the new ones too, and for Nextcloud also the user name in `datadirectory`. If you gave the website another address, change it inside WordPress afterwards.
 
 7. On **Customers**, use **Change websites** in each customer's menu to give them their websites again, resellers first: a reseller's customer can only get a website that its reseller has. The list to choose from has this server's websites only. The lost server's, which the page counts as deleted, leave the login when you save, and a reseller's customers with it.
 

@@ -9,6 +9,7 @@
 #   apps.guest.sh visit KIND DOMAIN USER       what a visitor gets (joomla, nextcloud, wordpress)
 #   apps.guest.sh signin KIND DOMAIN ADMIN     sign in as the admin; password on stdin
 #   apps.guest.sh put|get|del DOMAIN ADMIN NAME [TEXT]   a file in Nextcloud
+#   apps.guest.sh chunked DOMAIN ADMIN NAME    a file in parts, as Nextcloud's page sends 100 MiB and more
 #   apps.guest.sh roundtrip DOMAIN DIR PORT    back up, delete nothing: prints the backup's ID
 #   apps.guest.sh restore DOMAIN ID DIR PORT
 #   apps.guest.sh storage DIR PORT             the stand-in backup storage
@@ -35,7 +36,7 @@ ctl() { local dir="$1" port="$2"; shift 2; "$BIN/panelctl" --state "$dir/state" 
 # get DOMAIN PATH: the status; the body is left in $body.
 body="$(mktemp)"
 trap 'rm -f -- "$body"' EXIT
-get() { : > "$body"; curl -s --max-time 120 -o "$body" -w '%{http_code}' -H "Host: $1" "http://127.0.0.1$2"; }
+get() { : > "$body"; curl -s --path-as-is --max-time 120 -o "$body" -w '%{http_code}' -H "Host: $1" "http://127.0.0.1$2"; }
 # answers DOMAIN PATH CODES [WORDS]: one of CODES, and WORDS in the body.
 answers() {
   local code=""
@@ -59,7 +60,7 @@ dav() {
   shift 4
   IFS= read -r password
   printf 'user = "%s:%s"\n' "$admin" "$password" |
-    curl -s --max-time 120 -K - -X "$method" -H "Host: $domain" "$@" "http://127.0.0.1/remote.php/dav/files/$admin/$name"
+    curl -s --max-time 120 -K - -X "$method" -H "Host: $domain" "$@" "http://127.0.0.1/remote.php/dav/${DAV_ROOT:-files/$admin/}$name"
 }
 
 case "${1:-}" in
@@ -112,6 +113,11 @@ case "${1:-}" in
         for path in /config/config.php /config/config.sample.php; do silent "$domain" "$path"; done
         for path in /config/.htaccess /.htaccess /.user.ini /data/.ncdata /nextcloud-data/ /nextcloud-data/.ncdata /data/nextcloud.log; do answers "$domain" "$path" '403 404'; done
         silent "$domain" /data/
+        # A person's file may have any name; a file of the website may not,
+        # by whatever way it is asked for.
+        runuser -u "$user" -- sh -c "echo secret > $web/proof-dump.sql"
+        for path in /proof-dump.sql /remote.php/../proof-dump.sql /remote.php/%2e%2e/proof-dump.sql /public.php/x/../../proof-dump.sql; do answers "$domain" "$path" 403; done
+        rm -f -- "$web/proof-dump.sql"
         if [ -d "/home/$user/nextcloud-data" ] && [ ! -e "$web/nextcloud-data" ]; then pass "the data folder is outside public_html"; else fail "the data folder is outside public_html"; fi
         crontab -u "$user" -l 2>/dev/null | grep -qF "public_html/cron.php" && pass "the background job is scheduled" || fail "the background job is scheduled"
         ;;
@@ -148,6 +154,17 @@ sys.exit(0 if "task=logout" in after else 1)' "$domain" "$admin"
     printf '%s' "$5" > "$body"
     code="$(dav PUT "$2" "$3" "$4" -o /dev/null -w '%{http_code}' --data-binary "@$body")"
     if [[ "$code" == 201 || "$code" == 204 ]]; then pass "a file goes up to Nextcloud ($code)"; else fail "a file goes up to Nextcloud ($code)"; fi
+    done_checks
+    ;;
+  chunked)
+    IFS= read -r password
+    # The parts go to a folder of their own; moving its ".file" joins them.
+    parts="uploads/$3/sifruno-proof-$RANDOM" to="Destination: http://$2/remote.php/dav/files/$3/$4"
+    part() { printf '%s\n' "$password" | DAV_ROOT="$parts" dav "$1" "$domain" "$admin" "$2" -o /dev/null -w '%{http_code} ' -H "$to" "${@:3}"; }
+    domain="$2" admin="$3"
+    code="$(part MKCOL ""; part PUT /00001 --data-binary 'part one, '; part PUT /00002 --data-binary 'part two'; part MOVE /.file)"
+    got="$(printf '%s\n' "$password" | dav GET "$2" "$3" "$4" -f)"
+    if [ "$got" = 'part one, part two' ]; then pass "a file sent in parts is whole ($code)"; else fail "a file sent in parts is whole ($code)"; fi
     done_checks
     ;;
   get)

@@ -1012,4 +1012,12 @@ Run 2026-12-26 with `scripts/devvm/proof.sh git-deploy` on the same VM: a browse
 
 Not run: a private repository on GitHub or GitLab itself, and a repository large enough to meet the limits on size and time.
 
+## The file manager, on the dev VM
+
+Run 2026-12-26 with `scripts/devvm/proof.sh files` on the same VM, at commit `503b9cc`: the broker runs the file helper as the website's own user, on a website with the smallest disk quota. An upload is the user's and counts against the quota, and one that does not fit is refused with that reason and leaves nothing. A folder was packed into a `.zip` that is private to its user and leaves out links, unpacked again with the same bytes and permissions, and copied. An archive with a name that climbs out of the folder, one with a full path, one that expands a thousandfold, one larger than the quota and a text file named `.zip` were refused, and none left a file; links and devices inside an archive are left out. A name that is there is never replaced unless asked. The files of a suspended website can be read, not changed. 88 checks passed, none failed: [transcript](files-vm/transcript.txt).
+
+An earlier run the same day failed one check: the upload stopped by the quota said only that the service was not available. The broker closed the connection while the panel was still sending, and the reason was lost; it was corrected.
+
+Not run: a disk that is full below the quota, and an archive anywhere near the largest one allowed, 4 GiB unpacked. The Files page itself ran in [the panel's newer screens](#the-panels-newer-screens-against-the-real-broker-on-the-dev-vm).
+
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.

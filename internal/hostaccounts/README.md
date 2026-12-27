@@ -1636,12 +1636,13 @@ or Git deploy), which does not follow the caller:
 A refusal of the helper's answers 422 `{"error": "file_failed", "reason":
 "<code>"}`, with a code of `internal/sitefiles/protocol.go`, such as
 `not_found`, `exists`, `is_link`, `changed`, `too_large`, `permission` or
-`quota`; the quota applies because the helper writes as the tenant.
-`docs/proofs/real-server-2026-11-25/files.txt` shows the reads, writes,
-uploads and folders on a server. `extract`, `compress` and `copy` have not run
-there yet: an extract ran with the helper alone
-(`docs/proofs/files-extract`), the other two in tests only, and the page for a
-copy in a browser against a stand-in (`docs/proofs/files-copy`).
+`quota`; the quota applies because the helper writes as the tenant. An upload
+refused before its end is answered at once, and what is still on its way is
+read and dropped, so the caller gets the reason and not a closed connection.
+Proof on the dev VM: `proof.sh files`
+([run](../../docs/proofs/files-vm/transcript.txt)); the reads, writes, uploads
+and folders also ran on a rented server
+(`docs/proofs/real-server-2026-11-25/files.txt`).
 
 ### Deploy from Git
 

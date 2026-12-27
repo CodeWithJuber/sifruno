@@ -50,7 +50,8 @@ const (
 	// MaxSites is how many websites may have it on.
 	MaxSites = 200
 
-	keptChanges  = 10
+	// keptChanges holds every raise of one turn: Raises counts them.
+	keptChanges  = 15
 	fileName     = "websites.json"
 	maxFileBytes = 4 << 20
 	maxText      = 253
@@ -110,6 +111,8 @@ type Change struct {
 	// Revision is the hosting account's before the change.
 	Revision uint64    `json:"revision"`
 	At       time.Time `json:"at"`
+	// Turn is the Site's when the change was begun.
+	Turn uint64 `json:"turn"`
 	// Undone says that a person has set the limit to something else since.
 	Undone bool `json:"undone,omitempty"`
 }
@@ -153,11 +156,12 @@ type Site struct {
 	Last    *Last       `json:"last,omitempty"`
 }
 
-// Raises is how often a limit was raised since it was turned on.
+// Raises is how often a limit was raised since it was turned on: by the turn
+// and not by the time, which a clock that is put back would make earlier.
 func (s Site) Raises(setting string) int {
 	n := 0
 	for _, c := range s.Changes {
-		if c.Setting == setting && !c.At.Before(s.Since) {
+		if c.Setting == setting && c.Turn == s.Turn {
 			n++
 		}
 	}
@@ -493,7 +497,7 @@ func (s *Store) Begin(id string, turn uint64, c Change) error {
 		if err := s.mayChange(*e, at); err != nil {
 			return err
 		}
-		c.At, c.Undone = at, false
+		c.At, c.Turn, c.Undone = at, e.Turn, false
 		e.Pending, e.Tried = &c, at
 		return e.check()
 	})
@@ -542,7 +546,7 @@ func (s *Store) Failed(id, result string) {
 func (s *Store) Path() string { return filepath.Join(s.dir, fileName) }
 
 func validChange(c Change) bool {
-	return slices.Contains(Limits, c.Setting) && amount(c.From) != "" && amount(c.To) != "" && (c.Before == "" || amount(c.Before) != "") && c.Revision != 0 && !c.At.IsZero()
+	return slices.Contains(Limits, c.Setting) && amount(c.From) != "" && amount(c.To) != "" && (c.Before == "" || amount(c.Before) != "") && c.Revision != 0 && c.Turn != 0 && !c.At.IsZero()
 }
 
 // check is the shape every entry has, on its way in and out of the file.

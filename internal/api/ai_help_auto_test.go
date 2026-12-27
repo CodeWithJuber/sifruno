@@ -985,3 +985,21 @@ func TestAIHelpAutomaticIsAnAdminsOwn(t *testing.T) {
 		t.Fatalf("what a customer sees: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestAIHelpAutomaticClockPutBack(t *testing.T) {
+	r := newAutoRig(t)
+	limit := 128
+	r.reply = func(tag string) string { return tag + fmt.Sprintf(" memory_limit %dM", limit+32) }
+	r.turnOn(r.id, memoryOnly)
+	r.at = r.at.AddDate(0, 0, -30)
+	for n := range aiauto.RaisesPerLimit + 3 {
+		r.log(r.id, memoryHit(n, limit*mib))
+		r.round()
+		if e, _ := r.list.Get(r.id); e.On {
+			limit += 32
+		}
+		r.at = r.at.Add(aiauto.Day)
+	}
+	r.want("a clock that was put back", aiauto.RaisesPerLimit, aiauto.RaisesPerLimit)
+	r.stopped("the fourth time", aiauto.StopStillHit)
+}

@@ -390,6 +390,37 @@ func TestStops(t *testing.T) {
 	}
 }
 
+// However the clock is set, and however many other limits were raised in
+// between, no limit gets a fourth raise in one turn.
+func TestThreeRaisesOfOneLimit(t *testing.T) {
+	c := newClock()
+	s := open(t, folder(t), c)
+	turn := on(t, s, site)
+	c.wait(-30 * Day)
+	for _, setting := range Limits {
+		for n := range RaisesPerLimit {
+			change := raise("100", fmt.Sprint(200+n))
+			change.Setting = setting
+			if err := s.Begin(site, turn, change); err != nil {
+				t.Fatal(err)
+			}
+			s.Done(site)
+			c.wait(Day)
+		}
+	}
+	e, _ := s.Get(site)
+	for _, setting := range Limits {
+		if n := e.Raises(setting); n != RaisesPerLimit {
+			t.Errorf("%s was raised %d times and %d are counted", setting, RaisesPerLimit, n)
+		}
+	}
+	// Turned on again in the same second, they are counted anew.
+	on(t, s, site)
+	if e, _ = s.Get(site); e.Raises("memory_limit") != 0 {
+		t.Fatalf("%+v", e.Changes)
+	}
+}
+
 func TestTurnOnIsChecked(t *testing.T) {
 	c := newClock()
 	s := open(t, folder(t), c)

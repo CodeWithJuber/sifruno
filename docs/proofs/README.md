@@ -1048,6 +1048,16 @@ Then the stand-in suggested changes. Unknown, downward, too high, forged, marked
 
 Not run: a real service, a real model's answers, a suggested PHP version on this VM, and a program on this server that is a real model.
 
+## AI help raises a PHP limit by itself, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh aihelp-auto` on the same VM, at commit `7ee9763`, light and dark, both directions, at 1440 and 390 px. No real AI service was asked: one stand-in in the VM was both the service and the webhook of the alerts, with a made-up key. Two new PHP websites had pages that really ran out of memory. The panel's own interval was not shortened: it looks half a minute after it starts, so each look was a restart of the panel.
+
+With AI help on and this off, both websites hit the limit and nothing was sent. An API token and the website's customer were refused. The admin turned it on for the first website after [the words that say what is sent unread, to whom, and what a stranger can cause](aihelp-auto-vm/1440-light-ltr-agreement.webp). Then a page logged lines that look like PHP's own, with planted secrets and an instruction to the model, and the stand-in obeyed it, with another limit, a PHP version and a value over the ceiling. The service got one request, with the new lines alone and nothing that was planted, and nothing changed.
+
+A real hit on both websites raised `memory_limit` of the first alone from 128M to 256M, which PHP itself confirmed. Activity named AI help and no person, the webhook got an alert, and [the website's page](aihelp-auto-vm/1440-light-ltr-raised.webp) ([on a phone, dark, right to left](aihelp-auto-vm/390-dark-rtl-raised.webp)) said what, from, to and why. A second hit on the same day sent nothing. [**Put it back**](aihelp-auto-vm/1440-light-ltr-put-back.webp) gave 128M again and ended it there, and turning AI help off ended the rest. 132 checks passed, none failed: [transcript](aihelp-auto-vm/transcript.txt).
+
+Not run: a real service or model, the other four limits on a real website, a home page that stops answering after a raise, more than one day, and many websites at once.
+
 ## Your other Sifruno servers in one panel, on the dev VM
 
 Run 2026-12-27 with `scripts/devvm/proof.sh servers` on the same VM, at commit `494afc2`, light and dark, both directions, at 1440 and 390 px. The VM ran a second panel at an address and a name of its own, over HTTPS with a certificate from a throwaway authority. There an admin made a **Look only** token: it read `/api/v1/look` and was refused for 16 change routes and six other readings. The first panel did not trust a certificate for another name, asked for the token again when the address changed, and refused a token with more access. Then [one page showed both servers and a third that is off](servers-vm/1440-light-ltr-list.webp) ([on a phone, dark, right to left](servers-vm/390-dark-rtl-list.webp)), and one list of their websites, which said that it is not complete. A token the other server does not know was said to be refused. [Remove](servers-vm/1440-light-ltr-remove.webp) said that the token still exists on the other server, and it did. The token was in one private file of the first panel, in no log, page or answer, and in no file after the removal. 66 checks passed, none failed: [transcript](servers-vm/transcript.txt).

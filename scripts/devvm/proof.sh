@@ -419,7 +419,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 SIFRUNO_PROOF_CHROME) and the web packages.
   ai-help       AI help on a website's error log, against stand-in services in
                 the VM: nothing connects while off, what is shown is what
-                arrives, nothing planted arrives, turning off removes the
+                arrives, nothing planted arrives, a suggested change is made
+                only by a press (PHP is asked), turning off removes the
                 key. No real service is called. Needs Node, Playwright's
                 Chromium (or SIFRUNO_PROOF_CHROME) and the web packages.
   webmail       Run email first: it installs Stalwart. The installer's webmail

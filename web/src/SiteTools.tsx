@@ -19,6 +19,7 @@ import { useShell } from "@/shell/context";
 import { useHostName, useRead } from "@/websites/state";
 import { useSiteCron } from "@/websites/use-site-cron";
 import { BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
+import { ExplainErrors } from "@/websites/ExplainErrors";
 // The disk gauge's look (site-meter) lives with the wizard's progress styles.
 import "./new-website.css";
 
@@ -270,7 +271,10 @@ function LogView({ site, kind, active }: { site: Website; kind: LogKind; active:
           : data.lines.length === 0 ? `The ${name.toLowerCase()} is empty`
           : `Last ${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}${data.truncated ? ` of ${formatBytes(data.size_bytes)}` : ""}`) : ""}
       </div>
-      <Button variant="ghost" size="sm" onClick={retry} disabled={loading} data-testid={`log-refresh-${kind}`}><RefreshCw data-icon="inline-start" aria-hidden="true" />Refresh<span className="sr-only"> {name.toLowerCase()}</span></Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {kind === "error" && data && data.lines.length > 0 && <ExplainErrors accountId={site.account_id} active={active} />}
+        <Button variant="ghost" size="sm" onClick={retry} disabled={loading} data-testid={`log-refresh-${kind}`}><RefreshCw data-icon="inline-start" aria-hidden="true" />Refresh<span className="sr-only"> {name.toLowerCase()}</span></Button>
+      </div>
     </div>
     {problem && <ProblemAlert problem={problem} onRetry={retry} testId="log-problem" />}
     {!data && loading && <div aria-busy="true"><span className="sr-only">Loading the {name.toLowerCase()}</span><Skeleton className="h-40 w-full" /></div>}

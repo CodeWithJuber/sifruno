@@ -10,6 +10,7 @@ import { ServerOverview } from "@/Dashboard";
 import { useResource, validBudget, validTrail } from "@/lib/api";
 import type { Resource } from "@/lib/api";
 import { AlertsSettings } from "@/shell/Alerts";
+import { AIHelpSettings } from "@/shell/AIHelp";
 import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
@@ -142,7 +143,7 @@ export function ActivityView() {
   </div>;
 }
 
-// Settings: Your business, Alerts, What customers may change, Panel address,
+// Settings: Your business, Alerts, AI help, What customers may change, Panel address,
 // AI spending and Other settings, with the
 // list of them at the top (SettingsNav). Each section has the id its
 // address names (/settings#alerts) and a heading that can take focus.
@@ -156,6 +157,7 @@ export function SettingsView() {
     <div className="flex min-w-0 flex-col gap-8">
       <YourBusiness />
       <AlertsSettings />
+      <AIHelpSettings />
       <CustomersPhp />
       <PanelAddress />
       <section id="ai-spending" aria-labelledby="ai-spending-heading" className="flex scroll-mt-20 flex-col gap-3">

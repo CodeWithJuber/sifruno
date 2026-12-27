@@ -78,8 +78,10 @@ cat > "$OLD/.htaccess" <<'HT'
 HT
 cp -a "$OLD" "$COMPAT"
 chcon -R -t httpd_sys_content_t "$RUN"
-# Apache also takes 127.0.0.1:8080 here, the installed panel's port. If it did
-# not run before, it is stopped at the end.
+# A VM made before provision.sh gave Apache its own port has it on the
+# installed panel's.
+sed -i 's/^Listen 127\.0\.0\.1:8080$/Listen 127.0.0.1:8008/' /etc/httpd/conf/httpd.conf
+# If Apache did not run before, it is stopped at the end.
 apache_before="$(systemctl is-active httpd)"
 # shellcheck disable=SC2317 # called by the EXIT traps
 stop_apache() { [ "$apache_before" = active ] || systemctl stop httpd; }

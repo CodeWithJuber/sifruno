@@ -82,7 +82,8 @@ NEW_SUMS="$(sums)"
 KEPT="$(newest)"
 check "it installed the newer release: $NEWER" test "$NEWER" != "$OLD"
 check "both services run and the panel answers" bash -c "$(declare -f running answers); running && answers"
-check "one release more is kept" test "$(kept | wc -l)" -gt "$(wc -w <<<"$before")"
+# Three are kept at most, so the number does not grow on a server that has three.
+check "the old release is kept, as a new copy" bash -c '! grep -qxF "$1" <<<"$2"' _ "$KEPT" "$before"
 check "the store and the copy are root's alone" test "$(stat -c '%u:%a' "$STORE" "$STORE/$KEPT" | sort -u)" = 0:700
 sed 's/^/  /' "$STORE/$KEPT/manifest"
 drive create --username "$B_USER" --domain "$B_USER.proof.test" >/dev/null || fail "an account after the update"

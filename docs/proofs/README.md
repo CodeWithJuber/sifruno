@@ -727,6 +727,8 @@ Run 2026-12-25 with `scripts/devvm/proof.sh update-rollback` on the dev VM (Alma
 
 [before-transcript.txt](update-rollback-vm/before-transcript.txt) is the same proof before the fix: `--restore-state` left every account waiting for recovery (4 checks failed).
 
+Run again 2026-12-27 with the published 0.9.0 installed and a build of `8eec872`, which has the broker's change that a restore empties the website's page cache: the update, going back to 0.9.0 and going forward again. 39 checks passed, none failed: [from-0.9.0.txt](update-rollback-vm/from-0.9.0.txt). Three earlier runs that day are not counted. In one, Apache from another proof stood on the panel's port, so the panel could not start; in one, the installed release had been broken on purpose by the first; and one failed a check that counted the kept releases wrongly on a server that had more than three.
+
 Not run: a restore onto another server, and a server with websites under load.
 
 ## An admin who lost the sign-in, on the dev VM
@@ -1101,6 +1103,12 @@ Run 2026-12-26 with `scripts/devvm/proof.sh files` on the same VM, at commit `50
 An earlier run the same day failed one check: the upload stopped by the quota said only that the service was not available. The broker closed the connection while the panel was still sending, and the reason was lost; it was corrected.
 
 Not run: a disk that is full below the quota, and an archive anywhere near the largest one allowed, 4 GiB unpacked. The Files page itself ran in [the panel's newer screens](#the-panels-newer-screens-against-the-real-broker-on-the-dev-vm).
+
+## A customer's own login for DNS and email, on the dev VM
+
+Run 2026-12-27 with `scripts/devvm/proof.sh customer-mail-dns` on a new VM of the same kind, at commit `6189703`: the real broker, PowerDNS and Stalwart. An admin made two websites, turned DNS and email on for both and made a login for the first one's customer. From there everything went through that login's own session. The customer added A, AAAA, CNAME, MX and TXT records, changed one and deleted one, each read back with `dig`; made a mailbox and changed its password and size; made a forwarder and the catch-all; and wrote the records the domain's mail needs. A mail program read what arrived, from another server and from the mailbox itself. The customer could not change the website's own address records, go over the allowance, use the admin's actions, or read or change the DNS and email of the other website. 75 checks passed and none failed: [transcript.txt](customer-mail-dns-vm/transcript.txt).
+
+Not run: the same through the pages in a browser, mail to or from the internet, and a public domain at a registrar.
 
 ## Webmail, on the dev VM
 

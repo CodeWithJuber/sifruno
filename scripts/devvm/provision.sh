@@ -63,11 +63,10 @@ fi
 log "Apache on loopback for the Compat tier proof"
 # The installer installs Apache and leaves it off. The migrate-verify proof
 # starts it next to OpenLiteSpeed, which owns port 80, so here it moves to
-# loopback. The installed panel listens on 127.0.0.1:8080 too: stop it
-# (systemctl stop sifruno) before that proof if the units are running.
+# loopback, on a port the installed panel (127.0.0.1:8080) does not use.
 if grep -q '^Listen 80$' /etc/httpd/conf/httpd.conf; then
   cp -p /etc/httpd/conf/httpd.conf "/etc/httpd/conf/httpd.conf.bak-$(date +%Y%m%d-%H%M)"
-  sed -i 's/^Listen 80$/Listen 127.0.0.1:8080/' /etc/httpd/conf/httpd.conf
+  sed -i 's/^Listen 80$/Listen 127.0.0.1:8008/' /etc/httpd/conf/httpd.conf
 fi
 apachectl configtest
 

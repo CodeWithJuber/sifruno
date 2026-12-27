@@ -102,9 +102,9 @@ func podmanArgs(home string) []string {
 func podmanRun(b containerBox, s containerSettings) []string {
 	args := append([]string{podmanPath}, podmanArgs(b.Home)...)
 	args = append(args, "run", "--detach", "--name", "app", "--replace", "--rm", "--pull=never",
-		// systemd keeps the processes and their limits; the unit is ready when
-		// the container has started, and what it prints goes to the journal.
-		"--cgroups=disabled", "--sdnotify=conmon", "--log-driver=journald", "--no-healthcheck", "--init",
+		// systemd keeps the processes and their limits; podman ends once the
+		// container has started, and what that prints goes to the journal.
+		"--cgroups=disabled", "--sdnotify=ignore", "--conmon-pidfile="+containerPIDFile(b.UID), "--log-driver=journald", "--no-healthcheck", "--init",
 		"--user=0", "--cap-drop=all", "--security-opt=no-new-privileges", "--security-opt=label=level:"+containerLevel(b.UID),
 		// Ports under 1024 in its own network, which needs no capability then.
 		"--sysctl=net.ipv4.ip_unprivileged_port_start=0",
@@ -123,6 +123,12 @@ func podmanRun(b containerBox, s containerSettings) []string {
 // "Command lines").
 func unitWord(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`, `$`, `$$`).Replace(s) + `"`
+}
+
+// containerPIDFile is where conmon, which keeps the app, writes its number for
+// systemd: outside containerRun, which systemd itself cannot see.
+func containerPIDFile(uid int) string {
+	return "/run/sifruno-app-" + strconv.Itoa(uid) + "/pid"
 }
 
 const unitHeader = "# Written by Sifruno's account service for one website's app. Do not edit: it is written again.\n"
@@ -150,8 +156,14 @@ RequiresMountsFor=` + b.Home + ` ` + path.Dir(b.EnvFile) + `
 StartLimitIntervalSec=0
 
 [Service]
-Type=notify
-NotifyAccess=all
+# Not Type=notify: podman sends that message from a process that ends at once.
+# A busy systemd finds nobody behind it ("Cannot find unit for notify message"),
+# drops it and ends an app that runs. conmon's number is in this file before
+# podman ends, and systemd takes it only for a process of this unit.
+Type=forking
+PIDFile=` + containerPIDFile(b.UID) + `
+RuntimeDirectory=sifruno-app-` + uid + `
+RuntimeDirectoryMode=0700
 ` + strings.Join(podmanSandbox(b), "\n") + `
 LoadCredential=env:` + b.EnvFile + `
 # The limits of the slice again, because an app reads its own unit's: Node and

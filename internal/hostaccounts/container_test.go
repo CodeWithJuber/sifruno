@@ -87,6 +87,12 @@ func TestContainerUnits(t *testing.T) {
 			t.Errorf("the app's unit has no line %q", strings.TrimSpace(line))
 		}
 	}
+	// The unit is ready by conmon's PID file, not by podman's message, which a
+	// busy systemd loses: it then ends an app that runs.
+	if !strings.Contains(app, "\nType=forking\nPIDFile=/run/sifruno-app-20000/pid\nRuntimeDirectory=sifruno-app-20000\n") ||
+		!strings.Contains(app, `"--sdnotify=ignore" "--conmon-pidfile=/run/sifruno-app-20000/pid"`) || strings.Contains(app, "\nType=notify") {
+		t.Errorf("the app's unit does not learn from the PID file that the app runs:\n%s", app)
+	}
 	var command string
 	for _, line := range strings.Split(app, "\n") {
 		if strings.HasPrefix(line, "ExecStart=") {

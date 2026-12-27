@@ -19,8 +19,9 @@ import (
 // and its PHP version. A suggestion is checked against the website as it is
 // when the answer comes, and is offered or dropped, never altered. The change
 // itself is the website's own php-settings or php route, asked by the admin's
-// browser with the revision checked here; those routes check it again. This
-// file only reads.
+// browser with the revision checked here; those routes check it again. On a
+// website where an admin let AI help raise limits by itself, the panel makes
+// it (ai_help_auto.go). This file only reads.
 
 // AIHelpSuggestion is one change a person may make.
 type AIHelpSuggestion struct {
@@ -117,6 +118,11 @@ func aiHelpWebsiteNow(ctx context.Context, o Options, site Website, account host
 	if err != nil || view.Revision != account.Revision {
 		return now
 	}
+	return now.with(account, view)
+}
+
+// with adds what the account service says of the website's PHP settings.
+func (now aiHelpNow) with(account hostaccounts.Account, view hostaccounts.PHPSettingsView) aiHelpNow {
 	now.memoryMiB = view.MemoryMiB
 	defaults := phpDefaults(account.Web.PHPVersion)
 	inEffect := view.InEffect()

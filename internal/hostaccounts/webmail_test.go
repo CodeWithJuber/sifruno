@@ -87,6 +87,13 @@ func TestWebmailForgetsBeforeAMailboxIsMadeAndAfterItIsGone(t *testing.T) {
 	if got := f.take(); got != "info@"+a.Domain+" gone" {
 		t.Fatalf("deleted: %s", got)
 	}
+	// A repeat of a deletion whose answer was lost finishes it.
+	if _, err := s.deleteMailbox(ctx, a.ID, DeleteMailboxInput{a.Revision, seen(t, s, a), "info"}, "test operator"); err != ErrMailboxNotFound {
+		t.Fatal(err)
+	}
+	if got := f.take(); got != "info@"+a.Domain+" gone" {
+		t.Fatalf("deleted again: %s", got)
+	}
 	createBox(t, s, a, "info", 100)
 	f.take()
 	if _, err := s.disableEmail(ctx, a.ID, DisableEmailInput{a.Revision, a.Domain}, "test operator"); err != nil {
@@ -101,6 +108,23 @@ func TestWebmailForgetsBeforeAMailboxIsMadeAndAfterItIsGone(t *testing.T) {
 	}
 	if got := f.take(); got != "@"+a.Domain+" gone" {
 		t.Fatalf("email off again: %s", got)
+	}
+	// So does deleting the account, before its domain can be another's.
+	if err := s.emailGone(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.take(); got != "@"+a.Domain+" gone" {
+		t.Fatalf("account deleted: %s", got)
+	}
+}
+
+// An account that never had email has nothing in webmail.
+func TestWebmailIsNotAskedForAnAccountWithoutEmail(t *testing.T) {
+	s, _, a := emailTestStore(t)
+	f := &fakeWebmail{}
+	s.webmail = f
+	if err := s.emailGone(context.Background(), a.ID); err != nil || f.take() != "" {
+		t.Fatal(err)
 	}
 }
 
@@ -200,6 +224,41 @@ func TestWebmailFollowsTheMailCertificate(t *testing.T) {
 	}
 }
 
+// A broker that stopped between writing a new certificate and Stalwart's
+// answer leaves a mail server that still shows the one before. The next
+// broker asks Stalwart first, and webmail keeps the old one until then.
+func TestWebmailCertificateAfterARestart(t *testing.T) {
+	ctx := context.Background()
+	old, next := newTestChain(t, "mail.example.com"), newTestChain(t, "mail.example.com")
+	tls := &fakeMailTLS{file: mailPair(next, t), failUp: true}
+	web := &fakeWebmail{chain: []byte(old.certPEM())}
+	s := &store{webmail: web}
+	s.mailTLS.system = tls
+	reloads := 0
+	f := newWebmailFollower(func(context.Context) error { reloads++; return nil })
+	if f.shown = s.webmailStart(); f.shown != fingerprintOf(next.leaf) || tls.reloads != 0 {
+		t.Fatalf("%s, Stalwart asked %d times at start", f.shown, tls.reloads)
+	}
+	if err := f.follow(ctx, s); err == nil || tls.reloads != 1 || string(web.chain) != old.certPEM() {
+		t.Fatalf("%v, asked %d times", err, tls.reloads)
+	}
+	tls.failUp = false
+	for range 2 {
+		// The web server read the file's certificate at start.
+		if err := f.follow(ctx, s); err != nil || tls.reloads != 2 || string(web.chain) != next.certPEM() || reloads != 0 {
+			t.Fatalf("%v, asked %d times, %d restarts", err, tls.reloads, reloads)
+		}
+	}
+	// Without a mail server or a certificate there is nothing to say.
+	for name, tls := range map[string]*fakeMailTLS{"no mail server": {off: true}, "no certificate": {file: []byte("x")}} {
+		s := &store{webmail: web}
+		s.mailTLS.system = tls
+		if got := s.webmailStart(); got != "" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
 func TestWebmailFollowerTriesAgainAndEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -277,11 +336,16 @@ func TestWebmailNameIsNoWebsites(t *testing.T) {
 	}
 	live = recordFor(t, s, live.Account.ID)
 	for _, name := range []string{"mail.example.test", "www.mail.example.test"} {
-		if _, err := s.setSiteDomains(ctx, live.Account.ID, domainsInput(live, []string{name}), "test operator"); !errors.Is(err, ErrDomainTaken) {
+		if _, err := s.setSiteDomains(ctx, live.Account.ID, domainsInput(live, []string{name}), "test operator"); err != ErrMailHostName || !errors.Is(err, ErrConflict) {
 			t.Errorf("alias %s: %v", name, err)
 		}
-		if _, err := s.create(ctx, CreateInput{Username: "mailacct", Domain: name, Reason: "x"}, "test operator"); !errors.Is(err, ErrConflict) {
+		in := CreateInput{Username: "mailacct", Domain: name, Reason: "x"}
+		if _, err := s.create(ctx, in, "test operator"); err != ErrMailHostName {
 			t.Errorf("create %s: %v", name, err)
+		}
+		// Over the broker's own routes the answer keeps its name.
+		if _, err := brokerClient(t, s).Create(ctx, in, "test operator"); err != ErrMailHostName {
+			t.Errorf("create %s, as the panel sees it: %v", name, err)
 		}
 	}
 }

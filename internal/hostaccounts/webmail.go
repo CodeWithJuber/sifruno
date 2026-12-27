@@ -45,6 +45,10 @@ func validWebmailAddress(address string) bool {
 	return ok && validDomain(domain) && (name == "" || validMailboxName(name))
 }
 
+// ErrMailHostName refuses the mail server's own name to a website. It is a
+// conflict too: errors.Is(err, ErrConflict) holds.
+var ErrMailHostName = fmt.Errorf("%w: the name is the mail server's own", ErrConflict)
+
 // webmailName is whether domain is webmail's name, counting a www. form as
 // the name: a website there would be shown the passwords of everyone's mail.
 func (s *store) webmailName(domain string) bool {
@@ -162,6 +166,31 @@ func (f *webmailFollower) follow(ctx context.Context, s *store) error {
 	return err
 }
 
+// webmailStart is called once, before the follower runs, and answers the
+// fingerprint of the certificate in the file, "" when there is none to read.
+// An earlier broker may have stopped after it wrote a new certificate and
+// before Stalwart confirmed it, and only its memory knew that. So Stalwart
+// is asked once more before webmail gets it: otherwise webmail would refuse
+// a mail server that still shows the one before.
+func (s *store) webmailStart() string {
+	s.mailTLS.Lock()
+	defer s.mailTLS.Unlock()
+	if s.mailTLS.system == nil {
+		return ""
+	}
+	s.mailTLS.reloadDue = true
+	raw, err := s.mailTLS.system.Read()
+	defer clear(raw)
+	if err != nil {
+		return ""
+	}
+	c, err := readMailCertificate(raw)
+	if err != nil {
+		return ""
+	}
+	return c.Fingerprint
+}
+
 // publishMailCertificate gives webmail the public part of the mail host's
 // certificate, and answers its fingerprint. While Stalwart has not confirmed
 // a new one it still shows the one before, so webmail keeps that too.
@@ -172,12 +201,6 @@ func (s *store) publishMailCertificate(ctx context.Context) (string, error) {
 	if s.webmail == nil || s.mailTLS.system == nil {
 		return "", nil
 	}
-	if s.mailTLS.reloadDue {
-		if s.mailTLS.system.Reload(ctx) != nil {
-			return "", ErrUnavailable
-		}
-		s.mailTLS.reloadDue = false
-	}
 	raw, err := s.mailTLS.system.Read()
 	defer clear(raw)
 	if errors.Is(err, ErrEmailOff) {
@@ -185,6 +208,12 @@ func (s *store) publishMailCertificate(ctx context.Context) (string, error) {
 	}
 	if err != nil {
 		return "", ErrUnavailable
+	}
+	if s.mailTLS.reloadDue {
+		if s.mailTLS.system.Reload(ctx) != nil {
+			return "", ErrUnavailable
+		}
+		s.mailTLS.reloadDue = false
 	}
 	c, err := readMailCertificate(raw)
 	if err != nil {

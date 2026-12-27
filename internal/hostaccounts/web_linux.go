@@ -614,6 +614,20 @@ func (n *linuxSystem) configDirSafe(uid, gid int, mode os.FileMode) bool {
 	return uid != n.webUID && mode&0002 == 0 && (mode&0020 == 0 || gid == 0)
 }
 
+// renderedServer is what writeSites renders for sites, and whether that has
+// the HTTPS listener, which needs its own certificate. Webmail's name is
+// mapped only while its vhost is in the config, that is, main includes the
+// installer's file and the file is there: a map line to a vhost that is not
+// there would fail every website's change.
+func (n *linuxSystem) renderedServer(sites []olsweb.Site, main []byte, fragment bool) (server olsweb.Server, secure bool) {
+	server = webServer(sites)
+	server.ChallengeHosts, server.ChallengeUser, server.ChallengeGroup = n.panelHosts, n.webUser, n.webGroup
+	if fragment && includesLine(main, olsWebmailInclude) {
+		server.WebmailHost = n.webmailHost
+	}
+	return server, server.WebmailHost != "" || anyCertificate(sites)
+}
+
 // writeSites renders the site list and installs it below the OpenLiteSpeed
 // root as part of t: changed files are replaced atomically and broker vhosts
 // no longer listed lose their config file. When the list renders the HTTPS
@@ -646,18 +660,21 @@ func (n *linuxSystem) writeSites(t *configTxn, sites []olsweb.Site) (map[string]
 	if e != nil || !ok || !includesSifruno(main) {
 		return fail(ErrWebRejected)
 	}
-	server := webServer(sites)
-	server.ChallengeHosts, server.ChallengeUser, server.ChallengeGroup = n.panelHosts, n.webUser, n.webGroup
-	// Webmail's name is mapped only while its vhost is in the config: a map
-	// line to a vhost that is not there would fail every website's change.
-	if includesLine(main, olsWebmailInclude) {
-		server.WebmailHost = n.webmailHost
+	_, _, fragment, e := readAt(conf, strings.TrimPrefix(olsweb.WebmailConfigPath, "conf/"))
+	server, secure := n.renderedServer(sites, main, e == nil && fragment)
+	if missing := server.WebmailHost != n.webmailHost; missing != n.webmailMissing {
+		n.webmailMissing = missing
+		if missing {
+			logFailure("webmail", "-", "serve webmail at the mail host's name: its vhost is not in the web server's config (run install.sh again)", ErrNotFound)
+		} else {
+			logFailure("webmail", "-", "webmail's vhost is in the web server's config again", nil)
+		}
 	}
 	files, e := olsweb.Render(server)
 	if e != nil {
 		return fail(ErrWebRejected)
 	}
-	if anyCertificate(sites) || server.WebmailHost != "" {
+	if secure {
 		if e := n.ensureListenerCertificate(t); e != nil {
 			return fail(e)
 		}

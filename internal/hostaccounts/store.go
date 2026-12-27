@@ -1575,8 +1575,11 @@ func (s *store) create(ctx context.Context, in CreateInput, actor string) (Accou
 	}
 	// A domain may belong to one account only: another's alias, or the www.
 	// form of another's domain, which OpenLiteSpeed maps as the same name.
-	if domainTaken(items, "", in.Domain) || s.webmailName(in.Domain) {
+	if domainTaken(items, "", in.Domain) {
 		return Account{}, ErrConflict
+	}
+	if s.webmailName(in.Domain) {
+		return Account{}, ErrMailHostName
 	}
 	uid, gid, err := s.native.Plan(ctx, in.Username)
 	if err != nil {

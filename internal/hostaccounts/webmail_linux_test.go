@@ -6,9 +6,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"sifruno/internal/olsweb"
 )
 
 func TestWebmailIdentity(t *testing.T) {
@@ -34,6 +38,45 @@ func TestWebmailIdentity(t *testing.T) {
 
 // The public file is root's and readable by all, inside a folder that is
 // root's and closed to others.
+// The web server gets webmail's name only while the installer's vhost is in
+// its config, and then has the HTTPS listener without any website's
+// certificate.
+func TestWebmailInTheRenderedConfig(t *testing.T) {
+	n := &linuxSystem{webUser: "lswrkr", webGroup: "lswrkr", panelHosts: []string{"panel.example.test"}, webmailHost: "mail.example.test"}
+	with := []byte("user nobody\n  include   /usr/local/lsws/conf/sifruno-webmail.conf  \n")
+	for name, c := range map[string]struct {
+		main     []byte
+		fragment bool
+		host     string
+	}{
+		"in the config":           {with, true, "mail.example.test"},
+		"its file is gone":        {with, false, ""},
+		"not included":            {[]byte("user nobody\n"), true, ""},
+		"included in a remark":    {[]byte("# include /usr/local/lsws/conf/sifruno-webmail.conf\n"), true, ""},
+		"another file's included": {[]byte("include /usr/local/lsws/conf/sifruno.conf\n"), true, ""},
+	} {
+		server, secure := n.renderedServer(nil, c.main, c.fragment)
+		if server.WebmailHost != c.host || secure != (c.host != "") || !slices.Equal(server.ChallengeHosts, n.panelHosts) || server.ChallengeUser != "lswrkr" {
+			t.Errorf("%s: %+v, HTTPS %v", name, server, secure)
+		}
+		files, err := olsweb.Render(server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mapped := false
+		for _, f := range files {
+			mapped = mapped || strings.Contains(string(f), "sifruno_webmail mail.example.test")
+		}
+		if mapped != (c.host != "") {
+			t.Errorf("%s: mapped %v", name, mapped)
+		}
+	}
+	n.webmailHost = ""
+	if server, secure := n.renderedServer(nil, with, true); server.WebmailHost != "" || secure {
+		t.Errorf("without --webmail-host: %+v", server)
+	}
+}
+
 func TestWebmailCertificateFile(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("a folder of root's needs root")

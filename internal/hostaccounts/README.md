@@ -2353,14 +2353,16 @@ tells the broker, which does three things for it (`webmail.go`,
 
 - Its listeners on ports 80 and 443 map NAME to that vhost
   (`olsweb.Server.WebmailHost`), as long as `httpd_config.conf` includes
-  `conf/sifruno-webmail.conf`. A website that already has the name, or its
-  www. form, keeps it; no new website and no alias gets it, since people type
-  their mail passwords there.
+  `conf/sifruno-webmail.conf` and that file is there; the log says when it is
+  not. A website that already has the name, or its www. form, keeps it; no new
+  website and no alias gets it (409 `mail_host_name`), since people type their
+  mail passwords there.
 - `/etc/sifruno/webmail/mail-cert.pem` holds the public certificates of
   `/etc/stalwart/tls/mail.pem`, never its key: webmail talks only to a mail
-  server that shows exactly that certificate. `webmailFollower` writes it at
-  start and once Stalwart confirmed a new one, then has OpenLiteSpeed restart
-  gracefully, since webmail shows the same certificate to browsers. It looks
+  server that shows exactly that certificate. `webmailFollower` writes it once
+  Stalwart confirmed that it reads that one, which it is asked again after
+  each start of the broker, and has OpenLiteSpeed restart gracefully for a new
+  one, since webmail shows the same certificate to browsers. It looks
   again every hour, and every minute while something of that failed.
 - What webmail keeps of an address (contacts, settings, open sessions) goes
   with the mailbox. The broker runs one fixed command as `sifwebmail`, with no
@@ -2370,8 +2372,9 @@ tells the broker, which does three things for it (`webmail.go`,
   It runs before a mailbox is made, here or by a move: when it fails, no
   mailbox is made (503 `webmail_data`), as its new owner could find the last
   one's contacts. And it runs after a mailbox is deleted or email is turned
-  off: when that fails, the deletion stands, the log says so, and the data
-  goes before the address is used again.
+  off, again when either is repeated, and before the account goes: when that
+  fails, the deletion stands, the log says so, and the data goes before the
+  address is used again.
 
 ### Mailboxes from the old server
 

@@ -304,15 +304,14 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// rendered and loaded once before the socket accepts requests, as the
 	// .htaccess watcher does. A failure does not stop the broker: every web
 	// change renders the names again.
-	// Webmail gets the mail host's certificate before that, so the web server
-	// reads the same one now; its follower has it read each later one.
+	// The web server reads the mail host's certificate for webmail then too;
+	// the follower gives webmail the same one, and has each later one read.
 	var following *webmailFollower
 	var shown string
 	if s.webmail != nil {
 		following = newWebmailFollower(s.reloadWebServer)
 		s.webmailWake = following.wake
-		// The follower tries again, and says so, when this did not work.
-		shown, _ = s.publishMailCertificate(ctx)
+		shown = s.webmailStart()
 	}
 	var rendered time.Time // zero: the config was not rendered at start
 	if web != nil && (len(web.PanelHosts) > 0 || web.WebmailHost != "") {

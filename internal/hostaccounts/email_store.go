@@ -912,6 +912,11 @@ func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxIn
 	}
 	i := slices.IndexFunc(m.boxes, func(a stalwartAccount) bool { return a.Name == in.Name })
 	if i < 0 {
+		// Of one deleted by a try whose answer was lost, webmail may still
+		// keep something.
+		if !m.hasAccount(in.Name) {
+			s.webmailForget(work, in.Name+"@"+r.Account.Domain)
+		}
 		return EmailDomain{}, ErrMailboxNotFound
 	}
 	event := EmailEvent{AccountID: id, Domain: r.Account.Domain, Action: "mailbox_deleted", Mailbox: in.Name, Actor: actor}
@@ -1132,6 +1137,10 @@ func (s *store) emailGone(ctx context.Context, id string) error {
 		return ErrEmailUnchecked
 	case hosted:
 		return ErrEmailHosted
+	}
+	// Webmail may have failed to forget them when they went.
+	if events, e := s.emailEvents(id); e != nil || len(events) > 0 {
+		s.webmailForget(context.WithoutCancel(ctx), "@"+r.Account.Domain)
 	}
 	return nil
 }

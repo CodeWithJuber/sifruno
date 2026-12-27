@@ -765,6 +765,8 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrBackupListBusy
 		case "domain_taken":
 			return ErrDomainTaken
+		case "mail_host_name":
+			return ErrMailHostName
 		case "dns_zone_hosted":
 			return ErrDNSZoneHosted
 		case "dns_unchecked":

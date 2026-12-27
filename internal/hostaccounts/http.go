@@ -1232,6 +1232,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "delete_busy", 409
 	case errors.Is(err, ErrDomainTaken):
 		code, status = "domain_taken", 409
+	case errors.Is(err, ErrMailHostName):
+		code, status = "mail_host_name", 409
 	case errors.Is(err, ErrDNSZoneHosted):
 		code, status = "dns_zone_hosted", 409
 	case errors.Is(err, ErrDNSUnchecked):

@@ -291,9 +291,17 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/php-versions": adminOnly,
 	"GET /api/v1/websites/php-limits":    adminOnly,
 	"POST /api/v1/websites/php-limits":   adminOnly,
-	"GET /api/v1/websites/jobs":          resellerMakes,
-	"GET /api/v1/websites/jobs/{id}":     resellerMakes,
-	"GET /api/v1/websites/allowance":     resellerMakes,
+	// A shell on the server, as a website's user (website_terminal.go): an
+	// admin's own sign-in only, and never while it views as a customer.
+	"GET /api/v1/websites/terminals":                                         adminOnly,
+	"POST /api/v1/websites/terminals":                                        adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/terminals":                     adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/output": adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/input": adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/close": adminOnly,
+	"GET /api/v1/websites/jobs":                                              resellerMakes,
+	"GET /api/v1/websites/jobs/{id}":                                         resellerMakes,
+	"GET /api/v1/websites/allowance":                                         resellerMakes,
 
 	// Updating Sifruno on the server (updates.go).
 	"GET /api/v1/updates":  adminOnly,
@@ -381,16 +389,17 @@ var customerRoutes = map[string]customerAccess{
 	"PUT /api/v1/sites/{id}/backup-schedule":             adminOnly,
 
 	// The server, the panel's settings, and the API description.
-	"GET /api/v1/server":    adminOnly,
-	"GET /api/v1/services":  adminOnly,
-	"GET /api/v1/status":    adminOnly,
-	"GET /api/v1/platform":  adminOnly,
-	"GET /api/v1/trail":     adminOnly,
-	"GET /api/v1/budget":    adminOnly,
-	"GET /openapi.json":     adminOnly,
-	"GET /openapi.yaml":     adminOnly,
-	"GET /openapi-3.0.json": adminOnly,
-	"GET /openapi-3.0.yaml": adminOnly,
+	"GET /api/v1/server":             adminOnly,
+	"GET /api/v1/second-name-server": adminOnly,
+	"GET /api/v1/services":           adminOnly,
+	"GET /api/v1/status":             adminOnly,
+	"GET /api/v1/platform":           adminOnly,
+	"GET /api/v1/trail":              adminOnly,
+	"GET /api/v1/budget":             adminOnly,
+	"GET /openapi.json":              adminOnly,
+	"GET /openapi.yaml":              adminOnly,
+	"GET /openapi-3.0.json":          adminOnly,
+	"GET /openapi-3.0.yaml":          adminOnly,
 
 	// Moving a website here from another server: it needs root on the old
 	// server and makes a hosting account, so it is the operator's.

@@ -41,6 +41,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Moving a website from a DirectAdmin user backup file | Done: [run](proofs/README.md#a-website-from-a-directadmin-backup-file-on-the-dev-vm), with a file made in the documented layout. No backup from a real DirectAdmin server has been read |
 | Moving a website from a CyberPanel website backup file | Done against a stand-in: [run](proofs/README.md#a-website-from-a-cyberpanel-backup-file-on-the-dev-vm). No backup from a real CyberPanel server has been read |
 | DNS zones, zone file import, DNSSEC ([#159](https://github.com/CodeWithJuber/sifruno/issues/159)) | Done, all of it: [zones](proofs/README.md#dns-zones-with-powerdns-on-the-dev-vm), [import](proofs/README.md#importing-a-zone-file-on-the-dev-vm), [DNSSEC](proofs/README.md#dnssec-for-a-dns-zone-on-the-dev-vm). Not shown: a real registrar and a public domain |
+| A second name server, so that a zone does not hang on one machine (`install.sh --dns-second`) | Done: [run](proofs/README.md#a-second-name-server-on-the-dev-vm). Not shown: two real servers |
 | Email: mailboxes, forwarders, catch-all, records ([#158](https://github.com/CodeWithJuber/sifruno/issues/158)) | Done: [run](proofs/README.md#email-with-the-stalwart-mail-server-on-the-dev-vm). Not shown: mail to and from the internet |
 | Old mailboxes, their passwords, mail and forwarders come along | Done against a stand-in: [SSH](proofs/README.md#a-moved-websites-old-mailboxes-on-the-dev-vm), [WHM login](proofs/README.md#mailboxes-that-come-with-the-old-servers-whm-login-on-the-dev-vm), [backup file](proofs/README.md#mailboxes-out-of-a-cpanel-backup-file-on-the-dev-vm) |
 | FOSSBilling server manager | Done against stand-ins of FOSSBilling's classes: [run](proofs/README.md#the-fossbilling-server-manager-on-the-dev-vm) |
@@ -75,15 +76,14 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | AI help may suggest a change to a website's PHP settings or version; an admin makes it | Done with stand-ins: [run](proofs/README.md#ai-help-on-a-websites-error-log-on-the-dev-vm) |
 | See your other Sifruno servers in one panel. It shows them; it changes nothing there | Done: [run](proofs/README.md#your-other-sifruno-servers-in-one-panel-on-the-dev-vm) |
 | Joomla or Nextcloud in "New website": two apps from a fixed list, each updated from its own admin pages | Done: [run](proofs/README.md#joomla-and-nextcloud-from-new-website-on-the-dev-vm) |
+| A terminal in the browser, on a website's page and as its own user, for admins | Built. Off until an admin turns it on; no run saved yet |
 
 ## Waiting for a decision
 
 Each of these needs the maintainer's yes before work starts, because it adds a program to every server, widens what may be done as root, or makes a promise that is hard to take back:
 
-- **A second name server**, so that a zone does not hang on one machine.
 - **Containers for each customer**, for apps in other languages.
 - **AI that changes things by itself**, with no person pressing a button for each change.
-- **A terminal in the browser.**
 
 ## Later
 

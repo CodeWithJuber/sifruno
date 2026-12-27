@@ -30,6 +30,7 @@ import (
 	"sifruno/internal/compat"
 	"sifruno/internal/dbhost"
 	"sifruno/internal/dnshost"
+	"sifruno/internal/dnssecond"
 	"sifruno/internal/gitauto"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
@@ -49,6 +50,7 @@ import (
 	otherservers "sifruno/internal/servers"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/sites"
+	"sifruno/internal/siteterminal"
 	"sifruno/internal/siteuse"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/tlshost"
@@ -83,6 +85,7 @@ func run() error {
 	dnsReload := flag.String("dns-reload-cmd", "", "Program and plain arguments run after zone changes, executed without a shell (e.g. /usr/sbin/rndc reload)")
 	dnsNS1 := flag.String("dns-ns1", "ns1.hostlelo.com", "First name server for account zones. A website's Domains and SSL tab hosts a DNS zone only when --dns-ns1 and --dns-ns2 are both given; the default is for the WHM API's zones alone")
 	dnsNS2 := flag.String("dns-ns2", "ns2.hostlelo.com", "Second name server for account zones; see --dns-ns1")
+	dnsSecond := flag.String("dns-second", "", "The second name server's IPv4 address; the panel asks it over DNS whether it is in step")
 	dnsIP := flag.String("dns-ip", "127.0.0.1", "Default A-record address for account zones, and the address a website's Domains and SSL tab tells people to point its domains at when it is public (set to the public web IP in production)")
 	tlsRoot := flag.String("tls-root", "", "TLS certificate store root (installssl/listcrts); empty disables the TLS surface")
 	acmeDirectory := flag.String("acme-directory", acme.LetsEncrypt, "ACME v2 directory URL for website certificates; the WHM AutoSSL surface uses it only when this flag is given")
@@ -598,6 +601,30 @@ func run() error {
 		alerts.RecoveryCheck{Accounts: alertAccounts, Jobs: alertJobs}, alerts.RestoreTestCheck{Tests: alertRestoreTests},
 	}
 	checks = append(checks, alerts.ServiceChecks(monitor)...)
+	// A second name server (--dns-second) is asked over DNS whether it has
+	// each website's zone; a nil interface where there is none.
+	var secondNameServer alerts.SecondNameServer
+	var secondNameServerAt api.NameServerAt
+	if *dnsSecond != "" {
+		if !hostaccounts.ValidDNSZoneAddress(*dnsSecond) || *accountsSocket == "" {
+			return errors.New("--dns-second takes the second name server's public IPv4 address, with --accounts-socket")
+		}
+		accounts := hostaccounts.NewClient(*accountsSocket)
+		checker := dnssecond.New(*dnsSecond, func(ctx context.Context) ([]string, error) {
+			list, err := accounts.List(ctx)
+			if err != nil {
+				return nil, err
+			}
+			domains := make([]string, len(list))
+			for i, a := range list {
+				domains[i] = a.Domain
+			}
+			return domains, nil
+		})
+		secondNameServer = checker
+		secondNameServerAt = api.NameServerAt{Name: *dnsNS2, Address: *dnsSecond}
+		checks = append(checks, &alerts.SecondNameServerCheck{Server: checker})
+	}
 	alertEvaluator := alerts.NewEvaluator(alertStore, checks, alerts.NewSender(), serverName, func(line string) { fmt.Fprintln(os.Stderr, line) })
 	// Outgoing email: the admin's account, and alerts by email beside the
 	// webhook.
@@ -647,7 +674,14 @@ func run() error {
 			fmt.Fprintln(os.Stderr, "automatic Git deploys: off, websites are deployed by hand only:", listErr)
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, AIHelp: aiHelp, AIHelpClient: aiHelpClient, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	// Terminals on websites, for admins: off until one turns them on.
+	var terminals *siteterminal.Hub
+	if *accountsSocket != "" {
+		if terminals, err = siteterminal.Open(siteterminal.Config{Dir: filepath.Join(dir, "terminals"), Terminals: hostaccounts.NewClient(*accountsSocket).(hostaccounts.TerminalService), Live: access.AdminSessionLives, Ended: api.RecordTerminalEnd(activity)}); err != nil {
+			return err
+		}
+	}
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, AIHelp: aiHelp, AIHelpClient: aiHelpClient, SuspendNotes: suspendNotes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -756,6 +790,11 @@ func run() error {
 			err = nil
 		}
 	case <-ctx.Done():
+	}
+	// First, for a stop waits for its requests, and a terminal's stream is one
+	// that would not end by itself.
+	if terminals != nil {
+		terminals.Stop()
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

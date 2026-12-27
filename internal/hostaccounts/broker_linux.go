@@ -134,7 +134,13 @@ func RunBrokerWithWebPreview(ctx context.Context, opts BrokerOptions, factory We
 // is not part of the pinned BrokerOptions: it can be turned on for a broker
 // whose state already exists.
 func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPreviewFactory, web *WebOptions) error {
-	if ctx == nil || !validBrokerPaths(opts) {
+	return RunBrokerWithDNSSecond(ctx, opts, factory, web, DNSSecond{})
+}
+
+// RunBrokerWithDNSSecond also keeps the zones listed for a second name
+// server when second names one (dns_second.go).
+func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory WebPreviewFactory, web *WebOptions, second DNSSecond) error {
+	if ctx == nil || !validBrokerPaths(opts) || !second.Valid() {
 		return ErrInvalid
 	}
 	if ctx.Err() != nil {
@@ -199,6 +205,9 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	// DNS zones: PowerDNS's API on loopback, with the installer's key
 	// (dns.go); without --dns there is no key and zones answer off.
 	s.dns = newLinuxDNS()
+	if s.second = second; second.Address != "" {
+		go s.keepSecond(ctx)
+	}
 	// Email: Stalwart's management API on loopback, with the installer's
 	// client certificate and key (email_store.go); without --email there is
 	// no key and email answers off.
@@ -220,6 +229,13 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 		fmt.Fprintln(os.Stderr, "sifruno broker: what an interrupted copy of old mail left could not all be cleaned up at start; the next copy tries again first")
 	}
 	cancelEnding()
+	// Terminals end with the broker that opened them. What one that was
+	// killed left running of them ends now, before the socket is there.
+	terminating, cancelTerminating := context.WithTimeout(ctx, 30*time.Second)
+	if system.StopTerminals(terminating) != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: what an earlier broker's terminals left running could not be ended at start; it ends by itself after eight hours, or with a suspend of its website")
+	}
+	cancelTerminating()
 	// Mailboxes a suspend or resume did not reach follow their account now,
 	// and after each step that failed.
 	follower := newEmailFollower()
@@ -372,6 +388,8 @@ func RunBrokerWithWeb(ctx context.Context, opts BrokerOptions, factory WebPrevie
 	}
 	// A copy of old mail would hold up the shutdown for as long as it runs.
 	s.copies.end("", "", CopyInterrupted)
+	// The shutdown does not know of the connections the terminals took over.
+	s.terminals.stop()
 	stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if server.Shutdown(stop) != nil {

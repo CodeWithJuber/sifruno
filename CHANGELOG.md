@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+### Added
+
+- A second name server. `install.sh --dns-second ADDR` and `nameserver.sh`,
+  run once on a small AlmaLinux 9 server, make that server answer for every
+  zone hosted here, by itself and within about a minute. Zones are copied only
+  with a transfer key (TSIG). **Server health** says whether it is in step,
+  behind or not answering, with an alert. Off unless asked for. The broker's
+  and the key's parts need human review.
+- **Terminal**, a tab of each website for admins, off until one turns it on
+  under **Settings > Terminals on websites**: a command line in the browser as
+  the website's own Linux user, in its files, with its PHP version, `wp` and
+  its limits. Never root, and not for customers, resellers or API tokens. It
+  ends with the page, the sign-in, 15 minutes without a key pressed, or a
+  suspend. When a program stops reading in the middle of a paste, the rest is
+  thrown away and the page says so. Activity says who opened one, never what
+  was typed. New packages in the panel's pages: xterm.js and its fit add-on
+  (MIT), loaded when a terminal is opened. Needs human review: root broker,
+  sign-in and permissions.
+
+### Fixed
+
+- **New website** opens the setup when a busy server started it but answered
+  too late. The page stayed on the form and said the website could not be
+  confirmed, while the server was making it.
+- **Settings > AI spending** said that paid AI work stops at this month's
+  limit. AI help was never counted there, and the page now says so.
+- **Activity** and **Settings** no longer vanish for a moment when they are
+  opened first and their last part is still loading.
+
 ## [0.7.0] - 2026-12-27
 
 This is a Phase 1 test release. Before hosting paying customers, the changes

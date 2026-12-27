@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect } from "react";
+import { lazy, Suspense, useCallback, useEffect } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronRight, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
@@ -16,6 +16,7 @@ import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
+import { SecondNameServer } from "@/shell/SecondNameServer";
 import { pageById, serverTabs } from "@/shell/pages";
 import { SettingsNav, useSectionJump } from "@/shell/SettingsNav";
 import { sectionsFor } from "@/lib/settings-sections";
@@ -30,6 +31,7 @@ const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.Api
 const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.Storage })));
 const NetworkResources = lazy(() => import("@/HostResources").then((m) => ({ default: m.NetworkResources })));
 const PanelPreview = lazy(() => import("@/PanelPreview"));
+const TerminalsSwitch = lazy(() => import("@/shell/Terminals").then((m) => ({ default: m.TerminalsSwitch })));
 const Servers = lazy(() => import("@/Servers").then((m) => ({ default: m.Servers })));
 const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
 const NewWebsite = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.NewWebsite })));
@@ -62,7 +64,9 @@ export function DataState({ resource, retry, children }: { resource: Resource<un
       <AlertDescription className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><span>The newest readings did not arrive.</span>
         <Button variant="outline" size="sm" onClick={retry} disabled={resource.loading} focusableWhenDisabled><RefreshCw className={resource.loading ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />{resource.loading ? "Trying…" : "Try again"}</Button></AlertDescription>
     </Alert>}
-    {children}
+    {/* A part that is loaded only now waits in its own place: without this
+        the page around it, already read, would give way to "Loading page". */}
+    <Suspense fallback={<LoadingState label="Loading server readings" />}>{children}</Suspense>
   </>;
 }
 
@@ -109,6 +113,7 @@ export function ServicesView() {
   const [state, setState] = useSearchParam("state");
   const filter = state === "running" || state === "stopped" ? state : "all";
   return <><ServerTabs active="server" />
+    <SecondNameServer />
     <DataState resource={shell.services.data ? shell.services : shell.server} retry={shell.refresh}>
       <ServerOverview report={shell.server.data} services={shell.services.data} range={shell.range} setRange={shell.setRange}
         query={query} setQuery={(q) => setQuery(q)} filter={filter} setFilter={(f) => setState(f, "all")} />
@@ -153,16 +158,21 @@ export function SettingsView() {
   const budget = useResource("/api/v1/budget", validBudget, shell.revision);
   useReport("settings", budget);
   const current = useSectionJump();
+  const sections = sectionsFor(shell.viewer.can);
   return <div className="flex min-w-0 flex-col gap-6 lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:items-start lg:gap-8">
-    <SettingsNav sections={sectionsFor(shell.viewer.can)} current={current} />
+    <SettingsNav sections={sections} current={current} />
     <div className="flex min-w-0 flex-col gap-8">
       <YourBusiness />
       <AlertsSettings />
       <AIHelpSettings />
       <CustomersPhp />
+      {sections.some((section) => section.id === "terminals") && <section id="terminals" aria-labelledby="terminals-heading" className="flex scroll-mt-20 flex-col gap-3" data-testid="terminals">
+        <div><h2 id="terminals-heading" tabIndex={-1} className="outline-none">Terminals on websites</h2><div className="mt-1 max-w-prose text-sm text-muted-foreground">A command line in the browser on a website's page, as that website's own Linux user and never as root. Only an admin's own sign-in can open one: no customer, no reseller and no API token.</div></div>
+        <Suspense fallback={<Skeleton className="h-9 w-full max-w-md" />}><TerminalsSwitch /></Suspense>
+      </section>}
       <PanelAddress />
       <section id="ai-spending" aria-labelledby="ai-spending-heading" className="flex scroll-mt-20 flex-col gap-3">
-        <div><h2 id="ai-spending-heading" tabIndex={-1} className="outline-none">AI spending</h2><div className="mt-1 text-sm text-muted-foreground">Paid AI work stops at this month's limit.</div></div>
+        <div><h2 id="ai-spending-heading" tabIndex={-1} className="outline-none">AI spending</h2><div className="mt-1 max-w-prose text-sm text-muted-foreground">Only paid work recorded with <code>panelctl budget</code> counts here. AI help does not: set a limit for it with your AI service.</div></div>
         <DataState resource={budget} retry={shell.refresh}>{budget.data && <Budget report={budget.data} />}</DataState>
       </section>
       {/* Where the other settings an admin looks for live. */}

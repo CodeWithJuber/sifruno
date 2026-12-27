@@ -59,11 +59,14 @@ function standing(servers: Servers): Standing {
   return wrong.length === 0 ? "here" : wrong.every((name) => name.state === "not_checked") ? "unread" : "astray";
 }
 
-const correctFirst = "correct the name server that does not lead to this server. That counts as a change of the name servers";
-function whenToEnter(stand: Standing, signedOn?: string): string {
+// The second name server's name has to lead to that server, so where it is
+// the wrong one, "this server" would be untrue.
+const correctFirst = (servers: Servers) => `correct the name server that does not lead ${whereTo(servers)}. That counts as a change of the name servers`;
+const whereTo = (servers: Servers) => servers.addresses.some((name) => name.second && name.state !== "points_here") ? "where it should" : "to this server";
+function whenToEnter(stand: Standing, servers: Servers, signedOn?: string): string {
   switch (stand) {
     case "here": case "unknown": return dsRule(signedOn);
-    case "astray": return `Do not enter the DS record below yet. First ${correctFirst}.`;
+    case "astray": return `Do not enter the DS record below yet. First ${correctFirst(servers)}.`;
     case "unread": return "Do not enter the DS record below yet. A name server's address could not be checked: check again first.";
     case "others_too": return `First set only the name servers above at the domain's registrar. ${dsRule(signedOn, "Then enter the DS record below")}`;
     case "elsewhere": case "none": return `First set the name servers above at the domain's registrar. ${dsRule(signedOn, "Then enter the DS record below")}`;
@@ -94,7 +97,7 @@ const remove = "remove the DS record at the domain's registrar, often under DNSS
 // and a signed zone's own comes last. Whose it is cannot be known: the DNS
 // host's that the domain uses now, or left from a key that was used earlier,
 // here or there. What to do is the same.
-function misfit(ds: CheckedDs, stand: Standing, signed: boolean, signedOn?: string): Pick<DsResult, "why" | "next"> {
+function misfit(ds: CheckedDs, stand: Standing, servers: Servers, signed: boolean, signedOn?: string): Pick<DsResult, "why" | "next"> {
   const kept = keptFor(ds.ttl);
   const then = signed ? ` ${dsRule(signedOn, "Then enter the DS record below")}` : "";
   const now = `R${remove.slice(1)}. Others can keep it for ${kept} after that.`;
@@ -113,7 +116,7 @@ function misfit(ds: CheckedDs, stand: Standing, signed: boolean, signedOn?: stri
     : "This zone is not signed with DNSSEC, but the registrar still says it is. Many internet providers check that and refuse this zone's answers, so the domain does not work for many visitors now.";
   if (!signed) return { why, next: now };
   switch (stand) {
-    case "astray": return { why, next: `${now} Then ${correctFirst}. Do not enter the DS record below yet.` };
+    case "astray": return { why, next: `${now} Then ${correctFirst(servers)}. Do not enter the DS record below yet.` };
     case "unread": return { why, next: `${now} Do not enter the DS record below yet: a name server's address could not be checked.` };
     case "others_too": return { why, next: `${now} Then set only the name servers above there.${then}` };
     default: return { why, next: `${now}${then}` };
@@ -123,7 +126,7 @@ function misfit(ds: CheckedDs, stand: Standing, signed: boolean, signedOn?: stri
 // A DS record of this zone's key. It is right only when every name server of
 // the domain answers from this zone. The lookup that found no name servers,
 // or none it could trust, most likely failed because of it.
-function fitting(ds: CheckedDs, stand: Standing, signedOn?: string): DsResult {
+function fitting(ds: CheckedDs, stand: Standing, servers: Servers, signedOn?: string): DsResult {
   const danger = { tone: "danger" as const, technical: recordsOf(ds) };
   const fits = "The DS record at the registrar fits this zone";
   const out = `R${remove.slice(1)}. Others can keep it for ${keptFor(ds.ttl)} after that.`;
@@ -137,7 +140,7 @@ function fitting(ds: CheckedDs, stand: Standing, signedOn?: string): DsResult {
       next: `${out} If the domain does not have the name servers above yet, set them. ${again}` };
     case "others_too": return { tone: "warning", label: fits, why: "The other name servers do not sign with this zone's key, and many internet providers refuse their answers. The domain fails for some visitors now.",
       next: "At the domain's registrar, set only the name servers above.", technical: recordsOf(ds) };
-    case "astray": return { tone: "warning", label: fits, why: "One of the name servers does not lead to this server. Many internet providers refuse its answers, as they are not signed with this zone's key.", next: "", technical: recordsOf(ds) };
+    case "astray": return { tone: "warning", label: fits, why: `One of the name servers does not lead ${whereTo(servers)}. Many internet providers refuse its answers, as they are not signed with this zone's key.`, next: "", technical: recordsOf(ds) };
   }
   // Most resolvers take any DS record that fits. A strict one goes by the
   // strongest digest type, or wants every algorithm, and refuses the domain.
@@ -153,13 +156,13 @@ function fitting(ds: CheckedDs, stand: Standing, signedOn?: string): DsResult {
 // panel signed it, in words.
 export function dsResult(ds: CheckedDs, servers: Servers, signed = false, signedOn?: string): DsResult {
   const stand = standing(servers);
-  const enter = signed ? { enter: whenToEnter(stand, signedOn) } : {};
+  const enter = signed ? { enter: whenToEnter(stand, servers, signedOn) } : {};
   switch (ds.state) {
     case "none": return signed
-      ? { tone: "neutral", label: "No DS record at the registrar yet", why: "The zone is signed, but nobody checks that until the registrar has its DS record.", next: whenToEnter(stand, signedOn), ...enter }
+      ? { tone: "neutral", label: "No DS record at the registrar yet", why: "The zone is signed, but nobody checks that until the registrar has its DS record.", next: whenToEnter(stand, servers, signedOn), ...enter }
       : { tone: "success", label: "No DS record at the registrar", why: "That is right for this zone, which is not signed with DNSSEC.", next: "" };
-    case "fits": return fitting(ds, stand, signedOn);
-    case "does_not_fit": return { tone: "danger", label: "The DS record at the registrar does not fit this zone", ...misfit(ds, stand, signed, signedOn), technical: recordsOf(ds), ...(signed ? { enter: "Do not enter the DS record below yet. First remove the one that is there, as said above." } : {}) };
+    case "fits": return fitting(ds, stand, servers, signedOn);
+    case "does_not_fit": return { tone: "danger", label: "The DS record at the registrar does not fit this zone", ...misfit(ds, stand, servers, signed, signedOn), technical: recordsOf(ds), ...(signed ? { enter: "Do not enter the DS record below yet. First remove the one that is there, as said above." } : {}) };
     case "not_checked": return { tone: "neutral", label: "The DS record could not be checked",
       why: ds.problem === "timeout" ? "DNS did not answer within a few seconds." : "This server could not tell whether the registrar has one.",
       next: "Check again in a minute, or look at the registrar yourself, often under DNSSEC.", technical: ds.technical, ...enter };

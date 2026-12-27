@@ -33,6 +33,26 @@ type fakeDNS struct {
 	failZone  error
 	failSign  error
 	failKeys  error
+	// transfers lists the zones Transfer was called for; failTransfer
+	// fails it for one zone ("*": every zone).
+	transfers    []string
+	failTransfer string
+}
+
+func (f *fakeDNS) Transfer(_ context.Context, name, kind, catalog string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	z, ok := f.zones[name]
+	if !ok || f.failTransfer == name || f.failTransfer == "*" {
+		return ErrUnavailable
+	}
+	f.transfers = append(f.transfers, name)
+	z.Kind, z.TransferKeys = kind, []string{dnsTransferKey}
+	if catalog != "" {
+		z.Catalog = catalog
+	}
+	f.zones[name] = z
+	return nil
 }
 
 func (f *fakeDNS) Zones(context.Context) ([]string, error) {

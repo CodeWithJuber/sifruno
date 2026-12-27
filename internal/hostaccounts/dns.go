@@ -227,6 +227,10 @@ type pdnsZone struct {
 	DNSSEC      bool        `json:"dnssec,omitempty"`
 	Nameservers []string    `json:"nameservers"`
 	RRSets      []pdnsRRSet `json:"rrsets"`
+	// Catalog and TransferKeys (TSIG-ALLOW-AXFR) are set only with a second
+	// name server (dns_second.go).
+	Catalog      string   `json:"catalog,omitempty"`
+	TransferKeys []string `json:"master_tsig_key_ids,omitempty"`
 }
 
 type pdnsRRSet struct {
@@ -256,6 +260,10 @@ type dnsSystem interface {
 	// SignZone signs the zone with a key PowerDNS makes, or stops and
 	// deletes its keys.
 	SignZone(ctx context.Context, name string, sign bool) error
+	// Transfer sets a zone's kind, the catalog it is listed in ("" leaves
+	// that as it is) and the one key a transfer of it takes. No record
+	// changes.
+	Transfer(ctx context.Context, name, kind, catalog string) error
 	// Keys lists the zone's keys, public parts only.
 	Keys(ctx context.Context, name string) ([]pdnsKey, error)
 }
@@ -698,7 +706,7 @@ func dnsStartNames(domain string, in EnableDNSInput, aliases []string) []string 
 
 // dnsNewZone is a new zone: its SOA (the first name server, hostmaster at
 // the domain, serial set by PowerDNS), NS, and A for each of dnsStartNames.
-func dnsNewZone(domain string, in EnableDNSInput, aliases []string) pdnsZone {
+func dnsNewZone(domain string, in EnableDNSInput, aliases []string, second DNSSecond) pdnsZone {
 	zone := domain + "."
 	ns1, ns2 := in.Nameservers[0]+".", in.Nameservers[1]+"."
 	set := func(name, typ string, contents ...string) pdnsRRSet {
@@ -716,7 +724,11 @@ func dnsNewZone(domain string, in EnableDNSInput, aliases []string) pdnsZone {
 		},
 	}
 	for _, name := range dnsStartNames(domain, in, aliases) {
-		z.RRSets = append(z.RRSets, set(name+".", "A", in.Address))
+		address := in.Address
+		if second.names(name, domain, slices.Concat(aliases, in.PanelHosts)) && slices.Contains(in.Nameservers, name) {
+			address = second.Address
+		}
+		z.RRSets = append(z.RRSets, set(name+".", "A", address))
 	}
 	return z
 }
@@ -725,8 +737,10 @@ func dnsNewZone(domain string, in EnableDNSInput, aliases []string) pdnsZone {
 // and none when it does already: the NS set (its time to live kept), the
 // SOA with only its first field changed (PowerDNS raises the serial it
 // holds), and an A record at address for a name server inside the zone that
-// has none. false for a zone whose SOA is not in the form a zone here has.
-func dnsNameserverSets(z pdnsZone, domain string, in DNSNameserversInput) ([]pdnsRRSet, bool) {
+// has none. The second name server's name gets that server's address, also
+// over another one. false for a zone whose SOA is not in the form a zone
+// here has.
+func dnsNameserverSets(z pdnsZone, domain string, in DNSNameserversInput, aliases []string, second DNSSecond) ([]pdnsRRSet, bool) {
 	zone := domain + "."
 	find := func(name, typ string) (pdnsRRSet, bool) {
 		i := slices.IndexFunc(z.RRSets, func(s pdnsRRSet) bool { return s.Name == name && s.Type == typ })
@@ -751,17 +765,23 @@ func dnsNameserverSets(z pdnsZone, domain string, in DNSNameserversInput) ([]pdn
 		return nil, false
 	}
 	var sets []pdnsRRSet
-	first, second := in.Nameservers[0]+".", in.Nameservers[1]+"."
+	first, other := in.Nameservers[0]+".", in.Nameservers[1]+"."
 	if fields[0] != first {
 		fields[0] = first
 		sets = append(sets, replace(soa, strings.Join(fields, " ")))
 	}
-	named := func(r pdnsRecord) bool { return !r.Disabled && (r.Content == first || r.Content == second) }
+	named := func(r pdnsRecord) bool { return !r.Disabled && (r.Content == first || r.Content == other) }
 	if ns, _ := find(zone, "NS"); len(ns.Records) != 2 || !named(ns.Records[0]) || !named(ns.Records[1]) || ns.Records[0].Content == ns.Records[1].Content {
-		sets = append(sets, replace(ns, first, second))
+		sets = append(sets, replace(ns, first, other))
 	}
 	for _, n := range in.Nameservers {
-		if a, has := find(n+".", "A"); !has && dnsUnder(n, domain) {
+		a, has := find(n+".", "A")
+		switch {
+		case second.names(n, domain, aliases):
+			if !has || len(a.Records) != 1 || a.Records[0].Content != second.Address {
+				sets = append(sets, replace(a, second.Address))
+			}
+		case !has && dnsUnder(n, domain):
 			sets = append(sets, replace(a, in.Address))
 		}
 	}
@@ -965,9 +985,12 @@ func (s *store) enableDNS(ctx context.Context, id string, in EnableDNSInput, act
 		return DNSZone{}, ErrDNSZoneTaken
 	}
 	event := DNSEvent{AccountID: id, Domain: domain, Action: "enabled", Actor: actor}
-	if err = s.dnsJournaled(event, func() error { return s.dns.CreateZone(work, dnsNewZone(domain, in, recordSiteDomains(r).Aliases)) }); err != nil {
+	if err = s.dnsJournaled(event, func() error {
+		return s.dns.CreateZone(work, dnsNewZone(domain, in, recordSiteDomains(r).Aliases, s.second))
+	}); err != nil {
 		return DNSZone{}, err
 	}
+	s.shareZone(work, domain+".")
 	return s.readDNSZone(work, r)
 }
 
@@ -1053,7 +1076,7 @@ func (s *store) setDNSNameservers(ctx context.Context, id string, in DNSNameserv
 	if err != nil {
 		return DNSZone{}, err
 	}
-	sets, ok := dnsNameserverSets(z, domain, in)
+	sets, ok := dnsNameserverSets(z, domain, in, recordSiteDomains(r).Aliases, s.second)
 	if !ok || !dnsZoneFits(z, domain, sets...) {
 		return DNSZone{}, ErrInvalid
 	}

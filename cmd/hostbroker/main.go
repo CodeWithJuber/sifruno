@@ -113,6 +113,8 @@ func restoredState(args []string, stdout, stderr io.Writer, check func(dir, home
 // features are the opt-ins that are not part of the pinned broker options.
 type features struct {
 	webPreview bool
+	// second is the second name server (--dns-second), zero without one.
+	second hostaccounts.DNSSecond
 	// web enables the web operation (--web-user names the user
 	// OpenLiteSpeed's workers run as).
 	web *hostaccounts.WebOptions
@@ -125,7 +127,7 @@ func serveBroker(ctx context.Context, opts hostaccounts.BrokerOptions, on featur
 			return hostwebpreview.New(hostwebpreview.BrokerProfile(opts), provider)
 		}
 	}
-	return hostaccounts.RunBrokerWithWeb(ctx, opts, factory, on.web)
+	return hostaccounts.RunBrokerWithDNSSecond(ctx, opts, factory, on.web, on.second)
 }
 
 func runWithServices(args []string, stdout, stderr io.Writer, probe func(context.Context) hostaccounts.HostPolicyReport, serve func(context.Context, hostaccounts.BrokerOptions) error) int {
@@ -188,6 +190,9 @@ func runWithPreviewServices(args []string, stdout, stderr io.Writer, probe func(
 	f.StringVar(&webUser, "web-user", "", "Enable the web operation; the user OpenLiteSpeed's workers run as, which reads public_html (`workerUser` in httpd_config.conf, or `user` without it)")
 	panelHost := f.String("panel-host", "", "The panel's --panel-host value; with --web-user, port 80 serves its DNS names for the panel's certificate challenges only")
 	webmailHost := f.String("webmail-host", "", "The mail server's own name, where webmail runs; with --web-user, ports 80 and 443 serve the installer's webmail vhost there")
+	var second hostaccounts.DNSSecond
+	f.StringVar(&second.Address, "dns-second", "", "The second name server's public IPv4 address; the zones are then listed for it in a catalog zone")
+	f.StringVar(&second.Name, "dns-second-name", "", "With --dns-second, the name server name that is the second server's own")
 	f.StringVar(&opts.StateDir, "state", "", "New dedicated root-only broker state")
 	f.StringVar(&opts.SocketPath, "socket", "", "Exclusive absolute Unix socket")
 	f.StringVar(&opts.HomesDir, "homes", "", "Dedicated managed home parent")
@@ -197,7 +202,11 @@ func runWithPreviewServices(args []string, stdout, stderr io.Writer, probe func(
 		return 2
 	}
 	opts.ControllerUID = uint32(*uid)
-	on := features{webPreview: webPreview}
+	if !second.Valid() {
+		fmt.Fprintln(stderr, "Invalid native broker configuration")
+		return 2
+	}
+	on := features{webPreview: webPreview, second: second}
 	panelHosts := panelDNSNames(*panelHost)
 	if ((*panelHost != "" || *webmailHost != "") && webUser == "") || !hostaccounts.ValidPanelHosts(panelHosts) || !hostaccounts.ValidWebmailHost(*webmailHost) {
 		fmt.Fprintln(stderr, "Invalid native broker configuration")

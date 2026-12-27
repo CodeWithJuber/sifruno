@@ -49,6 +49,10 @@ Sifruno for paying customers' sites yet.
   and the PowerDNS server, mailboxes and the Stalwart mail server,
   certificates, cron jobs, phpMyAdmin sign-on and database grants, where a
   customer's input could reach another customer or the server.
+- DNS zone transfers: with a second name server, a copy of a zone given
+  without the transfer key, from the server itself (websites share loopback)
+  or from outside, or a way to read that key without being root on either
+  server.
 - What arrives from outside and is read here: a Git repository, a DNS zone
   file, a cPanel, DirectAdmin or CyberPanel backup file, and the answers of an old
   server during a move, or what another panel answers to the Servers page.
@@ -59,6 +63,13 @@ Sifruno for paying customers' sites yet.
   the rules in [AI help](docs/installation.md#ai-help). A log line that
   persuades the model to suggest a change inside those rules is a known limit,
   not a vulnerability: a person still decides.
+- The terminal on a website's page: a shell for anyone but an admin's own
+  sign-in, as any user but that website's, or with more rights than the
+  website has; another sign-in that reads or types in it; one that goes on
+  after its end; what was typed kept anywhere; and output of a website's
+  program that does more in the panel than draw in the terminal. That the
+  website's own programs can read a terminal of the same website is a known
+  limit, which the page says.
 - Backups: a way to read, change or lose them, or the backup password, other
   than by being root on the server.
 - The installer and release build (`scripts/install/`): files or services left

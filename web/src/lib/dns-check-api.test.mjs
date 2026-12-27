@@ -271,3 +271,17 @@ test("the panel and the Go handler agree on the answer", () => {
   // The names it looks up are the card's (recordNames in dns-help.ts).
   assert.match(source, /www := "www\." \+ site\.Domain\n\tif !strings\.HasPrefix\(site\.Domain, "www\."\) && slices\.ContainsFunc\(site\.Aliases, func\(d WebsiteDomain\) bool \{ return d\.Name == www \}\)/);
 });
+
+test("the second name server's name is compared with that server's address, and worded so", async () => {
+  const there = { name: "ns2.host.test", state: "points_elsewhere", addresses: ["203.0.113.10"], point_to: "198.51.100.20" };
+  const { nameServersResult } = await import(dnsURL);
+  const { parseCheckedName } = api;
+  const name = parseCheckedName(there, "203.0.113.10");
+  assert.equal(name.second, "198.51.100.20");
+  const servers = { state: "points_here", expected: [there.name], found: [there.name], addresses: [name] };
+  const [astray] = nameServersResult(servers, "host.test", { type: "A", address: "203.0.113.10" }, true).astray;
+  assert.match(astray.what.map((part) => typeof part === "string" ? part : part.name).join(""), /not to the second name server\.$/);
+  assert.match(astray.next, /198\.51\.100\.20/);
+  assert.equal(parseCheckedName({ ...there, state: "points_here" }, "203.0.113.10"), undefined);
+  assert.ok(parseCheckedName({ ...there, state: "points_here", addresses: ["198.51.100.20"] }, "203.0.113.10"));
+});

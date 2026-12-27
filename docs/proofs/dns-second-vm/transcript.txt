@@ -1,0 +1,170 @@
+# A second name server
+# 2026-12-27T15:16:10Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+# first server 198.51.100.1 (the VM), second 198.51.100.20 (a container), name servers ns1.sna84570.proof.test and ns2.sna84570.proof.test
+
+## 1. Without the option, as a server is today
+PASS  SELinux is enforcing
+installed: openlitespeed-1.9.6-2.el9.x86_64
+installed: lsphp83-8.3.38-1.el9.x86_64
+installed: mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+installed: podman-5.8.5-6.el9_9.x86_64
+installed: httpd-2.4.62-18.el9_9.1.x86_64
+installed: pdns-5.1.8-1pdns.el9.x86_64
+installed: pdns-backend-lmdb-5.1.8-1pdns.el9.x86_64
+PowerDNS API key file: root 600 /etc/sifruno/pdns-api.key
+Dec 27 15:16:27 Loading '/usr/lib64/pdns/liblmdbbackend.so'
+PowerDNS answers DNS on port 53, and its API on 127.0.0.1:18053 takes the saved key
+PASS  no transfer key is made
+PASS  no zone is transferred to anyone
+PASS  the broker started
+PASS  A's zone has records
+PASS  ns2 has this server's address
+
+## 2. The installer with --dns-second
+installed: openlitespeed-1.9.6-2.el9.x86_64
+installed: lsphp83-8.3.38-1.el9.x86_64
+installed: mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+installed: podman-5.8.5-6.el9_9.x86_64
+installed: httpd-2.4.62-18.el9_9.1.x86_64
+installed: pdns-5.1.8-1pdns.el9.x86_64
+installed: pdns-backend-lmdb-5.1.8-1pdns.el9.x86_64
+PowerDNS API key file: root 600 /etc/sifruno/pdns-api.key
+Dec 27 15:17:08 Loading '/usr/lib64/pdns/liblmdbbackend.so'
+PowerDNS answers DNS on port 53, and its API on 127.0.0.1:18053 takes the saved key
+  changed: PowerDNS: /etc/pdns/pdns.conf replaced (backup: /etc/pdns/pdns.conf.bak-20261227-1516)
+  changed: DNS transfer key made: /etc/sifruno/dns-transfer.key (root, 0600)
+  changed: PowerDNS given the DNS transfer key
+    disable-axfr=no
+    allow-axfr-ips=
+    primary=yes
+    also-notify=198.51.100.20
+    only-notify=
+    xfr-cycle-interval=10
+PASS  the transfer key is root's, 0600
+PASS  it is not in PowerDNS's config
+PASS  nor in any process's arguments
+PASS  nor in the journal
+PASS  a website's user cannot read it
+PASS  a second run changes nothing
+PASS  and leaves PowerDNS running as it was
+
+## 3. The broker with the option brings the zones into line
+PASS  the broker started
+PASS  ns2 in A's zone has the second server's address: after 1 s
+  what differs in A's records:
+    < {"name": "ns2", "ttl": 3600, "type": "A", "values": ["198.51.100.1"]}
+    > {"name": "ns2", "ttl": 3600, "type": "A", "values": ["198.51.100.20"]}
+PASS  but for ns2's address A's records are as they were
+PASS  B's zone, which does not hold ns2, keeps its serial
+
+## 4. Transfers
+PASS  without the key: refused from loopback (which websites share)
+PASS  without the key: the list of zones is refused too
+PASS  with a wrong key: refused
+PASS  with the key: the zone is given
+
+## 5. nameserver.sh on the second machine
+PASS  the second machine booted: after 27 s
+  second machine: AlmaLinux release 9.9 (Chartreuse Bobcat), systemd-252-79.el9_9.4.alma.1.x86_64 firewalld-1.3.4-20.el9_8.noarch
+PASS  firewalld runs there
+PASS  on the Sifruno server itself it refuses
+PASS  without the key: refused on the server's own address
+PASS  without the key: the first server refuses the second machine
+WARNING: This server's clock is not synchronized.
+  Why: The transfer key signs with the time: with clocks more than five minutes apart, no zone is copied.
+  What to do: Turn time synchronization on: dnf install chrony, then systemctl enable --now chronyd.
+
+    Plan (dry run: none of this is done now)
+      1. Add PowerDNS 5.1's repository (and EPEL) and install pdns pdns-backend-lmdb and bind-utils
+      2. Write /etc/pdns/pdns.conf: a secondary of 198.51.100.1, no API, no zone given to anyone
+      3. Take the transfer key and follow the catalog zone catalog.sifruno.invalid
+      4. Open DNS (port 53) in firewalld, when it runs
+      5. Enable and start PowerDNS and sifruno-nameserver-keys.service, and check the list of zones arrived
+PASS  --dry-run installs nothing
+PASS  a first run with a wrong key fails, and says the list did not arrive
+    took the transfer key
+    ok: the list of zones arrived from 198.51.100.1: 2 zone(s). Each is copied within about a minute.
+PASS  the run with the right key after it works, and ends by having the list of zones
+  the first run took 43 s
+PASS  A's zone is on the second server, with the same serial: after 3 s
+PASS  B's too: after 1 s
+PASS  the second answers for ns2 with its own address
+PASS  a second run changes nothing
+PASS  and does not restart PowerDNS there
+PASS  both services are enabled
+PASS  firewalld allows dns there
+    udp 0.0.0.0:19387
+    udp 0.0.0.0:53
+    udp *:12898
+    udp [::]:53
+    tcp 0.0.0.0:53
+    tcp [::]:53
+PASS  the second has no API or web server: over TCP only DNS listens
+PASS  the second gives no zone away, without the key
+PASS  nor with it
+
+## 6. Changes reach the second server by themselves
+PASS  a new record: after 12 s
+PASS  a new zone: after 19 s
+PASS  the signed zone, the same key: after 6 s
+PASS  with signatures on the second server's answers
+PASS  a change to the signed zone: after 4 s
+PASS  signing turned off: after 4 s
+PASS  a removed zone is gone there too: after 5 s
+
+## 7. A restart of the second server
+PASS  the second machine booted: after 32 s
+PASS  after it, the second answers for A: after 3 s
+PASS  and takes the next change: after 1 s
+PASS  SELinux denied PowerDNS nothing on the first server
+PASS  the panel runs as sifpanel
+## 8. Server health in a browser
+PASS  in step: Second name server 198.51.100.20 In step on 2 websites' DNS zones · checked 3:36 PM
+PASS  in-step, light, fits at 1440 px
+PASS  in-step, dark, fits at 1440 px
+PASS  in-step, rtl, fits at 1440 px
+PASS  in-step, light, fits at 390 px
+PASS  in-step, dark, fits at 390 px
+PASS  in-step, rtl, fits at 390 px
+    PASS  the second lists D's zone: after 10 s
+    PASS  and has no copy of it
+      the domain the panel should name: snd84570.proof.test
+    snd84570.proof.test
+PASS  behind after a zone it cannot copy: Second name server 198.51.100.20 Behind on 1 website · checked 3:36 PM snd84570.proof.test A change takes up to a minute, or five after the second server was off. If this stays, run journalctl -u pdns on both servers and check that both clocks are synchronized.
+PASS  it names snd84570.proof.test
+PASS  behind, light, fits at 1440 px
+PASS  behind, dark, fits at 1440 px
+PASS  behind, rtl, fits at 1440 px
+PASS  behind, light, fits at 390 px
+PASS  behind, dark, fits at 390 px
+PASS  behind, rtl, fits at 390 px
+    PASS  D's zone arrives: after 5 s
+PASS  in step again: Second name server 198.51.100.20 In step on 3 websites' DNS zones · checked 3:37 PM
+    PASS  the first server goes on answering
+PASS  with the second server off: Second name server 198.51.100.20 Does not answer · checked 3:38 PM Only this server answers for your domains. Check that the second server runs and that UDP and TCP port 53 reach it.
+PASS  no-answer, light, fits at 1440 px
+PASS  no-answer, dark, fits at 1440 px
+PASS  no-answer, rtl, fits at 1440 px
+PASS  no-answer, light, fits at 390 px
+PASS  no-answer, dark, fits at 390 px
+PASS  no-answer, rtl, fits at 390 px
+PASS  the alert is raised, after 501 s
+    PASS  the second machine booted: after 17 s
+    PASS  the record changed while it was off arrives: after 1 s
+    PASS  the second answers again: after 2 s
+PASS  in step after it is back: Second name server 198.51.100.20 In step on 3 websites' DNS zones · checked 3:47 PM
+PASS  no errors in the browser
+26 passed, 0 failed
+
+## 9. Taking it away
+PASS  PowerDNS's config is byte for byte the one without the option
+PASS  the broker started
+PASS  the first server answers as before
+PASS  and gives no zone to anyone
+PASS  the second goes on answering its last copy, without the new record
+    Would stop PowerDNS and the key service, remove the packages pdns pdns-backend-lmdb, their config, the copies of the zones with the transfer key in /var/lib/pdns, and PowerDNS's repository.
+PASS  --remove --dry-run removes nothing
+    Complete!
+    Removed. This server no longer answers DNS. firewalld still allows the dns service: firewall-cmd --permanent --remove-service=dns && firewall-cmd --reload
+PASS  after --remove nothing listens on port 53 there
+PASS  PowerDNS, its copies and the key are gone

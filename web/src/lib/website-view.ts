@@ -135,8 +135,9 @@ export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "creat
 // can change them). A partly deleted website has no PHP settings left to
 // read, so a customer's login has no Settings tab on it, unless it is the
 // page being shown.
-export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId, readsPhpSettings = false): SiteTab[] {
-  return tabsFor("advanced", state, current, siteActions || (readsPhpSettings && state !== "partly_deleted"));
+// admin: an admin in its own view, who also has Terminal.
+export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId, readsPhpSettings = false, admin = false): SiteTab[] {
+  return tabsFor("advanced", state, current, siteActions || (readsPhpSettings && state !== "partly_deleted"), admin);
 }
 
 // Pending says the alias lacks coverage, not that an order is in progress.

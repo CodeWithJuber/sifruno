@@ -1729,6 +1729,81 @@ and reads nothing that a repository holds. Proof on the dev VM:
   owner cut short: an automatic deploy asks about it, and one by hand does
   when there are several.
 
+## Terminal
+
+`OpenTerminal` (`POST /v1/accounts/{id}/terminal`, input `columns` and
+`rows`, `Upgrade: sifruno-terminal`) opens a shell as a live website's own
+user, in its `public_html`. The caller chooses the account and the size,
+nothing else: there is no way to ask for another program, user or folder.
+Once the shell has started the broker answers 101 and the connection carries
+frames (`internal/termwire`: a kind, a length, at most 32 KiB): what is typed,
+a new size and "resume" from the panel; what is shown, "dropped" and one
+reason for the end from the broker. A refusal comes before that, as on every
+other route.
+
+- It is started as a site step is (`terminalRunArgs`): `systemd-run`, a
+  transient scope in `user-<uid>.slice` with the plan's task limit, setpriv's
+  drop with no_new_privs and no capability, then `env -i` and
+  `/usr/bin/bash`. The website's limits count for all that runs in it. It has
+  less than a cron job of the website has: with no_new_privs a setuid program
+  gives it nothing, so `sudo` and also `crontab` do not work.
+- The scope is `sifruno-terminal-<uid>-<random>.scope`, and
+  `RuntimeMaxSec` ends it a minute after the eight hours the broker gives it.
+- bash gets a pseudo-terminal from `/dev/ptmx` as its controlling terminal in
+  a session of its own. The terminal belongs to the website's user, mode
+  0600, as sshd leaves it. bash has it as its three standard files and no
+  other file of the broker's.
+- The whole environment is fixed: `HOME` is the website's, as in a cron job;
+  `PATH` is the website's PHP, then `/usr/local/bin:/usr/bin:/bin`; `wp` is a
+  bash function that runs the server's WP-CLI. A cron job has only
+  `/usr/bin:/bin`, where a server with OpenLiteSpeed has no `php` at all. The
+  umask is the broker's, 022, as a cron job has.
+- Nothing typed is kept. `HISTFILE` is empty and the MariaDB client and `less`
+  keep no history either: those files would be in the website's backups and
+  exports. The limit for a memory image (`RLIMIT_CORE`) is 0. Nothing typed or
+  shown reaches a log, an error or the journal. A person who sets `HISTFILE`
+  in `~/.bashrc` gets a history again.
+- **The website's own programs can read a terminal of the same website.**
+  They run as the same user: they can open its `/dev/pts` file, trace bash
+  with ptrace where `kernel.yama.ptrace_scope` is 0, and write the
+  `~/.bashrc` it starts with. A terminal that belonged to root would close the
+  first of these and not the others, and would break programs that open it by
+  name. So the page says that no server password belongs in it.
+
+Checked under the broker lock, which is then given back for as long as the
+terminal is open:
+
+- The account is active, has a live website and no unfinished operation, and
+  no WordPress install or restore writes into its home; user, group, home and
+  marker are checked as for a file operation. At most two terminals are open
+  for one website and six on the server (409 `terminal_limit`).
+- The terminal's place is taken before the lock is given back. A suspend or
+  delete that comes while the shell is still starting finds it and ends it.
+
+It ends when the shell ends, when the connection to the panel does, after
+eight hours, with a suspend or delete of the website, and when the broker
+stops. The broker hangs up, waits half a second, kills the shell and then
+everything left in the scope, a `nohup` job too. A suspend and a delete wait
+at most ten seconds for that and then go on: they end the user's processes
+themselves. A broker that was killed ends what its terminals left when it
+starts again.
+
+Once the shell has ended, nothing more is typed into the terminal, and the
+last of what was printed has three seconds in all to go out. Another program
+of the website, in no scope of the terminal, may still have its `/dev/pts`
+file open: it would read what is typed after `exit`, and could keep the
+terminal open for ever.
+
+One frame each way is all the broker holds. While the panel takes nothing,
+the shell waits to print more. When a program takes nothing of what is typed
+for five seconds, the broker throws away the rest and what the program had
+not read, and sends "dropped". From then on it throws away what is typed
+until "resume" comes: until then it is the rest of the same paste, which would
+go on in the middle of a line and run. The program itself goes on, and since
+the terminal is empty again, Ctrl+C reaches it. One case nobody is told of:
+while a command runs, Linux keeps 4,095 bytes of a line and cuts the rest of
+it, in every terminal.
+
 ## Backups
 
 Website backups go to an SFTP storage server with restic 0.20.0, which the

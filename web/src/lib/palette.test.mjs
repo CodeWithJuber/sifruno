@@ -174,14 +174,14 @@ test("every website tool opens a tab the website's page has, at a part that exis
   const commands = palette.adminToolCommands([shop], "shop");
   assert.deepEqual(commands, [], "a website's name alone is no tool");
   const all = tools.adminWebsiteTools.flatMap((t) => palette.adminToolCommands([shop], `shop ${t.label}`).filter((c) => c.id === `tool-${shop.account_id}-${t.id}`));
-  assert.deepEqual(all.map((c) => c.label.replace("shop.example.com › ", "")), ["Overview", "File manager", "Databases", "Domains and SSL", "Backups", "Cron jobs", "Logs", "Deploy from Git", "PHP version", "PHP settings", "Limits"]);
+  assert.deepEqual(all.map((c) => c.label.replace("shop.example.com › ", "")), ["Overview", "File manager", "Databases", "Domains and SSL", "Backups", "Cron jobs", "Logs", "Terminal", "Deploy from Git", "PHP version", "PHP settings", "Limits"]);
   for (const c of all) {
-    assert.match(c.to, /^\/websites\/sites\/a{32}(\/(domains|files|databases|backups|cron|logs|settings))?$/, c.label);
+    assert.match(c.to, /^\/websites\/sites\/a{32}(\/(domains|files|databases|backups|cron|logs|terminal|settings))?$/, c.label);
     assert.equal(sitePage.tabFromPath(c.to) !== undefined, true, c.label);
     assert.equal(c.href, undefined, `${c.label} stays in the panel`);
   }
   // The admin's tools are the tabs' tools and the Settings tab's parts; the Home's grid keeps its own list.
-  assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["overview", "files", "databases", "domains", "backups", "cron", "logs", "git", "php-version", "php-settings", "limits"]);
+  assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["overview", "files", "databases", "domains", "backups", "cron", "logs", "terminal", "git", "php-version", "php-settings", "limits"]);
   assert.ok(!tools.customerTools.some((t) => t.id === "php-settings"), "no new tile on the customer's Home");
 });
 

@@ -11,13 +11,14 @@ import { deletedSummary, getWebsite } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { loginsOfWebsite } from "@/lib/website-customers";
 import { headerFacts, websiteSections } from "@/lib/website-view";
+import { openRoute } from "@/lib/terminal-api";
 import { useShell } from "@/shell/context";
 import type { PageId } from "@/shell/pages";
 import { problemFrom, useAnnouncer, useRead } from "./state";
 import type { Problem } from "./state";
 
 // The shell's page for each tab.
-export const tabPages: Record<SiteTabId, PageId> = { overview: "website", domains: "site-domains", files: "site-files", databases: "site-databases", backups: "site-backups", cron: "site-cron", logs: "site-logs", settings: "site-settings" };
+export const tabPages: Record<SiteTabId, PageId> = { overview: "website", domains: "site-domains", files: "site-files", databases: "site-databases", backups: "site-backups", cron: "site-cron", logs: "site-logs", terminal: "site-terminal", settings: "site-settings" };
 
 // One website's page: the website, its usage and its backups (the header
 // shows all three on every tab), the sections it has for this login, whose
@@ -25,7 +26,7 @@ export const tabPages: Record<SiteTabId, PageId> = { overview: "website", domain
 // this page draws itself report the website's read to the shell; the others
 // report their own.
 
-const ownTabs: readonly SiteTabId[] = ["overview", "settings", "cron", "logs"];
+const ownTabs: readonly SiteTabId[] = ["overview", "settings", "cron", "logs", "terminal"];
 
 // One customer login that can open the website. off: the login is turned
 // off, so nobody can sign in with it now.
@@ -95,7 +96,7 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
     usage: usage.data, usageFailed: Boolean(usage.problem) && !usage.data, retryUsage: usage.retry,
     backups: backups.data, backupsFailed: Boolean(backups.problem) && !backups.data, backupsReading: backups.loading && !backups.data, retryBackups: backups.retry,
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],
-    sections: data ? websiteSections(data.state, siteActions, tab, readsPhpSettings) : [],
+    sections: data ? websiteSections(data.state, siteActions, tab, readsPhpSettings, !viewer.restricted && viewer.can(openRoute)) : [],
     customers,
     deleted, onDeleted, navigated, announcement, announcer,
   };

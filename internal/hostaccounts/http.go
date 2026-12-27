@@ -32,6 +32,10 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			// ".../files/delete" also ends like an account delete. Each runs
 			// the file helper as the account's user, on its own limit.
 			serveFiles(w, r, s)
+		case terminalRoutePattern.MatchString(r.URL.Path):
+			// A terminal in a website (terminal_http.go), which takes the
+			// connection over and ends with it.
+			serveTerminalRoute(w, r, s)
 		case exportRoute(r.URL.Path):
 			// A website as a cPanel backup file (http_export.go), before the
 			// account routes for the same reason: ".../export/delete".
@@ -1262,6 +1266,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "invalid", 400
 	case errors.Is(err, ErrBackupListBusy):
 		code, status = "backup_list_busy", 429
+	case errors.Is(err, ErrTerminalLimit):
+		code, status = "terminal_limit", 409
 	case errors.Is(err, ErrDeleteBusy):
 		code, status = "delete_busy", 409
 	case errors.Is(err, ErrDomainTaken):

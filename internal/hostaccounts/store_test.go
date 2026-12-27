@@ -129,6 +129,8 @@ type fakeNative struct {
 	siteTools *fakeSiteTools
 	// files is the file manager's state (files_fake_test.go).
 	files fakeFiles
+	// terminals models a website's terminals (terminal_fake_test.go).
+	terminals fakeTerminals
 }
 
 func (f *fakeNative) EndProcesses(_ context.Context, r record) error {

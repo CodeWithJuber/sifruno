@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { actorWords, canEdit, checkName, checkTtl, checkValues, customerIntro, defaultTtl, displayName, editableTypes, eventWords, keptWords, nameserverRepair, relativeName, zoneNameservers } from "@/lib/website-dns-api";
+import { actorWords, canEdit, checkName, checkTtl, checkValues, customerIntro, defaultTtl, displayName, editableTypes, eventWords, keptWords, nameserverAddress, nameserverRepair, relativeName, zoneNameservers } from "@/lib/website-dns-api";
 import type { DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
 import { DnsWords, useDnsCheck } from "@/components/dns-help";
 import { StatusLight } from "@/components/ui/status-light";
@@ -240,14 +240,14 @@ function NameserverRepair({ zone, busy, disabled, onRepair }: { zone: WebsiteDns
   if (!wrong) return null;
   const names = <span translate="no" className="font-mono wrap-anywhere">{zone.nameservers.join(" and ")}</span>;
   const elsewhere = wrong.elsewhere.map((ns) => <p key={ns.name} className="text-foreground wrap-anywhere" data-testid="nameserver-elsewhere" data-name={ns.name}>
-    <span translate="no" className="font-mono">{ns.name}</span> leads to <span translate="no" className="font-mono">{ns.values.join(", ")}</span>, not to this server (<span translate="no" className="font-mono">{zone.address}</span>). Unless that is another DNS server of yours, change its A record below: whoever runs that address answers for every domain that uses this name server.
+    <span translate="no" className="font-mono">{ns.name}</span> leads to <span translate="no" className="font-mono">{ns.values.join(", ")}</span>, not to {zone.second?.name === ns.name ? "the second name server" : "this server"} (<span translate="no" className="font-mono">{nameserverAddress(zone, ns.name)}</span>). Unless that is another DNS server of yours, change its A record below: whoever runs that address answers for every domain that uses this name server.
   </p>);
   if (!wrong.other && wrong.noAddress.length === 0) return <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm" data-testid="dns-nameservers-elsewhere">{elsewhere}</div>;
   return <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm" data-testid="dns-nameservers-differ">
     {elsewhere}
     {wrong.other
-      ? <p className="text-foreground">This zone was made with other name servers than this panel has now: {names}. Change the zone only when both names already lead to this server, then set them at the domain's registrar.</p>
-      : <p className="text-foreground"><span translate="no" className="font-mono wrap-anywhere">{wrong.noAddress.join(" and ")}</span> {wrong.noAddress.length === 1 ? "is a name in this zone with no address" : "are names in this zone with no address"}, so nobody can look this domain up. Adding it points {wrong.noAddress.length === 1 ? "the name" : "both names"} at <span translate="no" className="font-mono">{zone.address}</span>.</p>}
+      ? <p className="text-foreground">This zone was made with other name servers than this panel has now: {names}. Change the zone only when both names already lead {zone.second ? "to their servers" : "to this server"}, then set them at the domain's registrar.</p>
+      : <p className="text-foreground"><span translate="no" className="font-mono wrap-anywhere">{wrong.noAddress.join(" and ")}</span> {wrong.noAddress.length === 1 ? "is a name in this zone with no address" : "are names in this zone with no address"}, so nobody can look this domain up. Adding it points {wrong.noAddress.length === 1 ? "the name" : "both names"} at <span translate="no" className="font-mono">{[...new Set(wrong.noAddress.map((name) => nameserverAddress(zone, name)))].join(" and ")}</span>.</p>}
     <p className="text-muted-foreground">Only the zone's name servers change. Every other record stays as it is.</p>
     {!zone.ready && <p className="text-foreground" data-testid="dns-repair-not-ready">{zone.not_ready}</p>}
     <div><BusyButton variant="outline" busy={busy} busyLabel="Changing…" disabled={!zone.ready || disabled} onClick={onRepair} data-testid="repair-nameservers">{wrong.other ? "Use this panel's name servers" : "Add the missing address"}</BusyButton></div>

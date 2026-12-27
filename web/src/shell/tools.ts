@@ -1,4 +1,4 @@
-import { Archive, Clock, Code, Cpu, Database, ExternalLink, Folder, Gauge, GitBranch, Globe, LayoutDashboard, ScrollText, SlidersHorizontal, UserRound } from "lucide-react";
+import { Archive, Clock, Code, Cpu, Database, ExternalLink, Folder, Gauge, GitBranch, Globe, LayoutDashboard, ScrollText, SlidersHorizontal, SquareTerminal, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -71,7 +71,8 @@ export const customerTools: readonly Tool[] = [
 // websites/PhpSettingsSection.tsx phpSettingsAnchor, Limits is
 // lib/site-limits.ts limitsAnchor (palette.test.mjs holds them equal). Deploy
 // from Git is a part of the Files tab, websites/SiteGit.tsx gitAnchor. PHP
-// version is the tab's first part, so it opens the tab's top. A customer's
+// version is the tab's first part, so it opens the tab's top. Terminal is an
+// admin's own tab, so it is here and not among the customer's tools. A customer's
 // Settings tab shows its PHP settings, which it may change as far as an
 // admin allows; the PHP version and the limits are an admin's to change.
 export const phpSettingsSection = "php-settings";
@@ -79,6 +80,7 @@ export const limitsSection = "limits";
 export const gitSection = "git";
 
 export const websiteSettingsTools: readonly Tool[] = [
+  { id: "terminal", label: "Terminal", description: "A command line as the website's own user.", group: "advanced", icon: SquareTerminal, keywords: "terminal shell ssh command line console bash wp-cli composer", target: { kind: "tab", tab: "terminal" }, adminOnly: true },
   { id: "git", label: "Deploy from Git", description: "Put the files of a Git repository on the website.", group: "files", icon: GitBranch, keywords: "git github gitlab bitbucket repository branch push deploy key", target: { kind: "tab", tab: "files", section: gitSection } },
   { id: "php-version", label: "PHP version", description: "Change the PHP version the website runs.", group: "advanced", icon: Code, keywords: "php version change upgrade downgrade install", target: { kind: "tab", tab: "settings" }, adminOnly: true },
   { id: "php-settings", label: "PHP settings", description: "The limits PHP applies to each request to the website.", group: "advanced", icon: SlidersHorizontal,
@@ -250,7 +252,7 @@ export function shownCards<T extends { id: string }>(sites: readonly T[], picked
 // are lib/settings-sections.ts. `id` is the section element's id and the
 // address's hash (/settings#alerts), `heading` its heading's id.
 
-export type SettingsSectionId = "your-business" | "alerts" | "ai-help" | "customers-php" | "panel-address" | "ai-spending" | "other-settings";
+export type SettingsSectionId = "your-business" | "alerts" | "ai-help" | "customers-php" | "terminals" | "panel-address" | "ai-spending" | "other-settings";
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -270,6 +272,7 @@ export const settingsSections: readonly SettingsSection[] = [
   { id: "alerts", label: "Alerts", heading: "alerts-heading", keywords: "alert webhook notifications notify messages server checks email smtp outgoing mail", needs: "GET /api/v1/alerts" },
   { id: "ai-help", label: "AI help", heading: "ai-help-heading", keywords: "ai help explain error log claude anthropic model", needs: "GET /api/v1/ai-help" },
   { id: "customers-php", label: "What customers may change", heading: "customers-php-heading", keywords: "customers' php settings allow highest", needs: "GET /api/v1/websites/php-limits" },
+  { id: "terminals", label: "Terminals on websites", heading: "terminals-heading", keywords: "terminal shell ssh command line allow turn on", needs: "GET /api/v1/websites/terminals" },
   { id: "panel-address", label: "Panel address", heading: "panel-address-heading", keywords: "panel address host name domain https lets encrypt port 8443 url", needs: "GET /api/v1/settings/panel-address" },
   { id: "ai-spending", label: "AI spending", heading: "ai-spending-heading", keywords: "ai budget monthly limit cost paid" },
   { id: "other-settings", label: "Other settings", heading: "other-settings-heading", keywords: "more settings elsewhere" },

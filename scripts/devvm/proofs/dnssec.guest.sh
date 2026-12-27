@@ -93,8 +93,8 @@ until_after() {
 # be asked once in five seconds, and so may a stop, each by itself.
 dns_check() {
   until_after "$looked" 6
-  looked="$(date +%s)"
   call GET "$SITE/dns-check"
+  looked="$(date +%s)" # the panel counts from the end of a check
 }
 checked() {
   dns_check
@@ -102,8 +102,8 @@ checked() {
 }
 stopping() { # stopping unsign|disable [TYPED]
   until_after "$stopped" 6
-  stopped="$(date +%s)"
   change "$1" ${2:+"\"confirm_domain\":\"$2\""}
+  stopped="$(date +%s)"
 }
 marked() { answer "any(e.get('location') == 'body.confirm_domain' for e in d.get('errors') or [])"; }
 

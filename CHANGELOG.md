@@ -10,6 +10,13 @@
   to Claude (Anthropic) or another service that speaks the OpenAI chat format
   only when the admin presses **Send**. It only reads. The service key is new
   to the panel's state: needs human review.
+- Servers. An admin can see other Sifruno servers beside this one: whether
+  each answers, its version and whether an update waits, disk, memory, and one
+  list of all websites with what needs attention. It changes nothing on them,
+  and **Open** leads to each server's own panel. On the other server, make an
+  API token with the new **Look only** access, which reads that one thing and
+  is refused everywhere else. Needs human review: permissions and kept
+  credentials.
 
 ### Fixed
 

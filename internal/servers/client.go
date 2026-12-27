@@ -58,7 +58,7 @@ func problem(kind, technical string) *ServerProblem {
 	case "certificate":
 		p.What, p.Why, p.Next = "This server's certificate is not trusted", "It is self-signed, expired or made for another name, so the token was not sent.", "Give that panel a certificate from a public authority for this address (on that server: Settings, Panel address). The check cannot be turned off."
 	case "blocked":
-		p.What, p.Why, p.Next = "The panel does not connect to that address", "It leads to this server itself, a link-local or a cloud metadata address.", "Change the address to the other server's own."
+		p.What, p.Why, p.Next = "The panel does not connect to that address", "It leads to a loopback, link-local or cloud metadata address.", "Change the address to the other server's own."
 	case "redirect":
 		p.What, p.Why, p.Next = "This address sends visitors somewhere else", "The token is only ever sent to the address you saved, so the redirect was not followed.", "Change the address to the one your browser ends up at when you open that panel, and paste the token again."
 	case "token":

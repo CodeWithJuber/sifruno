@@ -72,6 +72,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Websites from the command line: list, create, follow the job, back up, restore, suspend, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
 | Customers from the command line: list, add, change their websites, a new setup link, turn off, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
 | AI help that only reads: a model you choose explains a website's error log, after you have read what is sent | Built. Off until an admin turns it on; no run saved yet, and none against a real service |
+| See your other Sifruno servers in one panel. It shows them; it changes nothing there | Built. No run saved yet |
 
 ## Waiting for a decision
 
@@ -80,7 +81,6 @@ Each of these needs the maintainer's yes before work starts, because it adds a p
 - **A second name server**, so that a zone does not hang on one machine.
 - **Containers for each customer**, for apps in other languages.
 - **An app store.**
-- **Several servers in one panel.**
 - **AI that acts on the server.**
 - **A terminal in the browser.**
 

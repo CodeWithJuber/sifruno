@@ -27,6 +27,8 @@ Without `--panel-host` the panel answers on `127.0.0.1:8080` only. With it, it a
 
 Webmail has an address of its own too: the mail server's name, on ports 80 and 443 with the mail server's certificate, served by OpenLiteSpeed beside the websites. It signs in to Stalwart as the mailbox, with the password the person typed, and has no key of Sifruno's. When the mail server's name is also a name of the panel's, webmail stays off, because a browser would send it the panel's cookies.
 
+The panel makes connections of its own only to what an admin set up: Let's Encrypt, GitHub for the latest release, the alert webhook, the email server, and the other Sifruno servers of the **Servers** page. To those it sends one `GET /api/v1/look` each, over HTTPS with a checked certificate, while the page is open ([`internal/servers`](../internal/servers/)).
+
 ## The way of a change
 
 ![A change passes three checks in the panel and a fourth in the root broker before one fixed action runs, and Activity records it](diagrams/change-request.svg)
@@ -72,6 +74,7 @@ Read from its routes. Each takes typed values, never a command:
 | API token "Websites only" | The calls a billing module makes: list, make, suspend, resume, resize and delete websites | An admin |
 | API token "Websites and client sign-in" | The same, and a sign-in link for a website's customer | An admin |
 | API token "Full admin access" | The hosting parts of the API. Not: sessions, logins, settings, backup storage, restores, moves, Git, or changing a website's files | An admin |
+| API token "Look only" | One reading for another Sifruno's Servers page: name, version, disk, memory, and each website's domain and state. Nothing else | An admin |
 
 The access key opens the panel on the server itself only: for the first admin, and to get back in. An admin can view the panel as a customer; it then has that customer's rights, and Activity names both.
 
@@ -104,7 +107,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `php-limits/`, `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `servers/` (other servers and their tokens), `php-limits/`, `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |

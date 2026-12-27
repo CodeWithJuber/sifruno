@@ -51,7 +51,7 @@ Sifruno for paying customers' sites yet.
   customer's input could reach another customer or the server.
 - What arrives from outside and is read here: a Git repository, a DNS zone
   file, a cPanel, DirectAdmin or CyberPanel backup file, and the answers of an old
-  server during a move.
+  server during a move, or what another panel answers to the Servers page.
 - Backups: a way to read, change or lose them, or the backup password, other
   than by being root on the server.
 - The installer and release build (`scripts/install/`): files or services left

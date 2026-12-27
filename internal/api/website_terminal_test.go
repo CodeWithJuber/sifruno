@@ -243,7 +243,9 @@ func TestTerminalStreamsPastTheListenersLimits(t *testing.T) {
 				roots := x509.NewCertPool()
 				roots.AddCert(server.Certificate())
 				transport := &http.Transport{ForceAttemptHTTP2: c.two, TLSClientConfig: &tls.Config{RootCAs: roots, ServerName: "example.com"},
-					DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return new(net.Dialer).DialContext(ctx, "tcp", address) }}
+					DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+						return new(net.Dialer).DialContext(ctx, "tcp", address)
+					}}
 				defer transport.CloseIdleConnections()
 				p.client = &http.Client{Transport: transport}
 			} else {

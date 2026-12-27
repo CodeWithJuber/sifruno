@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+This is a Phase 1 test release. Before hosting paying customers, the changes
+below marked "Needs human review" need it, and website moves need testing on
+HostLelo's own cPanel servers. [The roadmap](docs/roadmap.md) says what each
+part's saved run shows and what it does not.
+
+New for people who run a server: webmail, websites and customers from the
+command line, resellers who make websites themselves, and moves from
+DirectAdmin and CyberPanel backup files.
+
+Before you update:
+
+- A server with email gets webmail at the mail server's own name, on ports 80
+  and 443, unless that name is also one of the panel's. There is no option to
+  leave it out; `docs/installation.md` says how to close it. If Cloudflare
+  holds that name's DNS, its record must be "DNS only".
+- An older release does not start while a reseller may make websites, and it
+  cannot read a move from a DirectAdmin or CyberPanel backup file.
+  `docs/installation.md` says what to do before going back.
+
 ### Added
 
 - Webmail. A server with email (`--email`) has Roundcube at the mail server's

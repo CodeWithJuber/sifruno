@@ -327,8 +327,10 @@ try {
   await a.page.keyboard.press("Enter");
   check("Paste pastes", await sees(a.page, /^pasted-42$/m));
   // A copied text that ends the paste in its middle, for a shell that is told
-  // where a paste begins and ends, as this one is.
+  // where a paste begins and ends, as this one is. It is told so at its prompt
+  // only, not while clear runs.
   await a.page.keyboard.type("clear\n");
+  await sees(a.page, /^[^\n]*\$\s*$/);
   await a.page.evaluate(() => navigator.clipboard.writeText("echo one\x1b[201~\necho escaped-$((6*7))\n"));
   await a.page.getByTestId("terminal-paste").click();
   const whole = await sees(a.page, /echo one\[201~\s+echo escaped-/);

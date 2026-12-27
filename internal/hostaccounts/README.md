@@ -2343,6 +2343,36 @@ right to them. The read then has `forwarders_off`, `forwarder-set` and
 `forwarder-delete` answer 409 `forwarders_off`, and everything else works. The
 next run of `install.sh` adds the right and keeps the key.
 
+### Webmail
+
+Webmail is Roundcube at the mail server's own name, `https://MAIL_HOST/`. The
+installer puts it there, with its own PHP, system user (`sifwebmail`) and
+vhost (`sifruno_webmail`); `--webmail-host NAME`, which needs `--web-user`,
+tells the broker, which does three things for it (`webmail.go`,
+`webmail_linux.go`):
+
+- Its listeners on ports 80 and 443 map NAME to that vhost
+  (`olsweb.Server.WebmailHost`), as long as `httpd_config.conf` includes
+  `conf/sifruno-webmail.conf`. A website that already has the name, or its
+  www. form, keeps it; no new website and no alias gets it, since people type
+  their mail passwords there.
+- `/etc/sifruno/webmail/mail-cert.pem` holds the public certificates of
+  `/etc/stalwart/tls/mail.pem`, never its key: webmail talks only to a mail
+  server that shows exactly that certificate. `webmailFollower` writes it at
+  start and once Stalwart confirmed a new one, then has OpenLiteSpeed restart
+  gracefully, since webmail shows the same certificate to browsers. It looks
+  again every hour, and every minute while something of that failed.
+- What webmail keeps of an address (contacts, settings, open sessions) goes
+  with the mailbox. The broker runs one fixed command as `sifwebmail`, with no
+  other group, an empty environment and the address on its input:
+  `/usr/local/lsws/lsphp83/bin/php
+  /usr/local/lib/sifruno/webmail/sifruno/forget.php`, for at most 20 seconds.
+  It runs before a mailbox is made, here or by a move: when it fails, no
+  mailbox is made (503 `webmail_data`), as its new owner could find the last
+  one's contacts. And it runs after a mailbox is deleted or email is turned
+  off: when that fails, the deletion stands, the log says so, and the data
+  goes before the address is used again.
+
 ### Mailboxes from the old server
 
 A website that came from a cPanel server (Migration, below) can have its old mailboxes here with the passwords people already have

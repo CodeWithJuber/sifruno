@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -97,7 +98,7 @@ func (s *store) setSiteDomains(ctx context.Context, id string, in SiteDomainsInp
 		return SiteDomainsResult{}, ErrConflict
 	}
 	for _, alias := range want.Aliases {
-		if domainTaken(items, id, alias) {
+		if domainTaken(items, id, alias) || (s.webmailName(alias) && !slices.Contains(recordSiteDomains(r).Aliases, alias)) {
 			return SiteDomainsResult{}, ErrDomainTaken
 		}
 	}

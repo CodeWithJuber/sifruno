@@ -77,6 +77,8 @@ type linuxSystem struct {
 	// panelHosts are WebOptions.PanelHosts: every render maps them to the
 	// challenge-only vhost.
 	panelHosts []string
+	// webmailHost is WebOptions.WebmailHost.
+	webmailHost string
 	// webUser and webGroup are OpenLiteSpeed's user and its primary group,
 	// which the challenge-only vhost names.
 	webUser, webGroup string

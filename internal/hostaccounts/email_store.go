@@ -717,6 +717,7 @@ func (s *store) disableEmail(ctx context.Context, id string, in DisableEmailInpu
 	}
 	if !hosted {
 		// A broker stopped after the removal left the record.
+		s.webmailForget(work, "@"+domain)
 		s.mailMoveForget(id, domain, "")
 		if s.removeEmailAllowance(id) != nil {
 			return EmailDomain{}, ErrUnavailable
@@ -727,6 +728,7 @@ func (s *store) disableEmail(ctx context.Context, id string, in DisableEmailInpu
 	if err = s.emailJournaled(event, func() error { return s.destroyMailDomain(work, d) }); err != nil {
 		return EmailDomain{}, err
 	}
+	s.webmailForget(work, "@"+domain)
 	s.mailMoveForget(id, domain, "")
 	if s.removeEmailAllowance(id) != nil {
 		return EmailDomain{}, ErrUnavailable
@@ -820,6 +822,9 @@ func (s *store) createMailbox(ctx context.Context, id string, in CreateMailboxIn
 	}
 	if !ok || mailboxTotalMB(boxes)+uint64(in.QuotaMB) > uint64(allowance) {
 		return EmailDomain{}, ErrEmailAllowance
+	}
+	if err = s.webmailClean(work, in.Name+"@"+r.Account.Domain); err != nil {
+		return EmailDomain{}, err
 	}
 	// One of this name that a move made is gone.
 	s.mailMoveForget(id, r.Account.Domain, in.Name)
@@ -916,6 +921,7 @@ func (s *store) deleteMailbox(ctx context.Context, id string, in DeleteMailboxIn
 	if err = s.emailJournaled(event, func() error { return s.mail.DestroyAccounts(work, []string{m.boxes[i].ID}) }); err != nil {
 		return EmailDomain{}, err
 	}
+	s.webmailForget(work, in.Name+"@"+r.Account.Domain)
 	s.mailMoveForget(id, r.Account.Domain, in.Name)
 	return s.readEmail(work, r)
 }

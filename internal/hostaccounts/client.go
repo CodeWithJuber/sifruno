@@ -789,6 +789,8 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return mailboxError(ErrMailboxTaken, failure.Mailbox)
 		case "mailbox_not_found":
 			return ErrMailboxNotFound
+		case "webmail_data":
+			return mailboxError(ErrWebmailData, failure.Mailbox)
 		case "forwarder_taken":
 			return mailboxError(ErrForwarderTaken, failure.Mailbox)
 		case "forwarder_not_found":

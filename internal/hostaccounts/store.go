@@ -292,6 +292,11 @@ type store struct {
 	// mailTLS is the mail host's certificate (mail_certificate.go; nil system:
 	// off).
 	mailTLS mailTLSState
+	// webmail is webmail's data and certificate (webmail.go; nil: off).
+	// webmailWake says that the mail host's certificate changed (nil: none
+	// follows it).
+	webmail     webmailSystem
+	webmailWake func()
 	// mail is Stalwart's management API (email_store.go; nil: off; the
 	// broker always sets it). emailMu lets one email change run at a time,
 	// outside mu. A delete holds dnsMu, then emailMu, then mu; nothing
@@ -1570,7 +1575,7 @@ func (s *store) create(ctx context.Context, in CreateInput, actor string) (Accou
 	}
 	// A domain may belong to one account only: another's alias, or the www.
 	// form of another's domain, which OpenLiteSpeed maps as the same name.
-	if domainTaken(items, "", in.Domain) {
+	if domainTaken(items, "", in.Domain) || s.webmailName(in.Domain) {
 		return Account{}, ErrConflict
 	}
 	uid, gid, err := s.native.Plan(ctx, in.Username)

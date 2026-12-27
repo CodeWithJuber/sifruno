@@ -707,6 +707,11 @@ func (s *store) bringMailbox(ctx context.Context, m mailState, move *mailMoveRec
 	event := EmailEvent{AccountID: move.AccountID, Domain: m.domain.Name, Action: "mailbox_created", Mailbox: pick.Name, SizeMB: pick.SizeMB, Actor: move.Actor}
 	before := slices.Clone(move.Mailboxes)
 	i := move.index(pick.Name)
+	if i < 0 || move.Mailboxes[i].MailID == "" {
+		if err := s.webmailClean(work, address); err != nil {
+			return err
+		}
+	}
 	if i >= 0 {
 		// The mailbox of a stopped try: its size may be another now.
 		id := move.Mailboxes[i].MailID

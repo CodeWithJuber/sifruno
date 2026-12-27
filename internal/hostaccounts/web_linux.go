@@ -51,7 +51,9 @@ const (
 	// The installer adds this line to httpd_config.conf; the broker only
 	// checks for it and never edits the server-wide file.
 	olsInclude = "include " + olsweb.ServerRoot + "/" + olsweb.ServerConfigPath
-	maxOLSFile = 1 << 20
+	// And this one for webmail's vhost.
+	olsWebmailInclude = "include " + olsweb.ServerRoot + "/" + olsweb.WebmailConfigPath
+	maxOLSFile        = 1 << 20
 )
 
 var webUtilities = []string{xfsQuota, olsBinary, systemctl}
@@ -70,10 +72,10 @@ const (
 
 // enableWeb admits the web tools and resolves the OpenLiteSpeed user.
 func (n *linuxSystem) enableWeb(web *WebOptions) error {
-	if !ValidPanelHosts(web.PanelHosts) {
+	if !ValidPanelHosts(web.PanelHosts) || !ValidWebmailHost(web.WebmailHost) {
 		return ErrInvalid
 	}
-	n.panelHosts = slices.Clone(web.PanelHosts)
+	n.panelHosts, n.webmailHost = slices.Clone(web.PanelHosts), web.WebmailHost
 	for _, p := range webUtilities {
 		info, e := trustedFile(p, false)
 		if e != nil || info.Mode().Perm()&0111 == 0 {
@@ -398,10 +400,14 @@ func userQuotaOn(out []byte) bool {
 	return accounting && enforcement
 }
 
-func includesSifruno(main []byte) bool {
+func includesSifruno(main []byte) bool { return includesLine(main, olsInclude) }
+
+// includesLine is whether a line of httpd_config.conf is include, however it
+// is spaced.
+func includesLine(main []byte, include string) bool {
 	sc := bufio.NewScanner(bytes.NewReader(main))
 	for sc.Scan() {
-		if strings.Join(strings.Fields(sc.Text()), " ") == olsInclude {
+		if strings.Join(strings.Fields(sc.Text()), " ") == include {
 			return true
 		}
 	}
@@ -615,19 +621,8 @@ func (n *linuxSystem) configDirSafe(uid, gid int, mode os.FileMode) bool {
 // returns the vhosts whose config bytes changed, so the test can tell this change's
 // problems from a tenant's. On an error the caller restores t.
 func (n *linuxSystem) writeSites(t *configTxn, sites []olsweb.Site) (map[string]bool, error) {
-	server := webServer(sites)
-	server.ChallengeHosts, server.ChallengeUser, server.ChallengeGroup = n.panelHosts, n.webUser, n.webGroup
-	files, e := olsweb.Render(server)
-	if e != nil {
-		return nil, ErrWebRejected
-	}
 	changed := map[string]bool{}
 	fail := func(err error) (map[string]bool, error) { return nil, err }
-	if anyCertificate(sites) {
-		if e := n.ensureListenerCertificate(t); e != nil {
-			return fail(e)
-		}
-	}
 	root, e := openRootDir(olsweb.ServerRoot)
 	if e != nil {
 		return fail(ErrUnavailable)
@@ -650,6 +645,22 @@ func (n *linuxSystem) writeSites(t *configTxn, sites []olsweb.Site) (map[string]
 	main, _, ok, e := readAt(conf, "httpd_config.conf")
 	if e != nil || !ok || !includesSifruno(main) {
 		return fail(ErrWebRejected)
+	}
+	server := webServer(sites)
+	server.ChallengeHosts, server.ChallengeUser, server.ChallengeGroup = n.panelHosts, n.webUser, n.webGroup
+	// Webmail's name is mapped only while its vhost is in the config: a map
+	// line to a vhost that is not there would fail every website's change.
+	if includesLine(main, olsWebmailInclude) {
+		server.WebmailHost = n.webmailHost
+	}
+	files, e := olsweb.Render(server)
+	if e != nil {
+		return fail(ErrWebRejected)
+	}
+	if anyCertificate(sites) || server.WebmailHost != "" {
+		if e := n.ensureListenerCertificate(t); e != nil {
+			return fail(e)
+		}
 	}
 	logs, e := openDirectoryAt(int(root.Fd()), "logs")
 	if e != nil {

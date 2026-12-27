@@ -1192,6 +1192,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "mailbox_taken", 409
 	case errors.Is(err, ErrMailboxNotFound):
 		code, status = "mailbox_not_found", 404
+	case errors.Is(err, ErrWebmailData):
+		code, status = "webmail_data", 503
 	case errors.Is(err, ErrForwarderTaken):
 		code, status = "forwarder_taken", 409
 	case errors.Is(err, ErrForwarderNotFound):

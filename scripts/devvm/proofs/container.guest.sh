@@ -16,6 +16,8 @@
 #   container.guest.sh kill UID                 end everything of the website at once
 #   container.guest.sh hold UID                 a program of the website's own holds its
 #                                               other processes and never lets go
+#   container.guest.sh older ACCOUNT            the web server's config without the app, as an
+#                                               older release writes it
 #   container.guest.sh left UID                 what is left of the app
 set -uo pipefail
 
@@ -213,6 +215,12 @@ PY
     as "$2" setsid nohup python3 -I /run/container-hold.py > /run/container-hold.out 2>&1 < /dev/null &
     for _ in $(seq 1 60); do [ -s /run/container-hold.out ] && break; sleep 1; done
     cat /run/container-hold.out
+    ;;
+  older)
+    # Such a release knows no apps, so its config does not send the domain to
+    # one. Here the app is moved away from / and the web server reads that.
+    file="$LSWS/conf/vhosts/sifruno-u${2:0:31}/vhconf.conf"
+    sed -i -E 's#^(context|websocket) / \{$#\1 /moved-away/ {#' "$file" && kill -USR1 "$(cat /run/openlitespeed.pid)" && grep -c '^[a-z]* /moved-away/ {' "$file"
     ;;
   left)
     uid="$2"

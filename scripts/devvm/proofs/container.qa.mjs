@@ -374,7 +374,10 @@ try {
   console.log(inGuest("reboot").trimEnd().replace(/^/gm, "  "));
   const back = await serves(`https://${domain}/`, /"version":"two"/, 15 * 60_000);
   check("after a restart of the server the app is back, before the panel or its helper runs", back.ok && Number(json(back.out).started) > Number(beforeRestart) && inGuest("broker-runs").trim() === "no", back.out.slice(0, 200));
+  // What going back to an older release and forward again leaves behind.
+  check("a web server config without the app, as an older release writes it, takes the domain away from it", inGuest("older", site.account_id).trim() === "2" && (await serves(`https://${domain}/`, /^(?![\s\S]*"version")[\s\S]*status [234]\d\d/)).ok);
   console.log(inGuest("panel").trimEnd().replace(/^/gm, "  "));
+  check("with this release's helper back the domain is the app's again, and the app went on", Number(json((await serves(`https://${domain}/`, /"version":"two"/)).out).started) === Number(json(back.out).started));
 
   step("12. Back to PHP, and a deleted website");
   // The panel keeps its sessions over a restart.

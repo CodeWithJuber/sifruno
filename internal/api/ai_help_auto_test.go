@@ -1182,3 +1182,38 @@ func TestAIHelpAutomaticPutBackWithLessMemory(t *testing.T) {
 	r.putBack("post_max_size")
 	r.has("memory_limit=256M")
 }
+
+func TestAIHelpAutomaticPutBackIsNotOfferedWhenItCannotBe(t *testing.T) {
+	r := newAutoRig(t)
+	r.broker.panel[r.id] = []olsweb.PHPSetting{{Name: "post_max_size", Value: "8M"}}
+	r.reply = func(tag string) string { return tag + " post_max_size 64M" }
+	r.turnOn(r.id, map[string]string{"post_max_size": "128M"})
+	r.log(r.id, postHit)
+	r.round()
+	r.want("raised", 1, 1)
+	raisedNote := func() WebsitePHPRaised {
+		t.Helper()
+		page := r.page(r.id)
+		if len(page.RaisedByAI) != 1 {
+			t.Fatalf("%+v", page.RaisedByAI)
+		}
+		return page.RaisedByAI[0]
+	}
+	if n := raisedNote(); !n.CanPutBack || len(n.PutBack) != 1 {
+		t.Fatalf("before the upload is changed: %+v", n)
+	}
+	r.save(200, "post_max_size=64M", "upload_max_filesize=32M")
+	if n := raisedNote(); n.CanPutBack || len(n.PutBack) != 0 {
+		t.Fatalf("a set the account service refuses is offered: %+v", n)
+	}
+	page := r.do("GET", "/api/v1/websites/sites/"+r.id+"/php-settings", nil, 200)
+	for _, words := range []string{"cannot be put back", "post_max_size must be at least upload_max_filesize (32M)", "Change it in the PHP settings instead."} {
+		if !strings.Contains(page, words) {
+			t.Fatalf("the note does not say %q: %s", words, page)
+		}
+	}
+	// Possible again, it is offered again.
+	r.save(200, "post_max_size=64M", "upload_max_filesize=4M")
+	r.putBack("post_max_size")
+	r.has("post_max_size=8M", "upload_max_filesize=4M")
+}

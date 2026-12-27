@@ -348,7 +348,7 @@ test("the routes the section is gated on are the server's, and a customer may us
 });
 
 test("a limit AI help raised says from what, to what and why, and what puts it back", () => {
-  const raised = { name: "memory_limit", from: "128M", to: "256M", at: "2026-12-27T10:00:00Z", because: "Allowed memory size of 134217728 bytes exhausted", also: "", can_put_back: true, put_back: [{ name: "max_input_vars", value: "3000" }] };
+  const raised = { name: "memory_limit", from: "128M", to: "256M", at: "2026-12-27T10:00:00Z", because: "Allowed memory size of 134217728 bytes exhausted", also: "", can_put_back: true, no_way_back: "", put_back: [{ name: "max_input_vars", value: "3000" }] };
   assert.deepEqual(api.parsePhpSettings(answer({ raised_by_ai: [raised] })).raised_by_ai, [raised]);
   assert.equal(`${api.raisedLead(raised)} on X, ${api.raisedWhy(raised)}`, "AI help raised memory_limit from 128M to 256M on X, because the log said “Allowed memory size of 134217728 bytes exhausted”.");
   assert.match(api.putBackSentence("bakery.example.com", raised), /^Put back: memory_limit of bakery\.example\.com is 128M again\./);
@@ -358,7 +358,10 @@ test("a limit AI help raised says from what, to what and why, and what puts it b
   const also = "memory_limit was saved as 512M, more than this website's memory.";
   assert.deepEqual(api.parsePhpSettings(answer({ raised_by_ai: [{ ...raised, also }] })).raised_by_ai, [{ ...raised, also }]);
   assert.deepEqual(api.parsePhpSettings(answer({ raised_by_ai: [{ ...raised, also: undefined }] })).raised_by_ai, [raised]);
-  for (const bad of [undefined, {}, [{ ...raised, name: "disable_functions" }], [{ ...raised, to: "a lot" }], [{ ...raised, at: "then" }], [{ ...raised, put_back: [{ name: "x", value: "1" }] }], [raised, raised], [{ ...raised, can_put_back: undefined }], [{ ...raised, also: 1 }]]) {
+  // Another setting stands in the way of putting it back: why, and no set.
+  const stuck = { ...raised, can_put_back: false, no_way_back: "This raise cannot be put back by itself any more: x.", put_back: [] };
+  assert.deepEqual(api.parsePhpSettings(answer({ raised_by_ai: [stuck] })).raised_by_ai, [stuck]);
+  for (const bad of [undefined, {}, [{ ...raised, name: "disable_functions" }], [{ ...raised, to: "a lot" }], [{ ...raised, at: "then" }], [{ ...raised, put_back: [{ name: "x", value: "1" }] }], [raised, raised], [{ ...raised, can_put_back: undefined }], [{ ...raised, also: 1 }], [{ ...raised, no_way_back: "x".repeat(401) }]]) {
     assert.equal(api.parsePhpSettings(answer({ raised_by_ai: bad })), undefined, JSON.stringify(bad));
   }
 });

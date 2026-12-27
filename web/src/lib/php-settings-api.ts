@@ -40,8 +40,9 @@ export interface PhpSettings {
 export interface PhpSettingInput { name: PhpSettingName; value: string }
 // because is what PHP wrote in the website's log; also says what else was
 // saved with it, "" when nothing was. put_back is the whole set that undoes
-// it, for a session that may (can_put_back): an admin's own.
-export interface RaisedByAI { name: PhpSettingName; from: string; to: string; at: string; because: string; also: string; can_put_back: boolean; put_back: PhpSettingInput[] }
+// it, for a session that may (can_put_back): an admin's own. no_way_back says
+// why such a session cannot any more, "" when it can.
+export interface RaisedByAI { name: PhpSettingName; from: string; to: string; at: string; because: string; also: string; can_put_back: boolean; no_way_back: string; put_back: PhpSettingInput[] }
 
 export const phpSettingsRoutes = {
   read: "GET /api/v1/websites/sites/{account_id}/php-settings",
@@ -315,15 +316,18 @@ function parseSetting(v: unknown): PhpSetting | undefined {
 // A value of one of the six in its own form.
 const sixValue = (name: PhpSettingName, value: unknown): value is string => text(value) && (ruleOf(name).kind === "size" ? sizeKiB(value, storedSize) !== undefined : wholeNumber.test(value));
 
+// A sentence of the server's that may be left out.
+const sentence = (v: unknown): v is string | undefined => v === undefined || (text(v) && v.length <= 400);
+
 function parseRaised(v: unknown): RaisedByAI | undefined {
   if (!object(v) || !isPhpSettingName(v.name) || !sixValue(v.name, v.from) || !sixValue(v.name, v.to)) return undefined;
-  if (!text(v.at) || Number.isNaN(Date.parse(v.at)) || !text(v.because) || v.because.length > 200 || (v.also !== undefined && (!text(v.also) || v.also.length > 400)) || typeof v.can_put_back !== "boolean" || !Array.isArray(v.put_back)) return undefined;
+  if (!text(v.at) || Number.isNaN(Date.parse(v.at)) || !text(v.because) || v.because.length > 200 || !sentence(v.also) || !sentence(v.no_way_back) || typeof v.can_put_back !== "boolean" || !Array.isArray(v.put_back)) return undefined;
   const put_back: PhpSettingInput[] = [];
   for (const item of v.put_back) {
     if (!object(item) || !isPhpSettingName(item.name) || !sixValue(item.name, item.value) || put_back.some((s) => s.name === item.name)) return undefined;
     put_back.push({ name: item.name, value: item.value });
   }
-  return { name: v.name, from: v.from, to: v.to, at: v.at, because: v.because, also: v.also ?? "", can_put_back: v.can_put_back, put_back };
+  return { name: v.name, from: v.from, to: v.to, at: v.at, because: v.because, also: v.also ?? "", can_put_back: v.can_put_back, no_way_back: v.no_way_back ?? "", put_back };
 }
 
 export function parsePhpSettings(v: unknown): PhpSettings | undefined {

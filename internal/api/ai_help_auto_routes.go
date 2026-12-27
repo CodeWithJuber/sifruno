@@ -313,7 +313,8 @@ type WebsitePHPRaised struct {
 	At         string                   `json:"at" doc:"RFC 3339."`
 	Because    string                   `json:"because" doc:"What PHP wrote in the website's error log."`
 	Also       string                   `json:"also,omitempty" doc:"What else was saved with the raise: a memory_limit above the website's memory cannot be sent again, so that memory was saved in its place."`
-	CanPutBack bool                     `json:"can_put_back" doc:"Whether this session is an admin's own, which may put it back."`
+	CanPutBack bool                     `json:"can_put_back" doc:"Whether this session may put it back, as an admin's own, and the website's other settings allow it now."`
+	NoWayBack  string                   `json:"no_way_back,omitempty" doc:"For an admin's own session without can_put_back: why the raise cannot be undone by itself any more, and what to do instead."`
 	PutBack    []WebsitePHPSettingInput `json:"put_back" doc:"With can_put_back: the settings that undo it, which this route takes with the revision answered here. Empty otherwise, and when undoing it leaves nothing set."`
 }
 
@@ -334,7 +335,7 @@ func (a *AIHelpAuto) raised(ctx context.Context, view hostaccounts.PHPSettingsVi
 		}
 		r := WebsitePHPRaised{Name: c.Setting, From: c.From, To: c.To, At: c.At.Format(time.RFC3339), Because: aiauto.Said(c.Setting, c.From), Also: aiAutoMemorySaid(c), PutBack: []WebsitePHPSettingInput{}}
 		if admitted && !p.Restricted() && p.TokenID == "" {
-			r.CanPutBack = true
+			back := []hostaccounts.PHPSettingInput{}
 			for _, name := range hostaccounts.PHPSettingNames {
 				value := panel[name]
 				if name == c.Setting {
@@ -346,7 +347,17 @@ func (a *AIHelpAuto) raised(ctx context.Context, view hostaccounts.PHPSettingsVi
 					value = most
 				}
 				if value != "" {
-					r.PutBack = append(r.PutBack, WebsitePHPSettingInput{Name: name, Value: value})
+					back = append(back, hostaccounts.PHPSettingInput{Name: name, Value: value})
+				}
+			}
+			// A setting changed since can stand in the way, and then the
+			// route would refuse the set each time.
+			if wrong := hostaccounts.CheckPHPSettingsInput(back, view.MemoryMiB); len(wrong) > 0 {
+				r.NoWayBack = "This raise cannot be put back by itself any more: " + wrong[0].Message + " Change it in the PHP settings instead."
+			} else {
+				r.CanPutBack = true
+				for _, s := range back {
+					r.PutBack = append(r.PutBack, WebsitePHPSettingInput(s))
 				}
 			}
 		}

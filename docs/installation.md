@@ -468,7 +468,7 @@ One other setting can be saved with a raise: a `memory_limit` from a time when t
 
 **You are told.** Activity has a line for each raise and each stop, by "AI help", and one for each admin who turned it on or off. A request that led to no raise is not in Activity: the website's **PHP settings** count the requests of the last 24 hours and say what came of the last one. A raise is among the alerts for a day, and so goes to your email or webhook if you set those up; the message a day later that it is resolved means only that a day has passed. The website's **PHP settings** say what was raised, from what to what, when and why. Its customer sees that too.
 
-**Put it back** in that note undoes the raise with one press, and stops AI help from raising limits on this website until you turn it on again.
+**Put it back** in that note undoes the raise with one press, and stops AI help from raising limits on this website until you turn it on again. If another setting was changed since and stands in the way, such as an upload size above the old post size, the note says so instead: change the limit in the PHP settings.
 
 **What ends it.** It ends, and says why, when:
 

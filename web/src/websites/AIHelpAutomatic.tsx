@@ -51,6 +51,7 @@ export function RaisedByAIHelp({ site, view, blocked, onSaved, onStale, announce
       <AlertDescription className="flex min-w-0 flex-col gap-3 text-foreground">
         <div className="wrap-anywhere"><span className="font-medium">{raisedLead(r)}</span> on <time dateTime={r.at}>{when(r.at)}</time>, {raisedWhy(r)}</div>
         {r.also && <div className="text-muted-foreground wrap-anywhere" data-testid="ai-raised-also">{r.also}</div>}
+        {r.no_way_back && <div className="wrap-anywhere" data-testid="ai-no-way-back">{r.no_way_back}</div>}
         {r.can_put_back && !blocked && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Button type="button" variant="outline" size="sm" disabled={Boolean(c.busy)} focusableWhenDisabled onClick={() => void back(r)} data-testid="ai-put-back">
             {c.busy === r.name ? spinner : <Undo2 className="rtl:-scale-x-100" aria-hidden="true" />}{c.busy === r.name ? "Putting it back…" : "Put it back"}<span className="sr-only">: {r.name} to {putBackTo(r)}</span>

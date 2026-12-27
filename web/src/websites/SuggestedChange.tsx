@@ -28,7 +28,7 @@ export function SuggestionCards({ suggestions, onReview }: { suggestions: Sugges
   return <ul className="flex flex-col gap-2" data-testid="explain-suggestions">
     {suggestions.map((s) => <li key={s.setting} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3" data-testid="explain-suggestion">
       <div className="flex min-w-0 flex-col gap-1">
-        <p className="m-0 text-sm font-medium wrap-anywhere">{suggestionTitle(s)}</p>
+        <p className="m-0 text-sm font-medium text-foreground wrap-anywhere">{suggestionTitle(s)}</p>
         <p className="m-0 text-xs text-muted-foreground">Suggested by AI. It can be wrong.</p>
       </div>
       <Button variant="outline" size="sm" onClick={() => onReview(s)} data-testid="explain-review">Review change<span className="sr-only">: {s.setting}</span></Button>
@@ -104,8 +104,8 @@ export function Changed({ said, others }: { said: string; others: boolean }) {
   return <Alert role="status" data-testid="explain-changed">
     <CircleCheck aria-hidden="true" />
     <AlertDescription className="text-foreground">
-      <p className="m-0 wrap-anywhere">{said} Open the page that failed again.</p>
-      {others && <p className="m-0">The website has changed, so the other suggestions are no longer offered. If the page still fails, press Explain these errors again.</p>}
+      <p className="m-0 text-foreground wrap-anywhere">{said} Open the page that failed again.</p>
+      {others && <p className="m-0 text-foreground">The website has changed, so the other suggestions are no longer offered. If the page still fails, press Explain these errors again.</p>}
     </AlertDescription>
   </Alert>;
 }

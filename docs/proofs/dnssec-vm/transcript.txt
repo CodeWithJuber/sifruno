@@ -1,18 +1,18 @@
 # DNSSEC for a website's DNS zone
-# 2026-12-26T00:56:03Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  pdns-5.1.8-1pdns.el9.x86_64 unbound-1.26.3-1.el9_9.x86_64 bind-utils-9.16.50-12.el9_9.1.x86_64  SELinux Enforcing
-# website dsk46533.proof.test, this server 203.0.113.10 (ns1.proof.test and ns2.proof.test)
+# 2026-12-27T16:24:47Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  pdns-5.1.8-1pdns.el9.x86_64 unbound-1.26.3-1.el9_9.x86_64 bind-utils-9.16.50-12.el9_9.1.x86_64  SELinux Enforcing
+# website dsk88687.proof.test, this server 203.0.113.10 (ns1.proof.test and ns2.proof.test)
 # outside: the resolver 192.0.2.2, the registry of proof.test 192.0.2.3, the domain's old DNS host 192.0.2.4
 
 ## 1. The world outside: a domain with DNSSEC at its old DNS host
 PASS  the domain works there, and its signatures are right
 PASS  it leads to the old server
-  the registrar has DS 51631 13 2 ee9db3b1025379aa61dfaf26b3622059f926a1b0e888eb968e7264f30f36294b
+  the registrar has DS 52881 13 2 6d3cf25fa6bbf785935da01183baca00dee01137ddcadc6a56c8544d9af5e5aa
 
 ## 2. The broker, the panel and a website with a zone
 PASS  the broker started
-PASS  the panel answers on 127.0.0.1:39763 as sifpanel
+PASS  the panel answers on 127.0.0.1:49391 as sifpanel
 PASS  the panel signs in with the server's access key
-PASS  the website dsk46533.proof.test is made
+PASS  the website dsk88687.proof.test is made
 PASS  its DNS zone is made here (HTTP 200)
 PASS  and it is not signed
 PASS  the resolver reaches this server's PowerDNS
@@ -30,7 +30,7 @@ PASS  the zone is signed (HTTP 200)
 PASS  with one key, algorithm 13, and a SHA-256 digest
 PASS  the serial moved on by one
 PASS  and is what PowerDNS serves
-  the panel shows DS 35816 13 2 5add831b06eaf2d27873400f0c86b53ddceb013ff6422f8bd0a835ab8ed2fac9
+  the panel shows DS 41802 13 2 5f0e1c42fad2e14d65bf97b1caf2a346b6ced3324d5b611ffa123fe803a5f17b
 PASS  the DNSKEY it shows is the one PowerDNS serves
 PASS  without a DS record at the registrar nothing changes for visitors
 PASS  the check: no DS record yet
@@ -60,7 +60,7 @@ PASS  put right, it works again
 ## 7. Stopping while the registrar has the DS record
 PASS  stopping is refused (HTTP 409): The domain's registrar has the DS record of this zone's key, so nothing was changed. While it is there, many internet providers accept only answers signed with that key, and the domain would stop working for their visitors. Remove the DS record at the domain's registrar first, often under DNSSEC. Then wait 5 minutes, as others can keep it that long, and try again.
 PASS  so is turning DNS hosting off (HTTP 409): The domain's registrar has the DS record of this zone's key, so nothing was changed. While it is there, many internet providers accept only answers signed with that key, and the domain would stop working for their visitors. Remove the DS record at the domain's registrar first, often under DNSSEC. Then wait 5 minutes, as others can keep it that long, and try again.
-PASS  and another domain typed (HTTP 422): Type the website's domain, dsk46533.proof.test, exactly to confirm. Nothing was changed.
+PASS  and another domain typed (HTTP 422): Type the website's domain, dsk88687.proof.test, exactly to confirm. Nothing was changed.
 PASS  with a DNS that does not answer the panel says it cannot tell (HTTP 409): The panel could not find out whether the domain's registrar has a DS record, so nothing was changed. If it has this zone's, the domain would stop working for many visitors. Look at the registrar, often under DNSSEC. If a DS record is there, remove it and wait two days, as others can keep it that long, then try again.
 PASS  the zone is as it was: signed, the same key and serial
 PASS  and the domain works

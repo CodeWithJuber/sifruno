@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -398,6 +398,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 nothing, dig reads each record that was taken, the website's
                 own addresses stay, the domain's mail still goes to the old
                 server, and what is refused writes nothing.
+  customer-mail-dns
+                Run dns and email first: they install PowerDNS and Stalwart.
+                A customer's own login adds, changes and deletes DNS records
+                of its website, makes a mailbox, a forwarder and a catch-all,
+                gives the mailbox another password and size, and writes the
+                records the mail needs; dig and a mail program look whether
+                it is so. The admin's own actions and another website's zone
+                and email are refused, and no mailbox password is kept in the
+                panel's state or in a log.
   dnssec        Run dns first: it installs PowerDNS. A website's zone signed
                 through the panel's API, the real broker and the real
                 PowerDNS, and judged by a resolver that checks DNSSEC
@@ -884,7 +893,7 @@ GUEST
     echo "Transcript: $run.txt (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  dns-import | dnssec)
+  dns-import | dnssec | customer-mail-dns)
     proof="$1"
     stage="$(mktemp -d)"
     trap 'rm -rf -- "$stage"' EXIT
@@ -908,6 +917,7 @@ GUEST
     for file in cpanel.db cloudflare.txt; do
       "$HERE/vm.sh" put "$REPO/internal/zonefile/testdata/$file" "$guest/$file"
     done
+    "$HERE/vm.sh" put "$HERE/proofs/email.client.py" /opt/sifruno-proof/email.client.py
     "$HERE/vm.sh" put "$HERE/proofs/$proof.guest.sh" "/opt/sifruno-proof/$proof.guest.sh"
     "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/$proof.guest.sh; restorecon -R /opt/sifruno-proof"
     mkdir -p "$OUT"

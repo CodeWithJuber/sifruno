@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -409,6 +410,56 @@ func TestTerminalWaitsForASlowReader(t *testing.T) {
 		t.Fatalf("all %d bytes went somewhere", n)
 	}
 	eventually(t, "its end", func() bool { return s.terminals.count() == 0 })
+}
+
+// Once a program did not take what was typed, nothing more is typed until the
+// panel says that it knows: what comes before is the rest of the same paste.
+func TestTerminalTypesNothingAfterADrop(t *testing.T) {
+	s, f := webStore(t)
+	c := brokerClient(t, s)
+	r := liveFixture(t, s)
+	term := openFixtureTerminal(t, c, r.Account.ID)
+	sh := f.terminals.last()
+	full := func(err error) { sh.mu.Lock(); sh.full = err; sh.mu.Unlock() }
+	size := func(columns int) {
+		t.Helper()
+		if err := term.Resize(columns, 24); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "a size", func() bool { _, sizes, _ := sh.seen(); return len(sizes) > 0 && sizes[len(sizes)-1][0] == columns })
+	}
+	say(t, term, "one ")
+	size(81)
+	full(os.ErrDeadlineExceeded)
+	say(t, term, "the part that did not go in ")
+	if p, end, err := term.Next(); err != ErrTerminalDropped || len(p) != 0 || end != (termwire.End{}) {
+		t.Fatalf("a drop: %q %+v %v", p, end, err)
+	}
+	// The program takes it again, but this was typed before the drop was known.
+	full(nil)
+	say(t, term, "the rest of the paste ")
+	size(82)
+	if err := term.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	say(t, term, "two")
+	size(83)
+	if typed, _, _ := sh.seen(); typed != "one two" {
+		t.Fatalf("typed %q", typed)
+	}
+	// It is said once for each drop, and the terminal goes on.
+	go io.WriteString(sh.in, "still here")
+	if p, _, err := term.Next(); err != nil || string(p) != "still here" {
+		t.Fatalf("after the drop: %q %v", p, err)
+	}
+	// A program that has ended says so itself.
+	full(os.ErrClosed)
+	say(t, term, "x")
+	size(84)
+	sh.exit(0)
+	if text, end := endOf(t, term); text != "" || end.Reason != TerminalExited {
+		t.Fatalf("%q %+v", text, end)
+	}
 }
 
 func TestTerminalThatCannotBeEndedIsLogged(t *testing.T) {

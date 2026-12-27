@@ -14,7 +14,7 @@ func TestFramesComeBackAsTheyWent(t *testing.T) {
 	sent := []struct {
 		kind    byte
 		content string
-	}{{Shown, "hello\r\n"}, {Shown, ""}, {Alive, ""}, {Shown, strings.Repeat("x", Max)}, {Ended, string(EncodeEnd(End{"exited", 3}))}}
+	}{{Shown, "hello\r\n"}, {Shown, ""}, {Alive, ""}, {Dropped, ""}, {Shown, strings.Repeat("x", Max)}, {Ended, string(EncodeEnd(End{"exited", 3}))}}
 	for _, s := range sent {
 		var err error
 		if wire, err = Append(wire, s.kind, []byte(s.content)); err != nil {
@@ -22,7 +22,7 @@ func TestFramesComeBackAsTheyWent(t *testing.T) {
 		}
 	}
 	// One byte at a time, as a slow connection may bring them.
-	r := NewReader(iotest.OneByteReader(bytes.NewReader(wire)), Alive, Shown, Ended)
+	r := NewReader(iotest.OneByteReader(bytes.NewReader(wire)), Alive, Shown, Dropped, Ended)
 	for i, s := range sent {
 		kind, content, err := r.Next()
 		if err != nil || kind != s.kind || string(content) != s.content {
@@ -41,6 +41,7 @@ func TestReaderRefusesWhatIsNotAFrame(t *testing.T) {
 	}{
 		"a kind for the other side": {"\x01\x00\x01a", ErrFrame},
 		"a kind there is not":       {"\xff\x00\x00", ErrFrame},
+		"a drop, not asked for":     {"\x06\x00\x00", ErrFrame},
 		"content over the limit":    {"\x03\x80\x01", ErrFrame},
 		"an end inside the header":  {"\x03\x00", io.ErrUnexpectedEOF},
 		"an end before the content": {"\x03\x00\x02", io.ErrUnexpectedEOF},
@@ -90,17 +91,17 @@ func TestEnds(t *testing.T) {
 // of content or a kind it was not asked for, and what it takes goes back to
 // the same bytes.
 func FuzzReader(f *testing.F) {
-	for _, seed := range []string{"", "\x03\x00\x02hi\x04\x00\x08\x00\x00exited", "\x01\x00\x01a", "\x02\x00\x04\x00\x50\x00\x18", "\x03\xff\xff", "\x04\x00\x03\xff\xffa"} {
+	for _, seed := range []string{"", "\x03\x00\x02hi\x04\x00\x08\x00\x00exited", "\x01\x00\x01a", "\x02\x00\x04\x00\x50\x00\x18", "\x03\xff\xff", "\x04\x00\x03\xff\xffa", "\x06\x00\x00\x07\x00\x00"} {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, wire []byte) {
-		r, back := NewReader(bytes.NewReader(wire), Typed, Size, Shown, Ended), []byte(nil)
+		r, back := NewReader(bytes.NewReader(wire), Typed, Size, Shown, Ended, Dropped, Resume), []byte(nil)
 		for {
 			kind, content, err := r.Next()
 			if err != nil {
 				break
 			}
-			if len(content) > Max || kind < Typed || kind > Ended {
+			if len(content) > Max || kind < Typed || kind > Resume || kind == Quiet {
 				t.Fatalf("kind %d with %d bytes", kind, len(content))
 			}
 			if kind == Size {

@@ -52,6 +52,7 @@ func (s *echoShell) Type(p []byte) error {
 	}
 	return nil
 }
+func (s *echoShell) Resume() error         { return nil }
 func (s *echoShell) Resize(int, int) error { return nil }
 func (s *echoShell) Close() error          { s.once.Do(func() { close(s.over) }); return nil }
 

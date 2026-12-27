@@ -10,8 +10,9 @@ import (
 // The terminal's route: POST /v1/accounts/{id}/terminal, with a JSON body
 // {"input": {"columns", "rows"}, "actor"} and "Upgrade: sifruno-terminal".
 // Once the shell runs it answers 101, and from there the connection carries
-// frames (internal/termwire): typed and size from the panel, shown and one
-// ended from the broker. The end of the connection ends the terminal. A
+// frames (internal/termwire): typed, size and resume from the panel, shown,
+// dropped and one ended from the broker. The end of the connection ends the
+// terminal. A
 // refusal answers as the other routes do, before any 101.
 var terminalRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/terminal$`)
 

@@ -90,7 +90,7 @@ type terminalClient struct {
 }
 
 func newTerminalClient(conn io.ReadWriteCloser) *terminalClient {
-	return &terminalClient{conn: conn, frames: termwire.NewReader(conn, termwire.Shown, termwire.Ended)}
+	return &terminalClient{conn: conn, frames: termwire.NewReader(conn, termwire.Shown, termwire.Dropped, termwire.Ended)}
 }
 
 func (t *terminalClient) Next() ([]byte, termwire.End, error) {
@@ -102,8 +102,11 @@ func (t *terminalClient) Next() ([]byte, termwire.End, error) {
 		t.over = true
 		return nil, termwire.End{}, ErrUnavailable
 	}
-	if kind == termwire.Shown {
+	switch kind {
+	case termwire.Shown:
 		return content, termwire.End{}, nil
+	case termwire.Dropped:
+		return nil, termwire.End{}, ErrTerminalDropped
 	}
 	t.over = true
 	end, ok := termwire.DecodeEnd(content)
@@ -123,6 +126,8 @@ func (t *terminalClient) Type(p []byte) error {
 	}
 	return nil
 }
+
+func (t *terminalClient) Resume() error { return t.send(termwire.Resume, nil) }
 
 func (t *terminalClient) Resize(columns, rows int) error {
 	if !termwire.ValidSize(columns, rows) {

@@ -5,6 +5,8 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -168,7 +170,15 @@ func realTerminal(t *testing.T) (*store, Terminal, string) {
 	home := t.TempDir()
 	f.terminals.real = realShell(t, home)
 	term := openFixtureTerminal(t, brokerClient(t, s), liveFixture(t, s).Account.ID)
+	notForever(t, term)
 	return s, term, home
+}
+
+// notForever ends a terminal that something keeps open, so that a test that
+// waits for it fails and does not hang.
+func notForever(t *testing.T, term Terminal) {
+	late := time.AfterFunc(time.Minute, func() { term.Close() })
+	t.Cleanup(func() { late.Stop() })
 }
 
 func say(t *testing.T, term Terminal, line string) {
@@ -371,6 +381,113 @@ func TestTerminalKeepsNothingTyped(t *testing.T) {
 	}
 	if strings.Contains(log.String(), secret) {
 		t.Error("the log holds what was typed")
+	}
+}
+
+// A paste into a program that reads nothing stops there: none of it runs, also
+// not after the program has ended, and Ctrl+C still reaches the program.
+func TestTerminalStopsAPasteThatIsNotTaken(t *testing.T) {
+	_, term, _ := realTerminal(t)
+	say(t, term, "PS1=; stty -echo; echo done:$((40+2))\n")
+	shown(t, term, "done:42")
+	say(t, term, "echo wait:$((1+1)); sleep 300\n")
+	shown(t, term, "wait:2")
+	time.Sleep(200 * time.Millisecond)
+	var paste strings.Builder
+	for n := 0; paste.Len() < 300<<10; n++ {
+		fmt.Fprintf(&paste, "echo ran:%05d some-folder/%05d/cache\n", n, n)
+	}
+	typed := make(chan error, 1)
+	go func() { typed <- term.Type([]byte(paste.String())) }()
+	if p, _, err := term.Next(); err != ErrTerminalDropped {
+		t.Fatalf("a paste nobody read: %q %v", p, err)
+	}
+	if err := <-typed; err != nil {
+		t.Fatal(err)
+	}
+	if err := term.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	say(t, term, "\x03")
+	say(t, term, "echo after:$?\n")
+	if text := shown(t, term, "after:130"); strings.Contains(text, "ran:") || strings.Contains(text, "folder") {
+		t.Fatalf("a part of the paste ran: %q", text[:min(len(text), 400)])
+	}
+	if d := time.Since(start); d > terminalTyping {
+		t.Fatalf("Ctrl+C took %v", d)
+	}
+}
+
+// Another program of the website may have the terminal open, and is in no
+// scope of it. It reads nothing that is typed once the shell has ended, and
+// does not keep the terminal open.
+func TestTerminalEndsThoughAnotherHasItOpen(t *testing.T) {
+	s, f := webStore(t)
+	var sh shell
+	start := realShell(t, t.TempDir())
+	f.terminals.real = func(in TerminalInput) (_ shell, err error) { sh, err = start(in); return sh, err }
+	term := openFixtureTerminal(t, brokerClient(t, s), liveFixture(t, s).Account.ID)
+	notForever(t, term)
+	say(t, term, "echo tty:$(tty):\n")
+	name := regexp.MustCompile(`tty:(/dev/pts/\d+):`)
+	text := ""
+	for !name.MatchString(text) {
+		text += shown(t, term, "\n")
+	}
+	fd, err := unix.Open(name.FindStringSubmatch(text)[1], unix.O_RDWR|unix.O_NOCTTY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := os.NewFile(uintptr(fd), "other")
+	defer other.Close()
+	say(t, term, "exit 4\n")
+	<-sh.Ended()
+	ended := time.Now()
+	read := make(chan string, 1)
+	go func() {
+		all, _ := io.ReadAll(other)
+		read <- string(all)
+	}()
+	for range 10 {
+		say(t, term, "typed after the end\n")
+		time.Sleep(20 * time.Millisecond)
+	}
+	if text, end := endOf(t, term); end != (termwire.End{Reason: TerminalExited, Status: 4}) {
+		t.Fatalf("%+v; shown %q", end, text)
+	}
+	eventually(t, "its place to be free", func() bool { return s.terminals.count() == 0 })
+	if d := time.Since(ended); d < terminalOutput/2 || d > terminalOutput+2*time.Second {
+		t.Fatalf("it ended %v after its shell", d)
+	}
+	if text := <-read; text != "" {
+		t.Fatalf("the other program read %q", text)
+	}
+}
+
+// What is being typed stops when the program ends.
+func TestTerminalStopsTypingWithItsProgram(t *testing.T) {
+	sh, err := startOnTerminal(exec.Command("/usr/bin/sleep", "0.5"), usualSize, os.Getuid(), func() error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sh.Stop()
+	raw, err := sh.(*ptyShell).pty.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fd int
+	raw.Control(func(pty uintptr) { fd, err = programSide(pty) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd) // open for longer than the program runs
+	start := time.Now()
+	if _, err := sh.Write([]byte(strings.Repeat("y\n", 1<<19))); err != os.ErrClosed || time.Since(start) > terminalTyping/2 {
+		t.Fatalf("after %v: %v", time.Since(start), err)
+	}
+	if n, err := sh.Write([]byte("x")); n != 0 || err != os.ErrClosed {
+		t.Fatalf("%d bytes went in after the end: %v", n, err)
 	}
 }
 

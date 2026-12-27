@@ -1736,9 +1736,10 @@ and reads nothing that a repository holds. Proof on the dev VM:
 user, in its `public_html`. The caller chooses the account and the size,
 nothing else: there is no way to ask for another program, user or folder.
 Once the shell has started the broker answers 101 and the connection carries
-frames (`internal/termwire`: a kind, a length, at most 32 KiB): what is typed
-and a new size from the panel, what is shown and one reason for the end from
-the broker. A refusal comes before that, as on every other route.
+frames (`internal/termwire`: a kind, a length, at most 32 KiB): what is typed,
+a new size and "resume" from the panel; what is shown, "dropped" and one
+reason for the end from the broker. A refusal comes before that, as on every
+other route.
 
 - It is started as a site step is (`terminalRunArgs`): `systemd-run`, a
   transient scope in `user-<uid>.slice` with the plan's task limit, setpriv's
@@ -1787,9 +1788,21 @@ at most ten seconds for that and then go on: they end the user's processes
 themselves. A broker that was killed ends what its terminals left when it
 starts again.
 
+Once the shell has ended, nothing more is typed into the terminal, and the
+last of what was printed has three seconds in all to go out. Another program
+of the website, in no scope of the terminal, may still have its `/dev/pts`
+file open: it would read what is typed after `exit`, and could keep the
+terminal open for ever.
+
 One frame each way is all the broker holds. While the panel takes nothing,
-the shell waits to print more; a program that does not read what is typed
-for five seconds loses the rest of it, as on any full terminal.
+the shell waits to print more. When a program takes nothing of what is typed
+for five seconds, the broker throws away the rest and what the program had
+not read, and sends "dropped". From then on it throws away what is typed
+until "resume" comes: until then it is the rest of the same paste, which would
+go on in the middle of a line and run. The program itself goes on, and since
+the terminal is empty again, Ctrl+C reaches it. One case nobody is told of:
+while a command runs, Linux keeps 4,095 bytes of a line and cuts the rest of
+it, in every terminal.
 
 ## Backups
 

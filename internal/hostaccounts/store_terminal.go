@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -20,6 +21,10 @@ const (
 	// terminalSend is how long the panel may take for one frame before the
 	// terminal is taken for left. The panel gives a browser less.
 	terminalSend = 3 * time.Minute
+	// terminalOutput is how long the last of what was shown may take in all
+	// once the shell has ended. Another program of the website may have the
+	// terminal open for ever, and could go on printing.
+	terminalOutput = 3 * time.Second
 	// terminalLast is how long the last frame may take.
 	terminalLast = 2 * time.Second
 )
@@ -177,7 +182,7 @@ func (s *store) serveTerminal(l *liveTerminal, conn net.Conn, in io.Reader) {
 	reading, showing := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(reading)
-		typed = readTerminal(l.shell, in)
+		typed = out.read(l.shell, in)
 		// The panel went away, or sent what is not a frame.
 		l.cancel(terminalStop(terminalLeft))
 	}()
@@ -191,23 +196,26 @@ func (s *store) serveTerminal(l *liveTerminal, conn net.Conn, in io.Reader) {
 	end := termwire.End{Status: termwire.NoStatus}
 	select {
 	case <-l.shell.Ended():
-		// What the shell started ends with it. Then the last of what was
-		// printed goes out, at the panel's pace.
+		// What the shell started ends with it, and the last of what was
+		// printed goes out.
 		end = termwire.End{Reason: TerminalExited, Status: l.shell.Status()}
+		late := time.After(terminalOutput)
+		out.last(terminalOutput)
 		if l.shell.Rest() == nil {
 			select {
 			case <-showing:
+			case <-late:
 			case <-l.ctx.Done():
 			}
 		}
 	case <-l.ctx.Done():
+		// A frame on its way gets a moment now, then it is given up.
+		out.last(terminalLast)
 	}
 	var stop terminalStop
 	if errors.As(context.Cause(l.ctx), &stop) && (end.Reason == "" || stop != terminalLeft) {
 		end = termwire.End{Reason: string(stop), Status: termwire.NoStatus}
 	}
-	// A frame on its way gets a moment now, then it is given up.
-	out.last()
 	if err := l.shell.Stop(); err != nil {
 		logTerminal(l.account, "end the shell", err)
 	}
@@ -253,17 +261,17 @@ func (t *terminalSender) send(kind byte, content []byte) error {
 	return err
 }
 
-// last gives the frames from here on terminalLast in all.
-func (t *terminalSender) last() {
+// last gives the frames from here on this long in all.
+func (t *terminalSender) last(d time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.ending = true
-	t.conn.SetWriteDeadline(time.Now().Add(terminalLast))
+	t.conn.SetWriteDeadline(time.Now().Add(d))
 }
 
 // end sends why the terminal ended, when the panel can still tell.
 func (t *terminalSender) end(e termwire.End) {
-	t.last()
+	t.last(terminalLast)
 	t.mu.Lock()
 	cut := t.cut
 	t.mu.Unlock()
@@ -289,10 +297,14 @@ func (t *terminalSender) show(sh shell) error {
 	}
 }
 
-// readTerminal types what the panel sends until it ends or sends something
-// else. It says whether anything was typed.
-func readTerminal(sh shell, in io.Reader) (typed bool) {
-	frames := termwire.NewReader(in, termwire.Typed, termwire.Size)
+// read types what the panel sends until it ends or sends something else. It
+// says whether anything was typed.
+//
+// Once a program did not take what was typed, nothing more is typed until the
+// panel says that it knows. Before that comes the rest of the same paste, and
+// it would go on in the middle of a line and run.
+func (t *terminalSender) read(sh shell, in io.Reader) (typed bool) {
+	frames, dropping := termwire.NewReader(in, termwire.Typed, termwire.Size, termwire.Resume), false
 	for {
 		kind, content, err := frames.Next()
 		if err != nil {
@@ -301,9 +313,17 @@ func readTerminal(sh shell, in io.Reader) (typed bool) {
 		switch kind {
 		case termwire.Typed:
 			typed = true
-			// What a program does not take is dropped; one that has ended
-			// says so itself.
-			_, _ = sh.Write(content)
+			if dropping {
+				continue
+			}
+			_, err := sh.Write(content)
+			dropping = err != nil
+			// A program that has ended says so itself.
+			if dropping && !errors.Is(err, os.ErrClosed) && t.send(termwire.Dropped, nil) != nil {
+				return typed
+			}
+		case termwire.Resume:
+			dropping = false
 		case termwire.Size:
 			columns, rows, ok := termwire.DecodeSize(content)
 			if !ok {

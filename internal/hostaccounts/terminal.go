@@ -27,6 +27,9 @@ const (
 // ErrTerminalLimit: as many terminals are open as may be.
 var ErrTerminalLimit = errors.New("too many terminals are open")
 
+// ErrTerminalDropped is no end of a terminal: see Terminal.Next.
+var ErrTerminalDropped = errors.New("the program in the terminal did not take what was typed")
+
 // Why a terminal ended, as the broker says it.
 const (
 	// TerminalExited: the shell ended, by itself or by a signal; the status
@@ -65,11 +68,18 @@ type Terminal interface {
 	// Next waits for what the terminal shows next, termwire.Max bytes at
 	// most, good until the next call. Nothing is read from the shell while
 	// nobody asks. After the last of it comes the reason, once, and with it
-	// io.EOF; any other error is a lost connection.
+	// io.EOF.
+	//
+	// ErrTerminalDropped says that a program did not take what was typed: the
+	// rest of it, and what the program had not read, was thrown away. The
+	// terminal goes on, and so does Next, but what Type sends is thrown away
+	// too until Resume is called: half a paste must not go on in the middle of
+	// a line. Any other error is a lost connection.
 	Next() ([]byte, termwire.End, error)
 	// Type sends what a person typed. Resize tells the shell the new size.
-	// Both may be called while another goroutine waits in Next, one at a time.
+	// Each may be called while another goroutine waits in Next, one at a time.
 	Type(p []byte) error
+	Resume() error
 	Resize(columns, rows int) error
 	Close() error
 }
@@ -80,7 +90,9 @@ type shell interface {
 	// has ended, an error follows the last of it.
 	io.Reader
 	// Write types. It gives up on a program that takes nothing for
-	// terminalTyping: what did not go in is dropped, as a full terminal does.
+	// terminalTyping (os.ErrDeadlineExceeded) and then throws away what the
+	// program has not read as well, so that the next key reaches it. Once the
+	// program has ended nothing is typed (os.ErrClosed).
 	io.Writer
 	Resize(columns, rows int) error
 	// Ended is closed when the program itself has ended; Status is then its

@@ -56,6 +56,7 @@ func (s *fakeShell) Type(p []byte) error {
 	s.typed = append(s.typed, p...)
 	return s.fail
 }
+func (s *fakeShell) Resume() error { return s.Type([]byte("<resume>")) }
 func (s *fakeShell) Resize(c, r int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

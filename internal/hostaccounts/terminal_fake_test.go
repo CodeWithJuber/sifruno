@@ -74,6 +74,7 @@ type fakeShell struct {
 	stops  int
 	rests  int
 	failed error // what Rest and Stop answer
+	full   error // what Write answers, and takes nothing
 	once   sync.Once
 	ended  chan struct{}
 }
@@ -86,9 +87,14 @@ func newFakeShell(user string) *fakeShell {
 func (f *fakeShell) Read(b []byte) (int, error) { return f.out.Read(b) }
 func (f *fakeShell) Write(b []byte) (int, error) {
 	f.mu.Lock()
-	f.typed = append(f.typed, b...)
-	echo := f.echo
+	full, echo := f.full, f.echo
+	if full == nil {
+		f.typed = append(f.typed, b...)
+	}
 	f.mu.Unlock()
+	if full != nil {
+		return 0, full
+	}
 	if echo {
 		return f.in.Write(b)
 	}

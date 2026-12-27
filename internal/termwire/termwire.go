@@ -31,6 +31,13 @@ const (
 	// Quiet is the seconds left until the terminal ends because no key was
 	// pressed, two bytes; 0 takes the warning back. Panel to browser.
 	Quiet = 5
+	// Dropped says that a program did not take what was typed: the rest of it
+	// and what the program had not read are gone, and nothing more is typed
+	// until Resume. Broker to panel to browser.
+	Dropped = 6
+	// Resume says that Dropped arrived and nothing from before it follows, so
+	// what comes now is typed again. Panel to broker.
+	Resume = 7
 )
 
 const (

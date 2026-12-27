@@ -32,8 +32,8 @@ const (
 	// terminalHangup is how long a shell has to end once its terminal hung
 	// up, before it is killed. An editor saves its swap file in it.
 	terminalHangup = 500 * time.Millisecond
-	// terminalTyping is how long a program may leave what was typed
-	// unread before the rest of it is dropped.
+	// terminalTyping is how long a program may take nothing of what is
+	// typed before the rest of it is dropped.
 	terminalTyping = 5 * time.Second
 	// terminalKills is how often the end of a terminal's scope is tried.
 	terminalKills = 3
@@ -205,6 +205,9 @@ type ptyShell struct {
 
 	ended  chan struct{}
 	status int // set before ended is closed
+	// typing guards the time limit for typing, which is over for good once
+	// ended is closed.
+	typing sync.Mutex
 
 	mu   sync.Mutex
 	gone bool // rest has succeeded since the program ended
@@ -259,6 +262,9 @@ func startOnTerminal(cmd *exec.Cmd, in TerminalInput, uid int, rest func() error
 		_ = cmd.Wait() // what it ended with is in ProcessState
 		p.status = exitStatus(cmd.ProcessState)
 		close(p.ended)
+		p.typing.Lock()
+		defer p.typing.Unlock()
+		_ = p.pty.SetWriteDeadline(time.Now()) // what is being typed stops
 	}()
 	if <-started != nil {
 		pty.Close()
@@ -289,52 +295,107 @@ func openTerminalPair(uid int) (pty, tty *os.File, err error) {
 	if err = unix.IoctlSetPointerInt(fd, unix.TIOCSPTLCK, 0); err != nil {
 		return fail(err)
 	}
-	// The other side straight from this one, not by its name in /dev/pts.
-	other, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), unix.TIOCGPTPEER, unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC)
-	if errno != 0 {
-		return fail(errno)
+	other, err := programSide(uintptr(fd))
+	if err != nil {
+		return fail(err)
 	}
-	tty = os.NewFile(other, "tty")
+	tty = os.NewFile(uintptr(other), "tty")
 	fail = func(err error) (*os.File, *os.File, error) {
 		unix.Close(fd)
 		tty.Close()
 		return nil, nil, err
 	}
-	if err = unix.Fchown(int(other), uid, -1); err != nil {
+	if err = unix.Fchown(other, uid, -1); err != nil {
 		return fail(err)
 	}
-	if err = unix.Fchmod(int(other), 0o600); err != nil {
+	if err = unix.Fchmod(other, 0o600); err != nil {
 		return fail(err)
 	}
 	// Backspace takes a whole character that is more than one byte.
-	modes, err := unix.IoctlGetTermios(int(other), unix.TCGETS)
+	modes, err := unix.IoctlGetTermios(other, unix.TCGETS)
 	if err != nil {
 		return fail(err)
 	}
 	modes.Iflag |= unix.IUTF8
-	if err = unix.IoctlSetTermios(int(other), unix.TCSETS, modes); err != nil {
+	if err = unix.IoctlSetTermios(other, unix.TCSETS, modes); err != nil {
 		return fail(err)
 	}
 	return os.NewFile(uintptr(fd), "pty"), tty, nil
 }
 
+// programSide opens the program's side of a pseudo-terminal straight from the
+// broker's side, pty, and not by its name in /dev/pts.
+func programSide(pty uintptr) (int, error) {
+	fd, _, errno := unix.Syscall(unix.SYS_IOCTL, pty, unix.TIOCGPTPEER, unix.O_RDWR|unix.O_NOCTTY|unix.O_CLOEXEC)
+	if errno != 0 {
+		return -1, errno
+	}
+	return int(fd), nil
+}
+
 // Read ends with an error when no process has the terminal open any more.
 func (p *ptyShell) Read(b []byte) (int, error) { return p.pty.Read(b) }
 
+// Write types nothing once the program has ended: another program of the
+// website may still have the terminal open, and would read it.
 func (p *ptyShell) Write(b []byte) (int, error) {
 	done := 0
 	for done < len(b) {
 		// A program that takes some of it has its time again.
-		if e := p.pty.SetWriteDeadline(time.Now().Add(terminalTyping)); e != nil {
+		if e := p.mayType(); e != nil {
 			return done, e
 		}
 		n, e := p.pty.Write(b[done:min(done+1024, len(b))])
 		done += n
-		if e != nil {
-			return done, e
+		if e == nil {
+			continue
 		}
+		select {
+		case <-p.ended:
+			return done, os.ErrClosed
+		default:
+		}
+		if errors.Is(e, os.ErrDeadlineExceeded) {
+			e = errors.Join(e, p.forget())
+		}
+		return done, e
 	}
 	return done, nil
+}
+
+// mayType gives the next piece its time, unless the program has ended.
+func (p *ptyShell) mayType() error {
+	p.typing.Lock()
+	defer p.typing.Unlock()
+	select {
+	case <-p.ended:
+		return os.ErrClosed
+	default:
+	}
+	if p.pty.SetWriteDeadline(time.Now().Add(terminalTyping)) != nil {
+		return os.ErrClosed // Stop has closed it
+	}
+	return nil
+}
+
+// forget throws away what was typed and no program has read yet. A full
+// terminal takes nothing more, not even Ctrl+C.
+func (p *ptyShell) forget() error {
+	raw, e := p.pty.SyscallConn()
+	if e != nil {
+		return e
+	}
+	var failed error
+	e = raw.Control(func(pty uintptr) {
+		// Only the program's side can throw away all of it: what waits on the
+		// way to that side, and what that side has.
+		fd, e := programSide(pty)
+		if e == nil {
+			e = errors.Join(unix.IoctlSetInt(fd, unix.TCFLSH, unix.TCIFLUSH), unix.Close(fd))
+		}
+		failed = e
+	})
+	return errors.Join(e, failed)
 }
 
 func (p *ptyShell) Resize(columns, rows int) error {

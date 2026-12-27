@@ -80,6 +80,9 @@ type Answer struct {
 	Text string
 	// Cut is set when the model or the panel stopped it before its end.
 	Cut bool
+	// raw is the text as it came, for Suggestions: taking hidden characters
+	// out first would mend a line that is not in the form.
+	raw string
 }
 
 func (c *Client) baseURL(s Settings) string {
@@ -254,6 +257,7 @@ func plainText(s string) string {
 }
 
 func answer(text string, cut bool) (Answer, error) {
+	raw := text
 	text = strings.TrimSpace(plainText(text))
 	if len(text) > maxAnswerBytes {
 		n := maxAnswerBytes
@@ -268,7 +272,7 @@ func answer(text string, cut bool) (Answer, error) {
 		}
 		return Answer{}, &Error{ErrorReply, "the answer holds no text"}
 	}
-	return Answer{Text: text, Cut: cut}, nil
+	return Answer{Text: text, Cut: cut, raw: raw}, nil
 }
 
 // Models is the IDs the service lists.

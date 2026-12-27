@@ -1542,16 +1542,18 @@ host, its SHA-512 and the limits an archive must keep to. A request names an
 entry; no address, path or command comes from it.
 
 Every step runs as the account's user inside its slice, as the WordPress
-steps do, and the whole install has 20 minutes. In a work folder in the home:
-download with curl (HTTPS only, no redirect), check the SHA-512, list the
-archive and refuse anything but files, folders and neighbour links under its
-own root, unpack into public_html, run the app's own command-line installer,
-remove the work folder. The admin and database passwords reach the installer
+steps do, and the whole install has 30 minutes. In a work folder in the home:
+download with curl (HTTPS only, no redirect), check the SHA-512, unpack into
+public_html and refuse anything but files, folders and neighbour links under
+the archive's own root, run the app's own command-line installer, remove the
+work folder. The admin and database passwords reach the installer
 on stdin only.
 
 The file that would let a visitor run the app's setup in a browser
-(`installation/index.php`, or Nextcloud's `index.php`) is not unpacked until
-the installer has finished. Nextcloud's data is in `nextcloud-data` in the
+(`installation/index.php`, or Nextcloud's `index.php`) is not in its place until
+the installer has finished: Joomla's is never unpacked, and Nextcloud's is
+unpacked as `.sifruno-app-entry`, which the web server neither opens nor runs,
+and renamed afterwards. Nextcloud's data is in `nextcloud-data` in the
 home, outside public_html; `trusted_domains`, `overwrite.cli.url` and cron
 background jobs are set with `occ`.
 

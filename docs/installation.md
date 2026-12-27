@@ -455,7 +455,7 @@ Under **Websites > New website**, **Another app** installs one of two apps from 
 
 With a plan that gives less than this, nothing is started and the form says what is missing. An app website cannot be put on another PHP version than these. A reseller's websites count against its limits as any other website does. The app's own PHP limits are set on its website whoever makes it (Nextcloud: 512 MiB of memory and per upload), also when they are above what you let customers choose under **Settings**; the plan's memory still holds for all of the website together.
 
-The server makes one website at a time. Nextcloud is large: while it is being installed, up to 24 minutes on a slow server, another new website has to wait and be started again.
+The server makes one website at a time. Nextcloud is large: while it is being installed, up to 34 minutes on a very slow server, another new website has to wait and be started again.
 
 **Update each app from its own admin pages; the panel does not update it.** In Joomla, sign in under `/administrator/` and use **System > Update**. In Nextcloud, **Administration settings > Overview** says when a new version is out and opens its updater. Neither updater has been tried on a Sifruno server, so take a backup first.
 

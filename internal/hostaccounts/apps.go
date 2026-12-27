@@ -46,7 +46,7 @@ type App struct {
 	// input.
 	secrets []appSecret
 	// entry is the file that would let a visitor run the app's own setup in a
-	// browser. It is not unpacked until the installer has finished, and
+	// browser. It is not in its place until the installer has finished, and
 	// restore says the finished app needs it.
 	entry   string
 	restore bool
@@ -168,7 +168,7 @@ type AppService interface {
 
 // appTimeout bounds a whole install: Nextcloud downloads 240 MB and unpacks
 // 800 MB. It does not follow the caller.
-const appTimeout = 20 * time.Minute
+const appTimeout = 30 * time.Minute
 
 // AppTimeout is how long the panel waits for an install before it gives up.
 const AppTimeout = appTimeout + 2*time.Minute
@@ -185,7 +185,8 @@ func validApp(in AppInput, username string) bool {
 		wpDBNamePattern.MatchString(in.DBUser) && len(in.DBUser) <= 47 && strings.HasPrefix(in.DBUser, prefix) && len(in.DBUser) > len(prefix)
 }
 
-// appListLine is one line of GNU tar's --list --verbose --numeric-owner:
+// appListLine is one line of GNU tar's --extract --verbose --verbose
+// --numeric-owner:
 // type and mode, uid/gid, size, date, time, name.
 var appListLine = regexp.MustCompile(`^([-dl])[rwxsStT-]{9} [0-9]+/[0-9]+ +([0-9]{1,15}) [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} (.+)$`)
 
@@ -255,7 +256,7 @@ func (l *appListing) line(line string) {
 	}
 }
 
-// problem is why the listed archive may not be unpacked, or "".
+// problem is why the listed archive is refused, or "".
 func (l *appListing) problem() string {
 	if l.refused == "" && (len(l.partial) > 0 || l.entries == 0) {
 		return "its list of files could not be read to the end"

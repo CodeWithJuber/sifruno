@@ -4,7 +4,9 @@ package hostaccounts
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -19,10 +21,15 @@ const (
 	mkdirPath     = "/usr/bin/mkdir"
 	lsPath        = "/usr/bin/ls"
 	rmPath        = "/usr/bin/rm"
+	mvPath        = "/usr/bin/mv"
 	// appWork is the folder in the account's home that holds the download
 	// until it is unpacked. It is in the home, so the website's disk limit
 	// counts it.
 	appWork = ".sifruno-app"
+	// appEntryAside is the name an app's entry has in public_html until the
+	// installer has finished. The web server opens no hidden file, and
+	// without ".php" at the end it would not run this one.
+	appEntryAside = ".sifruno-app-entry"
 )
 
 func (n *linuxSystem) InstallApp(ctx context.Context, r record, in AppInput) (AppResult, error) {
@@ -31,7 +38,7 @@ func (n *linuxSystem) InstallApp(ctx context.Context, r record, in AppInput) (Ap
 		return AppResult{}, ErrUnavailable
 	}
 	php := wpPHP(r.Web.PHPVersion)
-	for _, p := range []string{php, curlPath, sha512sumPath, tarPath, mkdirPath, lsPath, rmPath, chmodPath} {
+	for _, p := range []string{php, curlPath, sha512sumPath, tarPath, mkdirPath, lsPath, rmPath, mvPath, chmodPath} {
 		if info, e := trustedFile(p, false); e != nil || info.Mode().Perm()&0001 == 0 {
 			return AppResult{}, ErrUnavailable
 		}
@@ -56,7 +63,7 @@ func (n *linuxSystem) InstallApp(ctx context.Context, r record, in AppInput) (Ap
 			out = said.b
 			if e == nil && code == 0 {
 				if why := st.listing.problem(); why != "" {
-					code, out = 1, []byte("the archive was not unpacked: "+why)
+					code, out = 1, []byte("the archive was refused: "+why)
 				}
 			}
 		} else {
@@ -67,6 +74,9 @@ func (n *linuxSystem) InstallApp(ctx context.Context, r record, in AppInput) (Ap
 			// install does not leave it there.
 			if ctx.Err() == nil {
 				n.runAsSite(ctx, r, rmPath, "", "-rf", "--", work)
+			}
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				out = append(out, "\nstopped: the install took longer than "+appTimeout.String()...)
 			}
 			return AppResult{}, &InstallError{Step: st.name, Detail: installDetail(out, secrets...)}
 		}
@@ -87,16 +97,21 @@ func appSteps(r record, app App, in AppInput, php string) []appStep {
 	public, work := r.Account.PublicHTML, filepath.Join(r.Account.Home, appWork)
 	archive := filepath.Join(work, "archive")
 	run := func(args ...string) []string { return append([]string{"-d", "memory_limit=512M"}, args...) }
-	unpack := func(more ...string) []string {
-		args := []string{"--extract", app.Compression, "--file=" + archive, "--directory=" + public, "--no-same-owner", "--no-same-permissions", "--no-overwrite-dir"}
-		if app.Top != "" {
-			args = append(args, "--strip-components=1")
-		}
-		return append(args, more...)
-	}
-	entry := app.entry
+	entry, aside := app.entry, appEntryAside
+	// tar names each entry as it unpacks it, and the listing refuses the
+	// install over one. Not a list first: that reads the archive twice, which
+	// takes a small server minutes, and the checksum has pinned it already.
+	unpack := []string{"--extract", "--verbose", "--verbose", "--numeric-owner", "--quoting-style=escape", app.Compression, "--file=" + archive,
+		"--directory=" + public, "--no-same-owner", "--no-same-permissions", "--no-overwrite-dir"}
 	if app.Top != "" {
-		entry = app.Top + "/" + app.entry
+		entry, aside = app.Top+"/"+entry, app.Top+"/"+aside
+		unpack = append(unpack, "--strip-components=1")
+	}
+	if app.restore {
+		// Under another name, not left out, for the same reason.
+		unpack = append(unpack, "--transform=s|^"+regexp.QuoteMeta(entry)+"$|"+aside+"|")
+	} else {
+		unpack = append(unpack, "--anchored", "--no-wildcards", "--exclude="+entry)
 	}
 	steps := []appStep{
 		{name: "download", path: mkdirPath, args: []string{"-m", "0700", "--", work}},
@@ -104,8 +119,7 @@ func appSteps(r record, app App, in AppInput, php string) []appStep {
 		// --disable first: no curlrc is read.
 		{name: "download", path: curlPath, args: []string{"--disable", "--silent", "--show-error", "--fail", "--proto", "=https", "--tlsv1.2", "--connect-timeout", "30", "--max-filesize", strconv.FormatInt(app.MaxArchive, 10), "--output", archive, app.URL}},
 		{name: "checksum", path: sha512sumPath, stdin: app.SHA512 + "  " + archive + "\n", args: []string{"--check", "--strict", "-"}},
-		{name: "contents check", path: tarPath, args: []string{"--list", "--verbose", "--numeric-owner", "--quoting-style=escape", app.Compression, "--file=" + archive}, listing: &appListing{app: app}},
-		{name: "unpack", path: tarPath, args: unpack("--anchored", "--no-wildcards", "--exclude="+entry)},
+		{name: "unpack", path: tarPath, args: unpack, listing: &appListing{app: app}},
 	}
 	stdin := ""
 	for _, s := range app.secrets {
@@ -141,7 +155,7 @@ func appSteps(r record, app App, in AppInput, php string) []appStep {
 			appStep{name: "data folder", path: mkdirPath, args: []string{"-m", "0700", "--", data}},
 			install)
 		if app.restore {
-			steps = append(steps, appStep{name: "unpack", path: tarPath, args: unpack(entry)})
+			steps = append(steps, appStep{name: "open", path: mvPath, args: []string{"--no-target-directory", "--", filepath.Join(public, appEntryAside), filepath.Join(public, app.entry)}})
 		}
 		steps = append(steps,
 			occ("settings", "config:system:set", "trusted_domains", "0", "--value="+r.Account.Domain),

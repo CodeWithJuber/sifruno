@@ -229,6 +229,13 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 		fmt.Fprintln(os.Stderr, "sifruno broker: what an interrupted copy of old mail left could not all be cleaned up at start; the next copy tries again first")
 	}
 	cancelEnding()
+	// Terminals end with the broker that opened them. What one that was
+	// killed left running of them ends now, before the socket is there.
+	terminating, cancelTerminating := context.WithTimeout(ctx, 30*time.Second)
+	if system.StopTerminals(terminating) != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: what an earlier broker's terminals left running could not be ended at start; it ends by itself after eight hours, or with a suspend of its website")
+	}
+	cancelTerminating()
 	// Mailboxes a suspend or resume did not reach follow their account now,
 	// and after each step that failed.
 	follower := newEmailFollower()
@@ -381,6 +388,8 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	}
 	// A copy of old mail would hold up the shutdown for as long as it runs.
 	s.copies.end("", "", CopyInterrupted)
+	// The shutdown does not know of the connections the terminals took over.
+	s.terminals.stop()
 	stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if server.Shutdown(stop) != nil {

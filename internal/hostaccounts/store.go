@@ -201,6 +201,11 @@ type nativeSystem interface {
 	// request, its answer goes to stdout. It returns nil only when the
 	// helper exited 0. Root opens nothing in the home.
 	RunFiles(ctx context.Context, r record, stdin io.Reader, stdout io.Writer) error
+	// StartTerminal starts bash as the account's user on a terminal of its
+	// own, in a transient scope in the account's slice. ctx bounds the start
+	// only. StopTerminals ends every such scope there is on the server.
+	StartTerminal(ctx context.Context, r record, in TerminalInput) (shell, error)
+	StopTerminals(context.Context) error
 	// Delete removes the managed system identity after ownership
 	// verification and moves its home into the trash, calling moved once
 	// the home is there; it must be safe to retry after a crash, and judges
@@ -265,6 +270,9 @@ type store struct {
 	// fileRuns counts each account's file operations running outside the
 	// lock (store_files.go); they never make the account busy.
 	fileRuns map[string]int
+	// terminals are the open terminals (store_terminal.go), outside the lock
+	// like those. A suspend, a delete and the broker's end end them.
+	terminals terminals
 	// backup runs restic and the database tools (nil: off). backupMu lets
 	// one backup operation run at a time, outside mu, so a long backup
 	// holds no other account.
@@ -1223,6 +1231,7 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 	if err != nil {
 		return Account{}, ErrRecovery
 	}
+	s.terminals.end(id, TerminalDeleted)
 	// A live site leaves OpenLiteSpeed's config before its user and home go,
 	// so the server never points at a missing user. If the config without it
 	// fails its test, the old files went back and nothing changed: the delete
@@ -1725,6 +1734,9 @@ func (s *store) setAccountState(ctx context.Context, id string, in StateInput, a
 	r, err = s.beginOperation(r, &before)
 	if err != nil {
 		return Account{}, ErrRecovery
+	}
+	if in.State != "active" {
+		s.terminals.end(id, TerminalSuspended)
 	}
 	// After the intent is journaled usermod runs on the operation's own
 	// limit, not the caller's: one killed mid-write leaves the account in a

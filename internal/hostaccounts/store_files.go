@@ -27,52 +27,69 @@ import (
 // extract, a compress and a copy among them, fileWrites) are also refused while a
 // WordPress install or a restore writes into the home.
 func (s *store) fileReady(ctx context.Context, id string, write bool) (record, func(), error) {
+	r, err := s.homeReady(ctx, id, write, func(record) error {
+		if s.fileRuns[id] >= maxFileRuns {
+			return ErrConflict
+		}
+		if s.fileRuns == nil {
+			s.fileRuns = map[string]int{}
+		}
+		s.fileRuns[id]++
+		return nil
+	})
+	if err != nil {
+		return record{}, nil, err
+	}
+	return r, func() {
+		s.mu.Lock()
+		if s.fileRuns[id]--; s.fileRuns[id] <= 0 {
+			delete(s.fileRuns, id)
+		}
+		s.mu.Unlock()
+	}, nil
+}
+
+// homeReady is what fileReady and openTerminal both check before a program
+// runs as the account's user. claim runs last, still under the broker lock,
+// and takes the program's place or refuses it.
+func (s *store) homeReady(ctx context.Context, id string, write bool, claim func(record) error) (record, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.web == nil {
-		return record{}, nil, ErrUnavailable
+		return record{}, ErrUnavailable
 	}
 	if ctx.Err() != nil || s.healthy() != nil {
-		return record{}, nil, ErrUnavailable
+		return record{}, ErrUnavailable
 	}
 	if s.refreshed(ctx) != nil {
-		return record{}, nil, ErrRecovery
+		return record{}, ErrRecovery
 	}
 	items, err := s.records()
 	if err != nil {
-		return record{}, nil, err
+		return record{}, err
 	}
 	for _, r := range items {
 		if r.Account.ID != id {
 			continue
 		}
 		if r.Pending != nil || r.Account.State == "recovery_required" {
-			return record{}, nil, recovery("files", r, "the account's unfinished operation", errHoldsEveryChange)
+			return record{}, recovery("files", r, "the account's unfinished operation", errHoldsEveryChange)
 		}
 		switch {
 		case r.Account.State != "active" && r.Account.State != "suspended":
-			return record{}, nil, ErrConflict
+			return record{}, ErrConflict
 		case write && (r.Account.State != "active" || s.installing[id]):
-			return record{}, nil, ErrConflict
-		case s.fileRuns[id] >= maxFileRuns:
-			return record{}, nil, ErrConflict
+			return record{}, ErrConflict
 		}
 		if s.native.VerifyAccountIdentity(r) != nil {
-			return record{}, nil, ErrConflict
+			return record{}, ErrConflict
 		}
-		if s.fileRuns == nil {
-			s.fileRuns = map[string]int{}
+		if err := claim(r); err != nil {
+			return record{}, err
 		}
-		s.fileRuns[id]++
-		return r, func() {
-			s.mu.Lock()
-			if s.fileRuns[id]--; s.fileRuns[id] <= 0 {
-				delete(s.fileRuns, id)
-			}
-			s.mu.Unlock()
-		}, nil
+		return r, nil
 	}
-	return record{}, nil, ErrNotFound
+	return record{}, ErrNotFound
 }
 
 // errFileStream stops a run whose answer was refused or whose reader went

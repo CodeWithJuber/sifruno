@@ -295,6 +295,9 @@ type store struct {
 	// second is the second name server, zero without --dns-second
 	// (dns_second.go).
 	second DNSSecond
+	// addressed names the zones whose second name was seen to since the
+	// start; under dnsMu.
+	addressed map[string]bool
 	// mailTLS is the mail host's certificate (mail_certificate.go; nil system:
 	// off).
 	mailTLS mailTLSState

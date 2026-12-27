@@ -32,6 +32,8 @@ type Principal struct {
 	// The activity record keeps them beside Actor.
 	TokenID, TokenName, Admin string
 	AccessKey                 bool
+	// LookToken says the token may only look (tokens.go).
+	LookToken bool
 	// Makes is what an admin lets a reseller's own login make, or the one an
 	// admin views (reseller_websites.go). It is empty for every other login.
 	// Since is when Login was made: one that gets the same name after it was

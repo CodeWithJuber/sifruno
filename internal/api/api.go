@@ -188,6 +188,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerOutgoingEmail(api, o)
 	registerAIHelp(api, o)
 	registerActivity(api, o)
+	registerLook(api, o)
 	registerPanelAddress(api, o)
 	registerWebsiteDomains(api, o)
 	registerDNSCheck(api, o)
@@ -646,6 +647,12 @@ func build(o Options) (http.Handler, *routeMux) {
 			// customer table refuses a restricted one (adminOnly) and the
 			// token check above a token. There is no change to it (405 above).
 			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+		}
+		if r.URL.Path == lookPath {
+			// An admin's session or a Look only token (look.go).
+			if r, ok = admit(w, r, mutation); !ok || !lookAdmitted(w, r) {
 				return
 			}
 		}

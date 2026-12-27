@@ -286,3 +286,12 @@ func TestTokenFileScopeIsValidated(t *testing.T) {
 		t.Fatal("a token file with an unknown scope was accepted")
 	}
 }
+
+// saveTokens writes both token files from one list, for tests that rewrite
+// them.
+func saveTokens(dir string, file tokenFile) error {
+	if err := saveTokenFile(dir, file, false); err != nil {
+		return err
+	}
+	return saveTokenFile(dir, file, true)
+}

@@ -315,7 +315,7 @@ func isSessionPath(path string) bool {
 // a script such as the WHMCS module does, and the API description. It is an
 // allow list, so a route added later anywhere else, a credential route
 // included, refuses tokens until it is named here.
-var tokenAreas = []string{"/api/v1/accounts", "/api/v1/server", "/api/v1/services", "/api/v1/sites", "/api/v1/status", "/api/v1/websites"}
+var tokenAreas = []string{"/api/v1/accounts", lookPath, "/api/v1/server", "/api/v1/services", "/api/v1/sites", "/api/v1/status", "/api/v1/websites"}
 
 // tokenRefused are routes inside those areas that set up credentials: backup
 // storage holds the storage server's details and shows the repository

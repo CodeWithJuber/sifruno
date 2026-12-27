@@ -69,7 +69,7 @@ func (s *LocalService) CreateSignonUser(ctx context.Context, owner, name, passwo
 		if err := ValidateIdentifier("database", db, MaxDatabaseLen); err != nil {
 			return err
 		}
-		if err := s.ownCheck(owner, db); err != nil {
+		if err := s.ownCheck("database", owner, db); err != nil {
 			return err
 		}
 	}

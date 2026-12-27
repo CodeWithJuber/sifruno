@@ -22,6 +22,9 @@ func (s *Server) uapiMysqlRenameDatabase(w http.ResponseWriter, r *http.Request,
 		writeUAPIError(w, "Mysql", "rename_database", []string{"database rename unsupported by this database service"})
 		return
 	}
+	if s.nameOfAnother(w, "rename_database", user, dbhost.PrefixedName(user, newName)) {
+		return
+	}
 	renamed, err := svc.RenameDatabase(r.Context(), user, oldName, newName)
 	if err != nil {
 		writeUAPIError(w, "Mysql", "rename_database", []string{err.Error()})

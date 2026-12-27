@@ -179,7 +179,7 @@ func TestDroppedDatabasesTakeTheirGrants(t *testing.T) {
 	if err := svc.DropDatabase(ctx, "bob", "bob_y"); err == nil || slices.Contains(f.stmts, sqlForgetGrants("bob_y")) {
 		t.Fatalf("a failed drop: err %v, statements %q", err, f.stmts)
 	}
-	if _, ok := svc.Registry.ownerOf("bob_y"); !ok {
+	if _, ok := svc.Registry.ownerOf("database", "bob_y"); !ok {
 		t.Fatal("a failed drop removed the registry entry")
 	}
 }

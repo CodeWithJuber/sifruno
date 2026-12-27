@@ -69,6 +69,10 @@ func (r *Registry) flush() error {
 func (r *Registry) putDatabase(d Database) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// The last fence: no write moves an entry to another account.
+	if have, ok := r.data.Databases[d.Name]; ok && have.Owner != d.Owner {
+		return errors.New("access denied: " + d.Name + " belongs to another account")
+	}
 	r.data.Databases[d.Name] = d
 	return r.flush()
 }
@@ -83,6 +87,9 @@ func (r *Registry) dropDatabase(name string) error {
 func (r *Registry) putUser(u User) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if have, ok := r.data.Users[u.Name]; ok && have.Owner != u.Owner {
+		return errors.New("access denied: " + u.Name + " belongs to another account")
+	}
 	r.data.Users[u.Name] = u
 	return r.flush()
 }
@@ -181,14 +188,14 @@ func (r *Registry) hosts(owner string) []string {
 	return out
 }
 
-func (r *Registry) ownerOf(name string) (string, bool) {
+// ownerOf is the owner of the "database" or the "user" with this name.
+func (r *Registry) ownerOf(kind, name string) (string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if d, ok := r.data.Databases[name]; ok {
-		return d.Owner, true
+	if kind == "database" {
+		d, ok := r.data.Databases[name]
+		return d.Owner, ok
 	}
-	if u, ok := r.data.Users[name]; ok {
-		return u.Owner, true
-	}
-	return "", false
+	u, ok := r.data.Users[name]
+	return u.Owner, ok
 }

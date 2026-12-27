@@ -48,10 +48,10 @@ func TestRenameDatabase(t *testing.T) {
 			t.Fatalf("missing statement %q in:\n%s", want, joined)
 		}
 	}
-	if _, ok := svc.Registry.ownerOf("acct1_new"); !ok {
+	if _, ok := svc.Registry.ownerOf("database", "acct1_new"); !ok {
 		t.Fatal("registry did not record the renamed database")
 	}
-	if _, ok := svc.Registry.ownerOf("acct1_old"); ok {
+	if _, ok := svc.Registry.ownerOf("database", "acct1_old"); ok {
 		t.Fatal("registry still holds the old database name")
 	}
 	// cross-account fence

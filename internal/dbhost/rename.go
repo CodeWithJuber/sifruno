@@ -64,7 +64,7 @@ func sqlCreateUserWithHash(user, host, plugin, hash string) string {
 // grants, drops the old database, and updates the registry — matching the
 // reference behaviour where users keep working against the new name.
 func (s *LocalService) RenameDatabase(ctx context.Context, owner, oldName, newSuffix string) (string, error) {
-	if err := s.ownCheck(owner, oldName); err != nil {
+	if err := s.ownCheck("database", owner, oldName); err != nil {
 		return "", err
 	}
 	newName := PrefixedName(owner, newSuffix)
@@ -74,7 +74,10 @@ func (s *LocalService) RenameDatabase(ctx context.Context, owner, oldName, newSu
 	if newName == oldName {
 		return "", errors.New("new name must differ from the current name")
 	}
-	if _, taken := s.Registry.ownerOf(newName); taken {
+	if err := s.freeFor(owner, newName); err != nil {
+		return "", err
+	}
+	if _, taken := s.Registry.ownerOf("database", newName); taken {
 		return "", errors.New("target database already exists: " + newName)
 	}
 	if _, err := s.Probe(ctx); err != nil {

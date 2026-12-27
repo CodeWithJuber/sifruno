@@ -169,7 +169,7 @@ try {
   guestChecks(`${token}\n`, "token", tlsPort, offPort);
   guestChecks(`${token}\n`, "kept");
 
-  step("5. A token with more access, and a revoked one");
+  step("5. A token with more access, and one the server does not know");
   const wide = (await there.call("POST", "/api/v1/session/tokens", { name: "Too much", scope: "admin", expires_in_days: 1 })).value.token;
   const change = async (value) => {
     await card(otherHTTPS).getByTestId("server-change").click();

@@ -31,6 +31,12 @@ Before you update:
 
 ### Added
 
+- A second name server. `install.sh --dns-second ADDR` and `nameserver.sh`,
+  run once on a small AlmaLinux 9 server, make that server answer for every
+  zone hosted here, by itself and within about a minute. Zones are copied only
+  with a transfer key (TSIG). **Server health** says whether it is in step,
+  behind or not answering, with an alert. Off unless asked for. The broker's
+  and the key's parts need human review.
 - AI help may suggest a change to the website whose errors it explains: a
   higher PHP memory, size, time or form-field limit, or another installed PHP
   version. A card under the answer opens a review, and nothing is ever changed

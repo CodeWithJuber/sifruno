@@ -49,6 +49,10 @@ Sifruno for paying customers' sites yet.
   and the PowerDNS server, mailboxes and the Stalwart mail server,
   certificates, cron jobs, phpMyAdmin sign-on and database grants, where a
   customer's input could reach another customer or the server.
+- DNS zone transfers: with a second name server, a copy of a zone given
+  without the transfer key, from the server itself (websites share loopback)
+  or from outside, or a way to read that key without being root on either
+  server.
 - What arrives from outside and is read here: a Git repository, a DNS zone
   file, a cPanel, DirectAdmin or CyberPanel backup file, and the answers of an old
   server during a move, or what another panel answers to the Servers page.

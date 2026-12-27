@@ -21,7 +21,7 @@ Two rules shape the rest:
 | `panelctl` | whoever runs it | The command line. It talks to the panel on the server itself, or works on files |
 | `sifruno-update`, `sifruno-rollback` | root | Install a release, and put the one before back |
 
-The services beside them come from their own projects: OpenLiteSpeed with LSPHP, MariaDB, and restic, which is a program the broker starts, not a service. phpMyAdmin and Roundcube are PHP programs that OpenLiteSpeed runs, each as a system user of its own that no website and no other program shares. PowerDNS and Stalwart are there only on a server installed with `--dns` or `--email`, and Roundcube, the webmail, comes with Stalwart.
+The services beside them come from their own projects: OpenLiteSpeed with LSPHP, MariaDB, and restic, which is a program the broker starts, not a service. phpMyAdmin and Roundcube are PHP programs that OpenLiteSpeed runs, each as a system user of its own that no website and no other program shares. PowerDNS and Stalwart are there only on a server installed with `--dns` or `--email`, and Roundcube, the webmail, comes with Stalwart. A server installed with `--dns-second` has one more machine beside it, a [second name server](installation.md#second-name-server) that runs PowerDNS only and copies the zones with a key.
 
 Without `--panel-host` the panel answers on `127.0.0.1:8080` only. With it, it also answers over HTTPS on port 8443, and phpMyAdmin on 8444, as an address of its own that shares nothing with the panel's. PowerDNS's API (`127.0.0.1:18053`) and Stalwart's (`127.0.0.1:18054`) are not reachable from outside, and only the broker holds their keys.
 
@@ -112,7 +112,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 | `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `servers/` (other servers and their tokens), `php-limits/`, `host-contact/`, `suspend-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), and `backup/`: the storage's SSH key and the backup password | root |
-| `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
+| `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
 | `/home/USER` | A website's files | the website's user |
 | `/var/lib/mysql` | Databases | MariaDB |
 | `/var/lib/pdns`, `/var/lib/stalwart` | DNS zones; mail | PowerDNS; Stalwart |

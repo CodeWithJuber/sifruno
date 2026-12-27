@@ -292,6 +292,11 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 back; turning the login off signs the customer out. Needs
                 Node, Playwright's Chromium (or SIFRUNO_PROOF_CHROME) and the
                 web packages.
+  dns-second    A second name server: the installer's --dns-second steps, the
+                broker, and nameserver.sh in an AlmaLinux 9 container with
+                systemd in the VM; zones reach it by themselves, transfers
+                need the key, Server health says in step, behind or not
+                answering. Run dns first. About 45 minutes.
   customer-people
                 Several logins for one customer, with the same panel and
                 broker: a customer adds a person on its Account page, who sets
@@ -797,6 +802,55 @@ case "${1:-}" in
     "$HERE/vm.sh" ssh /opt/sifruno-proof/temporary-https.guest.sh | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
+    ;;
+  dns-second)
+    # The second name server is a container in the VM (proofs/dns-second.guest.sh).
+    stage="$(mktemp -d)"
+    tunnel=""
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/dns-second-$stamp"
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    trap 'if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/dns-second.guest.sh cleanup" >/dev/null 2>&1 || true; rm -rf -- "$stage"' EXIT
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its access key from a file.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno sifruno-broker sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$REPO/scripts/install/install.sh" /opt/sifruno-proof/install.sh
+    "$HERE/vm.sh" put "$REPO/scripts/install/nameserver.sh" /opt/sifruno-proof/nameserver.sh
+    "$HERE/vm.sh" put "$HERE/proofs/dns-second.guest.sh" /opt/sifruno-proof/dns-second.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/install.sh /opt/sifruno-proof/dns-second.guest.sh; restorecon -R /opt/sifruno-proof'
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/dns-second.guest.sh\$(printf ' %q' "\$@")"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/dns-second-$stamp"
+    "$HERE/vm.sh" forward "$port" &
+    tunnel=$!
+    {
+      "$stage/guest" run || touch "$stage/failed"
+      "$stage/guest" panel-start "$guest" "$port" || touch "$stage/failed"
+      for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+      (cd "$REPO" && node scripts/devvm/proofs/dns-second.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" \
+        "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+      "$stage/guest" panel-stop
+      "$stage/guest" end || touch "$stage/failed"
+    } 2>&1 | tee "$run.txt"
+    echo "Transcript: $run.txt (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
     ;;
   dns-import | dnssec)
     proof="$1"

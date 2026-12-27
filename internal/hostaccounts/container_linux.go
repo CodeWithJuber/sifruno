@@ -36,8 +36,15 @@ const (
 	// containerStartTime is over the unit's own TimeoutStartSec and
 	// TimeoutStopSec together, so systemd gives up first.
 	containerStartTime = 160 * time.Second
-	containerStopTime  = 45 * time.Second
+	// containerStopTime is over what systemd takes at most to stop the units
+	// (TimeoutStopSec of the way in, then of the app). containerKillTime is
+	// for systemd to see that everything of them was killed.
+	containerStopTime = 20 * time.Second
+	containerKillTime = 15 * time.Second
 )
+
+// errPodmanTime: podman's time was over, or its change was ended.
+var errPodmanTime = errors.New("podman was stopped at its time limit")
 
 // linuxContainers is the containerSystem of a server.
 type linuxContainers struct {
@@ -175,7 +182,10 @@ func (l linuxContainers) podman(ctx context.Context, b containerBox, limit time.
 	}
 	err = cmd.Wait()
 	var exit *exec.ExitError
-	if read != nil || ctx.Err() != nil || err != nil && !errors.As(err, &exit) {
+	if read != nil || ctx.Err() != nil {
+		return string(out.b), -1, errPodmanTime
+	}
+	if err != nil && !errors.As(err, &exit) {
 		return string(out.b), -1, ErrUnavailable
 	}
 	return string(out.b), cmd.ProcessState.ExitCode(), nil
@@ -188,16 +198,19 @@ func (l linuxContainers) Pull(ctx context.Context, b containerBox, image string)
 	}
 	own := b.Home + "/" + containerFolder
 	if l.asSite(ctx, b, "/usr/bin/mkdir", "-p", "-m", "0700", "--", own, own+"/tmp", b.Home+"/"+containerData) != nil {
-		return "", &ContainerError{Step: StepDiskFull, Detail: "The folders " + containerFolder + " and " + containerData + " could not be made in the home folder of " + b.Username + "."}
+		return "", &ContainerError{Step: StepFolders, Detail: "mkdir, as the user " + b.Username + ": " + own + " and " + b.Home + "/" + containerData + " could not be made."}
 	}
+	since := time.Now()
 	out, code, err := l.podman(ctx, b, containerPullTime, "pull", "--quiet", image)
 	_ = l.asSite(context.WithoutCancel(ctx), b, "/usr/bin/rm", "-rf", "--", own+"/tmp")
 	switch {
-	case err != nil:
+	case errors.Is(err, errPodmanTime), code != 0 && time.Since(since) >= containerPullTime:
+		// systemd ended it when its time was over, or the broker did.
 		return "", &ContainerError{Step: StepTime, Detail: containerDetail(out)}
-	case code != 0 && strings.TrimSpace(containerDetail(out)) == "":
-		// systemd ended it when its time was over: podman had no last word.
-		return "", &ContainerError{Step: StepTime}
+	case err != nil:
+		return "", &ContainerError{Step: StepImageDownload, Detail: "Podman could not be run."}
+	case code != 0 && containerDetail(out) == "":
+		return "", &ContainerError{Step: StepImageDownload, Detail: "Podman was ended before it was done, with status " + strconv.Itoa(code) + " and no word of its own: the website's limit of memory or processes may be too low for this image."}
 	case code != 0:
 		return "", containerFailure(out)
 	}
@@ -269,7 +282,7 @@ func (l linuxContainers) Install(ctx context.Context, b containerBox, s containe
 }
 
 // Start starts the app, or starts it again when it runs, and has it start
-// with the server.
+// with the server. It counts from the beginning how often the app ends.
 func (l linuxContainers) Start(ctx context.Context, uid int, wait bool) error {
 	if err := l.n.limitsUID(uid); err != nil {
 		return err
@@ -278,6 +291,7 @@ func (l linuxContainers) Start(ctx context.Context, uid int, wait bool) error {
 	if _, err := l.n.command(ctx, systemctl, "enable", "--quiet", "--", containerUnit(uid)); err != nil {
 		return err
 	}
+	l.forget(ctx, uid)
 	args := []string{"restart", "--", containerUnit(uid)}
 	if !wait {
 		args = slices.Insert(args, 1, "--no-block")
@@ -288,9 +302,19 @@ func (l linuxContainers) Start(ctx context.Context, uid int, wait bool) error {
 	return nil
 }
 
+// forget has systemd forget how often the units failed: one over its start
+// limit is refused until then. Units that systemd does not know are no error.
+func (l linuxContainers) forget(ctx context.Context, uid int) {
+	_, _, _ = l.n.commandStatus(ctx, commandTimeout, systemctl, "reset-failed", "--", containerSocket(uid), containerWeb(uid), containerUnit(uid))
+}
+
 // Stop ends the app and its way in, and keeps it from starting with the
-// server. It answers when no process is left.
-func (l linuxContainers) Stop(ctx context.Context, uid int) error {
+// server. It answers when no process is left. The website's own programs
+// cannot keep it from that. One of them can hold the app with ptrace: then
+// SIGTERM does nothing, and after SIGKILL the app stays as a zombie until the
+// program that holds it ends too. So when the units are late, others ends
+// everything of the website's user.
+func (l linuxContainers) Stop(ctx context.Context, uid int, others func(context.Context) error) error {
 	if err := l.n.limitsUID(uid); err != nil {
 		return err
 	}
@@ -298,20 +322,43 @@ func (l linuxContainers) Stop(ctx context.Context, uid int) error {
 	if _, _, err := l.n.commandStatus(ctx, commandTimeout, systemctl, "disable", "--quiet", "--", containerUnit(uid)); err != nil {
 		return err
 	}
-	_, code, err := l.n.commandStatus(ctx, containerStopTime, systemctl, "stop", "--", containerSocket(uid), containerWeb(uid), containerUnit(uid))
-	if err != nil {
+	if err := stopUnits(uid, func(limit time.Duration, args ...string) (int, error) {
+		_, code, err := l.n.commandStatus(ctx, limit, systemctl, args...)
+		return code, err
+	}, func() {
+		// Whether it worked shows in whether the units stop now. Sweep has no
+		// account to name.
+		if others != nil {
+			_ = others(ctx)
+		}
+	}); err != nil {
 		return err
 	}
-	if code != 0 && code != 5 { // 5: not loaded
-		return ErrUnavailable
-	}
-	_, _, _ = l.n.commandStatus(ctx, commandTimeout, systemctl, "reset-failed", "--", containerSocket(uid), containerWeb(uid), containerUnit(uid))
+	l.forget(ctx, uid)
 	return nil
 }
 
+// stopUnits stops the three units with the systemctl that run is.
+func stopUnits(uid int, run func(limit time.Duration, args ...string) (int, error), others func()) error {
+	units := []string{"--", containerSocket(uid), containerWeb(uid), containerUnit(uid)}
+	stop := func(limit time.Duration) bool {
+		code, err := run(limit, append([]string{"stop"}, units...)...)
+		return err == nil && (code == 0 || code == 5) // 5: not loaded
+	}
+	if stop(containerStopTime) {
+		return nil
+	}
+	_, _ = run(commandTimeout, append([]string{"kill", "--signal=SIGKILL"}, units...)...)
+	others()
+	if stop(containerKillTime) {
+		return nil
+	}
+	return ErrUnavailable
+}
+
 // Uninstall stops the app and removes its unit files.
-func (l linuxContainers) Uninstall(ctx context.Context, uid int) error {
-	if err := l.Stop(ctx, uid); err != nil {
+func (l linuxContainers) Uninstall(ctx context.Context, uid int, others func(context.Context) error) error {
+	if err := l.Stop(ctx, uid, others); err != nil {
 		return err
 	}
 	units, err := l.n.openUnitDir()
@@ -356,7 +403,7 @@ func (l linuxContainers) Sweep(ctx context.Context, held map[int]bool) error {
 		if e != nil || strconv.Itoa(uid) != digits || l.n.limitsUID(uid) != nil || held[uid] {
 			continue
 		}
-		err = errors.Join(err, l.Uninstall(ctx, uid))
+		err = errors.Join(err, l.Uninstall(ctx, uid, nil))
 	}
 	return err
 }
@@ -399,7 +446,8 @@ func readUnitStatus(out []byte) (ContainerStatus, int) {
 	case "deactivating":
 		s.State = "failing"
 	case "failed":
-		s.State = "failing"
+		// Over the start limit of the unit: only a person starts it again.
+		s.State = "given_up"
 	default:
 		s.State = "stopped"
 	}

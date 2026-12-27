@@ -208,6 +208,10 @@ type RestoreInput struct {
 	Files            bool     `json:"files"`
 	Databases        []string `json:"databases"`
 	Reason           string   `json:"reason"`
+
+	// beforeCopy is the broker's own: it ends what writes into the home, just
+	// before the files go there. After an error nothing goes there.
+	beforeCopy func() error
 }
 
 // RestoreResult says what was restored.

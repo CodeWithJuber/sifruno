@@ -2,8 +2,10 @@ package hostaccounts
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestContainerImage(t *testing.T) {
@@ -117,6 +119,25 @@ func TestContainerUnits(t *testing.T) {
 	if !strings.Contains(web, "\nUser=fixtureacct\n") || strings.Contains(web, "\nRestart=") {
 		t.Errorf("the way in:\n%s", web)
 	}
+	// systemd is done with a stop before the broker is: the way in ends first,
+	// then the app, each at the latest when its own time is over.
+	most := unitSeconds(t, web, "TimeoutStopSec") + unitSeconds(t, app, "TimeoutStopSec")
+	if most+5*time.Second > containerStopTime {
+		t.Errorf("the units take up to %v to stop, the broker waits %v", most, containerStopTime)
+	}
+	// Neither unit is started without end.
+	for name, unit := range map[string]string{"app": app, "way in": web} {
+		if burst := unitValue(t, unit, "StartLimitBurst"); burst == "0" || unitValue(t, unit, "StartLimitIntervalSec") == "0" {
+			t.Errorf("the %s has no start limit", name)
+		}
+	}
+	if unitValue(t, socket, "TriggerLimitIntervalSec") == "0" || unitValue(t, socket, "TriggerLimitBurst") == "0" {
+		t.Error("the socket asks for the start without end")
+	}
+	// Its folder is there again when the owner deleted it.
+	if !strings.Contains(app, "\nExecStartPre=/usr/bin/mkdir -p -m 0700 -- /home/fixtureacct/app-data\n") {
+		t.Errorf("app-data is not made again:\n%s", app)
+	}
 	for name, change := range map[string]func(*containerBox, *containerSettings, *string){
 		"a controller's UID":  func(b *containerBox, _ *containerSettings, _ *string) { b.UID = 990 },
 		"a user with a line":  func(b *containerBox, _ *containerSettings, _ *string) { b.Username = "x\nUser=root" },
@@ -132,6 +153,26 @@ func TestContainerUnits(t *testing.T) {
 			t.Errorf("%s is written into a unit", name)
 		}
 	}
+}
+
+func unitValue(t *testing.T, unit, name string) string {
+	t.Helper()
+	for _, line := range strings.Split(unit, "\n") {
+		if value, ok := strings.CutPrefix(line, name+"="); ok {
+			return value
+		}
+	}
+	t.Fatalf("no %s in\n%s", name, unit)
+	return ""
+}
+
+func unitSeconds(t *testing.T, unit, name string) time.Duration {
+	t.Helper()
+	n, err := strconv.Atoi(unitValue(t, unit, name))
+	if err != nil {
+		t.Fatal(name, err)
+	}
+	return time.Duration(n) * time.Second
 }
 
 // Every app has SELinux categories of its own: two alike could read each

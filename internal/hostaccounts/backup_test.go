@@ -234,7 +234,7 @@ func TestObjectWords(t *testing.T) {
 func TestResticArguments(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	got := backupArgs(Account{ID: id, Username: "fixtureacct", Domain: "fixture.example", Home: "/home/fixtureacct"}, "/state/backup/dump/"+id, []string{"fixtureacct_wp"})
-	want := []string{"backup", "--json", "--host", "sifruno", "--tag", "sifruno,acct-" + id + ",site-fixture.example,db-fixtureacct_wp", "--one-file-system", "--exclude", "/home/fixtureacct/.sifruno-app", "/home/fixtureacct", "/state/backup/dump/" + id}
+	want := []string{"backup", "--json", "--host", "sifruno", "--tag", "sifruno,acct-" + id + ",site-fixture.example,db-fixtureacct_wp", "--one-file-system", "--exclude", "/home/fixtureacct/.sifruno-container", "/home/fixtureacct", "/state/backup/dump/" + id}
 	if !slices.Equal(got, want) {
 		t.Fatalf("backup arguments %q", got)
 	}
@@ -299,6 +299,7 @@ type fakeBackup struct {
 	cleaned     []string
 	failCleanup bool
 	failRestore error
+	copying     func()             // while a restore writes into the home
 	files       []RestoreFileInput // single files and folders restored
 	kind        string             // what RestoreFile finds in the snapshot; "" is a file
 	// listing runs while a folder is listed, with the listing's own time.
@@ -367,6 +368,14 @@ func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, _ []st
 	if f.started != nil {
 		f.started <- struct{}{}
 		<-f.gate
+	}
+	if in.Files && in.beforeCopy != nil {
+		if err := in.beforeCopy(); err != nil {
+			return "", err
+		}
+	}
+	if f.copying != nil {
+		f.copying()
 	}
 	return ConfigNone, f.failRestore
 }

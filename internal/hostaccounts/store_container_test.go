@@ -16,6 +16,7 @@ import (
 // What the store did to it is in did, in order.
 type fakeContainers struct {
 	off, missing bool
+	held         bool // by a program of the website: a stop has to end that too
 	records      map[string]string
 	env          map[string]map[string]string
 	images       map[string]string // what a reference names at its registry now
@@ -118,16 +119,22 @@ func (f *fakeContainers) Start(_ context.Context, uid int, wait bool) error {
 	f.running[uid] = true
 	return nil
 }
-func (f *fakeContainers) Stop(_ context.Context, uid int) error {
+func (f *fakeContainers) Stop(ctx context.Context, uid int, others func(context.Context) error) error {
 	if err := f.do("stop"); err != nil {
 		return err
+	}
+	if f.held && others(ctx) != nil {
+		return ErrUnavailable
 	}
 	delete(f.running, uid)
 	return nil
 }
-func (f *fakeContainers) Uninstall(_ context.Context, uid int) error {
+func (f *fakeContainers) Uninstall(ctx context.Context, uid int, others func(context.Context) error) error {
 	if err := f.do("uninstall"); err != nil {
 		return err
+	}
+	if f.held && others(ctx) != nil {
+		return ErrUnavailable
 	}
 	delete(f.running, uid)
 	delete(f.units, uid)
@@ -206,9 +213,6 @@ func TestContainerTakesTheDomainOnlyWhenItListens(t *testing.T) {
 		if err != nil || got.SetUp || got.Working != "set" || got.WorkingImage != appImage {
 			t.Errorf("during the download: %+v, %v", got, err)
 		}
-		if _, err := suspend(s, recordFor(t, s, id)); !errors.Is(err, ErrConflict) {
-			t.Errorf("a suspend during the download: %v", err)
-		}
 		if _, err := s.SetContainer(context.Background(), id, appInput(0), "test operator"); !errors.Is(err, ErrConflict) {
 			t.Errorf("a second setup during the download: %v", err)
 		}
@@ -222,7 +226,7 @@ func TestContainerTakesTheDomainOnlyWhenItListens(t *testing.T) {
 	if !slices.Equal(c.did, want) {
 		t.Fatalf("did %q", c.did)
 	}
-	if !got.SetUp || got.Image != appImage || got.ImageID != appImageID || got.Port != 3000 || got.Revision != 1 || got.Status.State != "running" || !slices.Equal(got.EnvNames, []string{"SECRET_KEY"}) || got.Working != "" {
+	if !got.SetUp || got.Image != appImage || got.ImageID != appImageID || got.Port != 3000 || got.Revision == 0 || got.Status.State != "running" || !slices.Equal(got.EnvNames, []string{"SECRET_KEY"}) || got.Working != "" {
 		t.Fatalf("%+v", got)
 	}
 	name := f.serves(id)
@@ -248,9 +252,9 @@ func TestContainerTakesTheDomainOnlyWhenItListens(t *testing.T) {
 func TestContainerNameIsRandom(t *testing.T) {
 	s, f, c, r := containerStore(t)
 	setApp(t, s, r)
-	first := f.serves(r.Account.ID)
+	first, shown := f.serves(r.Account.ID), s.apps[r.Account.ID].Revision
 	c.did = nil
-	if _, err := s.ChangeContainer(context.Background(), r.Account.ID, ContainerChange{Action: "remove", ExpectedRevision: 1, Reason: "x"}, "test operator"); err != nil {
+	if _, err := s.ChangeContainer(context.Background(), r.Account.ID, ContainerChange{Action: "remove", ExpectedRevision: shown, Reason: "x"}, "test operator"); err != nil {
 		t.Fatal(err)
 	}
 	if f.serves(r.Account.ID) != "" || !slices.Equal(c.did, []string{"uninstall", "clear " + r.Account.Home, "keep-env 0"}) || len(c.records) != 0 || len(c.env) != 0 || len(c.units) != 0 {
@@ -263,6 +267,10 @@ func TestContainerNameIsRandom(t *testing.T) {
 	second := f.serves(r.Account.ID)
 	if first == second || len(second) != 32 {
 		t.Fatalf("the same website, set up twice: %s and %s", first, second)
+	}
+	// A page that still shows the first app changes nothing of the second.
+	if _, err := s.ChangeContainer(context.Background(), r.Account.ID, ContainerChange{Action: "stop", ExpectedRevision: shown, Reason: "x"}, "test operator"); !errors.Is(err, ErrConflict) || !c.running[r.Account.UID] {
+		t.Fatalf("a stop for the app before this one: %v", err)
 	}
 	for what, known := range map[string]string{"ID": r.Account.ID, "user": r.Account.Username, "UID": fmt.Sprint(r.Account.UID), "domain": r.Account.Domain} {
 		if strings.Contains(first+" "+second, known) {
@@ -302,9 +310,9 @@ func TestContainerFirstSetupThatFailsLeavesNothing(t *testing.T) {
 
 func TestContainerChangeThatFailsPutsTheOldAppBack(t *testing.T) {
 	s, f, c, r := containerStore(t)
-	setApp(t, s, r)
+	first := setApp(t, s, r).Revision
 	id, name := r.Account.ID, f.serves(r.Account.ID)
-	other := ContainerInput{Image: "docker.io/library/other:1", Port: 80, Env: []ContainerEnv{{Name: "SECRET_KEY"}, {Name: "MORE", Value: new(string)}}, ExpectedRevision: 1, Reason: "x"}
+	other := ContainerInput{Image: "docker.io/library/other:1", Port: 80, Env: []ContainerEnv{{Name: "SECRET_KEY"}, {Name: "MORE", Value: new(string)}}, ExpectedRevision: first, Reason: "x"}
 	c.fail["listens"] = &ContainerError{Step: StepPort, Ports: []int{8080}}
 	c.did = nil
 	_, err := s.SetContainer(context.Background(), id, other, "test operator")
@@ -316,7 +324,7 @@ func TestContainerChangeThatFailsPutsTheOldAppBack(t *testing.T) {
 		t.Fatalf("did %q", c.did)
 	}
 	got, err := s.Container(context.Background(), id)
-	if err != nil || got.Image != appImage || got.Revision != 1 || got.Working != "" || c.units[r.Account.UID].Env != 1 || f.serves(id) != name {
+	if err != nil || got.Image != appImage || got.Revision != first || got.Working != "" || c.units[r.Account.UID].Env != 1 || f.serves(id) != name {
 		t.Fatalf("%+v, %v, units %+v", got, err, c.units)
 	}
 	// An image that cannot be downloaded does not even interrupt it.
@@ -328,14 +336,14 @@ func TestContainerChangeThatFailsPutsTheOldAppBack(t *testing.T) {
 	// The same change, when the app listens: the value it did not give stays.
 	delete(c.fail, "listens")
 	got, err = s.SetContainer(context.Background(), id, other, "test operator")
-	if err != nil || got.Revision != 2 || got.Port != 80 || !slices.Equal(got.EnvNames, []string{"MORE", "SECRET_KEY"}) || f.serves(id) != name {
+	if err != nil || got.Revision != first+1 || got.Port != 80 || !slices.Equal(got.EnvNames, []string{"MORE", "SECRET_KEY"}) || f.serves(id) != name {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	if len(c.env) != 1 || c.env[envKey(id, 2)]["SECRET_KEY"] != secretValue {
 		t.Fatalf("env %v", c.env)
 	}
 	// A variable the app never had needs a value, and an old revision is told.
-	if _, err := s.SetContainer(context.Background(), id, ContainerInput{Image: appImage, Port: 80, Env: []ContainerEnv{{Name: "NEW"}}, ExpectedRevision: 2, Reason: "x"}, "test operator"); !errors.Is(err, ErrInvalid) {
+	if _, err := s.SetContainer(context.Background(), id, ContainerInput{Image: appImage, Port: 80, Env: []ContainerEnv{{Name: "NEW"}}, ExpectedRevision: first + 1, Reason: "x"}, "test operator"); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
 	if _, err := s.SetContainer(context.Background(), id, other, "test operator"); !errors.Is(err, ErrConflict) {
@@ -348,7 +356,7 @@ func TestContainerChangeThatFailsPutsTheOldAppBack(t *testing.T) {
 
 func TestContainerNewest(t *testing.T) {
 	s, _, c, r := containerStore(t)
-	setApp(t, s, r)
+	first := setApp(t, s, r).Revision
 	newest := func(revision uint64) Container {
 		t.Helper()
 		c.did = nil
@@ -358,23 +366,44 @@ func TestContainerNewest(t *testing.T) {
 		}
 		return got
 	}
-	if got := newest(1); got.Revision != 1 || !slices.Equal(c.did, []string{"pull " + appImage}) {
+	if got := newest(first); got.Revision != first || !slices.Equal(c.did, []string{"pull " + appImage}) {
 		t.Fatalf("the newest already: %+v, did %q", got, c.did)
 	}
 	c.images[appImage] = newImageID
-	if got := newest(1); got.Revision != 2 || got.ImageID != newImageID || c.env[envKey(r.Account.ID, 1)]["SECRET_KEY"] != secretValue {
+	if got := newest(first); got.Revision != first+1 || got.ImageID != newImageID || c.env[envKey(r.Account.ID, 1)]["SECRET_KEY"] != secretValue {
 		t.Fatalf("%+v, env %v", got, c.env)
 	}
 	// Its image went from the home: the same one is started again.
 	delete(c.running, r.Account.UID)
-	if got := newest(2); got.Status.State != "running" {
+	if got := newest(first + 1); got.Status.State != "running" {
 		t.Fatalf("%+v", got)
+	}
+	// One that a person stopped stays stopped, with the same image and with a
+	// newer one; the next start runs that.
+	change := func(action string) Container {
+		t.Helper()
+		got, err := s.ChangeContainer(context.Background(), r.Account.ID, ContainerChange{Action: action, ExpectedRevision: s.apps[r.Account.ID].Revision, Reason: "x"}, "test operator")
+		if err != nil {
+			t.Fatal(action, err)
+		}
+		return got
+	}
+	change("stop")
+	if got := newest(s.apps[r.Account.ID].Revision); got.Status.State != "stopped" || !slices.Equal(c.did, []string{"pull " + appImage}) {
+		t.Fatalf("the newest already, stopped: %+v, did %q", got, c.did)
+	}
+	c.images[appImage] = appImageID
+	if got := newest(s.apps[r.Account.ID].Revision); got.Status.State != "stopped" || got.ImageID != appImageID || c.running[r.Account.UID] || slices.Contains(c.did, "start true") {
+		t.Fatalf("a newer one, stopped: %+v, did %q", got, c.did)
+	}
+	if got := change("start"); got.Status.State != "running" || c.units[r.Account.UID].ImageID != appImageID {
+		t.Fatalf("%+v, units %+v", got, c.units)
 	}
 }
 
 func TestContainerStopStartAndSuspend(t *testing.T) {
 	s, f, c, r := containerStore(t)
-	setApp(t, s, r)
+	first := setApp(t, s, r).Revision
 	ctx, id, uid := context.Background(), r.Account.ID, r.Account.UID
 	change := func(action string, revision uint64) Container {
 		t.Helper()
@@ -399,7 +428,7 @@ func TestContainerStopStartAndSuspend(t *testing.T) {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	for _, action := range []string{"start", "newest"} {
-		if _, err := s.ChangeContainer(ctx, id, ContainerChange{Action: action, ExpectedRevision: 1, Reason: "x"}, "test operator"); !errors.Is(err, ErrConflict) || c.running[uid] {
+		if _, err := s.ChangeContainer(ctx, id, ContainerChange{Action: action, ExpectedRevision: first, Reason: "x"}, "test operator"); !errors.Is(err, ErrConflict) || c.running[uid] {
 			t.Fatalf("%s on a suspended account: %v", action, err)
 		}
 	}
@@ -407,7 +436,7 @@ func TestContainerStopStartAndSuspend(t *testing.T) {
 	if !c.running[uid] {
 		t.Fatal("the app did not come back with its account")
 	}
-	if got := change("stop", 1); got.Status.State != "stopped" || c.running[uid] || f.serves(id) == "" {
+	if got := change("stop", first); got.Status.State != "stopped" || c.running[uid] || f.serves(id) == "" {
 		t.Fatalf("%+v", got)
 	}
 	state("suspended")
@@ -416,18 +445,27 @@ func TestContainerStopStartAndSuspend(t *testing.T) {
 		t.Fatal("a stopped app came back with its account")
 	}
 	c.fail["start"] = &ContainerError{Step: StepStart, Detail: "why"}
-	_, err := s.ChangeContainer(ctx, id, ContainerChange{Action: "start", ExpectedRevision: 2, Reason: "x"}, "test operator")
+	_, err := s.ChangeContainer(ctx, id, ContainerChange{Action: "start", ExpectedRevision: first + 1, Reason: "x"}, "test operator")
 	var failed *ContainerError
-	if got, _ := s.Container(ctx, id); !errors.As(err, &failed) || got.Status.State != "stopped" || got.Working != "" || got.Revision != 2 {
+	if got, _ := s.Container(ctx, id); !errors.As(err, &failed) || got.Status.State != "stopped" || got.Working != "" || got.Revision != first+1 {
 		t.Fatalf("%v, %+v", err, got)
 	}
 	delete(c.fail, "start")
-	if got := change("start", 2); got.Status.State != "running" || got.Revision != 3 {
+	if got := change("start", first+1); got.Status.State != "running" || got.Revision != first+2 {
 		t.Fatalf("%+v", got)
 	}
-	// An app that cannot be stopped stops the suspend, before it is journaled.
+	// An app that cannot be stopped keeps no account active: the suspension
+	// stands, the answer says that something still runs, and the same again
+	// tries it again.
 	c.fail["stop"] = ErrUnavailable
-	if _, err := suspend(s, recordFor(t, s, id)); !errors.Is(err, ErrUnavailable) || recordFor(t, s, id).Account.State != "active" || recordFor(t, s, id).Pending != nil {
+	for range 2 {
+		c.did = nil
+		if _, err := suspend(s, recordFor(t, s, id)); !errors.Is(err, ErrUnavailable) || recordFor(t, s, id).Account.State != "suspended" || recordFor(t, s, id).Pending != nil || !slices.Contains(c.did, "stop") {
+			t.Fatalf("%v, %+v, did %q", err, recordFor(t, s, id).Account, c.did)
+		}
+	}
+	c.fail["stop"] = nil
+	if _, err := suspend(s, recordFor(t, s, id)); err != nil || c.running[uid] {
 		t.Fatal(err)
 	}
 }
@@ -452,7 +490,9 @@ func TestContainerFollowsPlanAndDelete(t *testing.T) {
 	if _, err := s.delete(ctx, id, remove, "test operator"); !errors.Is(err, ErrDeleteBusy) || !c.running[r.Account.UID] || f.serves(id) == "" {
 		t.Fatalf("busy: %v, running %v", err, c.running)
 	}
+	// Nor does an app that cannot be stopped keep the account.
 	f.failure = ""
+	c.fail["stop"] = ErrUnavailable
 	if _, err := s.delete(ctx, id, remove, "test operator"); err != nil {
 		t.Fatal(err)
 	}
@@ -472,10 +512,10 @@ func TestContainersOffKeepsThoseThereAre(t *testing.T) {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	c.off = false
-	setApp(t, s, r)
+	first := setApp(t, s, r).Revision
 	c.off = true
 	for i, action := range []string{"stop", "start", "remove"} {
-		if _, err := s.ChangeContainer(ctx, id, ContainerChange{Action: action, ExpectedRevision: uint64(i + 1), Reason: "x"}, "test operator"); err != nil {
+		if _, err := s.ChangeContainer(ctx, id, ContainerChange{Action: action, ExpectedRevision: first + uint64(i), Reason: "x"}, "test operator"); err != nil {
 			t.Fatal(action, err)
 		}
 	}
@@ -533,14 +573,14 @@ func TestContainerStartOfTheBrokerMakesTheServerMatchTheRecord(t *testing.T) {
 	_ = c.Save(mid)
 	c.units[uid], c.env[envKey(id, 2)] = next, map[string]string{}
 	restart(t, s, r)
-	if got := s.apps[id]; got.Settings.ImageID != appImageID || c.units[uid].ImageID != appImageID || got.Revision != 1 || len(c.env) != 1 || got.Events[len(got.Events)-1].Status != "interrupted" {
+	if got := s.apps[id]; got.Settings.ImageID != appImageID || c.units[uid].ImageID != appImageID || got.Revision != good.Revision || len(c.env) != 1 || got.Events[len(got.Events)-1].Status != "interrupted" {
 		t.Fatalf("%+v, units %+v, env %v", got, c.units, c.env)
 	}
 	mid.Settings, mid.Pending = next, &containerPending{Action: "set", Actor: "a", Reason: "x", Settled: true}
 	_ = c.Save(mid)
 	c.env[envKey(id, 2)] = map[string]string{}
 	restart(t, s, r)
-	if got := s.apps[id]; got.Settings.ImageID != newImageID || c.units[uid].ImageID != newImageID || got.Revision != 2 || got.Events[len(got.Events)-1].Status != "succeeded" || !c.running[uid] {
+	if got := s.apps[id]; got.Settings.ImageID != newImageID || c.units[uid].ImageID != newImageID || got.Revision != good.Revision+1 || got.Events[len(got.Events)-1].Status != "succeeded" || !c.running[uid] {
 		t.Fatalf("%+v, units %+v", got, c.units)
 	}
 	// A stop that was begun is done; a stopped app stays stopped.
@@ -587,18 +627,18 @@ func TestContainerRoutes(t *testing.T) {
 		t.Fatalf("%+v, %v", lines, err)
 	}
 	c.fail["listens"] = &ContainerError{Step: StepPort, Detail: "listening on 8080", Ports: []int{8080}}
-	in := appInput(1)
+	in := appInput(got.Revision)
 	in.Port = 81
 	_, err = broker.SetContainer(ctx, id, in, "test operator")
 	var failed *ContainerError
 	if !errors.As(err, &failed) || failed.Step != StepPort || failed.Detail != "listening on 8080" || !slices.Equal(failed.Ports, []int{8080}) || strings.Contains(err.Error(), secretValue) {
 		t.Fatalf("%v", err)
 	}
-	if got, err := broker.ChangeContainer(ctx, id, ContainerChange{Action: "stop", ExpectedRevision: 1, Reason: "x"}, "test operator"); err != nil || got.Status.State != "stopped" {
+	if got, err := broker.ChangeContainer(ctx, id, ContainerChange{Action: "stop", ExpectedRevision: in.ExpectedRevision, Reason: "x"}, "test operator"); err != nil || got.Status.State != "stopped" {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	c.off = true
-	if _, err := broker.ChangeContainer(ctx, id, ContainerChange{Action: "newest", ExpectedRevision: 2, Reason: "x"}, "test operator"); !errors.Is(err, ErrContainersOff) {
+	if _, err := broker.ChangeContainer(ctx, id, ContainerChange{Action: "newest", ExpectedRevision: in.ExpectedRevision + 1, Reason: "x"}, "test operator"); !errors.Is(err, ErrContainersOff) {
 		t.Fatal(err)
 	}
 	if _, err := broker.ChangeContainer(ctx, id, ContainerChange{Action: "exec", ExpectedRevision: 2, Reason: "x"}, "test operator"); !errors.Is(err, ErrInvalid) {

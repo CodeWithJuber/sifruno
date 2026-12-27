@@ -28,8 +28,10 @@ type containerSystem interface {
 	Install(ctx context.Context, b containerBox, s containerSettings) error
 	// Start answers when the container is there, or, without wait, at once.
 	Start(ctx context.Context, uid int, wait bool) error
-	Stop(ctx context.Context, uid int) error
-	Uninstall(ctx context.Context, uid int) error
+	// Stop answers when no process of the app is left. When that takes too
+	// long, others ends what else the website runs.
+	Stop(ctx context.Context, uid int, others func(context.Context) error) error
+	Uninstall(ctx context.Context, uid int, others func(context.Context) error) error
 	Sweep(ctx context.Context, held map[int]bool) error
 	Status(ctx context.Context, uid, port int) (ContainerStatus, error)
 	// Listens waits until something listens on the port of the app that was
@@ -42,8 +44,18 @@ type containerSystem interface {
 // (installing), and runs outside the store's lock but for the moment the
 // website's domain changes hands. The record says what is in force
 // (Settings) and what is being brought in (Pending.Next); the files, units
-// and the web server's config all follow from it, so whatever a stopped
-// broker left half done, the next start makes the server match the record.
+// and the web server's config all follow from it. So whatever a stopped
+// broker or a failure left half done, settleApp makes the server match the
+// record: at the broker's next start, or before the app's next change.
+
+// containerWork is a change of an app that runs now. s.mu guards leaving.
+type containerWork struct {
+	action string
+	cancel context.CancelFunc
+	done   chan struct{} // closed when it is settled
+	// leaving: the website is being suspended or deleted, which ended it.
+	leaving bool
+}
 
 // loadContainers reads the records before the first render of the web
 // server's config, which they are part of. A damaged one does not stop the
@@ -77,10 +89,17 @@ func (s *store) saveContainer(c containerRecord) error {
 		c.Events = slices.Clone(c.Events[len(c.Events)-maxContainerEvents:])
 	}
 	if s.containers.Save(c) != nil {
-		return ErrRecovery
+		return ErrUnavailable
 	}
 	s.apps[c.AccountID] = c
 	return nil
+}
+
+// unfinished is the answer to a change that is neither done nor undone. The
+// record keeps it as pending.
+func unfinished(r record, step string, cause error) error {
+	logRecovery("container", r, step, cause)
+	return &ContainerError{Step: StepUnfinished}
 }
 
 // endPending records how the pending change ended.
@@ -108,7 +127,7 @@ func (s *store) Container(ctx context.Context, id string) (Container, error) {
 	items, err := s.records()
 	r, found := accountRecord(items, id)
 	c, has := s.apps[id]
-	system := s.containers
+	system, works := s.containers, s.containerWork[id] != nil
 	s.mu.Unlock()
 	switch {
 	case err != nil:
@@ -123,7 +142,11 @@ func (s *store) Container(ctx context.Context, id string) (Container, error) {
 		return out, nil
 	}
 	out.Revision = c.Revision
-	if c.Pending != nil {
+	switch {
+	case c.Pending == nil:
+	case !works:
+		out.Unfinished = c.Pending.Action
+	default:
 		out.Working = c.Pending.Action
 		if c.Pending.Next != nil {
 			out.WorkingImage = c.Pending.Next.Image
@@ -166,11 +189,14 @@ func (s *store) ContainerLog(ctx context.Context, id string) ([]ContainerLogLine
 }
 
 // beginContainer admits a change, records it as pending and holds the
-// account busy until endInstall.
-func (s *store) beginContainer(ctx context.Context, id, action string, revision uint64, actor, reason string) (record, containerRecord, error) {
+// account busy until endContainer. The context it answers with is the
+// change's: the change goes on when the person who asked for it is gone.
+func (s *store) beginContainer(ctx context.Context, id, action string, revision uint64, actor, reason string) (context.Context, record, containerRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	none := func(err error) (record, containerRecord, error) { return record{}, containerRecord{}, err }
+	none := func(err error) (context.Context, record, containerRecord, error) {
+		return nil, record{}, containerRecord{}, err
+	}
 	if !idPattern.MatchString(id) || !validText(actor, 120) || !validText(reason, 500) {
 		return none(ErrInvalid)
 	}
@@ -188,10 +214,6 @@ func (s *store) beginContainer(ctx context.Context, id, action string, revision 
 	c, has := s.apps[id]
 	brings := action == "set" || action == "newest"
 	switch {
-	case has && c.Pending != nil && !s.installing[id]:
-		// A change that could not be put on the disk or to an end; the
-		// broker's next start ends it.
-		return none(ErrRecovery)
 	case c.Revision != revision || s.installing[id] || !r.Web.enabled() || !has && action != "set":
 		return none(ErrConflict)
 	case r.Account.State != "active" && action != "stop" && action != "remove":
@@ -203,12 +225,23 @@ func (s *store) beginContainer(ctx context.Context, id, action string, revision 
 	case s.native.Verify(ctx, r) != nil:
 		return none(ErrConflict)
 	}
+	// The last change is neither done nor undone. It is brought to an end
+	// first; a removal needs that of nothing.
+	if has && c.Pending != nil && action != "remove" {
+		if err := s.settleNow(ctx, items, r, c); err != nil {
+			return none(unfinished(r, "bring the last change to an end", err))
+		}
+		if c, has = s.apps[id]; !has && action != "set" {
+			return none(ErrConflict)
+		}
+	}
 	if !has {
 		name, err := randomID()
 		if err != nil {
 			return none(err)
 		}
-		c = containerRecord{Version: 1, AccountID: id, UID: r.Account.UID, Name: name, CreatedAt: time.Now().UTC(), Events: []containerEvent{}}
+		now := time.Now().UTC()
+		c = containerRecord{Version: 1, AccountID: id, UID: r.Account.UID, Name: name, Revision: uint64(now.UnixMicro()), CreatedAt: now, Events: []containerEvent{}}
 	}
 	c.Pending = &containerPending{Action: action, Actor: actor, Reason: reason, At: time.Now().UTC()}
 	if err := s.saveContainer(c); err != nil {
@@ -217,8 +250,60 @@ func (s *store) beginContainer(ctx context.Context, id, action string, revision 
 	if s.installing == nil {
 		s.installing = map[string]bool{}
 	}
+	if s.containerWork == nil {
+		s.containerWork = map[string]*containerWork{}
+	}
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), containerWorkTime)
 	s.installing[id] = true
-	return r, c, nil
+	s.containerWork[id] = &containerWork{action: action, cancel: cancel, done: make(chan struct{})}
+	return work, r, c, nil
+}
+
+// endContainer is the end of what beginContainer began.
+func (s *store) endContainer(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.containerWork[id]
+	delete(s.installing, id)
+	delete(s.containerWork, id)
+	w.cancel()
+	close(w.done)
+}
+
+// leaveContainer ends a change of the account's app that still runs, which
+// can take many minutes, and waits until it is settled: a suspend or a delete
+// comes first. A request from before the account's last change is refused, so
+// it ends nothing.
+func (s *store) leaveContainer(ctx context.Context, id string, revision uint64) {
+	s.mu.Lock()
+	w := s.containerWork[id]
+	items, err := s.records()
+	r, found := accountRecord(items, id)
+	if w == nil || err != nil || !found || r.Account.Revision != revision {
+		s.mu.Unlock()
+		return
+	}
+	// A stop and a removal are short, and go where this goes.
+	if w.action != "stop" && w.action != "remove" {
+		w.leaving = true
+		w.cancel()
+	}
+	s.mu.Unlock()
+	late := time.NewTimer(containerSettleTime)
+	defer late.Stop()
+	select {
+	case <-w.done:
+	case <-ctx.Done():
+	case <-late.C:
+	}
+}
+
+// left says whether leaveContainer ended the change of this app.
+func (s *store) left(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.containerWork[id]
+	return w != nil && w.leaving
 }
 
 func (s *store) SetContainer(ctx context.Context, id string, in ContainerInput, actor string) (Container, error) {
@@ -228,13 +313,11 @@ func (s *store) SetContainer(ctx context.Context, id string, in ContainerInput, 
 	if ctx == nil || !validContainerInput(in) {
 		return Container{}, ErrInvalid
 	}
-	r, c, err := s.beginContainer(ctx, id, "set", in.ExpectedRevision, actor, in.Reason)
+	work, r, c, err := s.beginContainer(ctx, id, "set", in.ExpectedRevision, actor, in.Reason)
 	if err != nil {
 		return Container{}, err
 	}
-	defer s.endInstall(id)
-	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), ContainerTime)
-	defer cancel()
+	defer s.endContainer(id)
 	next := containerSettings{Image: in.Image, Port: in.Port, Command: slices.Clone(in.Command), Env: c.Settings.Env + 1}
 	if err := s.nextEnv(c, in.Env, &next); err != nil {
 		return Container{}, s.putBack(work, r, c, err, false)
@@ -242,7 +325,7 @@ func (s *store) SetContainer(ctx context.Context, id string, in ContainerInput, 
 	if err := s.bringIn(work, r, c, next); err != nil {
 		return Container{}, err
 	}
-	return s.Container(work, id)
+	return s.Container(context.WithoutCancel(ctx), id)
 }
 
 // nextEnv writes the values the new settings run with. A variable without a
@@ -279,36 +362,38 @@ func (s *store) bringIn(ctx context.Context, r record, c containerRecord, next c
 	err := s.saveContainer(c)
 	s.mu.Unlock()
 	if err != nil {
-		return err
+		return s.putBack(ctx, r, c, err, false)
 	}
 	if next.ImageID, err = s.containers.Pull(ctx, box, next.Image); err != nil {
 		return s.putBack(ctx, r, c, err, false)
 	}
+	// An app that a person stopped stays stopped with a newer image.
+	starts := c.Pending.Action == "set" || !c.Stopped
 	if c.Pending.Action == "newest" && next.ImageID == c.Settings.ImageID {
 		// It is the newest already. One that runs is not disturbed; one that
 		// does not may have lost its image, which is there again now.
-		if status, err := s.containers.Status(ctx, box.UID, next.Port); err == nil && status.State == "running" {
-			return s.endContainer(c, "succeeded")
+		if status, err := s.containers.Status(ctx, box.UID, next.Port); !starts || err == nil && status.State == "running" {
+			return s.closeContainer(r, c, nil)
 		}
 	}
 	err = s.containers.Install(ctx, box, next)
-	if err == nil {
+	if err == nil && starts {
 		// The old app ends first: neither its last lines nor systemd's count
 		// of how often it ended are the new one's.
-		err = s.containers.Stop(ctx, box.UID)
+		err = s.containers.Stop(ctx, box.UID, s.endsAll(r))
 	}
 	since := time.Now()
-	if err == nil {
+	if err == nil && starts {
 		err = s.containers.Start(ctx, box.UID, true)
 	}
-	if err == nil {
+	if err == nil && starts {
 		err = s.containers.Listens(ctx, box.UID, next.Port, since, containerListenTime)
 	}
 	if err != nil {
 		return s.putBack(ctx, r, c, err, true)
 	}
-	if err := s.takeDomain(ctx, r, &c, next); err != nil {
-		if errors.Is(err, ErrRecovery) {
+	if half, err := s.takeDomain(ctx, r, &c, next, !starts); err != nil {
+		if half {
 			return err
 		}
 		return s.putBack(ctx, r, c, err, true)
@@ -322,48 +407,70 @@ func (s *store) bringIn(ctx context.Context, r record, c containerRecord, next c
 }
 
 // takeDomain makes the new settings the ones in force and, the first time,
-// gives the app the website's domain. On an error but ErrRecovery c is as it
-// was before.
-func (s *store) takeDomain(ctx context.Context, r record, c *containerRecord, next containerSettings) error {
+// gives the app the website's domain. After an error with half false nothing
+// is changed, and c is as it was; with half true the record holds the new
+// settings, and the rest is left to do.
+func (s *store) takeDomain(ctx context.Context, r record, c *containerRecord, next containerSettings, stopped bool) (half bool, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Refused, too, while any other account's operation is unfinished: the
+	// web server's config is one for all.
 	items, err := s.mutationReady(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	before := *c
 	first := c.Settings.Image == ""
 	pending := *c.Pending
 	pending.Next, pending.Settled = nil, true
-	c.Settings, c.Stopped, c.Pending = next, false, &pending
+	c.Settings, c.Stopped, c.Pending = next, stopped, &pending
 	if err := s.saveContainer(*c); err != nil {
-		return err
+		*c = before
+		return false, err
 	}
 	if first {
 		switch err := s.applySites(ctx, items, r.Account.ID); {
 		case errors.Is(err, ErrWebRejected):
+			// The old config went back. putBack writes the record.
 			*c = before
-			if err := s.saveContainer(*c); err != nil {
-				return err
-			}
-			return &ContainerError{Step: StepWeb}
+			s.apps[c.AccountID] = before
+			return false, &ContainerError{Step: StepWeb}
 		case err != nil:
-			// The config may be half written: the next start of the broker
-			// writes it again, with the app.
-			logRecovery("container", r, "site list", err)
-			return ErrRecovery
+			// The config may be half written.
+			return true, unfinished(r, "site list with the app", err)
 		}
 	}
 	c.Revision++
 	c.endPending("succeeded", "")
-	return s.saveContainer(*c)
+	if err := s.saveContainer(*c); err != nil {
+		return true, unfinished(r, "record that the change is done", err)
+	}
+	return false, nil
 }
 
-func (s *store) endContainer(c containerRecord, status string) error {
+// closeContainer records how a change ended that is done, or failed for cause
+// and is undone. The answer is cause.
+func (s *store) closeContainer(r record, c containerRecord, cause error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c.endPending(status, "")
-	return s.saveContainer(c)
+	if cause == nil {
+		c.endPending("succeeded", "")
+	} else {
+		c.endPending("failed", stepOf(cause))
+	}
+	if err := s.saveContainer(c); err != nil {
+		return unfinished(r, "record how the change ended", err)
+	}
+	return cause
+}
+
+// stepOf is the step a failed change ended at, for its event.
+func stepOf(err error) string {
+	var failed *ContainerError
+	if errors.As(err, &failed) {
+		return failed.Step
+	}
+	return ""
 }
 
 // putBack ends a change that failed for cause: the app runs again as the
@@ -371,10 +478,12 @@ func (s *store) endContainer(c containerRecord, status string) error {
 // answer is cause. ended says whether the old app was ended for the new one;
 // one that was not runs on undisturbed.
 func (s *store) putBack(ctx context.Context, r record, c containerRecord, cause error, ended bool) error {
-	var failed *ContainerError
-	step := ""
-	if errors.As(cause, &failed) {
-		step = failed.Step
+	// On a limit of its own: the change's may be over, or was cut short.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), containerBackTime)
+	defer cancel()
+	left := s.left(c.AccountID)
+	if left {
+		cause = &ContainerError{Step: StepLeft}
 	}
 	if c.Settings.Image == "" {
 		if err := s.dropContainer(ctx, r, c.AccountID); err != nil {
@@ -386,10 +495,11 @@ func (s *store) putBack(ctx context.Context, r record, c containerRecord, cause 
 	var err error
 	if ended {
 		if err = s.containers.Install(ctx, box, c.Settings); err == nil {
-			err = s.containers.Stop(ctx, box.UID)
+			err = s.containers.Stop(ctx, box.UID, s.endsAll(r))
 		}
 		if err == nil && !c.Stopped {
-			err = s.containers.Start(ctx, box.UID, true)
+			// What ended the change stops the app next: it does not wait.
+			err = s.containers.Start(ctx, box.UID, !left)
 		}
 	}
 	if err != nil {
@@ -397,31 +507,24 @@ func (s *store) putBack(ctx context.Context, r record, c containerRecord, cause 
 		// shows that, and systemd goes on trying.
 		logCleanup(r.Account.ID, "start the app again as it was", err)
 	}
-	if s.containers.KeepEnv(c.AccountID, c.Settings.Env) != nil || s.containers.KeepImage(ctx, box, c.Settings.ImageID) != nil {
+	if s.containers.KeepEnv(c.AccountID, c.Settings.Env) != nil || !left && s.containers.KeepImage(ctx, box, c.Settings.ImageID) != nil {
 		logCleanup(r.Account.ID, "remove the image or environment that did not work", ErrUnavailable)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	c.endPending("failed", step)
-	if err := s.saveContainer(c); err != nil {
-		return err
-	}
-	return cause
+	return s.closeContainer(r, c, cause)
 }
 
 // dropContainer removes everything an app left but app-data, its record last.
 func (s *store) dropContainer(ctx context.Context, r record, id string) error {
-	if err := s.containers.Uninstall(ctx, r.Account.UID); err != nil {
-		logRecovery("container", r, "remove the units", err)
-		return ErrRecovery
+	if err := s.containers.Uninstall(ctx, r.Account.UID, s.endsAll(r)); err != nil {
+		return unfinished(r, "remove the units", err)
 	}
 	if err := s.containers.Clear(ctx, s.containerBox(r, containerSettings{})); err != nil {
 		logCleanup(id, "remove the image from "+containerFolder, err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.containers.KeepEnv(id, 0) != nil {
-		return ErrRecovery
+	if err := s.containers.KeepEnv(id, 0); err != nil {
+		return unfinished(r, "remove the app's files", err)
 	}
 	delete(s.apps, id)
 	return nil
@@ -434,13 +537,11 @@ func (s *store) ChangeContainer(ctx context.Context, id string, in ContainerChan
 	if ctx == nil || in.ExpectedRevision == 0 || !slices.Contains([]string{"start", "stop", "newest", "remove"}, in.Action) {
 		return Container{}, ErrInvalid
 	}
-	r, c, err := s.beginContainer(ctx, id, in.Action, in.ExpectedRevision, actor, in.Reason)
+	work, r, c, err := s.beginContainer(ctx, id, in.Action, in.ExpectedRevision, actor, in.Reason)
 	if err != nil {
 		return Container{}, err
 	}
-	defer s.endInstall(id)
-	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), ContainerTime)
-	defer cancel()
+	defer s.endContainer(id)
 	switch in.Action {
 	case "newest":
 		next := c.Settings
@@ -454,7 +555,7 @@ func (s *store) ChangeContainer(ctx context.Context, id string, in ContainerChan
 	if err != nil {
 		return Container{}, err
 	}
-	return s.Container(work, id)
+	return s.Container(context.WithoutCancel(ctx), id)
 }
 
 // switchContainer starts or stops the app. The record is changed first: after
@@ -467,39 +568,31 @@ func (s *store) switchContainer(ctx context.Context, r record, c containerRecord
 	s.mu.Lock()
 	err := s.saveContainer(c)
 	s.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	if on {
+	switch {
+	case err != nil:
+	case on:
 		if err = s.containers.Install(ctx, s.containerBox(r, c.Settings), c.Settings); err == nil {
 			err = s.containers.Start(ctx, r.Account.UID, true)
 		}
-	} else {
-		err = s.containers.Stop(ctx, r.Account.UID)
+	default:
+		err = s.containers.Stop(ctx, r.Account.UID, s.endsAll(r))
 	}
-	if err != nil {
-		c.Stopped = before
-		if on && s.containers.Stop(ctx, r.Account.UID) != nil {
+	if err == nil {
+		c.Revision++
+		return s.closeContainer(r, c, nil)
+	}
+	c.Stopped = before
+	if s.left(c.AccountID) {
+		err = &ContainerError{Step: StepLeft}
+	}
+	if on && before {
+		back, cancel := context.WithTimeout(context.WithoutCancel(ctx), containerBackTime)
+		defer cancel()
+		if s.containers.Stop(back, r.Account.UID, s.endsAll(r)) != nil {
 			logCleanup(r.Account.ID, "stop the app that did not start", ErrUnavailable)
 		}
-		var failed *ContainerError
-		step := ""
-		if errors.As(err, &failed) {
-			step = failed.Step
-		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		c.endPending("failed", step)
-		if s.saveContainer(c) != nil {
-			return ErrRecovery
-		}
-		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	c.Revision++
-	c.endPending("succeeded", "")
-	return s.saveContainer(c)
+	return s.closeContainer(r, c, err)
 }
 
 // removeContainer gives the domain back to public_html, then removes the app.
@@ -510,19 +603,21 @@ func (s *store) removeContainer(ctx context.Context, r record, c containerRecord
 	if err == nil {
 		// c.Pending says "remove", so the site list has public_html again.
 		err = s.applySites(ctx, items, r.Account.ID)
+		if err != nil && !errors.Is(err, ErrWebRejected) {
+			s.mu.Unlock()
+			return unfinished(r, "site list without the app", err)
+		}
 	}
 	if err != nil {
 		defer s.mu.Unlock()
-		if !errors.Is(err, ErrWebRejected) && !errors.Is(err, errHoldsEveryChange) {
-			logRecovery("container", r, "site list without the app", err)
-			return ErrRecovery
-		}
-		c.endPending("failed", StepWeb)
-		if s.saveContainer(c) != nil {
-			return ErrRecovery
-		}
+		// Nothing is changed: another account's unfinished operation holds up
+		// every change, or the web server refused the config.
 		if errors.Is(err, ErrWebRejected) {
-			return &ContainerError{Step: StepWeb}
+			err = &ContainerError{Step: StepWeb}
+		}
+		c.endPending("failed", stepOf(err))
+		if e := s.saveContainer(c); e != nil {
+			return unfinished(r, "record that the change was undone", e)
 		}
 		return err
 	}
@@ -534,21 +629,28 @@ func (s *store) removeContainer(ctx context.Context, r record, c containerRecord
 //
 // Each is called with s.mu held, by an operation that has begun.
 
+// endsAll ends everything the website runs, for an app that does not stop
+// when told to (containerSystem.Stop).
+func (s *store) endsAll(r record) func(context.Context) error {
+	return func(ctx context.Context) error { return s.native.EndProcesses(ctx, r) }
+}
+
 // stopApp ends the app before the account's processes are ended: systemd
 // would start it again at once.
 func (s *store) stopApp(ctx context.Context, r record) error {
 	if _, has := s.apps[r.Account.ID]; !has {
 		return nil
 	}
-	return s.containers.Stop(context.WithoutCancel(ctx), r.Account.UID)
+	return s.containers.Stop(context.WithoutCancel(ctx), r.Account.UID, s.endsAll(r))
 }
 
 // deleteUser removes the account's user and home (nativeSystem.Delete), and
-// its app with them. When nothing was removed the app runs again.
+// its app with them. When nothing was removed the app runs again. A stop that
+// fails does not keep the account: Delete ends every process of the user
+// itself, and removes nothing while one is left.
 func (s *store) deleteUser(ctx context.Context, r *record) error {
-	if s.stopApp(ctx, *r) != nil {
-		s.resumeApp(ctx, *r)
-		return errNothingRemoved
+	if err := s.stopApp(ctx, *r); err != nil {
+		logCleanup(r.Account.ID, "stop the app before the user goes", err)
 	}
 	err := s.native.Delete(ctx, *r, s.homeMoved(r))
 	switch {
@@ -563,7 +665,7 @@ func (s *store) deleteUser(ctx context.Context, r *record) error {
 // resumeApp starts it again as its record says, and does not wait for it.
 func (s *store) resumeApp(ctx context.Context, r record) {
 	c, has := s.apps[r.Account.ID]
-	if !has || c.Stopped || c.Settings.Image == "" || r.Account.State != "active" {
+	if !has || c.Stopped || !c.serves() || r.Account.State != "active" {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
@@ -574,6 +676,43 @@ func (s *store) resumeApp(ctx context.Context, r record) {
 	if err != nil {
 		logCleanup(r.Account.ID, "start the app", err)
 	}
+}
+
+// appAside is for a restore into the home, which writes over files that the
+// app has open: stop ends the app before that, start has it run again if its
+// record says so. stop is nil for an account without an app. The restore holds
+// the account busy, so nothing else changes the app meanwhile, and s.mu is not
+// held for the stop.
+func (s *store) appAside(ctx context.Context, r record) (stop func() error, start func()) {
+	id := r.Account.ID
+	s.mu.Lock()
+	c, has := s.apps[id]
+	s.mu.Unlock()
+	if !has {
+		return nil, func() {}
+	}
+	aside := false
+	stop = func() error {
+		aside = true
+		if s.containers.Stop(ctx, c.UID, s.endsAll(r)) != nil {
+			return &BackupError{Step: "place", Detail: "The website's app in a container could not be stopped, and it may write to the same files, so nothing was restored. Press Stop on the website's page, then try again."}
+		}
+		return nil
+	}
+	start = func() {
+		if !aside {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		items, err := s.records()
+		if r, found := accountRecord(items, id); err == nil && found {
+			s.resumeApp(ctx, r)
+		} else {
+			logCleanup(id, "start the app after the restore", ErrUnavailable)
+		}
+	}
+	return stop, start
 }
 
 // sites is webSites with the apps that have a website's domain now.
@@ -592,10 +731,12 @@ func (s *store) sites(items []record, except string, access map[string]siteAcces
 	return sites
 }
 
-// limitApp writes the account's new limits to its app, which runs on.
+// limitApp writes the account's new limits to its app, which runs on. While
+// the account is busy the limits cannot change (setPlan refuses that), and a
+// change of the app has units of its own on the disk, which stay.
 func (s *store) limitApp(ctx context.Context, r record) {
 	c, has := s.apps[r.Account.ID]
-	if !has || c.Settings.Image == "" {
+	if !has || c.Settings.Image == "" || c.Pending != nil || s.installing[r.Account.ID] {
 		return
 	}
 	if err := s.containers.Install(context.WithoutCancel(ctx), s.containerBox(r, c.Settings), c.Settings); err != nil {
@@ -611,16 +752,15 @@ func (s *store) forgetApp(ctx context.Context, r record) {
 		return
 	}
 	delete(s.apps, r.Account.ID)
-	if s.containers.Uninstall(context.WithoutCancel(ctx), r.Account.UID) != nil || s.containers.KeepEnv(r.Account.ID, 0) != nil {
+	if errors.Join(s.containers.Uninstall(context.WithoutCancel(ctx), r.Account.UID, s.endsAll(r)), s.containers.KeepEnv(r.Account.ID, 0)) != nil {
 		logCleanup(r.Account.ID, "remove the units and the file of the app", ErrUnavailable)
 	}
 }
 
 // ---- At the start of the broker ---------------------------------------------------
 
-// finishContainersAtStart ends what a stopped broker left half done, and
-// makes units and record agree. An app that runs and whose units are right is
-// not touched. The error says that something is left to do.
+// finishContainersAtStart settles every app. The error says that something is
+// left to do.
 func (s *store) finishContainersAtStart(ctx context.Context) error {
 	if s.containers == nil {
 		return nil
@@ -642,44 +782,10 @@ func (s *store) finishContainersAtStart(ctx context.Context) error {
 			failed = errors.Join(failed, s.containers.KeepEnv(id, 0))
 			continue // Sweep removes its units
 		}
-		interrupted := c.Pending != nil
-		if interrupted && (c.Pending.Action == "remove" || c.Settings.Image == "") {
-			// Its domain is public_html's in every render from here on.
-			if e := s.containers.Uninstall(ctx, c.UID); e != nil {
-				held[c.UID] = true
-				failed = errors.Join(failed, e)
-				continue
-			}
-			failed = errors.Join(failed, s.containers.Clear(ctx, s.containerBox(r, c.Settings)), s.containers.KeepEnv(id, 0))
-			delete(s.apps, id)
-			render = true
-			continue
-		}
-		held[c.UID] = true
-		box := s.containerBox(r, c.Settings)
-		if e := s.containers.Install(ctx, box, c.Settings); e != nil {
-			failed = errors.Join(failed, e)
-			continue
-		}
-		run := r.Account.State == "active" && !c.Stopped
-		status, e := s.containers.Status(ctx, c.UID, c.Settings.Port)
-		switch {
-		case e != nil:
-			failed = errors.Join(failed, e)
-		case run && (interrupted || status.State == "stopped"):
-			failed = errors.Join(failed, s.containers.Start(ctx, c.UID, false))
-		case !run && status.State != "stopped":
-			failed = errors.Join(failed, s.containers.Stop(ctx, c.UID))
-		}
-		if interrupted {
-			end := "interrupted"
-			if c.Pending.Settled {
-				end = "succeeded"
-				c.Revision++
-			}
-			c.endPending(end, "")
-			failed = errors.Join(failed, s.saveContainer(c), s.containers.KeepEnv(id, c.Settings.Env))
-			render = true
+		changed, err := s.settleApp(ctx, r, c)
+		failed, render = errors.Join(failed, err), render || changed
+		if _, has := s.apps[id]; has {
+			held[c.UID] = true
 		}
 	}
 	failed = errors.Join(failed, s.containers.Sweep(ctx, held))
@@ -691,6 +797,77 @@ func (s *store) finishContainersAtStart(ctx context.Context) error {
 		}
 	}
 	return failed
+}
+
+// settleApp brings a change that is half done to an end and makes the units
+// agree with the record. An app that runs and whose units are right is not
+// touched. render says that the site list has to be written again. s.mu is
+// held, and no change of the app runs.
+func (s *store) settleApp(ctx context.Context, r record, c containerRecord) (render bool, err error) {
+	id := c.AccountID
+	status, err := s.containers.Status(ctx, c.UID, c.Settings.Port)
+	if err != nil {
+		return false, err
+	}
+	// The website is on its way out: its app does not start again, and goes
+	// with it (deleteUser) or comes back with it (resumeApp).
+	if p := r.Pending; p != nil && (p.Action == "delete" || p.Action == "state" && p.Target == "suspended") {
+		if status.State == "stopped" {
+			return false, nil
+		}
+		return false, s.containers.Stop(ctx, c.UID, s.endsAll(r))
+	}
+	interrupted := c.Pending != nil
+	if interrupted && (c.Pending.Action == "remove" || c.Settings.Image == "") {
+		// Its domain is public_html's in every render from here on.
+		if err := s.containers.Uninstall(ctx, c.UID, s.endsAll(r)); err != nil {
+			return false, err
+		}
+		if err := s.containers.Clear(ctx, s.containerBox(r, c.Settings)); err != nil {
+			logCleanup(id, "remove the image from "+containerFolder, err)
+		}
+		if err := s.containers.KeepEnv(id, 0); err != nil {
+			return false, err
+		}
+		delete(s.apps, id)
+		return true, nil
+	}
+	if err := s.containers.Install(ctx, s.containerBox(r, c.Settings), c.Settings); err != nil {
+		return false, err
+	}
+	switch run := r.Account.State == "active" && !c.Stopped; {
+	case run && (interrupted || status.State == "stopped"):
+		err = s.containers.Start(ctx, c.UID, false)
+	case !run && status.State != "stopped":
+		err = s.containers.Stop(ctx, c.UID, s.endsAll(r))
+	}
+	if err != nil || !interrupted {
+		return false, err
+	}
+	end := "interrupted"
+	if c.Pending.Settled {
+		end = "succeeded"
+		c.Revision++
+	}
+	c.endPending(end, "")
+	if err := s.saveContainer(c); err != nil {
+		return false, err
+	}
+	return true, s.containers.KeepEnv(id, c.Settings.Env)
+}
+
+// settleNow is settleApp for one app outside the broker's start, with the
+// site list. Until all of it is done the record stays as it was.
+func (s *store) settleNow(ctx context.Context, items []record, r record, c containerRecord) error {
+	render, err := s.settleApp(ctx, r, c)
+	if err == nil && render {
+		err = s.applySites(ctx, items, c.AccountID)
+	}
+	if _, has := s.apps[c.AccountID]; err != nil && has {
+		s.apps[c.AccountID] = c
+		_ = s.containers.Save(c)
+	}
+	return err
 }
 
 func sortedApps(apps map[string]containerRecord) []string {

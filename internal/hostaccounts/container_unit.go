@@ -153,7 +153,10 @@ Description=App of the website account ` + b.Username + `
 Wants=network-online.target ` + containerSocket(b.UID) + ` ` + containerWeb(b.UID) + `
 After=network-online.target
 RequiresMountsFor=` + b.Home + ` ` + path.Dir(b.EnvFile) + `
-StartLimitIntervalSec=0
+# An app that ends at once is started again for about half an hour, then only
+# by a person: Start on the website's page forgets the count.
+StartLimitIntervalSec=1h
+StartLimitBurst=300
 
 [Service]
 # Not Type=notify: podman sends that message from a process that ends at once.
@@ -175,11 +178,14 @@ CPUQuota=` + strconv.Itoa(b.Limits.CPUPercent) + `%
 StandardOutput=null
 KillMode=mixed
 TimeoutStartSec=120
-TimeoutStopSec=20
+# As long as podman stop gives a container.
+TimeoutStopSec=10
 Restart=always
 RestartSec=5
 LogRateLimitIntervalSec=30
 LogRateLimitBurst=2000
+# The website's owner may have deleted it over SFTP.
+ExecStartPre=/usr/bin/mkdir -p -m 0700 -- ` + b.Home + `/` + containerData + `
 ExecStart=` + strings.Join(words, " ") + `
 
 [Install]
@@ -196,7 +202,11 @@ SocketMode=0600
 DirectoryMode=0755
 Backlog=512
 RemoveOnStop=yes
-TriggerLimitIntervalSec=0
+# For an app over its start limit: each waiting visitor would ask for the start
+# again, without end. Over this limit the socket closes, and the app's next
+# start opens it.
+TriggerLimitIntervalSec=10s
+TriggerLimitBurst=50
 Service=` + containerWeb(b.UID) + `
 `
 	// The app's own process is the child of conmon, the unit's main process:
@@ -206,13 +216,18 @@ Service=` + containerWeb(b.UID) + `
 	//
 	// No Restart: the socket starts this unit again with the next visitor. With
 	// one, a restart in the middle of a stop pulls the app in again (BindsTo)
-	// and the stop is cancelled.
+	// and the stop is cancelled. Where there is no app to enter it waits a
+	// second, so that visitors do not make it start in a loop.
+	//
+	// TimeoutStopSec is short: the proxy keeps nothing, and a process of the
+	// website's user can hold it so that it does not end on SIGTERM.
 	web := unitHeader + `[Unit]
 Description=Carries the web server's requests to the app of ` + b.Username + `
 BindsTo=` + containerUnit(b.UID) + `
 After=` + containerUnit(b.UID) + ` ` + containerSocket(b.UID) + `
 Requires=` + containerSocket(b.UID) + `
-StartLimitIntervalSec=0
+StartLimitIntervalSec=5min
+StartLimitBurst=200
 
 [Service]
 User=` + b.Username + `
@@ -222,7 +237,8 @@ WorkingDirectory=/
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 LimitNOFILE=8192
-ExecStart=/usr/bin/sh -euc 'main=$$(/usr/bin/systemctl show --property=MainPID --value ` + containerUnit(b.UID) + `); read -r app rest < /proc/$$main/task/$$main/children || test "$$app"; exec ` + nsenterPath + ` --preserve-credentials --user --net --target "$$app" ` + socketProxy + ` 127.0.0.1:` + strconv.Itoa(s.Port) + `'
+TimeoutStopSec=5
+ExecStart=/usr/bin/sh -euc 'main=$$(/usr/bin/systemctl show --property=MainPID --value ` + containerUnit(b.UID) + `); read -r app rest < /proc/$$main/task/$$main/children || test "$${app:-}" || { sleep 1; exit 1; }; exec ` + nsenterPath + ` --preserve-credentials --user --net --target "$$app" ` + socketProxy + ` 127.0.0.1:` + strconv.Itoa(s.Port) + `'
 `
 	return map[string][]byte{containerUnit(b.UID): []byte(app), containerSocket(b.UID): []byte(socket), containerWeb(b.UID): []byte(web)}, nil
 }

@@ -45,7 +45,9 @@ type Container struct {
 	// either way.
 	Offered bool `json:"offered"`
 	SetUp   bool `json:"set_up"`
-	// Revision counts the changes; 0 before the first. A change sends it back.
+	// Revision goes up with each change; 0 before the first. A change sends it
+	// back. It starts at the time of the setup, so that a page which shows an
+	// app that was removed cannot change the one set up after it.
 	Revision uint64   `json:"revision"`
 	Image    string   `json:"image,omitempty"`
 	ImageID  string   `json:"image_id,omitempty"`
@@ -54,15 +56,19 @@ type Container struct {
 	EnvNames []string `json:"env_names,omitempty"`
 	// Working names a change that runs now: "set", "start", "stop", "newest"
 	// or "remove"; WorkingImage is the image it downloads or starts.
-	Working      string          `json:"working,omitempty"`
-	WorkingImage string          `json:"working_image,omitempty"`
-	Status       ContainerStatus `json:"status"`
+	Working      string `json:"working,omitempty"`
+	WorkingImage string `json:"working_image,omitempty"`
+	// Unfinished names a change that the server could not bring to an end.
+	// Nothing works on it any more; the next change ends it first.
+	Unfinished string          `json:"unfinished,omitempty"`
+	Status     ContainerStatus `json:"status"`
 }
 
 // ContainerStatus is what systemd and the kernel say of the app now.
 type ContainerStatus struct {
 	// State is "running", "starting", "failing" (it ended by itself and is
-	// started again), "stopped" or "suspended".
+	// started again), "given_up" (it did so too often, and only a person starts
+	// it again), "stopped" or "suspended".
 	State string `json:"state"`
 	// Since is when it came into that state, as a Unix time.
 	Since int64 `json:"since,omitempty"`
@@ -131,9 +137,12 @@ const (
 	StepEnded         = "ended"          // it started, then ended by itself
 	StepPort          = "port"           // it runs, and nothing listens on the port
 	StepWeb           = "web"            // the web server refused its config
+	StepFolders       = "folders"        // its folders could not be made in the home
+	StepLeft          = "left"           // the website was suspended or deleted meanwhile
+	StepUnfinished    = "unfinished"     // half done: Container.Unfinished names it
 )
 
-var containerSteps = []string{StepImageMissing, StepImageLimit, StepImageMachine, StepImageDownload, StepDiskFull, StepTime, StepStart, StepEnded, StepPort, StepWeb}
+var containerSteps = []string{StepImageMissing, StepImageLimit, StepImageMachine, StepImageDownload, StepDiskFull, StepTime, StepStart, StepEnded, StepPort, StepWeb, StepFolders, StepLeft, StepUnfinished}
 
 const (
 	maxContainerCommand = 64
@@ -146,13 +155,20 @@ const (
 	// containerListenTime is how long a new app has until something listens
 	// on its port, before what ran until then goes on.
 	containerListenTime = 90 * time.Second
-	// ContainerTime bounds a whole change: the download, the start, and the
-	// start of the old app again when the new one does not work.
-	ContainerTime = 20 * time.Minute
+	// containerWorkTime bounds the download and the start of the new app,
+	// containerBackTime what follows when it does not work: the old app's start
+	// has time of its own, however late the new one failed.
+	containerWorkTime = 16 * time.Minute
+	containerBackTime = 4 * time.Minute
+	// ContainerTime bounds a whole change.
+	ContainerTime = containerWorkTime + containerBackTime
+	// containerSettleTime is how long a suspend or a delete waits for the
+	// change that it ends.
+	containerSettleTime = 2 * time.Minute
 	// containerFolder holds the image and is left out of every backup: it is
 	// downloaded again. containerData is the app's own folder, /data in the
 	// container, and is in them.
-	containerFolder = ".sifruno-app"
+	containerFolder = ".sifruno-container"
 	containerData   = "app-data"
 	maxLogLines     = 200
 )
@@ -313,8 +329,8 @@ type containerRecord struct {
 	Events []containerEvent `json:"events"`
 }
 
-// containerPending is a change that began. One that a start of the broker
-// finds is brought to an end by finishContainersAtStart.
+// containerPending is a change that began. One that a stopped broker or a
+// failure left half done is brought to an end by settleApp.
 type containerPending struct {
 	Action string    `json:"action"`
 	Actor  string    `json:"actor"`

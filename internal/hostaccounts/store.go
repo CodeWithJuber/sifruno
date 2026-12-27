@@ -267,6 +267,9 @@ type store struct {
 	// running outside the lock; delete refuses them while their user's
 	// processes run.
 	installing map[string]bool
+	// containerWork are the changes of apps in containers that run now, by
+	// account. Each holds its account in installing too.
+	containerWork map[string]*containerWork
 	// fileRuns counts each account's file operations running outside the
 	// lock (store_files.go); they never make the account busy.
 	fileRuns map[string]int
@@ -1186,6 +1189,7 @@ func (s *store) delete(ctx context.Context, id string, in DeleteInput, actor str
 	if ctx == nil || !idPattern.MatchString(id) || !validDelete(in, actor) {
 		return Account{}, ErrInvalid
 	}
+	s.leaveContainer(ctx, id, in.ExpectedRevision)
 	// An account whose DNS zone is still hosted stays: the zone would
 	// outlive it. dnsMu is held to the end, before s.mu as in every zone
 	// change, so no zone is made for the account while it goes.
@@ -1699,12 +1703,15 @@ func (s *store) setAccountState(ctx context.Context, id string, in StateInput, a
 	if snapshotReentry(ctx, s) {
 		return Account{}, ErrConflict
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !idPattern.MatchString(id) || !validState(in, actor) {
 		return Account{}, ErrInvalid
 	}
+	if in.State == "suspended" && ctx != nil {
+		s.leaveContainer(ctx, id, in.ExpectedRevision)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	items, err := s.mutationReady(ctx)
 	if err != nil {
 		return Account{}, err
@@ -1729,10 +1736,7 @@ func (s *store) setAccountState(ctx context.Context, id string, in StateInput, a
 	// suspension made before the site list followed the account.
 	if r.Account.State == in.State && !(in.State == "suspended" && r.Web.enabled()) {
 		// A suspend of a suspended account ends its processes again.
-		if in.State == "suspended" && s.stopApp(ctx, r) != nil {
-			return Account{}, ErrUnavailable
-		}
-		if in.State == "suspended" && s.native.EndProcesses(ctx, r) != nil {
+		if in.State == "suspended" && errors.Join(s.stopApp(ctx, r), s.native.EndProcesses(ctx, r)) != nil {
 			return Account{}, ErrUnavailable
 		}
 		return withWeb(r), nil
@@ -1745,11 +1749,12 @@ func (s *store) setAccountState(ctx context.Context, id string, in StateInput, a
 	if r.Web.enabled() && s.web == nil {
 		return Account{}, ErrUnavailable
 	}
-	// Its app ends before anything is journaled: systemd would start it again
-	// under a suspended account.
-	if in.State == "suspended" && s.stopApp(ctx, r) != nil {
-		s.resumeApp(ctx, r)
-		return Account{}, ErrUnavailable
+	// Its app ends first: systemd would start it again under a suspended
+	// account. A stop that fails does not keep the account active; it is
+	// answered at the end, as processes that did not end are.
+	var stopped error
+	if in.State == "suspended" {
+		stopped = s.stopApp(ctx, r)
 	}
 	r.Pending = &pending{Action: "state", Target: in.State, Actor: actor, Reason: in.Reason}
 	before := r.Account
@@ -1816,7 +1821,7 @@ func (s *store) setAccountState(ctx context.Context, id string, in StateInput, a
 	// record, so it is not journaled. The suspension stands either way (no
 	// login, cron job or PHP request starts for it); if some processes did
 	// not end, the answer is 503 and a suspend again ends them again.
-	if in.State == "suspended" && s.native.EndProcesses(ctx, next) != nil {
+	if in.State == "suspended" && errors.Join(stopped, s.native.EndProcesses(ctx, next)) != nil {
 		return Account{}, ErrUnavailable
 	}
 	s.resumeApp(ctx, next)

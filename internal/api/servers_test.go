@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"sifruno/internal/activitylog"
 	"sifruno/internal/operator"
 	"sifruno/internal/servers"
 )
@@ -41,10 +40,7 @@ func TestServersPageReadsAnotherPanel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	activity, err := activitylog.Open(filepath.Join(realTempDir(t), "activity"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	activity := openActivity(t, filepath.Join(realTempDir(t), "activity"))
 	f.handler = New(Options{Operator: f.manager, Servers: store, Activity: activity, ServersClient: &servers.Client{TestRoots: roots, TestLoopback: true}, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	cookie, csrf := websiteSignIn(t, f)
 

@@ -135,10 +135,7 @@ func tokenRequest(h http.Handler, method, path, token string) *httptest.Response
 func TestAIHelpExplain(t *testing.T) {
 	f, runner, broker := toolsFixture(t)
 	store := openAIStore(t)
-	activity, err := activitylog.Open(filepath.Join(realTempDir(t), "activity"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	activity := openActivity(t, filepath.Join(realTempDir(t), "activity"))
 	f.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, AIHelp: store, Activity: activity, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	site := makeSite(t, runner, "example.com", "8.3")
 	other := makeSite(t, runner, "other.example", "8.3")

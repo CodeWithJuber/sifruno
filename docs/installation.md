@@ -475,7 +475,7 @@ One other setting can be saved with a raise: a `memory_limit` from a time when t
 - an admin turns it off;
 - AI help is turned off, or its settings are saved again: you agreed to the service as it was;
 - anyone else changes the website's PHP settings: an admin, a customer, or **Put it back**;
-- the admin who turned it on is removed;
+- the admin who turned it on is removed, or their sign-in is reset. The panel looks for this every 5 minutes, by the admin's name: one who is removed and added again under that name in between does not end it, and if it was turned on with the server's access key, no admin's removal does;
 - the website's home page answered before a raise and does not after it. The raise stays, so that you can look; **Put it back** undoes it and ends the warning;
 - the same limit is hit again after 3 raises.
 

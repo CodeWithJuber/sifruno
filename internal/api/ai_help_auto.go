@@ -566,7 +566,7 @@ func aiAutoStopped(s aiauto.Stop) string {
 	case aiauto.StopHand:
 		return "It stopped because this website's PHP settings were changed by somebody other than AI help. Turn it on again to go on from the settings as they are now."
 	case aiauto.StopAdmin:
-		return "It stopped because the admin who turned it on is no longer an admin here. Any admin can turn it on again."
+		return "It stopped because the admin who turned it on cannot sign in here now: they were removed, or their sign-in was reset. Any admin can turn it on again."
 	case aiauto.StopStillHit:
 		return "It stopped because the website ran into " + s.Setting + " again after it was raised 3 times. A higher limit does not solve this: look for the program or plugin the error log names."
 	case aiauto.StopDown:

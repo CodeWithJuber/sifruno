@@ -62,7 +62,7 @@ const (
 	StopOff      = "ai-help-off"     // AI help was turned off, or its settings could not be read
 	StopService  = "service-changed" // the AI help settings were saved again
 	StopHand     = "by-hand"         // a person changed the website's PHP settings
-	StopAdmin    = "admin-gone"      // the admin who turned it on is no admin any more
+	StopAdmin    = "admin-gone"      // the admin who turned it on was removed, or has no sign-in now
 	StopStillHit = "still-hit"       // the same limit was hit again after RaisesPerLimit raises
 	StopDown     = "home-down"       // the home page answered before a change and not after it
 )

@@ -621,6 +621,10 @@ func TestAIHelpAutomaticEndsWithItsAdmin(t *testing.T) {
 	r.round()
 	r.want("an admin who is none", 0, 0)
 	r.stopped("an admin who is none", aiauto.StopAdmin)
+	// The panel cannot tell a removed admin from one whose sign-in was reset.
+	if s := r.shown(r.id); !strings.Contains(s.Stopped.Said, "they were removed, or their sign-in was reset") {
+		t.Fatalf("%+v", s.Stopped)
+	}
 }
 
 // lostAnswer makes changes whose answer does not come.

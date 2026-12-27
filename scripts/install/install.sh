@@ -26,7 +26,7 @@ readonly UI_DIR="$PREFIX/ui"
 # the panel: the broker's update operation starts sifruno-update, which runs
 # this release's get.sh for the release the panel's admin chose. The broker
 # checks each of these the same way before it starts it.
-readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-mailcopy sifruno-update sifruno-rollback get.sh)
+readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-mailcopy sifruno-update sifruno-rollback get.sh nameserver.sh)
 readonly BROKER_STATE=/var/lib/sifruno-broker
 # The options this run was given, which an update from the panel passes to
 # the next release's install.sh, and sifruno-update's status and log.
@@ -172,6 +172,10 @@ readonly PDNS_CONF=/etc/pdns/pdns.conf
 readonly PDNS_API_LISTEN=127.0.0.1:18053
 readonly PDNS_KEY=/etc/sifruno/pdns-api.key
 readonly PDNS_KEY_HASH=/etc/sifruno/pdns-api.hash
+# With --dns-second: the key (TSIG) a second name server copies the zones
+# with, made once. The broker and nameserver.sh use the same key name.
+readonly DNS_TRANSFER_KEY=/etc/sifruno/dns-transfer.key
+readonly DNS_TRANSFER_KEY_NAME=sifruno-transfer
 # With --email: the Stalwart mail server as a service of its own. The two
 # sums are of the release's tarball, checked before it is unpacked, and of
 # the program in it, which says whether the installed one is this one.
@@ -237,6 +241,9 @@ FIREWALL=yes
 DNS=no
 DNS_NS1=""
 DNS_NS2=""
+DNS_SECOND=""
+# The second name server an earlier run recorded, when this run has none.
+DNS_SECOND_WAS=""
 PDNS_BACKUP=""
 PDNS_CHANGE=unchanged
 PDNS_RESTART=no
@@ -252,7 +259,7 @@ FIREWALL_CHANGE=unchanged
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME]] [--email --mail-host NAME] [--no-start] [--no-firewall] [--dry-run]
+usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME [--dns-second ADDR]]] [--email --mail-host NAME] [--no-start] [--no-firewall] [--dry-run]
   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
                       host name or IP (several: comma-separated), and
                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
@@ -277,6 +284,10 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
   --dns-ns2 NAME      as ns1.example.com and ns2.example.com: give both, and
                       point both names at this server. Without them the
                       panel hosts no zone until both are given.
+  --dns-second ADDR   with --dns and both names: the public IPv4 address of a
+                      second server that answers for the zones too, at the
+                      name of --dns-ns2. It gets every zone by itself after
+                      nameserver.sh (in this release) has run there.
   --email             also host email on this server: the Stalwart mail
                       server on ports 25, 465, 587 and 993, its management
                       port on 127.0.0.1 only, and with firewalld running,
@@ -360,6 +371,14 @@ parse_args() {
         if [ "$1" = --dns-ns1 ]; then DNS_NS1="$2"; else DNS_NS2="$2"; fi
         shift 2
         ;;
+      --dns-second)
+        [ $# -ge 2 ] || { usage >&2; exit 2; }
+        [ -n "$2" ] || die "--dns-second was given with no address." \
+          "It is the public IPv4 address of the second name server." \
+          "Give it, such as --dns-second 198.51.100.20, or leave --dns-second out."
+        DNS_SECOND="$2"
+        shift 2
+        ;;
       --email) EMAIL=yes; shift ;;
       --mail-host)
         [ $# -ge 2 ] || { usage >&2; exit 2; }
@@ -409,6 +428,7 @@ parse_args() {
   fi
   check_dns_nameservers
   check_mail_host
+  check_dns_second
   local refused
   refused="$(acme_email_refused)"
   if [ -n "$refused" ]; then
@@ -450,6 +470,31 @@ check_dns_nameservers() {
       "A zone names two different name servers, so resolvers have a second to ask." \
       "Give two names, such as ns1.example.com and ns2.example.com, and point both at this server."
   fi
+}
+
+# check_dns_second refuses --dns-second unless it is another server's public
+# IPv4 address and --dns-ns2 is a name of its own: that name's address becomes
+# the second server's.
+check_dns_second() {
+  [ -n "$DNS_SECOND" ] || return 0
+  if [ "$DNS" = no ] || [ -z "$DNS_NS1" ]; then
+    die "--dns-second needs --dns, --dns-ns1 and --dns-ns2." \
+      "The second name server answers for this server's zones at the name of --dns-ns2." \
+      "Run this again with all of them, or leave --dns-second out."
+  fi
+  if [[ "$DNS_SECOND" == *:* ]] || ! public_ip_literal "$DNS_SECOND"; then
+    die "--dns-second is not a public IPv4 address: $DNS_SECOND" \
+      "Zones are sent to it, and the name of --dns-ns2 points visitors' resolvers at it." \
+      "Give the second server's public IPv4 address, such as --dns-second 198.51.100.20."
+  fi
+  local name
+  for name in ${PANEL_HOST//,/ } $MAIL_HOST; do
+    if [ "${name,,}" = "$DNS_NS2" ]; then
+      die "--dns-ns2 is also this server's name: $DNS_NS2" \
+        "With --dns-second, that name is the second server and points there." \
+        "Give the second name server a name of its own, such as ns2.example.com."
+    fi
+  done
 }
 
 # check_mail_host refuses --email without --mail-host and the other way
@@ -912,6 +957,17 @@ preflight_dns() {
       "Stop that program (for systemd-resolved's stub: DNSStubListener=no in /etc/systemd/resolved.conf, then restart it), then run this again; or leave out --dns."
   else
     echo "ok: port 53 is free for PowerDNS"
+  fi
+  [ -n "$DNS_SECOND" ] || return 0
+  if [ "$DNS_SECOND" = "$PUBLIC_IP" ]; then
+    refuse "--dns-second is this server's own address: $DNS_SECOND" \
+      "A second name server on the same machine is not a second one." \
+      "Give the other server's public IPv4 address, or leave --dns-second out."
+  fi
+  if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" != yes ]; then
+    warn "This server's clock is not synchronized." \
+      "The second name server's transfer key signs with the time: with clocks more than five minutes apart, no zone is copied." \
+      "Turn time synchronization on: dnf install chrony, then systemctl enable --now chronyd."
   fi
 }
 
@@ -2307,7 +2363,22 @@ api=yes
 webserver-address=${PDNS_API_LISTEN%:*}
 webserver-port=${PDNS_API_LISTEN##*:}
 webserver-allow-from=127.0.0.1,::1
-disable-axfr=yes
+CONF
+  if [ -z "$DNS_SECOND" ]; then
+    echo "disable-axfr=yes"
+  else
+    # A transfer now takes the transfer key, and no address alone, loopback
+    # included; word of a change goes to the second server only.
+    cat <<CONF
+disable-axfr=no
+allow-axfr-ips=
+primary=yes
+also-notify=$DNS_SECOND
+only-notify=
+xfr-cycle-interval=10
+CONF
+  fi
+  cat <<CONF
 version-string=anonymous
 CONF
   # The hash holds $ signs, so it is printed, not put in the here-document.
@@ -2354,6 +2425,53 @@ pdns_api_answers() {
     "Stop that program, then run this again."
   printf 'header = "X-API-Key: %s"\n' "$(cat "$PDNS_KEY")" |
     curl -fsS -o /dev/null -K - "http://$PDNS_API_LISTEN/api/v1/servers/localhost" 2>/dev/null
+}
+
+# pdns_api METHOD PATH OUT [BODY]: one call of PowerDNS's API, printing the
+# HTTP status. Call it only after pdns_api_answers; the key goes through
+# curl's standard input and a body through a file, never an argument.
+pdns_api() {
+  printf 'header = "X-API-Key: %s"\n' "$(cat "$PDNS_KEY")" |
+    curl -sS -K - -X "$1" -o "$3" -w '%{http_code}' ${4:+-H 'Content-Type: application/json' --data-binary "@$4"} \
+      "http://$PDNS_API_LISTEN/api/v1/servers/localhost$2"
+}
+
+# step_dns_second makes the transfer key once and puts it in PowerDNS, which
+# signs and checks with it. The broker ties the zones to it by its name.
+step_dns_second() {
+  local key body out status
+  if [ ! -s "$DNS_TRANSFER_KEY" ]; then
+    key="$(head -c 32 /dev/urandom | base64 -w 0)"
+    install -o root -g root -m 0600 /dev/null "$DNS_TRANSFER_KEY.new"
+    printf '%s\n' "$key" > "$DNS_TRANSFER_KEY.new"
+    mv -f -- "$DNS_TRANSFER_KEY.new" "$DNS_TRANSFER_KEY"
+    relabel "$DNS_TRANSFER_KEY"
+    changed "DNS transfer key made: $DNS_TRANSFER_KEY (root, 0600)"
+  fi
+  key="$(cat "$DNS_TRANSFER_KEY")"
+  body="$(mktemp)"
+  out="$(mktemp)"
+  printf '{"name":"%s","algorithm":"hmac-sha256","key":"%s"}\n' "$DNS_TRANSFER_KEY_NAME" "$key" > "$body"
+  status="$(pdns_api GET "/tsigkeys/$DNS_TRANSFER_KEY_NAME." "$out")" || status=000
+  if [ "$status" = 200 ] && grep -qF -f <(printf '"%s"\n' "$key") "$out"; then
+    echo "PowerDNS has the transfer key"
+  else
+    if [ "$status" = 200 ]; then
+      status="$(pdns_api PUT "/tsigkeys/$DNS_TRANSFER_KEY_NAME." "$out" "$body")" || status=000
+    else
+      status="$(pdns_api POST /tsigkeys "$out" "$body")" || status=000
+    fi
+    case "$status" in
+      200 | 201) changed "PowerDNS given the DNS transfer key" ;;
+      *)
+        rm -f -- "$body" "$out"
+        die "PowerDNS did not take the DNS transfer key (HTTP $status)." \
+          "The second name server can copy no zone without it." \
+          "Read journalctl -u pdns, then run this again."
+        ;;
+    esac
+  fi
+  rm -f -- "$body" "$out"
 }
 
 step_pdns() {
@@ -3665,6 +3783,9 @@ broker_unit() { # broker_unit CONTROLLER_UID WEB_USER
   if webmail_on; then
     panel="$panel --webmail-host $MAIL_HOST"
   fi
+  if [ -n "$DNS_SECOND" ]; then
+    panel="$panel --dns-second $DNS_SECOND --dns-second-name $DNS_NS2"
+  fi
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
 [Unit]
@@ -3717,7 +3838,7 @@ panel_unit() { # panel_unit PHPMYADMIN_UID
   fi
   # The name servers a new DNS zone names; without them the panel's own.
   if [ -n "$DNS_NS1" ]; then
-    remote="$remote --dns-ns1 $DNS_NS1 --dns-ns2 $DNS_NS2"
+    remote="$remote --dns-ns1 $DNS_NS1 --dns-ns2 $DNS_NS2${DNS_SECOND:+ --dns-second $DNS_SECOND}"
   fi
   # The mail server's name: MX records name it, and the panel asks Let's
   # Encrypt for its certificate.
@@ -3799,6 +3920,7 @@ install_options_text() {
   [ "$FIREWALL" = yes ] || echo "firewall=no"
   [ "$DNS" = no ] || echo "dns=yes"
   [ -z "$DNS_NS1" ] || printf 'dns_ns1=%s\ndns_ns2=%s\n' "$DNS_NS1" "$DNS_NS2"
+  [ -z "$DNS_SECOND" ] || printf 'dns_second=%s\n' "$DNS_SECOND"
   [ "$EMAIL" = no ] || printf 'email=yes\nmail_host=%s\n' "$MAIL_HOST"
 }
 
@@ -4016,10 +4138,38 @@ print_public_ip() {
   esac
 }
 
+# print_dns_second says what is left to do on the second name server.
+print_dns_second() {
+  cat <<SECOND
+
+Second name server: $DNS_SECOND
+  Point $DNS_NS1 at this server and $DNS_NS2 at $DNS_SECOND.
+  On that server (a fresh AlmaLinux 9), once, from here as root:
+    scp $BIN_DIR/nameserver.sh root@$DNS_SECOND:
+    ssh root@$DNS_SECOND 'bash nameserver.sh --primary ${PUBLIC_IP:-THIS_SERVERS_PUBLIC_ADDRESS} --key-file -' < $DNS_TRANSFER_KEY
+  It needs TCP and UDP port 53 open both ways between the two servers, and both clocks synchronized.
+  The panel says on its server page whether the second server is in step.
+SECOND
+}
+
+# print_dns_second_removed: what a server that is no longer this one's second
+# name server goes on doing.
+print_dns_second_removed() {
+  [ -n "$DNS_SECOND_WAS" ] || return 0
+  cat <<REMOVED
+
+The second name server $DNS_SECOND_WAS is off. It still answers its last copy of every zone, for ever,
+and that copy goes stale. On that server, run: bash nameserver.sh --remove
+Then set the A record of $DNS_NS2 back to this server in the panel, or have your registrar name other servers.
+REMOVED
+}
+
 # print_dns_nameservers says which name servers new DNS zones name.
 print_dns_nameservers() {
   [ "$DNS" = yes ] || return 0
-  if [ -n "$DNS_NS1" ]; then
+  if [ -n "$DNS_SECOND" ]; then
+    print_dns_second
+  elif [ -n "$DNS_NS1" ]; then
     printf '\nDNS name servers: %s and %s (from --dns-ns1 and --dns-ns2). Point both names at this server.\n' "$DNS_NS1" "$DNS_NS2"
   else
     printf '\nDNS name servers: none given, so the panel hosts no DNS zone yet. To host zones,\n  run install.sh again with --dns, --dns-ns1 and --dns-ns2.\n'
@@ -4158,7 +4308,7 @@ print_pdns_rollback() {
  10. PowerDNS ($PDNS_CHANGE in this run): stop it, then remove its key and
      repository. Its zones stay in /var/lib/pdns.
        systemctl disable --now pdns
-       rm $PDNS_KEY $PDNS_KEY_HASH $PDNS_REPO $PDNS_GPG_KEY
+       rm $PDNS_KEY $PDNS_KEY_HASH $PDNS_REPO $PDNS_GPG_KEY${DNS_SECOND:+ $DNS_TRANSFER_KEY}
        semanage port -d -p tcp ${PDNS_API_LISTEN##*:}   # where SELinux is on
 TEXT
   if [ -n "$backup" ]; then
@@ -4398,9 +4548,15 @@ main() {
   step "Keep MariaDB on loopback: bind-address 127.0.0.1 in $MARIADB_DROPIN (backup; a running MariaDB that listens beyond loopback restarts once)" step_mariadb
   step "Enable and start MariaDB, OpenLiteSpeed and crond" step_services
   step "Create the panel's MariaDB admin user and its 0600 option file $DB_ADMIN_CNF" step_db_admin
+  if [ -z "$DNS_SECOND" ] && [ -f "$INSTALL_OPTIONS" ]; then
+    DNS_SECOND_WAS="$(sed -n 's/^dns_second=//p' "$INSTALL_OPTIONS")"
+  fi
   if [ "$DNS" = yes ]; then
     step "Make PowerDNS's API key once: $PDNS_KEY (root, 0600) and its scrypt hash in $PDNS_KEY_HASH" step_pdns_key
     step "Write $PDNS_CONF (LMDB zones, API on $PDNS_API_LISTEN; backup, config check), enable and start PowerDNS, check its API takes the key" step_pdns
+  fi
+  if [ -n "$DNS_SECOND" ]; then
+    step "Make the DNS transfer key once: $DNS_TRANSFER_KEY (root, 0600), and give it to PowerDNS" step_dns_second
   fi
   if [ "$EMAIL" = yes ]; then
     step "Install the mail server Stalwart $STALWART_VERSION at $STALWART_BIN (pinned sha256), its user $STALWART_USER, its folders and its spam rules" step_stalwart_files
@@ -4437,6 +4593,7 @@ main() {
     print_first_run
     print_public_ip
     print_dns_nameservers
+    print_dns_second_removed
     print_email
     print_rollback
     if [ "$REFUSALS" -gt 0 ]; then

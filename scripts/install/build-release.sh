@@ -94,7 +94,7 @@ echo "Building the panel UI"
 cp -R -- "$REPO/web/dist" "$root/ui"
 cp -- "$HERE/install.sh" "$root/install.sh"
 # Install the updater, rollback command and one-line installer together.
-cp -- "$HERE/sifruno-update" "$HERE/sifruno-rollback" "$HERE/get.sh" "$root/bin/"
+cp -- "$HERE/sifruno-update" "$HERE/sifruno-rollback" "$HERE/get.sh" "$HERE/nameserver.sh" "$root/bin/"
 # phpMyAdmin's configuration and Sifruno's sign-in script for it; the
 # installer downloads phpMyAdmin itself and checks it against its pin.
 mkdir -p "$root/phpmyadmin"

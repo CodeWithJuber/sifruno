@@ -3,7 +3,7 @@
 #   wordpress-wizard.guest.sh start DIR PORT       start Pebble, the broker and the panel
 #   wordpress-wizard.guest.sh check DIR DOMAIN     check the WordPress site the wizard made,
 #                                                  LiteSpeed Cache included
-#   wordpress-wizard.guest.sh check-php DIR DOMAIN check the PHP site the wizard made
+#   wordpress-wizard.guest.sh check-php DIR DOMAIN check the PHP website the wizard made
 # The panel runs as sifpanel, the broker's controller, with throwaway state
 # in DIR, the broker socket and the MariaDB admin option file; it listens on
 # 127.0.0.1:PORT only, and the host reaches it through an SSH forward. It
@@ -196,7 +196,7 @@ case "${1:-}" in
     jobs="$dir/state/wizard/jobs.json"
     user="$(job_field "$jobs" "$domain" php username)"
     account="$(job_field "$jobs" "$domain" php result.account_id)"
-    echo "  PHP site account made by the wizard: ${user:-none}"
+    echo "  PHP website account made by the wizard: ${user:-none}"
     check "the account's Linux user exists" getent passwd "$user"
     page="/home/$user/public_html/index.php"
     check "the placeholder index.php is the site user's, mode 0644" test "$(stat -c '%U %a' "$page" 2>/dev/null)" = "$user 644"

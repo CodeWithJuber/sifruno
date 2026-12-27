@@ -17,7 +17,7 @@ mkdirSync(outDir, { recursive: true });
 const key = readFileSync(join(stateDir, "operator/access.key"), "utf8").trim();
 const panelPassword = `qa ${randomBytes(12).toString("hex")}`;
 const wpPassword = randomBytes(15).toString("base64url");
-// The PHP site with a database: its domain, and the database user's password.
+// The PHP website with a database: its domain, and the database user's password.
 const phpDomain = `php-${domain}`;
 const dbPassword = randomBytes(15).toString("base64url");
 const checks = [];
@@ -216,7 +216,7 @@ try {
     const states = await page.locator('[data-testid="health-line"]').evaluateAll((lines) => lines.map((l) => `${l.dataset.check}=${l.dataset.state}`).join(" "));
     console.log(`  health: ${states}`);
     check("the Overview lists only health checks that need a look", /^((serving|https|php|backups|disk)=\S+( |$))*$/.test(states), states);
-    check("every section is a tab, Cron jobs and Logs included, and no Email", (await tabs()) === "overview,domains,files,databases,backups,cron,logs,settings", await tabs());
+    check("every section is a tab, Cron jobs, Logs and the admin's Terminal included, and no Email", (await tabs()) === "overview,domains,files,databases,backups,cron,logs,terminal,settings", await tabs());
     for (const [tab, screen] of [["domains", "site-domains"], ["files", "site-files"], ["databases", "site-databases"], ["backups", "site-backups"], ["settings", "site-settings"]]) {
       await page.getByTestId(`site-tab-${tab}`).click();
       await page.getByTestId(screen).waitFor({ timeout: 150000 });
@@ -249,12 +249,12 @@ try {
   console.log(`  shown: ${problem.slice(0, 200).trimEnd()}`);
   check("a second site for the same domain is refused with a reason", problem.length > 10 && new URL(page.url()).pathname === "/websites/new");
 
-  console.log(`## Browser: a PHP site with a database, ${phpDomain}`);
+  console.log(`## Browser: a PHP website with a database, ${phpDomain}`);
   await page.goto(origin + "/websites/new");
   await page.getByTestId("new-website-form").waitFor();
   console.log(`  leaving the refused form asked first: ${leaveQuestions.join(", ") || "no question"}`);
-  await page.getByText("PHP site", { exact: true }).first().click();
-  check("choosing PHP site leaves no WordPress fields", (await page.locator("#nw-title").count()) === 0 && (await page.locator("#nw-admin-password").count()) === 0);
+  await page.getByRole("radio", { name: /PHP website/ }).click();
+  check("choosing PHP website leaves no WordPress fields", (await page.locator("#nw-title").count()) === 0 && (await page.locator("#nw-admin-password").count()) === 0);
   await page.locator("#nw-domain").fill(phpDomain);
   await page.getByText("Create a database", { exact: true }).click();
   const dbField = page.locator("#nw-database-password");
@@ -270,13 +270,13 @@ try {
     if (await page.getByTestId("job-failed").count()) { phpState = "failed"; break; }
     await sleep(5000);
   }
-  console.log(`  the PHP site job ended ${phpState} after ${Math.round((Date.now() - phpStarted) / 1000)} s`);
+  console.log(`  the PHP website job ended ${phpState} after ${Math.round((Date.now() - phpStarted) / 1000)} s`);
   if (phpState === "failed") console.log(`  shown: ${(await page.getByTestId("job-failed").innerText()).replace(/\s+/g, " ").slice(0, 600)}`);
-  check("the PHP site job succeeds", phpState === "succeeded");
+  check("the PHP website job succeeds", phpState === "succeeded");
   if (phpState === "succeeded") {
     const phpUser = (await page.getByTestId("job-username").innerText()).trim();
     console.log(`  hosting account ${phpUser}`);
-    check("its last screen says the PHP site is live over https", (await page.getByTestId("site-protocol").innerText()).trim() === "The PHP site is live, with HTTPS.");
+    check("its last screen says the PHP website is live over https", (await page.getByTestId("site-protocol").innerText()).trim() === "The PHP website is live, with HTTPS.");
     check("it names the database", (await page.getByTestId("job-database").innerText()).startsWith(`${phpUser}_wp`));
     // The SFTP way in is folded under "Upload with SFTP" since 618681d.
     await page.getByTestId("upload-files").getByText("Upload with SFTP", { exact: true }).click();
@@ -286,11 +286,11 @@ try {
     check(`Open site points at https://${phpDomain}/`, (await page.getByTestId("open-site").getAttribute("href")) === `https://${phpDomain}/`);
     await page.screenshot({ path: join(outDir, "1440-light-php-job-done.png"), fullPage: true });
     const phpAccount = JSON.parse(await page.evaluate(async (id) => (await fetch(`/api/v1/websites/jobs/${id}`)).text(), phpJobId)).job.result?.account_id;
-    check("Manage this website on its last screen leads to the PHP site's own page", (await page.getByTestId("manage-new-website").getAttribute("href")) === `/websites/sites/${phpAccount}`);
+    check("Manage this website on its last screen leads to the PHP website's own page", (await page.getByTestId("manage-new-website").getAttribute("href")) === `/websites/sites/${phpAccount}`);
     await page.getByTestId("nav-websites").click();
     await page.getByTestId("websites-table").waitFor({ timeout: 30000 });
     const phpRow = page.locator(`[data-testid="website-row"][data-domain="${phpDomain}"]`);
-    check("Websites lists it as a PHP site", (await phpRow.getByTestId("website-type").innerText()).trim() === "PHP site");
+    check("Websites lists it as a PHP website", (await phpRow.getByTestId("website-type").innerText()).trim() === "PHP website");
     await page.screenshot({ path: join(outDir, "1440-light-websites-both.png"), fullPage: true });
   }
   const phpJob = await page.evaluate(async (id) => (await fetch(`/api/v1/websites/jobs/${id}`)).text(), phpJobId);
@@ -307,7 +307,7 @@ try {
   execFileSync(vmsh, ["get", guestJobs, local]);
   const file = readFileSync(local, "utf8");
   check("the job file on the server never holds the WordPress admin password", file.includes(jobId) && !file.includes(wpPassword));
-  check("nor the PHP site's database password", !file.includes(dbPassword));
+  check("nor the PHP website's database password", !file.includes(dbPassword));
   check("no browser errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {
   check("the browser run finished", false, String(e).slice(0, 300));

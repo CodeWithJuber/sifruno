@@ -334,7 +334,13 @@ try {
   step("5. Backups");
   await tryAgain(a, "backup storage", { at: "/api/v1/websites/backup-storage", box: "backup-storage-problem", done: p.getByTestId("old-websites"), show: go("/server/backups") });
   const password = p.locator('[data-testid="show-password-problem"] ~ *, code');
-  await tryAgain(a, "showing the backup password", { at: "/api/v1/websites/backup-storage/password", method: "POST", box: "show-password-problem", masks: [password], before: async () => { await go("/server/backups")(); await p.getByTestId("show-password").waitFor(); }, show: () => p.getByTestId("show-password").click() });
+  // Once the password was said to be saved, the panel never shows it again: on
+  // a VM whose storage an earlier proof set up, both answers are made up.
+  const kept = (await admin.call("GET", "/api/v1/websites/backup-storage")).value;
+  const unsaved = kept.password_saved ? await door(p, { at: "/api/v1/websites/backup-storage", ok: { ...kept, password_saved: false } }) : undefined;
+  if (unsaved) console.log("  The password was saved in an earlier proof: made-up answers for the next step.");
+  await tryAgain(a, "showing the backup password", { at: "/api/v1/websites/backup-storage/password", method: "POST", ok: unsaved && { password: randomBytes(32).toString("base64url") }, box: "show-password-problem", masks: [password], before: async () => { await go("/server/backups")(); await p.getByTestId("show-password").waitFor(); }, show: () => p.getByTestId("show-password").click() });
+  await unsaved?.close();
   await tryAgain(a, "a lost server's websites", { at: "/api/v1/websites/backup-storage/old-websites", box: "old-websites-problem", done: p.getByTestId("old-websites-status").filter({ hasText: "holds no backup" }), before: async () => { await go("/server/backups")(); await p.getByTestId("find-old-websites").waitFor(); }, show: () => p.getByTestId("find-old-websites").click() });
   await tryAgain(a, "the files in a backup", { at: `${siteAPI}/backups/files`, box: "backup-files-problem", done: p.getByTestId("backup-files-dialog").getByRole("list").last(), picture: "backup-files", before: async () => { await p.goto(`${sitePage}/backups`); await p.getByTestId("browse-snapshot").first().waitFor(); }, show: () => p.getByTestId("browse-snapshot").first().click() });
   // A folder that failed once is read again when it is opened again: what it

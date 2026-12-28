@@ -78,7 +78,8 @@ function useSessions(revision: number, onStatus: (value: Resource<unknown>) => v
     if (actionPending.current) return;
     const generation = ++epoch.current;
     const isLive = () => mounted.current && generation === epoch.current;
-    setBusy("Reading the sessions"); setFresh(false); setProblem(undefined);
+    // The last problem stays, and with it its "Try again", until the answer.
+    setBusy("Reading the sessions"); setFresh(false);
     void (async () => {
       try {
         const next = await getAccessSession();
@@ -86,7 +87,7 @@ function useSessions(revision: number, onStatus: (value: Resource<unknown>) => v
         setSession(next);
         if (next.authenticated) await loadInventory(isLive);
         else clearPrivate();
-        if (isLive()) setLoadedAt(new Date());
+        if (isLive()) { setProblem(undefined); setLoadedAt(new Date()); }
       } catch (failure) { if (isLive()) fail(failure, "The sessions could not be shown."); }
       finally { if (isLive()) setBusy(undefined); }
     })();
@@ -257,11 +258,10 @@ export default function Access({ revision, onStatus }: { revision: number; onSta
   };
 
   return <div className="@container flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="access-page" aria-busy={Boolean(busy)}>
-    {problem && <ProblemAlert problem={problem} onRetry={busy ? undefined : model.refresh} testId="access-problem" />}
+    {problem && <ProblemAlert problem={problem} onRetry={model.refresh} retrying={Boolean(busy)} testId="access-problem" />}
     {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {!session ? <section className={`${panel} max-w-xl p-4 md:p-6`} aria-label="Your session">
       <div role="status" className="text-sm text-foreground">{busy ? "Checking your session…" : "Your session could not be checked."}</div>
-      {!busy && <Button variant="outline" className="mt-3" onClick={model.refresh}><RefreshCw aria-hidden="true" data-icon="inline-start" />Try again</Button>}
     </section> : !authenticated ? <SignInForm busy={busy === "Signing in"} error={model.keyError} onSignIn={model.signIn} />
       : <section className={`${panel} flex min-w-0 flex-col gap-4 p-4 md:p-6`} aria-labelledby="access-sessions-heading">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -81,8 +81,8 @@ function useBackupStorage() {
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
   const reveal = async () => {
     if (revealing) return;
-    setRevealing(true); setRevealProblem(undefined);
-    try { setPassword(await showBackupPassword()); }
+    setRevealing(true);
+    try { setPassword(await showBackupPassword()); setRevealProblem(undefined); }
     catch (error) { setRevealProblem(problemFrom(error, "The backup password could not be shown.")); }
     finally { setRevealing(false); }
   };
@@ -488,7 +488,7 @@ export function BackupStorage() {
             {model.revealing ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <KeyRound aria-hidden="true" data-icon="inline-start" />}{model.revealing ? "Getting the password…" : "Show the password"}
           </Button>
         </div>}
-        {model.revealProblem && <ProblemAlert problem={model.revealProblem} onRetry={() => void model.reveal()} testId="show-password-problem" />}
+        {model.revealProblem && <ProblemAlert problem={model.revealProblem} onRetry={model.reveal} retrying={model.revealing} testId="show-password-problem" />}
         {storage.configured && <PruneSummary prune={storage.last_prune} timezone={storage.timezone} />}
       </section>
 

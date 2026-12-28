@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { CircleCheck, Link2, LoaderCircle, Plus, Power, RotateCcw, Trash2, UserRound, Users } from "lucide-react";
 import { EmailSetupLink } from "@/components/email-setup-link";
@@ -22,6 +22,7 @@ import { checkName, loginState, maxName } from "@/lib/customers-api";
 import type { CustomerLogin, CustomerPerson } from "@/lib/customers-api";
 import { formatDateTime } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
+import { useRetry } from "@/hooks/use-retry";
 
 // The people who sign in for a customer beside its own login. The customer
 // changes them on Account, confirming each change with its own password and
@@ -175,7 +176,7 @@ export function PeopleSection({ session, className }: { session: AuthSession; cl
   const me = session.username ?? "";
   const [list, setList] = useState<CustomerPeople>();
   const [problem, setProblem] = useState<Problem>();
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, retry: reload, settle } = useRetry();
   const [view, setView] = useState<View>();
   const [link, setLink] = useState<Link>();
   const [open, setOpen] = useState(false);
@@ -186,17 +187,16 @@ export function PeopleSection({ session, className }: { session: AuthSession; cl
   const keep = useRef<HTMLButtonElement>(null);
   const waiting = useRef(false);
   const afterClose = useRef<HTMLElement | null>(null);
-  const reload = useCallback(() => setAttempt((value) => value + 1), []);
   useEffect(() => {
     let live = true;
-    listPeople().then((next) => { if (live) { setList(next); setProblem(undefined); } }, (error: unknown) => { if (live) setProblem(peopleListProblem(error)); });
+    listPeople().then((next) => { if (live) { setList(next); setProblem(undefined); settle(); } }, (error: unknown) => { if (live) { setProblem(peopleListProblem(error)); settle(); } });
     return () => { live = false; };
-  }, [me, attempt]);
+  }, [me, attempt, settle]);
   useLeaveGuard(open && Boolean(link), guard);
   const show = (next: View) => { afterClose.current = null; setNotice(""); setLink(undefined); setView(next); setRound((value) => value + 1); setOpen(true); };
   // Read again after every dialog: a change whose answer was lost shows then.
-  const close = () => { setOpen(false); reload(); };
-  const said = (text: string) => { afterClose.current = heading.current; setNotice(text); reload(); };
+  const close = () => { setOpen(false); void reload(); };
+  const said = (text: string) => { afterClose.current = heading.current; setNotice(text); void reload(); };
   const full = list ? list.items.length >= list.capacity : false;
   const form: FormProps = { who: { csrf: session.csrf_token, customer: me, admin: false }, proof: { me, passkey }, waiting: (value) => { waiting.current = value; }, onCancel: close };
   return <section className={className} aria-labelledby="account-people" data-testid="account-people">

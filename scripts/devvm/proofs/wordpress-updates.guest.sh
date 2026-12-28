@@ -144,7 +144,8 @@ case "${1:-}" in
     # Only the page updates this website: WordPress's own update in the
     # background could be faster.
     wp "$user" config set AUTOMATIC_UPDATER_DISABLED true --raw --type=constant >&2 || exit 1
-    wp "$user" core update --version="$OLD_WORDPRESS" --force >&2 || exit 1
+    # It names every file the older release does not have; their number is enough.
+    wp "$user" core update --version="$OLD_WORDPRESS" --force 2>&1 | sed '/^File removed: /d' >&2 || exit 1
     # The database says it is as old as the files, as on a website that never
     # had the newer WordPress, so its upgrade has something to do.
     files_db="$(sed -n 's/^\$wp_db_version = \([0-9]*\);.*/\1/p' "$root/wp-includes/version.php")"

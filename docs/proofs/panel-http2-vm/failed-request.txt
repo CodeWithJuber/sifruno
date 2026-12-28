@@ -1,0 +1,37 @@
+# From Chromium's network log of the website-use run of 2026-12-28, with the panel still on HTTP/1.1.
+# The panel's style sheet, in a customer's browser that opened the panel for the first time.
+GET https://panel.sifruno.test/assets/index-BaDbopfI.css
+12:38:44.561 start 1
+12:38:44.574 start 2
+12:38:44.593 start 3
+12:38:44.600 start 4
+12:38:44.608 start 5
+12:38:44.614 start 6
+12:38:44.615 start 7
+12:38:44.621 start 8
+12:38:44.632 start 9
+12:38:44.644 start 10
+12:38:44.652 start 11
+12:38:44.660 start 12
+12:38:44.671 start 13
+12:38:44.684 start 14
+12:38:44.691 start 15
+12:38:44.700 start 16
+12:38:44.711 start 17
+12:38:44.715 start 18
+12:38:44.728 start 19
+12:38:44.733 start 20
+12:38:44.739 start 21
+12:38:44.751 start 22
+12:38:44.756 start 23
+12:38:44.766 start 24
+12:38:44.778 start 25
+12:38:44.783 start 26
+12:38:44.788 start 27
+12:38:44.802 start 28
+12:38:44.812 start 29
+12:38:44.821 start 30
+12:38:44.824 start 31
+12:38:44.834 start 32
+12:38:44.837 URL_REQUEST_START_JOB ERR_TOO_MANY_RETRIES
+12:38:44.837 REQUEST_ALIVE ERR_TOO_MANY_RETRIES

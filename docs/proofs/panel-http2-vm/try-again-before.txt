@@ -1,0 +1,30 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:52165 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Two websites, one with a customer
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl60033.proof.test is made
+PASS  the website other-cl60033.proof.test is made
+PASS  the website is limited to a quarter of a CPU and 256 MB
+PASS  burn.php is saved in the website
+PASS  hold.php is saved in the website
+PASS  fill.php is saved in the website
+PASS  the admin makes a login for the customer
+PASS  the admin signs in in a browser
+
+## 7. The server does not answer, and "Try again" is pressed twice
+PASS  the page says it could not read the website, and offers to try again
+FAIL  while it tries, the button shows it and keeps the focus
+FAIL  a second press does not start the read over (2 reads)
+FAIL  still no answer: the page says so and offers it again (2 reads)
+PASS  the server answers again: the page opens without another press
+FAIL  no page reports a script error (the customer's browser: Failed to load resource: net::ERR_TOO_MANY_RETRIES)
+
+4 check(s) FAILED
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

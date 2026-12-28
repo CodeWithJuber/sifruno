@@ -1,0 +1,39 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:56759 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Two websites, one with a customer
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl65204.proof.test is made
+PASS  the website other-cl65204.proof.test is made
+PASS  the website is limited to a quarter of a CPU and 256 MB
+PASS  burn.php is saved in the website
+PASS  hold.php is saved in the website
+PASS  fill.php is saved in the website
+PASS  the admin makes a login for the customer
+PASS  the admin signs in in a browser
+PASS  the customer's browser gets the panel's page and its files over HTTP/2
+PASS  the admin's browser gets the panel's page and its files over HTTP/2
+
+## 7. The server does not answer, and "Try again" is pressed twice
+  slow: 13:44:17 admin GET /api/v1/websites/sites/b9768bd4e40692750cba731b23966e88 given up after 9998 ms
+PASS  the page says it could not read the website, and offers to try again
+PASS  while it tries, the button shows it and keeps the focus
+PASS  a second press does not start the read over
+  slow: 13:44:27 admin GET /api/v1/websites/sites/b9768bd4e40692750cba731b23966e88 given up after 9999 ms
+PASS  still no answer: the page says so and offers it again
+  slow: 13:44:37 admin GET /api/v1/websites/sites/b9768bd4e40692750cba731b23966e88 given up after 10001 ms
+FAIL  the server answers again: the page opens without another press (1 reads; the page says: This website could not be loaded. The server did not answer within 10 seconds. Next step: Try again. If it keeps happening, check the server's load. Technical details Try again)
+
+## 8. A larger file goes up and comes back
+  slow: 13:45:29 customer GET /api/v1/websites/sites/b9768bd4e40692750cba731b23966e88/files/download answered after 15936 ms
+FAIL  the customer uploads 12 MiB over HTTP/2 and downloads the same bytes ({"up":200,"back":200,"same":true,"over":""})
+PASS  no page reports a script error
+
+2 check(s) FAILED
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

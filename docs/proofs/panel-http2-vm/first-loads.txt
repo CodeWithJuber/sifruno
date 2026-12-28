@@ -1,0 +1,21 @@
+# A newly started browser opens the panel for the first time, over its self-signed certificate.
+# The same panel page from the same machine, once from the panel as it was, over HTTP/1.1, and once over HTTP/2.
+# "Starts" is how often Chromium 159 began the request it began most often, from its own network log. It gives up at 32.
+
+HTTP/1.1, this machine:
+12:44:51.129 44 browsers, 0 with a failed request; most attempts for one request, each browser: 3 5 8 7 3 6 3 9 5 2 3 7 9 2 2 4 6 3 3 2 8 2 9 6 3 6 5 5 8 3 4 5 3 2 7 4 6 8 9 9 8 8 8 5
+
+HTTP/2, this machine:
+12:44:50.839 45 browsers, 0 with a failed request; most attempts for one request, each browser: 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2
+
+Connections that the panel saw end over the certificate: HTTP/1.1 1107, HTTP/2 45
+
+HTTP/1.1, the panel on the dev VM, one browser at a time:
+12:42:29.388 67 browsers, 0 with a failed request; most attempts for one request, each browser: 10 5 6 8 7 4 7 9 4 3 4 5 10 3 10 8 5 5 3 5 8 4 6 7 8 3 3 7 7 8 4 6 3 8 3 5 5 3 5 3 4 4 7 8 5 4 5 14 5 4 10 5 3 10 3 8 8 4 6 5 3 3 3 4 4 5 4
+
+HTTP/1.1, the panel on the dev VM, five browsers at a time:
+12:43:53.380 24 browsers, 0 with a failed request; most attempts for one request, each browser: 4 5 4 3 7 11 5 3 5 4 9 10 3 12 8 3 6 3 3 3 5 3 3 6
+12:43:52.601 23 browsers, 0 with a failed request; most attempts for one request, each browser: 12 3 3 6 3 6 6 3 6 5 4 3 7 4 3 3 6 9 17 6 10 4 3
+12:43:51.207 23 browsers, 0 with a failed request; most attempts for one request, each browser: 9 5 8 6 3 4 3 8 7 3 3 3 10 3 3 4 3 3 10 6 6 5 10
+12:43:53.369 24 browsers, 0 with a failed request; most attempts for one request, each browser: 5 9 3 6 3 3 5 3 6 5 8 13 3 3 3 5 3 3 5 3 6 3 10 6
+12:43:52.472 23 browsers, 0 with a failed request; most attempts for one request, each browser: 7 4 5 12 6 3 3 4 6 5 5 7 6 7 7 4 6 3 6 5 4 5 14

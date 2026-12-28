@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A new server can be installed with `--email` again.** The installer
+  stopped at webmail with "path is not accessible: /var/lib/sifruno-acme/",
+  and a second run stopped there too, because it made that folder only after
+  webmail. A server that had Sifruno already, and got `--email` later, was not
+  affected. Affects v0.6.0 through v0.9.1; there, install without `--email`
+  and `--mail-host` first, then run the installer again with them.
+
 ## [0.9.1] - 2026-12-28
 
 One fix in the root broker, for websites that are restored from a backup.

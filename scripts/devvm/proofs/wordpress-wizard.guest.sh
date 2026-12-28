@@ -24,7 +24,7 @@ PEBBLE_API_CA=/etc/pebble/api-ca.pem
 ACME_CHALLENGES=/var/lib/sifruno-acme
 # Each site's LSCache store is in this root-owned folder (olsweb.CacheRoot).
 LSCACHE=/var/lib/sifruno-lscache
-WPCLI=/usr/local/lib/sifruno/wp-cli.phar
+WPCLI=/usr/local/lib/sifruno/wp-cli-3.0.1.phar
 fails=0
 
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -177,7 +177,7 @@ case "${1:-}" in
     verified() { grep -q 'Verified 1 of 1 plugins' <<<"$(wp plugin verify-checksums litespeed-cache 2>&1)"; }
     plugin="$(wp plugin get litespeed-cache --field=version 2>/dev/null)"
     echo "  LiteSpeed Cache plugin: ${plugin:-not installed}"
-    check "the LiteSpeed Cache plugin 7.9.3 is installed" test "$plugin" = 7.9.3
+    check "the LiteSpeed Cache plugin 7.9.5 is installed" test "$plugin" = 7.9.5
     check "it is active" wp plugin is-active litespeed-cache
     check "its files match wordpress.org's checksums" verified
     check "it does not cache signed-in visitors (cache-priv 0)" test "$(wp litespeed-option get cache-priv 2>/dev/null)" = 0

@@ -48,8 +48,8 @@ systemd-run --quiet --unit sifruno-broker-proof --collect \
   "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"
 for _ in $(seq 1 60); do [ -S "$SOCKET" ] && break; sleep 1; done
 check "the broker started with --web-user $ols_user" test -S "$SOCKET"
-check "WP-CLI 2.12.0 is installed root-owned and matches its pinned sha512" bash -c \
-  "[ \"\$(stat -c '%U %a' /usr/local/lib/sifruno/wp-cli.phar)\" = 'root 644' ] && sha512sum /usr/local/lib/sifruno/wp-cli.phar | grep -q '^be928f6b8ca1e8dfb9d2f4b75a13aa4a'"
+check "WP-CLI 3.0.1 is installed root-owned and matches its pinned sha512" bash -c \
+  "[ \"\$(stat -c '%U %a' /usr/local/lib/sifruno/wp-cli-3.0.1.phar)\" = 'root 644' ] && sha512sum /usr/local/lib/sifruno/wp-cli-3.0.1.phar | grep -q '^1483f4d6e463633adf961044b8dee3d2'"
 
 echo
 echo "## 2. An account with a live site"

@@ -73,7 +73,7 @@ STATE=/var/lib/sifruno-broker
 # Where an uploaded backup file lies, beside the state that updates copy.
 UPLOADED=/var/lib/sifruno-mailfile
 LSWS=/usr/local/lsws
-WPCLI=/usr/local/lib/sifruno/wp-cli.phar
+WPCLI=/usr/local/lib/sifruno/wp-cli-3.0.1.phar
 # docker.io/library/almalinux:9.6, linux/amd64, pushed 2025-11-17.
 IMAGE=docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
 RUNID="$(date +%s)"

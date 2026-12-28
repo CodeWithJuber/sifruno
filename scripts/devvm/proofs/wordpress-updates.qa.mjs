@@ -5,8 +5,10 @@
 // and the admin updates it on the website's page. What changed, who ran
 // WP-CLI and what a visitor gets are read on the server. Then an update whose
 // download fails, and a check of a suspended website, show the words the page
-// has for them. It deletes the website however it ends. The whole run stops
-// itself after 23 minutes.
+// has for them. In between, the website gets an old WordPress and an old
+// theme and loses its administrator, and one update brings it all up to date.
+// It deletes the website however it ends. The whole run stops itself after 35
+// minutes.
 //   node wordpress-updates.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
@@ -20,7 +22,8 @@ const adminPassword = `qa updates ${randomBytes(12).toString("hex")}`;
 const wordpressPassword = randomBytes(15).toString("base64url");
 const title = "Sifruno updates proof";
 const plugin = "classic-editor", oldVersion = "1.6.5";
-const deadline = Date.now() + 23 * 60 * 1000;
+const oldWordPress = "7.1.5", theme = "twentytwentyfour", oldTheme = "1.1";
+const deadline = Date.now() + 35 * 60 * 1000;
 // What is left of the run, at most `ms`: no wait outlasts the run.
 const within = (ms) => Math.max(1000, Math.min(ms, deadline - Date.now()));
 const checks = [], errors = [];
@@ -49,7 +52,7 @@ let page = await context.newPage();
 // gone, the step that needs it fails, and the end of the run cleans up.
 const stop = (why) => { console.log(`  stopped: ${why}`); void page.close(); };
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(signal));
-const watchdog = setTimeout(() => stop("23 minutes are over"), within(Infinity));
+const watchdog = setTimeout(() => stop("35 minutes are over"), within(Infinity));
 process.stdout.on("error", () => {});
 page.setDefaultTimeout(60_000);
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
@@ -255,6 +258,39 @@ try {
   check(`${plugin} is still ${oldVersion}, whole and its user's`, kept.plugin_version === oldVersion && Number(kept.plugin_files) > 0 && kept.foreign === "0", JSON.stringify(kept));
   check("the failure leaves no maintenance file, WP-CLI or unit", kept.maintenance === "no" && kept.wpcli_running === "0" && kept.units === "", JSON.stringify(kept));
   await answers("the website answers after the failed update");
+
+  console.log("## An old WordPress, theme and plugin, on a website without an administrator");
+  guest("old-wordpress", user);
+  const old = values(guest("wordpress-state", user));
+  console.log(`  on the server: ${JSON.stringify(old)}`);
+  need(`WordPress ${oldWordPress} with its database, and ${theme} ${oldTheme}, are installed`, old.wordpress === oldWordPress && old.db === old.files_db && old.db !== "" && old.theme === oldTheme, JSON.stringify(old));
+  need("the website has no administrator", old.administrators === "0", old.administrators);
+  await answers("the website answers with the old WordPress");
+  await checkForUpdates();
+  const all = await listed();
+  console.log(`  listed: ${all.join(", ")}`);
+  const target = (start) => all.find((line) => line.startsWith(`${start} `))?.split(" ").at(-1);
+  const to = { wordpress: target(`WordPress ${oldWordPress}`), theme: target(`${theme} ${oldTheme}`), plugin: target(`${plugin} ${oldVersion}`) };
+  need("the page lists WordPress, the theme and the plugin with newer versions", to.wordpress && to.theme && to.plugin === newVersion, all.join(", "));
+  await shoot("all-found");
+  guest("watch-start");
+  const whole = await updateAll("all");
+  const wholeRan = guest("watch-stop").split("\n").filter(Boolean);
+  check(`the page says WordPress was updated to ${to.wordpress}, with a plugin and a theme`,
+    whole.status === "succeeded" && whole.words.includes(`WordPress was updated to ${to.wordpress}, with `) && /with \d+ plugins? and \d+ themes?/.test(whole.words) && whole.words.includes("the home page answers as it did before"), whole.words);
+  for (const [part, command] of [["WordPress", /core update --/], ["the database", /core update-db/], ["the plugin", new RegExp(`plugin update .*${plugin}`)], ["the theme", new RegExp(`theme update .*${theme}`)]]) {
+    check(`the WP-CLI that updated ${part} ran as the website's user, and none as root or another`, asUser(wholeRan, command), wholeRan.join(" | ") || "no WP-CLI was seen");
+  }
+  const now = values(guest("wordpress-state", user)), disk = values(guest("state", user));
+  console.log(`  on the server: ${JSON.stringify(now)}`);
+  check(`WordPress on the server is now ${to.wordpress}, each of its files as wordpress.org has it`, now.wordpress === to.wordpress && now.checksums === "ok", JSON.stringify(now));
+  check("its database was upgraded with it", now.db === now.files_db && Number(now.db) > Number(old.db), `${old.db} to ${now.db}, the files want ${now.files_db}`);
+  check(`${theme} is now ${to.theme}, although its folder is a Git checkout`, now.theme === to.theme && now.theme !== oldTheme, now.theme);
+  check(`${plugin} is now ${to.plugin}`, disk.plugin_version === to.plugin, disk.plugin_version);
+  check("the website still has no administrator", now.administrators === "0", now.administrators);
+  check("every file is still its user's, and nothing is left behind", disk.foreign === "0" && disk.maintenance === "no" && disk.leftovers === "" && disk.wpcli_running === "0" && disk.units === "", JSON.stringify(disk));
+  await answers("the website answers with the new WordPress");
+  await shoot("all-updated");
 
   console.log("## A website suspended after its page was opened");
   const revision = async () => (await call("GET", `/api/v1/websites/sites/${id}`)).json.revision;

@@ -130,7 +130,9 @@ async function shows(page, ready) {
     if (await part.isVisible()) return;
     console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
     await again.click();
-    await sleep(5000);
+    // The page gives the server 10 seconds again. A second press before that
+    // would drop the request and begin anew.
+    await part.waitFor({ timeout: 12_000 }).catch(() => {});
   }
   await part.waitFor();
 }
@@ -345,6 +347,7 @@ try {
 
   step("11. Disconnect");
   await page.reload();
+  await shows(page, "git-open-disconnect");
   await by("git-open-disconnect").click();
   await by("git-disconnect").click();
   await shows(page, "git-empty");

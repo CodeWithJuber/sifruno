@@ -62,6 +62,13 @@ scripts/devvm/proof.sh panel-shell
 
 When you write a check, read the whole answer first and search it after: `grep -qF "$text" <<<"$(curl -s "$url")"`. The proofs run with `pipefail`, and `curl -s "$url" | grep -qF "$text"` fails there on a page longer than the pipe holds (64 KB): `grep` stops at the first match, `curl` cannot write the rest, and the pipe counts as failed although the text was there.
 
+Most browser proofs leave their websites on the VM. The broker looks at up to 16 accounts for each answer, so on the emulated CPU they add up: with 21 websites one answer took 3 seconds, against 0.8 with none, and pages ran into their 10-second limit. While a proof's broker still runs, `brokerdrive` deletes them one by one, as `sifpanel`; `ID` and `REVISION` are in the answer of `list`:
+
+```bash
+scripts/devvm/vm.sh ssh 'runuser -u sifpanel -- /opt/sifruno-proof/brokerdrive --socket /run/sifruno-broker/control.sock list'
+scripts/devvm/vm.sh ssh 'runuser -u sifpanel -- /opt/sifruno-proof/brokerdrive --socket /run/sifruno-broker/control.sock delete --id ID --revision REVISION --reason "left by a proof"'
+```
+
 When you are finished:
 
 ```bash

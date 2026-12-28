@@ -237,11 +237,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 in it as its own user, and a browser updates it. The VM checks
                 the version, the files' owner, that WP-CLI ran as that user
                 and never as root, that the website still answers and nothing
-                is left behind. Then an update whose download fails, and a
-                check of a suspended website, show the page's words. Stops
-                itself after 23 minutes and deletes its website. Needs Node,
-                Playwright's Chromium (or SIFRUNO_PROOF_CHROME), the web
-                packages and the internet from the VM.
+                is left behind. Then an update whose download fails shows the
+                page's words; one update brings an old WordPress, theme and
+                plugin up to date on a website without an administrator; and
+                a check of a suspended website says so. Stops itself after 35
+                minutes and deletes its website. Needs Node, Playwright's
+                Chromium (or SIFRUNO_PROOF_CHROME), the web packages and the
+                internet from the VM.
   whmcs-module  The WHMCS module (integrations/whmcs) with the VM's lsphp
                 CLI against the real panel and broker: the panel also serves
                 HTTPS with its self-signed certificate, API tokens are made

@@ -317,7 +317,19 @@ try {
   await tryAgain(a, "PHP settings", { at: `${siteAPI}/php-settings`, box: "php-settings-read-problem", show: () => p.goto(`${sitePage}/settings`) });
   await tryAgain(a, "a website's plan", { at: plans, box: "site-plan-problem", show: () => p.goto(`${sitePage}/settings`) });
   await tryAgain(a, "a website's limits", { at: "/api/v1/accounts", box: "limits-plan-problem", before: async () => { await p.goto(`${sitePage}/settings`); await p.getByTestId("change-limits").waitFor(); }, show: () => p.getByTestId("change-limits").click() });
-  await tryAgain(a, "AI help by itself", { at: `/api/v1/ai-help/websites/${site.account_id}/automatic`, box: "ai-automatic-read-problem", show: () => p.goto(`${sitePage}/settings`) });
+  await tryAgain(a, "AI help by itself", { at: `/api/v1/ai-help/websites/${site.account_id}/automatic`, box: "ai-automatic-read-problem", show: async () => {
+    await p.goto(`${sitePage}/settings`);
+    // It is asked for once the PHP settings are there, and the emulated VM can
+    // take longer over those than the page waits.
+    const late = p.getByTestId("php-settings-read-problem").getByRole("button", { name: "Try again", exact: true }), here = p.getByTestId("ai-automatic-read-problem");
+    for (let n = 0; n < 4; n++) {
+      await here.or(late).first().waitFor({ timeout: 60_000 });
+      if (await here.count()) return;
+      console.log("  The PHP settings took too long. Pressing again.");
+      await late.click();
+      await until(async () => await here.count() > 0 || await late.getAttribute("aria-disabled", { timeout: 1000 }).catch(() => "gone") !== "true", 30_000);
+    }
+  } });
 
   step("5. Backups");
   await tryAgain(a, "backup storage", { at: "/api/v1/websites/backup-storage", box: "backup-storage-problem", done: p.getByTestId("old-websites"), show: go("/server/backups") });

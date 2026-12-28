@@ -320,6 +320,16 @@ The website screens on the scale: the Websites list, New website and its finishe
 
 The panel shell, first-run setup and sign-in, Home with Get started, the Server pages, Security, API tokens, Account, Activity, Settings, the customer's view and the public tour, moved onto the design system and checked on a throwaway AlmaLinux 9 server: release `339231a` before, `018d513` after, installed with `--panel-host`. 114 screenshots each before and after (390 and 1440 px, light and dark); the design gate over the area's files passes after (radius levels 5 to 2, conformance 0.384 to 0.161); no sideways overflow on any of the 112 after pages; `forge uicheck journey` passes the keyboard walk of the menu and Home's sign-in (25 steps), and a typed keyboard journey signs in, opens a Get started step and moves through the menu (29 steps). It found that following a link inside a page lost keyboard focus; that is fixed. Transcript, screenshots and journey receipts: [ui-screens-shell/](ui-screens-shell/).
 
+## The installer: DNS, email and containers on a new server
+
+Until 2026-12-28 nothing ran the whole installer with `--email` on a server that had no Sifruno yet: email and webmail were proven on a dev VM that had it already. The published 0.8.0 and 0.9.0 both stopped there on new AlmaLinux 9.9 VMs, at webmail, because the folder for certificate checks that webmail's web server settings name was made only after it: [0.8.0's transcript](install-email-vm/0.8.0-stopped.txt). A second run of 0.8.0 stopped in the same place. The panel was not installed yet at that point.
+
+With the folder made first, run 2026-12-28 with `scripts/devvm/fresh-install-test.sh --existing-host --services` on a new AlmaLinux 9.9 VM, with the release built from `c14e33b` (sha256 `449424a6…e2ab`): the installer went through in 18 minutes under software emulation, PowerDNS and the mail server run and start at boot, the mail ports listen, webmail's sign-in page opens at the mail server's name with its certificate, the panel makes and deletes an account, and a second run changes nothing. 27 checks passed, none failed: [transcript](install-email-vm/transcript.txt).
+
+Looked at by hand the same day, without a transcript: the same release installed over the VM where 0.8.0 had stopped twice, and everything ran after it; and the published 0.9.0 installed without `--email`, and then again with it, went through, which is the way round the fault in v0.6.0 through v0.9.1.
+
+Not run: a cloud provider's own image, a certificate from Let's Encrypt for the mail server's name on such a server, and firewalld (this VM has none running).
+
 ## The installer: the panel knows the public address
 
 A fresh install of AlmaLinux 9 on a new Linode passes the fresh-install test (23 checks, a second run changes nothing). The panel's unit and its running process carry `--dns-ip` with the server's own public address, the one the default route uses, so a moved website can be marked ready for cutover and new DNS zones point at the server. [install-public-ip/transcript.txt](install-public-ip/transcript.txt).

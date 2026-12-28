@@ -280,7 +280,7 @@ With `--email --mail-host mail.example.com` the installer sets up the mail serve
 - Give the mail host an A record with this server's public IPv4 address.
 - Ask your provider to set the address's reverse name (PTR) to the mail host. Many mail servers refuse mail from an address whose reverse name does not match.
 - Ask your provider whether outgoing port 25 is open. Many block it until you ask; mail to other servers waits in the queue until then.
-- On a new server, v0.6.0 through v0.9.1 stop at webmail with "path is not accessible: /var/lib/sifruno-acme/". With one of those, run the installer without `--email` and `--mail-host` first, and then again with them ([what was run](proofs/README.md#the-installer-dns-email-and-containers-on-a-new-server)).
+- On a new server, v0.6.0 through v0.9.1 stop at webmail with "path is not accessible: /var/lib/sifruno-acme/". v0.9.2 fixes it. With one of the older ones, run the installer without `--email` and `--mail-host` first, and then again with them ([what was run](proofs/README.md#the-installer-dns-email-and-containers-on-a-new-server)).
 
 The installer warns when the first two are not in place, and goes on. It refuses, before it changes anything, when another program holds one of the mail ports (it never stops or removes a mail server that is there), when the server has less than 1700 MiB of memory or less than 512 MiB of it free, and when it finds a Stalwart that Sifruno did not set up.
 

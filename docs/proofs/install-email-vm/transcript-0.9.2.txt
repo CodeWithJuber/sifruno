@@ -1,0 +1,840 @@
+# Fresh install test 2026-12-28T07:44:26Z
+# release sha256 0a3b6669a293f92cb02755c0e6c06eaa1018b725543c1a4ab8206c184d9eba80, source 5f41756a
+# existing host, as the ports file names it
+== 2026-12-28T07:44:37Z Sifruno installer
+== 2026-12-28T07:44:42Z Preflight: nothing is changed until every check passes
+ok: running as root
+ok: AlmaLinux 9.9 (Chartreuse Bobcat)
+ok: x86_64
+ok: /home is XFS with user quota enforced
+ok: /home is empty and root's
+ok: root can still sign in over SSH with a key once the policy is in place
+SELinux is Enforcing; the installer leaves the SELinux mode as it is
+ok: port 53 is free for PowerDNS
+apps in containers: on, with Podman
+ok: the mail ports are free for Stalwart
+ok: 3909 MiB of memory, 3449 MiB available
+Note: many providers block outgoing port 25 until you ask them to open it; mail from here to other servers waits in the queue until then.
+WARNING: mail.example.test does not resolve in DNS.
+  Why: Other mail servers and mail apps connect to that name, and its certificate is issued only once it points here.
+  What to do: Add an A record for mail.example.test with 203.0.113.10 where that domain's DNS is managed. The install goes on.
+WARNING: The reverse name (PTR) of 203.0.113.10 is not set, not mail.example.test.
+  Why: Many mail servers refuse mail, or file it as spam, when the sending address's reverse name is not the mail server's own name.
+  What to do: Ask the provider this address comes from to set its reverse name to mail.example.test; it is often a field in their control panel. The install goes on.
+ok: webmail opens at https://mail.example.test/
+firewalld does not run; the installer opens no ports and does not start it
+== 2026-12-28T07:44:46Z Checking the release in /root/sifruno-release/sifruno-linux-amd64 against its SHA256SUMS
+ok: every file in the release matches SHA256SUMS
+== 2026-12-28T07:44:48Z Add the LiteSpeed, EPEL, CRB and Remi repositories, and PowerDNS 5.1 (--dns)
+
+Installed:
+  epel-release-9-9.el9.noarch                                                   
+
+
+Installed:
+  remi-release-9.9-1.el9.remi.noarch                                            
+
+== 2026-12-28T07:47:26Z Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, cronie and Apache (for the Compat tier; left off), and PowerDNS with its LMDB backend, and Podman (--containers)
+Importing GPG key 0xFD380FBB:
+ Userid     : "PowerDNS Release Signing Key <powerdns.support@powerdns.com>"
+ Fingerprint: 9FAA A557 7E8F CF62 093D 036C 1B0C 6205 FD38 0FBB
+ From       : /etc/pki/rpm-gpg/RPM-GPG-KEY-powerdns
+Importing GPG key 0x3228467C:
+ Userid     : "Fedora (epel9) <epel@fedoraproject.org>"
+ Fingerprint: FF8A D134 4597 106E CE81 3B91 8A38 72BF 3228 467C
+ From       : /etc/pki/rpm-gpg/RPM-GPG-KEY-EPEL-9
+Importing GPG key 0x83084D0E:
+ Userid     : "LiteSpeed Tech Inc. (LiteSpeed GnuPG Key) <info@litespeedtech.com>"
+ Fingerprint: 4225 9994 257E 19EB 6A91 CA85 3F6F 6270 8308 4D0E
+ From       : /etc/pki/rpm-gpg/RPM-GPG-KEY-litespeed
+Importing GPG key 0x478F8947:
+ Userid     : "Remi's RPM repository (https://rpms.remirepo.net/) <remi@remirepo.net>"
+ Fingerprint: B1AB F71E 14C9 D748 97E1 98A8 B195 27F1 478F 8947
+ From       : /etc/pki/rpm-gpg/RPM-GPG-KEY-remi.el9
+
+Installed:
+  aardvark-dns-3:1.17.1-1.el9.x86_64                                            
+  almalinux-logos-httpd-90.7-1.el9.noarch                                       
+  apr-1.7.0-12.el9_3.x86_64                                                     
+  apr-util-1.6.1-23.el9_8.1.x86_64                                              
+  apr-util-bdb-1.6.1-23.el9_8.1.x86_64                                          
+  apr-util-openssl-1.6.1-23.el9_8.1.x86_64                                      
+  boost-program-options-1.75.0-15.el9_9.x86_64                                  
+  boost-serialization-1.75.0-15.el9_9.x86_64                                    
+  bzip2-1.0.8-11.el9.x86_64                                                     
+  conmon-3:2.2.1-2.el9_8.x86_64                                                 
+  container-selinux-4:2.250.0-1.el9.noarch                                      
+  containers-common-5:5.8-2.el9.x86_64                                          
+  criu-3.19-7.el9_9.x86_64                                                      
+  criu-libs-3.19-7.el9_9.x86_64                                                 
+  crun-1.29.1-1.el9.x86_64                                                      
+  fontconfig-2.14.0-2.el9_1.x86_64                                              
+  freetype-2.10.4-10.el9_5.x86_64                                               
+  fribidi-1.0.10-6.el9.2.x86_64                                                 
+  fuse-common-3.10.2-9.el9.x86_64                                               
+  fuse-overlayfs-1.17-1.el9.x86_64                                              
+  fuse3-3.10.2-9.el9.x86_64                                                     
+  fuse3-libs-3.10.2-9.el9.x86_64                                                
+  gd3php-2.3.3-23.el9.remi.x86_64                                               
+  gdk-pixbuf2-2.42.6-6.el9_8.1.x86_64                                           
+  git-core-2.52.1-1.el9_9.x86_64                                                
+  graphite2-1.3.14-9.el9.x86_64                                                 
+  harfbuzz-2.7.4-10.el9.x86_64                                                  
+  highway-1.3.0-1.el9.x86_64                                                    
+  httpd-2.4.62-18.el9_9.1.x86_64                                                
+  httpd-core-2.4.62-18.el9_9.1.x86_64                                           
+  httpd-filesystem-2.4.62-18.el9_9.1.noarch                                     
+  httpd-tools-2.4.62-18.el9_9.1.x86_64                                          
+  icu-tzdata-2026f-1.el9.remi.noarch                                            
+  iptables-legacy-1.8.10-11.1.el9.x86_64                                        
+  iptables-legacy-libs-1.8.10-11.1.el9.x86_64                                   
+  jbigkit-libs-2.1-23.el9.x86_64                                                
+  jxl-pixbuf-loader-0.7.2-2.el9.x86_64                                          
+  libX11-1.8.12-1.el9_9.1.x86_64                                                
+  libX11-common-1.8.12-1.el9_9.1.noarch                                         
+  libXau-1.0.9-8.el9.x86_64                                                     
+  libXpm-3.5.13-10.el9.x86_64                                                   
+  libaio-0.3.112-1.el9.x86_64                                                   
+  libaom-3.15.3-1.el9.x86_64                                                    
+  libargon2-20171227-7.el9.x86_64                                               
+  libavif-1.1.1-3.el9.x86_64                                                    
+  libc-client-2007f-33.el9.remi.x86_64                                          
+  libdav1d-1.5.5-1.el9.x86_64                                                   
+  libicu78-78.3-2.el9.remi.x86_64                                               
+  libimagequant-2.17.0-1.el9.x86_64                                             
+  libjpeg-turbo-2.0.90-7.el9.x86_64                                             
+  libjxl-0.7.2-2.el9.x86_64                                                     
+  libnet-1.2-7.el9.x86_64                                                       
+  libnftnl-1.2.6-4.el9_4.x86_64                                                 
+  libnsl-2.34-290.el9_9.x86_64                                                  
+  libpng-2:1.6.37-17.el9.x86_64                                                 
+  libraqm-0.8.0-1.el9.x86_64                                                    
+  libslirp-4.4.0-8.el9.x86_64                                                   
+  libsodium-1.0.18-9.el9.x86_64                                                 
+  libtiff-4.4.0-18.el9_8.1.x86_64                                               
+  libvmaf-2.3.0-2.el9.x86_64                                                    
+  libwebp-1.2.0-8.el9_3.x86_64                                                  
+  libxcb-1.13.1-9.el9.x86_64                                                    
+  libxcrypt-compat-4.4.18-3.el9.x86_64                                          
+  libxslt-1.1.34-16.el9.x86_64                                                  
+  libyuv-0-0.45.20201024git19d71f6.el9.x86_64                                   
+  libzip-1.7.3-8.el9.x86_64                                                     
+  lsphp83-8.3.38-1.el9.x86_64                                                   
+  lsphp83-bcmath-8.3.38-1.el9.x86_64                                            
+  lsphp83-common-8.3.38-1.el9.x86_64                                            
+  lsphp83-gd-8.3.38-1.el9.x86_64                                                
+  lsphp83-imap-8.3.38-1.el9.x86_64                                              
+  lsphp83-intl-8.3.38-1.el9.x86_64                                              
+  lsphp83-mbstring-8.3.38-1.el9.x86_64                                          
+  lsphp83-mysqlnd-8.3.38-1.el9.x86_64                                           
+  lsphp83-opcache-8.3.38-1.el9.x86_64                                           
+  lsphp83-pdo-8.3.38-1.el9.x86_64                                               
+  lsphp83-process-8.3.38-1.el9.x86_64                                           
+  lsphp83-xml-8.3.38-1.el9.x86_64                                               
+  lsphp83-zip-8.3.38-1.el9.x86_64                                               
+  luajit-2.1.0-0.23beta3.el9.x86_64                                             
+  mailcap-2.1.49-5.el9.noarch                                                   
+  mariadb-3:10.11.19-1.module_el9.9.0+381+cccd967a.x86_64                       
+  mariadb-backup-3:10.11.19-1.module_el9.9.0+381+cccd967a.x86_64                
+  mariadb-common-3:10.11.19-1.module_el9.9.0+381+cccd967a.x86_64                
+  mariadb-connector-c-3.2.6-2.el9_8.x86_64                                      
+  mariadb-connector-c-config-3.2.6-2.el9_8.noarch                               
+  mariadb-errmsg-3:10.11.19-1.module_el9.9.0+381+cccd967a.x86_64                
+  mariadb-gssapi-server-3:10.11.19-1.module_el9.9.0+381+cccd967a.x86_64         
+  mariadb-server-3:10.11.19-1.module_el9.9.0+381+cccd967a.x86_64                
+  mariadb-server-utils-3:10.11.19-1.module_el9.9.0+381+cccd967a.x86_64          
+  mod_http2-2.0.26-7.el9_9.2.x86_64                                             
+  mod_lua-2.4.62-18.el9_9.1.x86_64                                              
+  mysql-selinux-1.0.18-1.el9.noarch                                             
+  netavark-3:1.17.2-3.el9.x86_64                                                
+  nftables-1:1.0.9-9.el9_8.x86_64                                               
+  oniguruma5php-6.9.10-1.el9.remi.x86_64                                        
+  openlitespeed-1.9.6-2.el9.x86_64                                              
+  passt-0^20260728.gf8df3f1-1.el9.x86_64                                        
+  passt-selinux-0^20260728.gf8df3f1-1.el9.noarch                                
+  pdns-5.1.8-1pdns.el9.x86_64                                                   
+  pdns-backend-lmdb-5.1.8-1pdns.el9.x86_64                                      
+  perl-AutoLoader-5.74-484.el9_8.noarch                                         
+  perl-B-1.80-484.el9_8.x86_64                                                  
+  perl-Carp-1.50-460.el9.noarch                                                 
+  perl-Class-Struct-0.66-484.el9_8.noarch                                       
+  perl-DBD-MariaDB-1.21-17.el9.x86_64                                           
+  perl-DBI-1.643-12.el9_9.3.x86_64                                              
+  perl-Data-Dumper-2.174-462.el9.x86_64                                         
+  perl-Digest-1.19-4.el9.noarch                                                 
+  perl-Digest-MD5-2.58-4.el9.x86_64                                             
+  perl-DynaLoader-1.47-484.el9_8.x86_64                                         
+  perl-Encode-4:3.08-462.el9.x86_64                                             
+  perl-Errno-1.30-484.el9_8.x86_64                                              
+  perl-Exporter-5.74-461.el9.noarch                                             
+  perl-Fcntl-1.13-484.el9_8.x86_64                                              
+  perl-File-Basename-2.85-484.el9_8.noarch                                      
+  perl-File-Copy-2.34-484.el9_8.noarch                                          
+  perl-File-Path-2.18-4.el9.noarch                                              
+  perl-File-Temp-1:0.231.100-4.el9.noarch                                       
+  perl-File-stat-1.09-484.el9_8.noarch                                          
+  perl-FileHandle-2.03-484.el9_8.noarch                                         
+  perl-Getopt-Long-1:2.52-4.el9.noarch                                          
+  perl-Getopt-Std-1.12-484.el9_8.noarch                                         
+  perl-HTTP-Tiny-0.076-462.el9.noarch                                           
+  perl-IO-1.43-484.el9_8.x86_64                                                 
+  perl-IO-Socket-IP-0.41-5.el9.noarch                                           
+  perl-IO-Socket-SSL-2.073-2.el9.noarch                                         
+  perl-IPC-Open3-1.21-484.el9_8.noarch                                          
+  perl-MIME-Base64-3.16-4.el9.x86_64                                            
+  perl-Math-BigInt-1:1.9998.18-460.el9.noarch                                   
+  perl-Math-Complex-1.59-484.el9_8.noarch                                       
+  perl-Module-Load-1:0.36-4.el9.noarch                                          
+  perl-Mozilla-CA-20200520-6.el9.noarch                                         
+  perl-NDBM_File-1.15-484.el9_8.x86_64                                          
+  perl-Net-SSLeay-1.94-4.el9.x86_64                                             
+  perl-POSIX-1.94-484.el9_8.x86_64                                              
+  perl-PathTools-3.78-461.el9.x86_64                                            
+  perl-Pod-Escapes-1:1.07-460.el9.noarch                                        
+  perl-Pod-Perldoc-3.28.01-461.el9.noarch                                       
+  perl-Pod-Simple-1:3.42-4.el9.noarch                                           
+  perl-Pod-Usage-4:2.01-4.el9.noarch                                            
+  perl-Scalar-List-Utils-4:1.56-462.el9.x86_64                                  
+  perl-SelectSaver-1.02-484.el9_8.noarch                                        
+  perl-Socket-4:2.031-4.el9.x86_64                                              
+  perl-Storable-1:3.21-460.el9.x86_64                                           
+  perl-Symbol-1.08-484.el9_8.noarch                                             
+  perl-Sys-Hostname-1.23-484.el9_8.x86_64                                       
+  perl-Term-ANSIColor-5.01-461.el9.noarch                                       
+  perl-Term-Cap-1.17-460.el9.noarch                                             
+  perl-Text-ParseWords-3.30-460.el9.noarch                                      
+  perl-Text-Tabs+Wrap-2013.0523-460.el9.noarch                                  
+  perl-Time-Local-2:1.300-7.el9.noarch                                          
+  perl-URI-5.09-4.el9_9.noarch                                                  
+  perl-Unicode-Normalize-1.27-461.el9.x86_64                                    
+  perl-base-2.27-484.el9_8.noarch                                               
+  perl-constant-1.33-461.el9.noarch                                             
+  perl-if-0.60.800-484.el9_8.noarch                                             
+  perl-interpreter-4:5.32.1-484.el9_8.x86_64                                    
+  perl-libnet-3.13-4.el9.noarch                                                 
+  perl-libs-4:5.32.1-484.el9_8.x86_64                                           
+  perl-mro-1.23-484.el9_8.x86_64                                                
+  perl-overload-1.31-484.el9_8.noarch                                           
+  perl-overloading-0.02-484.el9_8.noarch                                        
+  perl-parent-1:0.238-460.el9.noarch                                            
+  perl-podlators-1:4.14-460.el9.noarch                                          
+  perl-subs-1.03-484.el9_8.noarch                                               
+  perl-vars-1.05-484.el9_8.noarch                                               
+  podman-6:5.8.5-6.el9_9.x86_64                                                 
+  policycoreutils-python-utils-3.6-9.el9.noarch                                 
+  protobuf-c-1.3.3-13.el9.x86_64                                                
+  rav1e-libs-0.8.1-2.el9.x86_64                                                 
+  shadow-utils-subid-2:4.9-17.el9_9.1.x86_64                                    
+  slirp4netns-1.3.4-1.el9.x86_64                                                
+  svt-av1-libs-2.3.0-3.el9.x86_64                                               
+  unzip-6.0-60.el9.x86_64                                                       
+  xml-common-0.6.3-58.el9.noarch                                                
+
+installed: openlitespeed-1.9.6-2.el9.x86_64
+installed: lsphp83-8.3.38-1.el9.x86_64
+installed: mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+installed: httpd-2.4.62-18.el9_9.1.x86_64
+installed: pdns-5.1.8-1pdns.el9.x86_64
+installed: pdns-backend-lmdb-5.1.8-1pdns.el9.x86_64
+installed: podman-5.8.5-6.el9_9.x86_64
+== 2026-12-28T07:56:09Z Label /home, create the system user sifpanel and Sifruno's folders in /etc and /var/lib
+== 2026-12-28T07:56:10Z Set passwd, group and shadow in /etc/nsswitch.conf to files (backup, check, automatic rollback)
+== 2026-12-28T07:56:11Z Write the sshd policy /etc/ssh/sshd_config.d/40-sifruno.conf (backup, sshd -t, automatic rollback, reload)
+ok: root can sign in over SSH with a key under the new policy
+== 2026-12-28T07:56:16Z Add Sifruno's include, namespace isolation and the cache module to OpenLiteSpeed's config (backup)
+== 2026-12-28T07:56:17Z Let each site's PHP run in its account's user slice: cgroups 1 in OpenLiteSpeed's CGIRLimit (backup, config test)
+== 2026-12-28T07:56:23Z Bound each hosting account to 4096 processes, the largest plan, in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+== 2026-12-28T07:56:23Z Install WP-CLI 2.12.0 in /usr/local/lib/sifruno, checked against its pinned sha512
+== 2026-12-28T07:56:25Z Install restic 0.20.0 in /usr/local/lib/sifruno for backups, checked against its pinned sha256
+== 2026-12-28T07:56:35Z Install phpMyAdmin 5.2.3 in /usr/local/lib/sifruno/phpmyadmin (pinned sha256), its user sifpma, and its OpenLiteSpeed vhost on 127.0.0.1:8090 (backup, config test)
+Relabeled /usr/local/lib/sifruno/phpmyadmin from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+Relabeled /usr/local/lib/sifruno/phpmyadmin/.rtlcssrc.json from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+Relabeled /usr/local/lib/sifruno/phpmyadmin/CONTRIBUTING.md from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+Relabeled /usr/local/lib/sifruno/phpmyadmin/ChangeLog from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+Relabeled /usr/local/lib/sifruno/phpmyadmin/LICENSE from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+and 4746 more like these
+== 2026-12-28T07:57:08Z Put OpenLiteSpeed's WebAdmin console on 127.0.0.1 and remove the package's sample site on 8088 (backups, config test; a stop and start when a listener moves)
+== 2026-12-28T07:57:23Z Keep MariaDB on loopback: bind-address 127.0.0.1 in /etc/my.cnf.d/sifruno.cnf (backup; a running MariaDB that listens beyond loopback restarts once)
+== 2026-12-28T07:57:23Z Enable and start MariaDB, OpenLiteSpeed and crond
+Created symlink /etc/systemd/system/mysql.service → /usr/lib/systemd/system/mariadb.service.
+Created symlink /etc/systemd/system/mysqld.service → /usr/lib/systemd/system/mariadb.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/mariadb.service → /usr/lib/systemd/system/mariadb.service.
+service: active
+service: active
+service: active
+== 2026-12-28T07:57:40Z Create the panel's MariaDB admin user and its 0600 option file /var/lib/sifpanel/db-admin.cnf
+panel database option file: sifpanel 600 /var/lib/sifpanel/db-admin.cnf
+== 2026-12-28T07:57:40Z Make PowerDNS's API key once: /etc/sifruno/pdns-api.key (root, 0600) and its scrypt hash in /etc/sifruno/pdns-api.hash
+== 2026-12-28T07:57:41Z Write /etc/pdns/pdns.conf (LMDB zones, API on 127.0.0.1:18053; backup, config check), enable and start PowerDNS, check its API takes the key
+Dec 28 07:57:42 Loading '/usr/lib64/pdns/liblmdbbackend.so'
+Created symlink /etc/systemd/system/multi-user.target.wants/pdns.service → /usr/lib/systemd/system/pdns.service.
+PowerDNS answers DNS on port 53, and its API on 127.0.0.1:18053 takes the saved key
+== 2026-12-28T07:58:01Z Install the mail server Stalwart 1.3.2 at /usr/local/lib/sifruno/stalwart (pinned sha256), its user stalwart, its folders and its spam rules
+Relabeled /usr/local/lib/sifruno/stalwart from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/stalwart-backups from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+== 2026-12-28T07:58:29Z Make the certificates of the mail server's management port, and a self-signed one for mail.example.test where there is none
+== 2026-12-28T07:58:32Z Set the mail server's settings and make the broker's API key /etc/sifruno/mail/api.key (root, 0600), with the mail server cut off from the network
+API key made for the broker: /etc/sifruno/mail/api.key (root, 0600)
+== 2026-12-28T07:58:50Z Write stalwart.service and the nightly sifruno-mail-backups.timer, start them, check the mail ports, the certificate check and the key
+Created symlink /etc/systemd/system/multi-user.target.wants/stalwart.service → /etc/systemd/system/stalwart.service.
+Created symlink /etc/systemd/system/timers.target.wants/sifruno-mail-backups.timer → /etc/systemd/system/sifruno-mail-backups.timer.
+The mail server listens on 25, 465, 587 and 993 as stalwart; 127.0.0.1:18054 takes the broker's certificate and key, and nobody without them
+== 2026-12-28T07:59:09Z Create the ACME challenge folder /var/lib/sifruno-acme
+ACME challenge folder: sifpanel 755 /var/lib/sifruno-acme
+== 2026-12-28T07:59:09Z Install webmail for mail.example.test: Roundcube 1.7.7 in /usr/local/lib/sifruno/webmail (pinned sha256), its user sifwebmail, its databases in /var/lib/sifruno-webmail, its OpenLiteSpeed vhost (backup, config test) and the daily sifruno-webmail-clean.timer
+Relabeled /usr/local/lib/sifruno/webmail from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+Relabeled /usr/local/lib/sifruno/webmail/Makefile from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+Relabeled /usr/local/lib/sifruno/webmail/README.md from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+Relabeled /usr/local/lib/sifruno/webmail/SQL from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+Relabeled /usr/local/lib/sifruno/webmail/SQL/mysql.initial.sql from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:lib_t:s0
+and 2335 more like these
+Created symlink /etc/systemd/system/timers.target.wants/sifruno-webmail-clean.timer → /etc/systemd/system/sifruno-webmail-clean.timer.
+Webmail is Roundcube 1.7.7, for https://mail.example.test/
+== 2026-12-28T07:59:47Z Create the LSCache stores folder /var/lib/sifruno-lscache and remove unused stores earlier releases left in /usr/local/lsws/cachedata (as OpenLiteSpeed's user)
+LSCache stores folder: root 711 /var/lib/sifruno-lscache
+== 2026-12-28T07:59:47Z Install the programs in /usr/local/lib/sifruno/bin and the panel UI in /usr/local/lib/sifruno/ui
+Relabeled /usr/local/lib/sifruno/bin from unconfined_u:object_r:lib_t:s0 to unconfined_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/bin/sifruno from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/bin/hostbroker from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/bin/hostsetup from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+Relabeled /usr/local/lib/sifruno/bin/panelctl from system_u:object_r:lib_t:s0 to system_u:object_r:bin_t:s0
+and 6 more like these
+== 2026-12-28T08:00:29Z Check the host policy with hostbroker --check-host
+host policy: supported
+== 2026-12-28T08:00:30Z Prepare the broker's and the panel's folders with hostsetup --apply
+hostsetup: layout ready
+== 2026-12-28T08:00:30Z Write sifruno-broker.service and sifruno.service in /etc/systemd/system, and this run's options in /etc/sifruno/install-options for updates from the panel
+== 2026-12-28T08:00:35Z When firewalld runs, open http, https, dns, 25/tcp, 465/tcp, 587/tcp and 993/tcp in its default zone (--permanent, then a reload); otherwise change nothing
+firewalld does not run here: no port was opened, and firewalld was not started
+== 2026-12-28T08:00:35Z Run the broker's startup check, enable and start both units, wait for the panel to answer
+broker startup check: supported
+Created symlink /etc/systemd/system/multi-user.target.wants/sifruno-broker.service → /etc/systemd/system/sifruno-broker.service.
+Created symlink /etc/systemd/system/multi-user.target.wants/sifruno.service → /etc/systemd/system/sifruno.service.
+the panel answers on http://127.0.0.1:8080/
+== 2026-12-28T08:00:51Z Sifruno is installed
+Changed in this run:
+  - LiteSpeed repository added
+  - EPEL repository added
+  - CRB repository enabled
+  - Remi repository added
+  - PowerDNS repository added
+  - packages installed: openlitespeed lsphp83 lsphp83-common lsphp83-mysqlnd lsphp83-gd lsphp83-mbstring lsphp83-xml lsphp83-opcache lsphp83-intl lsphp83-zip lsphp83-process lsphp83-bcmath lsphp83-pdo mariadb-server git-core unzip bzip2 policycoreutils-python-utils httpd httpd-tools pdns pdns-backend-lmdb podman
+  - system user sifpanel created
+  - folder /var/lib/sifpanel set to root:root 0711
+  - folder /etc/sifruno set to root:root 0755
+  - folder /etc/sifruno/ssh set to root:root 0755
+  - folder /etc/sifruno/ssh/authorized_keys set to root:root 0711
+  - folder /var/lib/sifruno-update set to root:root 0700
+  - /etc/nsswitch.conf: passwd, group and shadow set to files (backup: /etc/nsswitch.conf.bak-20261228-0744)
+  - sshd policy /etc/ssh/sshd_config.d/40-sifruno.conf created and sshd reloaded
+  - OpenLiteSpeed: Sifruno's include and namespace isolation added (backup: /usr/local/lsws/conf/httpd_config.conf.bak-20261228-0744)
+  - OpenLiteSpeed: cgroups 1 in CGIRLimit, so each site's PHP runs in its account's user slice (backup: /usr/local/lsws/conf/httpd_config.conf.bak-20261228-0744)
+  - process limit for hosting accounts written to /etc/security/limits.d/90-sifruno-accounts.conf (new sessions get it)
+  - folder /usr/local/lib/sifruno set to root:root 0755
+  - WP-CLI 2.12.0 installed at /usr/local/lib/sifruno/wp-cli.phar
+  - restic 0.20.0 installed at /usr/local/lib/sifruno/restic
+  - system user sifpma created for phpMyAdmin's PHP
+  - SELinux labels restored on: -R /usr/local/lib/sifruno/phpmyadmin
+  - phpMyAdmin 5.2.3 installed in /usr/local/lib/sifruno/phpmyadmin (root's, read-only)
+  - folder /etc/sifruno/phpmyadmin set to root:sifpma 0750
+  - phpMyAdmin's blowfish secret made in /etc/sifruno/phpmyadmin/secret.inc.php
+  - folder /var/lib/sifruno-phpmyadmin set to root:root 0755
+  - folder /var/lib/sifruno-phpmyadmin/sessions set to sifpma:sifpma 0700
+  - folder /var/lib/sifruno-phpmyadmin/tmp set to sifpma:sifpma 0700
+  - folder /var/lib/sifruno-phpmyadmin/logs set to sifpma:sifpma 0700
+  - folder /usr/local/lsws/conf/vhosts/sifruno_phpmyadmin set to lsadm:nobody 0750
+  - folder /usr/local/lsws/logs/sifruno_phpmyadmin set to root:nobody 0750
+  - OpenLiteSpeed: phpMyAdmin's vhost and its listener on 127.0.0.1:8090 (/usr/local/lsws/conf/sifruno-phpmyadmin.conf, included from /usr/local/lsws/conf/httpd_config.conf; backup: /usr/local/lsws/conf/httpd_config.conf.bak-20261228-0744)
+  - OpenLiteSpeed: the WebAdmin console on 127.0.0.1 only, and the package's sample site (virtualHost Example and its listener Default on *:8088) removed (backups: /usr/local/lsws/conf/httpd_config.conf.bak-20261228-0744 /usr/local/lsws/admin/conf/admin_config.conf.bak-20261228-0744)
+  - OpenLiteSpeed stopped and started to drop its old listeners on 0.0.0.0:7080 0.0.0.0:8088
+  - MariaDB: bind-address 127.0.0.1 in /etc/my.cnf.d/sifruno.cnf (created), read when MariaDB starts
+  - mariadb enabled and started
+  - MariaDB admin user for the panel created, with its option file /var/lib/sifpanel/db-admin.cnf
+  - PowerDNS API key made: /etc/sifruno/pdns-api.key (root, 0600), its hash in /etc/sifruno/pdns-api.hash
+  - SELinux port type transproxy_port_t recorded for TCP 18053, PowerDNS's API
+  - pdns enabled and started
+  - PowerDNS: /etc/pdns/pdns.conf replaced (backup: /etc/pdns/pdns.conf.bak-20261228-0744)
+  - folder /etc/sifruno/mail set to root:root 0700
+  - system user stalwart created for the mail server
+  - folder /etc/stalwart set to root:stalwart 0750
+  - folder /etc/stalwart/tls set to root:stalwart 0750
+  - folder /var/lib/stalwart set to stalwart:stalwart 0700
+  - folder /var/lib/stalwart-backups set to stalwart:stalwart 0700
+  - /etc/stalwart/config.json written
+  - spam filter rules 3.0.8 saved in /etc/stalwart/spam-filter-rules-3.0.8.json.gz
+  - Stalwart 1.3.2 installed at /usr/local/lib/sifruno/stalwart
+  - program /usr/local/lib/sifruno/stalwart-backups installed
+  - SELinux file type bin_t recorded for the mail server's programs
+  - SELinux labels restored on: /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart-backups
+  - certificates made for the mail server's management port (10 years; the CA's key was not kept)
+  - a self-signed certificate made for mail.example.test in /etc/stalwart/tls/mail.pem, until the panel has one from Let's Encrypt
+  - the mail server's settings set for mail.example.test
+  - /etc/systemd/system/stalwart.service written
+  - /etc/systemd/system/sifruno-mail-backups.service written
+  - /etc/systemd/system/sifruno-mail-backups.timer written
+  - stalwart.service enabled
+  - sifruno-mail-backups.timer enabled
+  - stalwart.service started
+  - folder /var/lib/sifruno-acme set to sifpanel:sifpanel 0755
+  - system user sifwebmail created for webmail's PHP
+  - folder /etc/sifruno/webmail set to root:sifwebmail 0750
+  - webmail's secret made in /etc/sifruno/webmail/des_key
+  - webmail's name mail.example.test written in /etc/sifruno/webmail/mail_host
+  - folder /var/lib/sifruno-webmail set to root:root 0755
+  - folder /var/lib/sifruno-webmail/db set to sifwebmail:sifwebmail 0700
+  - folder /var/lib/sifruno-webmail/tmp set to sifwebmail:sifwebmail 0700
+  - folder /var/lib/sifruno-webmail/logs set to sifwebmail:sifwebmail 0700
+  - folder /var/lib/sifruno-webmail/backups set to sifwebmail:sifwebmail 0700
+  - webmail: database made
+  - webmail: sign-in counts made
+  - SELinux labels restored on: -R /usr/local/lib/sifruno/webmail
+  - webmail: Roundcube 1.7.7 installed in /usr/local/lib/sifruno/webmail (root's, read-only)
+  - folder /usr/local/lsws/conf/vhosts/sifruno_webmail set to lsadm:nobody 0750
+  - folder /usr/local/lsws/logs/sifruno_webmail set to root:nobody 0750
+  - OpenLiteSpeed: webmail's vhost for mail.example.test (/usr/local/lsws/conf/sifruno-webmail.conf, included from /usr/local/lsws/conf/httpd_config.conf; backup: /usr/local/lsws/conf/httpd_config.conf.bak-20261228-0744)
+  - /etc/systemd/system/sifruno-webmail-clean.service written
+  - /etc/systemd/system/sifruno-webmail-clean.timer written
+  - sifruno-webmail-clean.timer enabled
+  - folder /var/lib/sifruno-lscache set to root:root 0711
+  - folder /usr/local/lib/sifruno/bin set to root:root 0755
+  - program /usr/local/lib/sifruno/bin/sifruno installed
+  - program /usr/local/lib/sifruno/bin/hostbroker installed
+  - program /usr/local/lib/sifruno/bin/hostsetup installed
+  - program /usr/local/lib/sifruno/bin/panelctl installed
+  - program /usr/local/lib/sifruno/bin/sifruno-files installed
+  - program /usr/local/lib/sifruno/bin/sifruno-mailcopy installed
+  - program /usr/local/lib/sifruno/bin/sifruno-update installed
+  - program /usr/local/lib/sifruno/bin/sifruno-rollback installed
+  - program /usr/local/lib/sifruno/bin/get.sh installed
+  - program /usr/local/lib/sifruno/bin/nameserver.sh installed
+  - panel UI installed in /usr/local/lib/sifruno/ui
+  - SELinux file type bin_t recorded for /usr/local/lib/sifruno/bin
+  - SELinux labels restored on: -R /usr/local/lib/sifruno
+  - hostsetup created the broker's and the panel's folders
+  - /etc/systemd/system/sifruno-broker.service written
+  - /etc/systemd/system/sifruno.service written
+  - /etc/sifruno/install-options written
+  - sifruno-broker.service enabled
+  - sifruno-broker.service started
+  - sifruno.service enabled
+  - sifruno.service started
+
+First run
+  1. The panel answers on this server only, at http://127.0.0.1:8080/
+     To reach it from your own computer, forward the port over SSH and open
+     that same address there:
+       ssh -L 8080:127.0.0.1:8080 root@THIS_SERVER
+  2. Open Websites. The panel asks for the operator access key, then for a
+     username, a password and an authenticator app. The key is in this file,
+     which only root and sifpanel can read. Open it on the server; do not
+     paste it into chat, tickets or screenshots:
+       /var/lib/sifpanel/state/operator/access.key
+  3. Websites need TCP 80 and 443 open.
+     firewalld does not run here, so the installer opened no port. Open
+     80 and 443 in the firewall that guards the server, such as your provider's.
+     To sign in to the panel from other machines without an SSH forward,
+     and to use phpMyAdmin (it opens on the panel's HTTPS address, on port
+     8444), run this again with --panel-host NAME.
+
+Public address: 203.0.113.10 (from --public-ip). DNS records and a moved website's cutover use it.
+
+DNS name servers: ns1.example.test and ns2.example.test (from --dns-ns1 and --dns-ns2). Point both names at this server.
+
+Email: the mail server is mail.example.test. For mail to arrive and to be accepted elsewhere:
+  - mail.example.test needs an A record with this server's public address, 203.0.113.10.
+  - That address's reverse name (PTR) must be mail.example.test. Your provider sets it.
+  - Outgoing port 25 must be open. Many providers block it until you ask.
+  - Each domain needs the DNS records the panel shows for it.
+  - Open TCP 25, 465, 587 and 993 in the firewall that guards the server; the installer opened none.
+  The mail is in /var/lib/stalwart. Every night at 03:00 the mail server
+  copies it to /var/lib/stalwart-backups, on this server only: the newest two
+  copies stay. Copy that folder to another machine as well.
+Webmail: https://mail.example.test/
+  A mailbox's owner signs in there with the whole address and the mailbox's
+  password. It opens once mail.example.test points here and TCP 80 and 443 are open.
+  Address books are kept only in /var/lib/sifruno-webmail/db; a daily copy
+  goes to /var/lib/sifruno-webmail/backups (seven stay). Copy that folder too.
+
+Rollback
+  Before you close this SSH session, open a second one and check that you
+  can still sign in.
+  1. Sifruno's units, first: the broker does not run without the nsswitch
+     change.
+       systemctl disable --now sifruno.service sifruno-broker.service
+       rm /etc/systemd/system/sifruno.service /etc/systemd/system/sifruno-broker.service
+       systemctl daemon-reload
+  2. sshd policy: /etc/ssh/sshd_config.d/40-sifruno.conf (created in this run)
+       rm /etc/ssh/sshd_config.d/40-sifruno.conf
+       sshd -t && systemctl reload sshd
+  3. nsswitch: /etc/nsswitch.conf
+       cp -a /etc/nsswitch.conf.bak-20261228-0744 /etc/nsswitch.conf
+  4. OpenLiteSpeed: /usr/local/lsws/conf/httpd_config.conf
+       cp -a /usr/local/lsws/conf/httpd_config.conf.bak-20261228-0744 /usr/local/lsws/conf/httpd_config.conf && systemctl restart lsws
+  5. Process limit for hosting accounts in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+       rm /etc/security/limits.d/90-sifruno-accounts.conf
+     The broker's per-account slice limits are in
+     /etc/systemd/system/user-<uid>.slice.d/50-sifruno-limits.conf; with the broker
+     stopped, remove those files and run systemctl daemon-reload.
+  6. phpMyAdmin: take the line "include /usr/local/lsws/conf/sifruno-phpmyadmin.conf" out of /usr/local/lsws/conf/httpd_config.conf
+     (step 4's backup is from before it), then
+       rm -f /usr/local/lsws/conf/sifruno-phpmyadmin.conf && rm -rf /usr/local/lsws/conf/vhosts/sifruno_phpmyadmin /usr/local/lib/sifruno/phpmyadmin /etc/sifruno/phpmyadmin
+       systemctl reload lsws
+     The panel drops its temporary database users (SifrunoPMA_...) within
+     the hour while it runs.
+  7. MariaDB on loopback only: /etc/my.cnf.d/sifruno.cnf (created in this run)
+       rm /etc/my.cnf.d/sifruno.cnf
+       systemctl restart mariadb
+  8. OpenLiteSpeed's WebAdmin console on loopback only: /usr/local/lsws/admin/conf/admin_config.conf
+       cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-20261228-0744 /usr/local/lsws/admin/conf/admin_config.conf
+     then stop and start OpenLiteSpeed (a restart keeps the console where it is):
+       systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+  9. firewalld: not changed, as it does not run here.
+ 10. PowerDNS (replaced in this run): stop it, then remove its key and
+     repository. Its zones stay in /var/lib/pdns.
+       systemctl disable --now pdns
+       rm /etc/sifruno/pdns-api.key /etc/sifruno/pdns-api.hash /etc/yum.repos.d/powerdns-auth-51.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-powerdns
+       semanage port -d -p tcp 18053   # where SELinux is on
+     The config it replaced: cp -a /etc/pdns/pdns.conf.bak-20261228-0744 /etc/pdns/pdns.conf
+ 11. Email: the Stalwart mail server (set up in this run): stop it, then
+     remove its units, programs and settings, and run the installer again
+     without --email. The mail stays in /var/lib/stalwart and its
+     copies in /var/lib/stalwart-backups. Leave the folder
+     /etc/sifruno/mail, without the API key: by it a later run with --email
+     knows the mail as its own and takes it up again. Without the folder that
+     run refuses, as it would for somebody else's mail server; and with the
+     key still in it, the broker would wait for a mail server that is gone.
+       systemctl disable --now stalwart.service sifruno-mail-backups.timer
+       rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
+       systemctl daemon-reload
+       rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups && rm -rf /etc/stalwart
+       rm -f /etc/sifruno/mail/api.key
+       semanage fcontext -d "/usr/local/lib/sifruno/stalwart(-backups)?"   # where SELinux is on
+     Remove /etc/sifruno/mail only together with /var/lib/stalwart, once
+     you do not need the mail.
+ 12. Webmail comes and goes with email (step 11); its certificate is the mail
+     server's. Take the line
+     "include /usr/local/lsws/conf/sifruno-webmail.conf" out of /usr/local/lsws/conf/httpd_config.conf.
+     If Sifruno stays, do that before the installer runs without --email, and
+     run "systemctl restart sifruno-broker.service" then, so that the web server's
+     config no longer names webmail. Then
+       systemctl disable --now sifruno-webmail-clean.timer
+       rm /etc/systemd/system/sifruno-webmail-clean.service /etc/systemd/system/sifruno-webmail-clean.timer && systemctl daemon-reload
+       rm -f /usr/local/lsws/conf/sifruno-webmail.conf && rm -rf /usr/local/lsws/conf/vhosts/sifruno_webmail /usr/local/lib/sifruno/webmail /etc/sifruno/webmail
+       systemctl reload lsws
+     Address books and settings stay in /var/lib/sifruno-webmail.
+ 13. Apps in containers: on each website that has one, press "Back to PHP"
+     first, which removes the app and its image. Then run the installer again
+     without --containers, and take Podman off if nothing else uses it:
+       dnf remove podman
+  Packages, the sifpanel and sifpma users (with --email also stalwart
+  and sifwebmail), websites and databases stay. Remove them by hand if you
+  want them gone.
+== 2026-12-28T08:00:52Z Apache on loopback for the Compat tier proof
+AH00558: httpd: Could not reliably determine the server's fully qualified domain name, using fe80::5054:ff:fe12:3456%eth0. Set the 'ServerName' directive globally to suppress this message
+Syntax OK
+== 2026-12-28T08:00:53Z proof folder
+== 2026-12-28T08:00:53Z Pebble test CA for the HTTPS proof (proof only, off at boot)
+
+Installed:
+  bind-libs-32:9.16.50-12.el9_9.1.x86_64                                        
+  bind-license-32:9.16.50-12.el9_9.1.noarch                                     
+  bind-utils-32:9.16.50-12.el9_9.1.x86_64                                       
+  fstrm-0.6.1-3.el9.x86_64                                                      
+  libuv-1:1.42.0-2.el9_4.x86_64                                                 
+
+-----
+-----
+/etc/pebble/api-cert.pem: OK
+installed: Pebble version: v2.10.1 (b1e1ca4f3c30abb64111adaca4544bc5374cc306)
+at boot: static
+at boot: static
+== 2026-12-28T08:01:31Z done
+
+# Smoke test: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+## The two units
+PASS  sifruno-broker.service is active
+PASS  sifruno.service is active
+PASS  both units start at boot
+## The panel and the broker
+PASS  the panel answers on 127.0.0.1:8080
+PASS  the panel runs as sifpanel
+PASS  the broker socket exists
+PASS  the socket is sifpanel's, mode 0600
+PASS  hostbroker --check-host passes
+PASS  SELinux is still enforcing
+  SELinux labels of the two processes and their programs, for the record:
+    system_u:system_r:unconfined_service_t:s0 root hostbroker
+    system_u:system_r:unconfined_service_t:s0 sifpanel sifruno
+    system_u:object_r:bin_t:s0 get.sh
+    system_u:object_r:bin_t:s0 hostbroker
+    system_u:object_r:bin_t:s0 hostsetup
+    system_u:object_r:bin_t:s0 nameserver.sh
+    system_u:object_r:bin_t:s0 panelctl
+    system_u:object_r:bin_t:s0 sifruno
+    system_u:object_r:bin_t:s0 sifruno-files
+    system_u:object_r:bin_t:s0 sifruno-mailcopy
+    system_u:object_r:bin_t:s0 sifruno-rollback
+    system_u:object_r:bin_t:s0 sifruno-update
+PASS  the programs have the SELinux type bin_t
+PASS  the broker runs as unconfined_service_t, not systemd's init_t
+## DNS, email, webmail and containers
+PASS  PowerDNS and the mail server run and start at boot
+PASS  PowerDNS listens for questions on port 53
+PASS  the mail server listens on port 25
+PASS  the mail server listens on port 465
+PASS  the mail server listens on port 587
+PASS  the mail server listens on port 993
+PASS  webmail's sign-in page opens at the mail server's name, with its certificate
+PASS  Podman is there
+## An account made through the installed panel and broker
+  | {
+  |   "$schema": "http://127.0.0.1:8080/Account.json",
+  |   "id": "d570fbaeb3fc68be44b572190b8e879c",
+  |   "username": "smokeacct",
+  |   "domain": "smoke-install.test",
+  |   "plan": "default",
+  |   "home": "/home/smokeacct",
+  |   "public_html": "/home/smokeacct/public_html",
+  |   "state": "active",
+  |   "uid": 20000,
+  |   "gid": 20000,
+  |   "revision": 1,
+  |   "created_at": "2026-12-28T08:01:41.259038228Z",
+  |   "updated_at": "2026-12-28T08:01:42.451942328Z",
+  |   "limits": {
+  |     "processes": 100,
+  |     "memory_mib": 1024,
+  |     "cpu_percent": 100,
+  |     "io_mib_per_second": 50,
+  |     "iops": 2000
+  |   }
+  | }
+PASS  the installed broker creates an account
+PASS  its Linux user exists
+  | {
+  |   "$schema": "http://127.0.0.1:8080/Account.json",
+  |   "id": "d570fbaeb3fc68be44b572190b8e879c",
+  |   "username": "smokeacct",
+  |   "domain": "smoke-install.test",
+  |   "plan": "default",
+  |   "home": "/home/smokeacct",
+  |   "public_html": "/home/smokeacct/public_html",
+  |   "state": "active",
+  |   "uid": 20000,
+  |   "gid": 20000,
+  |   "revision": 1,
+  |   "created_at": "2026-12-28T08:01:41.259038228Z",
+  |   "updated_at": "2026-12-28T08:01:42.451942328Z",
+  |   "limits": {
+  |     "processes": 100,
+  |     "memory_mib": 1024,
+  |     "cpu_percent": 100,
+  |     "io_mib_per_second": 50,
+  |     "iops": 2000
+  |   }
+  | }
+PASS  the installed broker deletes it again
+## The firewall
+  firewalld does not run here
+## A second run of the installer changes nothing
+  | == 2026-12-28T08:01:50Z Preflight: nothing is changed until every check passes
+  | ok: running as root
+  | ok: AlmaLinux 9.9 (Chartreuse Bobcat)
+  | ok: x86_64
+  | ok: /home is XFS with user quota enforced
+  | SELinux is Enforcing; the installer leaves the SELinux mode as it is
+  | ok: port 53 is free for PowerDNS
+  | apps in containers: on, with Podman
+  | ok: the mail ports are free for Stalwart
+  | ok: 3909 MiB of memory, 3065 MiB available
+  | Note: many providers block outgoing port 25 until you ask them to open it; mail from here to other servers waits in the queue until then.
+  | WARNING: mail.example.test does not resolve in DNS.
+  |   Why: Other mail servers and mail apps connect to that name, and its certificate is issued only once it points here.
+  |   What to do: Add an A record for mail.example.test with 203.0.113.10 where that domain's DNS is managed. The install goes on.
+  | WARNING: The reverse name (PTR) of 203.0.113.10 is not set, not mail.example.test.
+  |   Why: Many mail servers refuse mail, or file it as spam, when the sending address's reverse name is not the mail server's own name.
+  |   What to do: Ask the provider this address comes from to set its reverse name to mail.example.test; it is often a field in their control panel. The install goes on.
+  | ok: webmail opens at https://mail.example.test/
+  | firewalld does not run; the installer opens no ports and does not start it
+  | == 2026-12-28T08:01:53Z Checking the release in /root/sifruno-release/sifruno-linux-amd64 against its SHA256SUMS
+  | ok: every file in the release matches SHA256SUMS
+  | == 2026-12-28T08:01:55Z Keep programs, UI, units, install options and panel and broker state in /var/lib/sifruno-rollback (not websites, homes, databases or mail)
+  | Kept Sifruno v0.9.2 in /var/lib/sifruno-rollback/20261228-080155-765039637
+  | == 2026-12-28T08:01:58Z Add the LiteSpeed, EPEL, CRB and Remi repositories, and PowerDNS 5.1 (--dns)
+  | == 2026-12-28T08:02:04Z Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, cronie and Apache (for the Compat tier; left off), and PowerDNS with its LMDB backend, and Podman (--containers)
+  | installed: openlitespeed-1.9.6-2.el9.x86_64
+  | installed: lsphp83-8.3.38-1.el9.x86_64
+  | installed: mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+  | installed: httpd-2.4.62-18.el9_9.1.x86_64
+  | installed: pdns-5.1.8-1pdns.el9.x86_64
+  | installed: pdns-backend-lmdb-5.1.8-1pdns.el9.x86_64
+  | installed: podman-5.8.5-6.el9_9.x86_64
+  | == 2026-12-28T08:02:14Z Label /home, create the system user sifpanel and Sifruno's folders in /etc and /var/lib
+  | == 2026-12-28T08:02:14Z Set passwd, group and shadow in /etc/nsswitch.conf to files (backup, check, automatic rollback)
+  | == 2026-12-28T08:02:15Z Write the sshd policy /etc/ssh/sshd_config.d/40-sifruno.conf (backup, sshd -t, automatic rollback, reload)
+  | == 2026-12-28T08:02:15Z Add Sifruno's include, namespace isolation and the cache module to OpenLiteSpeed's config (backup)
+  | == 2026-12-28T08:02:15Z Let each site's PHP run in its account's user slice: cgroups 1 in OpenLiteSpeed's CGIRLimit (backup, config test)
+  | == 2026-12-28T08:02:15Z Bound each hosting account to 4096 processes, the largest plan, in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+  | == 2026-12-28T08:02:15Z Install WP-CLI 2.12.0 in /usr/local/lib/sifruno, checked against its pinned sha512
+  | == 2026-12-28T08:02:16Z Install restic 0.20.0 in /usr/local/lib/sifruno for backups, checked against its pinned sha256
+  | == 2026-12-28T08:02:16Z Install phpMyAdmin 5.2.3 in /usr/local/lib/sifruno/phpmyadmin (pinned sha256), its user sifpma, and its OpenLiteSpeed vhost on 127.0.0.1:8090 (backup, config test)
+  | == 2026-12-28T08:02:20Z Put OpenLiteSpeed's WebAdmin console on 127.0.0.1 and remove the package's sample site on 8088 (backups, config test; a stop and start when a listener moves)
+  | == 2026-12-28T08:02:21Z Keep MariaDB on loopback: bind-address 127.0.0.1 in /etc/my.cnf.d/sifruno.cnf (backup; a running MariaDB that listens beyond loopback restarts once)
+  | == 2026-12-28T08:02:21Z Enable and start MariaDB, OpenLiteSpeed and crond
+  | service: active
+  | service: active
+  | service: active
+  | == 2026-12-28T08:02:22Z Create the panel's MariaDB admin user and its 0600 option file /var/lib/sifpanel/db-admin.cnf
+  | panel database option file: sifpanel 600 /var/lib/sifpanel/db-admin.cnf
+  | == 2026-12-28T08:02:22Z Make PowerDNS's API key once: /etc/sifruno/pdns-api.key (root, 0600) and its scrypt hash in /etc/sifruno/pdns-api.hash
+  | PowerDNS API key file: root 600 /etc/sifruno/pdns-api.key
+  | == 2026-12-28T08:02:23Z Write /etc/pdns/pdns.conf (LMDB zones, API on 127.0.0.1:18053; backup, config check), enable and start PowerDNS, check its API takes the key
+  | Dec 28 08:02:23 Loading '/usr/lib64/pdns/liblmdbbackend.so'
+  | PowerDNS answers DNS on port 53, and its API on 127.0.0.1:18053 takes the saved key
+  | == 2026-12-28T08:02:27Z Install the mail server Stalwart 1.3.2 at /usr/local/lib/sifruno/stalwart (pinned sha256), its user stalwart, its folders and its spam rules
+  | == 2026-12-28T08:02:35Z Make the certificates of the mail server's management port, and a self-signed one for mail.example.test where there is none
+  | The management port's certificates are in place
+  | The mail host's certificate covers mail.example.test and is kept
+  | == 2026-12-28T08:02:38Z Set the mail server's settings and make the broker's API key /etc/sifruno/mail/api.key (root, 0600), with the mail server cut off from the network
+  | The mail server's settings are this release's; not touched
+  | == 2026-12-28T08:02:38Z Write stalwart.service and the nightly sifruno-mail-backups.timer, start them, check the mail ports, the certificate check and the key
+  | The mail server listens on 25, 465, 587 and 993 as stalwart; 127.0.0.1:18054 takes the broker's certificate and key, and nobody without them
+  | == 2026-12-28T08:02:43Z Create the ACME challenge folder /var/lib/sifruno-acme
+  | ACME challenge folder: sifpanel 755 /var/lib/sifruno-acme
+  | == 2026-12-28T08:02:44Z Install webmail for mail.example.test: Roundcube 1.7.7 in /usr/local/lib/sifruno/webmail (pinned sha256), its user sifwebmail, its databases in /var/lib/sifruno-webmail, its OpenLiteSpeed vhost (backup, config test) and the daily sifruno-webmail-clean.timer
+  | Webmail is Roundcube 1.7.7, for https://mail.example.test/
+  | == 2026-12-28T08:02:54Z Create the LSCache stores folder /var/lib/sifruno-lscache and remove unused stores earlier releases left in /usr/local/lsws/cachedata (as OpenLiteSpeed's user)
+  | LSCache stores folder: root 711 /var/lib/sifruno-lscache
+  | == 2026-12-28T08:02:55Z Install the programs in /usr/local/lib/sifruno/bin and the panel UI in /usr/local/lib/sifruno/ui
+  | == 2026-12-28T08:03:36Z Check the host policy with hostbroker --check-host
+  | host policy: supported
+  | == 2026-12-28T08:03:36Z Prepare the broker's and the panel's folders with hostsetup --apply
+  | The broker or the panel already has state; hostsetup prepares a fresh layout only, so the folders are left as they are.
+  | == 2026-12-28T08:03:36Z Write sifruno-broker.service and sifruno.service in /etc/systemd/system, and this run's options in /etc/sifruno/install-options for updates from the panel
+  | == 2026-12-28T08:03:38Z When firewalld runs, open http, https, dns, 25/tcp, 465/tcp, 587/tcp and 993/tcp in its default zone (--permanent, then a reload); otherwise change nothing
+  | firewalld does not run here: no port was opened, and firewalld was not started
+  | == 2026-12-28T08:03:38Z Run the broker's startup check, enable and start both units, wait for the panel to answer
+  | broker startup check: not run (it admits a fresh setup only; this broker is running or has state)
+  | the panel answers on http://127.0.0.1:8080/
+  | == 2026-12-28T08:03:40Z Sifruno is installed
+  | Changed in this run: nothing
+  | 
+  | First run
+  |   1. The panel answers on this server only, at http://127.0.0.1:8080/
+  |      To reach it from your own computer, forward the port over SSH and open
+  |      that same address there:
+  |        ssh -L 8080:127.0.0.1:8080 root@THIS_SERVER
+  |   2. Open Websites. The panel asks for the operator access key, then for a
+  |      username, a password and an authenticator app. The key is in this file,
+  |      which only root and sifpanel can read. Open it on the server; do not
+  |      paste it into chat, tickets or screenshots:
+  |        /var/lib/sifpanel/state/operator/access.key
+  |   3. Websites need TCP 80 and 443 open.
+  |      firewalld does not run here, so the installer opened no port. Open
+  |      80 and 443 in the firewall that guards the server, such as your provider's.
+  |      To sign in to the panel from other machines without an SSH forward,
+  |      and to use phpMyAdmin (it opens on the panel's HTTPS address, on port
+  |      8444), run this again with --panel-host NAME.
+  | 
+  | Public address: 203.0.113.10 (from --public-ip). DNS records and a moved website's cutover use it.
+  | 
+  | DNS name servers: ns1.example.test and ns2.example.test (from --dns-ns1 and --dns-ns2). Point both names at this server.
+  | 
+  | Email: the mail server is mail.example.test. For mail to arrive and to be accepted elsewhere:
+  |   - mail.example.test needs an A record with this server's public address, 203.0.113.10.
+  |   - That address's reverse name (PTR) must be mail.example.test. Your provider sets it.
+  |   - Outgoing port 25 must be open. Many providers block it until you ask.
+  |   - Each domain needs the DNS records the panel shows for it.
+  |   - Open TCP 25, 465, 587 and 993 in the firewall that guards the server; the installer opened none.
+  |   The mail is in /var/lib/stalwart. Every night at 03:00 the mail server
+  |   copies it to /var/lib/stalwart-backups, on this server only: the newest two
+  |   copies stay. Copy that folder to another machine as well.
+  | Webmail: https://mail.example.test/
+  |   A mailbox's owner signs in there with the whole address and the mailbox's
+  |   password. It opens once mail.example.test points here and TCP 80 and 443 are open.
+  |   Address books are kept only in /var/lib/sifruno-webmail/db; a daily copy
+  |   goes to /var/lib/sifruno-webmail/backups (seven stay). Copy that folder too.
+  | Previous release: /var/lib/sifruno-rollback/20261228-080155-765039637
+  | To preview going back: /usr/local/lib/sifruno/bin/sifruno-rollback --dry-run 20261228-080155-765039637
+  | 
+  | Rollback
+  |   Before you close this SSH session, open a second one and check that you
+  |   can still sign in.
+  |   1. Sifruno's units, first: the broker does not run without the nsswitch
+  |      change.
+  |        systemctl disable --now sifruno.service sifruno-broker.service
+  |        rm /etc/systemd/system/sifruno.service /etc/systemd/system/sifruno-broker.service
+  |        systemctl daemon-reload
+  |   2. sshd policy: /etc/ssh/sshd_config.d/40-sifruno.conf (unchanged in this run)
+  |        rm /etc/ssh/sshd_config.d/40-sifruno.conf
+  |        sshd -t && systemctl reload sshd
+  |   3. nsswitch: /etc/nsswitch.conf
+  |        cp -a /etc/nsswitch.conf.bak-20261228-0744 /etc/nsswitch.conf
+  |   4. OpenLiteSpeed: /usr/local/lsws/conf/httpd_config.conf
+  |        cp -a /usr/local/lsws/conf/httpd_config.conf.bak-20261228-0744 /usr/local/lsws/conf/httpd_config.conf && systemctl restart lsws
+  |   5. Process limit for hosting accounts in PAM sessions: /etc/security/limits.d/90-sifruno-accounts.conf
+  |        rm /etc/security/limits.d/90-sifruno-accounts.conf
+  |      The broker's per-account slice limits are in
+  |      /etc/systemd/system/user-<uid>.slice.d/50-sifruno-limits.conf; with the broker
+  |      stopped, remove those files and run systemctl daemon-reload.
+  |   6. phpMyAdmin: take the line "include /usr/local/lsws/conf/sifruno-phpmyadmin.conf" out of /usr/local/lsws/conf/httpd_config.conf
+  |      (step 4's backup is from before it), then
+  |        rm -f /usr/local/lsws/conf/sifruno-phpmyadmin.conf && rm -rf /usr/local/lsws/conf/vhosts/sifruno_phpmyadmin /usr/local/lib/sifruno/phpmyadmin /etc/sifruno/phpmyadmin
+  |        systemctl reload lsws
+  |      The panel drops its temporary database users (SifrunoPMA_...) within
+  |      the hour while it runs.
+  |   7. MariaDB on loopback only: /etc/my.cnf.d/sifruno.cnf (unchanged in this run)
+  |        rm /etc/my.cnf.d/sifruno.cnf
+  |        systemctl restart mariadb
+  |   8. OpenLiteSpeed's WebAdmin console on loopback only: /usr/local/lsws/admin/conf/admin_config.conf
+  |        cp -a /usr/local/lsws/admin/conf/admin_config.conf.bak-20261228-0744 /usr/local/lsws/admin/conf/admin_config.conf
+  |      then stop and start OpenLiteSpeed (a restart keeps the console where it is):
+  |        systemctl stop lsws; while pgrep -x litespeed >/dev/null; do sleep 1; done; systemctl start lsws
+  |   9. firewalld: not changed, as it does not run here.
+  |  10. PowerDNS (unchanged in this run): stop it, then remove its key and
+  |      repository. Its zones stay in /var/lib/pdns.
+  |        systemctl disable --now pdns
+  |        rm /etc/sifruno/pdns-api.key /etc/sifruno/pdns-api.hash /etc/yum.repos.d/powerdns-auth-51.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-powerdns
+  |        semanage port -d -p tcp 18053   # where SELinux is on
+  |      The config it replaced: cp -a /etc/pdns/pdns.conf.bak-20261228-0744 /etc/pdns/pdns.conf
+  |  11. Email: the Stalwart mail server (unchanged in this run): stop it, then
+  |      remove its units, programs and settings, and run the installer again
+  |      without --email. The mail stays in /var/lib/stalwart and its
+  |      copies in /var/lib/stalwart-backups. Leave the folder
+  |      /etc/sifruno/mail, without the API key: by it a later run with --email
+  |      knows the mail as its own and takes it up again. Without the folder that
+  |      run refuses, as it would for somebody else's mail server; and with the
+  |      key still in it, the broker would wait for a mail server that is gone.
+  |        systemctl disable --now stalwart.service sifruno-mail-backups.timer
+  |        rm /etc/systemd/system/stalwart.service /etc/systemd/system/sifruno-mail-backups.service /etc/systemd/system/sifruno-mail-backups.timer
+  |        systemctl daemon-reload
+  |        rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart-backups && rm -rf /etc/stalwart
+  |        rm -f /etc/sifruno/mail/api.key
+  |        semanage fcontext -d "/usr/local/lib/sifruno/stalwart(-backups)?"   # where SELinux is on
+  |      Remove /etc/sifruno/mail only together with /var/lib/stalwart, once
+  |      you do not need the mail.
+  |  12. Webmail comes and goes with email (step 11); its certificate is the mail
+  |      server's. Take the line
+  |      "include /usr/local/lsws/conf/sifruno-webmail.conf" out of /usr/local/lsws/conf/httpd_config.conf.
+  |      If Sifruno stays, do that before the installer runs without --email, and
+  |      run "systemctl restart sifruno-broker.service" then, so that the web server's
+  |      config no longer names webmail. Then
+  |        systemctl disable --now sifruno-webmail-clean.timer
+  |        rm /etc/systemd/system/sifruno-webmail-clean.service /etc/systemd/system/sifruno-webmail-clean.timer && systemctl daemon-reload
+  |        rm -f /usr/local/lsws/conf/sifruno-webmail.conf && rm -rf /usr/local/lsws/conf/vhosts/sifruno_webmail /usr/local/lib/sifruno/webmail /etc/sifruno/webmail
+  |        systemctl reload lsws
+  |      Address books and settings stay in /var/lib/sifruno-webmail.
+  |  13. Apps in containers: on each website that has one, press "Back to PHP"
+  |      first, which removes the app and its image. Then run the installer again
+  |      without --containers, and take Podman off if nothing else uses it:
+  |        dnf remove podman
+  |   Packages, the sifpanel and sifpma users (with --email also stalwart
+  |   and sifwebmail), websites and databases stay. Remove them by hand if you
+  |   want them gone.
+PASS  the second run succeeds
+PASS  it reports that nothing changed
+PASS  it says firewalld does not run and opens nothing
+PASS  firewalld is still not running
+PASS  both units are still active
+
+# 0 check(s) failed

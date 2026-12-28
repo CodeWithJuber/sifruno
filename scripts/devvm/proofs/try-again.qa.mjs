@@ -137,7 +137,9 @@ async function shoot(page, name, { masks = [], part } = {}) {
 const busyServer = { status: 503, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Service Unavailable", status: 503, detail: "The server is busy.", error: "unavailable", authenticated: false }) };
 const until = async (ok, ms = 20_000) => { for (const since = Date.now(); Date.now() - since < ms; await sleep(100)) if (await ok()) return true; return false; };
 const said = async (part) => (await part.first().innerText().catch(() => "nothing")).replaceAll("\n", " ").slice(0, 200);
-const isBusy = async (button) => await button.getAttribute("aria-disabled") === "true" && await button.locator("svg.lucide-loader-circle").count() === 1;
+// A button can go between two looks at it, so none of them waits for it.
+const disabled = (button) => button.getAttribute("aria-disabled", { timeout: 500 }).catch(() => undefined);
+const isBusy = async (button) => await disabled(button) === "true" && await button.locator("svg.lucide-loader-circle").count() === 1;
 const hasFocus = (button) => button.evaluate((e) => e === document.activeElement);
 
 // Answers what the page asks at a path: "refuse" says that the server is busy,
@@ -194,7 +196,7 @@ async function tryAgain({ page }, name, { before, show, box, label = "Try again"
     check(`${name}: while it tries, the button shows it, keeps the focus, and a second press starts nothing`, first.sent && first.shown && first.kept && server.asked === first.before && await isBusy(again),
       `sent ${first.sent}, busy ${first.shown}, focus ${first.kept}, requests ${first.before} then ${server.asked}`);
     server.open();
-    const offered = await until(async () => await again.count() === 1 && await again.getAttribute("aria-disabled") !== "true");
+    const offered = await until(async () => await again.count() === 1 && await disabled(again) !== "true");
     const same = offered && await pressed.evaluate((e) => e.isConnected && e === document.activeElement).catch(() => false);
     check(`${name}: still no answer, so the problem stays, with the same button and the focus on it`, offered && same, `offered ${offered}, the same button with the focus ${same}: ${await said(part)}`);
     let gone = false;
@@ -205,7 +207,7 @@ async function tryAgain({ page }, name, { before, show, box, label = "Try again"
       if (n === 0 && !next.shown) check(`${name}: the next press shows that it tries, too`, false, `sent ${next.sent}`);
       server.says = "answer";
       server.open();
-      await until(async () => await again.count() === 0 || await again.getAttribute("aria-disabled") !== "true", 90_000);
+      await until(async () => await disabled(again) !== "true", 90_000);
       gone = await until(async () => await again.count() === 0, 1500);
     }
     if (gone && done) await done.first().waitFor({ timeout: 20_000 }).catch(() => {});
@@ -327,7 +329,7 @@ try {
       if (await here.count()) return;
       console.log("  The PHP settings took too long. Pressing again.");
       await late.click();
-      await until(async () => await here.count() > 0 || await late.getAttribute("aria-disabled", { timeout: 1000 }).catch(() => "gone") !== "true", 30_000);
+      await until(async () => await here.count() > 0 || await disabled(late) !== "true", 30_000);
     }
   } });
 

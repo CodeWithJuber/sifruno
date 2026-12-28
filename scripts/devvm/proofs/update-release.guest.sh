@@ -2,6 +2,8 @@
 # Runs inside a NEW dev VM as root (proof.sh update-release copies it in):
 #   update-release.guest.sh OLD_DIR vX.Y.Z      update to a published release
 #   update-release.guest.sh OLD_DIR NEW_DIR     update to an unpacked one
+# With "services" as a third argument the server also hosts DNS and email and
+# runs an app in a container (0.8.0 and later), and those are looked at too.
 # Installs an older release as published, fills it as a small host would (an
 # admin, a customer with a WordPress website, a second website, an API token),
 # updates it, and looks whether everything is still there and still works.
@@ -13,6 +15,8 @@ set -uo pipefail
 
 OLD_DIR="$1"
 TO="$2"
+SERVICES="${3:-}"
+HERE="$(cd "$(dirname "$0")" && pwd)" # with email.client.py and container.app.mjs
 INSTALLED=/usr/local/lib/sifruno
 STATE=/var/lib/sifpanel/state
 STORE=/var/lib/sifruno-rollback
@@ -32,6 +36,8 @@ answers() { curl -q --noproxy '*' --max-time 10 -fsS -o /dev/null http://127.0.0
 wait_panel() { for _ in $(seq 120); do answers 2>/dev/null && running && return 0; sleep 2; done; return 1; }
 serving() { check "both services run and the panel answers" wait_panel; }
 phase() { python3 -I "$DIR/panel.py" "$DIR/kept.json" "$STATE" "$@"; fails=$((fails + $?)); }
+pids() { systemctl show -P MainPID pdns stalwart | paste -sd " " -; }
+export SERVICES HERE
 
 exec 2>&1
 if [ -e "$INSTALLED" ] || [ -e /var/lib/sifruno-broker ]; then
@@ -39,15 +45,20 @@ if [ -e "$INSTALLED" ] || [ -e /var/lib/sifruno-broker ]; then
   exit 1
 fi
 DIR="$(mktemp -d /root/update-release.XXXXXXXX)"
-trap 'kill "${watch:-}" 2>/dev/null; rm -rf -- "$DIR"' EXIT
+trap 'kill "${watch:-}" "${watch_services:-}" 2>/dev/null; rm -rf -- "$DIR"' EXIT
+OPTIONS=(--no-firewall)
+# Documentation names and addresses: no mail and no question leaves the VM.
+[ -z "$SERVICES" ] || OPTIONS+=(--public-ip 203.0.113.10 --dns --dns-ns1 ns1.example.test --dns-ns2 ns2.example.test
+  --email --mail-host mail.example.test --containers)
 
 # panel.py talks to the panel as a browser on the server does. What the next
 # phase needs (passwords, secrets, the token) is in kept.json, root's alone,
 # which the script above deletes.
 cat > "$DIR/panel.py" <<'PY'
-import base64, hashlib, hmac, http.client, json, os, re, secrets, struct, subprocess, sys, time
+import base64, hashlib, hmac, http.client, json, os, re, secrets, socket, ssl, struct, subprocess, sys, time
 
 KEPT, STATE, PHASE = sys.argv[1:4]
+SERVICES, HERE = os.environ.get("SERVICES"), os.environ["HERE"]
 ORIGIN = "http://127.0.0.1:8080"
 failed = 0
 last = {}
@@ -164,8 +175,12 @@ def before():
     status, out = a.call("POST", "/api/v1/session/tokens", {"name": "Billing", "expires_in_days": 30})
     kept["token"] = out.get("token", "")
     check("the admin makes an API token", status in (200, 201) and kept["token"], status)
+    if SERVICES:
+        make(a, "php", {"domain": "app.example.test", "php_version": "8.3", "database": "none"})
     now = sites(a)
     kept["sites"] = {d: {k: now[d].get(k) for k in ("account_id", "username", "kind", "php_version", "wordpress_version", "created_at")} for d in now}
+    if SERVICES:
+        turn_on(kept, a)
     kept["admin_session"] = {"cookie": a.cookie, "csrf": a.csrf}
     with open(os.open(KEPT, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         json.dump(kept, f)
@@ -193,7 +208,183 @@ def same(kept):
     status, out = Browser(kept["token"]).call("GET", "/api/v1/websites/sites")
     check("the API token still works", status == 200 and len(out.get("sites") or []) == len(now) >= 2, status)
     served(kept)
+    if SERVICES:
+        same_services(kept, a)
     return a
+
+
+# DNS, email and the app in a container.
+MAIL, PEM = "mail.example.test", os.path.dirname(KEPT) + "/mail.pem"
+NAMES = [("shop", "A"), ("www.shop", "A"), ("extra.shop", "A"), ("extra.shop", "TXT"), ("shop", "NS"), ("shop", "MX"), ("shop", "TXT"), ("_dmarc.shop", "TXT"), ("blog", "A"), ("blog", "DNSKEY")]
+
+
+def dig(name, kind):
+    out = subprocess.run(["dig", "+norecurse", "+short", "+time=5", "+tries=2", "@127.0.0.1", name, kind], capture_output=True, text=True).stdout
+    return sorted(out.splitlines())
+
+
+def mail(*args):
+    """A mail program or another mail server: exit status and what it printed."""
+    r = subprocess.run(["python3", "-I", HERE + "/email.client.py", "--host", MAIL, "--ca", PEM, *args], capture_output=True, text=True, timeout=300)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def reads(user, subject, seconds=120):
+    since = time.time()
+    while True:
+        status, out = mail("read", user, word_file(user))
+        if (status == 0 and subject in out) or time.time() - since > seconds:
+            return status == 0 and subject in out, out
+        time.sleep(3)
+
+
+def word_file(user):
+    return os.path.dirname(KEPT) + "/" + user.replace("@", ".at.")
+
+
+def mailbox_word(user):
+    """A new password, in the file the mail program reads it from."""
+    word = secrets.token_urlsafe(18).replace("-", "x").replace("_", "y")
+    with open(os.open(word_file(user), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(word)
+    return word
+
+
+def webmail():
+    """The page at https://MAIL/, its certificate checked against the mail server's."""
+    try:
+        c = http.client.HTTPConnection(MAIL)
+        c.sock = ssl.create_default_context(cafile=PEM).wrap_socket(socket.create_connection(("127.0.0.1", 443), 90), server_hostname=MAIL)
+        c.request("GET", "/")
+        r = c.getresponse()
+        return r.status, r.read().decode("utf-8", "replace")
+    except OSError as e:
+        return 0, str(e)
+
+
+class Services:
+    """What the admin does on the DNS, Email and app pages of the websites."""
+
+    def __init__(self, kept, browser):
+        self.browser = browser
+        self.at = {d.split(".")[0]: "/api/v1/websites/sites/" + s["account_id"] for d, s in kept["sites"].items()}
+
+    def get(self, site, page):
+        return self.browser.call("GET", f"{self.at[site]}/{page}")[1]
+
+    def dns(self, site, action, **body):
+        now = self.get(site, "dns")
+        return self.browser.call("POST", f"{self.at[site]}/dns/{action}", {"expected_revision": now.get("revision", 0)} | ({} if action == "enable" else {"expected_serial": now.get("serial", 0)}) | body)
+
+    def email(self, action, **body):
+        now = self.get("shop", "email")
+        if action == "mailboxes/delete":
+            body["expected_version"] = now.get("version", "")
+        if action == "dns":
+            body["expected_serial"] = now["dns"].get("serial", 0)
+        return self.browser.call("POST", f"{self.at['shop']}/email/{action}", {"expected_revision": now.get("revision", 0)} | body, 300)
+
+    def app(self, action="", **body):
+        # The server downloads the image and starts the app before it answers.
+        return self.browser.call("POST", f"{self.at['app']}/container{action}", {"expected_revision": self.get("app", "container").get("revision", 0)} | body, 1500)
+
+    def look(self):
+        """Everything of the three that an update must leave alone."""
+        out = {}
+        for site in ("shop", "blog"):
+            zone = self.get(site, "dns")
+            out[f"the DNS page of {site}.example.test"] = [zone.get(k) for k in ("hosted", "signed", "keys")] + [r for r in zone.get("record_sets") or [] if r["type"] != "SOA"]
+        out["what PowerDNS answers"] = {f"{n} {t}": dig(n + ".example.test", t) for n, t in NAMES}
+        box = self.get("shop", "email")
+        out["the Email page"] = [box.get(k) for k in ("hosted", "mail_host", "allowance_mb", "forwarders", "catch_all", "records")] + [(m["name"], m["quota_mb"]) for m in box.get("mailboxes") or []]
+        out["the mail server's certificate"] = mail("certificate")
+        app = self.get("app", "container")
+        out["the app's settings"] = [app.get(k) for k in ("set_up", "image", "image_id", "port", "command", "env_names")] + [app.get("status", {}).get("state")]
+        return json.loads(json.dumps(out))
+
+
+def the_app():
+    status, text = page("app.example.test")
+    try:
+        return status, json.loads(text)
+    except ValueError:
+        return status, {"text": text[:120]}
+
+
+def turn_on(kept, a):
+    s = Services(kept, a)
+    for site in ("shop", "blog"):
+        status, out = s.dns(site, "enable")
+        check(f"the server hosts the DNS zone of {site}.example.test", status == 200 and dig(site + ".example.test", "A") == ["203.0.113.10"], (status, out.get("detail")))
+    status, out = s.dns("shop", "records", name="extra", type="A", ttl=300, values=["198.51.100.20"])
+    status2, out2 = s.dns("shop", "records", name="extra", type="TXT", ttl=300, values=["kept=" + kept["words"]])
+    check("with records of its own", (status, status2) == (200, 200), (status, out.get("detail"), status2, out2.get("detail")))
+    status, out = s.dns("blog", "sign")
+    check("and signs the other zone (DNSSEC)", status == 200 and len(dig("blog.example.test", "DNSKEY")) == 1, (status, out.get("detail")))
+    pem = re.findall("-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----\n", open("/etc/stalwart/tls/mail.pem").read(), re.S)
+    with open(PEM, "w") as f:
+        f.write("".join(pem))
+    status, out = s.email("enable", allowance_mb=200)
+    status2, out2 = s.email("mailboxes", name="info", password=mailbox_word("info@shop.example.test"), quota_mb=50)
+    status3, out3 = s.email("forwarders", name="team", to=["info@shop.example.test"])
+    status4, out4 = s.email("dns")
+    check("email is on for shop.example.test, with a mailbox, a forwarder and its DNS records", (status, status2, status3, status4) == (200,) * 4, [(status, out.get("detail")), (status2, out2.get("detail")), (status3, out3.get("detail")), (status4, out4.get("detail"))])
+    status, out = mail("deliver", "anna@outside.example.com", "team@shop.example.test", "--subject", "before the update")
+    ok, seen = reads("info@shop.example.test", "before the update")
+    check("mail from another server to the forwarder is in the mailbox", status == 0 and ok, (out, seen))
+    status, text = webmail()
+    check("webmail opens at the mail server's name", status == 200 and "rcmlogin" in text, (status, text[:200]))
+    s.browser.call("POST", s.at["app"] + "/files/folder", {"path": "app-data"})
+    status, out = save(a, s.at["app"].rsplit("/", 1)[1], "app-data/server.mjs", open(HERE + "/container.app.mjs").read())
+    check("the app's program is put into app-data", status == 200, (status, out.get("detail")))
+    status, out = s.app(image="docker.io/library/node:24-alpine", port=3000, command="node /data/server.mjs", env=[{"name": "APP_VERSION", "value": kept["words"]}])
+    check("the app runs in its container", status == 200 and out.get("status", {}).get("state") == "running", (status, out.get("detail")))
+    status, said = the_app()
+    check("and app.example.test shows it", status == 200 and said.get("version") == kept["words"], (status, said))
+    kept["started"], kept["services"] = said.get("started"), s.look()
+
+
+def same_services(kept, a):
+    s = Services(kept, a)
+    now = s.look()
+    for what, was in kept["services"].items():
+        check(what + ": as it was", now[what] == was, "now " + json.dumps(now[what])[:140] + " was " + json.dumps(was)[:140])
+    ok, seen = reads("info@shop.example.test", "before the update", 0)
+    check("the mailbox opens with its password, and the old message is in it", ok, seen)
+    status, text = webmail()
+    check("webmail opens", status == 200 and "rcmlogin" in text, (status, text[:200]))
+    status, said = the_app()
+    check("app.example.test shows the app, with its variable", status == 200 and said.get("version") == kept["words"], (status, said))
+    print("  the app " + ("ran on all the while" if said.get("started") == kept["started"] else "was started again since the last look"))
+    kept["started"] = said.get("started")
+
+
+def services_work(kept, a, word):
+    """This release changes what the old one set up."""
+    s = Services(kept, a)
+    name = word + ".shop.example.test"
+    status, out = s.dns("shop", "records", name=word, type="A", ttl=300, values=["198.51.100.30"])
+    there = dig(name, "A")
+    status2, out2 = s.dns("shop", "records", name=word, type="A")
+    check("a DNS record is added, answered and deleted", (status, there, status2, dig(name, "A")) == (200, ["198.51.100.30"], 200, []), (status, out.get("detail"), there, status2, out2.get("detail")))
+    user = word + "@shop.example.test"
+    status, out = s.email("mailboxes", name=word, password=mailbox_word(user), quota_mb=20)
+    mail("deliver", "anna@outside.example.com", user, "--subject", "from outside, " + word)
+    ok, seen = reads(user, "from outside, " + word)
+    check("a new mailbox gets mail from another server", status == 200 and ok, (status, out.get("detail"), seen))
+    status, out = mail("submit", user, word_file(user), "info@shop.example.test", "--subject", "from " + word)
+    ok, seen = reads("info@shop.example.test", "from " + word)
+    check("and sends some to the old one", status == 0 and ok, (out, seen))
+    status, out = s.email("mailboxes/delete", name=word)
+    check("and is deleted", status == 200 and mail("read", user, word_file(user))[0] == 1, (status, out.get("detail")))
+    status, out = s.app("/stop")
+    stopped = the_app()[1].get("app")
+    status2, out2 = s.app("/start")
+    said = the_app()[1]
+    check("the app is stopped and started", (status, stopped, status2) == (200, None, 200) and said.get("version") == kept["words"], (status, out.get("detail"), stopped, status2, out2.get("detail"), said))
+    kept["started"] = said.get("started")
+    with open(KEPT, "w") as f:
+        json.dump(kept, f)
 
 
 def works(kept, a, word):
@@ -210,6 +401,8 @@ def works(kept, a, word):
             time.sleep(1)
             shows = kept["words"] in page(kept["php"])[1]
         check(f"the website is {state}, and its page {'shows' if wanted else 'does not show'}", status == 200 and site(a, kept["php"]).get("state") == state and shows == wanted, (status, out.get("detail"), shows))
+    if SERVICES:
+        services_work(kept, a, word)
 
 
 def update(kept, tag):
@@ -260,6 +453,7 @@ echo "# $(date -u +%FT%TZ)  $(cat /etc/redhat-release)  kernel $(uname -r)  SELi
 
 echo
 echo "## 1. The old release on a new server"
+[ -z "$SERVICES" ] || dnf -y -q install bind-utils >/dev/null 2>&1 # dig
 # OpenLiteSpeed 1.9.6 (2026-12-11) runs its workers as a user that 0.4.0 and
 # older do not know, so every website answers 403 with it. A server in use
 # with such a release runs the version before.
@@ -267,13 +461,14 @@ if ! grep -q workerUser "$OLD_DIR/install.sh"; then
   echo 'excludepkgs=openlitespeed-1.9.6*' >>/etc/dnf/dnf.conf
   echo "  this release does not know OpenLiteSpeed 1.9.6: it gets the version before"
 fi
-bash "$OLD_DIR/install.sh" --no-firewall >"$DIR/install.log" 2>&1
+bash "$OLD_DIR/install.sh" "${OPTIONS[@]}" >"$DIR/install.log" 2>&1
 status=$?
 check "install.sh ends well" test "$status" -eq 0
 [ "$status" -eq 0 ] || { tail -30 "$DIR/install.log"; exit 1; }
 OLD="$(version)"
 echo "  installed: $OLD, $(rpm -q openlitespeed)"
 serving
+[ -z "$SERVICES" ] || echo "  with: $(rpm -q pdns podman | paste -sd ' ' -), $(/usr/local/bin/stalwart --version 2>/dev/null | head -1)"
 
 echo
 echo "## 2. A small host's panel"
@@ -290,9 +485,22 @@ echo "## 3. The update"
   sleep 2
 done) &
 watch=$!
+if [ -n "$SERVICES" ]; then
+  options="$(cat /etc/sifruno/install-options)"
+  before="$(pids)"
+  # So do somebody who looks the domain up, another mail server (its greeting
+  # is enough) and a visitor of the app.
+  (while :; do
+    if [ "$(dig +short +norecurse +time=5 +tries=2 @127.0.0.1 shop.example.test A)" = 203.0.113.10 ]; then echo "DNS yes"; else echo "DNS no $(date -u +%T)"; fi
+    if [ "$(timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; head -c 3 <&3; echo QUIT >&3' 2>/dev/null)" = 220 ]; then echo "mail yes"; else echo "mail no $(date -u +%T)"; fi
+    if curl -q --noproxy '*' -s -m 30 -H 'Host: app.example.test' http://127.0.0.1/ | grep -q '"app":"node'; then echo "app yes"; else echo "app no $(date -u +%T)"; fi
+    sleep 2
+  done >>"$DIR/answers") &
+  watch_services=$!
+fi
 if [ -d "$TO" ]; then
   echo "  with the new release's install.sh"
-  bash "$TO/install.sh" --no-firewall >"$DIR/update.log" 2>&1
+  bash "$TO/install.sh" "${OPTIONS[@]}" >"$DIR/update.log" 2>&1
   status=$?
   want="$("$TO/bin/sifruno" --version)"
 else
@@ -314,7 +522,7 @@ else
   grep -q '^state=succeeded' /var/lib/sifruno-update/status
   status=$?
 fi
-kill "$watch"
+kill "$watch" ${watch_services:+"$watch_services"}
 check "the update ends well" test "$status" -eq 0
 [ "$status" -eq 0 ] || tail -40 "$DIR/update.log"
 grep -E '^(Kept|Changed|  - )' "$DIR/update.log" | cut -c1-200 | head -40 | sed 's/^/  /'
@@ -324,6 +532,14 @@ serving
 echo "  a visitor's answers meanwhile: $(sort "$DIR/visits" | uniq -c | awk '{printf "%s x HTTP %s  ", $1, $2}')"
 check "the websites answered a visitor during the update" grep -q '^200$' "$DIR/visits"
 if grep -q '^5' "$DIR/visits"; then fail "and never with an error of the server"; else pass "and never with an error of the server"; fi
+if [ -n "$SERVICES" ]; then
+  for name in DNS mail app; do
+    yes="$(grep -c "^$name yes" "$DIR/answers")" no="$(grep "^$name no" "$DIR/answers" | cut -d' ' -f3 | paste -sd ' ' -)"
+    check "$name answered each time meanwhile ($yes times${no:+; not at $no})" test "$yes" -gt 0 -a -z "$no"
+  done
+  if [ "$(pids)" = "$before" ]; then echo "  PowerDNS and Stalwart ran on, not restarted"; else echo "  PowerDNS or Stalwart was restarted"; fi
+  check "the server is still set up with DNS, email and containers" test "$(cat /etc/sifruno/install-options)" = "$options"
+fi
 
 echo
 echo "## 4. Everything is still there"
@@ -351,7 +567,7 @@ echo
 echo "## 6. What the logs say"
 check "nothing was left for the broker to repair" bash -c '! journalctl -u sifruno-broker --no-pager | grep -E "sifruno broker: recovery: operation=(conflict|create|delete|web|state)"'
 # shellcheck disable=SC2086 # a date and a time
-denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $STARTED 2>/dev/null </dev/null | grep denied | grep -E 'sifruno|hostbroker' || true)"
+denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $STARTED 2>/dev/null </dev/null | grep denied | grep -E "sifruno|hostbroker${SERVICES:+|pdns|stalwart|container_t}" || true)"
 [ -z "$denials" ] || printf '%s\n' "$denials" | head -5 | sed 's/^/  /'
 check "SELinux denied Sifruno's programs nothing" test -z "$denials"
 echo

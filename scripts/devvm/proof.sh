@@ -486,7 +486,7 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 unless --restore-state asks for the old ones, and a kept
                 release whose broker cannot start names the way out. It
                 leaves the VM on the newer release with both units stopped.
-  update-release OLD.tar.gz vX.Y.Z|NEW.tar.gz
+  update-release [--services] OLD.tar.gz vX.Y.Z|NEW.tar.gz
                 On a new VM (vm.sh destroy, create, start), which it changes
                 for good: installs an older published release, makes an admin,
                 a customer, a WordPress website, a PHP website and an API
@@ -495,6 +495,10 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 websites must be as they were and still change, a visitor
                 must get no server error meanwhile, and all of it again after
                 sifruno-rollback to the old release and forward once more.
+                With --services (OLD is 0.8.0 or later) the server also hosts
+                DNS, one zone of it signed, and email, and runs a Node app in
+                a container: they must answer all through the update, be as
+                they were after each step, and still change.
   apps          Joomla and Nextcloud from the New website wizard, in a
                 browser against the real broker. The VM downloads them from
                 their own projects.
@@ -1401,8 +1405,13 @@ RESET
   update-release)
     # The older release's tarball, and what to update to: a published
     # release's tag, or a tarball to test before it is published.
+    services=""
+    if [ "${2:-}" = --services ]; then
+      services=services
+      set -- "$1" "${@:3}"
+    fi
     if [ $# -ne 3 ] || [ ! -f "$2" ] || { [ ! -f "$3" ] && ! [[ "$3" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; }; then
-      echo "usage: proof.sh update-release OLD.tar.gz vX.Y.Z|NEW.tar.gz (on a new VM: vm.sh destroy, create, start)" >&2
+      echo "usage: proof.sh update-release [--services] OLD.tar.gz vX.Y.Z|NEW.tar.gz (on a new VM: vm.sh destroy, create, start)" >&2
       exit 2
     fi
     guest=/root/update-release
@@ -1414,11 +1423,15 @@ RESET
       to="$guest/new/sifruno-linux-amd64"
     fi
     "$HERE/vm.sh" put "$HERE/proofs/update-release.guest.sh" "$guest/run.sh"
+    if [ -n "$services" ]; then
+      "$HERE/vm.sh" put "$HERE/proofs/email.client.py" "$guest/email.client.py"
+      "$HERE/vm.sh" put "$HERE/proofs/container.app.mjs" "$guest/container.app.mjs"
+    fi
     "$HERE/vm.sh" ssh "for part in old new; do if [ -f $guest/\$part.tar.gz ]; then tar -xzf $guest/\$part.tar.gz -C $guest/\$part --no-same-owner || exit 1; fi; done"
     mkdir -p "$OUT"
-    transcript="$OUT/update-release-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    transcript="$OUT/update-release${services:+-services}-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
-    "$HERE/vm.sh" ssh "bash $guest/run.sh $guest/old/sifruno-linux-amd64 $to" | tee "$transcript" || status=$?
+    "$HERE/vm.sh" ssh "bash $guest/run.sh $guest/old/sifruno-linux-amd64 $to $services" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

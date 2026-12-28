@@ -326,6 +326,8 @@ Until 2026-12-28 nothing ran the whole installer with `--email` on a server that
 
 With the folder made first, run 2026-12-28 with `scripts/devvm/fresh-install-test.sh --existing-host --services` on a new AlmaLinux 9.9 VM, with the release built from `c14e33b` (sha256 `449424a6…e2ab`): the installer went through in 18 minutes under software emulation, PowerDNS and the mail server run and start at boot, the mail ports listen, webmail's sign-in page opens at the mail server's name with its certificate, the panel makes and deletes an account, and a second run changes nothing. 27 checks passed, none failed: [transcript](install-email-vm/transcript.txt).
 
+The published 0.9.2, the first release with that change, went through the same way the same day on another new VM (sha256 `0a3b6669…ba80`): 27 checks passed, none failed: [transcript](install-email-vm/transcript-0.9.2.txt).
+
 Looked at by hand the same day, without a transcript: the same release installed over the VM where 0.8.0 had stopped twice, and everything ran after it; and the published 0.9.0 installed without `--email`, and then again with it, went through, which is the way round the fault in v0.6.0 through v0.9.1.
 
 Not run: a cloud provider's own image, a certificate from Let's Encrypt for the mail server's name on such a server, and firewalld (this VM has none running).

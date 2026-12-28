@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-28
+
+Two fixes in the panel, and newer versions of WP-CLI and of the LiteSpeed Cache
+plugin.
+
 ### Changed
 
 - **WP-CLI 3.0.1 and LiteSpeed Cache 7.9.5.** Sifruno installs WordPress and

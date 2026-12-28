@@ -333,11 +333,14 @@ try {
     for (let i = 0; i < size; i += 65536) crypto.getRandomValues(bytes.subarray(i, i + 65536));
     const sum = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].join(" ");
     const { csrf_token } = await (await fetch("/api/v1/session")).json();
-    performance.clearResourceTimings(); // the browser keeps 250, and this tab has been open a while
+    performance.clearResourceTimings(); // the browser lists 250 at most, and this tab has been open a while
     const up = await fetch(`${files}/upload?path=big.bin&overwrite=false`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf_token }, body: bytes });
+    await up.text();
     const back = await fetch(`${files}/download?path=big.bin`);
+    const same = await sum(await back.arrayBuffer()) === await sum(bytes);
+    // A request is listed once its answer has been read whole.
     const over = performance.getEntriesByType("resource").filter((e) => /\/files\/(up|down)load/.test(e.name)).map((e) => e.nextHopProtocol);
-    return { up: up.status, back: back.status, same: await sum(await back.arrayBuffer()) === await sum(bytes), over: over.join(", ") };
+    return { up: up.status, back: back.status, same, over: over.join(", ") };
   }, { files: `${read}/files`, size: 12 << 20 });
   check("the customer uploads 12 MiB over HTTP/2 and downloads the same bytes", file.up === 200 && file.back === 200 && file.same && file.over === "h2, h2", JSON.stringify(file));
 

@@ -77,12 +77,15 @@ class Client {
 
 const host = httpsOrigin ? new URL(httpsOrigin).hostname : "";
 const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), args: ["--no-proxy-server", ...(host ? [`--host-resolver-rules=MAP ${host} 127.0.0.1`] : [])] });
+// The path a message is about, without a query or fragment: a setup link's
+// secret is in its fragment.
+const whereFrom = (message) => { try { return new URL(message.location().url).pathname; } catch { return ""; } };
 async function open(name, viewport = { width: 1440, height: 900 }) {
   const context = await browser.newContext({ viewport, ignoreHTTPSErrors: Boolean(httpsOrigin) });
   const page = await context.newPage();
   page.setDefaultTimeout(180_000);
   page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
-  page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429|503)\b/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429|503)\b/.test(m.text())) errors.push(`${name}: ${m.text()} ${whereFrom(m)} at ${new Date().toISOString().slice(11, 19)}`); });
   return { name, context, page };
 }
 async function signIn({ page }, login, path = "/account") {
@@ -181,6 +184,12 @@ try {
   const a = await open("the admin's browser");
   const adminLogin = await signIn(a, root, "/");
   check("the admin signs in in a browser", adminLogin === 200, String(adminLogin));
+  // Over HTTP/1.1 with this self-signed certificate Chromium now and then
+  // gives up on the page's style sheet: cmd/sifruno/https.go.
+  for (const { name, page } of [c, a]) {
+    const over = await page.evaluate(() => [...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")].map((e) => e.nextHopProtocol).filter(Boolean));
+    check(`${name} gets the panel's page and its files over HTTP/2`, over.length > 20 && over.every((p) => p === "h2"), `${over.length} answers: ${[...new Set(over)].join(", ")}`);
+  }
 
   const use = async (id) => (await admin.call("GET", `/api/v1/websites/sites/${id}/resource-use`)).value;
   // Reads both websites until ok says so, or the time is up.

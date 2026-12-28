@@ -345,6 +345,7 @@ try {
 
   step("11. Disconnect");
   await page.reload();
+  await shows(page, "git-open-disconnect");
   await by("git-open-disconnect").click();
   await by("git-disconnect").click();
   await shows(page, "git-empty");

@@ -2,15 +2,14 @@
 # openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
 LSCache stores folder: root 711 /var/lib/sifruno-lscache
 PASS  the broker runs
-PASS  the panel answers on 127.0.0.1:35081 as sifpanel
+PASS  the panel answers on 127.0.0.1:56195 as sifpanel
 ## The admin signs in
 PASS  the admin is signed in
 ## Backup storage, which an update needs
-  the server's own copy is running; trying again when it has finished
 PASS  the admin sets up backup storage
 ## The wizard makes a WordPress website
 PASS  the wizard starts
-PASS  wpup8015.proof.test is made
+PASS  wpup20084.proof.test is made
 PASS  the website answers
 ## An old classic-editor, put in as the website's own user
 Installing Classic Editor (1.6.5)
@@ -34,7 +33,7 @@ PASS  updates-found fits at 1440 px
 ## Update all
 PASS  the dialog says the website is backed up first
 PASS  the page shows the update's result
-  the page says: WordPress update finished Dec 28, 2026, 8:41 AM 1 plugin was updated, and the home page answers as it did before. Started by an admin. Technical details
+  the page says: WordPress update finished Dec 28, 2026, 10:24 AM 1 plugin was updated, and the home page answers as it did before. Started by an admin. Technical details
 PASS  the page says it finished and the home page answers as before
 PASS  it names what was updated, and WordPress itself only if that was listed
 PASS  the website's header says it is backed up now
@@ -50,7 +49,7 @@ PASS  a new check finds nothing left to update
 ## An update that cannot be downloaded
 Installing Classic Editor (1.6.5)
 Downloading installation package from https://downloads.wordpress.org/plugin/classic-editor.1.6.5.zip...
-Using cached file '/home/wpup8015/.wp-cli/cache/plugin/classic-editor-1.6.5.zip'...
+Using cached file '/home/wpup20084/.wp-cli/cache/plugin/classic-editor-1.6.5.zip'...
 Unpacking the package...
 Installing the plugin...
 Removing the old version of the plugin...
@@ -62,7 +61,7 @@ PASS  only classic-editor is due again
 PASS  downloads.wordpress.org answered before the block and does not now
 PASS  the dialog says the website is backed up first
 PASS  the page shows the update's result
-  the page says: WordPress update failed Dec 28, 2026, 8:44 AM The update stopped while updating the plugins. Anything listed before it was updated. If the website does not work, restore the backup taken just before the update. Started by an admin. Technical details
+  the page says: WordPress update failed Dec 28, 2026, 10:27 AM The update stopped while updating the plugins. Anything listed before it was updated. If the website does not work, restore the backup taken just before the update. Started by an admin. Technical details
 PASS  the page says the update failed while updating the plugins, and to restore if the website does not work
 PASS  it says where that backup is
 PASS  WordPress's own words are under Technical details
@@ -71,6 +70,51 @@ PASS  failed fits at 1440 px
 PASS  classic-editor is still 1.6.5, whole and its user's
 PASS  the failure leaves no maintenance file, WP-CLI or unit
 PASS  the website answers after the failed update
+## An old WordPress, theme and plugin, on a website without an administrator
+Success: Added the constant 'AUTOMATIC_UPDATER_DISABLED' to the 'wp-config.php' file with the raw value 'true'.
+Updating to version 7.1.5 (en_US)...
+Downloading update from https://wordpress.org/wordpress-7.1.5.zip...
+Unpacking the update...
+Cleaning up files...
+No old files were removed.
+Cleaning up files...
+173 files cleaned up.
+Success: WordPress updated successfully.
+Success: Updated 'db_version' option.
+Installing Twenty Twenty-Four (1.1)
+Downloading installation package from https://downloads.wordpress.org/theme/twentytwentyfour.1.1.zip...
+Unpacking the package...
+Installing the theme...
+Removing the old version of the theme...
+Theme updated successfully.
+Success: Installed 1 of 1 themes.
+Success: Added proofadmin (1) to http://wpup20084.proof.test as subscriber.
+  on the server: {"wordpress":"7.1.5","files_db":"61833","db":"61833","theme":"1.1","administrators":"0","checksums":"ok"}
+PASS  WordPress 7.1.5 with its database, and twentytwentyfour 1.1, are installed
+PASS  the website has no administrator
+PASS  the website answers with the old WordPress
+  listed: WordPress 7.1.5 7.2, classic-editor 1.6.5 1.7.0, twentytwentyfour 1.1 1.6
+PASS  the page lists WordPress, the theme and the plugin with newer versions
+PASS  all-found fits at 390 px
+PASS  all-found fits at 1440 px
+PASS  the dialog says the website is backed up first
+PASS  the page shows the update's result
+  the page says: WordPress update finished Dec 28, 2026, 10:33 AM WordPress was updated to 7.2, with 1 plugin and 1 theme, and the home page answers as it did before. Started by an admin. Technical details
+PASS  the page says WordPress was updated to 7.2, with a plugin and a theme
+PASS  the WP-CLI that updated WordPress ran as the website's user, and none as root or another
+PASS  the WP-CLI that updated the database ran as the website's user, and none as root or another
+PASS  the WP-CLI that updated the plugin ran as the website's user, and none as root or another
+PASS  the WP-CLI that updated the theme ran as the website's user, and none as root or another
+  on the server: {"wordpress":"7.2","files_db":"64486","db":"64486","theme":"1.6","administrators":"0","checksums":"ok"}
+PASS  WordPress on the server is now 7.2, each of its files as wordpress.org has it
+PASS  its database was upgraded with it
+PASS  twentytwentyfour is now 1.6, although its folder is a Git checkout
+PASS  classic-editor is now 1.7.0
+PASS  the website still has no administrator
+PASS  every file is still its user's, and nothing is left behind
+PASS  the website answers with the new WordPress
+PASS  all-updated fits at 390 px
+PASS  all-updated fits at 1440 px
 ## A website suspended after its page was opened
 PASS  the website is suspended
   the page says: The website was not checked for WordPress updates. This website is suspended or not set up yet, so it cannot be checked for updates. Whoever runs this server can resume it. Technical details
@@ -80,5 +124,5 @@ PASS  suspended fits at 1440 px
 PASS  the website is resumed
 PASS  no page errors
 ## The website is deleted
-PASS  wpup8015.proof.test is deleted
-45 passed, 0 failed
+PASS  wpup20084.proof.test is deleted
+67 passed, 0 failed

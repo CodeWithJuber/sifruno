@@ -169,6 +169,18 @@
         136,
         60
       ]
+    },
+    {
+      "id": "second",
+      "type": "external",
+      "label": "Second name server",
+      "sublabel": "DNS, if you add one",
+      "row": 1,
+      "col": 4,
+      "size": [
+        136,
+        60
+      ]
     }
   ],
   "boundaries": [
@@ -222,6 +234,12 @@
       "from": "broker",
       "to": "dns",
       "label": "sets records"
+    },
+    {
+      "id": "copy",
+      "from": "dns",
+      "to": "second",
+      "label": "copies zones"
     },
     {
       "id": "boxes",

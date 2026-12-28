@@ -100,6 +100,10 @@ _Avoid_: Docker, Podman, service, workload
 What an **App in a container** is made of: a file that its author publishes on Docker Hub, `ghcr.io` or `quay.io`, named like `node:24-alpine`.
 _Avoid_: build, package, artifact
 
+**Terminal**:
+A command line in the browser on a **Website**'s page, as that **Website**'s own Linux user. Only an **Admin** has it, and only once an **Admin** turned it on.
+_Avoid_: shell, console, SSH
+
 **SFTP access**:
 Opening a **Website**'s files from an SFTP app, such as FileZilla, with one of its **SSH keys**. It reaches the files only, never a shell. The Files tab says where to connect.
 _Avoid_: FTP, SSH access, shell access
@@ -118,6 +122,10 @@ _Avoid_: nameserver zone, DNS hosting (except in "Turn off DNS hosting")
 A server that answers for a **DNS zone**. A **Domain** uses the zone here once its registrar names this Server's name servers.
 _Avoid_: nameserver, DNS server
 
+**Second name server**:
+Another machine that answers for the same **DNS zones** as this **Server**, from a copy that follows every change here.
+_Avoid_: slave, secondary DNS, DNS cluster
+
 **Mailbox**:
 An address of a **Website**'s **Main domain** with its own password, whose mail is kept on this **Server**.
 _Avoid_: email account, mail account
@@ -129,6 +137,10 @@ _Avoid_: alias (that is a **Domain**), redirect
 **Catch-all**:
 Where mail goes that is sent to an address of the **Domain** that does not exist.
 _Avoid_: default address
+
+**Webmail**:
+Reading and writing a **Mailbox**'s mail in the browser, at the mail server's own name.
+_Avoid_: Roundcube (outside Technical details)
 
 ## Moving websites in
 
@@ -199,7 +211,7 @@ _Avoid_: API key, access key
 ## The server
 
 **Server**:
-The one Linux machine Sifruno runs on, with everything it hosts.
+The one Linux machine Sifruno runs on, with everything it hosts. An **Admin** can look at other Sifruno machines from here, but each has its own **Admins** and settings.
 _Avoid_: host, box, node
 
 **Panel**:
@@ -217,6 +229,10 @@ _Avoid_: login history, access log
 **Alert**:
 A problem on the **Server** that the **Panel** tells the **Admin** about by email or webhook, such as a full disk or a failed **Backup**, and tells again when it is over.
 _Avoid_: notification, warning, monitoring event
+
+**AI help**:
+What explains a **Website**'s error log and suggests a PHP limit or version, with the service and key the **Admin** chose. Off until an **Admin** turns it on. On a **Website** where an **Admin** allows it, it also raises one PHP limit by itself.
+_Avoid_: assistant, copilot, chatbot
 
 **Panel helper**:
 What the **Panel** calls, to an **Admin**, the service on the **Server** that makes changes to **Hosting accounts** (`sifruno-broker`). A **Customer** is never told about it.

@@ -162,21 +162,22 @@ async function door(page, { at, method = "GET", ok }) {
   return it;
 }
 
-// A website's own page, its PHP settings and its backups come before what is on
+// A website's own page, its files or its PHP settings come before what is on
 // them, and the emulated VM can take longer over those than a page waits. A
-// person then presses that Try again first, and so does this, until part is there.
+// person then presses that Try again first, and so does this, until part is
+// there. box is the one that part itself is in.
 async function reached(page, part, box) {
-  const first = ["websites-problem", "php-settings-read-problem", "backups-problem", "backup-storage-problem"].filter((id) => id !== box).map((id) => `[data-testid="${id}"]`).join(", ");
-  const late = page.locator(first).getByRole("button", { name: "Try again", exact: true }).first();
-  for (let n = 0; n < 4; n++) {
+  const first = page.locator(`main [data-testid$="-problem"]${typeof box === "string" ? `:not([data-testid="${box}"])` : ""}`);
+  const late = first.getByRole("button", { name: "Try again", exact: true }).first();
+  for (let n = 0; n < 6; n++) {
     await part.or(late).first().waitFor({ timeout: 90_000 });
     if (await part.first().isVisible()) return;
-    console.log(`  ${await said(page.locator(first))} Pressing again.`);
+    console.log(`  ${await said(first)} Pressing again.`);
     await late.click({ timeout: 20_000 }).catch(() => {});
     await sleep(300);
     await until(async () => await part.first().isVisible() || await disabled(late) !== "true", 30_000);
   }
-  await part.first().waitFor({ timeout: 5000 });
+  await part.first().waitFor({ timeout: 20_000 });
 }
 
 const seen = [];

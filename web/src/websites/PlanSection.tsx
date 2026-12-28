@@ -50,7 +50,7 @@ export function PlanSection({ site, onChanged, onReload, announcer }: { site: We
         {site.plan ? <><bdi>{site.plan.name}</bdi>{differs && site.plan.standing ? `. ${standingWords[site.plan.standing]}.` : "."}</> : site.plan_unknown ? "The website may be on a plan: the server could not read its plans." : "Custom: this website is on no plan."}
       </p>
     </div>
-    {plans.problem && <ProblemAlert problem={plans.problem} onRetry={() => { plans.retry(); if (site.plan_unknown) onReload(); }} testId="site-plan-problem" />}
+    {plans.problem && <ProblemAlert problem={plans.problem} onRetry={() => { if (site.plan_unknown) onReload(); return plans.retry(); }} testId="site-plan-problem" />}
     {plans.data && plans.data.plans.length === 0 && <p className="text-sm">No plans yet. <Link to="/customers/plans" className="text-primary underline underline-offset-4">Make one under Customers, Plans.</Link></p>}
     {plans.data && plans.data.plans.length > 0 && <>
       <div className="flex flex-wrap items-end gap-3">

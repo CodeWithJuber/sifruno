@@ -292,7 +292,7 @@ export function ApiTokens() {
       </details>
       {full && <Alert variant="warning" data-testid="tokens-full"><CircleAlert aria-hidden="true" /><AlertTitle>The panel keeps at most {list?.capacity} tokens</AlertTitle><AlertDescription>Revoke one you no longer use to make another.</AlertDescription></Alert>}
       {notice && <Alert variant="success" role="status" data-testid="tokens-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
-      {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={model.reload} testId="tokens-problem" />}
+      {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={model.reload} retrying={model.loading} testId="tokens-problem" />}
       {!list
         ? loading && <div className="flex flex-col gap-3" aria-busy="true" data-testid="tokens-loading"><span className="sr-only">Loading the tokens…</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
         : list.items.length === 0

@@ -222,7 +222,7 @@ export function Admins() {
       {!me && <Alert variant="info" data-testid="admins-key-session"><KeyRound aria-hidden="true" /><AlertTitle>Sign in with your admin username to change admins</AlertTitle><AlertDescription>This browser is signed in with the server's access key, which has no password or code to confirm a change with.</AlertDescription></Alert>}
       {full && <Alert variant="warning" data-testid="admins-full"><CircleAlert aria-hidden="true" /><AlertTitle>The panel keeps at most {list?.capacity} admins</AlertTitle><AlertDescription>Remove one that is no longer needed to add another.</AlertDescription></Alert>}
       {notice && <Alert variant="success" role="status" data-testid="admins-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
-      {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={reload} testId="admins-problem" />}
+      {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={reload} retrying={loading} testId="admins-problem" />}
       {!list
         ? loading && <div className="flex flex-col gap-3" aria-busy="true" data-testid="admins-loading"><span className="sr-only">Loading the admins…</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
         : <AdminTable list={list} me={me} onOpen={(view, admin) => show({ view, admin })} />}

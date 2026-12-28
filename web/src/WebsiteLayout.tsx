@@ -3,6 +3,7 @@ import type { ReactNode, Ref } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, ChevronDown, CircleAlert, Eye, LoaderCircle, Mail } from "lucide-react";
 import { CopyButton } from "@/BackupParts";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -42,7 +43,7 @@ import type { Announcer } from "@/websites/state";
 import { SiteTerminal } from "@/websites/SiteTerminal";
 import { switchedHere, takeSwitched, WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { DiskMeter, SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
-import { linkButton, panel, ProblemAlert, SiteActions, SiteLink, StatusLight, SuspensionReason } from "./WebsitesPage";
+import { linkButton, panel, SiteActions, SiteLink, StatusLight, SuspensionReason } from "./WebsitesPage";
 import "./website-tabs.css";
 
 // One website's page: a header that shows the website as an object (its
@@ -151,7 +152,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   if (!w.site) return <div className="flex w-full max-w-3xl flex-col gap-4">
     {back}
     {w.problem
-      ? <><h1 className="sr-only">Website</h1><ProblemAlert problem={w.problem} onRetry={w.problem.status === 404 ? undefined : w.retry} /></>
+      ? <><h1 className="sr-only">Website</h1><ProblemAlert problem={w.problem} onRetry={w.problem.status === 404 ? undefined : w.retry} testId="websites-problem" /></>
       : w.loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><h1 className="sr-only">Loading the website</h1><Skeleton className="h-8 w-1/2" /><Skeleton className="h-6 w-3/4" /></div>}
     {announcer}
   </div>;
@@ -163,7 +164,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   return <WebsiteContext.Provider value={website}>
     <div className="flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
       {back}
-      {w.problem && <ProblemAlert problem={{ ...w.problem, next: `${w.problem.next} What is shown is from the last successful read.` }} onRetry={w.retry} />}
+      {w.problem && <ProblemAlert problem={{ ...w.problem, next: `${w.problem.next} What is shown is from the last successful read.` }} onRetry={w.retry} testId="websites-problem" />}
       <WebsiteHeader site={site} facts={w.facts} usage={w.usage} customers={w.customers} headingRef={headingRef}
         switcher={<WebsiteSwitcher accountId={site.account_id} tab={tab} siteActions={siteActionsFor(viewer.can)} />} />
       <SectionNav accountId={site.account_id} tabs={w.sections} current={shown ? tab : undefined} />

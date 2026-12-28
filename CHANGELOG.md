@@ -20,6 +20,15 @@
   and updates would have stopped after `sifruno-rollback`, and for the minutes
   an update takes.
 
+### Fixed
+
+- **"Try again" shows that it is trying.** When a website's page could not be
+  read, the button looked the same after a press, and a second press started
+  the reading over, so on a busy server an impatient person waited longer. The
+  button now shows a spinner until there is an answer or an error, and a
+  second press does nothing. The same goes for most other lists and settings
+  that the panel reads.
+
 ## [0.9.2] - 2026-12-28
 
 One fix in the installer, for new servers that are to host email.

@@ -117,7 +117,8 @@ async function shows(page, part) {
     if (await part.isVisible()) return;
     console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
     await again.click();
-    await sleep(5000);
+    // The page gives the server 10 seconds again.
+    await part.waitFor({ timeout: 12_000 }).catch(() => {});
   }
   await part.waitFor();
 }
@@ -284,6 +285,37 @@ try {
     inGuest("stray", "remove");
   }
   check("once it is gone, everything goes on", (await admin.call("GET", "/api/v1/accounts")).status === 200);
+
+  step('7. The server does not answer, and "Try again" is pressed twice');
+  const read = `/api/v1/websites/sites/${site.account_id}`;
+  let reads = 0;
+  a.page.on("request", (r) => { if (new URL(r.url()).pathname === read) reads++; });
+  const problem = a.page.getByTestId("websites-problem"), again = problem.getByRole("button", { name: "Try again", exact: true });
+  const busyNow = async () => await again.getAttribute("aria-disabled") === "true" && await again.locator("svg.lucide-loader-circle").count() === 1;
+  try {
+    inGuest("broker", "pause");
+    await a.page.goto(`${base}/websites/sites/${site.account_id}`);
+    await problem.waitFor();
+    check("the page says it could not read the website, and offers to try again", await again.isEnabled());
+    reads = 0;
+    await again.click();
+    await sleep(1000);
+    check("while it tries, the button shows it and keeps the focus", await busyNow() && await again.evaluate((e) => e === document.activeElement));
+    await a.page.screenshot({ path: join(outDir, "1440-light-ltr-trying-again.png") });
+    await again.click({ force: true }); // where the button is, as an impatient person does
+    await sleep(1000);
+    check("a second press does not start the read over", reads === 1 && await busyNow(), `${reads} reads`);
+    await a.page.waitForFunction((e) => e.getAttribute("aria-disabled") !== "true", await again.elementHandle(), { timeout: 30_000 });
+    check("still no answer: the page says so and offers it again", await problem.isVisible() && await again.isEnabled() && reads === 1, `${reads} reads`);
+    reads = 0;
+    await again.click();
+    await sleep(1000);
+  } finally {
+    inGuest("broker", "resume");
+  }
+  const domainHeading = a.page.getByRole("heading", { name: domain }).first();
+  await domainHeading.waitFor({ timeout: 30_000 }).catch(() => {});
+  check("the server answers again: the page opens without another press", await domainHeading.isVisible() && await problem.count() === 0 && reads === 1, `${reads} reads`);
 
   check("no page reports a script error", errors.length === 0, errors.join(" | "));
 } catch (error) {

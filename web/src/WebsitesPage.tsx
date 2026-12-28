@@ -3,7 +3,8 @@ import type { ComponentProps, FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Menu } from "@base-ui/react/menu";
 import { cn } from "cn";
-import { ArrowRight, ArrowRightLeft, CircleAlert, CircleCheck, ExternalLink, Globe, LoaderCircle, MoreHorizontal, Plus, RefreshCw, Search, SearchX, TriangleAlert } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, CircleCheck, ExternalLink, Globe, LoaderCircle, MoreHorizontal, Plus, Search, SearchX, TriangleAlert } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -70,30 +71,6 @@ export const linkButton = (variant: "default" | "secondary" | "outline" | "ghost
   cn(buttonVariants({ variant, size, className }));
 
 // ---- Shared parts -------------------------------------------------------------
-
-// What happened (the title), why, what to do next, and the request under
-// Technical details, closed. It can name its retry button and carry its own
-// actions. role="alert": a failed read or change is announced at once.
-export function ProblemAlert({ problem, onRetry, retryLabel = "Try again", testId = "websites-problem", children }: { problem: Problem; onRetry?: () => void; retryLabel?: string; testId?: string; children?: ReactNode }) {
-  return <Alert variant="destructive" data-testid={testId}>
-    <CircleAlert aria-hidden="true" />
-    <AlertTitle>{problem.what}</AlertTitle>
-    <AlertDescription className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <div>{problem.why}</div>
-        {problem.next && <div><span className="font-medium">Next step:</span> {problem.next}</div>}
-      </div>
-      {problem.technical && <details>
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-        <div className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{problem.technical}</div>
-      </details>}
-      {(onRetry || children) && <div className="flex flex-wrap gap-2">
-        {onRetry && <Button variant="outline" size="sm" className="w-fit" onClick={onRetry}><RefreshCw aria-hidden="true" />{retryLabel}</Button>}
-        {children}
-      </div>}
-    </AlertDescription>
-  </Alert>;
-}
 
 // A change that worked: one line with a check, where the change was made.
 export function Outcome({ text, testId }: { text: string; testId: string }) {
@@ -339,8 +316,8 @@ export function WebsitesList() {
     <OwnJobs lines={making.lines} />
     {sites && (sites.length >= searchFromRows || websiteFilterActive(asked)) && <ListFilter asked={asked} column={column} onChange={setFilter} onClear={clear} />}
     {problem && (sites
-      ? <ProblemAlert problem={{ ...problem, next: `${problem.next} The list is from the last successful read.` }} onRetry={retry} />
-      : <ProblemAlert problem={problem} onRetry={retry} />)}
+      ? <ProblemAlert problem={{ ...problem, next: `${problem.next} The list is from the last successful read.` }} onRetry={retry} testId="websites-problem" />
+      : <ProblemAlert problem={problem} onRetry={retry} testId="websites-problem" />)}
     {showCustomers && customers.problem && sites && sites.length > 0 && <ProblemAlert testId="website-customers-problem" onRetry={customers.retry} problem={{
       ...customers.problem,
       what: "The customers of these websites could not be read.",

@@ -108,7 +108,7 @@ export function OwnSessions({ listed }: { listed: boolean }) {
     {/* Always in the page, so a sign-out's outcome is announced. */}
     <div role="status" data-testid="own-sessions-notice">{notice && <Alert variant="success" role={undefined}><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}</div>
     {actionProblem && <ProblemAlert problem={actionProblem} testId="own-sessions-action-problem" />}
-    {loadProblem && <ProblemAlert problem={loadProblem} onRetry={() => setAttempt((value) => value + 1)} testId="own-sessions-problem" />}
+    {loadProblem && <ProblemAlert problem={loadProblem} onRetry={() => setAttempt((value) => value + 1)} retrying={loading} testId="own-sessions-problem" />}
     {!inventory && !loadProblem && <div aria-busy="true"><span className="sr-only">Reading where you are signed in…</span><Skeleton className="h-14 w-full" /></div>}
     {inventory && <ul role="list" className="flex flex-col gap-2" data-testid="own-sessions-list">
       {rows.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2" data-testid="own-session-row" data-current={row.current ? "true" : undefined} data-kept={row.kept ? "true" : undefined}>

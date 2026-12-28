@@ -54,7 +54,8 @@ async function open(path, ready) {
     if (await by(ready).isVisible()) return;
     console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
     await again.click();
-    await page.waitForTimeout(5000);
+    // The page gives the server 10 seconds again.
+    await by(ready).waitFor({ timeout: 12_000 }).catch(() => {});
   }
 }
 

@@ -3,6 +3,7 @@ import type { FormEvent, KeyboardEvent, ReactNode, Ref } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, ArrowUp, Check, CircleAlert, Copy, Download, File, FileArchive, FileText, Folder, FolderInput, FolderOpen, FolderPlus, KeyRound, Link2, LockKeyhole, PackageOpen, Pencil, Plus, RefreshCw, Save, Search, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -44,7 +45,7 @@ import { keyName, useSiteSftp } from "@/websites/use-site-sftp";
 import { CopyFact } from "@/websites/CopyFact";
 import { SftpGuide } from "@/websites/SftpGuide";
 import { gitAnchor, SiteGit } from "@/websites/SiteGit";
-import { ActionMenu, BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
+import { ActionMenu, BusyButton, Outcome } from "./WebsitesPage";
 
 // One website's Files page: the hosting account's real home folder. Every
 // change runs on the server as the website's own user, so the account's

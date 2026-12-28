@@ -91,8 +91,11 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   // (a website's state before its Suspend): its answer is dropped and the
   // read starts again, so the screen never goes back to it.
   const replaced = useRef(0);
+  // Presses of "Try again" whose read has not ended yet (retry's promises).
+  const waiting = useRef<(() => void)[]>([]);
   useEffect(() => {
-    if (!enabled) return;
+    const settle = () => { for (const done of waiting.current.splice(0)) done(); };
+    if (!enabled) { settle(); return; }
     let live = true;
     const controller = new AbortController();
     const asOf = replaced.current;
@@ -107,11 +110,11 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
     loader.current(controller.signal).then(
       (value) => {
         if (!acceptRead()) return;
-        setData(value); setProblem(undefined); setLoadedAt(new Date()); setLoading(false);
+        setData(value); setProblem(undefined); setLoadedAt(new Date()); setLoading(false); settle();
       },
       (error: unknown) => {
         if (!acceptRead()) return;
-        setProblem(problemFrom(error, what, restricted.current, hostName.current)); setLoading(false);
+        setProblem(problemFrom(error, what, restricted.current, hostName.current)); setLoading(false); settle();
       },
     );
     return () => { live = false; controller.abort(); };
@@ -119,7 +122,13 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   useEffect(() => {
     if (pageId) setPageResource(pageId, { data, loading, error: problem?.what, loadedAt });
   }, [pageId, data, loading, problem, loadedAt, setPageResource]);
-  const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  // Settles when the read it starts has an answer or an error, so a
+  // ProblemAlert given it as onRetry shows that it is trying, and a second
+  // press does not start the read over.
+  const retry = useCallback(() => new Promise<void>((done) => {
+    waiting.current.push(done);
+    setAttempt((value) => value + 1);
+  }), []);
   // A local update supersedes an in-flight read but cannot confirm a failed
   // one. Only a full server answer replaces the read and clears its error.
   const updateData = useCallback((value: T) => { replaced.current += 1; setData(value); }, [setData]);

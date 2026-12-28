@@ -39,6 +39,7 @@ import { QueueReview, QueueRun } from "@/move/MoveQueue";
 import { useShell } from "@/shell/context";
 import type { MoveFrom } from "@/move-state";
 import { Explanation, TechnicalDetails } from "@/NewWebsite";
+import { BusyButton } from "@/websites/busy-button";
 
 // "Move a website here": where the website is now, then that kind of
 // move's steps (MoveFromCPanel below, MoveFromBackup, MoveFromServer), then
@@ -235,7 +236,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
         <SSHAddressFields id="move" host={host} port={port} onHost={setHost} onPort={setPort} touched={touched} />
         {problem && <ProblemBox problem={problem} />}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={Boolean(busy)} data-testid="move-connect">{connectLabel}</Button>
+          <BusyButton type="submit" busy={Boolean(busy)} busyLabel={connectLabel} data-testid="move-connect">{connectLabel}</BusyButton>
           <Button type="button" variant="outline" onClick={() => switchWay("whm")}>Use the WHM login instead</Button>
           <Button type="button" variant="ghost" onClick={onBack}>Back</Button>
         </div>

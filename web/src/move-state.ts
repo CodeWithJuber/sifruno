@@ -14,6 +14,7 @@ import type { WebsiteJob } from "@/lib/wordpress-api";
 import { problemFrom } from "@/NewWebsite";
 import type { Problem } from "@/NewWebsite";
 import { useShell } from "@/shell/context";
+import { useRetry } from "@/hooks/use-retry";
 
 // The behaviour of "Move a website here", one hook per screen: what each
 // screen loads, polls and sends, and its busy, problem and result state.
@@ -44,12 +45,15 @@ export const acts = {
 function useMoveRun() {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState<Problem>();
-  const [retry, setRetry] = useState<() => void>();
-  const run = useCallback(async function step(act: MoveAct, work: () => Promise<void>) {
-    setBusy(act.doing); setProblem(undefined); setRetry(undefined);
-    try { await work(); } catch (error) { setProblem(problemFrom(error, act.failed)); setRetry(() => () => void step(act, work)); } finally { setBusy(""); }
-  }, []);
+  const [retry, setRetry] = useState<() => Promise<void>>();
   const clear = useCallback(() => { setProblem(undefined); setRetry(undefined); }, []);
+  const run = useCallback(async function step(act: MoveAct, work: () => Promise<void>, again = false): Promise<void> {
+    setBusy(act.doing);
+    // Run again from the problem, that stays until this has ended, and with
+    // it the button that was pressed.
+    if (!again) clear();
+    try { await work(); if (again) clear(); } catch (error) { setProblem(problemFrom(error, act.failed)); setRetry(() => () => step(act, work, true)); } finally { setBusy(""); }
+  }, [clear]);
   return { busy, problem, retry, run, clear };
 }
 
@@ -370,9 +374,9 @@ export function useMoveJob(jobId: string, enabled: boolean) {
   const { revision } = useShell();
   const [job, setJob] = useState<WebsiteJob>();
   const [problem, setProblem] = useState<Problem>();
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, retry, settle } = useRetry();
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) { settle(); return; }
     let live = true;
     let timer: number | undefined;
     const controller = new AbortController();
@@ -380,22 +384,22 @@ export function useMoveJob(jobId: string, enabled: boolean) {
       try {
         const next = await getMigrationJob(jobId, { signal: controller.signal });
         if (!live) return;
-        setJob(next); setProblem(undefined);
+        setJob(next); setProblem(undefined); settle();
         if (busyJob(next)) timer = window.setTimeout(() => void poll(), 2000);
       } catch (error) {
         if (!live) return;
         const found = problemFrom(error, "The move's progress could not be loaded.");
-        setProblem(found);
+        setProblem(found); settle();
         if (found.status === 0 || found.status >= 500) timer = window.setTimeout(() => void poll(), 5000);
       }
     };
     void poll();
     return () => { live = false; window.clearTimeout(timer); controller.abort(); };
-  }, [enabled, jobId, revision, attempt]);
+  }, [enabled, jobId, revision, attempt, settle]);
   return {
     job, problem,
-    reload: () => setAttempt((n) => n + 1),
-    setJob: (next: WebsiteJob) => { setJob(next); if (busyJob(next)) setAttempt((n) => n + 1); },
+    reload: retry,
+    setJob: (next: WebsiteJob) => { setJob(next); if (busyJob(next)) void retry(); },
   };
 }
 
@@ -580,19 +584,21 @@ export function useMoveQueue() {
     return () => { live = false; window.clearTimeout(timer); controller.abort(); };
   }, [jobIds]);
 
-  const startNext = useCallback((q: MoveQueue, open: MigrationSource, list: SourceAccount[]) => {
+  // again: from the refusal's "Try again", which stays until the answer.
+  const startNext = useCallback((q: MoveQueue, open: MigrationSource, list: SourceAccount[], again = false): Promise<void> => {
     const index = nextIndex(q);
-    if (index < 0) return;
+    if (index < 0) return Promise.resolve();
     const item = q.items[index];
     const checked = checkBeforeStart(item, list);
-    if ("skip" in checked) { update((x) => ({ ...x, items: x.items.map((i, k) => k === index ? { ...i, state: "skipped", why: checked.skip } : i) })); return; }
+    if ("skip" in checked) { update((x) => ({ ...x, items: x.items.map((i, k) => k === index ? { ...i, state: "skipped", why: checked.skip } : i) })); setRefused(undefined); return Promise.resolve(); }
     startingOn.current = open.id;
-    setRefused(undefined); setDropped(undefined);
-    void run(acts.next, async () => {
+    if (!again) setRefused(undefined);
+    setDropped(undefined);
+    return run(acts.next, async () => {
       try {
         const job = await startMigration(open.id, item.user, checked.php ? { php: checked.php } : {});
         // The move owns the connection now and ends it when it finishes.
-        setSource(undefined);
+        setSource(undefined); setRefused(undefined);
         setJobs((all) => ({ ...all, [job.id]: job }));
         update((x) => ({ ...x, items: x.items.map((i, k) => k === index ? { ...i, job: job.id } : i) }));
       } catch (error) {
@@ -600,11 +606,11 @@ export function useMoveQueue() {
         const kind = refusalOf(error);
         // After Stop, a start that did not happen is not offered again;
         // the driver ends its connection (no move took it).
-        if (stopping.current) return;
-        if (kind === "busy") { setSlotWait(true); return; }
+        if (stopping.current) { setRefused(undefined); return; }
+        if (kind === "busy") { setRefused(undefined); setSlotWait(true); return; }
         if (kind === "ended" || kind === "login") {
           // The connection is dead: drop it and ask for the WHM login again.
-          setSource(undefined);
+          setSource(undefined); setRefused(undefined);
           if (kind === "login") void cancelSource(open.id).catch(() => undefined);
           setDropped(droppedConnection(kind, found.technical));
           return;
@@ -626,11 +632,14 @@ export function useMoveQueue() {
   // the WHM login. With nothing left, an unused connection is ended.
   // Only the tab that drives the list starts its moves; signing in to WHM
   // in a tab makes it the driver. Any tab may show the login form.
-  const ask: QueueAsk = !queue || refused || busy || startingOn.current || slotWait || readProblem?.status === 401 ? undefined
+  // The form or the key it asks for stays while its own button runs.
+  const ask: QueueAsk = !queue || refused || busy === acts.next.doing || startingOn.current || slotWait || readProblem?.status === 401 ? undefined
     : runningIndex(queue, jobs) >= 0 || queue.items.some((i) => i.job && !jobs[i.job]) || nextIndex(queue) < 0 ? undefined
     : offered ? "confirm" : source && driving ? undefined : "login";
+  // A refusal holds the list only while an account waits: Stop in another tab
+  // leaves none, and then the connection is still to be ended here.
   useEffect(() => {
-    if (!queue || refused || busy || startingOn.current || slotWait) return;
+    if (!queue || refused && nextIndex(queue) >= 0 || busy || startingOn.current || slotWait) return;
     // Another tab took the list over: a connection no move uses is ended.
     if (!driving) { if (source) { const id = source.id; setSource(undefined); void cancelSource(id).catch(() => undefined); } return; }
     if (runningIndex(queue, jobs) >= 0 || queue.items.some((i) => i.job && !jobs[i.job])) return;
@@ -638,7 +647,7 @@ export function useMoveQueue() {
       if (source) { const id = source.id; setSource(undefined); void cancelSource(id).catch(() => undefined); }
       return;
     }
-    if (source) startNext(queue, source, accounts);
+    if (source) void startNext(queue, source, accounts);
   }, [queue, jobs, refused, busy, slotWait, driving, source, accounts, startNext]);
 
   return {
@@ -646,6 +655,7 @@ export function useMoveQueue() {
     begin: (seed: QueueSeed) => {
       trusted.current = seed.place.tls_fingerprint;
       stopping.current = false;
+      setRefused(undefined);
       setConfirmedKey(seed.source.pinned_fingerprint);
       setAccounts(seed.accounts); setSource(seed.source); setJobs({});
       save({ host: seed.source.host, address: seed.place.address.trim(), ssh_port: seed.place.ssh_port, started: new Date().toISOString(), stopping: false, items: seed.items, driver: thisTab });
@@ -689,7 +699,8 @@ export function useMoveQueue() {
     },
     // The server refused a start: try the same account again, or leave it
     // out and go on with the next one on the same connection.
-    retryStart: () => setRefused(undefined),
+    // Without the connection, the page asks for the WHM login.
+    retryStart: async () => { if (queue && source && driving) await startNext(queue, source, accounts, true); else setRefused(undefined); },
     leaveOut: () => {
       const why = refused ? [refused.what, refused.why].filter(Boolean).join(" ") : "";
       setRefused(undefined);

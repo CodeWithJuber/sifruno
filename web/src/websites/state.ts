@@ -3,6 +3,7 @@ import type { Problem } from "@/components/problem-alert";
 import { hostLabel, hostNameOf, serverWordsForCustomer } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import type { PageId } from "@/shell/pages";
+import { useRetry } from "@/hooks/use-retry";
 
 // The behaviour every screen of a website shares: one read of the server
 // that the shell's refresh repeats, one change at a time with its busy state,
@@ -83,7 +84,8 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   const [problem, setProblem] = useState<Problem>();
   const [loading, setLoading] = useState(enabled);
   const [loadedAt, setLoadedAt] = useState<Date>();
-  const [attempt, setAttempt] = useState(0);
+  // retry settles when the read it starts has an answer or an error.
+  const { attempt, retry, settle } = useRetry();
   const loader = useRef(load);
   loader.current = load;
   // How many changes' answers this screen has taken. A read that
@@ -91,10 +93,7 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
   // (a website's state before its Suspend): its answer is dropped and the
   // read starts again, so the screen never goes back to it.
   const replaced = useRef(0);
-  // Presses of "Try again" whose read has not ended yet (retry's promises).
-  const waiting = useRef<(() => void)[]>([]);
   useEffect(() => {
-    const settle = () => { for (const done of waiting.current.splice(0)) done(); };
     if (!enabled) { settle(); return; }
     let live = true;
     const controller = new AbortController();
@@ -103,7 +102,7 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
       if (!live) return false;
       if (replaced.current === asOf) return true;
       // A superseded error is as stale as a superseded result.
-      setAttempt((n) => n + 1);
+      void retry();
       return false;
     };
     setLoading(true);
@@ -118,17 +117,10 @@ export function useRead<T>(pageId: PageId | undefined, load: (signal: AbortSigna
       },
     );
     return () => { live = false; controller.abort(); };
-  }, [revision, attempt, what, enabled, setData]);
+  }, [revision, attempt, what, enabled, setData, retry, settle]);
   useEffect(() => {
     if (pageId) setPageResource(pageId, { data, loading, error: problem?.what, loadedAt });
   }, [pageId, data, loading, problem, loadedAt, setPageResource]);
-  // Settles when the read it starts has an answer or an error, so a
-  // ProblemAlert given it as onRetry shows that it is trying, and a second
-  // press does not start the read over.
-  const retry = useCallback(() => new Promise<void>((done) => {
-    waiting.current.push(done);
-    setAttempt((value) => value + 1);
-  }), []);
   // A local update supersedes an in-flight read but cannot confirm a failed
   // one. Only a full server answer replaces the read and clears its error.
   const updateData = useCallback((value: T) => { replaced.current += 1; setData(value); }, [setData]);
@@ -200,8 +192,10 @@ export function useChange<Name extends string>(announcer?: Announcer) {
     }
   }, [announcer]);
   const reset = useCallback(() => { setFailure(undefined); setNotice(""); setLast(undefined); }, []);
+  // Clears that failure, and not one that came since.
+  const forget = useCallback((was: { name: Name; problem: Problem }) => setFailure((now) => now === was ? undefined : now), []);
   const failed = (name: Name) => failure?.name === name ? failure.problem : undefined;
   // The notice of a change, when it was the last one to work.
   const said = (name: Name | ((last: Name) => boolean)) => last !== undefined && (typeof name === "function" ? name(last) : last === name) ? notice : "";
-  return { busy, failure, failed, notice, last, said, run, reset };
+  return { busy, failure, failed, notice, last, said, run, reset, forget };
 }

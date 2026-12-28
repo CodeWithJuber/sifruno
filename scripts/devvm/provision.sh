@@ -9,6 +9,8 @@
 #   SIFRUNO_INSTALL_START=1  let the installer enable and start the two
 #                            Sifruno units. Off by default, because the
 #                            proofs start their own broker and panel.
+#
+# Its arguments go to install.sh, such as --dns or --email.
 set -euo pipefail
 
 log() { printf '== %s %s\n' "$(date -u +%FT%TZ)" "$*"; }
@@ -53,9 +55,9 @@ fi
 # OpenLiteSpeed's include, WP-CLI, MariaDB's admin option file, the ACME
 # folder, the programs, hostsetup and the two units.
 if [ "${SIFRUNO_INSTALL_START:-0}" = 1 ]; then
-  bash "$release_dir/install.sh"
+  bash "$release_dir/install.sh" "$@"
 else
-  bash "$release_dir/install.sh" --no-start
+  bash "$release_dir/install.sh" --no-start "$@"
 fi
 
 # Everything below is for the proofs only. A real server gets none of it.

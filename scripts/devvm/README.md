@@ -99,6 +99,8 @@ For the proofs only, `provision.sh` then:
 scripts/devvm/fresh-install-test.sh --destroy-vm
 ```
 
+With `--services` after the flag it installs with `--dns`, `--email` and `--containers`, and also looks at PowerDNS, the mail server's ports, webmail's sign-in page and Podman.
+
 It leaves both units running. The proofs start their own broker on the same socket, so turn the units off before a proof:
 
 ```bash

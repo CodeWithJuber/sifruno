@@ -15,13 +15,15 @@ REPO="$(cd "$HERE/../.." && pwd)"
 OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 RELEASE="${SIFRUNO_RELEASE:-}"
 
-if [ $# -ne 1 ] || { [ "$1" != --destroy-vm ] && [ "$1" != --existing-host ]; }; then
+if { [ $# -ne 1 ] && { [ $# -ne 2 ] || [ "$2" != --services ]; }; } || { [ "$1" != --destroy-vm ] && [ "$1" != --existing-host ]; }; then
   cat >&2 <<'USAGE'
-usage: fresh-install-test.sh --destroy-vm | --existing-host
+usage: fresh-install-test.sh --destroy-vm | --existing-host [--services]
   --destroy-vm deletes the dev VM's disks (vm.sh destroy) and builds a new
   VM, so the flag is required. --existing-host installs on the host the
   ports file names (VM_HOST, see vm.sh), which must be a new, throwaway
-  AlmaLinux 9 server: it is changed for good. Builds the release first with
+  AlmaLinux 9 server: it is changed for good. --services installs DNS,
+  email with webmail and containers too, under documentation names and
+  addresses, and looks at them. Builds the release first with
   scripts/install/build-release.sh; set SIFRUNO_RELEASE to a tarball that
   has its .sha256 beside it to test that one instead.
 USAGE
@@ -39,6 +41,9 @@ fi
 
 vm() { "$HERE/vm.sh" "$@"; }
 MODE="$1"
+# What install.sh gets; no name or address in it is a real one.
+options=""
+[ "${2:-}" != --services ] || options="--public-ip 203.0.113.10 --dns --dns-ns1 ns1.example.test --dns-ns2 ns2.example.test --email --mail-host mail.example.test --containers"
 # new_vm makes the local VM again; an existing host is used as it is.
 new_vm() {
   if [ "$MODE" = --existing-host ]; then
@@ -49,7 +54,7 @@ new_vm() {
 }
 
 smoke() {
-  vm ssh 'bash -s' <<'GUEST'
+  vm ssh "OPTIONS='$options' bash -s" <<'GUEST'
 set -uo pipefail
 fails=0
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -79,6 +84,16 @@ ps -o label=,user=,comm= -p "$(main_pid sifruno-broker.service)" -p "$(main_pid 
 ls -Z /usr/local/lib/sifruno/bin 2>&1 | sed 's/^/    /'
 check "the programs have the SELinux type bin_t" test "$(stat -c %C /usr/local/lib/sifruno/bin/hostbroker | cut -d: -f3)" = bin_t
 check "the broker runs as unconfined_service_t, not systemd's init_t" test "$(ps -o label= -p "$(main_pid sifruno-broker.service)" | cut -d: -f3)" = unconfined_service_t
+if [ -n "$OPTIONS" ]; then
+  echo "## DNS, email, webmail and containers"
+  check "PowerDNS and the mail server run and start at boot" bash -c 'systemctl is-active --quiet pdns stalwart && systemctl is-enabled --quiet pdns stalwart'
+  check "PowerDNS listens for questions on port 53" bash -c 'ss -Hlnu "sport = :53" | grep -q . && ss -Hlnt "sport = :53" | grep -q .'
+  for port in 25 465 587 993; do
+    check "the mail server listens on port $port" bash -c 'ss -Hlnt "sport = :$0" | grep -q .' "$port"
+  done
+  check "webmail's sign-in page opens at the mail server's name, with its certificate" bash -c 'curl -q --noproxy "*" -fsS --max-time 60 --cacert /etc/stalwart/tls/mail.pem --resolve mail.example.test:443:127.0.0.1 https://mail.example.test/ | grep -q rcmlogin'
+  check "Podman is there" podman --version
+fi
 echo "## An account made through the installed panel and broker"
 # Every earlier proof ran its own broker; this one asks the installed
 # units, the way the wizard does, and removes what it made.
@@ -112,13 +127,14 @@ else
 fi
 
 echo "## A second run of the installer changes nothing"
-second="$(bash /root/sifruno-release/sifruno-linux-amd64/install.sh 2>&1)"
+# shellcheck disable=SC2086 # the options are words
+second="$(bash /root/sifruno-release/sifruno-linux-amd64/install.sh $OPTIONS 2>&1)"
 second_status=$?
 printf '%s\n' "$second" | sed 's/^/  | /'
 check "the second run succeeds" test "$second_status" -eq 0
 check "it reports that nothing changed" grep -qx 'Changed in this run: nothing' <<<"$second"
 if [ "$firewalld_runs" = yes ]; then
-  check "it finds http and https open in firewalld and changes nothing there" grep -qx "firewalld already admits http and https in zone $zone; nothing changed" <<<"$second"
+  check "it finds http and https open in firewalld and changes nothing there" grep -qE "^firewalld already admits http(, | and )https.* in zone $zone; nothing changed$" <<<"$second"
 else
   check "it says firewalld does not run and opens nothing" grep -qx 'firewalld does not run here: no port was opened, and firewalld was not started' <<<"$second"
   check "firewalld is still not running" bash -c '! systemctl is-active --quiet firewalld'
@@ -140,12 +156,12 @@ run() {
     vm put "$RELEASE" /root/sifruno-linux-amd64.tar.gz &&
     vm put "$RELEASE.sha256" /root/sifruno-linux-amd64.tar.gz.sha256 &&
     vm put "$HERE/provision.sh" /root/provision.sh &&
-    vm ssh 'SIFRUNO_INSTALL_START=1 bash /root/provision.sh' </dev/null &&
+    vm ssh "SIFRUNO_INSTALL_START=1 bash /root/provision.sh $options" </dev/null &&
     smoke
 }
 
 mkdir -p "$OUT"
-transcript="$OUT/fresh-install-$(date -u +%Y%m%dT%H%M%SZ).txt"
+transcript="$OUT/fresh-install${options:+-services}-$(date -u +%Y%m%dT%H%M%SZ).txt"
 status=0
 run 2>&1 | tee "$transcript" || status=$?
 echo "Transcript: $transcript"

@@ -177,9 +177,10 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/sitefiles`, `gitauto` | The file helper, with Git; automatic deploys |
 | `internal/siteterminal`, `termwire` | Open terminals and their switch; the frames between browser, panel and broker |
 | `internal/sitebackups`, `panelstate` | When backups run; the copy of the panel's state |
-| `internal/cpsource`, `whmsource`, `cpmove`, `sitesource`, `sitemodel`, `migrateverify`, `keyinstall` | Moves: reading a cPanel server, its WHM, a backup file, another Linux server; the model they share; the comparison before the switch; the move's key |
+| `internal/cpsource`, `whmsource`, `cpmove`, `dabackup`, `cyberbackup`, `sitesource`, `sitemodel`, `migrateverify`, `keyinstall` | Moves: reading a cPanel server, its WHM, a cPanel, DirectAdmin or CyberPanel backup file, another Linux server; the model they share; the comparison before the switch; the move's key |
 | `internal/mailmove`, `mailcopy`, `rsynclist` | Moving old mail |
-| `internal/zonefile` | Reading a DNS zone file |
+| `internal/zonefile`, `dnssecond` | Reading a DNS zone file; asking the second name server whether it has the current zones |
+| `internal/servers` | Asking your other Sifruno servers for what the **Servers** page shows |
 | `internal/alerts`, `outmail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the rule for which addresses the panel may connect to; the activity record |
 | `internal/aihelp`, `aiauto`, `logclean` | AI help: its settings, the connection to the chosen service and the form of a suggested change; the record of where it raises PHP limits by itself, which log lines are new and how often it may; taking secrets, addresses and names out of log lines |
 | `internal/plans`, `phplimits`, `hostcontact`, `suspendnote`, `siteuse`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; suspend reasons; CPU and memory; the server's readings |

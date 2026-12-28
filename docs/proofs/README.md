@@ -29,6 +29,8 @@ The plan's Phase 0 gate asks how many slices run on a real VM each week, so that
 
 That is 25 slices in 4 days. Four UI slices on 2026-11-25 (Home/Server/Security, Hosting accounts/Backups, Static sites/tour, File Manager) ran the real panel in a browser without a VM and are not counted.
 
+The count stops there. The slices since then are below, each with its date.
+
 What this count does not show: a whole week (the work so far spans 4 days), and the line-by-line human review the plan requires for the broker, login, permissions, credentials and migration code. On 2026-11-25, 158 commits were marked for that review.
 
 ## Phase 1: panel shell
@@ -729,6 +731,8 @@ Run 2026-12-25 with `scripts/devvm/proof.sh update-rollback` on the dev VM (Alma
 
 Run again 2026-12-27 with the published 0.9.0 installed and a build of `8eec872`, which has the broker's change that a restore empties the website's page cache: the update, going back to 0.9.0 and going forward again. 39 checks passed, none failed: [from-0.9.0.txt](update-rollback-vm/from-0.9.0.txt). Three earlier runs that day are not counted. In one, Apache from another proof stood on the panel's port, so the panel could not start; in one, the installed release had been broken on purpose by the first; and one failed a check that counted the kept releases wrongly on a server that had more than three.
 
+Run again 2026-12-28 with the published 0.9.0 and the published 0.9.1. 39 checks passed, none failed: [published-0.9.1.txt](update-rollback-vm/published-0.9.1.txt).
+
 Not run: a restore onto another server, and a server with websites under load.
 
 ## An admin who lost the sign-in, on the dev VM
@@ -1004,6 +1008,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh update-release` on a new AlmaLinux 9
 
 Run again 2026-12-27 on another new VM, with the published files of 0.8.0 and 0.9.0. The update took 1 minute 16 seconds, and a visitor's 166 requests meanwhile were all answered. The sign-ins, the token and both websites were as before after the update, after going back to 0.8.0, and after going forward again. 65 checks passed, none failed: [transcript](update-release-vm/transcript-0.9.0.txt).
 
+Run again 2026-12-28 on another new VM, with the published files of 0.9.0 and 0.9.1. The update took 1 minute 16 seconds, and a visitor's 128 requests meanwhile were all answered. The sign-ins, the token and both websites were as before after the update, after going back to 0.9.0, and after going forward again. 65 checks passed, none failed: [transcript](update-release-vm/transcript-0.9.1.txt). An earlier start that day stopped in the installer of 0.9.0, before Sifruno was there: the new VM did not yet trust the certificate authority of the cloud's own proxy.
+
+The same day a browser did it on the Updates page of another 0.9.0 server, with no website on it. The page [offered 0.9.1](update-release-vm/1280-available.webp), [asked first](update-release-vm/1280-question.webp), [followed the update](update-release-vm/1280-restarting.webp) through the panel's restarts and said after 88 seconds, without a reload, that [0.9.1 is installed](update-release-vm/1280-installed.webp). After a reload the admin was still signed in. One check failed at first: the cloud's addresses are shared, and the new panel met GitHub's hourly limit when it asked for the latest release again, so the page said that and not "up to date". Once GitHub answered it said [up to date](update-release-vm/1280-up-to-date.webp): [transcript](update-release-vm/browser-0.9.1.txt). Three other runs are not in it, and none reached a fault of the panel: in one the script used a sign-in code twice, in one it never pressed **Check again**, and in one it waited for a box that the page does not show right after an update.
+
 Not run: an update from a release older than 0.4.0, and one on a server with DNS, email or containers on it.
 
 ## phpMyAdmin for customers, on the dev VM
@@ -1123,3 +1131,49 @@ Two runs before this one failed. In the first, a check read the audit log with a
 Not run: a browser other than Chromium, mail to or from the internet, a certificate from Let's Encrypt, a change to a newer Roundcube (tests cover it with a small stand-in), and a full day of tries.
 
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.
+
+## Folders with notes of their own
+
+These were not on this page until 2026-12-28. Each has a README that says what ran, where, and what did not. Most are browser runs with a stand-in for the server, from before the same screens ran on the dev VM; none of them counts under [Pace](#pace).
+
+| About | What it shows |
+| --- | --- |
+| Websites | [When certificates are not set up, and a customer's changed folder](cert-off-followups/README.md) |
+| Websites | [Certificate and email warnings on a website](ux-site-warnings/README.md) |
+| Websites | [PHP settings on a website's page](ux-php-settings/README.md) |
+| Websites | [Finding a website's settings, problems and tools](ux-findability/README.md) |
+| Websites | [The DNS zone on Domains and SSL, before it ran on the dev VM](dns-panel/README.md) |
+| Websites | [The DNS help says that websites are served over IPv4 only](dns-aaaa-advice/README.md) |
+| Certificates | [Renewal of a served website, of the main domain alone, and after a resume](cert-renewal-fixes/README.md) |
+| Certificates | [Resume on Hosting accounts, and an alias left out for a day](cert-renewal-followups/README.md) |
+| Files | [Copy to](files-copy/README.md) |
+| Files | [Extract an archive](files-extract/README.md) |
+| Files | [The file helper made stricter](files-hardening/README.md) |
+| Files | [The SFTP guide in an admin's words](sftp-guide-admin-words/README.md) |
+| Backups | [The Backups page names only the websites the nightly backup takes](backups-list-state/README.md) |
+| Backups | [A website that waits for its first nightly backup](backups-first-night/README.md) |
+| Backups | [Each website's last backup](ux-backup-status/README.md) |
+| Backups | [Home names old and missing backups, and a certificate that was not renewed](ux-home-followups/README.md) |
+| Moves | [Recent moves, and a website that is being moved in](ux-moves-list/README.md) |
+| Moves | [A move's page offers only what can still apply](move-page-followups/README.md) |
+| Moves | [A cutover action is not lost to the move's own save](move-ready-race/README.md) |
+| Moves | [A moved website keeps its mark, however old its move](websites-move-field/README.md) |
+| This panel | [The Updates page and Update now](updates/README.md) |
+| This panel | [A development build is not offered an older release](updates-dev-build/README.md) |
+| This panel | [Settings, Panel address](panel-address/README.md) |
+| This panel | [What an API token may do](token-scopes/README.md) |
+| This panel | [Reads on the server itself need a sign-in](loopback-reads/README.md) |
+| This panel | [A test that runs as root leaves no Linux user behind](root-test-cleanup/README.md) |
+| The UX audit | [What needs attention, said plainly](ux-attention/README.md) |
+| The UX audit | [A customer's first day](ux-first-day/README.md) |
+| The UX audit | [A customer's own account](ux-own-account/README.md) |
+| The UX audit | [A customer's own Home](ux-flows-a/u01-customer-home/README.md), [find a website or a customer](ux-flows-a/u02-admin-lists/README.md), [one website's page](ux-flows-a/u03-website-page/README.md) |
+| The UX audit | [The sidebar and its search](ux-nav-search/u01-admin-nav/README.md), [a customer's tools](ux-nav-search/u02-customer-tools/README.md), [a move's page](ux-nav-search/u03-move-page/README.md) |
+| The UX audit | [A website's limits](ux-admin-jobs/u01-site-limits/README.md), [New customer](ux-admin-jobs/u02-new-customer/README.md), [actions from a website's row](ux-admin-jobs/u03-row-actions/README.md) |
+| The UX audit | [Delete website](ux-customer-jobs/u01-delete-website/README.md), [suspend all of a customer's websites](ux-customer-jobs/u02-customer-websites/README.md), [move several websites](ux-customer-jobs/u03-move-several/README.md) |
+| The UX audit | [The Email page where the server hosts no email](ux-customer-help/u01-email-page/README.md), [the SFTP guide](ux-customer-help/u02-sftp-guide/README.md), [Close customer](ux-customer-help/u03-close-customer/README.md) |
+| The UX audit | [Switch website](ux-daily-tools/u01-website-switcher/README.md), [find and move files](ux-daily-tools/u02-files-find-move/README.md), [your business](ux-daily-tools/u03-your-host/README.md) |
+| The UX audit | [Alerts to a webhook](ux-alerts/u01-alerts/README.md), [ask your host to restore](ux-alerts/u02-restore-request/README.md), [several files at once](ux-alerts/u03-files-several/README.md) |
+| The UX audit | [A suspension's reason](ux-activity/u01-suspend-reason/README.md), [what needs attention on the admin's Home](ux-activity/u02-home-attention/README.md), [Activity](ux-activity/u03-activity-log/README.md) |
+| The UX audit | [Point a domain at this server](ux-plain-words/u01-point-domain/README.md), [the panel's words](ux-plain-words/u02-panel-words/README.md), [the server's words](ux-plain-words/u03-server-words/README.md) |
+| The UX audit | [The follow-ups' transcript](ux-followups/transcript.txt), with its pictures beside it |

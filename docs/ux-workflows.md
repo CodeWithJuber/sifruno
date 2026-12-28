@@ -1,6 +1,6 @@
 # Workflows for the two roles: Admin and Customer
 
-Proposed on 2026-12-08 and mostly built since; checked against the code on 2026-12-26. This is about what each role can do, in what order, and in which words. It is not a visual redesign: the design system stays as [DESIGN.md](../DESIGN.md) and [design-system.md](design-system.md) describe it.
+Proposed on 2026-12-08 and mostly built since; checked against the code on 2026-12-28. This is about what each role can do, in what order, and in which words. It is not a visual redesign: the design system stays as [DESIGN.md](../DESIGN.md) and [design-system.md](design-system.md) describe it.
 
 Sifruno has two roles. The **Admin** runs the server, as a WHM user does. The **Customer** has websites on it, as a cPanel user does. A **Reseller** is a Customer with customers of its own, and a **Person** signs in beside the Customer that added them ([GLOSSARY.md](../GLOSSARY.md)). Three audits read every job each role does today, compared it with cPanel/WHM's public documentation and with Plesk, DirectAdmin, HestiaCP, CloudPanel, CyberPanel and Enhance, and proposed changes:
 
@@ -18,7 +18,7 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 4. **A Customer cannot ask for more** disk, a mailbox allowance or a PHP version from inside the panel. It reads who its host is and how to reach them.
 5. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
 6. **A Customer cannot update WordPress from the panel.** "Check for updates" and "Update all" are the Admin's; WordPress's own admin pages still do it.
-7. **Nobody hears of a failed cron job, or of a mail or DNS server that stopped**: alerts watch the web server, MariaDB and the broker. Logs show their last lines without statistics.
+7. **Nobody hears of a failed cron job.** Alerts watch the server's own programs, among them the web, database, DNS and mail server, not what a website runs. Logs show their last lines without statistics.
 8. **SFTP takes keys only**, no password.
 
 ## Fixed since
@@ -68,9 +68,10 @@ Websites and customers
 Server
   Backups
   Health
+  Servers     your other Sifruno servers; in the menu once there is one, before that from Settings
 This panel
   Security    Admins, API tokens
-  Settings    your business, the panel's address, alerts, what customers may change
+  Settings    your business, the panel's address, alerts, what customers may change, terminals, AI help
   Updates
 More          Activity, Hosting accounts, Static sites (old), Static site backups (old)
 Account       at the foot
@@ -84,6 +85,12 @@ Account       at the foot
 | Give more disk or memory | The website's Settings, Limits and Disk space; or another plan |
 | Help a customer | View as customer, from Customers or the website's page |
 | Close a customer | Customers > the row's menu > Close customer: keep or delete each website, a last backup, one typed confirmation, the login last |
+| Install Joomla or Nextcloud | New website > **Another app** |
+| Run an app in Node.js, Python or another language | A PHP website's **App in a container**: name its image. The server needs `install.sh --containers` first |
+| Look around as the website's own user | The website's **Terminal** tab, once **Terminals on websites** is on in Settings |
+| Find out why a website fails | The website's Logs, and **AI help** there once it is on in Settings: the Admin reads what is sent before it goes |
+| Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
+| See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
 | Who did that | More > Activity |
@@ -94,12 +101,12 @@ Account       at the foot
 Home        what needs your attention, your websites, your tools, your host
 Websites    the list; each opens the website's page
 Files       the file manager of the only website, or the last one used
-Email       mailboxes, where the server hosts email; where it does not, who to ask
+Email       mailboxes, forwarders, the catch-all and webmail, where the server hosts email; where it does not, who to ask
 Customers   only for a Reseller
 Account     password, authenticator app, passkeys, sessions, people who can sign in
 ```
 
-A website's page has its tabs for the rest: Domains and SSL (with the DNS records, when the zone is here), Files, Databases, Backups with a restore, Cron jobs, Logs, and Settings with PHP as far as the host allows.
+A website's page has its tabs for the rest: Domains and SSL (with the DNS records, when the zone is here), Files (with SFTP and deploy from Git), Databases, Backups with a restore, Cron jobs, Logs, and Settings with PHP as far as the host allows. There is no Terminal tab and no AI help for a Customer. Where the website runs an app in a container, the Customer sees whether it runs and its last lines; the Admin sets it up.
 
 Principles:
 

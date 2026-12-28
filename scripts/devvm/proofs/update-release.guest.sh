@@ -48,8 +48,9 @@ DIR="$(mktemp -d /root/update-release.XXXXXXXX)"
 trap 'kill "${watch:-}" "${watch_services:-}" 2>/dev/null; rm -rf -- "$DIR"' EXIT
 OPTIONS=(--no-firewall)
 # Documentation names and addresses: no mail and no question leaves the VM.
-[ -z "$SERVICES" ] || OPTIONS+=(--public-ip 203.0.113.10 --dns --dns-ns1 ns1.example.test --dns-ns2 ns2.example.test
-  --email --mail-host mail.example.test --containers)
+[ -z "$SERVICES" ] || OPTIONS+=(--public-ip 203.0.113.10 --dns --dns-ns1 ns1.example.test --dns-ns2 ns2.example.test --containers)
+EMAIL=()
+[ -z "$SERVICES" ] || EMAIL=(--email --mail-host mail.example.test)
 
 # panel.py talks to the panel as a browser on the server does. What the next
 # phase needs (passwords, secrets, the token) is in kept.json, root's alone,
@@ -461,8 +462,20 @@ if ! grep -q workerUser "$OLD_DIR/install.sh"; then
   echo 'excludepkgs=openlitespeed-1.9.6*' >>/etc/dnf/dnf.conf
   echo "  this release does not know OpenLiteSpeed 1.9.6: it gets the version before"
 fi
-bash "$OLD_DIR/install.sh" "${OPTIONS[@]}" >"$DIR/install.log" 2>&1
-status=$?
+# 0.6.0 to 0.9.1 set webmail up before the folder it needs, so on a new server
+# their --email works only once Sifruno is there.
+status=0
+if [ -n "$SERVICES" ] && [ "$(sed -n 's/^ *step ".*" \(step_acme\|step_webmail\)$/\1/p' "$OLD_DIR/install.sh" | head -n 1)" = step_webmail ]; then
+  echo "  this release cannot set up email on a new server: it is installed without, and then again with it"
+  bash "$OLD_DIR/install.sh" "${OPTIONS[@]}" >"$DIR/install.log" 2>&1
+  status=$?
+  check "install.sh ends well without --email" test "$status" -eq 0
+fi
+OPTIONS+=(${EMAIL[@]+"${EMAIL[@]}"})
+if [ "$status" -eq 0 ]; then
+  bash "$OLD_DIR/install.sh" "${OPTIONS[@]}" >"$DIR/install.log" 2>&1
+  status=$?
+fi
 check "install.sh ends well" test "$status" -eq 0
 [ "$status" -eq 0 ] || { tail -30 "$DIR/install.log"; exit 1; }
 OLD="$(version)"

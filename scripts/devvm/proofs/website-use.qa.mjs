@@ -324,7 +324,7 @@ try {
   }
   const domainHeading = a.page.getByRole("heading", { name: domain }).first();
   await domainHeading.waitFor({ timeout: 30_000 }).catch(() => {});
-  check("the server answers again: the page opens without another press", await domainHeading.isVisible() && await problem.count() === 0 && reads === 1, `${reads} reads`);
+  check("the server answers again: the page opens without another press", await domainHeading.isVisible() && await problem.count() === 0 && reads === 1, `${reads} reads; the page says: ${(await problem.innerText().catch(() => "nothing")).replaceAll("\n", " ").slice(0, 200)}`);
 
   step("8. A larger file goes up and comes back");
   // More than the panel lets one HTTP/2 request have under way.
@@ -333,6 +333,7 @@ try {
     for (let i = 0; i < size; i += 65536) crypto.getRandomValues(bytes.subarray(i, i + 65536));
     const sum = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].join(" ");
     const { csrf_token } = await (await fetch("/api/v1/session")).json();
+    performance.clearResourceTimings(); // the browser keeps 250, and this tab has been open a while
     const up = await fetch(`${files}/upload?path=big.bin&overwrite=false`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf_token }, body: bytes });
     const back = await fetch(`${files}/download?path=big.bin`);
     const over = performance.getEntriesByType("resource").filter((e) => /\/files\/(up|down)load/.test(e.name)).map((e) => e.nextHopProtocol);

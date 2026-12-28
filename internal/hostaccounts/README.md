@@ -1392,6 +1392,9 @@ database would not.
   not. In a test outside the VM, with 3.0.1, the download of WordPress 7.2
   and a `core update` to 7.1 each worked with 64M, and that update failed
   with 48M.
+- WP-CLI 3 unpacks WordPress with PHP's zip extension, where 2.12.0 did
+  without it. Every PHP version that the installer or the broker puts on the
+  server has it (`lsphpXY-zip`).
 - It runs with the site's own LSPHP CLI, as the account's user: its UID and
   GID, no group but its own (the broker admits only an account that is in
   no group), a clean environment, in public_html. So the install can write

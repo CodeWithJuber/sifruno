@@ -46,15 +46,17 @@ function useMoveRun() {
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState<Problem>();
   const [retry, setRetry] = useState<() => Promise<void>>();
-  const clear = useCallback(() => { setProblem(undefined); setRetry(undefined); }, []);
+  // Whether it was opening a move again that failed, and may still work.
+  const [unopened, setUnopened] = useState(false);
+  const clear = useCallback(() => { setProblem(undefined); setRetry(undefined); setUnopened(false); }, []);
   const run = useCallback(async function step(act: MoveAct, work: () => Promise<void>, again = false): Promise<void> {
     setBusy(act.doing);
     // Run again from the problem, that stays until this has ended, and with
     // it the button that was pressed.
     if (!again) clear();
-    try { await work(); if (again) clear(); } catch (error) { setProblem(problemFrom(error, act.failed)); setRetry(() => () => step(act, work, true)); } finally { setBusy(""); }
+    try { await work(); if (again) clear(); } catch (error) { setProblem(problemFrom(error, act.failed)); setRetry(() => () => step(act, work, true)); setUnopened(act === acts.resume && !connectionOver(error)); } finally { setBusy(""); }
   }, [clear]);
-  return { busy, problem, retry, run, clear };
+  return { busy, problem, retry, reopen: unopened ? retry : undefined, run, clear };
 }
 
 // ---- Where the move is, in the address ------------------------------------------
@@ -92,7 +94,7 @@ export type CPanelStage = "connect" | "confirm" | "signin" | "choose";
 // restart, the connection stays and the person signs in again (signin).
 export function useCPanelMove(resumeId: string | undefined) {
   const navigate = useNavigate();
-  const { busy, problem, retry, run, clear } = useMoveRun();
+  const { busy, problem, retry, reopen, run, clear } = useMoveRun();
   const [way, setWay] = useState<CPanelWay>("whm");
   const [stage, setStage] = useState<CPanelStage>("connect");
   const [certificate, setCertificate] = useState<WHMCertificate>();
@@ -158,7 +160,7 @@ export function useCPanelMove(resumeId: string | undefined) {
     });
   };
   return {
-    way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, plan, ended, busy, problem, retry,
+    way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, plan, ended, busy, problem, retry, reopen,
     setFingerprint, setPhp, setPlan,
     switchWay: (next: CPanelWay) => { setWay(next); clear(); setCertificate(undefined); },
     // Sends the WHM login once. A certificate this server does not trust

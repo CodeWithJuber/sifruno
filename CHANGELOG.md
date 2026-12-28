@@ -20,6 +20,9 @@
 - **A list of moves keeps the WHM login you typed.** When the old server did
   not answer, the form for the next website came back empty. It now stays, with
   what you typed, and says "Connecting…" while it tries.
+- **A move from a cPanel server that could not be opened again** offers "Try
+  again", as a move from another Linux server does. Before, the page only had
+  the empty form for a new connection.
 
 ## [0.9.3] - 2026-12-28
 

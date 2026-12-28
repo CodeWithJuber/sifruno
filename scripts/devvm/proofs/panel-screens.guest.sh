@@ -178,6 +178,14 @@ case "${1:-}" in
       log) journalctl -u sifruno-broker-proof --since "-10min" --no-pager | grep -m1 sifproofstray ;;
     esac
     ;;
+  broker)
+    # website-use: a broker that does not answer, as on a server that is too
+    # busy, and that goes on where it was.
+    case "$2" in
+      pause) pkill -STOP -x hostbroker ;;
+      resume) pkill -CONT -x hostbroker ;;
+    esac
+    ;;
   slice)
     # website-use: the panel's user reads what the kernel counted for one
     # website, and what runs in that slice. An unreadable file is said.

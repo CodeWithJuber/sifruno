@@ -82,7 +82,8 @@ async function shows(ready) {
     if (await part.isVisible()) return;
     console.log(`  ${oneLine(await page.getByRole("alert").first().innerText())} Pressing Try again.`);
     await again.click();
-    await page.waitForTimeout(5000);
+    // The page gives the server 10 seconds again.
+    await part.waitFor({ timeout: 12_000 }).catch(() => {});
   }
   await part.waitFor({ timeout: within(120_000) });
 }

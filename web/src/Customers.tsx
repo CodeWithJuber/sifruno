@@ -1013,8 +1013,8 @@ export function Customers({ mine }: { mine: boolean }) {
         <AlertTitle className="wrap-anywhere">{notice.text}</AlertTitle>
         {notice.unowned > 0 && <AlertDescription><Link to="/websites" search={{ customer: "none" }} className={inlineLink} data-testid="show-no-customer">Show websites with no customer</Link></AlertDescription>}
       </Alert>}
-      {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={model.reload} testId="customer-sites-problem" />}
-      {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={model.reload} testId="customers-problem" />}
+      {sitesProblem && <ProblemAlert problem={sitesProblem} onRetry={model.reload} retrying={model.loading} testId="customer-sites-problem" />}
+      {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={model.reload} retrying={model.loading} testId="customers-problem" />}
       {list && (list.items.length >= searchFromRows || searching) && <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Find a customer login" data-testid="logins-filter">
         <div className="relative min-w-0 grow basis-64">
           <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />

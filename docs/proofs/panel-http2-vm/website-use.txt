@@ -1,0 +1,88 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:37021 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Two websites, one with a customer
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl65767.proof.test is made
+PASS  the website other-cl65767.proof.test is made
+PASS  the website is limited to a quarter of a CPU and 256 MB
+PASS  burn.php is saved in the website
+PASS  hold.php is saved in the website
+PASS  fill.php is saved in the website
+PASS  the admin makes a login for the customer
+PASS  the admin signs in in a browser
+PASS  the customer's browser gets the panel's page and its files over HTTP/2
+PASS  the admin's browser gets the panel's page and its files over HTTP/2
+
+## 2. Before anything runs
+PASS  both websites are read and use next to no CPU
+PASS  the limits are beside the numbers
+
+## 3. A page burns CPU
+PASS  CPU use rises to the limit, the panel says it is held back, and the other website stays near zero
+PASS  it does not go far over the limit
+before: ActiveState=inactive subtree_control=cpu io memory pids cpu.max=25000 100000
+during: ActiveState=inactive subtree_control=cpu io memory pids cpu.max=25000 100000
+ssh_status 0
+after: ActiveState=inactive subtree_control=cpu io memory pids cpu.max=25000 100000
+PASS  an admin logs in over SSH while PHP is busy
+PASS  the website's slice keeps its CPU limit across the login
+PASS  the CPU limit still holds after the login
+readable cpu.stat
+readable memory.current
+readable memory.events
+readable memory.stat
+readable pids.current
+cpu.max 25000 100000
+process lsphp in /user.slice/user-20126.slice/litespeed-exec.scope
+process lsphp in /user.slice/user-20126.slice/litespeed-exec.scope
+swap_kib 0
+PASS  sifpanel reads every file the panel needs
+PASS  the kernel has the website's limit
+PASS  the page's PHP runs in the website's slice
+PASS  the admin's page says the CPU limit was reached, and what to do
+PASS  admin-held-back: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the list of websites marks that website and no other
+PASS  websites-list: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the customer's page says to ask the host
+PASS  customer-held-back: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the week has its numbers in a table
+PASS  customer-week: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the customer reads its own website's use
+PASS  another website's use is not found, as one that does not exist
+PASS  CPU use falls after the page ends
+
+## 4. A page holds memory
+PASS  memory in use rises by what the page holds, and the other website's does not
+PASS  memory in use falls after the page ends
+
+## 5. A page asks for more memory than the website may have
+PASS  the panel counts the process the kernel stopped
+PASS  the page says why and what to do
+PASS  admin-out-of-memory: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 6. A folder in /home that is no website's
+PASS  the panel lists the hosting accounts
+PASS  the panel names the folder that stops every change
+PASS  the broker's log names it too
+PASS  once it is gone, everything goes on
+
+## 7. The server does not answer, and "Try again" is pressed twice
+PASS  the page says it could not read the website, and offers to try again
+PASS  while it tries, the button shows it and keeps the focus
+PASS  a second press does not start the read over
+PASS  still no answer: the page says so and offers it again
+PASS  the server answers again: the page opens without another press
+
+## 8. A larger file goes up and comes back
+PASS  the customer uploads 12 MiB over HTTP/2 and downloads the same bytes
+PASS  no page reports a script error
+
+all checks passed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

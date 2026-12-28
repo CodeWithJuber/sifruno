@@ -20,6 +20,22 @@
   and updates would have stopped after `sifruno-rollback`, and for the minutes
   an update takes.
 
+### Fixed
+
+- **"Try again" shows that it is trying.** When a website's page could not be
+  read, the button looked the same after a press, and a second press started
+  the reading over, so on a busy server an impatient person waited longer. The
+  button now shows a spinner until there is an answer or an error, and a
+  second press does nothing. The same goes for most other lists and settings
+  that the panel reads.
+- **The panel no longer opens without its design now and then.** While the
+  panel has its own self-signed certificate, before Let's Encrypt or with an IP
+  address, Chrome opens a new connection for nearly every file of the page and
+  starts its style sheet over for each. Sometimes that was once too often:
+  Chrome gave up on it, and the page came up bare until it was loaded again.
+  The panel and phpMyAdmin now speak HTTP/2, which sends all files over one
+  connection. A program that speaks only HTTP/1.1 is answered as before.
+
 ## [0.9.2] - 2026-12-28
 
 One fix in the installer, for new servers that are to host email.

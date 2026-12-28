@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
 import { stateDone, stateFailed, rowProblemWhat } from "@/lib/website-rows";
 import { setWebsiteState } from "@/lib/websites-api";
@@ -6,7 +7,7 @@ import type { Website } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
 import { useAnnouncer, useChange } from "@/websites/state";
 import { useViewAsCustomer } from "@/websites/use-website";
-import { Outcome, ProblemAlert, ReasonWarning, SuspendDialog } from "@/WebsitesPage";
+import { Outcome, ReasonWarning, SuspendDialog } from "@/WebsitesPage";
 
 // What the search (Ctrl+K) was asked to do, run the way the buttons do it:
 // Suspend asks its question first (SuspendDialog), Resume and View as

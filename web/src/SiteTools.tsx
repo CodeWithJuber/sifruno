@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Clock, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -18,7 +19,7 @@ import { onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { useHostName, useRead } from "@/websites/state";
 import { useSiteCron } from "@/websites/use-site-cron";
-import { BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
+import { BusyButton, Outcome } from "./WebsitesPage";
 import { ExplainErrors } from "@/websites/ExplainErrors";
 import type { Changes } from "@/websites/SuggestedChange";
 // The disk gauge's look (site-meter) lives with the wizard's progress styles.

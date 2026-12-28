@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArchiveRestore, Check, Copy, DatabaseBackup, ExternalLink, FileArchive, FolderOpen, HardDrive, LoaderCircle, Mail, MessageSquare, Phone, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,7 +26,7 @@ import type { Problem } from "@/websites/state";
 import { useShell } from "@/shell/context";
 import { useSiteBackups, useSiteExport } from "@/websites/use-site-backups";
 import { ExportDialog, ExportStatus } from "@/SiteExport";
-import { BusyButton, linkButton, Outcome, ProblemAlert, StatusLight } from "./WebsitesPage";
+import { BusyButton, linkButton, Outcome, StatusLight } from "./WebsitesPage";
 
 // One website's Backups: back up now, test a restore and download as a
 // cPanel backup in one row; the last backup, restore and restore test as

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CircleAlert, Download, FileArchive, LoaderCircle } from "lucide-react";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,7 +10,7 @@ import { exportDownloadURL, exportExpiryLine, exportFailure, exportHolds, export
 import { serverWordsForCustomer } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
 import type { useSiteExport } from "@/websites/use-site-backups";
-import { BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
+import { BusyButton, Outcome } from "./WebsitesPage";
 
 // "Download as a cPanel backup": the website as cpmove-USER.tar.gz, the file
 // another host's cPanel (or Sifruno's own Move from a cPanel backup file)

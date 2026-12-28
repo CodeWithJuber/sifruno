@@ -442,7 +442,7 @@ func run() error {
 		if cerr != nil {
 			return cerr
 		}
-		remoteTLS = &tls.Config{Certificates: []tls.Certificate{cert.Certificate}, MinVersion: tls.VersionTLS12}
+		remoteTLS = httpsTLS(cert.Certificate)
 		names, why := panelLetsEncryptWhy(hosts, cert.SelfSigned, *acmeEmail, certificates != nil)
 		if len(names) > 0 {
 			// The self-signed certificate stays the listener's own: it
@@ -462,8 +462,7 @@ func run() error {
 			return lerr
 		}
 		defer listener.Close()
-		remote := &http.Server{Addr: *httpsListen, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
-		remoteServer, remoteListener, remoteHosts = remote, listener, hosts
+		remoteServer, remoteListener, remoteHosts = httpsServer(*httpsListen, nil), listener, hosts
 		// Customers' setup links start with the address they reach the panel at.
 		access.SetPublicAddress(publicAddress(hosts[0], *httpsListen))
 		access.SetPasskeySites(passkeyOrigins(hosts, names, cert.SelfSigned, *httpsListen), passkeyCertificateTrusted(cert.SelfSigned, panelIssued))
@@ -537,7 +536,7 @@ func run() error {
 		defer pmaOriginListener.Close()
 		// Each request may take longer (an import or export): the origin
 		// extends its own deadlines.
-		pmaServer = &http.Server{Addr: *pmaListen, Handler: phpmyadmin.NewOrigin(pma, pmaProxy, remoteHosts), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+		pmaServer = httpsServer(*pmaListen, phpmyadmin.NewOrigin(pma, pmaProxy, remoteHosts))
 		servers = append(servers, pmaServer)
 		listeners = append(listeners, pmaOriginListener)
 	}

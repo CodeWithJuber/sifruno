@@ -77,12 +77,15 @@ class Client {
 
 const host = httpsOrigin ? new URL(httpsOrigin).hostname : "";
 const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), args: ["--no-proxy-server", ...(host ? [`--host-resolver-rules=MAP ${host} 127.0.0.1`] : [])] });
+// The path a message is about, without a query or fragment: a setup link's
+// secret is in its fragment.
+const whereFrom = (message) => { try { return new URL(message.location().url).pathname; } catch { return ""; } };
 async function open(name, viewport = { width: 1440, height: 900 }) {
   const context = await browser.newContext({ viewport, ignoreHTTPSErrors: Boolean(httpsOrigin) });
   const page = await context.newPage();
   page.setDefaultTimeout(180_000);
   page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
-  page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429|503)\b/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
+  page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429|503)\b/.test(m.text())) errors.push(`${name}: ${m.text()} ${whereFrom(m)} at ${new Date().toISOString().slice(11, 19)}`); });
   return { name, context, page };
 }
 async function signIn({ page }, login, path = "/account") {
@@ -117,7 +120,8 @@ async function shows(page, part) {
     if (await part.isVisible()) return;
     console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
     await again.click();
-    await sleep(5000);
+    // The page gives the server 10 seconds again.
+    await part.waitFor({ timeout: 12_000 }).catch(() => {});
   }
   await part.waitFor();
 }
@@ -180,6 +184,12 @@ try {
   const a = await open("the admin's browser");
   const adminLogin = await signIn(a, root, "/");
   check("the admin signs in in a browser", adminLogin === 200, String(adminLogin));
+  // Over HTTP/1.1 with this self-signed certificate Chromium now and then
+  // gives up on the page's style sheet: cmd/sifruno/https.go.
+  for (const { name, page } of [c, a]) {
+    const over = await page.evaluate(() => [...performance.getEntriesByType("navigation"), ...performance.getEntriesByType("resource")].map((e) => e.nextHopProtocol).filter(Boolean));
+    check(`${name} gets the panel's page and its files over HTTP/2`, over.length > 20 && over.every((p) => p === "h2"), `${over.length} answers: ${[...new Set(over)].join(", ")}`);
+  }
 
   const use = async (id) => (await admin.call("GET", `/api/v1/websites/sites/${id}/resource-use`)).value;
   // Reads both websites until ok says so, or the time is up.
@@ -284,6 +294,55 @@ try {
     inGuest("stray", "remove");
   }
   check("once it is gone, everything goes on", (await admin.call("GET", "/api/v1/accounts")).status === 200);
+
+  step('7. The server does not answer, and "Try again" is pressed twice');
+  const read = `/api/v1/websites/sites/${site.account_id}`;
+  let reads = 0;
+  a.page.on("request", (r) => { if (new URL(r.url()).pathname === read) reads++; });
+  const problem = a.page.getByTestId("websites-problem"), again = problem.getByRole("button", { name: "Try again", exact: true });
+  const busyNow = async () => await again.getAttribute("aria-disabled") === "true" && await again.locator("svg.lucide-loader-circle").count() === 1;
+  try {
+    inGuest("broker", "pause");
+    await a.page.goto(`${base}/websites/sites/${site.account_id}`);
+    await problem.waitFor();
+    check("the page says it could not read the website, and offers to try again", await again.isEnabled());
+    reads = 0;
+    await again.click();
+    await sleep(1000);
+    check("while it tries, the button shows it and keeps the focus", await busyNow() && await again.evaluate((e) => e === document.activeElement));
+    await a.page.screenshot({ path: join(outDir, "1440-light-ltr-trying-again.png") });
+    await again.click({ force: true }); // where the button is, as an impatient person does
+    await sleep(1000);
+    check("a second press does not start the read over", reads === 1 && await busyNow(), `${reads} reads`);
+    await a.page.waitForFunction((e) => e.getAttribute("aria-disabled") !== "true", await again.elementHandle(), { timeout: 30_000 });
+    check("still no answer: the page says so and offers it again", await problem.isVisible() && await again.isEnabled() && reads === 1, `${reads} reads`);
+    reads = 0;
+    await again.click();
+    await sleep(1000);
+  } finally {
+    inGuest("broker", "resume");
+  }
+  const domainHeading = a.page.getByRole("heading", { name: domain }).first();
+  await domainHeading.waitFor({ timeout: 30_000 }).catch(() => {});
+  check("the server answers again: the page opens without another press", await domainHeading.isVisible() && await problem.count() === 0 && reads === 1, `${reads} reads; the page says: ${(await problem.innerText().catch(() => "nothing")).replaceAll("\n", " ").slice(0, 200)}`);
+
+  step("8. A larger file goes up and comes back");
+  // More than the panel lets one HTTP/2 request have under way.
+  const file = await c.page.evaluate(async ({ files, size }) => {
+    const bytes = new Uint8Array(size);
+    for (let i = 0; i < size; i += 65536) crypto.getRandomValues(bytes.subarray(i, i + 65536));
+    const sum = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].join(" ");
+    const { csrf_token } = await (await fetch("/api/v1/session")).json();
+    performance.clearResourceTimings(); // the browser lists 250 at most, and this tab has been open a while
+    const up = await fetch(`${files}/upload?path=big.bin&overwrite=false`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf_token }, body: bytes });
+    await up.text();
+    const back = await fetch(`${files}/download?path=big.bin`);
+    const same = await sum(await back.arrayBuffer()) === await sum(bytes);
+    // A request is listed once its answer has been read whole.
+    const over = performance.getEntriesByType("resource").filter((e) => /\/files\/(up|down)load/.test(e.name)).map((e) => e.nextHopProtocol);
+    return { up: up.status, back: back.status, same, over: over.join(", ") };
+  }, { files: `${read}/files`, size: 12 << 20 });
+  check("the customer uploads 12 MiB over HTTP/2 and downloads the same bytes", file.up === 200 && file.back === 200 && file.same && file.over === "h2, h2", JSON.stringify(file));
 
   check("no page reports a script error", errors.length === 0, errors.join(" | "));
 } catch (error) {

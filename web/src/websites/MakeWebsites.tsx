@@ -126,7 +126,7 @@ export function MakerGate({ children }: { children: (maker: Maker) => ReactNode 
   // the form back when they cannot be read.
   if (allowance.data && plans.data && (customers.data || customers.problem)) return <Settled room={hasRoom(allowance.data)} maker={{ line: allowanceLine(allowance.data, hostName), plans: plans.data.plans, customers: customers.data?.items, unread: !customers.data && customers.problem ? { problem: { ...customers.problem, next: "Try again, or make the website now and give it to a customer when it is ready." }, retry: customers.retry, retrying: customers.loading } : undefined }}>{children}</Settled>;
   const failed = allowance.problem ?? plans.problem;
-  if (failed) return <div className="w-full max-w-4xl"><ProblemAlert problem={failed} onRetry={() => { allowance.retry(); plans.retry(); }} testId="new-website-read-problem" /></div>;
+  if (failed) return <div className="w-full max-w-4xl"><ProblemAlert problem={failed} onRetry={() => Promise.all([allowance.retry(), plans.retry()])} testId="new-website-read-problem" /></div>;
   return <div className="flex w-full max-w-4xl flex-col gap-4" role="status" aria-label="Loading the form">
     <Skeleton className="h-8 w-60" /><Skeleton className="h-80 w-full" /><span className="sr-only">Loading the form</span>
   </div>;

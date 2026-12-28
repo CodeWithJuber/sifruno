@@ -5,6 +5,7 @@ import { Database, ExternalLink, Eye, EyeOff, Plus, Trash2, TriangleAlert, UserR
 import { InstallerSteps } from "@/components/command-line";
 import { CopyButton } from "@/BackupParts";
 import { PanelTrustNote } from "@/components/panel-trust-note";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -23,7 +24,7 @@ import { useHostName } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { useSiteDatabases } from "@/websites/use-site-databases";
 import type { DeleteTarget } from "@/websites/use-site-databases";
-import { ActionMenu, BusyButton, Outcome, ProblemAlert } from "./WebsitesPage";
+import { ActionMenu, BusyButton, Outcome } from "./WebsitesPage";
 
 // One website's Databases: open phpMyAdmin, the databases with the users
 // that reach each, and the users with what they reach. New database, New

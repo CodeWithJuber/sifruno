@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { CommandLine, InstallerFill, InstallerSteps } from "@/components/command-line";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -26,7 +27,7 @@ import { useHostName } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { DnsZoneSection } from "@/websites/DnsZoneSection";
 import { useSiteDomains } from "@/websites/use-site-domains";
-import { BusyButton, Outcome, ProblemAlert, StatusLight } from "./WebsitesPage";
+import { BusyButton, Outcome, StatusLight } from "./WebsitesPage";
 
 // One website's Domains and SSL: the certificate and "Always use HTTPS"
 // first, then the domains (the Main domain and its aliases) and the

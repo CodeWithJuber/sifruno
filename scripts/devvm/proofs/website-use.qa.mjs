@@ -326,6 +326,20 @@ try {
   await domainHeading.waitFor({ timeout: 30_000 }).catch(() => {});
   check("the server answers again: the page opens without another press", await domainHeading.isVisible() && await problem.count() === 0 && reads === 1, `${reads} reads`);
 
+  step("8. A larger file goes up and comes back");
+  // More than the panel lets one HTTP/2 request have under way.
+  const file = await c.page.evaluate(async ({ files, size }) => {
+    const bytes = new Uint8Array(size);
+    for (let i = 0; i < size; i += 65536) crypto.getRandomValues(bytes.subarray(i, i + 65536));
+    const sum = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].join(" ");
+    const { csrf_token } = await (await fetch("/api/v1/session")).json();
+    const up = await fetch(`${files}/upload?path=big.bin&overwrite=false`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf_token }, body: bytes });
+    const back = await fetch(`${files}/download?path=big.bin`);
+    const over = performance.getEntriesByType("resource").filter((e) => /\/files\/(up|down)load/.test(e.name)).map((e) => e.nextHopProtocol);
+    return { up: up.status, back: back.status, same: await sum(await back.arrayBuffer()) === await sum(bytes), over: over.join(", ") };
+  }, { files: `${read}/files`, size: 12 << 20 });
+  check("the customer uploads 12 MiB over HTTP/2 and downloads the same bytes", file.up === 200 && file.back === 200 && file.same && file.over === "h2, h2", JSON.stringify(file));
+
   check("no page reports a script error", errors.length === 0, errors.join(" | "));
 } catch (error) {
   check("the run finished", false, String(error?.stack ?? error).slice(0, 600));

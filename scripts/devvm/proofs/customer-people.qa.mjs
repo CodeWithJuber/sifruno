@@ -41,7 +41,9 @@ function hotp(secret, counter) {
 // A code works once; the panel takes the next 30 seconds' code too.
 const lastStep = new Map();
 async function code(secret) {
-  const now = () => Math.floor(Date.now() / 30000);
+  // Two seconds late: the VM's clock can be a little behind this one, and the
+  // panel refuses a code that is further ahead of its own clock.
+  const now = () => Math.floor((Date.now() - 2000) / 30000);
   const next = Math.max(now(), (lastStep.get(secret) ?? 0) + 1);
   while (next > now() + 1) await sleep(500);
   lastStep.set(secret, next);

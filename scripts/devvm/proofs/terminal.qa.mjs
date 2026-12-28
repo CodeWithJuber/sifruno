@@ -45,7 +45,9 @@ function hotp(secret, counter) {
 // A code works once; the panel takes the next 30 seconds' code too.
 const lastStep = new Map();
 async function code(secret) {
-  const now = () => Math.floor(Date.now() / 30000);
+  // Two seconds late: the VM's clock can be a little behind this one, and the
+  // panel refuses a code that is further ahead of its own clock.
+  const now = () => Math.floor((Date.now() - 2000) / 30000);
   const next = Math.max(now(), (lastStep.get(secret) ?? 0) + 1);
   while (next > now() + 1) await sleep(500);
   lastStep.set(secret, next);
@@ -262,7 +264,8 @@ try {
   await setUp(b, madeSecond.value.setup_link, "noor", "signed-in-as");
   await setUp(r, madeAgency.value.setup_link, agency);
   await setUp(c, madeBakery.value.setup_link, bakery);
-  check("the first admin signs in again elsewhere", await signIn(again, root, "/") === 200);
+  const signedInAgain = await signIn(again, root, "/");
+  check("the first admin signs in again elsewhere", signedInAgain === 200, `HTTP ${signedInAgain}`);
 
   step("2. Off until an admin turns it on");
   await a.page.goto(page);

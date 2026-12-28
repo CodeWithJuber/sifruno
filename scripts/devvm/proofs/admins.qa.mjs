@@ -45,7 +45,9 @@ function hotp(secret, counter) {
 // more change does not always wait.
 const lastStep = new Map();
 async function code(secret) {
-  const now = () => Math.floor(Date.now() / 30000);
+  // Two seconds late: the VM's clock can be a little behind this one, and the
+  // panel refuses a code that is further ahead of its own clock.
+  const now = () => Math.floor((Date.now() - 2000) / 30000);
   const next = Math.max(now(), (lastStep.get(secret) ?? 0) + 1);
   while (next > now() + 1) await new Promise((resolve) => setTimeout(resolve, 500));
   lastStep.set(secret, next);

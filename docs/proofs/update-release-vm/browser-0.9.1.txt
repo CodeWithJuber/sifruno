@@ -1,0 +1,58 @@
+# The Updates page in a browser: 0.9.0 updated to the published 0.9.1
+# 2026-12-28, AlmaLinux 9.9, SELinux Enforcing, Chromium outside the VM
+
+## 1. The page on the old release
+PASS  it says that v0.9.0 is installed
+  03:00:32 GitHub's limit, which resets at 2026-12-28T03:25:21Z: the page says "Not known right now"
+  03:05:38 GitHub's limit, which resets at 2026-12-28T03:42:40Z: the page says "Not known right now"
+  03:10:44 GitHub's limit, which resets at 2026-12-28T03:49:09Z: the page says "Not known right now"
+PASS  it offers v0.9.1 with Update now
+
+## 2. Update now
+PASS  the question names v0.9.1 and says that websites keep running
+PASS  the page shows the update running
+  1 s: Updating to Sifruno v0.9.1.
+  24 s: The panel is restarting.
+  31 s: Updating to Sifruno v0.9.1.
+  80 s: The panel is restarting.
+  88 s: Sifruno v0.9.1 is installed.
+  the page followed the update for 88 s
+PASS  it said that the panel was restarting
+PASS  it says that v0.9.1 is installed, without a reload
+
+## 3. The page of the new release
+PASS  the admin is still signed in after the reload
+PASS  it says that v0.9.1 is installed
+FAIL  and that it is up to date, with no Update now
+  Websites: Page not found This page does not exist The address may be old or mistyped. Go to Home
+PASS  no error in the browser outside the restart
+
+1 check(s) failed.
+
+## 4. On the server
+state=succeeded
+tag=v0.9.1
+started=2026-12-28T03:15:51Z
+finished=2026-12-28T03:17:15Z
+exit=0
+Sifruno v0.9.1
+active
+active
+Starting Sifruno update...
+Started Sifruno update.
+sifruno-update.service: Deactivated successfully.
+sifruno-update.service: Consumed 1min 24.394s CPU time, 271.3M memory peak.
+0
+
+# The failed check: the new panel asked GitHub again after its restart and met GitHub's hourly limit, so the page
+# could not yet say "up to date". The address /websites/sites was the script's mistake. Both again, on the same server:
+
+## 5. The new release's page, once GitHub answers
+PASS  it says that v0.9.1 is installed
+  04:05:32 GitHub's limit, which resets at 2026-12-28T04:49:04Z: the page says "Not known right now"
+PASS  it says that it is up to date, with no Update now
+PASS  Websites opens
+  Websites: Websites The websites on this server. No websites yet Create a WordPress, PHP or app website, or move one here. New website Move a website here Older static sites: Static sites (old)
+PASS  no error in the browser
+
+All checks passed.

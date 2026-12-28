@@ -731,6 +731,8 @@ Run 2026-12-25 with `scripts/devvm/proof.sh update-rollback` on the dev VM (Alma
 
 Run again 2026-12-27 with the published 0.9.0 installed and a build of `8eec872`, which has the broker's change that a restore empties the website's page cache: the update, going back to 0.9.0 and going forward again. 39 checks passed, none failed: [from-0.9.0.txt](update-rollback-vm/from-0.9.0.txt). Three earlier runs that day are not counted. In one, Apache from another proof stood on the panel's port, so the panel could not start; in one, the installed release had been broken on purpose by the first; and one failed a check that counted the kept releases wrongly on a server that had more than three.
 
+Run again 2026-12-28 with the published 0.9.0 and the published 0.9.1. 39 checks passed, none failed: [published-0.9.1.txt](update-rollback-vm/published-0.9.1.txt).
+
 Not run: a restore onto another server, and a server with websites under load.
 
 ## An admin who lost the sign-in, on the dev VM
@@ -1005,6 +1007,10 @@ Run 2026-12-26 with `scripts/devvm/proof.sh update-release` on a new AlmaLinux 9
 0.4.0 does not know OpenLiteSpeed 1.9.6, which came out on 2026-12-11 and serves files as another Linux user: with it, 0.4.0 answers 403 for every website. The run therefore gave 0.4.0 the version before, 1.9.5. On another new VM 0.4.0 was installed with 1.9.6, its website answered 403, and after the update to 0.5.0 it answered 200 at the first try; that was looked at by hand, and only its last answers are kept.
 
 Run again 2026-12-27 on another new VM, with the published files of 0.8.0 and 0.9.0. The update took 1 minute 16 seconds, and a visitor's 166 requests meanwhile were all answered. The sign-ins, the token and both websites were as before after the update, after going back to 0.8.0, and after going forward again. 65 checks passed, none failed: [transcript](update-release-vm/transcript-0.9.0.txt).
+
+Run again 2026-12-28 on another new VM, with the published files of 0.9.0 and 0.9.1. The update took 1 minute 16 seconds, and a visitor's 128 requests meanwhile were all answered. The sign-ins, the token and both websites were as before after the update, after going back to 0.9.0, and after going forward again. 65 checks passed, none failed: [transcript](update-release-vm/transcript-0.9.1.txt). An earlier start that day stopped in the installer of 0.9.0, before Sifruno was there: the new VM did not yet trust the certificate authority of the cloud's own proxy.
+
+The same day a browser did it on the Updates page of another 0.9.0 server, with no website on it. The page [offered 0.9.1](update-release-vm/1280-available.webp), [asked first](update-release-vm/1280-question.webp), [followed the update](update-release-vm/1280-restarting.webp) through the panel's restarts and said after 88 seconds, without a reload, that [0.9.1 is installed](update-release-vm/1280-installed.webp). After a reload the admin was still signed in. One check failed at first: the cloud's addresses are shared, and the new panel met GitHub's hourly limit when it asked for the latest release again, so the page said that and not "up to date". Once GitHub answered it said [up to date](update-release-vm/1280-up-to-date.webp): [transcript](update-release-vm/browser-0.9.1.txt). Three other runs are not in it, and none reached a fault of the panel: in one the script used a sign-in code twice, in one it never pressed **Check again**, and in one it waited for a box that the page does not show right after an update.
 
 Not run: an update from a release older than 0.4.0, and one on a server with DNS, email or containers on it.
 

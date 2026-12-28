@@ -495,7 +495,7 @@ try {
   await begin.close();
   const nextSecret = (await secretText.textContent()).replace(/\s+/g, "");
   check("the panel says that the setup step expired, beside the new entry for the app", nextSecret !== firstSecret && await expired.isVisible() && /The setup step expired/.test(await expired.innerText()) && /new entry below/.test(await expired.innerText()) && await problem.count() === 0, await said(expired));
-  await s.page.screenshot({ path: join(outDir, "setup-expired.png"), mask: [s.page.getByTestId("customer-setup-qr"), secretText] });
+  await s.page.screenshot({ path: join(outDir, "setup-expired.png"), mask: [s.page.getByTestId("customer-setup-qr")], maskColor: "#cfdad8" }); // the key is folded away
   await s.page.getByLabel("Password", { exact: true }).fill(theirs);
   await s.page.getByTestId("customer-setup-code").fill(await code(nextSecret));
   await s.page.getByTestId("customer-setup-submit").click();

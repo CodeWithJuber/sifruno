@@ -369,7 +369,7 @@ def services_work(kept, a, word):
     status2, out2 = s.dns("shop", "records", name=word, type="A")
     check("a DNS record is added, answered and deleted", (status, there, status2, dig(name, "A")) == (200, ["198.51.100.30"], 200, []), (status, out.get("detail"), there, status2, out2.get("detail")))
     user = word + "@shop.example.test"
-    status, out = s.email("mailboxes", name=word, password=mailbox_word(user), quota_mb=20)
+    status, out = s.email("mailboxes", name=word, password=mailbox_word(user), quota_mb=50)
     mail("deliver", "anna@outside.example.com", user, "--subject", "from outside, " + word)
     ok, seen = reads(user, "from outside, " + word)
     check("a new mailbox gets mail from another server", status == 200 and ok, (status, out.get("detail"), seen))

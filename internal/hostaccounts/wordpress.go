@@ -68,12 +68,12 @@ const wordpressTimeout = 10 * time.Minute
 // OpenLiteSpeed's cache module to keep a page. WP-CLI fetches this exact
 // version from wordpress.org as the site's user, then checks every file
 // against wordpress.org's published checksums for it
-// (downloads.wordpress.org/plugin-checksums/litespeed-cache/7.9.3.json)
-// before it activates the plugin. 7.9.3 is the version the wordpress.org
-// plugin API named on 2026-11-24 (released 2026-11-03).
+// (downloads.wordpress.org/plugin-checksums/litespeed-cache/7.9.5.json)
+// before it activates the plugin. 7.9.5 is the version the wordpress.org
+// plugin API named on 2026-12-28 (released 2026-12-10).
 const (
 	LSCachePlugin        = "litespeed-cache"
-	LSCachePluginVersion = "7.9.3"
+	LSCachePluginVersion = "7.9.5"
 )
 
 var (

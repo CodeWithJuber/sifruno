@@ -24,7 +24,7 @@ func (n *linuxSystem) WordPressUpdates(ctx context.Context, r record) (WordPress
 	return readWordPressUpdates(func(st wordPressCheckStep) ([]byte, int, []byte, error) {
 		// PHP's notices go to stderr, so a tenant's wp-config.php cannot put
 		// text into the JSON the check reads from stdout.
-		args := append([]string{"-d", "memory_limit=256M", "-d", "display_errors=stderr", wpcliPath, "--path=" + r.Account.PublicHTML, "--no-color"}, st.args...)
+		args := append([]string{"-d", "memory_limit=256M", "-d", "display_errors=stderr"}, wpcliArgs(r, st.args...)...)
 		stdout := &cappedBuffer{max: maxWordPressListOutput}
 		stderr := &tailBuffer{}
 		code, e := n.runSiteProgram(ctx, r, r.Account.PublicHTML, php, strings.NewReader(""), stdout, stderr, args...)

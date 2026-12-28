@@ -80,7 +80,10 @@ func validUpdateWordPress(in UpdateWordPressInput) bool {
 // first, as WordPress's own Updates screen does, then the plugins and
 // themes named, then the version now installed. --skip-plugins and
 // --skip-themes keep the tenant's plugin and theme code from loading, as in
-// the check, so a broken plugin cannot stop its own update.
+// the check, so a broken plugin cannot stop its own update. --include-vcs
+// updates a plugin or theme that is a Git checkout too, as the Updates
+// screen does: without it WP-CLI 3 leaves it as it is, although the admin
+// chose it by name.
 func wordPressUpdateSteps(in UpdateWordPressInput) []wordPressCheckStep {
 	with := func(args ...string) []string { return append(args, "--skip-plugins", "--skip-themes") }
 	steps := []wordPressCheckStep{{"installed", with("core", "is-installed")}}
@@ -88,10 +91,10 @@ func wordPressUpdateSteps(in UpdateWordPressInput) []wordPressCheckStep {
 		steps = append(steps, wordPressCheckStep{"core", with("core", "update")}, wordPressCheckStep{"database", with("core", "update-db")})
 	}
 	if len(in.Plugins) > 0 {
-		steps = append(steps, wordPressCheckStep{"plugins", with(append([]string{"plugin", "update"}, in.Plugins...)...)})
+		steps = append(steps, wordPressCheckStep{"plugins", with(append(append([]string{"plugin", "update"}, in.Plugins...), "--include-vcs")...)})
 	}
 	if len(in.Themes) > 0 {
-		steps = append(steps, wordPressCheckStep{"themes", with(append([]string{"theme", "update"}, in.Themes...)...)})
+		steps = append(steps, wordPressCheckStep{"themes", with(append(append([]string{"theme", "update"}, in.Themes...), "--include-vcs")...)})
 	}
 	return append(steps, wordPressCheckStep{"version", with("core", "version")})
 }

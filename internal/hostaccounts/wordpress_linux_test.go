@@ -207,6 +207,14 @@ func TestWordPressStepsAndWhatAFailureSays(t *testing.T) {
 	if want := []string{"download", "config", "config", "install", "cache plugin", "cache plugin", "cache plugin", "cache setting", "version"}; !slices.Equal(names, want) {
 		t.Fatalf("steps %q", names)
 	}
+	for _, st := range steps {
+		if st.path == chmodPath {
+			continue
+		}
+		if want := []string{"-d", "memory_limit=256M", "/usr/local/lib/sifruno/wp-cli-3.0.1.phar", "--path=/home/alice/public_html", "--no-color", "--context=cli"}; len(st.args) <= len(want) || !slices.Equal(st.args[:len(want)], want) {
+			t.Fatalf("%s runs %q", st.name, st.args)
+		}
+	}
 	setting := steps[7]
 	if !slices.Equal(setting.args[len(setting.args)-4:], []string{"litespeed-option", "set", "cache-priv", "false"}) || string(setting.want) != "cache-priv:\n0\n" {
 		t.Fatalf("cache setting %q wants %q", setting.args, setting.want)

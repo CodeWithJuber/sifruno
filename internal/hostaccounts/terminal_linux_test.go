@@ -57,7 +57,7 @@ func TestTerminalRunArgsBoundTheShellToTheAccountSlice(t *testing.T) {
 		"HISTFILE=",
 		"MYSQL_HISTFILE=/dev/null",
 		"LESSHISTFILE=-",
-		`BASH_FUNC_wp%%=() { php -d memory_limit=256M /usr/local/lib/sifruno/wp-cli.phar "$@"; }`,
+		`BASH_FUNC_wp%%=() { php -d memory_limit=-1 /usr/local/lib/sifruno/wp-cli-3.0.1.phar "$@"; }`,
 		"/usr/bin/bash",
 	}
 	if err != nil || !slices.Equal(got, want) {
@@ -248,7 +248,7 @@ func TestTerminalHasWP(t *testing.T) {
 	}
 	args = append(args[slices.Index(args, envPath):], "-c", `wp plugin list "a b"`)
 	out, err := exec.Command(args[0], args[1:]...).CombinedOutput()
-	if want := "<-d><memory_limit=256M><" + wpcliPath + "><plugin><list><a b>"; err != nil || string(out) != want {
+	if want := "<-d><memory_limit=-1><" + wpcliPath + "><plugin><list><a b>"; err != nil || string(out) != want {
 		t.Fatalf("%v: %q, want %q", err, out, want)
 	}
 }

@@ -72,15 +72,15 @@ readonly PACKAGES=(openlitespeed
 # util-linux's nsenter and unshare, which the broker's units use with it.
 readonly CONTAINER_PACKAGES=(podman util-linux-core)
 # The broker runs this file only while its bytes match the sha512 pinned in
-# internal/hostaccounts/wordpress_linux.go (WP-CLI 2.12.0's published one).
-readonly WPCLI_VERSION=2.12.0
+# internal/hostaccounts/wordpress_linux.go (WP-CLI 3.0.1's published one).
+readonly WPCLI_VERSION=3.0.1
 # restic for website backups. The download is checked against the sha256 in
 # the release's SHA256SUMS; the decompressed binary against the one pinned in
 # internal/hostaccounts/backup.go, which the broker checks before every run.
 readonly RESTIC_VERSION=0.20.0
 readonly RESTIC_BZ2_SHA256=0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7
 readonly RESTIC_SHA256=c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72
-readonly WPCLI_SHA512=be928f6b8ca1e8dfb9d2f4b75a13aa4aee0896f8a9a0a1c45cd5d2c98605e6172e6d014dda2e27f88c98befc16c040cbb2bd1bfa121510ea5cdf5f6a30fe8832
+readonly WPCLI_SHA512=1483f4d6e463633adf961044b8dee3d231e74a5b44351cc37705ae42d48314262bd8f026218347211fab8b515d270f678d9665b97359de90c050403c70b6b66d
 # phpMyAdmin for the panel's one-click sign-in. 5.2.3 is the release of
 # 2025-10-08 and fixes every advisory up to PMASA-2025-3. The pins below are
 # the trust root, as for restic and WP-CLI: the installer checks the
@@ -1877,8 +1877,11 @@ step_limits() {
   changed "process limit for hosting accounts written to $LIMITS_FILE (new sessions get it)"
 }
 
+# The version is in the file's name. The WP-CLI of the release before (up to
+# 0.9.2: wp-cli.phar) stays, because that release's broker runs only its own:
+# until this update has finished, and again after a sifruno-rollback.
 step_wpcli() {
-  local target="$PREFIX/wp-cli.phar" tmp
+  local target="$PREFIX/wp-cli-$WPCLI_VERSION.phar" tmp
   ensure_dir root root 0755 "$PREFIX"
   if [ "$(sha512sum "$target" 2>/dev/null | cut -d' ' -f1)" = "$WPCLI_SHA512" ]; then
     return 0

@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **"Try again" shows that it is trying, on every screen.** 0.9.3 did this for
+  most lists and settings. Now it is so wherever the panel offers the button:
+  the setup link, passkeys and the people on Account, files, logs, cron jobs,
+  backups, updates, moves from an old server, email and AI help. The button
+  shows a spinner until there is an answer or an error, the keyboard focus
+  stays on it, and a second press starts nothing.
+- **A setup step that expired says so.** When a person waited too long on their
+  setup link, the panel wrote "The setup step expired" and took it away again
+  at once, so the entry in their app stopped working without a word. The
+  message now stands beside the new entry for the app. And when finishing the
+  setup fails for another reason, "Finish setup" is the way to try again: the
+  "Try again" that was there asked for another entry, which made the one just
+  added useless. Needs human review: the sign-in screens.
+- **A list of moves keeps the WHM login you typed.** When the old server did
+  not answer, the form for the next website came back empty. It now stays, with
+  what you typed, and says "Connecting…" while it tries.
+
 ## [0.9.3] - 2026-12-28
 
 Two fixes in the panel, and newer versions of WP-CLI and of the LiteSpeed Cache

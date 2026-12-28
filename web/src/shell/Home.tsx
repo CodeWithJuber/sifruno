@@ -62,7 +62,7 @@ function AttentionList({ items, primary, alerts, unread, retryAlerts }: { items:
   </section>;
 }
 
-function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primary: boolean; retry: () => void }) {
+function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primary: boolean; retry: () => Promise<unknown> }) {
   return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="home-websites-heading" data-testid="home-websites">
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 pb-3 md:px-6">
       <h2 id="home-websites-heading">Websites {sites.total > 0 && <span className="font-normal text-muted-foreground tabular-nums">{sites.total}</span>}</h2>
@@ -116,7 +116,7 @@ function AdminHome() {
     {!quiet && <AttentionList items={home.attention} primary={home.primary.source === "attention"} alerts={home.alerts} unread={unreadLine} retryAlerts={home.retryAlerts} />}
     {quiet && unreadLine && <AlertsUnread retry={home.retryAlerts} trying={home.alerts.state === "loading"} className={`${panel} px-4 py-3 md:px-6`} />}
     <div className={`grid min-w-0 items-start gap-6 ${home.setup.shown ? "xl:grid-cols-2" : ""}`}>
-      <Websites sites={home.sites} primary={home.primary.source === "default"} retry={shell.refresh} />
+      <Websites sites={home.sites} primary={home.primary.source === "default"} retry={() => { shell.refresh(); return home.retrySites(); }} />
       <GetStarted setup={home.setup} primaryFromSetup={home.primary.source === "setup"} onHide={home.hideSetup} />
     </div>
   </div>;

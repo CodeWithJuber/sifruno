@@ -62,7 +62,7 @@ export function RaisedByAIHelp({ site, view, blocked, onSaved, onStale, announce
         </div>}
       </AlertDescription>
     </Alert>)}
-    {failed && <ProblemAlert problem={failed} testId="ai-put-back-problem" onRetry={() => { c.reset(); onStale(); }} retryLabel="Load the settings as they are now" />}
+    {failed && <ProblemAlert problem={failed} testId="ai-put-back-problem" onReload={() => { c.reset(); onStale(); }} retryLabel="Load the settings as they are now" />}
   </div>;
 }
 
@@ -129,7 +129,7 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
   });
   const failure = (name: "on" | "off") => {
     const failed = c.failed(name);
-    return failed && <ProblemAlert problem={failed} testId={`ai-automatic-${name}-problem`} {...(failed.status === 409 || failed.status === 0 ? { onRetry: () => { c.reset(); setEditing(false); retry(); }, retryLabel: "Load it as it is now" } : {})} />;
+    return failed && <ProblemAlert problem={failed} testId={`ai-automatic-${name}-problem`} {...(failed.status === 409 || failed.status === 0 ? { onReload: () => { c.reset(); setEditing(false); retry(); }, retryLabel: "Load it as it is now" } : {})} />;
   };
   const code = (name: string) => <code translate="no" className="font-mono text-xs font-normal text-muted-foreground"><bdi>{name}</bdi></code>;
 

@@ -188,6 +188,8 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     // A login that was typed goes with its form, and so does a file that is here.
     setFile(undefined);
     empty(); setWHMTouched(false); setShown(false);
+    // "Try again" on an opening that failed keeps the focus: it is still there.
+    if (busy === "open" && failure?.step === "open") return;
     const at = document.activeElement;
     if (!at || at === document.body || heading.current?.closest("section")?.contains(at)) heading.current?.focus();
   }, [stage]);
@@ -197,7 +199,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   const connection = Boolean(source || failure || move.notice);
   if (email.hosted ? !record.data && !record.problem && !connection : !connection) return null;
   if (email.hosted && !offered && stage === "closed" && (usable || !connection)) return <div>
-    <Button type="button" variant="link" className="px-0 pointer-coarse:min-h-11" onClick={move.ask} data-testid="mail-move-ask">Bring mailboxes from a cPanel server</Button>
+    <Button type="button" variant="link" className="px-0 pointer-coarse:min-h-11" onClick={() => void move.ask()} data-testid="mail-move-ask">Bring mailboxes from a cPanel server</Button>
     {move.notice && <Outcome text={move.notice} testId="mail-move-notice" />}
   </div>;
 
@@ -216,30 +218,34 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   };
   const check = look && checkChoices(email, look, choices, sizeOf);
   const count = look ? ticked(look, choices).length : 0;
-  const bring = () => {
+  const bring = async () => {
     setChecked(true);
     if (!check || check.problem) return;
     if (check.no_password.length > 0) { focusFirst(`moved-password-${check.no_password[0]}`); return; }
     setChecked(false);
-    void move.bring().then((ok) => { if (ok) heading.current?.focus(); });
+    if (await move.bring()) heading.current?.focus();
   };
   // The button that goes on from a failure, by what the server said. A form
   // with a problem has its own.
-  const goOn = (): { onRetry?: () => void; retryLabel?: string } => {
+  const goOn = (): { onRetry?: () => Promise<void>; retryLabel?: string } => {
+    const again = (step: () => Promise<unknown>) => ({ onRetry: () => move.again(step) });
     if (!failure || failure.problem.code === "stopped" || failure.problem.code === "signed_out" || !usable && failure.step !== "disconnect" && failure.step !== "open") return {};
-    if (failure.step === "open") return failure.problem.status === 404 ? {} : { onRetry: move.ask };
+    if (failure.step === "open") return failure.problem.status === 404 ? {} : again(move.ask);
     if (!source) return {};
-    if (failure.problem.code === "changed") return { onRetry: () => void move.lookAgain(), retryLabel: "Look again" };
+    if (failure.problem.code === "changed") return { ...again(move.lookAgain), retryLabel: "Look again" };
     switch (failure.step) {
-      case "look": return { onRetry: () => void move.lookAgain() };
-      case "confirm": return { onRetry: () => void move.confirm() };
-      case "bring": return { onRetry: bring };
-      case "disconnect": return { onRetry: () => void move.disconnect() };
+      case "look": return again(move.lookAgain);
+      case "confirm": return again(move.confirm);
+      case "bring": return again(bring);
+      case "disconnect": return again(move.disconnect);
     }
     return {};
   };
   // Finish has its problem in its own dialog.
   const problem = failure && failure.step !== "finish" && <ProblemAlert problem={{ ...failure.problem, why: problemBody(failure.problem.what, failure.problem.why) }} testId="mail-move-problem" {...goOn()} />;
+  // A connection that could not be opened again is said above the step: the
+  // form gives way while it is tried once more, and its button may not.
+  const unopened = failure?.step === "open" && problem, inStep = !unopened && problem;
   const unpacked = source?.via === "mail_file";
   const disconnect = source && <StopConfirm label="Disconnect" title={unpacked ? "Delete what was unpacked of the backup file?" : "Disconnect from the old server?"} busy={Boolean(busy)} onStop={() => void move.disconnect()} testId="mail-move-disconnect"
     what={`${unpacked ? "This server deletes the mail and the scrambled old passwords that it took out of the backup file." : `Sifruno's key is deleted, here and on ${source.host}.`} The mailboxes and the mail that are here stay. ${move.copying.on ? "The copy that is on then waits until someone connects again." : unpacked ? "To bring or copy more later, upload a backup file again." : "To bring or copy more later, connect again."}`} />;
@@ -265,7 +271,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
       <Progress value={percent}><ProgressLabel>Uploading the backup file</ProgressLabel><ProgressValue /></Progress>
       <p className="text-sm tabular-nums">{sent.sent < sent.total ? `${formatBytes(sent.sent)} of ${formatBytes(sent.total)} sent. Keep this page open.` : "All of it is sent. The server reads the rest of it. Keep this page open."}</p>
     </div>}
-    {problem}
+    {inStep}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" disabled={Boolean(busy)} data-testid="mail-move-send"><Upload aria-hidden="true" data-icon="inline-start" />{sent ? "Uploading…" : "Upload"}</Button>
       {/* Once all is sent the server may be at its end with it, and a stop would come too late. */}
@@ -273,10 +279,10 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     </div>
   </form>;
   const connectForm = way === "file" ? fileForm : way === "whm"
-    ? <WHMLoginForm form={whm} certificate={move.certificate} busy={Boolean(busy)} label={label} problem={problem} onConnect={(login) => void move.connectWHM(login, whm.secret, whm.empty)} onDismiss={move.dismissCertificate}>{buttons}</WHMLoginForm>
+    ? <WHMLoginForm form={whm} certificate={move.certificate} busy={Boolean(busy)} label={label} problem={inStep} onConnect={(login) => void move.connectWHM(login, whm.secret, whm.empty)} onDismiss={move.dismissCertificate}>{buttons}</WHMLoginForm>
     : <form noValidate onSubmit={connect} className="flex flex-col gap-6" data-testid="mail-move-connect-form">
       <SSHAddressFields id="mail-move" host={host} port={port} onHost={setTyped} onPort={setPort} touched={touched} />
-      {problem}
+      {inStep}
       <div className="flex flex-wrap gap-2">
         <BusyButton type="submit" busy={busy === "connect"} busyLabel="Connecting…" data-testid="move-connect">{label}</BusyButton>
         {buttons}
@@ -308,11 +314,13 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
       {source && <div>{disconnect}</div>}
     </>}
 
+    {usable && (stage === "connect" || stage === "closed" && record.data) && unopened}
+
     {record.data && usable && stage === "closed" && <>
       {made.length === 0 && <p className="text-sm wrap-anywhere" data-testid="mail-move-lead">The mailboxes of <bdi translate="no">{email.domain}</bdi> on {record.data.source_host ? <bdi translate="no">{record.data.source_host}</bdi> : "the old server"} can be made here, with the passwords people use now. The old server keeps everything. Their old mail can be copied after that.</p>}
-      {problem}
+      {inStep}
       {busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting>
-        : <div><Button type="button" variant={made.length > 0 && !toConnect ? "outline" : "default"} onClick={move.ask} data-testid="mail-move-open">{made.length > 0 ? "Connect again" : "Connect"}</Button></div>}
+        : <div><Button type="button" variant={made.length > 0 && !toConnect ? "outline" : "default"} onClick={() => void move.ask()} data-testid="mail-move-open">{made.length > 0 ? "Connect again" : "Connect"}</Button></div>}
     </>}
 
     {usable && stage === "connect" && (busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting> : <>
@@ -360,7 +368,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
         <Progress value={progress.done} max={progress.total} aria-label="Mailboxes made" />
       </div>}
       <div className="flex flex-wrap gap-2">
-        {rows.length > 0 && <BusyButton type="button" busy={busy === "bring"} busyLabel="Making them…" disabled={Boolean(busy)} onClick={bring} data-testid="mail-move-bring">{count === 0 ? "Bring mailboxes" : count === 1 ? "Bring 1 mailbox" : `Bring ${count} mailboxes`}</BusyButton>}
+        {rows.length > 0 && <BusyButton type="button" busy={busy === "bring"} busyLabel="Making them…" disabled={Boolean(busy)} onClick={() => void bring()} data-testid="mail-move-bring">{count === 0 ? "Bring mailboxes" : count === 1 ? "Bring 1 mailbox" : `Bring ${count} mailboxes`}</BusyButton>}
         <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => void move.lookAgain()} data-testid="mail-move-look">Look again</Button>
         {disconnect}
       </div>

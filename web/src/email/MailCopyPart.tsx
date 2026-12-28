@@ -16,6 +16,7 @@ import { problemBody } from "@/lib/move-page";
 import { address } from "@/lib/website-email-api";
 import { BusyButton } from "@/websites/busy-button";
 import type { MailCopying } from "./mail-copy-state";
+import { useRetry } from "@/hooks/use-retry";
 
 // "Copy the old mail": the mailboxes that were brought, how much of the mail
 // each had on the old server is here, and the buttons that copy it and stop
@@ -33,15 +34,14 @@ const Address = ({ name, domain }: { name: string; domain: string }) => <bdi tra
 function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; domain: string; box: MovedMailbox; onClose: () => void }) {
   const [report, setReport] = useState<CopyReport>();
   const [problem, setProblem] = useState<Problem>();
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, retry, settle } = useRetry();
   useEffect(() => {
     const controller = new AbortController();
-    setProblem(undefined);
     getCopyReport(accountId, box.name, { signal: controller.signal }).then(
-      (next) => { if (!controller.signal.aborted) setReport(next); },
-      (error: unknown) => { if (!controller.signal.aborted) setProblem(mailMoveProblem(error, mailCopyFailed.report)); });
+      (next) => { if (!controller.signal.aborted) { setReport(next); setProblem(undefined); settle(); } },
+      (error: unknown) => { if (!controller.signal.aborted) { setProblem(mailMoveProblem(error, mailCopyFailed.report)); settle(); } });
     return () => controller.abort();
-  }, [accountId, box.name, attempt]);
+  }, [accountId, box.name, attempt, settle]);
   const count = report?.not_copied.length ?? 0, unfetched = report?.unfetched ?? 0;
   const all = Math.max(box.copy?.not_copied ?? 0, count + unfetched), named = all - unfetched;
   return <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
@@ -51,7 +51,7 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
         <DialogDescription className="text-start">{all > 0 ? box.copy?.last_from_file ? "These messages are not here. Save what someone still needs from the old server before it is switched off, or keep the backup file." : "These messages stay on the old server. Save what someone still needs from there before that server is switched off." : "What the copy did differently from the old server."}</DialogDescription>
       </DialogHeader>
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto text-sm" tabIndex={0} role="group" aria-label="What was not copied">
-        {problem ? <ProblemAlert problem={problem} onRetry={() => setAttempt((n) => n + 1)} testId="mail-copy-report-problem" />
+        {problem ? <ProblemAlert problem={problem} onRetry={retry} testId="mail-copy-report-problem" />
           : !report ? <p role="status" className="flex items-center gap-2"><progress className="wizard-spinner" aria-hidden="true" />Loading the list…</p>
           : <>
             {named > count && <p data-testid="mail-copy-report-first">The first {formatNumber(count)} of {formatNumber(named)} are listed.</p>}

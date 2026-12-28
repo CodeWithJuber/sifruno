@@ -46,7 +46,7 @@ export default function PaletteAction({ asked }: { asked: PaletteActionAsked }) 
     <Outcome text={change.said("state")} testId="palette-action-outcome" />
     {warning && <ReasonWarning text={warning} testId="palette-action-warning" />}
     {failure && asked.verb !== "view-as" && <ProblemAlert testId="palette-action-problem" problem={{ ...failure, what: rowProblemWhat(failure.what, asked.site.domain, state) }}
-      retryLabel="Read the website again" onRetry={() => { change.reset(); refresh(); }} />}
+      retryLabel="Read the website again" onReload={() => { change.reset(); refresh(); }} />}
     {view.problem && <ProblemAlert problem={view.problem} testId="palette-action-problem"><Button variant="outline" size="sm" onClick={view.dismiss}>Dismiss</Button></ProblemAlert>}
     {asked.verb === "suspend" && <SuspendDialog open={asking} onOpenChange={setAsking} domain={asked.site.domain} onConfirm={(body) => setState(asked.site, "suspended", body)} />}
   </div>;

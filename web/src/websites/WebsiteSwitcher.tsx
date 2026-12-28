@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Popover } from "@base-ui/react/popover";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronsUpDown, Search } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { tabRoute } from "@/lib/site-page";
 import type { SiteTabId } from "@/lib/site-page";
 import { listWebsites } from "@/lib/websites-api";
@@ -13,6 +13,8 @@ import type { SwitchCache, SwitchList, SwitchRow } from "@/lib/website-switcher"
 import { useShell } from "@/shell/context";
 import { problemFrom } from "@/websites/state";
 import type { Problem } from "@/websites/state";
+import { RetryButton } from "@/components/retry-button";
+import { useRetry } from "@/hooks/use-retry";
 
 // "Switch website" beside a website's name: the viewer's other websites,
 // filtered by domain as it types; choosing one opens the same tab of that
@@ -48,32 +50,32 @@ function useSwitchList(open: boolean) {
     return sites ? { kind: "read", sites } : { kind: "reading" };
   });
   const [problem, setProblem] = useState<Problem>();
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, retry, settle } = useRetry();
   const restricted = viewer.restricted;
   useEffect(() => {
     if (!allowed) return;
     const sites = fresh();
-    if (sites) { setList({ kind: "read", sites }); setProblem(undefined); return; }
+    if (sites) { setList({ kind: "read", sites }); setProblem(undefined); settle(); return; }
     const controller = new AbortController();
     let live = true;
     listWebsites({ signal: controller.signal }).then(
       (next) => {
         if (!live) return;
         kept = { cache: { viewer: key, revision, at: Date.now() }, sites: next };
-        setList({ kind: "read", sites: next }); setProblem(undefined);
+        setList({ kind: "read", sites: next }); setProblem(undefined); settle();
       },
       (error: unknown) => {
         if (!live) return;
         setProblem(problemFrom(error, "Your websites could not be loaded.", restricted));
         // A read that worked before stays on screen; only a first read fails.
         setList((before) => before.kind === "read" ? before : { kind: "failed" });
+        settle();
       },
     );
     return () => { live = false; controller.abort(); };
     // fresh() reads the module's copy; open is here so opening reads a stale list again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowed, key, revision, attempt, open, restricted]);
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { allowed, list, problem, retry };
 }
 
@@ -117,7 +119,7 @@ export function WebsiteSwitcher({ accountId, tab, siteActions }: { accountId: st
                 <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
                 <div translate="no" className="mt-2 font-mono text-xs break-words text-foreground">{problem.technical}</div>
               </details>}
-              <Button variant="outline" size="sm" onClick={retry} data-testid="website-switcher-retry">Try again</Button>
+              <RetryButton onRetry={retry} data-testid="website-switcher-retry" />
             </div>
             : choices && <Autocomplete.Root open inline items={choices.rows} mode="none" value={query} onValueChange={(value) => setQuery(value)} autoHighlight="always" keepHighlight itemToStringValue={(row: SwitchRow) => row.domain}>
               <Autocomplete.InputGroup className="flex items-center gap-2 border-b border-border px-3 focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-ring focus-within:outline-solid">

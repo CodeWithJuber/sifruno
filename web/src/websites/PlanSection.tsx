@@ -71,6 +71,6 @@ export function PlanSection({ site, onChanged, onReload, announcer }: { site: We
       </p>
     </>}
     {change.said("plan") && <p className="text-sm" data-testid="site-plan-outcome">{change.said("plan")}</p>}
-    {failure && <ProblemAlert problem={failure} testId="site-plan-change-problem" retryLabel="Reload this website" onRetry={() => { change.reset(); setChosen(undefined); plans.retry(); onReload(); }} />}
+    {failure && <ProblemAlert problem={failure} testId="site-plan-change-problem" retryLabel="Reload this website" onReload={() => { change.reset(); setChosen(undefined); plans.retry(); onReload(); }} />}
   </section>;
 }

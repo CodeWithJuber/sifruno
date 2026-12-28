@@ -12,6 +12,7 @@ import { useShell } from "@/shell/context";
 import { useProblemFrom, useRead } from "@/websites/state";
 import { Changed, ReviewChange, SuggestionCards } from "@/websites/SuggestedChange";
 import type { Changes } from "@/websites/SuggestedChange";
+import { useRetry } from "@/hooks/use-retry";
 
 // "Explain these errors" beside a website's error log (lib/aihelp-api.ts),
 // only for an admin and only while AI help is on. The dialog shows the exact
@@ -48,7 +49,7 @@ function Explain({ site, changes }: { site: Website; changes: Changes }) {
   const [answer, setAnswer] = useState<Answer>();
   const [problem, setProblem] = useState<Problem>();
   const [sending, setSending] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, retry, settle } = useRetry();
   const [review, setReview] = useState<Suggestion>();
   const [changed, setChanged] = useState("");
   const live = useRef(true);
@@ -57,12 +58,12 @@ function Explain({ site, changes }: { site: Website; changes: Changes }) {
   useEffect(() => {
     let current = true;
     const controller = new AbortController();
-    setShown(undefined); setAnswer(undefined); setProblem(undefined); setReview(undefined); setChanged("");
+    setShown(undefined); setAnswer(undefined); setReview(undefined); setChanged("");
     preview(accountId, csrf, controller.signal).then(
-      (value) => { if (current) setShown(value); },
-      (error) => { if (current) setProblem(problemFrom(error, whatFailed.preview)); });
+      (value) => { if (current) { setShown(value); setProblem(undefined); settle(); } },
+      (error) => { if (current) { setProblem(problemFrom(error, whatFailed.preview)); settle(); } });
     return () => { current = false; controller.abort(); };
-  }, [accountId, attempt]);
+  }, [accountId, attempt, settle]);
   // The heading takes focus when the answer comes, and again after a review.
   useEffect(() => { if (answer && !review) heading.current?.focus(); }, [answer, review]);
 
@@ -73,7 +74,6 @@ function Explain({ site, changes }: { site: Website; changes: Changes }) {
       (value) => { if (live.current) { setAnswer(value); setSending(false); } },
       (error) => { if (live.current) { setProblem(problemFrom(error, whatFailed.send)); setSending(false); } });
   };
-  const again = () => setAttempt((n) => n + 1);
 
   if (review) {
     return <ReviewChange suggestion={review} site={site} changes={changes} onLeave={() => setReview(undefined)}
@@ -81,7 +81,7 @@ function Explain({ site, changes }: { site: Website; changes: Changes }) {
   }
 
   return <>
-    {problem && <ProblemAlert problem={problem} onRetry={again} retryLabel="Show the text again" testId="explain-problem" />}
+    {problem && <ProblemAlert problem={problem} onRetry={retry} retryLabel="Show the text again" testId="explain-problem" />}
     {!shown && !problem && <div role="status" aria-label="Preparing the text…"><Skeleton className="h-40 w-full" /></div>}
     {answer && <div className="flex min-w-0 flex-col gap-2" data-testid="explain-answer">
       <h3 ref={heading} tabIndex={-1} className="text-sm font-medium outline-none">Written by AI. It can be wrong.{changed ? "" : " Nothing on the server was changed."}</h3>

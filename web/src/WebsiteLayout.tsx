@@ -45,6 +45,7 @@ import { switchedHere, takeSwitched, WebsiteSwitcher } from "@/websites/WebsiteS
 import { DiskMeter, SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
 import { linkButton, panel, SiteActions, SiteLink, StatusLight, SuspensionReason } from "./WebsitesPage";
 import "./website-tabs.css";
+import { RetryButton } from "@/components/retry-button";
 
 // One website's page: a header that shows the website as an object (its
 // Main domain, state, certificate, PHP version, disk and last backup, with
@@ -231,7 +232,7 @@ function CustomerLine({ customers, site }: { customers: WebsiteCustomers; site: 
       {!logins && (customers.failed
         ? <>
           <span className="text-foreground" data-testid="website-customers-failed">The customer logins could not be read. The rest of this page is not affected.</span>
-          <Button variant="outline" size="sm" onClick={customers.retry} data-testid="website-customers-retry">Try again</Button>
+          <RetryButton onRetry={customers.retry} data-testid="website-customers-retry" />
         </>
         : <span className="text-muted-foreground" aria-busy="true">Reading…</span>)}
       {logins && logins.length === 0 && <>
@@ -250,7 +251,7 @@ function CustomerLine({ customers, site }: { customers: WebsiteCustomers; site: 
       {canChange && logins && <Button variant="outline" size="sm" onClick={() => { setSaved(false); setChanging(true); }} data-testid="change-customers">Change…<span className="sr-only"> customers of {site.domain}</span></Button>}
     </div>
     <div role="status" className="text-sm text-success empty:hidden" data-testid="change-customers-saved">{saved ? "Saved." : ""}</div>
-    <ChangeCustomersDialog open={changing} onOpenChange={setChanging} websiteId={site.account_id} domain={site.domain} onSaved={(all) => { setSaved(all); customers.retry(); }} />
+    <ChangeCustomersDialog open={changing} onOpenChange={setChanging} websiteId={site.account_id} domain={site.domain} onSaved={(all) => { setSaved(all); void customers.retry(); }} />
     {view.problem && <ProblemAlert problem={view.problem} testId="view-as-problem"><Button variant="outline" size="sm" onClick={view.dismiss}>Dismiss</Button></ProblemAlert>}
   </div>;
 }

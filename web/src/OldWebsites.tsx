@@ -118,8 +118,8 @@ export function OldWebsites({ configured, round, openButton }: { configured: boo
     if (busy) return;
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true); setProblem(undefined); setStarted(undefined);
-    try { const found = await getOldWebsites({ signal: controller.signal }); if (!controller.signal.aborted) setListing(found); }
+    setBusy(true); setStarted(undefined);
+    try { const found = await getOldWebsites({ signal: controller.signal }); if (!controller.signal.aborted) { setListing(found); setProblem(undefined); } }
     catch (error) { if (!controller.signal.aborted) setProblem(problemFrom(error, "The old websites could not be listed.")); }
     finally { if (!controller.signal.aborted) setBusy(false); }
   };
@@ -138,7 +138,7 @@ export function OldWebsites({ configured, round, openButton }: { configured: boo
     <span role="status" className={listing && items.length === 0 ? "text-sm text-foreground" : "sr-only"} data-testid="old-websites-status">
       {busy ? "Looking in the backup storage. This can take a minute." : listing ? items.length === 0 ? "The backup storage holds no backup of a website that is not on this server." : `${items.length === 1 ? "1 old website" : `${items.length} old websites`} found.` : ""}
     </span>
-    {problem && <ProblemAlert problem={problem} onRetry={() => void find()} testId="old-websites-problem" />}
+    {problem && <ProblemAlert problem={problem} onRetry={find} retrying={busy} testId="old-websites-problem" />}
     {started && <Alert variant="success" role="status" data-testid="old-restore-started">
       <CircleCheck aria-hidden="true" />
       <AlertTitle className="wrap-anywhere">The restore into {started.domain} has started</AlertTitle>

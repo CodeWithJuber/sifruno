@@ -17,6 +17,7 @@ import {
 import type { Account, AccountsCapability, AccountsSession } from "@/lib/accounts-api";
 import { AccountsWebPreviewError, PreviewRequestGate } from "@/lib/accounts-web-preview";
 import type { AccountsWebPreview } from "@/lib/accounts-web-preview";
+import { RetryButton } from "@/components/retry-button";
 
 interface PendingStateChange { accountId: string; state: "active" | "suspended"; reason: string }
 const accountError = (error: unknown) => error instanceof AccountsApiError ? error.message : "The panel could not confirm the change. Your form values are kept.";
@@ -148,13 +149,13 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
     const isLive = () => live?.() !== false;
     invalidatePreview();
     setBusy("Checking your session");
-    setError(undefined);
     setHasFreshList(false);
     setHasFreshCapability(false);
     try {
       const nextSession = await getAccountsSession();
       if (!isLive()) return;
       setSession(nextSession);
+      setError(undefined);
       if (!nextSession.authenticated) {
         setCapability(undefined);
         setHasFreshCapability(false);
@@ -325,7 +326,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
     {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Your session">
       <div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : error ? "Your session could not be checked." : "Checking your session…"}</div>
-      {error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={() => setSessionAttempt((attempt) => attempt + 1)}><RefreshCw aria-hidden="true" />Try again</Button>}
+      {error && <RetryButton size="default" className="mt-3" onRetry={() => setSessionAttempt((attempt) => attempt + 1)} retrying={Boolean(busy)} />}
     </section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="accounts-sign-in-heading">
       <div className="flex items-start gap-4">
         <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />

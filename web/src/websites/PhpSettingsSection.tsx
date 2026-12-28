@@ -168,7 +168,7 @@ export function PhpSettingsSection({ site, onChanged, onReload, announcer }: Php
   const failed = c.failed("save");
   const reloadable = Boolean(failed && (failed.status === 0 || failed.status >= 500));
   const problem = failed && <ProblemAlert problem={failed} testId="php-settings-problem"
-    {...(reloadable ? { retryLabel: "Reload this website", onRetry: () => { c.reset(); after.current = "heading"; setOpen(false); rereadAll(); } } : {})} />;
+    {...(reloadable ? { retryLabel: "Reload this website", onReload: () => { c.reset(); after.current = "heading"; setOpen(false); rereadAll(); } } : {})} />;
   const notice = c.said("save");
   const rows = view ? rowsOf(view) : [];
   const others = view ? otherSettings(view) : [];

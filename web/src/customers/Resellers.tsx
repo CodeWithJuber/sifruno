@@ -16,6 +16,7 @@ import { getPlans, planFailed, planSummary } from "@/lib/plans-api";
 import type { Plan, PlanList } from "@/lib/plans-api";
 import { aboutResellers, atItsNumber, checkCustomers, checkWebsitesNumber, choosePlan, endWords, limitHint, resellerStays, websitesHint, websitesTyped } from "@/lib/resellers";
 import { useRead } from "@/websites/state";
+import { RetryButton } from "@/components/retry-button";
 
 // An admin's dialogs about resellers, inside the Customers page's own
 // (Customers.tsx). Their words are in lib/resellers.ts.
@@ -109,7 +110,7 @@ export function ResellerForm({ login, under, capacity, save, onDone, onCancel }:
 // The plans a reseller may put a website it makes on. Without one on the
 // server there is nothing to choose, and one is made first.
 function PlansPicker({ ref, plans, problem, retry, picked, error, onChange }: {
-  ref: Ref<HTMLFieldSetElement>; plans?: readonly Plan[]; problem?: Problem; retry: () => void; picked: readonly string[]; error?: string; onChange: (next: string[]) => void;
+  ref: Ref<HTMLFieldSetElement>; plans?: readonly Plan[]; problem?: Problem; retry: () => Promise<unknown>; picked: readonly string[]; error?: string; onChange: (next: string[]) => void;
 }) {
   return <FieldSet ref={ref} tabIndex={-1} className="gap-2 outline-none" aria-describedby={error ? "reseller-plans-hint reseller-plans-error" : "reseller-plans-hint"} aria-invalid={error ? true : undefined} data-invalid={error ? true : undefined} data-testid="reseller-plans">
     <FieldLegend variant="label">Plans it may use</FieldLegend>
@@ -121,7 +122,7 @@ function PlansPicker({ ref, plans, problem, retry, picked, error, onChange }: {
       : <FieldDescription id="reseller-plans-hint" className="text-start">Every website it makes gets the limits of one of these.</FieldDescription>}
     {!plans && problem && <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="reseller-plans-problem">
       <span>The plans could not be loaded.</span>
-      <Button type="button" variant="outline" size="sm" onClick={retry}>Try again</Button>
+      <RetryButton onRetry={retry} />
     </div>}
     {!plans && !problem && <div role="status" className="text-sm text-muted-foreground">Loading the plans…</div>}
     {plans && plans.length > 0 && <div className="grid max-h-56 gap-1 overflow-y-auto rounded-lg border border-border p-2">

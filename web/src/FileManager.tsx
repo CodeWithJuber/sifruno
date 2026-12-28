@@ -15,6 +15,7 @@ import { SiteApiError, downloadSiteFile, uploadSiteFile, replaceSiteFile, rename
 import type { OperatorSession, Site, SiteFile, SiteFileContent } from "@/lib/sites-api";
 import { reviewMultiUpload, uploadMultipleFiles } from "@/lib/multiUpload";
 import type { UploadEntry, UploadOutcome } from "@/lib/multiUpload";
+import { RetryButton } from "@/components/retry-button";
 
 // Controls are the design system's and size themselves, also on touch
 // screens; the native dialogs below take the Dialog component's look (8px
@@ -193,9 +194,9 @@ export default function FileManager({ revision, active, onStatus, siteHandoff, o
     const authGeneration = authEpoch.current;
     let token: string | undefined;
     const isLive = () => activeRef.current && generation === epoch.current && authGeneration === authEpoch.current && (token === undefined || (sessionRef.current?.authenticated === true && sessionRef.current.csrf_token === token && Date.parse(sessionRef.current.expires_at) > Date.now()));
-    setBusy("Checking file records"); setFresh(false); setDeleteTarget(undefined); setError(undefined);
+    setBusy("Checking file records"); setFresh(false); setDeleteTarget(undefined);
     void (async () => {
-      try { const next = await siteRequest("/api/v1/session", validSession, { unauthenticatedSession: true }); if (!isLive()) return; sessionRef.current = next; setSession(next); if (next.authenticated) { token = next.csrf_token; await loadInventory(request?.siteId, isLive); } else clearPrivate(); if (isLive()) setLoadedAt(new Date()); }
+      try { const next = await siteRequest("/api/v1/session", validSession, { unauthenticatedSession: true }); if (!isLive()) return; sessionRef.current = next; setSession(next); setError(undefined); if (next.authenticated) { token = next.csrf_token; await loadInventory(request?.siteId, isLive); } else clearPrivate(); if (isLive()) setLoadedAt(new Date()); }
       catch (failure) { if (isLive()) fail(failure); }
       finally { if (activeRef.current && generation === epoch.current) setBusy(undefined); if (request) onHandoffConsumed(request.requestId); }
     })();
@@ -435,7 +436,7 @@ export default function FileManager({ revision, active, onStatus, siteHandoff, o
     {error && <Alert variant="destructive"><CircleAlert aria-hidden="true" /><AlertTitle className="wrap-anywhere">{error}</AlertTitle></Alert>}{notice && <Alert variant="success" role="status"><Check aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {!session ? <section className={cn(panel, "max-w-xl p-4 md:p-6")} aria-label="Admin session">
       <div role="status" className="text-sm text-foreground">{busy || "Your session could not be checked."}</div>
-      {error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={() => setAttempt((value) => value + 1)}><RefreshCw aria-hidden="true" />Check the session again</Button>}
+      {error && <RetryButton size="default" className="mt-3" onRetry={() => setAttempt((value) => value + 1)} retrying={Boolean(busy)}>Check the session again</RetryButton>}
     </section> : !authenticated ? <section className={cn(panel, "max-w-xl p-4 md:p-6")} aria-labelledby="file-manager-sign-in-heading">
       <div className="flex items-start gap-4">
         <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />

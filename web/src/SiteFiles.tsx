@@ -46,6 +46,8 @@ import { CopyFact } from "@/websites/CopyFact";
 import { SftpGuide } from "@/websites/SftpGuide";
 import { gitAnchor, SiteGit } from "@/websites/SiteGit";
 import { ActionMenu, BusyButton, Outcome } from "./WebsitesPage";
+import { RetryButton } from "@/components/retry-button";
+import { useRetry } from "@/hooks/use-retry";
 
 // One website's Files page: the hosting account's real home folder. Every
 // change runs on the server as the website's own user, so the account's
@@ -121,7 +123,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const problemFrom = useProblemFrom();
   const [site, setSite] = useState<Website>();
   const [folder, setFolder] = useState<FolderList>();
-  const [problem, setProblem] = useState<Problem>();
+  // What could not be opened, and why: another folder starts without it.
+  const [failed, setFailed] = useState<{ accountId: string; path: string; problem: Problem }>();
+  const problem = failed?.accountId === accountId && failed.path === path ? failed.problem : undefined;
   const [actionProblem, setActionProblem] = useState<Problem>();
   const [loading, setLoading] = useState(true);
   const [round, setRound] = useState(0);
@@ -204,14 +208,14 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    setProblem(undefined);
     (async () => {
       try {
         const [nextSite, nextFolder] = await Promise.all([site?.account_id === accountId ? Promise.resolve(site) : getWebsite(accountId, { signal: controller.signal }), listFolder(accountId, path, { signal: controller.signal })]);
         setSite(nextSite);
         setFolder(nextFolder);
+        setFailed(undefined);
       } catch (error) {
-        if (!controller.signal.aborted) setProblem(problemFrom(error, "The folder could not be opened."));
+        if (!controller.signal.aborted) setFailed({ accountId, path, problem: problemFrom(error, "The folder could not be opened.") });
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -394,7 +398,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
   if (!site) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files">
     {problem
-      ? <ProblemAlert problem={problem} testId="files-problem">{problem.status !== 404 && <Button variant="outline" size="sm" onClick={reload}><RefreshCw aria-hidden="true" />Try again</Button>}</ProblemAlert>
+      ? <ProblemAlert problem={problem} testId="files-problem">{problem.status !== 404 && <RetryButton onRetry={reload} retrying={loading} />}</ProblemAlert>
       : <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true" data-testid="files-loading"><span className="sr-only">Loading the files</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-64 w-full" /></div>}
   </div>;
 
@@ -475,7 +479,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
       {problem
         ? <ProblemAlert problem={problem} testId="files-problem">
-          <Button variant="outline" size="sm" onClick={reload}><RefreshCw aria-hidden="true" />Try again</Button>
+          <RetryButton onRetry={reload} retrying={loading} />
           {path && <Button variant="outline" size="sm" onClick={() => goTo("")}><FolderOpen aria-hidden="true" />Go to the home folder</Button>}
         </ProblemAlert>
         : loading && !folder ? <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading the folder</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
@@ -1611,20 +1615,21 @@ export function FilesSitePicker() {
   const canStatic = viewer.can("GET /api/v1/sites");
   const [sites, setSites] = useState<Website[]>();
   const [problem, setProblem] = useState<Problem>();
-  const [round, setRound] = useState(0);
+  const { attempt, retry, settle } = useRetry();
   useEffect(() => {
     const controller = new AbortController();
-    setProblem(undefined);
-    listWebsites({ signal: controller.signal }).then(setSites, (error: unknown) => { if (!controller.signal.aborted) setProblem(problemFrom(error, "Your websites could not be loaded.")); });
+    listWebsites({ signal: controller.signal }).then(
+      (next) => { if (!controller.signal.aborted) { setSites(next); setProblem(undefined); settle(); } },
+      (error: unknown) => { if (!controller.signal.aborted) { setProblem(problemFrom(error, "Your websites could not be loaded.")); settle(); } });
     return () => controller.abort();
-  }, [round, problemFrom]);
+  }, [attempt, problemFrom, settle]);
   const usable = (sites ?? []).filter((site) => site.state !== "partly_deleted");
   const only = usable.length === 1 ? usable[0].account_id : "";
   const navigate = useNavigate();
   // Replaced, not added, so Back does not land here and jump forward again.
   useEffect(() => { if (only) void navigate({ to: "/websites/sites/$accountId/files", params: { accountId: only }, search: { path: "public_html" }, replace: true }); }, [only, navigate]);
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="files-sites">
-    {problem && <ProblemAlert problem={problem} testId="files-sites-problem"><Button variant="outline" size="sm" onClick={() => setRound((v) => v + 1)}><RefreshCw aria-hidden="true" />Try again</Button></ProblemAlert>}
+    {problem && <ProblemAlert problem={problem} onRetry={retry} testId="files-sites-problem" />}
     {(only || (!sites && !problem)) && <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading your websites</span><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>}
     {sites && !only && <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="files-sites-heading">
       <h2 id="files-sites-heading">Choose a website</h2>

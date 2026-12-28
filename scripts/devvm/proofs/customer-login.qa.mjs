@@ -272,7 +272,15 @@ try {
     console.log("## Customer: restores its own website from a backup");
     const storage = JSON.parse((await call(admin, "GET", "/api/v1/websites/backup-storage")).text);
     const knownHosts = execFileSync(guestCommand, ["storage", storage.public_key], { encoding: "utf8", timeout: 600_000 }).trim();
-    const saved = await call(admin, "POST", "/api/v1/websites/backup-storage", { host: "127.0.0.1", port: 22, user: "sifbackup", path: `/srv/sifruno-backup-target/customer-${run}`, known_hosts: knownHosts });
+    const save = () => call(admin, "POST", "/api/v1/websites/backup-storage", { host: "127.0.0.1", port: 22, user: "sifbackup", path: `/srv/sifruno-backup-target/customer-${run}`, known_hosts: knownHosts });
+    let saved = await save();
+    // The storage of a proof that ran before may still be set, and a panel that
+    // starts sends its copy there: the panel then says to try again.
+    for (let tries = 0; tries < 60 && saved.status === 409 && saved.text.includes("Try again when it has finished"); tries++) {
+      if (!tries) console.log("  the server's own copy is running; trying again when it has finished");
+      await sleep(5000);
+      saved = await save();
+    }
     check("the admin sets up backup storage", saved.status === 200, `HTTP ${saved.status} ${saved.status === 200 ? "" : saved.text.slice(0, 300)}`);
     if (saved.status === 200 && JSON.parse(saved.text).password) await call(admin, "POST", "/api/v1/websites/backup-storage/password-saved", {});
     const files = `/api/v1/websites/sites/${siteA.account_id}/files`;

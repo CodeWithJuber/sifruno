@@ -396,7 +396,9 @@ func TestTerminalStopsAPasteThatIsNotTaken(t *testing.T) {
 	say(t, term, "PS1=; stty -echo; echo done:$((40+2))\n")
 	shown(t, term, "done:42")
 	say(t, term, "echo wait:$((1+1)); sleep 300\n")
-	shown(t, term, "wait:2")
+	// With the end of its line, which can come on its own: nothing else is
+	// shown until the paste is dropped.
+	shown(t, term, "wait:2\r\n")
 	time.Sleep(200 * time.Millisecond)
 	var paste strings.Builder
 	for n := 0; paste.Len() < 300<<10; n++ {

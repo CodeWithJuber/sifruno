@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-28
+
+One fix in the root broker, for websites that are restored from a backup.
+
 ### Fixed
 
 - **A restore no longer leaves pages from before it in the page cache.** After

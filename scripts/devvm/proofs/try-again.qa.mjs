@@ -87,7 +87,7 @@ const whereFrom = (message) => { try { return new URL(message.location().url).pa
 async function open(name, viewport = { width: 1440, height: 900 }) {
   const context = await browser.newContext({ viewport, ignoreHTTPSErrors: Boolean(httpsOrigin) });
   const page = await context.newPage();
-  page.setDefaultTimeout(180_000);
+  page.setDefaultTimeout(90_000);
   page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429|503)\b/.test(m.text())) errors.push(`${name}: ${m.text()} ${whereFrom(m)} at ${new Date().toISOString().slice(11, 19)}`); });
   return { name, context, page };
@@ -297,7 +297,7 @@ try {
   await tryAgain(a, "the plans", { at: plans, box: "plans-problem", show: go("/customers/plans") });
   await tryAgain(a, "the plans on New website", { at: plans, box: "plan-choice-problem", show: go("/websites/new") });
   await tryAgain(a, "the customers", { at: logins, box: "customers-problem", done: p.getByText(customer, { exact: true }), show: go("/customers") });
-  await tryAgain(a, "the plans for a reseller", { at: plans, box: "reseller-plans-problem", done: p.getByTestId("reseller-no-plan"), before: async () => { await go("/customers")(); await p.getByTestId("login-actions").first().click(); }, show: () => p.getByTestId("open-reseller").click() });
+  await tryAgain(a, "the plans for a reseller", { at: plans, box: "reseller-plans-problem", done: p.getByTestId("reseller-no-plan"), before: async () => { await go("/customers")(); await p.locator(`[data-testid="login-row"][data-username="${customer}"]`).getByTestId("login-actions").click(); }, show: () => p.getByTestId("open-reseller").click() });
   await tryAgain(a, "the sessions", { at: "/api/v1/session/sessions", box: "access-problem", done: p.getByTestId("access-count"), show: go("/security") });
   await tryAgain(a, "the admins", { at: "/api/v1/session/admins", box: "admins-problem", show: go("/security/admins") });
   await tryAgain(a, "updates", { at: "/api/v1/updates", box: "updates-problem", done: p.getByTestId("updates-installed"), show: go("/updates") });

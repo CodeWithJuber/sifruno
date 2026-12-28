@@ -7,7 +7,12 @@
 #   wordpress-updates.guest.sh old-plugin USER   put the pinned old Classic Editor
 #                                                in the website, as its own user and
 #                                                as if it were a Git checkout
+#   wordpress-updates.guest.sh old-wordpress USER  put the pinned old WordPress and
+#                                                old theme in the website, and leave
+#                                                it without an administrator
 #   wordpress-updates.guest.sh state USER        what the website is like on disk
+#   wordpress-updates.guest.sh wordpress-state USER  its WordPress, database, theme
+#                                                and administrators
 #   wordpress-updates.guest.sh page DOMAIN       what a visitor gets: status, then page
 #   wordpress-updates.guest.sh watch-start       record who runs WP-CLI, and with what
 #   wordpress-updates.guest.sh watch-stop        print what was recorded
@@ -29,6 +34,10 @@ STORE=/srv/sifruno-backup-target
 PLUGIN=classic-editor
 # An old release of a small plugin that runs on PHP 8.3, as does the new one.
 OLD_VERSION=1.6.5
+# The WordPress before the current release, and an old release of a theme.
+OLD_WORDPRESS=7.1.5
+THEME=twentytwentyfour
+OLD_THEME=1.1
 MARK='# sifruno wordpress-updates proof'
 SEEN=/run/sifruno-proof-wpcli.seen
 WATCHER=/run/sifruno-proof-wpcli.pid
@@ -49,7 +58,7 @@ valid_user() { [[ "$1" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] && id -u "$1" >/dev/null 2>
 wp() {
   local user="$1"
   shift
-  (cd / && runuser -u "$user" -- "$PHP" -d memory_limit=256M "$WPCLI" --path="/home/$user/public_html" --no-color "$@")
+  (cd / && runuser -u "$user" -- "$PHP" -d memory_limit=256M "$WPCLI" --path="/home/$user/public_html" --no-color --context=cli "$@")
 }
 
 # The VM's outgoing connections may pass a proxy with a certificate authority
@@ -127,6 +136,36 @@ case "${1:-}" in
     fi
     # WP-CLI 3 leaves such a plugin as it is unless it is told not to.
     runuser -u "$user" -- mkdir -p "/home/$user/public_html/wp-content/plugins/$PLUGIN/.git"
+    ;;
+  old-wordpress)
+    user="$2"
+    valid_user "$user" || exit 2
+    root="/home/$user/public_html"
+    # Only the page updates this website: WordPress's own update in the
+    # background could be faster.
+    wp "$user" config set AUTOMATIC_UPDATER_DISABLED true --raw --type=constant >&2 || exit 1
+    wp "$user" core update --version="$OLD_WORDPRESS" --force >&2 || exit 1
+    # The database says it is as old as the files, as on a website that never
+    # had the newer WordPress, so its upgrade has something to do.
+    files_db="$(sed -n 's/^\$wp_db_version = \([0-9]*\);.*/\1/p' "$root/wp-includes/version.php")"
+    wp "$user" option update db_version "$files_db" >&2 || exit 1
+    wp "$user" theme install "$THEME" --version="$OLD_THEME" --force >&2 || exit 1
+    runuser -u "$user" -- mkdir -p "$root/wp-content/themes/$THEME/.git"
+    for id in $(wp "$user" user list --role=administrator --field=ID); do
+      wp "$user" user set-role "$id" subscriber >&2 || exit 1
+    done
+    ;;
+  wordpress-state)
+    user="$2"
+    valid_user "$user" || exit 2
+    root="/home/$user/public_html"
+    echo "wordpress=$(sed -n "s/^\$wp_version = '\([^']*\)';.*/\1/p" "$root/wp-includes/version.php")"
+    echo "files_db=$(sed -n 's/^\$wp_db_version = \([0-9]*\);.*/\1/p' "$root/wp-includes/version.php")"
+    echo "db=$(wp "$user" option get db_version 2>/dev/null)"
+    echo "theme=$(sed -n 's/^Version:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$root/wp-content/themes/$THEME/style.css" 2>/dev/null | head -1)"
+    # "?" when WP-CLI could not say, so that a failure is not read as none.
+    echo "administrators=$(wp "$user" user list --role=administrator --format=count 2>/dev/null || echo '?')"
+    echo "checksums=$(wp "$user" core verify-checksums >/dev/null 2>&1 && echo ok || echo differ)"
     ;;
   state)
     user="$2"
@@ -206,7 +245,7 @@ for a in d or []:
     exit "$fails"
     ;;
   *)
-    echo "usage: wordpress-updates.guest.sh start DIR PORT | storage KEY | old-plugin USER | state USER | page DOMAIN | watch-start | watch-stop | block USER | unblock | finish DOMAIN" >&2
+    echo "usage: wordpress-updates.guest.sh start DIR PORT | storage KEY | old-plugin USER | old-wordpress USER | state USER | wordpress-state USER | page DOMAIN | watch-start | watch-stop | block USER | unblock | finish DOMAIN" >&2
     exit 2
     ;;
 esac

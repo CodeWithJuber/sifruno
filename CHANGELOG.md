@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-28
+
+One fix in the installer, for new servers that are to host email.
+
 ### Fixed
 
 - **A new server can be installed with `--email` again.** The installer

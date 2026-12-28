@@ -162,6 +162,23 @@ async function door(page, { at, method = "GET", ok }) {
   return it;
 }
 
+// A website's own page, its PHP settings and its backups come before what is on
+// them, and the emulated VM can take longer over those than a page waits. A
+// person then presses that Try again first, and so does this, until part is there.
+async function reached(page, part, box) {
+  const first = ["websites-problem", "php-settings-read-problem", "backups-problem", "backup-storage-problem"].filter((id) => id !== box).map((id) => `[data-testid="${id}"]`).join(", ");
+  const late = page.locator(first).getByRole("button", { name: "Try again", exact: true }).first();
+  for (let n = 0; n < 4; n++) {
+    await part.or(late).first().waitFor({ timeout: 90_000 });
+    if (await part.first().isVisible()) return;
+    console.log(`  ${await said(page.locator(first))} Pressing again.`);
+    await late.click({ timeout: 20_000 }).catch(() => {});
+    await sleep(300);
+    await until(async () => await part.first().isVisible() || await disabled(late) !== "true", 30_000);
+  }
+  await part.first().waitFor({ timeout: 5000 });
+}
+
 const seen = [];
 // tryAgain opens a screen whose request at fails, and presses its button: once
 // with the server still busy, once with an answer. before brings the page to
@@ -176,7 +193,7 @@ async function tryAgain({ page }, name, { before, show, box, label = "Try again"
     server.says = "refuse";
     await show();
     const part = typeof box === "string" ? page.getByTestId(box) : box, again = part.getByRole("button", { name: label, exact: true });
-    await again.waitFor({ timeout: 90_000 });
+    await reached(page, again, box);
     // The very button that is pressed: one put in its place has lost the focus.
     const pressed = await again.elementHandle();
     const press = async () => {
@@ -311,27 +328,15 @@ try {
   step("4. An admin's website");
   await tryAgain(a, "a website", { at: siteAPI, box: "websites-problem", done: p.getByTestId("website-domain"), show: () => p.goto(sitePage) });
   await tryAgain(a, "whose website it is", { at: logins, box: "website-customers", done: p.getByTestId("website-customer"), show: () => p.goto(sitePage) });
-  await tryAgain(a, "changing a website's customers", { at: logins, box: "change-customers-problem", done: p.getByTestId("pick-customer"), before: async () => { await p.goto(sitePage); await p.getByTestId("change-customers").waitFor(); }, show: () => p.getByTestId("change-customers").click() });
-  await tryAgain(a, "switching to another website", { at: sites, box: "website-switcher-failed", done: p.getByTestId("website-switcher-filter"), picture: "switcher", show: async () => { await p.goto(sitePage); await p.getByTestId("website-switcher").click(); } });
+  await tryAgain(a, "changing a website's customers", { at: logins, box: "change-customers-problem", done: p.getByTestId("pick-customer"), before: async () => { await p.goto(sitePage); await reached(p, p.getByTestId("change-customers")); }, show: () => p.getByTestId("change-customers").click() });
+  await tryAgain(a, "switching to another website", { at: sites, box: "website-switcher-failed", done: p.getByTestId("website-switcher-filter"), picture: "switcher", show: async () => { await p.goto(sitePage); await reached(p, p.getByTestId("website-switcher")); await p.getByTestId("website-switcher").click(); } });
   await tryAgain(a, "a folder in Files", { at: `${siteAPI}/files`, box: "files-problem", done: p.getByRole("link", { name: "public_html" }), show: () => p.goto(`${sitePage}/files`) });
   await tryAgain(a, "SFTP access", { at: `${siteAPI}/sftp-keys`, box: "sftp-problem", done: p.getByTestId("sftp-username"), show: () => p.goto(`${sitePage}/files`) });
   await tryAgain(a, "cron jobs", { at: `${siteAPI}/cron`, box: "cron-problem", done: p.getByTestId("cron-empty"), show: () => p.goto(`${sitePage}/cron`) });
   await tryAgain(a, "PHP settings", { at: `${siteAPI}/php-settings`, box: "php-settings-read-problem", show: () => p.goto(`${sitePage}/settings`) });
   await tryAgain(a, "a website's plan", { at: plans, box: "site-plan-problem", show: () => p.goto(`${sitePage}/settings`) });
-  await tryAgain(a, "a website's limits", { at: "/api/v1/accounts", box: "limits-plan-problem", before: async () => { await p.goto(`${sitePage}/settings`); await p.getByTestId("change-limits").waitFor(); }, show: () => p.getByTestId("change-limits").click() });
-  await tryAgain(a, "AI help by itself", { at: `/api/v1/ai-help/websites/${site.account_id}/automatic`, box: "ai-automatic-read-problem", show: async () => {
-    await p.goto(`${sitePage}/settings`);
-    // It is asked for once the PHP settings are there, and the emulated VM can
-    // take longer over those than the page waits.
-    const late = p.getByTestId("php-settings-read-problem").getByRole("button", { name: "Try again", exact: true }), here = p.getByTestId("ai-automatic-read-problem");
-    for (let n = 0; n < 4; n++) {
-      await here.or(late).first().waitFor({ timeout: 60_000 });
-      if (await here.count()) return;
-      console.log("  The PHP settings took too long. Pressing again.");
-      await late.click();
-      await until(async () => await here.count() > 0 || await disabled(late) !== "true", 30_000);
-    }
-  } });
+  await tryAgain(a, "a website's limits", { at: "/api/v1/accounts", box: "limits-plan-problem", before: async () => { await p.goto(`${sitePage}/settings`); await reached(p, p.getByTestId("change-limits")); }, show: () => p.getByTestId("change-limits").click() });
+  await tryAgain(a, "AI help by itself", { at: `/api/v1/ai-help/websites/${site.account_id}/automatic`, box: "ai-automatic-read-problem", show: () => p.goto(`${sitePage}/settings`) });
 
   step("5. Backups");
   await tryAgain(a, "backup storage", { at: "/api/v1/websites/backup-storage", box: "backup-storage-problem", done: p.getByTestId("old-websites"), show: go("/server/backups") });
@@ -341,15 +346,16 @@ try {
   const kept = (await admin.call("GET", "/api/v1/websites/backup-storage")).value;
   const unsaved = kept.password_saved ? await door(p, { at: "/api/v1/websites/backup-storage", ok: { ...kept, password_saved: false } }) : undefined;
   if (unsaved) console.log("  The password was saved in an earlier proof: made-up answers for the next step.");
-  await tryAgain(a, "showing the backup password", { at: "/api/v1/websites/backup-storage/password", method: "POST", ok: unsaved && { password: randomBytes(32).toString("base64url") }, box: "show-password-problem", masks: [password], before: async () => { await go("/server/backups")(); await p.getByTestId("show-password").waitFor(); }, show: () => p.getByTestId("show-password").click() });
+  await tryAgain(a, "showing the backup password", { at: "/api/v1/websites/backup-storage/password", method: "POST", ok: unsaved && { password: randomBytes(32).toString("base64url") }, box: "show-password-problem", masks: [password], before: async () => { await go("/server/backups")(); await reached(p, p.getByTestId("show-password")); }, show: () => p.getByTestId("show-password").click() });
   await unsaved?.close();
-  await tryAgain(a, "a lost server's websites", { at: "/api/v1/websites/backup-storage/old-websites", box: "old-websites-problem", done: p.getByTestId("old-websites-status").filter({ hasText: "holds no backup" }), before: async () => { await go("/server/backups")(); await p.getByTestId("find-old-websites").waitFor(); }, show: () => p.getByTestId("find-old-websites").click() });
-  await tryAgain(a, "the files in a backup", { at: `${siteAPI}/backups/files`, box: "backup-files-problem", done: p.getByTestId("backup-files-dialog").getByRole("list").last(), picture: "backup-files", before: async () => { await p.goto(`${sitePage}/backups`); await p.getByTestId("browse-snapshot").first().waitFor(); }, show: () => p.getByTestId("browse-snapshot").first().click() });
+  await tryAgain(a, "a lost server's websites", { at: "/api/v1/websites/backup-storage/old-websites", box: "old-websites-problem", done: p.getByTestId("old-websites-status").filter({ hasText: "holds no backup" }), before: async () => { await go("/server/backups")(); await reached(p, p.getByTestId("find-old-websites")); }, show: () => p.getByTestId("find-old-websites").click() });
+  await tryAgain(a, "the files in a backup", { at: `${siteAPI}/backups/files`, box: "backup-files-problem", done: p.getByTestId("backup-files-dialog").getByRole("list").last(), picture: "backup-files", before: async () => { await p.goto(`${sitePage}/backups`); await reached(p, p.getByTestId("browse-snapshot")); }, show: () => p.getByTestId("browse-snapshot").first().click() });
   // A folder that failed once is read again when it is opened again: what it
   // failed with then is over.
   const files = await door(p, { at: `${siteAPI}/backups/files` }), dialog = p.getByTestId("backup-files-dialog"), folder = dialog.getByRole("button", { name: "public_html", exact: true });
   files.says = "refuse";
   await p.goto(`${sitePage}/backups`);
+  await reached(p, p.getByTestId("browse-snapshot"));
   await p.getByTestId("browse-snapshot").first().click();
   await p.getByTestId("backup-files-problem").waitFor();
   files.says = "answer";
@@ -440,7 +446,7 @@ try {
   const helps = await door(p, { at: "/api/v1/ai-help", ok: { on: true, kind: "claude", address: "", model: "proof", key_saved: true, service: "Claude (Anthropic)", local: false, revision: 1, automatic: [] } });
   const log = await door(p, { at: `${siteAPI}/logs/error`, ok: { kind: "error", lines: ["PHP Warning: proof"], truncated: false, size_bytes: 18, missing: false } });
   await tryAgain(a, "the text for AI help", { at: `/api/v1/ai-help/websites/${site.account_id}/preview`, method: "POST", ok: { id: hex("b"), text: "PHP Warning: proof", lines: 1, service: "Claude (Anthropic)", model: "proof", local: false }, label: "Show the text again", box: "explain-problem", done: p.getByTestId("explain-text"),
-    before: async () => { await p.goto(`${sitePage}/logs`); await p.getByTestId("log-tab-error").click(); await p.getByTestId("explain-errors").waitFor(); }, show: () => p.getByTestId("explain-errors").click() });
+    before: async () => { await p.goto(`${sitePage}/logs`); await reached(p, p.getByTestId("log-tab-error")); await p.getByTestId("log-tab-error").click(); await p.getByTestId("explain-errors").waitFor(); }, show: () => p.getByTestId("explain-errors").click() });
   await helps.close(); await log.close();
 
   step("8. The button in both themes, both directions, and on a phone");

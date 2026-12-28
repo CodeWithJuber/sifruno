@@ -297,7 +297,11 @@ try {
   await tryAgain(a, "the plans", { at: plans, box: "plans-problem", show: go("/customers/plans") });
   await tryAgain(a, "the plans on New website", { at: plans, box: "plan-choice-problem", show: go("/websites/new") });
   await tryAgain(a, "the customers", { at: logins, box: "customers-problem", done: p.getByText(customer, { exact: true }), show: go("/customers") });
-  await tryAgain(a, "the plans for a reseller", { at: plans, box: "reseller-plans-problem", done: p.getByTestId("reseller-no-plan"), before: async () => { await go("/customers")(); await p.locator(`[data-testid="login-row"][data-username="${customer}"]`).getByTestId("login-actions").click(); }, show: () => p.getByTestId("open-reseller").click() });
+  await tryAgain(a, "the plans for a reseller", { at: plans, box: "reseller-plans-problem", done: p.getByTestId("reseller-no-plan"), before: async () => { await go("/customers")(); await p.locator(`[data-testid="login-row"][data-username="${customer}"]`).getByTestId("login-actions").click(); }, show: async () => {
+    // Its plans are asked for only when it may make websites.
+    await p.getByTestId("open-reseller").click();
+    await p.getByTestId("reseller-websites").fill("1");
+  } });
   await tryAgain(a, "the sessions", { at: "/api/v1/session/sessions", box: "access-problem", done: p.getByTestId("access-count"), show: go("/security") });
   await tryAgain(a, "the admins", { at: "/api/v1/session/admins", box: "admins-problem", show: go("/security/admins") });
   await tryAgain(a, "updates", { at: "/api/v1/updates", box: "updates-problem", done: p.getByTestId("updates-installed"), show: go("/updates") });

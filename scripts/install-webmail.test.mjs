@@ -63,9 +63,11 @@ test("when it is off the run says what, why and what to do, and goes on", () => 
   assert.match(out.stdout, /^ 12\. Webmail: not installed/m);
 });
 
-test("the step runs after the mail server's and before the broker, only when webmail is on", () => {
+test("the step runs after the mail server's and the ACME folder's and before the broker, only when webmail is on", () => {
   assert.equal((source.match(/^ +step "[^\n]*" step_webmail$/gm) ?? []).length, 1);
-  const order = ["step_stalwart_start", "step_webmail", "step_acme", "step_units", "step_start"].map((name) => source.search(new RegExp(`^ +step "[^\\n]*" ${name}$`, "m")));
+  // Webmail's vhost serves the ACME folder, and OpenLiteSpeed's config test
+  // refuses a path that is not there: on a new server it must come first.
+  const order = ["step_stalwart_start", "step_acme", "step_webmail", "step_units", "step_start"].map((name) => source.search(new RegExp(`^ +step "[^\\n]*" ${name}$`, "m")));
   assert.ok(order.every((place, i) => place > 0 && (i === 0 || place > order[i - 1])), order.join(" "));
   assert.match(source, /\n  if webmail_on; then\n    step "[^\n]*" step_webmail\n/);
 });

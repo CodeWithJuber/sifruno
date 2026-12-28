@@ -4627,12 +4627,14 @@ main() {
     step "Set the mail server's settings and make the broker's API key $MAIL_ETC/api.key (root, 0600), with the mail server cut off from the network" step_stalwart_setup
     step "Write $STALWART_UNIT and the nightly $STALWART_BACKUPS_UNIT.timer, start them, check the mail ports, the certificate check and the key" step_stalwart_start
   fi
+  # Before webmail: its vhost serves this folder, and OpenLiteSpeed's config
+  # test refuses a path that is not there.
+  step "Create the ACME challenge folder $ACME_DIR" step_acme
   if webmail_on; then
     step "Install webmail for $MAIL_HOST: Roundcube $WEBMAIL_VERSION in $WEBMAIL_DIR (pinned sha256), its user $WEBMAIL_USER, its databases in $WEBMAIL_STATE, its OpenLiteSpeed vhost (backup, config test) and the daily $WEBMAIL_CLEAN_UNIT.timer" step_webmail
   elif [ "$EMAIL" = yes ] && [ "$DRY_RUN" = yes ]; then
     echo "   -- no webmail: $MAIL_HOST is also the panel's name"
   fi
-  step "Create the ACME challenge folder $ACME_DIR" step_acme
   step "Create the LSCache stores folder $CACHE_DIR and remove unused stores earlier releases left in $LSWS/cachedata (as OpenLiteSpeed's user)" step_lscache
   step "Install the programs in $BIN_DIR and the panel UI in $UI_DIR" step_programs
   step "Check the host policy with hostbroker --check-host" step_check_host

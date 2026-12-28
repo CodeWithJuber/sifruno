@@ -1376,9 +1376,25 @@ never in a process argument. They are 12 to 128 printable characters with no
 leading or trailing space, because WP-CLI trims what its prompt reads and the
 database would not.
 
-- WP-CLI 2.12.0 runs from `/usr/local/lib/sifruno/wp-cli.phar`, a root-owned
-  0644 file that the installer downloads; the broker checks its bytes
-  against the release's sha512, pinned in code, before every install.
+- WP-CLI 3.0.1 runs from `/usr/local/lib/sifruno/wp-cli-3.0.1.phar`, a
+  root-owned 0644 file that the installer downloads; the broker checks its
+  bytes against the release's sha512, pinned in code, before every install.
+  The version is in the file's name because a broker runs only the WP-CLI it
+  was built for: the one before stays beside it (`wp-cli.phar`, 2.12.0, up
+  to release 0.9.2), for the time an update takes and for a
+  `sifruno-rollback`.
+- Every step has `--context=cli`: WordPress loads as it did under 2.12.0.
+  Without it WP-CLI 3 loads it for `plugin` and `theme` commands as an
+  administrator's dashboard request, which fails on a website without an
+  administrator ("No administrator user found") and runs more of the
+  tenant's code. PHP's `memory_limit` is 256M, what WordPress gives its own
+  dashboard; WP-CLI 2.12.0 lifted it once WordPress was loaded, 3.0.1 does
+  not. In a test outside the VM, with 3.0.1, the download of WordPress 7.2
+  and a `core update` to 7.1 each worked with 64M, and that update failed
+  with 48M.
+- WP-CLI 3 unpacks WordPress with PHP's zip extension, where 2.12.0 did
+  without it. Every PHP version that the installer or the broker puts on the
+  server has it (`lsphpXY-zip`).
 - It runs with the site's own LSPHP CLI, as the account's user: its UID and
   GID, no group but its own (the broker admits only an account that is in
   no group), a clean environment, in public_html. So the install can write
@@ -1429,7 +1445,7 @@ database would not.
 - Its environment is `PATH=/usr/bin:/bin`, `LANG=C.UTF-8`, `USER` and
   `LOGNAME` (the account), `HOME=/var/lib/sifruno-site-home`,
   `WP_CLI_CACHE_DIR=/dev/null` and `WP_CLI_DISABLE_AUTO_CHECK_UPDATE=1`.
-  WP-CLI 2.12.0 uses HOME only for its global config
+  WP-CLI 3.0.1 uses HOME only for its global config
   (`~/.wp-cli/config.yml`), its packages (`~/.wp-cli/packages`, whose
   autoloader it loads) and its cache; the install needs none of them, so
   HOME is an empty root-owned 0755 directory that the broker makes with the
@@ -1442,9 +1458,9 @@ database would not.
   `--skip-email`, then the LiteSpeed Cache plugin (steps `cache plugin` and
   `cache setting`), then `core version` for the result.
 - LiteSpeed Cache is how WordPress asks OpenLiteSpeed's cache module to keep
-  a page (see Websites). WP-CLI installs version 7.9.3, pinned in code, from
+  a page (see Websites). WP-CLI installs version 7.9.5, pinned in code, from
   wordpress.org as the site's user (`plugin install litespeed-cache
-  --version=7.9.3`), checks every file against wordpress.org's published
+  --version=7.9.5`), checks every file against wordpress.org's published
   checksums for that version (`plugin verify-checksums`, which must print
   `Verified 1 of 1 plugins.`, because WP-CLI also answers success when it
   could not fetch the checksums), activates it, and turns its "Cache
@@ -1490,7 +1506,7 @@ code and the caller cannot send one.
   `not_wordpress`), `core version`, then `core check-update
   --fields=version`, `plugin list --update=available
   --fields=name,version,update_version` and the same for themes, each with
-  `--format=json`. WP-CLI 2.12.0 (core-command 2.1.20) prints `[]` for an
+  `--format=json`. WP-CLI (2.12.0 and 3.0.1) prints `[]` for an
   empty JSON list, not its "latest version" line.
 - WP-CLI loads the tenant's `wp-config.php`, so its output is the tenant's
   to change. Each list must be one JSON array of at most 500 entries with
@@ -1522,6 +1538,9 @@ the broker does not.
   is-installed` (a non-zero status answers 409 `not_wordpress`), then with
   `core` `core update` and `core update-db`, then `plugin update <names>`,
   `theme update <names>`, and `core version`, whose answer is the result.
+  `--include-vcs` lets the two in the middle update a plugin or theme that is
+  a Git checkout, as WordPress's own Updates screen does: WP-CLI 3 skips one
+  otherwise, and fails when nothing else was named.
 - The first step that fails stops the update and answers 422
   `wordpress_update_failed` with the step's name and the end of WP-CLI's error
   stream. The steps before it are done. A step that WP-CLI could not finish
@@ -1824,7 +1843,8 @@ other route.
   other file of the broker's.
 - The whole environment is fixed: `HOME` is the website's, as in a cron job;
   `PATH` is the website's PHP, then `/usr/local/bin:/usr/bin:/bin`; `wp` is a
-  bash function that runs the server's WP-CLI. A cron job has only
+  bash function that runs the server's WP-CLI, with no `memory_limit` of
+  PHP's own: the website's slice bounds it. A cron job has only
   `/usr/bin:/bin`, where a server with OpenLiteSpeed has no `php` at all. The
   umask is the broker's, 022, as a cron job has.
 - Nothing typed is kept. `HISTFILE` is empty and the MariaDB client and `less`

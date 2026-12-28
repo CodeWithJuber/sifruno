@@ -73,7 +73,7 @@ STATE=/var/lib/sifruno-broker
 # Where an uploaded backup file lies, beside the state that updates copy.
 UPLOADED=/var/lib/sifruno-mailfile
 LSWS=/usr/local/lsws
-WPCLI=/usr/local/lib/sifruno/wp-cli.phar
+WPCLI=/usr/local/lib/sifruno/wp-cli-3.0.1.phar
 # docker.io/library/almalinux:9.6, linux/amd64, pushed 2025-11-17.
 IMAGE=docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
 RUNID="$(date +%s)"
@@ -227,7 +227,7 @@ tar -C /etc/pki/ca-trust/source/anchors --exclude 'sifruno-proof-*' -cf - . |
 CIP="$(podman inspect -f '{{.NetworkSettings.IPAddress}}' "$CTR")"
 echo "  stand-in address: ${CIP:-none}"
 in_ctr "dnf -y -q module enable php:8.3 >/dev/null 2>&1 || dnf -y -q module enable php:8.2 >/dev/null 2>&1; \
-  dnf -y -q install openssh-server rsync mariadb-server httpd php-fpm php-cli php-mysqlnd php-json php-gd php-xml php-mbstring cronie procps-ng python3 openssl >/dev/null 2>&1"
+  dnf -y -q install openssh-server rsync mariadb-server httpd php-fpm php-cli php-mysqlnd php-json php-gd php-xml php-mbstring php-pecl-zip cronie procps-ng python3 openssl >/dev/null 2>&1"
 PHPXY="$(in_ctr "php -r 'echo PHP_MAJOR_VERSION.PHP_MINOR_VERSION;'" 2>/dev/null)"
 echo "  stand-in PHP: ${PHPXY:-none} (reported to Sifruno as ea-php$PHPXY)"
 check "the stand-in has sshd, MariaDB, Apache, PHP-FPM, rsync and crontab" in_ctr "test -x /usr/sbin/sshd -a -x /usr/sbin/httpd -a -x /usr/sbin/php-fpm -a -x /usr/bin/rsync -a -x /usr/bin/crontab -a -n '$PHPXY'"
@@ -290,7 +290,8 @@ WPRUN="php -d memory_limit=512M /usr/local/bin/wp-cli.phar --no-color"
 wp() { in_ctr "cd /home/$SHOP/public_html && runuser -u $SHOP -- $WPRUN $*"; }
 # WordPress 7.1.5, the current release on 2026-11-24, whose Akismet
 # .htaccess the converter's test pins.
-wp "core download --version=7.1.5 --quiet" >/dev/null 2>&1
+# WP-CLI 3 unpacks it with PHP's zip extension. It prints only what went wrong.
+wp "core download --version=7.1.5 --quiet" 2>&1 | sed 's/^/  /'
 # WordPress ships Akismet with an .htaccess of access rules (deny all, a
 # <FilesMatch> allow-list, in Apache 2.2 and 2.4 branches). It stays: the
 # converter must carry it to OpenLiteSpeed.

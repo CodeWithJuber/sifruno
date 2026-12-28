@@ -5,7 +5,8 @@
 #                                                stand-in backup storage; prints its
 #                                                host key (panel-screens.guest.sh)
 #   wordpress-updates.guest.sh old-plugin USER   put the pinned old Classic Editor
-#                                                in the website, as its own user
+#                                                in the website, as its own user and
+#                                                as if it were a Git checkout
 #   wordpress-updates.guest.sh state USER        what the website is like on disk
 #   wordpress-updates.guest.sh page DOMAIN       what a visitor gets: status, then page
 #   wordpress-updates.guest.sh watch-start       record who runs WP-CLI, and with what
@@ -23,7 +24,7 @@ SOCKET=/run/sifruno-broker/control.sock
 STATE=/var/lib/sifruno-broker
 LSWS=/usr/local/lsws
 PHP="$LSWS/lsphp83/bin/php"
-WPCLI=/usr/local/lib/sifruno/wp-cli.phar
+WPCLI=/usr/local/lib/sifruno/wp-cli-3.0.1.phar
 STORE=/srv/sifruno-backup-target
 PLUGIN=classic-editor
 # An old release of a small plugin that runs on PHP 8.3, as does the new one.
@@ -124,6 +125,8 @@ case "${1:-}" in
       echo "WP-CLI could not install $PLUGIN $OLD_VERSION. If it says the certificate is not trusted, see docs/proofs/README.md on the proxy." >&2
       exit 1
     fi
+    # WP-CLI 3 leaves such a plugin as it is unless it is told not to.
+    runuser -u "$user" -- mkdir -p "/home/$user/public_html/wp-content/plugins/$PLUGIN/.git"
     ;;
   state)
     user="$2"
@@ -140,7 +143,7 @@ case "${1:-}" in
     # while it replaces it. WordPress 7.2 keeps an index.php of its own there.
     echo "leftovers=$({ find "$root/wp-content/upgrade" -mindepth 1 ! -path "$root/wp-content/upgrade/index.php" 2>/dev/null; find "$root/wp-content/upgrade-temp-backup" -mindepth 2 2>/dev/null; } | head -5 | paste -sd ' ')"
     echo "units=$(systemctl list-units --all --no-legend --plain "sifruno-site-$uid-*" 2>/dev/null | awk '{print $1}' | paste -sd ' ')"
-    echo "wpcli_running=$(ps -e -o comm=,args= | awk '$1 ~ /^(php|lsphp)/ && /wp-cli\.phar/' | wc -l)"
+    echo "wpcli_running=$(ps -e -o comm=,args= | awk '$1 ~ /^(php|lsphp)/ && /wp-cli-[0-9.]*\.phar/' | wc -l)"
     ;;
   page)
     curl -s --max-time 120 -o /run/sifruno-proof-page -w '%{http_code}\n' -H "Host: $2" http://127.0.0.1/
@@ -152,13 +155,13 @@ case "${1:-}" in
     : > "$SEEN"
     # Only the PHP that runs the phar: systemd-run and setpriv name it in
     # their arguments while they are still root, on the way to the user.
-    nohup bash -c "while :; do ps -e -o uid=,comm=,args= | awk '\$2 ~ /^(php|lsphp)/ && /wp-cli[.]phar/' >> $SEEN; sleep 0.2; done" >/dev/null 2>&1 < /dev/null &
+    nohup bash -c "while :; do ps -e -o uid=,comm=,args= | awk '\$2 ~ /^(php|lsphp)/ && /wp-cli-[0-9.]*[.]phar/' >> $SEEN; sleep 0.2; done" >/dev/null 2>&1 < /dev/null &
     echo $! > "$WATCHER"
     ;;
   watch-stop)
     watch_stop
     # One line for each user and WP-CLI command seen.
-    sed -n 's/^ *\([0-9]*\) .*wp-cli\.phar .*--no-color \(.*\)$/\1 \2/p' "$SEEN" 2>/dev/null | sort -u
+    sed -n 's/^ *\([0-9]*\) .*wp-cli-[0-9.]*\.phar .*--context=cli \(.*\)$/\1 \2/p' "$SEEN" 2>/dev/null | sort -u
     rm -f -- "$SEEN"
     ;;
   block)

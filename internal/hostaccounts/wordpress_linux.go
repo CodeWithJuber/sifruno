@@ -41,7 +41,7 @@ const (
 	envPath     = "/usr/bin/env"
 	// siteHome is the HOME of every step: an empty directory, root's, which
 	// no tenant can write (made with the web operation, ensureEmptyRootDir).
-	// WP-CLI 2.12.0 uses HOME only for its global config
+	// WP-CLI 3.0.1 uses HOME only for its global config
 	// (~/.wp-cli/config.yml), its packages (~/.wp-cli/packages, whose
 	// autoloader it loads) and its cache (~/.wp-cli/cache), and the install
 	// needs none of them, so with this HOME it reads no file of the tenant's
@@ -53,10 +53,15 @@ const (
 	// time.
 	siteStopTimeout = 15 * time.Second
 	// The installer puts WP-CLI here and checks it against the release's
-	// published sha512; the broker checks it again before every install.
-	wpcliPath = "/usr/local/lib/sifruno/wp-cli.phar"
-	// WP-CLI 2.12.0 (wp-cli-2.12.0.phar.sha512 from the GitHub release).
-	wpcliSHA512 = "be928f6b8ca1e8dfb9d2f4b75a13aa4aee0896f8a9a0a1c45cd5d2c98605e6172e6d014dda2e27f88c98befc16c040cbb2bd1bfa121510ea5cdf5f6a30fe8832"
+	// published sha512; the broker checks it again before every install,
+	// check and update. The version is in the file's name, so a new release's
+	// WP-CLI never replaces the one the release before it needs: that one
+	// runs while an update is going on, and again after a sifruno-rollback.
+	// Releases up to 0.9.2 have WP-CLI 2.12.0 as wp-cli.phar.
+	wpcliPath = "/usr/local/lib/sifruno/wp-cli-3.0.1.phar"
+	// WP-CLI 3.0.1 (wp-cli-3.0.1.phar.sha512 from the GitHub release, whose
+	// signature by releases@wp-cli.org was checked when this was pinned).
+	wpcliSHA512 = "1483f4d6e463633adf961044b8dee3d231e74a5b44351cc37705ae42d48314262bd8f026218347211fab8b515d270f678d9665b97359de90c050403c70b6b66d"
 	maxWPCLI    = 32 << 20
 	chmodPath   = "/usr/bin/chmod"
 	// Sites run in an OpenLiteSpeed namespace container, which does not see
@@ -68,6 +73,15 @@ const (
 // wpPHP is the CLI binary of the LSPHP the site runs.
 func wpPHP(version string) string {
 	return olsweb.ServerRoot + "/lsphp" + strings.ReplaceAll(version, ".", "") + "/bin/php"
+}
+
+// wpcliArgs is WP-CLI's part of a step's command line: the pinned phar, the
+// website's folder and the context. From 3.0 WP-CLI loads WordPress as an
+// administrator's dashboard request for every plugin and theme command,
+// which fails on a website that has no administrator and runs more of the
+// tenant's code; --context=cli keeps the plain load that 2.12.0 did.
+func wpcliArgs(r record, args ...string) []string {
+	return append([]string{wpcliPath, "--path=" + r.Account.PublicHTML, "--no-color", "--context=cli"}, args...)
 }
 
 // checkWPCLI accepts the phar only as a regular root-owned file, readable by
@@ -338,7 +352,7 @@ type wpStep struct {
 // installed version.
 func wordPressSteps(r record, in WordPressInput, php string) []wpStep {
 	wp := func(args ...string) []string {
-		return append([]string{"-d", "memory_limit=256M", wpcliPath, "--path=" + r.Account.PublicHTML, "--no-color"}, args...)
+		return append([]string{"-d", "memory_limit=256M"}, wpcliArgs(r, args...)...)
 	}
 	scheme := "http"
 	if in.HTTPS {
@@ -347,7 +361,7 @@ func wordPressSteps(r record, in WordPressInput, php string) []wpStep {
 	// WP-CLI answers a skipped check (checksums it could not fetch) with
 	// success too, so the cache plugin's check must say it verified it.
 	verified := []byte("Success: Verified 1 of 1 plugins.")
-	// LiteSpeed Cache 7.9.3's own example sets the option with "false"
+	// LiteSpeed Cache 7.9.5's own example sets the option with "false"
 	// (cli/option.cls.php, Option::set); the command then prints the key and
 	// the stored value, which is 0 for an option that is off (Option::get).
 	privateOff := []byte("cache-priv:\n0\n")

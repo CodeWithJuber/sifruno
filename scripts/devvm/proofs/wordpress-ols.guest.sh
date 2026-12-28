@@ -23,7 +23,7 @@ SOCKET=/run/sifruno-broker/control.sock
 STATE=/var/lib/sifruno-broker
 LSWS=/usr/local/lsws
 PHP_CLI="$LSWS/lsphp83/bin/php"
-WPCLI_VERSION=2.12.0
+WPCLI_VERSION=3.0.1
 RUNID="$(date +%s)"
 RUNID="${RUNID: -5}"
 SITE_USER="wp${RUNID}"
@@ -40,7 +40,7 @@ check() {
 }
 drive() { runuser -u sifpanel -- "$BIN/brokerdrive" --socket "$SOCKET" "$@"; }
 as_site() { runuser -u "$SITE_USER" -- env HOME="/home/$SITE_USER" WP_CLI_CACHE_DIR="/tmp/wpcli-$SITE_USER" "$@"; }
-wp() { as_site "$PHP_CLI" -d memory_limit=256M "$BIN/wp-cli.phar" --path="/home/$SITE_USER/public_html" "$@"; }
+wp() { as_site "$PHP_CLI" -d memory_limit=256M "$BIN/wp-cli-$WPCLI_VERSION.phar" --path="/home/$SITE_USER/public_html" "$@"; }
 get() { curl -s -H "Host: $DOMAIN" "$@"; }
 code() { curl -s -o /dev/null -w '%{http_code}' -H "Host: $DOMAIN" "$1"; }
 
@@ -52,14 +52,14 @@ chmod 700 "$WORK"
 
 echo
 echo "## WP-CLI $WPCLI_VERSION, checksum-verified"
-if [ ! -f "$BIN/wp-cli.phar" ]; then
+if [ ! -f "$BIN/wp-cli-$WPCLI_VERSION.phar" ]; then
   base="https://github.com/wp-cli/wp-cli/releases/download/v${WPCLI_VERSION}/wp-cli-${WPCLI_VERSION}.phar"
   curl -fsSL -o "$WORK/wp-cli.phar" "$base" && curl -fsSL -o "$WORK/wp-cli.phar.sha512" "$base.sha512"
   if [ "$(sha512sum "$WORK/wp-cli.phar" | awk '{print $1}')" = "$(awk '{print $1}' "$WORK/wp-cli.phar.sha512")" ]; then
-    install -m 0755 "$WORK/wp-cli.phar" "$BIN/wp-cli.phar"
+    install -m 0755 "$WORK/wp-cli.phar" "$BIN/wp-cli-$WPCLI_VERSION.phar"
   fi
 fi
-check "WP-CLI is installed and its checksum matched" test -x "$BIN/wp-cli.phar"
+check "WP-CLI is installed and its checksum matched" test -x "$BIN/wp-cli-$WPCLI_VERSION.phar"
 
 echo
 echo "## 1. The broker creates the account"

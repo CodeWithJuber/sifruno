@@ -62,11 +62,11 @@ func TestWordPressUpdateStepsAreFixed(t *testing.T) {
 				t.Errorf("database: %v", st.args)
 			}
 		case "plugins":
-			if !slices.Equal(st.args[:4], []string{"plugin", "update", "akismet", "woocommerce"}) || slices.Contains(st.args, "--all") {
+			if !slices.Equal(st.args[:4], []string{"plugin", "update", "akismet", "woocommerce"}) || !slices.Contains(st.args, "--include-vcs") || slices.Contains(st.args, "--all") {
 				t.Errorf("plugins: %v", st.args)
 			}
 		case "themes":
-			if !slices.Equal(st.args[:3], []string{"theme", "update", "twentytwentyfour"}) {
+			if !slices.Equal(st.args[:3], []string{"theme", "update", "twentytwentyfour"}) || !slices.Contains(st.args, "--include-vcs") {
 				t.Errorf("themes: %v", st.args)
 			}
 		}

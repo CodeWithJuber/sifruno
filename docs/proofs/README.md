@@ -1124,6 +1124,20 @@ An earlier run the same night passed its 45 checks, but its pictures showed two 
 
 Not run: an update of WordPress itself or of a theme (there was none to install), and an update after which the home page no longer answers; tests cover them.
 
+## WP-CLI 3 and LiteSpeed Cache 7.9.5, on the dev VM
+
+Run 2026-12-28 on AlmaLinux 9.9 with SELinux enforcing, with the broker's code of commit `53b0616`, which runs WP-CLI 3.0.1 in place of 2.12.0.
+
+- **An update, and going back.** `proof.sh update-release --services` took a new VM with the published 0.9.2, in use, to a release built from `e6b9060`. The new WP-CLI came in beside the old one. "WordPress updates" found LiteSpeed Cache 7.9.3 due for 7.9.5 after the update, after going back to 0.9.2, whose broker runs only its own WP-CLI, and after going forward again. The websites, DNS, the mail server and the app answered all the while. 125 checks passed, none failed: [transcript](wpcli-3-vm/update-from-0.9.2.txt). That release is not on GitHub, so its `install.sh` made the update, not the button on the Updates page.
+- **WordPress installs.** `proof.sh broker-wordpress`: 24 checks passed, none failed: [transcript](wpcli-3-vm/broker-wordpress.txt). `proof.sh wordpress-wizard`, in a browser, with LiteSpeed Cache 7.9.5 on the new website: 101 passed, none failed: [transcript](wpcli-3-vm/wordpress-wizard.txt).
+- **Updates from the website's page.** `proof.sh wordpress-updates`, where the old plugin's folder now also holds a `.git`, which WP-CLI 3 skips unless told not to: it was updated. 47 checks passed, none failed: [transcript](wpcli-3-vm/wordpress-updates.txt).
+- **`wp` in the Terminal.** `proof.sh terminal`, in a browser: 120 checks passed, none failed: [transcript](wpcli-3-vm/terminal.txt). A first run failed three checks, all from one fault of the script: it signed an admin in with a code for the next 30 seconds, and the VM's clock was 0.8 seconds behind, so the panel refused the code as it should.
+- **A move from cPanel, by WHM login.** `proof.sh migrate-cpanel whm`, against a stand-in that is not cPanel: 75 checks passed, none failed: [transcript](wpcli-3-vm/migrate-cpanel-whm.txt). A first run failed nine checks: the stand-in had no PHP zip extension, so WP-CLI 3 put no WordPress on it.
+- **Every PHP version.** WP-CLI 3 needs PHP's zip extension to unpack WordPress, which 2.12.0 did not. With the packages that Sifruno installs, 3.0.1 unpacked WordPress 7.2 on PHP 7.4, 8.0, 8.1, 8.2, 8.3 and 8.4; that was run by hand, without a transcript.
+- **Limits, and OpenLiteSpeed alone.** `proof.sh account-limits`, whose fork loop also starts from a WordPress install step: 76 checks passed, none failed: [transcript](wpcli-3-vm/account-limits.txt). `proof.sh wordpress-ols`: 26 passed, none failed: [transcript](wpcli-3-vm/wordpress-ols.txt).
+
+Tried only outside the VM, with both WP-CLI versions side by side on a PHP and MariaDB of their own: an update of WordPress itself and of a theme, and a website without an administrator.
+
 ## The file manager, on the dev VM
 
 Run 2026-12-26 with `scripts/devvm/proof.sh files` on the same VM, at commit `503b9cc`: the broker runs the file helper as the website's own user, on a website with the smallest disk quota. An upload is the user's and counts against the quota, and one that does not fit is refused with that reason and leaves nothing. A folder was packed into a `.zip` that is private to its user and leaves out links, unpacked again with the same bytes and permissions, and copied. An archive with a name that climbs out of the folder, one with a full path, one that expands a thousandfold, one larger than the quota and a text file named `.zip` were refused, and none left a file; links and devices inside an archive are left out. A name that is there is never replaced unless asked. The files of a suspended website can be read, not changed. 88 checks passed, none failed: [transcript](files-vm/transcript.txt).

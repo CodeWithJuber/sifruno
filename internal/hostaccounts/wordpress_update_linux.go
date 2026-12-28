@@ -23,7 +23,7 @@ func (n *linuxSystem) UpdateWordPress(ctx context.Context, r record, in UpdateWo
 		return UpdateWordPressResult{}, ErrUnavailable
 	}
 	return runWordPressUpdate(in, func(st wordPressCheckStep) ([]byte, int, []byte, error) {
-		args := append([]string{"-d", "memory_limit=256M", "-d", "display_errors=stderr", wpcliPath, "--path=" + r.Account.PublicHTML, "--no-color"}, st.args...)
+		args := append([]string{"-d", "memory_limit=256M", "-d", "display_errors=stderr"}, wpcliArgs(r, st.args...)...)
 		// Only the version step's stdout is read; the others' progress
 		// lines are kept to the cap and dropped.
 		stdout := &cappedBuffer{max: maxWordPressListOutput}

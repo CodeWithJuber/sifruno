@@ -242,7 +242,7 @@ func siteOf(files map[string]string) SiteResult {
 	return site
 }
 
-// LiteSpeed Cache 7.9.3's wp-content/plugins/litespeed-cache/data/.htaccess,
+// LiteSpeed Cache 7.9.5's wp-content/plugins/litespeed-cache/data/.htaccess,
 // which every WordPress site the New website wizard makes carries.
 const liteSpeedCacheData = "Order Deny,Allow\nDeny from All\n\n<IfModule LiteSpeed>\nRewriteEngine on\nRewriteRule .* - [F,L]\n</IfModule>\n"
 

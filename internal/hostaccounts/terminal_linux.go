@@ -115,7 +115,9 @@ func terminalRunArgs(r record, unit string, phpDir string, wp bool) ([]string, e
 		"LESSHISTFILE=-",
 	}
 	if wp && phpDir != "" {
-		out = append(out, `BASH_FUNC_wp%%=() { php -d memory_limit=256M `+wpcliPath+` "$@"; }`)
+		// No limit of PHP's own, which WP-CLI itself lifted until 3.0: the
+		// account's slice bounds the memory of everything here.
+		out = append(out, `BASH_FUNC_wp%%=() { php -d memory_limit=-1 `+wpcliPath+` "$@"; }`)
 	}
 	return append(out, bashPath), nil
 }

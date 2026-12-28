@@ -1,0 +1,62 @@
+# Proof 1: WordPress on OpenLiteSpeed from config, own user, namespace, quota
+# 2026-12-28T09:10:30Z  openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+# site user wp49030, domain wp49030.proof.test
+
+## WP-CLI 3.0.1, checksum-verified
+PASS  WP-CLI is installed and its checksum matched
+
+## 1. The broker creates the account
+PASS  the account exists as a regular Linux user
+
+## 2. Web server access and quota (stand-ins for broker operations still to build)
+PASS  the broker still sees the account as unchanged after the ACL
+PASS  a 200 MiB hard quota is set on the account
+
+## 3. Database
+PASS  the site's database user can sign in over TCP
+PASS  the site's database user cannot see the mysql schema
+
+## 4. OpenLiteSpeed config from a typed spec
+  wrote conf/sifruno.conf
+  wrote conf/vhosts/sifruno-wp49030/vhconf.conf
+PASS  OpenLiteSpeed accepts the rendered config (openlitespeed -t, no error)
+PASS  openlitespeed -t logged nothing about the Sifruno vhost
+
+## 5. WordPress, installed by WP-CLI as the site user
+PASS  WordPress downloaded into public_html
+PASS  WordPress is installed
+PASS  WordPress files belong to the site user
+
+## 6. Graceful restart and the live site
+home page statuses until the first good answer: 200
+first good answer 7 s after the restart
+PASS  the WordPress home page answers on port 80 for wp49030.proof.test
+time from account creation to live site: 60 s (software-emulated VM; see the README)
+PASS  wp-login.php answers 200
+  user=wp49030
+  home_entries=wp49030
+  passwd_lines=1
+  other_home_readable=no
+PASS  PHP runs as the site user
+PASS  PHP sees only its own home under /home (namespace)
+PASS  PHP sees a short /etc/passwd (namespace)
+PASS  PHP cannot read other homes or /etc/shadow
+PASS  lsphp for this site runs as the site user
+PASS  /.htaccess is denied (403)
+PASS  /wp-config.php.bak is denied (403)
+PASS  /.env is denied (403)
+PASS  /.git/config is denied (403)
+PASS  another Host name is not served this site
+
+## 7. The quota holds
+  dd: error writing '/home/wp49030/fill.bin': Disk quota exceeded
+PASS  writing past 200 MiB fails with a quota error
+  usage at the limit: 204472 KiB
+PASS  usage never passes the hard limit
+PASS  the site still answers after the quota was hit
+
+## SELinux
+AVC denials in the last 10 minutes: 0
+
+Account 4fe3d0d069678451ecd71a89c676d2f2, work files in /root/sifruno-proof1-49030
+# Result: 0 failed

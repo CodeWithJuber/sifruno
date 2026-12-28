@@ -56,7 +56,7 @@ EMAIL=()
 # phase needs (passwords, secrets, the token) is in kept.json, root's alone,
 # which the script above deletes.
 cat > "$DIR/panel.py" <<'PY'
-import base64, hashlib, hmac, http.client, json, os, re, secrets, socket, ssl, struct, subprocess, sys, time
+import base64, glob, hashlib, hmac, http.client, json, os, re, secrets, socket, ssl, struct, subprocess, sys, time
 
 KEPT, STATE, PHASE = sys.argv[1:4]
 SERVICES, HERE = os.environ.get("SERVICES"), os.environ["HERE"]
@@ -393,6 +393,13 @@ def works(kept, a, word):
     account = kept["sites"][kept["php"]]["account_id"]
     status, out = save(a, account, f"public_html/{word}.txt", word + "\n")
     check("a file saved in the file manager is served", status == 200 and page(kept["php"], f"/{word}.txt") == (200, word + "\n"), (status, out.get("detail")))
+    shop = kept["sites"][kept["wp"]]
+    status, out = a.call("GET", f"/api/v1/websites/sites/{shop['account_id']}/wordpress-updates", wait=300)
+    if PHASE == "back" and status == 404:
+        print("  the old release does not look for updates of a WordPress website")
+    else:
+        check("WP-CLI looks for updates of the WordPress website", status == 200 and out.get("version") == shop["wordpress_version"], (status, out.get("detail"), out.get("version")))
+    print("  with " + ", ".join(sorted(os.path.basename(p) for p in glob.glob("/usr/local/lib/sifruno/wp-cli*.phar"))) + " on the server; newer: " + (", ".join(f"{i['name']} {i['version']} to {i['update_version']}" for part in ("core", "plugins", "themes") for i in out.get(part) or []) or "nothing"))
     for state, wanted in (("suspended", False), ("active", True)):
         revision = site(a, kept["php"]).get("revision")
         status, out = a.call("POST", f"/api/v1/websites/sites/{account}/state", {"state": state, "expected_revision": revision}, 300)

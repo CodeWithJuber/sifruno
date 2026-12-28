@@ -52,7 +52,7 @@ case "${1:-}" in
     # A second back, so that the journal's first line is not lost.
     echo "$(($(date +%s) - 1))" > "$WORK/since"
     for program in top less base64; do command -v "$program" >/dev/null || { echo "FAIL  $program is installed"; exit 1; }; done
-    if [ -s /usr/local/lib/sifruno/wp-cli.phar ]; then echo "wp yes"; else echo "wp no"; fi
+    if [ -s /usr/local/lib/sifruno/wp-cli-3.0.1.phar ]; then echo "wp yes"; else echo "wp no"; fi
     echo "leftovers: $(units | wc -l)"
     ;;
   folder) folder ;;

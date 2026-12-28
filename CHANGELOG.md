@@ -7,11 +7,12 @@
 - **WP-CLI 3.0.1 and LiteSpeed Cache 7.9.5.** Sifruno installs WordPress and
   looks for its updates with WP-CLI 3.0.1 (it was 2.12.0), and a new WordPress
   website gets the LiteSpeed Cache plugin 7.9.5 (it was 7.9.3; a website that
-  has it is offered the update on its WordPress page, as before). Two things that WP-CLI 3
-  does differently are kept as they were: a plugin or theme that is a Git
-  checkout is updated when you choose it, and a website without an
-  administrator can be checked. In the **Terminal**, `wp` has no memory limit
-  but the website's own, as before. Needs human review: the root broker.
+  already has the plugin finds the update under "WordPress updates", as
+  before). Two things that WP-CLI 3 does differently are kept as they were: a
+  plugin or theme that is a Git checkout is updated when you choose it, and a
+  website without an administrator can be checked. In the **Terminal**, `wp`
+  has no memory limit but the website's own, as before. Needs human review:
+  the root broker.
 - **Going back to the release before finds its own WP-CLI.** The file's name
   now has the version (`/usr/local/lib/sifruno/wp-cli-3.0.1.phar`), and the
   `wp-cli.phar` of 0.9.2 and older stays beside it. The broker runs only the

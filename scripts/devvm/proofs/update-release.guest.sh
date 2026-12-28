@@ -581,6 +581,11 @@ echo "## 6. What the logs say"
 check "nothing was left for the broker to repair" bash -c '! journalctl -u sifruno-broker --no-pager | grep -E "sifruno broker: recovery: operation=(conflict|create|delete|web|state)"'
 # shellcheck disable=SC2086 # a date and a time
 denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $STARTED 2>/dev/null </dev/null | grep denied | grep -E "sifruno|hostbroker${SERVICES:+|pdns|stalwart|container_t}" || true)"
+# LMDB, PowerDNS's database, asks what filesystem its file is on. EL9's policy
+# does not let it, and it carries on without the answer (dns.guest.sh).
+known='denied  \{ getattr \} .*pdns_t.*tclass=filesystem'
+[ -z "$SERVICES" ] || echo "  LMDB's question about its filesystem, denied and harmless: $(grep -cE "$known" <<<"$denials")"
+denials="$(grep -vE "$known" <<<"$denials" || true)"
 [ -z "$denials" ] || printf '%s\n' "$denials" | head -5 | sed 's/^/  /'
 check "SELinux denied Sifruno's programs nothing" test -z "$denials"
 echo

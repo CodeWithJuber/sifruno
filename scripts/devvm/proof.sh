@@ -2038,9 +2038,11 @@ GUEST
     # port 80, until stopped; a later proof on the same server needs them
     # (docs/proofs/real-server-2026-11-25/pr20-rerun.txt). Both are stopped
     # on every way out, passed or failed, by their PID files and names.
+    # The web server that an earlier proof installed holds both ports too, so
+    # it rests meanwhile.
     # shellcheck disable=SC2317 # called by the EXIT trap below
     stop_panel() {
-      "$HERE/vm.sh" ssh "pkill -F $guest/panel.pid -x sifruno; pkill -F /opt/sifruno-proof/relay.pid -f panel-relay.py; rm -f /opt/sifruno-proof/relay.pid; true" >/dev/null 2>&1 ||
+      "$HERE/vm.sh" ssh "pkill -F $guest/panel.pid -x sifruno; pkill -F /opt/sifruno-proof/relay.pid -f panel-relay.py; rm -f /opt/sifruno-proof/relay.pid; if [ -e $guest/web-server-rests ]; then systemctl start lsws; fi; true" >/dev/null 2>&1 ||
         echo "proof.sh: this run's panel may still run in the guest, holding ports 443 and 8082. Stop it there: pkill -F $guest/panel.pid -x sifruno" >&2
       rm -rf -- "$stage"
     }
@@ -2056,7 +2058,7 @@ GUEST
     tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
     tar -czf "$stage/state.tgz" -C "$stage" state
     # Each run gets its own directory in the disposable VM; stop the last one.
-    "$HERE/vm.sh" ssh "pkill -x sifruno; if [ -f /opt/sifruno-proof/relay.pid ]; then kill \$(cat /opt/sifruno-proof/relay.pid) 2>/dev/null; fi; install -d -m 0700 $guest" || true
+    "$HERE/vm.sh" ssh "pkill -x sifruno; if [ -f /opt/sifruno-proof/relay.pid ]; then kill \$(cat /opt/sifruno-proof/relay.pid) 2>/dev/null; fi; install -d -m 0700 $guest; if systemctl is-active -q lsws; then touch $guest/web-server-rests; systemctl stop lsws; fi" || true
     for file in sifruno dist.tgz state.tgz; do
       "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
     done

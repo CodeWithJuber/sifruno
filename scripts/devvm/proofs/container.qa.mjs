@@ -297,14 +297,17 @@ try {
   // Nor from the server itself, where another website's program could claim
   // to be anybody. CF-Connecting-IP goes through as it was sent, as any
   // header the server does not write (docs/installation.md says so); it must
-  // not change the ones an app may trust.
+  // not change the ones an app may trust. For a request over HTTP/1.1 from
+  // the server itself OpenLiteSpeed writes no X-Forwarded-For unless
+  // CF-Connecting-IP came with it (HttpSession::shouldIncludePeerAddr in
+  // 1.9.6), so the app may also get none.
   const claims = { "X-Forwarded-For": "192.0.2.66", "X-Real-IP": "192.0.2.67", "CF-Connecting-IP": "192.0.2.68" };
   for (const version of ["1.1", "2"]) for (const [header, address] of Object.entries(claims)) {
     const out = ask(`https://${domain}/claim`, version === "2" ? "--http2" : "--http1.1", "-H", `${header}: ${address}`);
     const got = json(out);
     const given = Object.fromEntries(["x-forwarded-for", "x-real-ip"].map((h) => [h, got[h]]));
     check(`a made-up ${header} sent on the server itself names no other visitor to the app, over HTTP/${version}`,
-      got.path === "/claim" && out.trimEnd().endsWith(`http/${version}`) && /^(127\.0\.0\.1|::1)$/.test(given["x-forwarded-for"]) && given["x-real-ip"] === "",
+      got.path === "/claim" && out.trimEnd().endsWith(`http/${version}`) && /^(127\.0\.0\.1|::1|)$/.test(given["x-forwarded-for"]) && given["x-real-ip"] === "",
       `the app got ${JSON.stringify(given)}; ${out.trimEnd().slice(-60)}`);
   }
   const www = `www.${domain}`, sitePath = `/api/v1/websites/sites/${site.account_id}`;

@@ -65,7 +65,7 @@ start_panel() {
 }
 stop_panel() {
   pkill -x sifruno
-  within 90 bash -c '! pgrep -x sifruno'
+  within 90 bash -c '! pgrep -x sifruno >/dev/null'
 }
 sign_in() {
   printf '{"access_key":"%s"}' "$(cat "$dir/state/operator/access.key")" |

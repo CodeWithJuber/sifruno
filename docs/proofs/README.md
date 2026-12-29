@@ -1032,9 +1032,11 @@ And the same day from the published 0.9.1 to the published 0.9.2, on another new
 
 And the same day from the published 0.9.2 to the published 0.9.3 (sha256 `b732e93a…ce1e`), on another new VM. The update took 3 minutes 47 seconds, DNS answered all 204 times, the mail server and the app all 203 times each, and the websites all 474 requests. LiteSpeed Cache was found due for 7.9.5 with the WP-CLI of either release: after the update, after going back to 0.9.2, and after going forward again. 126 checks passed, none failed: [transcript](update-release-vm/transcript-services-0.9.3.txt). **Update now** was not pressed in this run: GitHub's hourly limit had been reached when the panel asked for the latest release, so the script started the updater that the button starts.
 
+Run 2026-12-29 from the published 0.9.3 to a build of the code of 0.9.4, before its release, on another new VM. Meanwhile DNS, the mail server and the app answered all 42 times each, and the websites all 98 requests. Back on 0.9.3 and on 0.9.4 again, everything was as before. The setting of 0.9.4 that keeps a website on the server from naming another visitor's address was in the web server's configuration by itself. 125 checks passed, none failed: [transcript](update-release-vm/transcript-services-0.9.4.txt).
+
 These releases set the mail server up only on a server that has Sifruno already ([why](#the-installer-dns-email-and-containers-on-a-new-server)), so the runs install them without email and then again with it. A trial run on a VM that was not new had four failed checks, all faults of the script: it asked for a mailbox smaller than the panel allows, and it did not know a harmless SELinux line about PowerDNS.
 
-Not run: an update from a release older than 0.4.0, and one that brings a newer version of the mail server or webmail, because all releases from 0.6.0 to 0.9.3 carry the same ones.
+Not run: an update from a release older than 0.4.0, and one that brings a newer version of the mail server or webmail, because all releases from 0.6.0 to 0.9.4 carry the same ones.
 
 ## phpMyAdmin for customers, on the dev VM
 

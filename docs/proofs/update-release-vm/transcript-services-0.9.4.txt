@@ -1,0 +1,174 @@
+# An older release, in use, is updated
+# 2026-12-29T13:22:28Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+
+## 1. The old release on a new server
+PASS  install.sh ends well
+  installed: Sifruno v0.9.3, openlitespeed-1.9.6-2.el9.x86_64
+PASS  both services run and the panel answers
+  with: pdns-5.1.8-1pdns.el9.x86_64 podman-5.8.5-6.el9_9.x86_64, 
+
+## 2. A small host's panel
+PASS  the access key signs in on the server
+PASS  the first admin is set up
+PASS  the admin signs in
+PASS  the website blog.example.test is made
+PASS  its page is written in the file manager
+PASS  the website shop.example.test is made
+PASS  the admin makes a customer's login
+PASS  the customer sets the login up
+PASS  the admin makes an API token
+PASS  the website app.example.test is made
+PASS  the server hosts the DNS zone of shop.example.test
+PASS  the server hosts the DNS zone of blog.example.test
+PASS  with records of its own
+PASS  and signs the other zone (DNSSEC)
+PASS  email is on for shop.example.test, with a mailbox, a forwarder and its DNS records
+PASS  mail from another server to the forwarder is in the mailbox
+PASS  webmail opens at the mail server's name
+PASS  the app's program is put into app-data
+PASS  the app runs in its container
+PASS  and app.example.test shows it
+PASS  blog.example.test shows its page
+PASS  shop.example.test shows WordPress with its own title from the database
+
+## 3. The update
+  with the new release's install.sh
+PASS  the update ends well
+  Kept Sifruno v0.9.3 in /var/lib/sifruno-rollback/20261229-134349-236431874
+  Changed in this run:
+    - program /usr/local/lib/sifruno/bin/sifruno installed
+    - program /usr/local/lib/sifruno/bin/hostbroker installed
+    - program /usr/local/lib/sifruno/bin/hostsetup installed
+    - program /usr/local/lib/sifruno/bin/panelctl installed
+    - program /usr/local/lib/sifruno/bin/sifruno-files installed
+    - program /usr/local/lib/sifruno/bin/sifruno-mailcopy installed
+    - panel UI installed in /usr/local/lib/sifruno/ui
+    - sifruno-broker.service restarted with the new files
+    - sifruno.service started
+    - mail.example.test needs an A record with this server's public address, 203.0.113.10.
+    - That address's reverse name (PTR) must be mail.example.test. Your provider sets it.
+    - Outgoing port 25 must be open. Many providers block it until you ask.
+    - Each domain needs the DNS records the panel shows for it.
+    - Open TCP 25, 465, 587 and 993 in the firewall that guards the server; the installer opened none.
+  installed: Sifruno v0.9.4
+PASS  the installed release is the new one
+PASS  both services run and the panel answers
+  a visitor's answers meanwhile: 98 x HTTP 200  
+PASS  the websites answered a visitor during the update
+PASS  and never with an error of the server
+PASS  DNS answered each time meanwhile (42 times)
+PASS  mail answered each time meanwhile (42 times)
+PASS  app answered each time meanwhile (42 times)
+  PowerDNS and Stalwart ran on, not restarted
+PASS  the server is still set up with DNS, email and containers
+
+## 4. Everything is still there
+  the session from before the update is still signed in
+PASS  the admin signs in with the old password and authenticator
+PASS  app.example.test is listed as it was
+PASS  shop.example.test is listed as it was
+PASS  blog.example.test is listed as it was
+PASS  the customer signs in with the old password and authenticator
+PASS  and sees its website only
+PASS  the API token still works
+PASS  blog.example.test shows its page
+PASS  shop.example.test shows WordPress with its own title from the database
+PASS  the DNS page of shop.example.test: as it was
+PASS  the DNS page of blog.example.test: as it was
+PASS  what PowerDNS answers: as it was
+PASS  the Email page: as it was
+PASS  the mail server's certificate: as it was
+PASS  the app's settings: as it was
+PASS  the mailbox opens with its password, and the old message is in it
+PASS  webmail opens
+PASS  app.example.test shows the app, with its variable
+  the app ran on all the while
+PASS  a file saved in the file manager is served
+PASS  WP-CLI looks for updates of the WordPress website
+  with wp-cli-3.0.1.phar on the server; newer: litespeed-cache 7.9.5 to 7.9.6
+PASS  the website is suspended, and its page does not show
+PASS  the website is active, and its page shows
+PASS  a DNS record is added, answered and deleted
+PASS  a new mailbox gets mail from another server
+PASS  and sends some to the old one
+PASS  and is deleted
+PASS  the app is stopped and started
+PASS  the new release's plans open
+PASS  the website new.example.test is made
+PASS  the old release is kept for going back
+
+## 5. Back to the old release, and forward again
+PASS  sifruno-rollback ends well
+  Keep current panel and broker state.
+  Kept Sifruno v0.9.4 in /var/lib/sifruno-rollback/20261229-134813-667913190
+  Restored 20261229-134349-236431874. Both services are active and the panel answers on http://127.0.0.1:8080/.
+PASS  the installed release is the old one: Sifruno v0.9.3
+PASS  both services run and the panel answers
+PASS  the admin signs in with the old password and authenticator
+PASS  app.example.test is listed as it was
+PASS  shop.example.test is listed as it was
+PASS  blog.example.test is listed as it was
+PASS  the customer signs in with the old password and authenticator
+PASS  and sees its website only
+PASS  the API token still works
+PASS  blog.example.test shows its page
+PASS  shop.example.test shows WordPress with its own title from the database
+PASS  the DNS page of shop.example.test: as it was
+PASS  the DNS page of blog.example.test: as it was
+PASS  what PowerDNS answers: as it was
+PASS  the Email page: as it was
+PASS  the mail server's certificate: as it was
+PASS  the app's settings: as it was
+PASS  the mailbox opens with its password, and the old message is in it
+PASS  webmail opens
+PASS  app.example.test shows the app, with its variable
+  the app ran on all the while
+PASS  a file saved in the file manager is served
+PASS  WP-CLI looks for updates of the WordPress website
+  with wp-cli-3.0.1.phar on the server; newer: litespeed-cache 7.9.5 to 7.9.6
+PASS  the website is suspended, and its page does not show
+PASS  the website is active, and its page shows
+PASS  a DNS record is added, answered and deleted
+PASS  a new mailbox gets mail from another server
+PASS  and sends some to the old one
+PASS  and is deleted
+PASS  the app is stopped and started
+PASS  sifruno-rollback ends well once more
+PASS  the installed release is the new one again
+PASS  both services run and the panel answers
+PASS  the admin signs in with the old password and authenticator
+PASS  app.example.test is listed as it was
+PASS  shop.example.test is listed as it was
+PASS  blog.example.test is listed as it was
+PASS  the customer signs in with the old password and authenticator
+PASS  and sees its website only
+PASS  the API token still works
+PASS  blog.example.test shows its page
+PASS  shop.example.test shows WordPress with its own title from the database
+PASS  the DNS page of shop.example.test: as it was
+PASS  the DNS page of blog.example.test: as it was
+PASS  what PowerDNS answers: as it was
+PASS  the Email page: as it was
+PASS  the mail server's certificate: as it was
+PASS  the app's settings: as it was
+PASS  the mailbox opens with its password, and the old message is in it
+PASS  webmail opens
+PASS  app.example.test shows the app, with its variable
+  the app ran on all the while
+PASS  a file saved in the file manager is served
+PASS  WP-CLI looks for updates of the WordPress website
+  with wp-cli-3.0.1.phar on the server; newer: litespeed-cache 7.9.5 to 7.9.6
+PASS  the website is suspended, and its page does not show
+PASS  the website is active, and its page shows
+PASS  a DNS record is added, answered and deleted
+PASS  a new mailbox gets mail from another server
+PASS  and sends some to the old one
+PASS  and is deleted
+PASS  the app is stopped and started
+
+## 6. What the logs say
+PASS  nothing was left for the broker to repair
+  LMDB's question about its filesystem, denied and harmless: 8
+PASS  SELinux denied Sifruno's programs nothing
+
+All checks passed.

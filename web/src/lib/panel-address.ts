@@ -4,9 +4,10 @@
 // admin viewing as a customer and an API token are refused. The shape check
 // is the server's (internal/api, panel_address.go); the timings are the
 // server's too (internal/acme: the renewal check 2 minutes after start,
-// then every 12 hours, renews from 30 days before a certificate ends, and a
+// then every 12 hours, renews from 30 days before a certificate ends, a
 // failed request waits 6 hours, or a week when the certificate could not be
-// saved; internal/panelcert: a self-signed certificate is replaced when the
+// saved, and one not made at start as too soon is made once an hour has
+// passed since the earlier try; internal/panelcert: a self-signed certificate is replaced when the
 // panel starts with 30 days or less left). Pure pieces and the one request;
 // no React, no imports, so node --test reads it as it is.
 
@@ -203,11 +204,11 @@ export function failureWords(reason: string, name: string, at?: string): Words {
 // certificate (internal/acme: retryEvery, and installRetryEvery after one
 // whose certificate could not be saved; the renewal check then comes at
 // that time). For too_soon the try is the earlier one, which the page
-// does not know.
+// does not know, and the check comes an hour after it (refreshEvery).
 export function asksAgain(reason: string): string {
   switch (reason) {
     case "install": return "The panel asks again a week after that try.";
-    case "too_soon": return "The panel asks again 6 hours after that earlier try, or a week after it if it could not save the certificate it got then.";
+    case "too_soon": return "The panel asks again an hour after that earlier try, or a week after it if it could not save the certificate it got then.";
     default: return "The panel asks again 6 hours after that try.";
   }
 }

@@ -47,6 +47,10 @@ type record struct {
 	// Hold are the site's aliases left out of its certificate for a while;
 	// it is saved in holdsFile, never in recordsFile.
 	Hold aliasHold `json:"-"`
+	// Again says a Refresh was refused as too soon and the renewal loop is
+	// to ask when its wait is over. It is kept in memory only: older
+	// versions refuse a field of recordsFile they do not know.
+	Again bool `json:"-"`
 }
 
 // aliasHold is a site's aliases the panel leaves out of its certificate
@@ -235,7 +239,7 @@ func (r *records) attempt(accountID, domain string, now time.Time) {
 		if x.Domain != domain {
 			x.NotAfter, x.Hold = time.Time{}, aliasHold{}
 		}
-		x.Domain, x.LastAttempt, x.LastResult = domain, now.UTC(), "trying"
+		x.Domain, x.LastAttempt, x.LastResult, x.Again = domain, now.UTC(), "trying", false
 	})
 }
 
@@ -254,6 +258,17 @@ func (r *records) waiting(accountID, domain string, waiting []string) {
 			x.Waiting = nil
 		}
 	})
+}
+
+// again sets or clears record.Again, which is in no file.
+func (r *records) again(accountID string, on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.list {
+		if r.list[i].AccountID == accountID {
+			r.list[i].Again = on
+		}
+	}
 }
 
 // hold records the aliases left out of the site's certificate (aliasHold).

@@ -181,6 +181,10 @@ type Manager struct {
 	// one goroutine.
 	notHere   map[string]string
 	notServed map[string]bool
+	// wake tells Run that a refused Refresh wants a sooner check; after is
+	// the loop's timer, a field for the tests.
+	wake  chan struct{}
+	after func(time.Duration) <-chan time.Time
 }
 
 // NewManager returns a manager over any issuer, keeping its records in
@@ -193,7 +197,7 @@ func NewManager(issuer Issuer, installer Installer, sites Sites, stateDir string
 	if err != nil {
 		return nil, err
 	}
-	m := &Manager{issuer: issuer, installer: installer, sites: sites, busy: make(chan struct{}, 1), log: os.Stderr, now: time.Now}
+	m := &Manager{issuer: issuer, installer: installer, sites: sites, busy: make(chan struct{}, 1), log: os.Stderr, now: time.Now, wake: make(chan struct{}, 1), after: time.After}
 	m.reaches = func(context.Context, string) bool { return true }
 	if r, ok := issuer.(Reacher); ok {
 		m.reaches = r.Reaches
@@ -301,6 +305,9 @@ func (m *Manager) secure(ctx context.Context, accountID string, names []string, 
 // attempt, or a week after a refused install, and answers ErrTooSoon: the
 // renewal loop asks then. Otherwise it answers the attempt's error, nil
 // when nothing was needed.
+//
+// The loop remembers a refused site in memory only (record.Again): after a
+// restart of the panel it comes back after the loop's own 6 hours.
 func (m *Manager) Refresh(ctx context.Context, s Site) error {
 	if s.AccountID == "" || s.Domain == "" {
 		return errors.New("acme: an account and a domain are needed")
@@ -411,6 +418,11 @@ func (m *Manager) renew(ctx context.Context, s Site, expiring bool, by renewal) 
 		r, _ := m.records.get(s.AccountID)
 		if at := r.LastAttempt.Add(refreshWait(r)); m.now().Before(at) {
 			m.logf("acme: %s (account %s): no certificate asked for: the last attempt was at %s; the renewal check asks again from %s", strings.Join(ask, ", "), s.AccountID, r.LastAttempt.UTC().Format(time.RFC3339), at.UTC().Format(time.RFC3339))
+			m.records.again(s.AccountID, true)
+			select {
+			case m.wake <- struct{}{}:
+			default: // one is pending, and the loop reads every site
+			}
 			return ErrTooSoon
 		}
 	}
@@ -685,18 +697,26 @@ func mayChange(s Site) bool {
 
 // Run renews certificates until ctx ends: once 2 minutes after start, then
 // every 12 hours, sooner when a site that has no certificate is due to be
-// tried again, and within the hour while a live site waits for its first
-// or for its domain to replace a copied certificate that is due.
+// tried again, within the hour while a live site waits for its first or
+// for its domain to replace a copied certificate that is due, and when a
+// refused Refresh may ask.
 func (m *Manager) Run(ctx context.Context) {
-	timer := time.NewTimer(firstCheck)
-	defer timer.Stop()
+	next, timer := m.now().Add(firstCheck), m.after(firstCheck)
 	for {
+		var wait time.Duration
 		select {
 		case <-ctx.Done():
 			return
-		case <-timer.C:
+		case <-timer:
+			wait = m.check(ctx)
+		case <-m.wake:
+			// Only ever sooner: the sleep may be the short one after
+			// start, or one for a site waiting for its DNS.
+			if wait = m.nextWait(); !m.now().Add(wait).Before(next) {
+				continue
+			}
 		}
-		timer.Reset(m.check(ctx))
+		next, timer = m.now().Add(wait), m.after(wait)
 	}
 }
 
@@ -709,8 +729,15 @@ func (m *Manager) Run(ctx context.Context) {
 // renewal alike, since the broker would refuse it; the first check after it
 // is live again asks. A certificate copied from a moved site's old server
 // (Copied) is due as any other, and replaced once the site's domain reaches
-// this server.
+// this server. A site whose Refresh was refused is looked at once the
+// refresh's own wait is over, without the 6 hours.
 func (m *Manager) check(ctx context.Context) time.Duration {
+	// Read before the sites: a site refused after that may have a domain
+	// this list does not name yet.
+	asked := map[string]bool{}
+	for _, r := range m.records.all() {
+		asked[r.AccountID] = r.Again
+	}
 	sites, err := m.sites.Sites(ctx)
 	if err != nil {
 		m.logf("acme: renewal check: the account list could not be read: %s", oneLine(err))
@@ -741,6 +768,12 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 			break
 		}
 		r, known := m.records.get(s.AccountID)
+		// again: the refused refresh's time has come. This look ends the
+		// memory of it, whatever comes of it.
+		again := asked[s.AccountID] && r.Again && !m.now().Before(r.LastAttempt.Add(refreshWait(r)))
+		if again {
+			m.records.again(s.AccountID, false)
+		}
 		if !s.Active {
 			continue
 		}
@@ -775,6 +808,9 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 		// due: an alias whose DNS now points here is a name it should
 		// carry. One removed waits for the renewal (renew).
 		expiring := due(notAfter, retryAt, now)
+		if again {
+			expiring = due(notAfter, time.Time{}, now)
+		}
 		// A site the web server does not serve is not renewed: the broker
 		// installs a certificate only on a live site, so an order now would
 		// end in a refused install and hold the site back a week
@@ -802,7 +838,7 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 			}
 			continue
 		}
-		if expiring || (!now.Before(retryAt) && mayChange(s)) {
+		if expiring || ((again || !now.Before(retryAt)) && mayChange(s)) {
 			// secure logs the outcome; the error is already in the record.
 			_ = m.renew(ctx, s, expiring, byLoop)
 		}
@@ -811,6 +847,12 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 	wait := m.nextWait()
 	if soon {
 		wait = min(wait, firstLookEvery)
+	}
+	// A refused site whose time came while this check ran, after its turn.
+	for _, r := range m.records.all() {
+		if r.Again && !m.now().Before(r.LastAttempt.Add(refreshWait(r))) {
+			wait = minWait
+		}
 	}
 	return wait
 }
@@ -858,7 +900,7 @@ func refreshWait(r record) time.Duration {
 }
 
 // nextWait is the time to the next check: 12 hours, or sooner when a
-// recorded site becomes due, but never less than a minute. A site already
+// recorded site becomes due or a refused refresh may ask, but never less than a minute. A site already
 // due was left alone by the check just made (its account is suspended, its
 // site is not live, or the list could not be read), so it waits for the
 // regular check.
@@ -873,6 +915,9 @@ func (m *Manager) nextWait() time.Duration {
 			}
 		}
 		if d := at.Sub(now); d > 0 && d < wait {
+			wait = d
+		}
+		if d := r.LastAttempt.Add(refreshWait(r)).Sub(now); r.Again && d > 0 && d < wait {
 			wait = d
 		}
 	}

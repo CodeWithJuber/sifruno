@@ -1150,8 +1150,14 @@ func TestMailCopyEndsWithItsMailbox(t *testing.T) {
 			}
 			m, err := p.copy()
 			label := one.name + " while it does " + step
-			if e := <-changed; e != nil || answered > 5*time.Second {
-				t.Errorf("%s: %v after %v", label, e, answered)
+			// A copy that fails before its step never starts the change.
+			select {
+			case e := <-changed:
+				if e != nil || answered > 5*time.Second {
+					t.Errorf("%s: %v after %v", label, e, answered)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatalf("%s: no answer from the change after 30s; the copy gave %+v, %v", label, m, err)
 			}
 			if err != nil || !m.valid() || len(m.Mailboxes) != 1 || !strings.HasPrefix(brief(m.Mailboxes[0].Copy), one.want+" ") {
 				t.Errorf("%s: %+v %v", label, m, err)

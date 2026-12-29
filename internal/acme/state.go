@@ -291,7 +291,8 @@ func (r *records) release(accountID string) {
 
 func (r *records) failed(accountID string, err error) {
 	result := "failed"
-	for _, kind := range []error{ErrValidation, ErrRateLimited, ErrInstall, ErrAuthority} {
+	// ErrNotNow comes with ErrInstall, so it is looked for first.
+	for _, kind := range []error{ErrValidation, ErrRateLimited, ErrNotNow, ErrInstall, ErrAuthority} {
 		if errors.Is(err, kind) {
 			result = kind.Error()
 			break

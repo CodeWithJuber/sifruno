@@ -717,8 +717,13 @@ func TestMailCopyStopEndsIt(t *testing.T) {
 		t.Error(brief(&got), took)
 	}
 	close(silent)
+	stored := func() int {
+		p.mail.mu.Lock()
+		defer p.mail.mu.Unlock()
+		return len(p.mail.named("info").samples)
+	}
 	for range 100 {
-		if len(p.mail.named("info").samples) == 5 {
+		if stored() == 5 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)

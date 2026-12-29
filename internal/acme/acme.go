@@ -51,6 +51,11 @@ const (
 	// the broker refuse it is not likely to change by itself, and each try
 	// costs an order and two rows of the account's journal.
 	installRetryEvery = 7 * 24 * time.Hour
+	// Except where the refusal was for that moment (ErrNotNow): then a
+	// domain change waits its usual hour and the renewal loop a day. A day,
+	// not 6 hours, since each try costs an order and Let's Encrypt issues 5
+	// certificates for the same names in 7 days.
+	notNowRetryEvery = 24 * time.Hour
 	// Aliases that stopped an order for all of a site's domains are left
 	// out of its certificate for a day (aliasHold), and then asked for again.
 	// Before, every look asked for them again: each renewal check (every 12
@@ -157,6 +162,10 @@ var (
 	ErrAuthority = errors.New("acme: the certificate authority did not issue a certificate")
 	// ErrInstall: a certificate was issued, but the broker did not install it.
 	ErrInstall = errors.New("acme: the certificate could not be installed")
+	// ErrNotNow is what an Installer's error also wraps when it could not
+	// take the certificate at that moment only, such as while the website
+	// was being changed: the panel does not wait a week to ask again.
+	ErrNotNow = errors.New("acme: the certificate could not be installed at that moment")
 	// ErrTooSoon: Refresh asked for nothing because the site's last attempt
 	// was too recent; the renewal loop asks later.
 	ErrTooSoon = errors.New("acme: a certificate was asked for this site too recently")
@@ -302,9 +311,9 @@ func (m *Manager) secure(ctx context.Context, accountID string, names []string, 
 // 30 days left. The aliases that do not reach this server are recorded
 // (Waiting). A person changed the site, so it does not wait for the renewal
 // loop's 6 hours, but it asks for nothing within an hour of the site's last
-// attempt, or a week after a refused install, and answers ErrTooSoon: the
-// renewal loop asks then. Otherwise it answers the attempt's error, nil
-// when nothing was needed.
+// attempt, or a week after a refused install (ErrNotNow aside), and answers
+// ErrTooSoon: the renewal loop asks then. Otherwise it answers the attempt's
+// error, nil when nothing was needed.
 //
 // The loop remembers a refused site in memory only (record.Again): after a
 // restart of the panel it comes back after the loop's own 6 hours.
@@ -320,7 +329,7 @@ func (m *Manager) Refresh(ctx context.Context, s Site) error {
 		r, _ := m.records.get(s.AccountID)
 		notAfter = r.NotAfter
 	}
-	return m.renew(ctx, s, due(notAfter, time.Time{}, m.now()), byRefresh)
+	return m.renew(ctx, s, due(notAfter, time.Time{}, m.now()), byRefresh, time.Time{})
 }
 
 // Copied records that the certificate installed on the account is the one
@@ -372,8 +381,9 @@ func (m *Manager) Waiting(accountID string) []string {
 // none out.
 //
 // For a refresh (Refresh) the site's last attempt must be refreshWait old;
-// for a first certificate the site must still have no record.
-func (m *Manager) renew(ctx context.Context, s Site, expiring bool, by renewal) error {
+// for a first certificate the site must still have no record, and for a
+// renewal its last attempt must still be seen, the one the loop decided on.
+func (m *Manager) renew(ctx context.Context, s Site, expiring bool, by renewal, seen time.Time) error {
 	// The probes run before the manager is taken, all at once: a domain
 	// that answers slowly holds up neither another site's certificate nor
 	// its own for longer than one probe's limit.
@@ -384,13 +394,12 @@ func (m *Manager) renew(ctx context.Context, s Site, expiring bool, by renewal) 
 		return ctx.Err()
 	}
 	defer func() { <-m.busy }()
-	// While the probes ran, the wizard's https step or a domain change may
-	// have asked for the site the loop found without a record: it is not
-	// asked for twice.
-	if by == byFirst {
-		if _, known := m.records.get(s.AccountID); known {
-			return nil
-		}
+	// While the probes ran or another attempt held the manager, the
+	// wizard's https step or a domain change may have asked for the site
+	// the loop found due: it is not asked for twice.
+	switch r, known := m.records.get(s.AccountID); {
+	case by == byFirst && known, by == byLoop && !r.LastAttempt.Equal(seen):
+		return nil
 	}
 	hold, stands := m.leaveOut(s)
 	ask, out := names, []string(nil)
@@ -795,7 +804,7 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 			default:
 				first++
 				// secure logs the outcome; the error is already in the record.
-				_ = m.renew(ctx, s, true, byFirst)
+				_ = m.renew(ctx, s, true, byFirst, time.Time{})
 			}
 			continue
 		}
@@ -840,7 +849,7 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 		}
 		if expiring || ((again || !now.Before(retryAt)) && mayChange(s)) {
 			// secure logs the outcome; the error is already in the record.
-			_ = m.renew(ctx, s, expiring, byLoop)
+			_ = m.renew(ctx, s, expiring, byLoop, r.LastAttempt)
 		}
 	}
 	m.notHere, m.notServed = notHere, notServed
@@ -881,17 +890,21 @@ func due(notAfter, retryAt, now time.Time) bool {
 }
 
 // retryWait is how long a site waits after its last attempt: 6 hours, or a
-// week after the broker refused to install what was issued.
+// week after the broker refused to install what was issued, or a day when
+// it refused it for that moment only.
 func retryWait(r record) time.Duration {
-	if r.LastResult == ErrInstall.Error() {
+	switch r.LastResult {
+	case ErrInstall.Error():
 		return installRetryEvery
+	case ErrNotNow.Error():
+		return notNowRetryEvery
 	}
 	return retryEvery
 }
 
 // refreshWait is how long a domain change waits after the site's last
 // attempt before it asks for a certificate: an hour, or a week after the
-// broker refused to install what was issued.
+// broker refused to install what was issued, unless for that moment only.
 func refreshWait(r record) time.Duration {
 	if r.LastResult == ErrInstall.Error() {
 		return installRetryEvery

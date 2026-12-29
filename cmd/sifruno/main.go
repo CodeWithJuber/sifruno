@@ -855,26 +855,60 @@ func certificateInstaller(service hostaccounts.Service) acme.Installer {
 	if !ok {
 		return nil
 	}
-	return brokerInstaller{certs}
+	return brokerInstaller{service, certs}
 }
 
 // brokerInstaller installs an issued certificate through the broker's typed
 // SetCertificate operation, which validates it again before it goes live.
 type brokerInstaller struct {
-	hostaccounts.CertificateService
+	accounts hostaccounts.Service
+	certs    hostaccounts.CertificateService
 }
 
+// Install puts the certificate on the account. An order takes seconds to
+// minutes, and someone may change the website meanwhile, such as add a
+// second domain: the certificate then goes on the website as it is now, if
+// the broker still finds that it fits. A refusal that comes from such a
+// change, or that says nothing of the certificate, is for that moment only
+// (acme.ErrNotNow).
 func (b brokerInstaller) Install(ctx context.Context, accountID string, revision uint64, certPEM, keyPEM []byte) (uint64, time.Time, error) {
-	res, err := b.SetCertificate(ctx, accountID, hostaccounts.CertificateInput{
-		ExpectedRevision: revision,
-		CertPEM:          string(certPEM),
-		KeyPEM:           string(keyPEM),
-		Reason:           "Let's Encrypt certificate",
-	}, "panel certificates")
-	if err != nil {
-		return 0, time.Time{}, err
+	set := func() (hostaccounts.CertificateResult, error) {
+		return b.certs.SetCertificate(ctx, accountID, hostaccounts.CertificateInput{
+			ExpectedRevision: revision,
+			CertPEM:          string(certPEM),
+			KeyPEM:           string(keyPEM),
+			Reason:           "Let's Encrypt certificate",
+		}, "panel certificates")
 	}
-	return res.Account.Revision, time.Unix(res.Certificate.NotAfter, 0), nil
+	res, err := set()
+	changed := false
+	if errors.Is(err, hostaccounts.ErrConflict) {
+		if now := b.revision(ctx, accountID); now != 0 && now != revision {
+			changed, revision = true, now
+			res, err = set()
+		}
+	}
+	switch {
+	case err == nil:
+		return res.Account.Revision, time.Unix(res.Certificate.NotAfter, 0), nil
+	case changed && errors.Is(err, hostaccounts.ErrCertificateRejected), errors.Is(err, hostaccounts.ErrConflict), errors.Is(err, hostaccounts.ErrUnavailable):
+		err = fmt.Errorf("%w: %w", acme.ErrNotNow, err)
+	}
+	return 0, time.Time{}, err
+}
+
+// revision is the account's now, 0 when it is not known.
+func (b brokerInstaller) revision(ctx context.Context, accountID string) uint64 {
+	accounts, err := b.accounts.List(ctx)
+	if err != nil {
+		return 0
+	}
+	for _, a := range accounts {
+		if a.ID == accountID {
+			return a.Revision
+		}
+	}
+	return 0
 }
 
 // brokerSites lists the broker's accounts for the certificate renewal loop.

@@ -30,6 +30,73 @@ func TestRefusedInstallWaitsAWeek(t *testing.T) {
 	}
 }
 
+// A refusal for that moment only (ErrNotNow) says nothing of the
+// certificate: a change of the site waits its usual hour, the loop a day.
+func TestAnInstallRefusedForTheMomentDoesNotWaitAWeek(t *testing.T) {
+	f := newManagerFixture(t)
+	id := strings.Repeat("b", 32)
+	site := Site{AccountID: id, Domain: "example.com", Aliases: []string{"www.example.com"}, Revision: 2, Active: true, Live: true}
+	f.sites.sites = []Site{site}
+	f.installer.err = fmt.Errorf("%w: account service: conflict", ErrNotNow)
+	if err := f.m.Refresh(context.Background(), site); !errors.Is(err, ErrInstall) || !errors.Is(err, ErrNotNow) || ReasonOf(err) != ReasonInstall {
+		t.Fatalf("a refused install: %v, reason %q", err, ReasonOf(err))
+	}
+	f.installer.err = nil
+	asked := func(after time.Duration, ask func()) int {
+		f.now, f.issuer.domains = f.now.Add(after), nil
+		ask()
+		return len(f.issuer.domains)
+	}
+	loop := func() { f.m.check(context.Background()) }
+	if n := asked(23*time.Hour, loop); n != 0 {
+		t.Fatalf("the loop asked %d times within the day", n)
+	}
+	if got := f.m.nextWait(); got != time.Hour {
+		t.Fatalf("the next check in %v, want 1h", got)
+	}
+	if n := asked(time.Hour, loop); n != 1 {
+		t.Fatalf("the loop asked %d times after a day", n)
+	}
+
+	f.installer.err = ErrNotNow
+	site.Aliases = append(site.Aliases, "shop.example.com")
+	refresh := func() { _ = f.m.Refresh(context.Background(), site) }
+	if n := asked(2*time.Hour, refresh); n != 1 {
+		t.Fatalf("a changed site asked %d times", n)
+	}
+	if n := asked(59*time.Minute, refresh); n != 0 {
+		t.Fatalf("a changed site asked %d times within the hour", n)
+	}
+	if n := asked(time.Minute, refresh); n != 1 {
+		t.Fatalf("a changed site asked %d times after the hour", n)
+	}
+}
+
+// The loop decides that a site is due, and before its turn comes a change
+// of the site's domains asks for the certificate: that is one order.
+func TestTheLoopAsksNothingForASiteJustAskedFor(t *testing.T) {
+	f := newManagerFixture(t)
+	id := strings.Repeat("c", 32)
+	site := Site{AccountID: id, Domain: "example.com", Revision: 2, Active: true, Live: true, NotAfter: f.now.Add(10 * 24 * time.Hour)}
+	f.sites.sites = []Site{site}
+	f.m.records.change(id, func(r *record) {
+		r.Domain, r.LastAttempt, r.LastResult, r.NotAfter = site.Domain, f.now.Add(-80*24*time.Hour), "installed", site.NotAfter
+	})
+	seen, _ := f.m.records.get(id)
+	f.now = f.now.Add(time.Second)
+	if err := f.m.Refresh(context.Background(), site); err != nil || len(f.issuer.domains) != 1 {
+		t.Fatalf("the change: %v, asked %q", err, f.issuer.domains)
+	}
+	if err := f.m.renew(context.Background(), site, true, byLoop, seen.LastAttempt); err != nil || len(f.issuer.domains) != 1 || len(f.installer.calls) != 1 {
+		t.Fatalf("the loop after it: %v, asked %q, installed %q", err, f.issuer.domains, f.installer.calls)
+	}
+	// With nothing in between it asks.
+	seen, _ = f.m.records.get(id)
+	if err := f.m.renew(context.Background(), site, true, byLoop, seen.LastAttempt); err != nil || len(f.issuer.domains) != 2 {
+		t.Fatalf("the loop alone: %v, asked %q", err, f.issuer.domains)
+	}
+}
+
 // A website the web server does not serve (its PHP is off or its site
 // folder changed) is not renewed while it is not: the account service
 // would refuse the certificate, after an order was spent on it, and the

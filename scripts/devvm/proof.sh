@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -132,6 +132,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 (a domain left out of /etc/hosts stays http), a suspended
                 site answers 403 and redirects nothing, and a removed alias
                 leaves the listener and the next certificate.
+  domain-certificates
+                The panel, the broker and Pebble with its waits on: a website
+                gets a second domain, and a third while the certificate for
+                the second is being made. The certificate goes on the website
+                all the same, and the log names the time at which the third
+                is asked for. With hour, the script waits for that time and
+                sees the third domain answer over https by itself.
   files         The file manager at the broker: the helper runs as the site's
                 user in its slice with no new privileges, an upload lands
                 owned by that user and counts against its quota (an upload
@@ -724,6 +731,31 @@ case "${1:-}" in
     transcript="$OUT/site-domains-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/site-domains.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  domain-certificates)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/certificates-$stamp"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/panelctl" ./cmd/panelctl
+    build "$stage/hostbroker" ./cmd/hostbroker
+    install -d "$stage/dist" && printf '<!doctype html><title>Proof</title>' >"$stage/dist/index.html"
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest $guest/dist" || true
+    for file in hostbroker panelctl; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist/index.html; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/domain-certificates.guest.sh" /opt/sifruno-proof/domain-certificates.guest.sh
+    "$HERE/vm.sh" ssh 'cd /opt/sifruno-proof && chmod 0755 hostbroker panelctl domain-certificates.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/domain-certificates-$stamp.txt"
+    status=0
+    "$HERE/vm.sh" ssh "/opt/sifruno-proof/domain-certificates.guest.sh $guest ${2:-}" | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

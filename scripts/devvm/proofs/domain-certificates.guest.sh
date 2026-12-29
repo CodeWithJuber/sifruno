@@ -7,6 +7,8 @@
 # goes on the website all the same, and the log names the time at which the
 # third is asked for. With "hour" the script waits for that time, an hour
 # later, and the third has its certificate then, without anyone's help.
+# The panel asks for a name only when it reaches this server by it, so the
+# names stand in /etc/hosts meanwhile, on one marked line.
 # During the run Pebble waits up to 25 seconds before each of its looks at a
 # domain, so that an order takes a while.
 # shellcheck disable=SC2317 # the helpers are called through check
@@ -26,6 +28,7 @@ RUNID="$(date +%s)"
 DOMAIN="cert${RUNID: -6}.proof.test"
 SECOND="second-$DOMAIN"
 THIRD="third-$DOMAIN"
+HOSTS_MARK="# sifruno-proof domain-certificates"
 PORT=18094
 PANEL="http://127.0.0.1:$PORT"
 CTL=("$BIN/panelctl" --state "$dir/state" --panel-url "$PANEL")
@@ -52,7 +55,8 @@ field() { python3 -I -c "import json,sys; v=json.load(sys.stdin); print($1)"; }
 api() {
   curl -s --max-time 200 -b "$WORK/jar" -X "$1" -H "Origin: $PANEL" -H "@$WORK/csrf" -H 'Content-Type: application/json' --data-binary @- "$PANEL$2"
 }
-answers() { curl -fs -o /dev/null -m 5 "$PANEL/"; }
+# Any answer will do: this panel has no pages, only its API.
+answers() { curl -s -o /dev/null -m 5 "$PANEL/"; }
 start_panel() {
   runuser -u sifpanel -- sh -c "nohup ./sifruno --listen 127.0.0.1:$PORT --sites-listen '' --state ./state --ui ./dist \
     --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf --acme-email admin@proof.test \
@@ -88,6 +92,7 @@ finish() {
   [ -n "${account:-}" ] && "${CTL[@]}" websites delete --domain "$DOMAIN" --confirm "$DOMAIN" >/dev/null 2>&1
   stop_panel
   systemctl stop sifruno-broker-proof 2>/dev/null
+  sed -i "/$HOSTS_MARK\$/d" /etc/hosts
   rm -f -- "$PEBBLE_WAITS"
   systemctl daemon-reload
   systemctl restart pebble
@@ -113,16 +118,18 @@ systemctl daemon-reload
 systemctl restart pebble-challtestsrv pebble
 check "Pebble serves its directory" within 60 curl -fs -o /dev/null --cacert "$PEBBLE_API_CA" "$ACME_DIRECTORY"
 curl -fsS --cacert "$PEBBLE_API_CA" -o "$WORK/pebble-root.pem" https://127.0.0.1:15000/roots/0
+sed -i "/$HOSTS_MARK\$/d" /etc/hosts
+printf '127.0.0.1 %s %s %s %s\n' "$DOMAIN" "$SECOND" "$THIRD" "$HOSTS_MARK" >>/etc/hosts
 cd "$dir" || exit 1
 chown -R sifpanel:sifpanel "$dir" && chmod 0755 sifruno
 restorecon -R "$dir" 2>/dev/null
 check "the panel starts" start_panel
 check "a website is made" "${CTL[@]}" websites create --domain "$DOMAIN" --type php --php 8.3 --wait
 account="$("${CTL[@]}" websites list --json | field "[s['account_id'] for s in v['sites'] if s['domain']=='$DOMAIN'][0]")"
-check "it answers over http" within 60 bash -c "curl -s -H 'Host: $DOMAIN' http://127.0.0.1/ | grep -q 'This website is ready'"
-# Its first request, if it had one, was two hours ago.
+check "it answers over https, with the certificate the panel asked for" within 60 https "$DOMAIN"
+# That request was two hours ago, not a moment.
 stop_panel
-[ -e "$RECORDS" ] && python3 -I - "$RECORDS" <<'PY'
+python3 -I - "$RECORDS" <<'PY'
 import datetime, json, os, sys
 path = sys.argv[1]
 data = json.load(open(path))

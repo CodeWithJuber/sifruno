@@ -257,7 +257,25 @@ try {
   await by("git-outcome").filter({ hasText: "Nothing to change" }).waitFor();
   check("a deploy with nothing new changes nothing", true);
 
-  step("6. A file changed on the website since");
+  step("6. Into another folder, and back");
+  // Answers what the page says: the outcome, or its question about files.
+  const deployInto = async (folder) => {
+    await by("git-settings").click();
+    await by("git-input-into").fill(folder);
+    await by("git-save").click();
+    await by("git-outcome").filter({ hasText: "Saved." }).waitFor();
+    await by("git-deploy").click();
+    await by("git-outcome").filter({ hasNotText: "Saved." }).filter({ hasText: /\S/ }).or(by("git-in-the-way")).or(by("git-deploy-problem")).first().waitFor();
+    return section.innerText();
+  };
+  const copied = await deployInto("public_html/copy");
+  check("into a folder of the website, which was empty", copied.includes("to public_html/copy") && (await serves("copy/", /page two from git/)).ok, copied.slice(-400));
+  const back = await deployInto("public_html");
+  check("back in the first folder nothing is asked about the files Git put there", await by("git-in-the-way").count() === 0 && await by("git-deploy-problem").count() === 0, back.slice(-400));
+  console.log(`  ${await by("git-outcome").innerText().catch(() => "no outcome")}`);
+  check("the website serves the same page, and its own file is still there", /page two from git/.test(inGuest("page", domain, "")) && /mine\nstatus 200/.test(inGuest("page", domain, "uploads/own.txt")));
+
+  step("7. A file changed on the website since");
   check("the admin changes the page in the file manager", (await save("public_html/index.php", "<?php echo 'edited on the website';")).status === 200);
   check("the website serves the edit", (await serves("", /edited on the website/)).ok);
   inGuest("commit", "Third page", "index.php", "<?php echo 'page three from git';");
@@ -271,7 +289,7 @@ try {
   await by("git-outcome").filter({ hasText: "was changed on the website" }).waitFor();
   check("told to replace: the website serves the repository's page", (await serves("", /page three from git/)).ok);
 
-  step("7. New commits by themselves");
+  step("8. New commits by themselves");
   const nextLook = 9 * 60_000;
   // The page stops reading again after 10 minutes in which nobody touched it
   // (pollWhileUsed), so somebody is at it here: the pointer moves now and then.
@@ -306,7 +324,7 @@ try {
   await by("git-outcome").filter({ hasText: "Automatic deploys are off" }).waitFor();
   check("the customer turns them off", (await admin.call("GET", git)).value.automatic?.on === false);
 
-  step("8. A Git server with another host key");
+  step("9. A Git server with another host key");
   refusedByHost = true;
   inGuest("new-host-key");
   inGuest("commit", "Sixth page", "index.php", "<?php echo 'page six from git';");
@@ -318,7 +336,7 @@ try {
   await shoot(page, "another-host-key", { part: section });
   refusedByHost = false;
 
-  step("9. A public repository over HTTPS, into a folder of the website");
+  step("10. A public repository over HTTPS, into a folder of the website");
   await by("git-settings").click();
   await by("git-input-url").fill(publicRepository);
   await by("git-input-branch").fill("master");
@@ -331,7 +349,7 @@ try {
   check("its file is served, and the website's other files stay", /Hello World!/.test(inGuest("page", domain, "hello/README")) && /page five from git/.test(inGuest("page", domain, "")), await section.innerText().then((t) => t.slice(-400)));
   await shoot(page, "public-repository", { part: section });
 
-  step("10. Who may, and when");
+  step("11. Who may, and when");
   const theirs = await get(page, `/api/v1/websites/sites/${other.account_id}/git`);
   const unknown = await get(page, `/api/v1/websites/sites/${"f".repeat(32)}/git`);
   check("another website's Git settings are not found, as those of one that does not exist", theirs.status === 404 && unknown.status === 404 && theirs.value.detail === unknown.value.detail, `${theirs.status} ${unknown.status}`);
@@ -345,7 +363,7 @@ try {
   check("Activity has the deploys, and who pressed", activity.some((e) => e.operation === "deploy-website-git" && e.actor === `customer:${customer}` && e.status === 200), JSON.stringify(activity.slice(0, 2)).slice(0, 300));
   check("and the automatic ones, the one that waited too", activity.some((e) => e.operation === "deploy-website-git" && e.actor === "automatic" && !e.variant) && activity.some((e) => e.operation === "deploy-website-git" && e.actor === "automatic" && e.variant === "stopped"), JSON.stringify(activity.filter((e) => e.actor === "automatic")).slice(0, 300));
 
-  step("11. Disconnect");
+  step("12. Disconnect");
   await page.reload();
   await shows(page, "git-open-disconnect");
   await by("git-open-disconnect").click();

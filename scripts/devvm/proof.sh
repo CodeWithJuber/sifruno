@@ -360,10 +360,11 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
   git-deploy    Deploy from Git, on customer-login's panel and broker with
                 the file helper. A website takes its files from a private
                 repository on the VM's own Git server with the website's
-                key, asks before it replaces a file, takes new commits by
-                itself once that is turned on, stops when the Git server
-                shows another host key, and takes a public repository from
-                GitHub over HTTPS, so the VM needs the internet.
+                key, asks before it replaces a file, goes into another folder
+                and back without a question, takes new commits by itself once
+                that is turned on, stops when the Git server shows another
+                host key, and takes a public repository from GitHub over
+                HTTPS, so the VM needs the internet.
   terminal      A terminal on a website, on customer-login's panel and broker
                 with two PHP websites. An admin turns terminals on and opens
                 one: id, php, colours, resizing, top, less, Ctrl+C, 5 MB of

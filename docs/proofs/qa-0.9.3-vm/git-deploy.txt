@@ -1,0 +1,109 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:60591 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. A Git server, and two websites, one with a customer
+Creating mailbox file: File exists
+git-core-2.52.1-1.el9_9.x86_64
+openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+PASS  a Git server of its own answers on 127.0.0.1:2222, OpenSSH_9.9p1, git version 2.52.1
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl55956.proof.test is made
+PASS  the website other-cl55956.proof.test is made
+PASS  the admin makes a login for the customer
+
+## 2. The customer connects the repository
+PASS  an address with a password in it is not taken, and the form says what to do
+PASS  the website has a key of its own to add to the repository
+PASS  connected: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 3. Before the repository has the key
+PASS  the deploy is refused, and the page says to add the key
+PASS  key-refused: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 4. The first deploy, over the website's placeholder page
+  git runs as uid 20181 in /user.slice/user-20181.slice/sifruno-site-20181-cac90f7a884c03ef.scope CapEff: 0000000000000000 NoNewPrivs: 1
+PASS  git runs as the website's user, in its slice, with no new privileges and no capability
+PASS  the page names the file in the way and changes nothing
+PASS  files-in-the-way: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+  Deployed commit 96e124e to public_html: 2 files added. It replaced 1 file that did not come from Git.
+PASS  the page says what was deployed
+PASS  the website serves the repository's page
+PASS  deployed: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+ 20181 700
+key 20181 600
+key.pub 20181 600
+known_hosts 20181 644
+lock 20181 600
+repo.git 20181 755
+settings.json 20181 600
+inside public_html: 0 of Git's own files
+not the website's: 0
+left running: 0
+PASS  the website's Git folder and key are its own alone
+PASS  nothing of Git's own is in the folder visitors reach, and every file there is the website's
+PASS  no git or ssh is left running
+
+## 5. A second commit
+PASS  a file of the website's own is saved beside them
+PASS  one file is added, one changed and one removed
+PASS  the website serves the new page
+PASS  the new file is there, the one that left the repository is gone, and the website's own stays
+PASS  a deploy with nothing new changes nothing
+
+## 6. Into another folder, and back
+PASS  into a folder of the website, which was empty
+PASS  back in the first folder nothing is asked about the files Git put there
+  Nothing to change: public_html already has commit c032bd7.
+PASS  the website serves the same page, and its own file is still there
+
+## 7. A file changed on the website since
+PASS  the admin changes the page in the file manager
+PASS  the website serves the edit
+PASS  the deploy stops and names it
+PASS  kept: the website still serves the edit
+PASS  told to replace: the website serves the repository's page
+
+## 8. New commits by themselves
+PASS  the customer turns automatic deploys on, and the page says when the branch was last looked at
+PASS  the website serves the next commit, and nobody pressed anything
+PASS  the page left open shows it
+PASS  automatic: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the admin changes the page in the file manager again
+PASS  the website serves that edit
+PASS  the next commit waits for the customer, and the page says why
+PASS  waits: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the customer deploys it by hand, and nothing waits any more
+PASS  the customer turns them off
+
+## 9. A Git server with another host key
+  The Git host showed another SSH key than the one known for it, so nothing was sent to it or deployed. Its key may have been changed, or something answers in its place. Check the host's announced key fingerprint; if the change is real, disconnect Git here and connect it again. That also makes a new key for this website, which has to be added to the repository in place of the old one.
+PASS  the deploy stops, and nothing changed
+PASS  another-host-key: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 10. A public repository over HTTPS, into a folder of the website
+PASS  a repository that anyone can read needs no key
+PASS  its file is served, and the website's other files stay
+PASS  public-repository: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 11. Who may, and when
+PASS  another website's Git settings are not found, as those of one that does not exist
+PASS  the admin suspends the website
+PASS  a suspended website takes no deploy
+PASS  its settings can still be read
+PASS  the admin resumes it
+PASS  Activity has the deploys, and who pressed
+PASS  and the automatic ones, the one that waited too
+
+## 12. Disconnect
+PASS  the settings and the key are gone from the server
+PASS  the website's files stay
+PASS  no page reports a script error
+
+all checks passed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

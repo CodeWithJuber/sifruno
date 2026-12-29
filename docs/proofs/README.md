@@ -1032,9 +1032,11 @@ And the same day from the published 0.9.1 to the published 0.9.2, on another new
 
 And the same day from the published 0.9.2 to the published 0.9.3 (sha256 `b732e93a…ce1e`), on another new VM. The update took 3 minutes 47 seconds, DNS answered all 204 times, the mail server and the app all 203 times each, and the websites all 474 requests. LiteSpeed Cache was found due for 7.9.5 with the WP-CLI of either release: after the update, after going back to 0.9.2, and after going forward again. 126 checks passed, none failed: [transcript](update-release-vm/transcript-services-0.9.3.txt). **Update now** was not pressed in this run: GitHub's hourly limit had been reached when the panel asked for the latest release, so the script started the updater that the button starts.
 
+Run 2026-12-29 from the published 0.9.3 to a build of the code of 0.9.4, before its release, on another new VM. Meanwhile DNS, the mail server and the app answered all 42 times each, and the websites all 98 requests. Back on 0.9.3 and on 0.9.4 again, everything was as before. The setting of 0.9.4 that keeps a website on the server from naming another visitor's address was in the web server's configuration by itself. 125 checks passed, none failed: [transcript](update-release-vm/transcript-services-0.9.4.txt).
+
 These releases set the mail server up only on a server that has Sifruno already ([why](#the-installer-dns-email-and-containers-on-a-new-server)), so the runs install them without email and then again with it. A trial run on a VM that was not new had four failed checks, all faults of the script: it asked for a mailbox smaller than the panel allows, and it did not know a harmless SELinux line about PowerDNS.
 
-Not run: an update from a release older than 0.4.0, and one that brings a newer version of the mail server or webmail, because all releases from 0.6.0 to 0.9.3 carry the same ones.
+Not run: an update from a release older than 0.4.0, and one that brings a newer version of the mail server or webmail, because all releases from 0.6.0 to 0.9.4 carry the same ones.
 
 ## phpMyAdmin for customers, on the dev VM
 
@@ -1195,6 +1197,34 @@ Two runs before this one failed. In the first, a check read the audit log with a
 Not run: a browser other than Chromium, mail to or from the internet, a certificate from Let's Encrypt, a change to a newer Roundcube (tests cover it with a small stand-in), and a full day of tries.
 
 All of these ran in a cloud container whose outgoing connections pass a proxy, so the proxy's certificate authority was added to the VM's trust store for package downloads; certificate checking stayed on. From the backups run on, PHP's command line on the VM was also set to make WP-CLI check certificates against that trust store, because WordPress trusts only the list it ships; the PHP that serves the websites was not changed.
+
+## Fixes from the v0.9.3 test on real servers, on the dev VM
+
+Run 2026-12-29 on AlmaLinux 9.9 with SELinux enforcing, with the code that [#211](https://github.com/CodeWithJuber/sifruno/pull/211) brought into `main` and that 0.9.4 is made of.
+
+- **Another device number at a restart.** `proof.sh device-change`, new, puts `/home` and the broker's folder on disks of their own and brings them back under other device numbers. The published 0.9.3 broker then takes every account for another one, stays that way after a restart, and refuses a new account. The new broker gives both accounts back as they were, says so in its log, and makes, suspends and deletes accounts; a copied marker and a copied home are still refused, and an account made in between works when the first numbers are back. It also runs the six root-only Go tests of that code. 48 checks passed, none failed: [transcript](qa-0.9.3-vm/device-change.txt).
+- **WHM API tokens.** `proof.sh whm-token`, new: root makes and revokes tokens while the panel runs as its own user, then the list is root's, as earlier releases left it, then damaged. 34 checks passed, none failed: [transcript](qa-0.9.3-vm/whm-token.txt). The same script on the published 0.9.3 failed 22: [transcript](qa-0.9.3-vm/whm-token-0.9.3.txt).
+- **Whose request it is.** `proof.sh container` now also sends made-up visitor addresses from the server itself, over HTTP/1.1 and HTTP/2: the app in the container never got one of them. A visitor from outside is named with the address the web server's own log has. 92 checks passed, none failed: [transcript](qa-0.9.3-vm/container.txt). Two of them failed in the run before, a fault of the script: over HTTP/1.1 OpenLiteSpeed may name nobody for a request of the server itself.
+- **The certificate of a website that gets more domains.** `proof.sh domain-certificates hour`, new: a third domain is added while the certificate for the second is being made. That certificate goes on the website all the same. The log then names the time, an hour after the last request, at which the panel asks for the third; a minute before that time the domain has no certificate, and 87 seconds after it, when the script looked, it had one, with nobody's help. 22 checks passed, none failed: [transcript](qa-0.9.3-vm/domain-certificates.txt). A run before had seven failed checks, because the script had not made the names reach the server.
+- **Git deploy into another folder and back.** `proof.sh git-deploy` got a step for it: back in the first folder the deploy asks about nothing that Git itself had put there. 65 checks passed, none failed: [transcript](qa-0.9.3-vm/git-deploy.txt).
+
+The proofs of what the changed code also does ran again, and none had a failed check:
+
+| Proof | Checks |
+| --- | --- |
+| `site-domains` | 54: [transcript](qa-0.9.3-vm/site-domains.txt) |
+| `create-recovery` | 82: [transcript](qa-0.9.3-vm/create-recovery.txt) |
+| `customer-login` | 147: [transcript](qa-0.9.3-vm/customer-login.txt) |
+| `broker-web` | 29: [transcript](qa-0.9.3-vm/broker-web.txt) |
+| `webmail` | 184: [transcript](qa-0.9.3-vm/webmail.txt) |
+| `backups` | 50: [transcript](qa-0.9.3-vm/backups.txt) |
+| `lost-server` | 44: [transcript](qa-0.9.3-vm/lost-server.txt) |
+| `panel-shell` | 50: [transcript](qa-0.9.3-vm/panel-shell.txt). A run before stopped at once, because the web server of an earlier proof held port 80; it now rests meanwhile. |
+| `update-rollback` | 39: [transcript](qa-0.9.3-vm/update-rollback.txt) |
+
+The update from 0.9.3 is [further up](#a-release-in-use-is-updated-on-a-new-dev-vm).
+
+Not run: a real restart after which Linux itself gives the disk another number (the device numbers were changed by hand), a request through Cloudflare, and a certificate from the real Let's Encrypt.
 
 ## Folders with notes of their own
 

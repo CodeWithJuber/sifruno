@@ -374,9 +374,10 @@ func TestRemoveRegularOnlyTakesTheExpectedFile(t *testing.T) {
 // the broker's is root.
 func TestMarkerMissingOnlyInTheRealFolder(t *testing.T) {
 	uid := uint32(os.Getuid())
+	// base is a parent anyone can write, wherever TMPDIR is.
 	base := t.TempDir()
 	owners := filepath.Join(base, "owners")
-	if os.Mkdir(owners, 0700) != nil || os.Chmod(owners, 0700) != nil {
+	if os.Chmod(base, 0777) != nil || os.Mkdir(owners, 0700) != nil || os.Chmod(owners, 0700) != nil {
 		t.Fatal("fixture")
 	}
 	const tag = "sifruno-managed-0123456789abcdef0123456789abcdef"

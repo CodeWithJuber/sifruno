@@ -1,0 +1,88 @@
+# Another device number at a restart: the accounts stay managed
+# 2026-12-29T12:45:10Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+# accounts A dca48306, B dcb48306, C dcc48306
+
+## 1. Two accounts, one with a live website
+PASS  the broker starts
+PASS  A's website answers
+  /home/dca48306: device 1792, inode 133
+  /home/dca48306/public_html: device 1792, inode 524416
+  /var/lib/sifruno-device-change/state/owners/1c19f965899202e7d4b3eab6da6f7943: device 1793, inode 18
+
+## 2. The disks come back with other device numbers
+  /home/dca48306: device 1794, inode 133
+  /home/dca48306/public_html: device 1794, inode 524416
+  /var/lib/sifruno-device-change/state/owners/1c19f965899202e7d4b3eab6da6f7943: device 1795, inode 18
+PASS  the homes disk and the broker's disk both have another number
+PASS  every inode is what it was
+
+## 3. The older broker takes every account for another one
+PASS  the older broker starts
+  A is recovery_required, B is recovery_required
+PASS  A and B are recovery_required
+  a new account: broker refused: native account recovery required
+PASS  a new account is refused (recovery)
+PASS  the older broker starts again
+PASS  and they still are
+
+## 4. This broker knows them
+PASS  the broker starts
+PASS  A is what it was, revision 2
+PASS  B is what it was, revision 1
+PASS  nothing was logged about a recovery
+  sifruno broker: recovered: operation=conflict account=1c19f965899202e7d4b3eab6da6f7943 user=dca48306: what only root changes is as the broker recorded it again
+  sifruno broker: recovered: operation=conflict account=3a454729e97240669fd235efb2e83adc user=dcb48306: what only root changes is as the broker recorded it again
+PASS  the log says that it is over for A
+PASS  and for B
+PASS  A's website answers
+PASS  a new account is made
+PASS  A is suspended
+PASS  A is active again
+PASS  A's website answers again
+PASS  B is deleted: gone from the list, its home and its user too
+
+## 5. What really is another marker or home is still refused
+PASS  the broker starts
+PASS  A with a copy of its marker is recovery_required
+PASS  the broker starts again
+PASS  and it still is
+    sifruno broker: recovery: operation=conflict account=1c19f965899202e7d4b3eab6da6f7943 user=dca48306 step="check of what only root changes / marker" error="differs from what the broker recorded"
+    sifruno broker: recovery: operation=conflict account=1c19f965899202e7d4b3eab6da6f7943 user=dca48306 step="check again at start / marker" error="differs from what the broker recorded"
+PASS  the log says which account
+PASS  a change of another account is refused meanwhile (recovery)
+PASS  the broker starts
+PASS  with its own marker back, A is what it was
+PASS  A with a copy of its home is recovery_required
+PASS  the broker starts
+PASS  with its own home back, A is what it was
+
+## 6. The disks come back with their first numbers
+PASS  the device numbers are the first ones
+PASS  the broker starts
+PASS  A is what it was
+PASS  C, made in between, is active
+PASS  A's website answers
+
+## 7. The root-only Go tests of the same native code
+  --- PASS: TestRootOnlyRecoverCreateAdoptsUseraddHome (4.39s)
+  --- PASS: TestRootOnlyAbandonCreate (4.69s)
+  --- PASS: TestRootOnlyDeleteFinishesAfterUserdel (7.93s)
+  --- PASS: TestRootOnlyFinishDelete (7.21s)
+  --- PASS: TestRootOnlyAdoptPublicHTMLFollowsNoLink (0.02s)
+  --- PASS: TestRootOnlyWebAccessFollowsNoLink (0.01s)
+  PASS
+PASS  TestRootOnlyRecoverCreateAdoptsUseraddHome passed
+PASS  TestRootOnlyAbandonCreate passed
+PASS  TestRootOnlyDeleteFinishesAfterUserdel passed
+PASS  TestRootOnlyFinishDelete passed
+PASS  TestRootOnlyWebAccessFollowsNoLink passed
+PASS  TestRootOnlyAdoptPublicHTMLFollowsNoLink passed
+PASS  no root-only test failed
+
+## 8. Clean up
+PASS  no account of this run is left
+PASS  the trash empties
+PASS  the server's own broker runs again
+PASS  the web server runs
+
+RESULT: all checks passed

@@ -1,0 +1,47 @@
+# A WHM API token, made and revoked by root while the panel runs
+# 2026-12-29T12:19:09Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  SELinux Enforcing
+
+## 1. Made and revoked as root
+PASS  the panel starts as sifpanel
+PASS  the panel's own user makes a token
+PASS  it works at once
+PASS  root revokes it
+FAIL  it is refused at once
+PASS  root makes a token
+FAIL  it works at once
+  the list is root:root 600
+FAIL  the list is the panel's, readable by nobody else
+PASS  root makes a second one
+FAIL  and it works
+PASS  root revokes the first
+PASS  the first is refused at once
+FAIL  the second still works
+FAIL  the panel starts again
+FAIL  the revoked ones are still refused
+FAIL  both of them
+FAIL  the second still works
+PASS  nothing was logged about the list
+
+## 2. A list that root owns, as earlier releases left it
+FAIL  no token is accepted
+FAIL  nor at the next request
+FAIL  the log says why and what to do, once
+FAIL  the panel starts all the same
+FAIL  no token is accepted
+PASS  root lists the tokens
+FAIL  the list is the panel's again
+FAIL  the token works again, without a restart
+PASS  root revokes it
+FAIL  it is refused at once
+
+## 3. A damaged list
+PASS  root makes a token
+FAIL  it works
+cp: cannot open 'state/whmapi-tokens.json' for reading: Permission denied
+FAIL  no token is accepted
+FAIL  the panel's own page still answers
+FAIL  panelctl says that the list is damaged
+mv: cannot stat 'state/whmapi-tokens.json.good': No such file or directory
+FAIL  with the list back the token works
+
+RESULT: 22 check(s) failed

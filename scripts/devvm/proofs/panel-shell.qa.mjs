@@ -165,8 +165,10 @@ try {
   await page.screenshot({ path: join(outDir, "1440-light-home.png") });
   await page.getByTestId("nav-websites").click();
   check("Websites menu item opens /websites", path(page) === "/websites", path(page));
-  const why = await page.getByText("WordPress websites are not set up on this server. The panel needs the account service").first().waitFor({ timeout: 15000 }).then(() => true, () => false);
-  check("without the account service, Websites says why it cannot list the websites", why);
+  const problem = page.getByTestId("websites-problem");
+  const said = await problem.waitFor({ timeout: 15000 }).then(() => problem.innerText(), () => "");
+  check("without the account service, Websites says why it cannot list the websites",
+    said.includes("Your websites could not be loaded.") && said.includes("Websites are not set up on this server, so the panel cannot show or change them."), said.replace(/\s+/g, " ") || "no problem shown");
 
   // Create a static site so the Files handoff has something to carry. Static
   // sites live at /websites/static since Websites lists the WordPress sites.
@@ -229,8 +231,12 @@ try {
 
   await page.goto(origin + "/activity");
   await page.getByRole("heading", { name: "Activity", level: 1 }).waitFor();
+  // Wait for the terminals' answer too: leaving sooner drops it on a fast
+  // computer, and the list of 503s at the end would depend on the speed.
+  const terminals = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/websites/terminals");
   await page.goto(origin + "/settings");
   await page.getByRole("heading", { name: "AI spending" }).waitFor();
+  await terminals;
   check("Activity and Settings pages load", true);
 
   await page.goto(origin + "/websites/static");
@@ -340,7 +346,7 @@ try {
 }
 const refused = [...noAccountService].sort();
 check("the only 503s are the website reads a panel without the account service refuses", refused.includes("GET /api/v1/websites/sites")
-  && refused.every((r) => ["GET /api/v1/websites/backup-storage", "GET /api/v1/websites/jobs", "GET /api/v1/websites/sites"].includes(r)), refused.join(", "));
+  && refused.every((r) => ["GET /api/v1/websites/backup-storage", "GET /api/v1/websites/jobs", "GET /api/v1/websites/sites", "GET /api/v1/websites/terminals"].includes(r)), refused.join(", "));
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
 const passed = checks.filter((c) => c.ok).length;
 writeFileSync(join(outDir, "report.json"), JSON.stringify({ origin, passed, failed: checks.length - passed, checks }, null, 2) + "\n");

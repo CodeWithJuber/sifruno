@@ -21,6 +21,7 @@ import { formatWhen, getBackupFiles } from "@/lib/site-backups-api";
 import type { BackupFile, BackupFiles, SiteBackups, Snapshot } from "@/lib/site-backups-api";
 import { BusyButton } from "@/websites/busy-button";
 import { useProblemFrom } from "@/websites/state";
+import { useRetry } from "@/hooks/use-retry";
 
 // "Browse files" on one backup: its folders as they were that night, then,
 // for one file or folder, what the backup has beside what the website has
@@ -58,29 +59,31 @@ function Browse({ accountId, data, snapshot, path, opened, onPath, onPick }: { a
   const ids = useId();
   const problemFrom = useProblemFrom();
   const [folder, setFolder] = useState<BackupFiles | undefined>(() => opened.get(path));
-  const [problem, setProblem] = useState<Problem>();
-  const [attempt, setAttempt] = useState(0);
+  // Which folder could not be read, and why: another one starts without it.
+  const [failed, setFailed] = useState<{ path: string; problem: Problem }>();
+  const problem = failed?.path === path ? failed.problem : undefined;
+  const { attempt, retry, settle } = useRetry();
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
   const current = useRef<HTMLSpanElement>(null);
   // Coming back from an item, whose own form is gone, counts as a move too.
   const moved = useRef(opened.size > 0);
   useEffect(() => {
-    setProblem(undefined); setQuery(""); setShowAll(false);
+    setQuery(""); setShowAll(false);
     // The row that was pressed is gone with its folder: the new one's name
     // takes focus, so a keyboard goes on from there.
     if (moved.current) current.current?.focus();
     moved.current = false;
     const known = opened.get(path);
     setFolder(known);
-    if (known) return;
+    if (known) { setFailed(undefined); settle(); return; }
     const controller = new AbortController();
     getBackupFiles(accountId, snapshot.id, path, { signal: controller.signal }).then(
-      (got) => { if (controller.signal.aborted) return; opened.set(path, got); setFolder(got); },
-      (error: unknown) => { if (!controller.signal.aborted) setProblem(problemFrom(error, "The backup's files could not be listed.")); },
+      (got) => { if (controller.signal.aborted) return; opened.set(path, got); setFolder(got); setFailed(undefined); settle(); },
+      (error: unknown) => { if (!controller.signal.aborted) { setFailed({ path, problem: problemFrom(error, "The backup's files could not be listed.") }); settle(); } },
     );
     return () => controller.abort();
-  }, [accountId, snapshot.id, path, attempt, opened, problemFrom]);
+  }, [accountId, snapshot.id, path, attempt, opened, problemFrom, settle]);
   const go = (next: string) => { moved.current = true; onPath(next); };
   const entries = useMemo(() => folder ? sortEntries(folder.entries) : [], [folder]);
   const found = useMemo(() => filterEntries(entries, query), [entries, query]);
@@ -106,7 +109,7 @@ function Browse({ accountId, data, snapshot, path, opened, onPath, onPick }: { a
       </BreadcrumbList>
     </Breadcrumb>
     {problem
-      ? <ProblemAlert problem={problem} onRetry={() => setAttempt((n) => n + 1)} testId="backup-files-problem">
+      ? <ProblemAlert problem={problem} onRetry={retry} testId="backup-files-problem">
         {path && <Button variant="outline" size="sm" onClick={() => go("")}><FolderOpen aria-hidden="true" />Go to the home folder</Button>}
       </ProblemAlert>
       : !folder

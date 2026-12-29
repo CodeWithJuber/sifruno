@@ -323,7 +323,7 @@ export function WebsitesList() {
       what: "The customers of these websites could not be read.",
       next: `${customers.problem.next} ${whose ? "The Customer column is from the last successful read." : `Every website is still listed${asked.customer === "none" ? ", so the No customer filter is not applied" : ""}.`}`,
     }} />}
-    {readsMoves && sites && moves.problem && <ProblemAlert testId="website-moves-problem" problem={movesReadProblem(moves.problem)} onRetry={moves.retry} />}
+    {readsMoves && sites && moves.problem && <ProblemAlert testId="website-moves-problem" problem={movesReadProblem(moves.problem)} onRetry={moves.retry} retrying={moves.loading} />}
     {into.arriving.map((line) => <ArrivingMove key={line.id} line={line} />)}
     {(!sites && loading || sites && waiting) && <ListLoading />}
     {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} make={maker ? <MakeButton allowance={making.allowance} failed={making.failed} /> : undefined} />}
@@ -513,7 +513,7 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
     <Outcome text={change.said("state")} testId="row-action-outcome" />
     {warning && change.busy !== "state" && <ReasonWarning text={warning} testId="row-action-warning" />}
     {failure && target && <ProblemAlert testId="row-action-problem" problem={{ ...failure, what: rowProblemWhat(failure.what, target.domain, target.state) }}
-      retryLabel="Read the list again" onRetry={() => { change.reset(); reread(); }} />}
+      retryLabel="Read the list again" onReload={() => { change.reset(); reread(); }} />}
     {viewAsProblem && <ProblemAlert testId="row-action-problem" problem={viewAsProblem} />}
   </>;
   const dialog = suspending ? <SuspendDialog open={asking} onOpenChange={setAsking} domain={suspending.domain} onConfirm={(body) => setState(suspending, "suspended", body)} /> : null;
@@ -730,7 +730,7 @@ export function SiteActions(props: SiteActionsProps & { onPlanChanged?: SiteActi
   const outcome = (name: SiteAction) => <Outcome text={notice(name)} testId="site-action-outcome" />;
   const failed = (name: SiteAction) => {
     const problem = s.failed(name);
-    return problem ? <ProblemAlert problem={problem} testId="site-action-problem" retryLabel="Reload this website" onRetry={() => { s.reset(); onReload(); }} /> : null;
+    return problem ? <ProblemAlert problem={problem} testId="site-action-problem" retryLabel="Reload this website" onReload={() => { s.reset(); onReload(); }} /> : null;
   };
   const sectionClass = `${panel} flex flex-col p-4 md:p-6`;
   const canChangeState = site.state === "active" || s.suspended;

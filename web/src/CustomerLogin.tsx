@@ -28,6 +28,7 @@ import { useHostName, useRead } from "@/websites/state";
 import { OwnSessions, SessionsLine } from "@/account/own-sessions";
 import { PeopleSection } from "@/account/people";
 import { customerOf, peopleRoute } from "@/lib/customer-people";
+import { useRetry } from "@/hooks/use-retry";
 
 // A customer's setup, which its link opens and which ends on a welcome, and
 // Account, the signed-in person's own sign-in for admins and customers
@@ -205,9 +206,12 @@ export function CustomerSetup() {
   const [secret, setSecret] = useState<CustomerSetupSecret>();
   // What stopped the setup: a refusal is put into words as it is shown, so
   // the host's name, read after the refusal came, is used too.
-  const [stopped, setStopped] = useState<{ error: unknown } | { problem: Problem }>();
-  const problem = stopped && ("problem" in stopped ? stopped.problem : setupProblem(stopped.error, hostName));
-  const [round, setRound] = useState(0);
+  const [stopped, setStopped] = useState<{ error: unknown }>();
+  const problem = stopped && setupProblem(stopped.error, hostName);
+  // The server's words on a step that expired. The app needs a new entry then:
+  // they are shown beside that entry, however many tries it takes to get it.
+  const [expired, setExpired] = useState("");
+  const { attempt, retry, settle } = useRetry();
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [fieldError, setFieldError] = useState<{ field: "password" | "code"; text: string }>();
@@ -219,6 +223,7 @@ export function CustomerSetup() {
     if (window.location.hash) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
   }, []);
   useEffect(() => {
+    setStopped(undefined); setExpired("");
     if (!token) return;
     forgetWelcome(tabStorage());
     welcomeInMemory = undefined;
@@ -226,13 +231,16 @@ export function CustomerSetup() {
   useEffect(() => {
     if (!token) return;
     let live = true;
-    setStopped(undefined);
     beginCustomerSetup(token).then(
-      (next) => { if (live) { setSecret(next); setCode(""); heading.current?.focus(); } },
-      (error: unknown) => { if (live) setStopped({ error }); },
+      (next) => {
+        if (!live) return;
+        setSecret(next); setCode(""); setStopped(undefined); heading.current?.focus();
+        settle();
+      },
+      (error: unknown) => { if (live) { setStopped({ error }); settle(); } },
     );
     return () => { live = false; };
-  }, [token, round]);
+  }, [token, attempt, settle]);
 
   // The welcome is this login's: another session signed in here since
   // does not see it.
@@ -257,7 +265,7 @@ export function CustomerSetup() {
     const weak = tooShort(password);
     if (weak) { setFieldError({ field: "password", text: weak }); document.getElementById("customer-password")?.focus(); return; }
     if (!/^[0-9]{6}$/.test(code)) { setFieldError({ field: "code", text: codeError }); document.getElementById("customer-code")?.focus(); return; }
-    setBusy(true); setFieldError(undefined); setStopped(undefined);
+    setBusy(true); setFieldError(undefined); setStopped(undefined); setExpired("");
     try {
       const session = await finishCustomerSetup(token, password, code);
       setPassword(""); setCode("");
@@ -276,7 +284,7 @@ export function CustomerSetup() {
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_password") { setFieldError({ field: "password", text: error.message }); document.getElementById("customer-password")?.focus(); }
       else if (error instanceof AuthError && error.code === "invalid_code") { setFieldError({ field: "code", text: error.message }); document.getElementById("customer-code")?.focus(); }
-      else if (error instanceof AuthError && error.code === "setup_expired") { setStopped({ problem: { what: "The setup step expired", why: error.message, next: "Add the new entry below to your app, then enter its code.", technical: "HTTP 409 (setup_expired)", status: 409 } }); setRound((value) => value + 1); }
+      else if (error instanceof AuthError && error.code === "setup_expired") { setSecret(undefined); setExpired(error.message); void retry(); }
       else setStopped({ error });
     } finally { setBusy(false); }
   };
@@ -290,7 +298,10 @@ export function CustomerSetup() {
       <AlertTitle>Someone is signed in to this browser</AlertTitle>
       <AlertDescription>Finishing signs this browser in as the new login and signs <bdi translate="no">{shell.viewer.session.username ?? "the current session"}</bdi> out.</AlertDescription>
     </Alert>}
-    {problem && <ProblemAlert problem={problem} onRetry={problem.status === 409 ? undefined : () => setRound((value) => value + 1)} testId="customer-setup-problem" />}
+    {expired && secret && <ProblemAlert problem={{ what: "The setup step expired", why: expired, next: "Add the new entry below to your app, then enter its code.", technical: "HTTP 409 (setup_expired)", status: 409 }} testId="customer-setup-expired" />}
+    {/* "Try again" asks for an entry for the app. Once there is one, "Finish
+        setup" is the button: another entry would make that one useless. */}
+    {problem && <ProblemAlert problem={problem} onRetry={secret ? undefined : retry} testId="customer-setup-problem" />}
     {!secret && !problem && <div className="flex flex-col gap-3" aria-busy="true"><span className="sr-only">Checking the setup link…</span><Skeleton className="h-24 w-full" /><Skeleton className="h-10 w-full" /></div>}
     {secret && <form method="post" noValidate onSubmit={(event) => void submit(event)} aria-labelledby="customer-setup-heading">
       <FieldGroup className="gap-5">
@@ -429,7 +440,7 @@ function usePasskeys() {
   const [list, setList] = useState<PasskeyList>();
   const [support, setSupport] = useState<PasskeySupport>();
   const [problem, setProblem] = useState<Problem>();
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, retry, settle } = useRetry();
   // Read when the list fails, so a host name that arrives later is used.
   const latest = useChangeProblem();
   const problemOf = useRef(latest);
@@ -439,14 +450,14 @@ function usePasskeys() {
     let live = true;
     void passkeySupport().then((next) => { if (live) setSupport(next); });
     listPasskeys().then(
-      (next) => { if (live) { show(next); setProblem(undefined); } },
-      (error: unknown) => { if (live) setProblem(problemOf.current(error, "Your passkeys could not be loaded")); },
+      (next) => { if (live) { show(next); setProblem(undefined); settle(); } },
+      (error: unknown) => { if (live) { setProblem(problemOf.current(error, "Your passkeys could not be loaded")); settle(); } },
     );
     return () => { live = false; };
-  }, [attempt]);
+  }, [attempt, settle]);
   const full = list ? list.items.length >= list.capacity : false;
   const canAdd = Boolean(list?.available && support?.supported && !full);
-  return { list, support, problem, full, canAdd, reload: () => setAttempt((value) => value + 1), show };
+  return { list, support, problem, full, canAdd, reload: retry, show };
 }
 
 // A passkey: the current password and a code first, the rule a password
@@ -777,7 +788,7 @@ export function CustomerAccount() {
     {own && session.username && <Dialog open={open} disablePointerDismissal onOpenChange={(next) => { if (!next) setOpen(false); }} onOpenChangeComplete={(next) => { if (!next) setDialog(undefined); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="account-dialog">
         {dialog === "passkey" && <AddPasskeyForm key={round} username={session.username} csrf={session.csrf_token} onCancel={() => setOpen(false)}
-          onAdded={(added) => { passkeys.reload(); finished(`Added the passkey ${added}. Next time, choose Sign in with a passkey.`); }} />}
+          onAdded={(added) => { void passkeys.reload(); finished(`Added the passkey ${added}. Next time, choose Sign in with a passkey.`); }} />}
         {dialog === "password" && <PasswordForm key={round} username={session.username} csrf={session.csrf_token} onCancel={() => setOpen(false)} onChanged={finished} />}
         {dialog === "authenticator" && <AuthenticatorForm key={round} username={session.username} csrf={session.csrf_token} onCancel={() => setOpen(false)} onChanged={finished} />}
       </DialogContent>

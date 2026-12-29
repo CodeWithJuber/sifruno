@@ -17,6 +17,8 @@ import { busyRetryMs, countLines, nextIndex, notCarriedBefore, queueLine, queueO
 import type { LineState, QueueItem } from "@/lib/move-queue";
 import { NoteGroups, ProblemBox, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
 import type { useMoveQueue } from "@/move-state";
+import { RetryButton } from "@/components/retry-button";
+import { BusyButton } from "@/websites/busy-button";
 
 // Several hosting accounts from one cPanel server, as one list: the
 // combined review (QueueReview), then the list as it runs and its report
@@ -148,7 +150,7 @@ function NextLogin({ mq, domain }: { mq: Queue; domain: string }) {
         <div>This server does not trust it, so your login was not sent. Trust it only if WHM shows the same fingerprint (Service Configuration › Manage Service SSL Certificates).</div>
         <code className="rounded-lg border border-border bg-card p-2 font-mono text-xs break-all text-foreground">{mq.certificate.fingerprint}</code>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={Boolean(mq.busy)} onClick={() => send(mq.certificate!.fingerprint)} data-testid="move-queue-certificate-trust"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Trust this certificate</Button>
+          <Button type="button" disabled={Boolean(mq.busy)} onClick={() => { headingRef.current?.focus(); send(mq.certificate!.fingerprint); }} data-testid="move-queue-certificate-trust"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Trust this certificate</Button>
           <Button type="button" variant="outline" disabled={Boolean(mq.busy)} onClick={mq.dismissCertificate}>Cancel</Button>
         </div>
       </AlertDescription>
@@ -180,7 +182,7 @@ function NextLogin({ mq, domain }: { mq: Queue; domain: string }) {
       </Field>
     </FieldGroup>
     {mq.problem && <ProblemBox problem={mq.problem} />}
-    {!mq.certificate && <div><Button type="submit" disabled={Boolean(mq.busy)} data-testid="move-queue-connect">{mq.busy ? "Connecting…" : mq.problem ? "Try again" : "Connect and start"}</Button></div>}
+    {!mq.certificate && <div><BusyButton type="submit" busy={Boolean(mq.busy)} busyLabel="Connecting…" data-testid="move-queue-connect">{mq.problem ? "Try again" : "Connect and start"}</BusyButton></div>}
   </form>;
 }
 
@@ -198,7 +200,7 @@ function OtherKey({ mq }: { mq: Queue }) {
     <p className="text-sm text-foreground">{other ? "It is not the one you confirmed for the first website of this list. " : "This page does not hold the key you confirmed before the reload, so it asks once more. "}Compare it on the old server (<code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>); if it is not the same, stop: something else answered at <bdi translate="no">{mq.offered.host}</bdi>.</p>
     <code className="rounded-lg border border-border bg-card p-2 font-mono text-xs break-all text-foreground">{key.type} {key.fingerprint}</code>
     {mq.problem && <ProblemBox problem={mq.problem} onRetry={mq.retry} />}
-    <div><Button type="button" onClick={mq.confirm} disabled={Boolean(mq.busy)} data-testid="move-queue-confirm-fp"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Confirm and continue</Button></div>
+    <div><Button type="button" onClick={mq.confirm} disabled={Boolean(mq.busy)} focusableWhenDisabled data-testid="move-queue-confirm-fp"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Confirm and continue</Button></div>
   </div>;
 }
 
@@ -225,8 +227,8 @@ export function QueueRun({ mq }: { mq: Queue }) {
           // The panel's sign-in ended: reloading shows the sign-in form, and this browser kept the list.
           ? <Button size="sm" onClick={() => window.location.reload()} data-testid="move-queue-sign-in">Sign in again</Button>
           : <>
-            <Button size="sm" onClick={mq.retryStart} data-testid="move-queue-retry">Try again</Button>
-            <Button size="sm" variant="outline" onClick={mq.leaveOut} data-testid="move-queue-leave-out">Leave it out and go on</Button>
+            <RetryButton variant="default" onRetry={mq.retryStart} data-testid="move-queue-retry" />
+            <Button size="sm" variant="outline" disabled={Boolean(mq.busy)} onClick={mq.leaveOut} data-testid="move-queue-leave-out">Leave it out and go on</Button>
           </>}
       </ProblemBox>}
       {mq.readProblem && <div data-testid="move-queue-read-problem" data-status={mq.readProblem.status}>

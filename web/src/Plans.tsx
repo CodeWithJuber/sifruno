@@ -104,7 +104,7 @@ function PlanCard({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: 
           {change.busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{change.busy ? "Deleting…" : "Delete the plan"}
         </Button>
       </div>
-      {failure && <ProblemAlert problem={failure} testId="delete-plan-problem" retryLabel="Reload the plans" onRetry={() => { change.reset(); setAsking(false); onReload(); }} />}
+      {failure && <ProblemAlert problem={failure} testId="delete-plan-problem" retryLabel="Reload the plans" onReload={() => { change.reset(); setAsking(false); onReload(); }} />}
     </div>}
   </section>;
 }
@@ -238,7 +238,7 @@ function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList;
       })}
     </FieldGroup>
     <output className="text-sm font-medium" aria-live="off">{read.limits ? planSummary(read.limits) : "Fix the marked fields to see what a website on this plan may use."}</output>
-    {failure && <ProblemAlert problem={failure} testId="plan-save-problem" retryLabel={plan ? "Close the form and reload the plans" : "Reload the plans"} onRetry={[0, 404, 409].includes(failure.status) ? () => { change.reset(); onReload(); } : undefined} />}
+    {failure && <ProblemAlert problem={failure} testId="plan-save-problem" retryLabel={plan ? "Close the form and reload the plans" : "Reload the plans"} onReload={[0, 404, 409].includes(failure.status) ? () => { change.reset(); onReload(); } : undefined} />}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" disabled={busy} focusableWhenDisabled data-testid="save-plan">{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{busy ? "Saving…" : "Save plan"}</Button>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>

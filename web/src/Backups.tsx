@@ -27,6 +27,7 @@ import type { BackupCopySelection } from "@/lib/backupCopy";
 
 import { previewFileRestore, confirmFileRestore, fileRestoreMatches } from "@/lib/fileRestore";
 import type { FileRestorePreview } from "@/lib/fileRestore";
+import { RetryButton } from "@/components/retry-button";
 
 type Restore = { site: Site; backup: SiteBackup };
 const backupError = (error: unknown) => error instanceof SiteApiError && error.status === 409
@@ -183,12 +184,12 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
     const authGeneration = authEpoch.current;
     let token: string | undefined;
     const isLive = () => activeRef.current && generation === epoch.current && authGeneration === authEpoch.current && (token === undefined || (sessionRef.current?.authenticated === true && sessionRef.current.csrf_token === token && Date.parse(sessionRef.current.expires_at) > Date.now()));
-    setBusy("Checking backup records"); setFresh(false); setError(undefined);
+    setBusy("Checking backup records"); setFresh(false);
     void (async () => {
       try {
         const next = await siteRequest("/api/v1/session", validSession, { unauthenticatedSession: true });
         if (!isLive()) return;
-        sessionRef.current = next; setSession(next);
+        sessionRef.current = next; setSession(next); setError(undefined);
         if (next.authenticated) {
           token = next.csrf_token;
           const inventory = await loadInventory(request?.siteId, isLive);
@@ -398,7 +399,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
   return <div className="@container flex w-full max-w-[90rem] min-w-0 flex-col gap-4" data-testid="backups-page">
     {error && <ProblemAlert problem={problemFor(error)} testId="backup-handoff-error" />}
     {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
-    {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Your session"><div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : "Your session could not be checked."}</div>{error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={refreshRecords}><RefreshCw aria-hidden="true" />Try again</Button>}</section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="backups-sign-in-heading">
+    {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Your session"><div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : "Your session could not be checked."}</div>{error && <RetryButton size="default" className="mt-3" onRetry={refreshRecords} retrying={Boolean(busy)} />}</section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="backups-sign-in-heading">
       <div className="flex items-start gap-4">
         <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
         <div className="min-w-0"><h2 id="backups-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>

@@ -39,6 +39,7 @@ import { QueueReview, QueueRun } from "@/move/MoveQueue";
 import { useShell } from "@/shell/context";
 import type { MoveFrom } from "@/move-state";
 import { Explanation, TechnicalDetails } from "@/NewWebsite";
+import { BusyButton } from "@/websites/busy-button";
 
 // "Move a website here": where the website is now, then that kind of
 // move's steps (MoveFromCPanel below, MoveFromBackup, MoveFromServer), then
@@ -147,7 +148,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   // connections are its own, so the single move does not resume one.
   const mq = useMoveQueue();
   const move = useCPanelMove(mq.queue ? undefined : resumeId);
-  const { way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, plan, ended, busy, problem, retry } = move;
+  const { way, stage, signedOut, certificate, source, fingerprint, accounts, review, php, plan, ended, busy, problem, retry, reopen } = move;
   // The open Source goes into the address; a stopped or lost one leaves it.
   useEffect(() => {
     if (mq.queue) return;
@@ -198,7 +199,9 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   // In the connect forms the submit button runs the failed step again with
   // what the form holds now, so after a failure it is the one "Try again"
   // the problem's next step names, not a second button beside Connect.
-  const connectLabel = busy ? "Connecting…" : problem ? "Try again" : "Connect";
+  // A move that could not be opened again has its own Try again: this form
+  // makes a new connection.
+  const connectLabel = busy ? "Connecting…" : problem && !reopen ? "Try again" : "Connect";
   const emailStays = <p className="text-foreground">Email and DNS stay on the old server for now. The old website keeps running until you change DNS. If this server hosts email, the website's Email page brings its mailboxes, their old mail and then its new mail, once the move is done and email is on for the website. That takes the old server's WHM login for root, or root SSH access to it.</p>;
   const stage_ = (props: { title: ReactNode; lead?: ReactNode; testId: string; children: ReactNode }) =>
     <MoveStage steps={steps} current={current} headingRef={headingRef} how={emailStays} {...props} />;
@@ -224,7 +227,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
     {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle ref={endedRef} tabIndex={-1} className="outline-none">{ended}</AlertTitle></Alert>}
 
     {stage === "connect" && way === "whm" && stage_({ title: "Connect to the old server's WHM", testId: "move-connect-whm", children: <>
-      <WHMLoginForm form={whm} certificate={certificate} busy={Boolean(busy)} label={connectLabel} problem={problem && <ProblemBox problem={problem} />} onConnect={connectWithWHM} onDismiss={move.dismissCertificate}>
+      <WHMLoginForm form={whm} certificate={certificate} busy={Boolean(busy)} label={connectLabel} problem={problem && <ProblemBox problem={problem} onRetry={reopen} />} onConnect={connectWithWHM} onDismiss={move.dismissCertificate}>
         <Button type="button" variant="outline" onClick={() => switchWay("ssh")} data-testid="move-use-ssh">No WHM login? Use SSH</Button>
         <Button type="button" variant="ghost" onClick={onBack} data-testid="move-back">Back</Button>
       </WHMLoginForm>
@@ -233,9 +236,9 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
     {stage === "connect" && way === "ssh" && stage_({ title: "Connect to the old server over SSH", lead: "Next you run one line there as root.", testId: "move-connect-ssh", children: <>
       <form noValidate onSubmit={submitSSH} className="flex flex-col gap-6">
         <SSHAddressFields id="move" host={host} port={port} onHost={setHost} onPort={setPort} touched={touched} />
-        {problem && <ProblemBox problem={problem} />}
+        {problem && <ProblemBox problem={problem} onRetry={reopen} />}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={Boolean(busy)} data-testid="move-connect">{connectLabel}</Button>
+          <BusyButton type="submit" busy={Boolean(busy)} busyLabel={connectLabel} data-testid="move-connect">{connectLabel}</BusyButton>
           <Button type="button" variant="outline" onClick={() => switchWay("whm")}>Use the WHM login instead</Button>
           <Button type="button" variant="ghost" onClick={onBack}>Back</Button>
         </div>

@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -337,6 +337,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 and broker with two PHP websites. Pages burn CPU and hold
                 memory; the panel's numbers rise and fall, say the CPU limit
                 was reached, and leave the other website near zero.
+  try-again     "Try again" on every screen that has it, on customer-login's
+                panel and broker with two PHP websites and a backup. The
+                browser holds each screen's request back and answers it with
+                an error: the button shows that it is trying, keeps the
+                focus, starts nothing on a second press, and goes once the
+                server's answer is there. Moves, old mail and AI help get
+                made-up answers, as this VM has no old server.
   git-deploy    Deploy from Git, on customer-login's panel and broker with
                 the file helper. A website takes its files from a private
                 repository on the VM's own Git server with the website's
@@ -1813,7 +1820,7 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  customer-login | customer-people | customer-resellers | reseller-websites | website-use | git-deploy | terminal | container)
+  customer-login | customer-people | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""

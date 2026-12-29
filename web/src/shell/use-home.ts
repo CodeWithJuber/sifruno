@@ -21,6 +21,7 @@ import { customerHome, homeModel } from "@/shell/home-model";
 import { pickWorkingSite, workingSiteKey } from "@/shell/tools";
 import type { CustomerHomeModel, HomeModel } from "@/shell/home-model";
 import { useRead } from "@/websites/state";
+import { useRetry } from "@/hooks/use-retry";
 
 // Home's behaviour behind one call. The admin's (useHome): it reads the five
 // sources, and the server's checks and the API tokens when the viewer may, again when Home opens and on Refresh, folds them with the server's
@@ -43,16 +44,18 @@ const failed = (error: unknown): { error: string } => ({ error: error instanceof
 
 // allowed false: never asked for (a source this viewer may not read); the
 // caller leaves the reading out.
-function useReading<T>(read: (signal: AbortSignal) => Promise<T>, revision: number, allowed = true): Reading<T> {
+// again: this reading's own "Try again" (useRetry).
+function useReading<T>(read: (signal: AbortSignal) => Promise<T>, revision: number, allowed = true, again?: { attempt: number; settle: () => void }): Reading<T> {
+  const attempt = again?.attempt, settle = again?.settle;
   const [reading, setReading] = useState<Reading<T>>(loading);
   useEffect(() => {
     if (!allowed) return;
     const controller = new AbortController();
     read(controller.signal)
-      .then((data) => { if (!controller.signal.aborted) setReading({ data }); })
-      .catch((error: unknown) => { if (!controller.signal.aborted) setReading(failed(error)); });
+      .then((data) => { if (!controller.signal.aborted) { setReading({ data }); settle?.(); } })
+      .catch((error: unknown) => { if (!controller.signal.aborted) { setReading(failed(error)); settle?.(); } });
     return () => controller.abort();
-  }, [read, revision, allowed]);
+  }, [read, revision, allowed, attempt, settle]);
   return reading;
 }
 
@@ -89,9 +92,10 @@ function useAlertsReading(allowed: boolean, revision: number): { reading?: Readi
 // for one. tokens: whether the viewer may read the API tokens (viewer.can
 // of their route); never asked for otherwise, and a read that fails only
 // leaves their items out.
-export function useHome({ revision, server, origin, restricted = false, alerts: alertsAllowed = false, tokens: tokensAllowed = false }: { revision: number; server?: ServerReport; origin: string; restricted?: boolean; alerts?: boolean; tokens?: boolean }): HomeModel & { hideSetup: () => void; retryAlerts: () => void; alertsRetrying: boolean } {
+export function useHome({ revision, server, origin, restricted = false, alerts: alertsAllowed = false, tokens: tokensAllowed = false }: { revision: number; server?: ServerReport; origin: string; restricted?: boolean; alerts?: boolean; tokens?: boolean }): HomeModel & { hideSetup: () => void; retryAlerts: () => void; alertsRetrying: boolean; retrySites: () => Promise<void> } {
   const address = useReading(readAddress, revision);
-  const websites = useReading(readWebsites, revision);
+  const sitesAgain = useRetry();
+  const websites = useReading(readWebsites, revision, true, sitesAgain);
   const jobs = useReading(readJobs, revision);
   const backups = useReading(readBackups, revision);
   const customers = useReading(readCustomers, revision);
@@ -103,7 +107,7 @@ export function useHome({ revision, server, origin, restricted = false, alerts: 
   const hideSetup = useCallback(() => { writeHidden(); setSetupHidden(true); }, []);
   const model = useMemo(() => homeModel({ address, websites, jobs, backups, customers, origin, server, setupHidden, restricted, ...(alerts ? { alerts } : {}), ...(tokens ? { tokens } : {}) }),
     [address, websites, jobs, backups, customers, origin, server, setupHidden, restricted, alerts, tokens]);
-  return { ...model, hideSetup, retryAlerts, alertsRetrying };
+  return { ...model, hideSetup, retryAlerts, alertsRetrying, retrySites: sitesAgain.retry };
 }
 
 // A customer's Home: the website list, read again on Refresh and on "Try

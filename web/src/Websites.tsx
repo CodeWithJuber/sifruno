@@ -19,6 +19,7 @@ import { restoreHandoffFor } from "@/lib/restoreHandoff";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
 import { prepareBackupCopy } from "@/lib/backupCopy";
 import type { PreparedBackupCopy, ZIPImportRequest } from "@/lib/backupCopy";
+import { RetryButton } from "@/components/retry-button";
 
 interface Editor {
   path: string;
@@ -201,12 +202,11 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
     if (request !== undefined) { handledImport.current = request.requestId; setDiscardDraftForImport(false); setNotice(undefined); setImportOpen(false); }
     const isLive = () => live && activeRef.current && authGeneration === authEpoch.current && (csrf === undefined || (sessionRef.current?.authenticated === true && sessionRef.current.csrf_token === csrf && Date.parse(sessionRef.current.expires_at) > Date.now()));
     setBusy("Loading websites");
-    setError(undefined);
     (async () => {
       try {
         const nextSession = await siteRequest("/api/v1/session", validSession, { unauthenticatedSession: true });
         if (!isLive()) return;
-        sessionRef.current = nextSession; setSession(nextSession);
+        sessionRef.current = nextSession; setSession(nextSession); setError(undefined);
         if (nextSession.authenticated) {
           csrf = nextSession.csrf_token;
           if (!isLive()) return;
@@ -509,7 +509,7 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
     {notice && <Alert variant="success" role="status"><Check aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {!session ? <section className={cn(panel, "max-w-xl p-5")} aria-label="Your session">
       <div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : error ? "Your session could not be checked." : "Checking your session…"}</div>
-      {error && <Button variant="outline" className="mt-3" disabled={Boolean(busy)} onClick={() => setSessionAttempt((attempt) => attempt + 1)}><RefreshCw aria-hidden="true" />Try again</Button>}
+      {error && <RetryButton size="default" className="mt-3" onRetry={() => setSessionAttempt((attempt) => attempt + 1)} retrying={Boolean(busy)} />}
     </section> : !authenticated ? <section className={cn(panel, "max-w-xl p-5")} aria-labelledby="websites-sign-in-heading">
       <div className="flex items-start gap-4">
         <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />

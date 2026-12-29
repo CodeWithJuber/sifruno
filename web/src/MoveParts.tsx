@@ -16,6 +16,7 @@ import type { MovePhp, PhpChoice } from "@/lib/migration-php";
 import { problemBody } from "@/lib/move-page";
 import type { MoveStep, NoteGroup } from "@/lib/move-page";
 import type { Problem } from "@/NewWebsite";
+import { BusyButton } from "@/websites/busy-button";
 
 // Parts the "Move a website here" pages share: one step of a move as a
 // card (step bar, title, one line, the form, How this works), the stop
@@ -112,7 +113,7 @@ export function StopConfirm({ label, title, what, busy, onStop, testId }: { labe
 // once: a body that starts by saying it again in other words starts at its
 // detail instead (problemBody). A name with no place to break (a database
 // of 64 letters and _) wraps inside the card instead of pushing it wider.
-export function ProblemBox({ problem, onRetry, children }: { problem: Problem; onRetry?: () => void; children?: ReactNode }) {
+export function ProblemBox({ problem, onRetry, children }: { problem: Problem; onRetry?: () => Promise<unknown>; children?: ReactNode }) {
   return <div className="min-w-0 [&_[data-slot=alert-description]]:wrap-anywhere">
     <ProblemAlert problem={{ ...problem, why: problemBody(problem.what, problem.why) }} onRetry={onRetry} testId="move-problem">{children}</ProblemAlert>
   </div>;
@@ -310,7 +311,7 @@ export function WHMLoginForm({ form, server, certificate, busy, label, problem, 
     </FieldGroup>
     {problem}
     <div className="flex flex-wrap gap-2">
-      {!certificate && <Button type="submit" disabled={busy} data-testid="move-whm-connect">{label}</Button>}
+      {!certificate && <BusyButton type="submit" busy={busy} busyLabel={label} data-testid="move-whm-connect">{label}</BusyButton>}
       {children}
     </div>
   </form>;

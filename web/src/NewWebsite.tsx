@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Eye, EyeOff, Info, RefreshCw, Undo2, UserRoundPlus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Eye, EyeOff, Info, Undo2, UserRoundPlus } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +33,8 @@ import { useNewSitePhp } from "@/websites/use-new-site-php";
 import { useHostName, useRead } from "@/websites/state";
 import { usePointTo } from "@/websites/use-site-domains";
 import "./new-website.css";
+import { RetryButton } from "@/components/retry-button";
+import { useRetry } from "@/hooks/use-retry";
 
 // The "New website" wizard: a form for a WordPress site, a PHP site or a
 // listed app, then
@@ -694,7 +696,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   const [problem, setProblem] = useState<Problem>();
   const [loading, setLoading] = useState(!badId);
   const [loadedAt, setLoadedAt] = useState<Date>();
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, retry, settle } = useRetry();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // Poll every 2 s while the job runs and stop once it has ended. A failed
@@ -710,20 +712,20 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       try {
         const next = await getWebsiteJob(jobId, { signal: controller.signal });
         if (!live) return;
-        setJob(next); setProblem(undefined); setLoadedAt(new Date()); setLoading(false);
+        setJob(next); setProblem(undefined); setLoadedAt(new Date()); setLoading(false); settle();
         if (next.state === "running") timer = window.setTimeout(() => void poll(), 2000);
         else if (next.state === "succeeded") forgetDraft();
       } catch (error) {
         if (!live) return;
         const what = "The setup progress could not be loaded.";
         const found = reseller ? makerProblem(error, what, "read", words.current) : problemFrom(error, what);
-        setProblem(found); setLoading(false);
+        setProblem(found); setLoading(false); settle();
         if (found.status === 0 || found.status === 429 || found.status >= 500) timer = window.setTimeout(() => void poll(), 5000);
       }
     };
     void poll();
     return () => { live = false; window.clearTimeout(timer); controller.abort(); };
-  }, [badId, jobId, revision, attempt, reseller]);
+  }, [badId, jobId, revision, attempt, reseller, settle]);
 
   useEffect(() => {
     setPageResource("website-job", { data: job, loading: loading && !job, error: problem?.what, loadedAt });
@@ -742,7 +744,6 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     if (!job) return;
     retryDraft = loadDraft(job.id) ?? { ...emptyDraft, app: job.app?.id ?? "", kind: job.kind === "migration" ? "wordpress" : job.kind, domain: job.domain, customer: job.for?.customer ?? "" };
   };
-  const retry = () => setAttempt((value) => value + 1);
   const heading = (children: ReactNode) => <h2 id="job-heading" ref={headingRef} tabIndex={-1} className="break-words outline-none">{children}</h2>;
 
   if (view === "loading") return <div className="flex w-full max-w-2xl flex-col gap-4" role="status" aria-label="Loading the setup progress">
@@ -761,7 +762,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        {!badId && <Button variant="outline" size="lg" onClick={retry}><RefreshCw data-icon="inline-start" aria-hidden="true" />Try again</Button>}
+        {!badId && <RetryButton size="lg" onRetry={retry} />}
         {makes ? <Link to="/websites/new" className={linkButton("default", "lg")}>New website</Link> : <Link to="/websites" className={linkButton("default", "lg")}>Go to Websites</Link>}
       </div>
     </section>;
@@ -777,7 +778,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     <AlertDescription className="flex flex-col gap-3">
       <Explanation problem={problem} />
       <TechnicalDetails>{problem.technical}</TechnicalDetails>
-      <Button variant="outline" size="sm" className="w-fit" onClick={retry}><RefreshCw data-icon="inline-start" aria-hidden="true" />Try again now</Button>
+      <RetryButton className="w-fit" onRetry={retry}>Try again now</RetryButton>
     </AlertDescription>
   </Alert>;
 

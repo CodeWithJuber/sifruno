@@ -34,7 +34,8 @@ const domainsApi = await import(moduleURL(read("./site-domains-api.ts").replace(
 // so React and the shell are stand-ins that are never called.
 const hooksURL = moduleURL("export const useCallback = (f) => f, useEffect = () => {}, useMemo = (f) => f(), useRef = (v) => ({ current: v }), useState = (v) => [v, () => {}];");
 const shellURL = moduleURL("export const useShell = () => ({ viewer: { restricted: false } });");
-const state = await import(moduleURL(read("../websites/state.ts")
+const retryURL = moduleURL(read("../hooks/use-retry.ts").replace('"react"', JSON.stringify(hooksURL)));
+const state = await import(moduleURL(read("../websites/state.ts").replace('"@/hooks/use-retry"', JSON.stringify(retryURL))
   .replace('"react"', JSON.stringify(hooksURL)).replace('"@/lib/your-host"', JSON.stringify(hostURL)).replace('"@/shell/context"', JSON.stringify(shellURL))));
 
 const accountId = "0123456789abcdef0123456789abcdef";

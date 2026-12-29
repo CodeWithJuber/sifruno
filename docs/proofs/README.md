@@ -1154,6 +1154,20 @@ Run 2026-12-28 on AlmaLinux 9.9 with SELinux enforcing, a browser against the re
 
 Not run: another browser than Chromium, a real network with loss and delay (only 50 ms of delay, by hand: an upload went at 74 MB/s and a download at 59 MB/s, where HTTP/1.1 downloaded at about 430), and a proxy in front of the panel.
 
+## "Try again" on every screen, on the dev VM
+
+Run 2026-12-28 with `scripts/devvm/proof.sh try-again` on AlmaLinux 9.9 with SELinux enforcing, a browser against the real panel and broker. The browser holds one of a screen's requests back and answers it with an error, as a busy server does, and presses "Try again".
+
+- **43 screens.** On each, the button [shows a spinner](try-again-vm/1440-passkeys.webp) until there is an answer or an error, keeps the focus, and a second press starts nothing; with still no answer the problem and the button stay, and with one they go. The Account page with that button fits [on a phone, in the dark theme and from right to left](try-again-vm/390-dark-rtl.webp).
+- **[A list of moves](try-again-vm/1440-move-list.webp)** keeps the WHM login that was typed when the old server does not answer. Stopped in another tab while a refused start is tried again, it ends its connection.
+- **[A setup step that expired](try-again-vm/1440-setup-expired.webp)** is said beside the new entry for the app, and the setup finishes with that entry.
+- **The website's page, with this change.** `proof.sh website-use`, which pauses the broker itself: 56 checks passed, none failed: [transcript](try-again-vm/website-use.txt). A run before it failed one check on a VM where earlier proofs had left 14 websites: one read of them all takes the emulated CPU 3.5 seconds there, against half a second without them, and the page's 10 seconds ran out. It passed with those websites deleted.
+- **The other proofs, with this change.** `proof.sh customer-login`, with the setup link and a customer's backups: 147 checks passed ([transcript](try-again-vm/customer-login.txt)). `proof.sh panel-screens`, with an admin's servers, files, backups and settings: 132 ([transcript](try-again-vm/panel-screens.txt)). None failed. A run of `customer-login` before that failed one check: the panel was sending the server's own copy to the backup storage of an earlier proof, said to try again when that had finished, and the script did not wait.
+
+156 checks passed, none failed: [transcript](try-again-vm/transcript.txt). Earlier runs failed. The first showed a real fault: a second click of the mouse went through the busy button to the page behind it, and the focus was lost. Another showed that a move from a cPanel server that could not be opened again had no "Try again" at all. Both are corrected. The other failures were the script's own: it opened the wrong customer's menu, for example, or did not press the "Try again" of a page that had taken the emulated VM longer than its 10 seconds.
+
+Made up, because this VM has none: the answers about moves from an old server, old mail and AI help, and the backup password, which an earlier proof on this VM had already marked as saved. Not run: a browser other than Chromium.
+
 ## The file manager, on the dev VM
 
 Run 2026-12-26 with `scripts/devvm/proof.sh files` on the same VM, at commit `503b9cc`: the broker runs the file helper as the website's own user, on a website with the smallest disk quota. An upload is the user's and counts against the quota, and one that does not fit is refused with that reason and leaves nothing. A folder was packed into a `.zip` that is private to its user and leaves out links, unpacked again with the same bytes and permissions, and copied. An archive with a name that climbs out of the folder, one with a full path, one that expands a thousandfold, one larger than the quota and a text file named `.zip` were refused, and none left a file; links and devices inside an archive are left out. A name that is there is never replaced unless asked. The files of a suspended website can be read, not changed. 88 checks passed, none failed: [transcript](files-vm/transcript.txt).

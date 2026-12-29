@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ChevronRight, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
+import { RetryButton } from "@/components/retry-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ServerOverview } from "@/Dashboard";
 import { useResource, validBudget, validTrail } from "@/lib/api";
@@ -55,14 +56,15 @@ export function LoadingState({ label }: { label: string }) {
 }
 
 export function DataState({ resource, retry, children }: { resource: Resource<unknown>; retry: () => void; children: ReactNode }) {
+  // Read again after a failure, the failure stays until the answer.
+  if (resource.error && !resource.data) return <ProblemAlert problem={{ what: "The server's readings did not load", why: resource.error, next: "", technical: resource.technical ?? "", status: 0 }} onRetry={retry} retrying={resource.loading} testId="data-problem" />;
   if (resource.loading && !resource.data) return <LoadingState label="Loading server readings" />;
-  if (resource.error && !resource.data) return <ProblemAlert problem={{ what: "The server's readings did not load", why: resource.error, next: "", technical: resource.technical ?? "", status: 0 }} onRetry={retry} testId="data-problem" />;
   return <>
     {resource.error && <Alert variant="warning" role="status" className="mb-4">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>Showing the last readings</AlertTitle>
       <AlertDescription className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><span>The newest readings did not arrive.</span>
-        <Button variant="outline" size="sm" onClick={retry} disabled={resource.loading} focusableWhenDisabled><RefreshCw className={resource.loading ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />{resource.loading ? "Trying…" : "Try again"}</Button></AlertDescription>
+        <RetryButton onRetry={retry} retrying={resource.loading} /></AlertDescription>
     </Alert>}
     {/* A part that is loaded only now waits in its own place: without this
         the page around it, already read, would give way to "Loading page". */}

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { getPlans, keptPlan, planFailed, planSummary, readPlansRoute } from "@/lib/plans-api";
 import type { Plan, PlanList } from "@/lib/plans-api";
 import { useShell } from "@/shell/context";
 import { useRead } from "@/websites/state";
+import { RetryButton } from "@/components/retry-button";
 
 // The plan for a website about to be made or moved. Nothing shows where
 // there are no plans, so the form is as it was. value is a plan's ID, or ""
@@ -27,7 +27,7 @@ export function PlanChoice({ id, value, onChange, none, disabled }: { id: string
 
   if (problem && !data) return <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="plan-choice-problem">
     <span>{dropped && "The plan chosen before was taken out. "}The plans could not be loaded, so none can be chosen here. You can put the website on a plan afterwards.</span>
-    <Button type="button" variant="outline" size="sm" onClick={retry}>Try again</Button>
+    <RetryButton onRetry={retry} />
   </div>;
   const gone = dropped && !value && !data?.plans.some((p) => p.id === dropped) && <p role="status" className="text-sm" data-testid="plan-choice-gone">The plan chosen before is no longer there, so no plan is chosen now.</p>;
   if (data && data.plans.length === 0) return gone || null;

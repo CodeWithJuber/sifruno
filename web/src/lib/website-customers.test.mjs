@@ -61,8 +61,11 @@ test("a login's only website, and a full login, cannot be changed from the websi
 
 test("the dialog keeps a failed save's words when it reads the logins again", () => {
   const dialog = readFileSync(new URL("../websites/ChangeCustomersDialog.tsx", import.meta.url), "utf8");
-  const read = dialog.slice(dialog.indexOf("useEffect(() => {"), dialog.indexOf("}, [websiteId, attempt]);"));
+  const read = dialog.slice(dialog.indexOf("useEffect(() => {"), dialog.indexOf("}, [websiteId, attempt, settle]);"));
   assert.ok(read.includes("listCustomers("));
-  assert.doesNotMatch(read, /setProblem\(undefined\)/);
-  assert.match(read, /setProblem\(\(before\) => before \?\? /);
+  // The read has its own error, so it neither ends nor replaces the save's.
+  assert.doesNotMatch(read, /setProblem\(/);
+  assert.match(read, /setUnread\(undefined\)/);
+  assert.match(dialog, /\{!logins && unread && <ProblemAlert /);
+  assert.match(dialog, /\{problem && <ProblemAlert /);
 });

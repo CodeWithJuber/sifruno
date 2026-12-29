@@ -133,8 +133,9 @@ export function Updates() {
   // Which question the dialog asks: Update now, or install a release over a development build.
   const [confirming, setConfirming] = useState<"update" | "replace" | null>(null);
   const cancelUpdate = useRef<HTMLButtonElement>(null);
+  const wayOn = problem?.status === 401 ? { onReload: () => window.location.reload(), retryLabel: "Sign in again" } : { onRetry: model.check, retrying: model.checking };
   if (!report) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="updates">
-    {problem ? <ProblemAlert problem={problem} onRetry={problem.status === 401 ? () => window.location.reload() : model.reload} retryLabel={problem.status === 401 ? "Sign in again" : "Try again"} testId="updates-problem" />
+    {problem ? <ProblemAlert problem={problem} {...wayOn} testId="updates-problem" />
       : <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the update information…</span><Skeleton className="h-8 w-2/3" /><Skeleton className="h-20 w-full" /></div>}
   </div>;
 
@@ -150,7 +151,7 @@ export function Updates() {
   const justUpdated = run.kind === "succeeded" && !run.panelBehind && release.kind === "current";
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="updates" data-release={release.kind} data-run={run.kind}>
-    {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The page below shows the last answer.` }} onRetry={problem.status === 401 ? () => window.location.reload() : model.reload} retryLabel={problem.status === 401 ? "Sign in again" : "Try again"} testId="updates-problem" />}
+    {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The page below shows the last answer.` }} {...wayOn} testId="updates-problem" />}
     <section className={`${panel} flex flex-col gap-5 p-4 md:p-6`} aria-labelledby="updates-installed">
       <div className="flex flex-col gap-1">
         <h2 id="updates-installed" data-testid="updates-installed">{installedSentence(report.installed)}</h2>
@@ -346,7 +347,7 @@ function UpdateProgress({ tag, startedAt, silentSince, gaveUp, panelChanged, onA
     why: `The update to Sifruno ${tag} restarted the panel, and it has not come back.`,
     next: `On the server, run systemctl status sifruno and read ${updateLogPath}, then press Ask again.`,
     technical: `GET /api/v1/updates: no answer since ${new Date(silentSince ?? Date.now()).toISOString()}`, status: 0,
-  }} onRetry={onAskAgain} retryLabel="Ask again" testId="update-silent" />;
+  }} onReload={onAskAgain} retryLabel="Ask again" testId="update-silent" />;
   return <div className="flex flex-col gap-4 border-t border-border pt-4" data-testid="update-running" data-restarting={String(restarting)}>
     <div className="flex flex-col gap-1">
       <h3 className="flex items-center gap-2"><LoaderCircle className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" /><span>Updating to Sifruno <span translate="no">{tag}</span>…</span></h3>

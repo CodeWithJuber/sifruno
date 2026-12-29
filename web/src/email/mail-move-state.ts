@@ -74,6 +74,8 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const [received, setReceived] = useState<MigrationSource>();
   const [notice, setNotice] = useState("");
   const running = useRef(false), mounted = useRef(true);
+  // Pressed on a failure: that stays, with its button, until the step has ended.
+  const again = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; sending.current?.abort(); }; }, []);
 
   // Another change of the page (a password set, a mailbox deleted) may have
@@ -110,9 +112,12 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
   const run = async (step: MailMoveStep, work: () => Promise<void>, words = (problem: MailMoveProblem) => problem): Promise<boolean> => {
     if (running.current) return false;
     running.current = true;
-    setBusy(step); setFailure(undefined); setNotice("");
+    const kept = again.current;
+    setBusy(step); setNotice("");
+    if (!kept) setFailure(undefined);
     try {
       await work();
+      if (kept && mounted.current) setFailure(undefined);
       return mounted.current;
     } catch (error) {
       if (!mounted.current) return false;
@@ -212,9 +217,12 @@ export function useMailMove({ email, replace, reload, announcer, onBring }: { em
 
   return {
     copying, forwards, record, made, usable, source, look, lastLook, choices, busy, failure, progress, notice, fingerprint, setFingerprint,
-    stage: stageOf({ source: source !== undefined, asked, signedOut, looked: look !== undefined, looking: busy === "look" }),
+    // A look that failed and is tried again stays where its problem is.
+    stage: stageOf({ source: source !== undefined, asked, signedOut, looked: look !== undefined, looking: busy === "look" && failure?.step !== "look" }),
     certificate, dismissCertificate: () => setCertificate(undefined),
-    ask: () => { setNotice(""); setAsked(true); if (sourceId && !source) void open(sourceId); },
+    ask: async () => { setNotice(""); setAsked(true); if (sourceId && !source) await open(sourceId); },
+    // The button on a failure does what failed again.
+    again: async (step: () => Promise<unknown>) => { again.current = true; try { await step(); } finally { again.current = false; } },
     dismiss: () => { setAsked(false); setFailure(undefined); setCertificate(undefined); },
     // Another way to connect: what was said of the other one is over.
     switchWay: () => { setFailure(undefined); setCertificate(undefined); },

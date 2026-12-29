@@ -69,7 +69,7 @@ export function DiskSection({ site, onChanged, onReload, announcer }: LimitsSect
       </Field>
       <Button type="submit" className="w-fit" disabled={busy || Boolean(error) || reloadable}>{busy ? "Increasing…" : "Increase disk limit"}</Button>
     </form>
-    {failure && <ProblemAlert testId="disk-problem" problem={failure} {...(reloadable ? { retryLabel: "Reload this website", onRetry: () => { change.reset(); setValue(""); onReload(); } } : {})} />}
+    {failure && <ProblemAlert testId="disk-problem" problem={failure} {...(reloadable ? { retryLabel: "Reload this website", onReload: () => { change.reset(); setValue(""); onReload(); } } : {})} />}
   </section>;
 }
 
@@ -223,7 +223,7 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
       {plan.loading && !plan.data && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="limits-plan-reading">Reading the website's plan…</div>}
       {plan.problem && !plan.data && <ProblemAlert problem={plan.problem} testId="limits-plan-problem" onRetry={plan.retry} />}
       {unchanged && <div role="status" className="text-sm text-foreground" data-testid="limits-unchanged">These are the limits in force already. Change a field, or cancel.</div>}
-      {failed && <ProblemAlert problem={failed} testId="limits-problem" {...(reloadable ? { retryLabel: "Reload this website", onRetry: () => { c.reset(); after.current = "heading"; setOpen(false); onReload(); } } : {})} />}
+      {failed && <ProblemAlert problem={failed} testId="limits-problem" {...(reloadable ? { retryLabel: "Reload this website", onReload: () => { c.reset(); after.current = "heading"; setOpen(false); onReload(); } } : {})} />}
 
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy || !plan.data} focusableWhenDisabled={busy} data-testid="save-limits">

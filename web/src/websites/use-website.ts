@@ -34,7 +34,7 @@ export interface WebsiteCustomer { username: string; off: boolean }
 // Whose website it is, as the admin's page shows it. logins is undefined
 // until the first read ends; failed: that read did not work, and the rest
 // of the page is not affected.
-export interface WebsiteCustomers { logins?: WebsiteCustomer[]; loading: boolean; failed: boolean; retry: () => void }
+export interface WebsiteCustomers { logins?: WebsiteCustomer[]; loading: boolean; failed: boolean; retry: () => Promise<void> }
 
 export type PatchWebsite = (fields: Pick<WebsiteDetail, "php_versions" | "php_installable"> | Pick<WebsiteDetail, "revision" | "limits">) => void;
 

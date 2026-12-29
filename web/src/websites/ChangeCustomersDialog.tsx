@@ -12,6 +12,7 @@ import { CustomersApiError, listCustomers, maxWebsites, setCustomerWebsites } fr
 import type { CustomerLogin } from "@/lib/customers-api";
 import { resellerLine } from "@/lib/resellers";
 import { customerChanges, fixedChoice, loginsOfWebsite } from "@/lib/website-customers";
+import { useRetry } from "@/hooks/use-retry";
 
 // Which customer logins can open one website, changed from its page. It
 // saves each login's websites with the call the Customers page uses, and
@@ -39,8 +40,10 @@ function ChangeCustomers({ websiteId, domain, onSaved, onClose }: { websiteId: s
   const [logins, setLogins] = useState<CustomerLogin[]>();
   const [had, setHad] = useState<ReadonlySet<string>>(new Set());
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [attempt, setAttempt] = useState(0);
+  const { attempt, retry, settle } = useRetry();
   const [busy, setBusy] = useState(false);
+  // Why the logins could not be read, and why a save failed.
+  const [unread, setUnread] = useState<Problem>();
   const [problem, setProblem] = useState<Problem>();
   useEffect(() => {
     const controller = new AbortController();
@@ -49,12 +52,12 @@ function ChangeCustomers({ websiteId, domain, onSaved, onClose }: { websiteId: s
         const now = new Set(loginsOfWebsite(list.items, websiteId));
         setLogins([...list.items].sort((a, b) => a.username.localeCompare(b.username)));
         // A failed save reads again; what it said stays on screen.
-        setHad(now); setPicked(now);
+        setHad(now); setPicked(now); setUnread(undefined); settle();
       },
-      (error: unknown) => { if (!controller.signal.aborted) setProblem((before) => before ?? problemFrom(error, "The customer logins could not be read.")); },
+      (error: unknown) => { if (!controller.signal.aborted) { setUnread(problemFrom(error, "The customer logins could not be read.")); settle(); } },
     );
     return () => controller.abort();
-  }, [websiteId, attempt]);
+  }, [websiteId, attempt, settle]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -72,7 +75,7 @@ function ChangeCustomers({ websiteId, domain, onSaved, onClose }: { websiteId: s
     } catch (error) {
       const failed = problemFrom(error, "The customers were not changed.");
       setProblem(saved.length ? { ...failed, why: `${failed.why} The change for ${saved.join(" and ")} was saved before this.` } : failed);
-      if (saved.length) { onSaved(false); setAttempt((value) => value + 1); }
+      if (saved.length) { onSaved(false); void retry(); }
       setBusy(false);
     }
   };
@@ -82,7 +85,7 @@ function ChangeCustomers({ websiteId, domain, onSaved, onClose }: { websiteId: s
       <DialogTitle className="leading-snug wrap-anywhere">Customers of <bdi translate="no">{domain}</bdi></DialogTitle>
       <DialogDescription className="text-start">Each ticked customer login can open this website. The change applies to the customer's next click.</DialogDescription>
     </DialogHeader>
-    {!logins && !problem && <div aria-busy="true"><span className="sr-only">Loading the customer logins…</span><Skeleton className="h-12 w-full" /></div>}
+    {!logins && !unread && <div aria-busy="true"><span className="sr-only">Loading the customer logins…</span><Skeleton className="h-12 w-full" /></div>}
     {logins && logins.length === 0 && <div className="text-sm text-foreground">There is no customer login yet. <Link to="/customers" className="text-primary underline underline-offset-4 hover:decoration-2">Make one on Customers</Link>.</div>}
     {logins && logins.length > 0 && <div className="grid max-h-64 gap-1 overflow-y-auto rounded-lg border border-border p-2" role="group" aria-label="Customer logins">
       {logins.map((login) => {
@@ -101,7 +104,8 @@ function ChangeCustomers({ websiteId, domain, onSaved, onClose }: { websiteId: s
         </label>;
       })}
     </div>}
-    {problem && <ProblemAlert problem={problem} testId="change-customers-problem" onRetry={logins ? undefined : () => { setProblem(undefined); setAttempt((value) => value + 1); }} />}
+    {!logins && unread && <ProblemAlert problem={unread} testId="change-customers-problem" onRetry={retry} />}
+    {problem && <ProblemAlert problem={problem} testId="change-customers-problem" />}
     <DialogFooter>
       <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
       <Button type="submit" disabled={busy || !logins || logins.length === 0} data-testid="confirm-customers">

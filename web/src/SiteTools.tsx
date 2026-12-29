@@ -61,6 +61,7 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
   const [removing, setRemoving] = useState<number>();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const afterRemove = useRef<HTMLElement | null>(null);
+  const failure = cron.failure;
   const removingJob = removing === undefined ? undefined : cron.jobs[removing];
   const zone = cron.cron ? serverZone(cron.cron.server_time) : "";
 
@@ -90,7 +91,7 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
       : <CronTable cron={cron.cron} headingId={`${ids}-heading`} busy={cron.busy} onRemove={(index) => { cron.reset(); setRemoving(index); }} />)}
     {cron.full && <div className="text-sm text-muted-foreground" data-testid="cron-full">{maxJobs} cron jobs is the most a website can have. Remove one to add another.</div>}
     {!adding && removing === undefined && <Outcome text={cron.notice} testId="cron-outcome" />}
-    {cron.failure && !adding && removing === undefined && <ProblemAlert problem={cron.failure.problem} onRetry={() => { cron.reset(); cron.retry(); }} testId="cron-save-problem" />}
+    {failure && !adding && removing === undefined && <ProblemAlert problem={failure.problem} onRetry={async () => { await cron.retry(); cron.forget(failure); }} testId="cron-save-problem" />}
     <details className="text-sm">
       <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How cron jobs run</summary>
       <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
@@ -110,7 +111,7 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
             It stops running: <code dir="ltr" className="wrap-anywhere text-foreground">{removingJob?.schedule} {removingJob?.command}</code>
           </DialogDescription>
         </DialogHeader>
-        {cron.failure && removing !== undefined && <ProblemAlert problem={cron.failure.problem} testId="cron-save-problem" />}
+        {failure && removing !== undefined && <ProblemAlert problem={failure.problem} testId="cron-save-problem" />}
         <DialogFooter>
           <DialogClose render={<Button type="button" variant="outline" />} disabled={Boolean(cron.busy)} data-testid="cron-remove-cancel">Keep it</DialogClose>
           <BusyButton type="button" variant="destructive" busy={Boolean(cron.busy?.startsWith("remove"))} busyLabel="Removing…" onClick={() => { if (removing !== undefined) void remove(removing); }} data-testid="cron-remove-confirm">

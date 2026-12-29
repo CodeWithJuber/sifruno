@@ -1,6 +1,6 @@
 // Pure runtime package policy shared by compilation, notices and metadata.
 const targets = new Set(['windows-amd64', 'windows-arm64', 'linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64']);
-const existingCommands = ['sifruno', 'panelctl', 'panelpreview', 'hostbroker'];
+const existingCommands = ['sifruno', 'panelctl', 'hostbroker'];
 
 export function commandsForTarget(target) {
   if (!targets.has(target)) throw new Error('Unknown runtime package target');

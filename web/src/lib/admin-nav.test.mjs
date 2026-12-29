@@ -40,10 +40,10 @@ const opensFor = (can) => (tool) => tool.target.kind === "tab" ? sitePage.siteTa
 const customerAccess = { segment, opens: opensFor((route) => customerRoutes.has(route)) };
 
 const adminMenu = (query) => {
-  const menu = pages.sidebarMenu(false, "admin");
-  return palette.menuView(pages.sidebarSections(false, "admin"), menu.more, (p) => pages.sidebarActions(p, false, "admin"), query);
+  const menu = pages.sidebarMenu("admin");
+  return palette.menuView(pages.sidebarSections("admin"), menu.more, (p) => pages.sidebarActions(p, "admin"), query);
 };
-const customerMenu = (query) => palette.menuView(pages.sidebarSections(false, "customer"), pages.sidebarMenu(false, "customer").more, (p) => pages.sidebarActions(p, false, "customer"), query);
+const customerMenu = (query) => palette.menuView(pages.sidebarSections("customer"), pages.sidebarMenu("customer").more, (p) => pages.sidebarActions(p, "customer"), query);
 const byIdOf = (commands) => Object.fromEntries(commands.map((c) => [c.id.replace(/^tool-/, ""), c]));
 const shape = (view) => view.sections.map((s) => [s.label, s.entries.map((e) => [e.page.label, ...e.actions.map((a) => `› ${a.label}`)])]);
 
@@ -58,7 +58,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   ]);
   // Admins and API tokens are reached from Security in the menu, light
   // themselves there, and are found by the filter under Security.
-  assert.deepEqual(pages.sidebarActions(pages.pageById("security"), false, "admin").map((p) => p.path), ["/security/admins", "/security/api-tokens"]);
+  assert.deepEqual(pages.sidebarActions(pages.pageById("security"), "admin").map((p) => p.path), ["/security/admins", "/security/api-tokens"]);
   assert.equal(pages.litEntry(pages.pageById("admins")), "admins");
   assert.equal(pages.litEntry(pages.pageById("api-tokens")), "api-tokens");
   assert.deepEqual(shape(adminMenu("token")), [["This panel", [["Security", "› API tokens"]]]]);
@@ -69,12 +69,10 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   // No label in the admin's menu repeats the heading it sits under.
   for (const section of adminMenu("").sections) for (const entry of section.entries) assert.notEqual(entry.page.label, section.label, entry.page.id);
   // A customer's menu has neither job.
-  assert.deepEqual(pages.sidebarActions(pages.pageById("security"), false, "customer"), []);
+  assert.deepEqual(pages.sidebarActions(pages.pageById("security"), "customer"), []);
   assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   // A customer's menu stays short, with no heading and no jobs under Websites.
   assert.deepEqual(shape(customerMenu("")), [["", [["Home"], ["Websites"], ["Files"], ["Email"]]]]);
-  // The public preview has neither job.
-  assert.ok(palette.menuView(pages.sidebarSections(true, "admin"), [], (p) => pages.sidebarActions(p, true, "admin"), "").sections.every((s) => s.entries.every((e) => e.actions.length === 0)));
 });
 
 test("typing in the sidebar's field leaves only what matches, under its heading", () => {
@@ -135,7 +133,7 @@ test("a customer with one website: each tool opens its place for it", () => {
   assert.equal(byId["wordpress-admin"].href, bakery.admin_url);
   assert.ok(commands.every((c) => c.hint === "Tool"));
   // In Ctrl+K the tools lead, and "ftp" finds File manager first.
-  const groups = palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "light",
+  const groups = palette.paletteGroups({ pages: pages.visiblePages("customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "light",
     websites: [bakery], services: [], query: "ftp", tools: customerAccess });
   assert.deepEqual(groups.map((g) => g.value), ["Tools", "Actions", "Pages"]);
   const first = (query) => groups.flatMap((g) => g.items).find((c) => palette.paletteMatch(c.search, query));
@@ -145,7 +143,7 @@ test("a customer with one website: each tool opens its place for it", () => {
   assert.equal(first("wp admin")?.label, "WordPress admin");
   // An admin's search has no Tools group until something is typed (its
   // websites' tools are palette.test.mjs).
-  const admin = palette.paletteGroups({ pages: pages.visiblePages(false, "admin"), placeLabel: (p) => pages.pagePlace(p, "admin"), admin: true, signedIn: true, theme: "light", websites: [bakery], services: [] });
+  const admin = palette.paletteGroups({ pages: pages.visiblePages("admin"), placeLabel: (p) => pages.pagePlace(p, "admin"), admin: true, signedIn: true, theme: "light", websites: [bakery], services: [] });
   assert.ok(!admin.some((g) => g.value === "Tools"));
   // "suspend" finds the job on Customers for an admin; a customer has no such action.
   const action = (list, query) => list.find((g) => g.value === "Actions")?.items.find((c) => palette.paletteMatch(c.search, query));
@@ -198,11 +196,11 @@ test("a customer reads its own line under Websites and Account", () => {
 
 test("Servers is in an admin's menu only once another server is saved, and always in search", () => {
   const ids = (sections) => sections.flatMap((s) => s.pages.map((p) => p.id));
-  assert.equal(ids(pages.sidebarSections(false, "admin")).includes("servers"), false);
-  assert.equal(pages.sidebarSections(false, "admin", true).find((s) => s.id === "server").pages.some((p) => p.id === "servers"), true);
-  assert.equal(pages.visiblePages(false, "admin").some((p) => p.id === "servers"), true);
+  assert.equal(ids(pages.sidebarSections("admin")).includes("servers"), false);
+  assert.equal(pages.sidebarSections("admin", true).find((s) => s.id === "server").pages.some((p) => p.id === "servers"), true);
+  assert.equal(pages.visiblePages("admin").some((p) => p.id === "servers"), true);
   for (const role of ["customer", "reseller"]) {
-    assert.equal(ids(pages.sidebarSections(false, role, true)).includes("servers"), false, role);
-    assert.equal(pages.visiblePages(false, role).some((p) => p.id === "servers"), false, role);
+    assert.equal(ids(pages.sidebarSections(role, true)).includes("servers"), false, role);
+    assert.equal(pages.visiblePages(role).some((p) => p.id === "servers"), false, role);
   }
 });

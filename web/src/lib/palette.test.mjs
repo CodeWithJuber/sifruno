@@ -39,7 +39,7 @@ const websites = [shop, bakery, oldblog, gone];
 // The server's hosting services as the shell lists them (server-model.ts splitServices).
 const services = [{ id: "crond.service", name: "crond.service", display_name: "Cron jobs (cron)" }, { id: "mariadb.service", name: "mariadb.service", display_name: "Databases (MariaDB)" }];
 
-const adminInput = (query, list = websites) => ({ pages: pages.visiblePages(false, "admin"), placeLabel: (p) => pages.pagePlace(p, "admin"), admin: true, signedIn: true, theme: "light", websites: list, services, query });
+const adminInput = (query, list = websites) => ({ pages: pages.visiblePages("admin"), placeLabel: (p) => pages.pagePlace(p, "admin"), admin: true, signedIn: true, theme: "light", websites: list, services, query });
 const adminGroups = (query, list) => palette.paletteGroups(adminInput(query, list));
 // As the command palette shows them (CommandPalette.tsx): the groups in
 // order, each item kept when paletteMatch matches; Enter opens the first.
@@ -211,7 +211,7 @@ const segment = (t) => sitePage.siteTab(t).segment;
 // may read every route its tab reads.
 const customerAccess = { segment, opens: (tool) => tool.target.kind === "tab" ? sitePage.siteTab(tool.target.tab).needs.every((r) => customerRoutes.has(r))
   : tool.target.kind === "account" ? pages.pageById("account").needs.every((r) => customerRoutes.has(r)) : true };
-const customerGroups = (query, list) => palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "light",
+const customerGroups = (query, list) => palette.paletteGroups({ pages: pages.visiblePages("customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "light",
   websites: list, services: [], query, tools: customerAccess });
 const customerFirst = (query, list) => shown(customerGroups(query, list), query)[0];
 

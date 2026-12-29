@@ -5,14 +5,13 @@ import { InstallerSteps } from "@/components/command-line";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FigureRow, panel, PreviewTour, ResourceChart, serverFigures } from "@/Dashboard";
+import { FigureRow, panel } from "@/Dashboard";
 import { GetStarted } from "@/GetStarted";
 import { alertSettings, homeAlertWords, readRoute } from "@/lib/alerts-api";
 import { useShell } from "@/shell/context";
 import type { Attention, HomeModel } from "@/shell/home-model";
 import { StatusLight } from "@/components/ui/status-light";
 import { useHome } from "@/shell/use-home";
-import { DataState } from "@/shell/views";
 
 // Home, laid out. The admin's: "This server" (the figures that matter, each
 // with its status light), what needs attention with one action each, Get
@@ -122,23 +121,11 @@ function AdminHome() {
   </div>;
 }
 
-// Home in the public preview: the server's readings and the tour.
-function ReadingsHome() {
-  const shell = useShell();
-  return <div className="flex min-w-0 flex-col gap-6">
-    {shell.publicPreview && <PreviewTour />}
-    <DataState resource={shell.server} retry={shell.refresh}>{shell.server.data && <div className="flex flex-col gap-6">
-      <FigureRow figures={serverFigures(shell.server.data)} label="This server's readings" testId="server-overview" sampledAt={shell.server.data.sampled_at} />
-      <ResourceChart report={shell.server.data} range={shell.range} setRange={shell.setRange} />
-    </div>}</DataState>
-  </div>;
-}
-
 export function HomeScreen() {
   const shell = useShell();
   // A customer's login, and an admin viewing as a customer: its own websites.
   // The server's readings, Get started and "New website" are the admin's.
-  if (!shell.publicPreview && shell.viewer.session && shell.viewer.restricted) return <CustomerHome />;
-  if (!shell.publicPreview && shell.viewer.session) return <AdminHome />;
-  return <ReadingsHome />;
+  // The shell shows Home only to a signed-in viewer.
+  if (shell.viewer.restricted) return <CustomerHome />;
+  return <AdminHome />;
 }

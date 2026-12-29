@@ -741,6 +741,25 @@ func heldIdentity(f *os.File, uid, gid int, mode os.FileMode) (fileIdentity, err
 	}
 	return fileIdentity{uint64(st.Dev), st.Ino}, nil
 }
+
+// heldDevice answers the device the folder f holds open is on now.
+func heldDevice(f *os.File) (uint64, error) {
+	var st unix.Stat_t
+	if unix.Fstat(int(f.Fd()), &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return 0, ErrRecovery
+	}
+	return uint64(st.Dev), nil
+}
+
+// folderDevice is heldDevice for the folder at path, which must not be a link.
+func folderDevice(path string) (uint64, error) {
+	var st unix.Stat_t
+	if unix.Lstat(path, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return 0, ErrRecovery
+	}
+	return uint64(st.Dev), nil
+}
+
 func dirIdentity(path string, uid, gid int, mode os.FileMode) (fileIdentity, error) {
 	info, e := os.Lstat(path)
 	if e != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
@@ -762,8 +781,9 @@ var errMarkerMissing = errors.New("ownership marker missing")
 
 // markerIdentity answers the identity of the ownership marker at path when
 // it is the broker's: a regular file of root's, mode 0600, one link, holding
-// exactly tag and a newline. errMarkerMissing: its folder is the markers
-// folder and has no entry with its name.
+// exactly tag and a newline, on the markers folder's own filesystem.
+// errMarkerMissing: its folder is the markers folder and has no entry with
+// its name.
 func markerIdentity(path, tag string) (fileIdentity, error) {
 	dir := filepath.Dir(path)
 	if authority(filepath.Dir(dir)) != nil {
@@ -800,7 +820,7 @@ func markerIn(dir, name, tag string, owner uint32) (fileIdentity, error) {
 	case e != nil:
 		return fileIdentity{}, ErrRecovery
 	}
-	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Mode&07777 != 0600 || st.Uid != owner || st.Nlink != 1 || st.Size > 128 {
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Mode&07777 != 0600 || st.Uid != owner || st.Nlink != 1 || st.Size > 128 || st.Dev != held.Dev {
 		return fileIdentity{}, ErrRecovery
 	}
 	opened, e := unix.Openat(fd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
@@ -818,6 +838,12 @@ func markerIn(dir, name, tag string, owner uint32) (fileIdentity, error) {
 		return fileIdentity{}, ErrRecovery
 	}
 	return fileIdentity{uint64(st.Dev), st.Ino}, nil
+}
+
+// markerIs reports whether mark, an answer of markerIdentity, is the marker
+// recorded for r. markerIn saw it on its folder's filesystem.
+func markerIs(mark fileIdentity, r record) bool {
+	return r.Ownership.Marker.sameObject(mark, mark.Dev)
 }
 
 // createdHome answers the identity of the home useradd made for r. home was
@@ -870,7 +896,7 @@ func (n *linuxSystem) RecoverCreate(ctx context.Context, r record, persist func(
 		return ownership{}, atStep("password lock and expiry", e)
 	}
 	mark, e := markerIdentity(n.markerPath(r), r.Tag)
-	if e != nil || mark != r.Ownership.Marker {
+	if e != nil || !markerIs(mark, r) {
 		return ownership{}, atStep("marker", ErrRecovery)
 	}
 	if authority(n.opts.HomesDir) != nil {
@@ -881,16 +907,20 @@ func (n *linuxSystem) RecoverCreate(ctx context.Context, r record, persist func(
 		return ownership{}, atStep("homes folder", e)
 	}
 	defer parent.Close()
+	device, e := heldDevice(parent)
+	if e != nil {
+		return ownership{}, atStep("homes folder", e)
+	}
 	home, e := openDirectoryAt(int(parent.Fd()), r.Account.Username)
 	if e != nil {
 		return ownership{}, atStep("home", e)
 	}
 	defer home.Close()
 	id, adopt, e := createdHome(parent, home, r)
-	if e != nil {
-		return ownership{}, atStep("home", e)
+	if e != nil || id.Dev != device {
+		return ownership{}, atStep("home", ErrRecovery)
 	}
-	if r.Ownership.Home.Ino != 0 && r.Ownership.Home != id {
+	if r.Ownership.Home.Ino != 0 && !r.Ownership.Home.sameObject(id, device) {
 		return ownership{}, atStep("home", ErrRecovery)
 	}
 	r.Ownership.Home = id
@@ -925,7 +955,7 @@ func (n *linuxSystem) RecoverCreate(ctx context.Context, r record, persist func(
 		return ownership{}, atStep("public_html", ErrRecovery)
 	}
 	publicID := fileIdentity{uint64(st.Dev), st.Ino}
-	if r.Ownership.Public.Ino != 0 && r.Ownership.Public != publicID {
+	if publicID.Dev != device || r.Ownership.Public.Ino != 0 && !r.Ownership.Public.sameObject(publicID, device) {
 		return ownership{}, atStep("public_html", ErrRecovery)
 	}
 	if r.Ownership.Public.Ino == 0 && (st.Uid != 0 || st.Gid != 0) {
@@ -959,12 +989,16 @@ func (n *linuxSystem) VerifyAccountIdentity(r record) error {
 	if _, e := n.identity(r); e != nil {
 		return atStep("passwd and group", e)
 	}
+	device, e := folderDevice(n.opts.HomesDir)
+	if e != nil {
+		return atStep("homes folder", ErrRecovery)
+	}
 	home, e := dirIdentity(r.Account.Home, r.Account.UID, r.Account.GID, 0)
-	if e != nil || home != r.Ownership.Home {
+	if e != nil || !r.Ownership.Home.sameObject(home, device) {
 		return atStep("home", ErrRecovery)
 	}
 	marker, e := markerIdentity(n.markerPath(r), r.Tag)
-	if e != nil || marker != r.Ownership.Marker {
+	if e != nil || !markerIs(marker, r) {
 		return atStep("marker", ErrRecovery)
 	}
 	return nil
@@ -977,8 +1011,12 @@ func (n *linuxSystem) VerifySiteFiles(r record) error {
 	if _, e := dirIdentity(r.Account.Home, r.Account.UID, r.Account.GID, 0750); e != nil {
 		return atStep("home mode", ErrRecovery)
 	}
+	device, e := folderDevice(n.opts.HomesDir)
+	if e != nil {
+		return atStep("homes folder", ErrRecovery)
+	}
 	pub, e := dirIdentity(r.Account.PublicHTML, r.Account.UID, r.Account.GID, 0750)
-	if e != nil || pub != r.Ownership.Public {
+	if e != nil || !r.Ownership.Public.sameObject(pub, device) {
 		return atStep("public_html", ErrRecovery)
 	}
 	return nil
@@ -1038,7 +1076,7 @@ func (n *linuxSystem) Delete(ctx context.Context, r record, moved func() error) 
 	// marker, stops it.
 	marker, e := markerIdentity(n.markerPath(r), r.Tag)
 	missing := errors.Is(e, errMarkerMissing)
-	if e != nil && !missing || e == nil && marker != r.Ownership.Marker {
+	if e != nil && !missing || e == nil && !markerIs(marker, r) {
 		return atStep("marker", deleteRefused(DeleteMarker))
 	}
 	if supportedNSS() != nil || supportedUseraddDefaults() != nil {
@@ -1071,6 +1109,10 @@ func (n *linuxSystem) Delete(ctx context.Context, r record, moved func() error) 
 		return atStep("homes folder", e)
 	}
 	defer homes.Close()
+	device, e := heldDevice(homes)
+	if e != nil {
+		return atStep("homes folder", e)
+	}
 	// The recorded object and its owner, which only root can change; not its
 	// mode, which the account may have changed. A home not there was moved
 	// to the trash already, or removed whole.
@@ -1080,7 +1122,7 @@ func (n *linuxSystem) Delete(ctx context.Context, r record, moved func() error) 
 	case errors.Is(e, unix.ENOENT):
 	case e != nil:
 		return atStep("home", ErrUnavailable)
-	case !homeIs(home, r):
+	case !homeIs(home, device, r):
 		return atStep("home", deleteRefused(DeleteHome))
 	default:
 		homeThere = true

@@ -2,12 +2,12 @@
 // server. Each case runs bash on the script's own functions; nothing is
 // installed and it runs as any user.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { cleanBash } from "./clean-bash.mjs";
 
 const path = (name) => fileURLToPath(new URL(`./install/${name}`, import.meta.url));
 const installer = path("install.sh");
@@ -19,9 +19,9 @@ const readOptions = /\nread_options\(\) \{\n[^]*?\n\}\n/.exec(readFileSync(path(
 function sh(script, args = [], file = installer) {
   const dir = mkdtempSync(join(tmpdir(), "sifruno-dns-second-"));
   try {
-    return spawnSync("bash", ["-c", `source "$SCRIPT"\n${script}`, "dns-second", ...args], {
+    return cleanBash(["-c", `source "$SCRIPT"\n${script}`, "dns-second", ...args], {
       encoding: "utf8",
-      env: { ...process.env, SCRIPT: file, CASE: dir, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", SIFRUNO_NAMESERVER_FUNCTIONS_ONLY: "1" },
+      env: { SCRIPT: file, CASE: dir, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", SIFRUNO_NAMESERVER_FUNCTIONS_ONLY: "1" },
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });

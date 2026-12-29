@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -244,6 +244,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 minutes and deletes its website. Needs Node, Playwright's
                 Chromium (or SIFRUNO_PROOF_CHROME), the web packages and the
                 internet from the VM.
+  whm-token     Root makes and revokes WHM API tokens with panelctl while the
+                panel runs as its own user: each counts at the next request.
+                While the panel cannot read the list, or it is damaged, no
+                token is accepted, the panel works and its log says what to
+                do. WHM_TOKEN_SIFRUNO and WHM_TOKEN_PANELCTL name programs of
+                another build to run instead.
   whmcs-module  The WHMCS module (integrations/whmcs) with the VM's lsphp
                 CLI against the real panel and broker: the panel also serves
                 HTTPS with its self-signed certificate, API tokens are made
@@ -268,8 +274,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 with throwaway state and a browser on this host drives it
                 (first-run admin setup with 2FA, sign-in, code replay and rate
                 limits, menu, page URLs, Ctrl+K, Websites to Files, phone
-                width, public preview), and over the HTTPS listener as
-                another machine would (admin-only, certificate fingerprint). Needs Node, the repo's npm packages and Playwright's
+                width), and over the HTTPS listener as another machine
+                would (admin-only, certificate fingerprint). Needs Node, the repo's npm packages and Playwright's
                 Chromium, or a Chrome binary in SIFRUNO_PROOF_CHROME. The
                 run's panel is stopped at the end, passed or failed, so
                 ports 443 and 8082 are free for the next proof.
@@ -393,6 +399,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 finish-delete; a 200,000-file home is deleted at once while
                 the trash drains and its UID is held back. Then the
                 root-only Go tests of the same code run.
+  device-change The server's disks get other device numbers, as the kernel may
+                give them at a restart: /home and the broker's own folder are
+                images that come back on other loop devices. The accounts stay
+                managed, a website keeps answering, and a new account, a
+                suspend and a delete work; another marker or home is still
+                refused. With OLD-HOSTBROKER, the hostbroker program of an
+                older release, that one runs first after the change and shows
+                what it refused, and this one ends it at its start. The
+                server's own broker is stopped meanwhile.
   htaccess-reload
                 The broker's .htaccess watcher on a live site: a rewrite
                 rule the site's user writes into public_html/.htaccess takes
@@ -769,6 +784,31 @@ case "${1:-}" in
     transcript="$OUT/create-recovery-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/create-recovery.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  device-change)
+    old="${2:-}"
+    if [ -n "$old" ] && [ ! -f "$old" ]; then echo "No such file: $old" >&2; exit 1; fi
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    (cd "$REPO" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -trimpath -buildvcs=false -o "$stage/hostaccounts.test" ./internal/hostaccounts)
+    # A broker left running by an earlier proof holds its binary open, so
+    # stop it before the copy replaces the file. Its state stays on disk.
+    "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
+    for file in hostbroker brokerdrive hostaccounts.test; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" ssh 'rm -f /opt/sifruno-proof/hostbroker-old'
+    if [ -n "$old" ]; then "$HERE/vm.sh" put "$old" /opt/sifruno-proof/hostbroker-old; fi
+    "$HERE/vm.sh" put "$HERE/proofs/device-change.guest.sh" /opt/sifruno-proof/device-change.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker* /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/hostaccounts.test /opt/sifruno-proof/device-change.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/device-change-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/device-change.guest.sh | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;
@@ -1696,6 +1736,29 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
+  whm-token)
+    # WHM_TOKEN_SIFRUNO and WHM_TOKEN_PANELCTL name programs of another build
+    # to run instead of this source's.
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/whm-token-$stamp"
+    if [ -n "${WHM_TOKEN_SIFRUNO:-}" ]; then cp "$WHM_TOKEN_SIFRUNO" "$stage/sifruno"; else build "$stage/sifruno" ./cmd/sifruno; fi
+    if [ -n "${WHM_TOKEN_PANELCTL:-}" ]; then cp "$WHM_TOKEN_PANELCTL" "$stage/panelctl"; else build "$stage/panelctl" ./cmd/panelctl; fi
+    install -d "$stage/dist" && printf '<!doctype html><title>Proof</title>' >"$stage/dist/index.html"
+    "$HERE/vm.sh" ssh "install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest $guest/dist"
+    for file in sifruno panelctl dist/index.html; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/whm-token.guest.sh" /opt/sifruno-proof/whm-token.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/whm-token.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/whm-token-$stamp.txt"
+    status=0
+    "$HERE/vm.sh" ssh "/opt/sifruno-proof/whm-token.guest.sh $guest; code=\$?; rm -rf -- $guest; exit \$code" 2>&1 | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
   whmcs-module)
     stage="$(mktemp -d)"
     trap 'rm -rf -- "$stage"' EXIT
@@ -1891,7 +1954,7 @@ if [ "\$1" = restart ]; then exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer
 case "\$1" in
   from-outside)
     . "${SIFRUNO_DEVVM_DIR:-$HOME/.cache/sifruno-devvm}/ports"
-    exec curl -sk --noproxy '*' --max-time 60 --resolve "\$2:\$HTTPS_PORT:127.0.0.1" -H "Host: \$2" -H "\$4" "https://\$2:\$HTTPS_PORT\$3" ;;
+    exec curl -sk --noproxy '*' --max-time 60 --resolve "\$2:\$HTTPS_PORT:127.0.0.1" -H "Host: \$2" \${4:+-H "\$4"} "https://\$2:\$HTTPS_PORT\$3" ;;
   reboot)
     before="\$("$HERE/vm.sh" ssh cat /proc/sys/kernel/random/boot_id)"
     "$HERE/vm.sh" ssh systemctl reboot 2>/dev/null

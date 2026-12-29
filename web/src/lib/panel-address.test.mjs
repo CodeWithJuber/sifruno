@@ -163,7 +163,7 @@ test("a renewal that fails while the certificate is in place is not hidden", () 
   const early = pa.certificateView(pa.parsePanelAddress(report({ serves: "lets_encrypt", lets_encrypt: inPlace({ last_failure: { at: "2026-12-12T08:58:00Z", reason: "too_soon" } }) })), now, day, dt);
   assert.deepEqual(early.problems.map((p) => p.what), ["Let's Encrypt gave the panel no new certificate"]);
   assert.match(early.problems[0].why, /^When the panel started, at 2026-12-12 08:58 UTC, it did not ask Let's Encrypt for panel\.example\.com: it had asked less than an hour before \(or less than a week before, after a certificate it could not save\), and it does not ask again that soon\./);
-  assert.match(early.problems[0].next, /^On the server, run journalctl -u sifruno .*: its latest lines say whether the panel got a certificate since and, if not, why\. The panel asks again 6 hours after that earlier try, or a week after it if it could not save the certificate it got then\.$/);
+  assert.match(early.problems[0].next, /^On the server, run journalctl -u sifruno .*: its latest lines say whether the panel got a certificate since and, if not, why\. The panel asks again an hour after that earlier try, or a week after it if it could not save the certificate it got then\.$/);
   for (const v of [soon, dns, early]) assert.doesNotMatch(allWords(v), /nothing needs changing/i);
 });
 
@@ -270,7 +270,7 @@ test("each reason Let's Encrypt gave none has its own words", () => {
   // certificate it could not save).
   assert.equal(pa.asksAgain("dns"), "The panel asks again 6 hours after that try.");
   assert.equal(pa.asksAgain("install"), "The panel asks again a week after that try.");
-  assert.match(pa.asksAgain("too_soon"), /^The panel asks again 6 hours after that earlier try, or a week after it/);
+  assert.match(pa.asksAgain("too_soon"), /^The panel asks again an hour after that earlier try, or a week after it/);
 });
 
 test("a Let's Encrypt certificate that has ended", () => {

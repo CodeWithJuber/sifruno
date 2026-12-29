@@ -43,11 +43,11 @@ test("the copy of the table is whole", () => {
 });
 
 test("the customer's menu needs only routes customers may use", () => {
-  const menu = shell.visiblePages(false, "customer");
+  const menu = shell.visiblePages("customer");
   assert.deepEqual(menu.filter((p) => !p.parent).map((p) => p.label), ["Home", "Websites", "Email", "Account"]);
   // A reseller's menu has Customers too, for its own customers.
-  assert.deepEqual(shell.visiblePages(false, "reseller").filter((p) => !menu.includes(p)).map((p) => p.label), ["Customers"]);
-  for (const page of shell.visiblePages(false, "reseller")) assertCustomerMay(`menu entry ${page.label} (${page.path})`, page.needs);
+  assert.deepEqual(shell.visiblePages("reseller").filter((p) => !menu.includes(p)).map((p) => p.label), ["Customers"]);
+  for (const page of shell.visiblePages("reseller")) assertCustomerMay(`menu entry ${page.label} (${page.path})`, page.needs);
 });
 
 test("every website tab needs only routes customers may use, but an admin's own", () => {
@@ -108,7 +108,7 @@ test("a restricted session may use only the routes it lists", () => {
   const customer = { ...base, role: "customer", username: "alice", routes: ["GET /api/v1/websites/sites", "POST /api/v1/websites/sites/{account_id}/domain-add"] };
   const route = "POST /api/v1/websites/sites/{account_id}/php";
   assert.equal(auth.allows(admin, route), true);
-  assert.equal(auth.allows(null, route), true, "the public preview has no session and no limits");
+  assert.equal(auth.allows(null, route), true, "with no session there are no limits");
   assert.equal(auth.allows(customer, route), false);
   assert.equal(auth.allows(customer, "POST /api/v1/websites/sites/{account_id}/domain-add"), true);
   assert.equal(auth.allows({ ...customer, routes: undefined }, "GET /api/v1/websites/sites"), false, "no list: nothing is offered");

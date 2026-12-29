@@ -994,3 +994,161 @@ func TestGitSSHCommand(t *testing.T) {
 		}
 	}
 }
+
+// moveTo points the website's Git deploys at another folder and deploys.
+func moveTo(t *testing.T, home *os.File, into string) GitStatus {
+	t.Helper()
+	connectGit(t, home, source(into, ""))
+	return deployGit(t, home, false)
+}
+
+// prune is Git's own cleaning with nothing spared, as an automatic one here.
+func prune(r *gitRepo, home string) {
+	r.git("--git-dir="+filepath.Join(home, GitFolder, "repo.git"), "gc", "--quiet", "--prune=now")
+}
+
+// TestGitDeployReturnsToAFolder: coming back to a folder asks nothing about
+// the files Git itself put there, and brings it up to date as any deploy.
+func TestGitDeployReturnsToAFolder(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "one", "old.php": "old", "lib/a.php": "a"})
+	dir, home := newHome(t)
+	web := filepath.Join(dir, "public_html")
+	write(t, filepath.Join(web, "mine.txt"), "mine", 0o644)
+	connectGit(t, home, source("public_html", ""))
+	deployGit(t, home, false)
+
+	r.commit("Second", map[string]string{"index.php": "two"})
+	if status := moveTo(t, home, "public_html/shop"); !status.Run.Placed {
+		t.Fatalf("into the subfolder: %+v", status.Run)
+	}
+	r.commit("Third", map[string]string{"index.php": "three", "new.php": "new", "-old.php": "", "-lib": ""})
+	deployGit(t, home, false)
+	prune(r, dir)
+
+	status := moveTo(t, home, "public_html")
+	if run := status.Run; !run.Placed || run.Taken+run.Edited != 0 || run.Added != 1 || run.Changed != 1 || run.Removed != 2 {
+		t.Fatalf("back in the first folder: %+v", run)
+	}
+	if content(t, filepath.Join(web, "index.php")) != "three" || content(t, filepath.Join(web, "new.php")) != "new" || content(t, filepath.Join(web, "mine.txt")) != "mine" {
+		t.Error("the folder is not as the third commit and the website's own file")
+	}
+	missing(t, filepath.Join(web, "old.php"))
+	missing(t, filepath.Join(web, "lib"))
+	// And back again, to the subfolder.
+	if status = moveTo(t, home, "public_html/shop"); !status.Run.Placed || status.Run.Taken+status.Run.Edited != 0 {
+		t.Fatalf("back in the subfolder: %+v", status.Run)
+	}
+	a, _ := call(t, home, Request{Op: OpGitDisconnect}, nil)
+	if a.Error != "" {
+		t.Fatalf("disconnect: %+v", a)
+	}
+	missing(t, filepath.Join(dir, GitFolder))
+}
+
+func TestGitDeployReturnsToAFolderWithAnEditedFile(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "one", "a.txt": "a"})
+	dir, home := newHome(t)
+	web := filepath.Join(dir, "public_html")
+	connectGit(t, home, source("public_html", ""))
+	deployGit(t, home, false)
+	moveTo(t, home, "public_html/shop")
+	write(t, filepath.Join(web, "index.php"), "changed here", 0o644)
+	status := moveTo(t, home, "public_html")
+	if run := status.Run; run.Placed || run.Taken != 0 || run.Edited != 1 || !slices.Equal(run.EditedNames, []string{"index.php"}) {
+		t.Fatalf("a file edited while the folder was left: %+v", run)
+	}
+	if content(t, filepath.Join(web, "index.php")) != "changed here" {
+		t.Error("the edited file was replaced without asking")
+	}
+}
+
+// A kept list whose objects are gone is not used: its files are asked about.
+func TestGitDeployReturnsWithoutItsObjects(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "one"})
+	dir, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+	deployGit(t, home, false)
+	moveTo(t, home, "public_html/shop")
+	r.commit("Second", map[string]string{"index.php": "two"})
+	deployGit(t, home, false)
+	refs := filepath.Join(dir, GitFolder, "repo.git", "refs", "sifruno", "kept")
+	if err := os.RemoveAll(refs); err != nil {
+		t.Fatal(err)
+	}
+	prune(r, dir)
+	status := moveTo(t, home, "public_html")
+	if run := status.Run; run.Placed || run.Taken != 1 || run.Edited != 0 {
+		t.Fatalf("back without the objects: %+v", run)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, GitFolder, gitKept, "*-"+keptKey("public_html"))); len(left) != 0 {
+		t.Errorf("the unusable list is still kept: %q", left)
+	}
+}
+
+// Only the newest maxGitKept folders' lists are kept.
+func TestGitDeployKeepsAFewFolders(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "one"})
+	dir, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+	deployGit(t, home, false)
+	for i := range maxGitKept + 1 {
+		moveTo(t, home, fmt.Sprintf("public_html/s%d", i))
+		if i == 3 {
+			// What a job leaves that ended between the ref and the index.
+			refs := filepath.Join(dir, GitFolder, "repo.git", "refs", "sifruno", "kept")
+			tree, err := os.ReadFile(filepath.Join(refs, keptKey("public_html")))
+			if err := errors.Join(err, os.WriteFile(filepath.Join(refs, keptKey("gone")), tree, 0600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	lists, _ := os.ReadDir(filepath.Join(dir, GitFolder, gitKept))
+	refs, _ := os.ReadDir(filepath.Join(dir, GitFolder, "repo.git", "refs", "sifruno", "kept"))
+	if len(lists) != maxGitKept || len(refs) != maxGitKept {
+		t.Fatalf("%d lists and %d refs are kept, want %d", len(lists), len(refs), maxGitKept)
+	}
+	r.commit("Second", map[string]string{"index.php": "two"})
+	if status := moveTo(t, home, "public_html/s1"); !status.Run.Placed {
+		t.Fatalf("a folder still kept: %+v", status.Run)
+	}
+	if status := moveTo(t, home, "public_html"); status.Run.Placed || status.Run.Taken != 1 {
+		t.Fatalf("the oldest folder: %+v", status.Run)
+	}
+}
+
+// The same with the ref still there and one file's object gone.
+func TestGitDeployReturnsWithoutOneObject(t *testing.T) {
+	r := newRepo(t)
+	r.commit("First", map[string]string{"index.php": "one"})
+	dir, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+	deployGit(t, home, false)
+	moveTo(t, home, "public_html/shop")
+	// Loose objects, so that one of them can be taken away.
+	bare := filepath.Join(dir, GitFolder, "repo.git")
+	packs, _ := filepath.Glob(filepath.Join(bare, "objects/pack/*.pack"))
+	for _, pack := range packs {
+		raw := content(t, pack)
+		if err := os.Remove(pack); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove(strings.TrimSuffix(pack, ".pack") + ".idx")
+		cmd := exec.Command(gitProgram, "--git-dir="+bare, "unpack-objects", "-q")
+		cmd.Stdin = strings.NewReader(raw)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("unpack: %v %s", err, out)
+		}
+	}
+	blob := blobName(strings.NewReader("one"), 3)
+	if err := os.Remove(filepath.Join(bare, "objects", blob[:2], blob[2:])); err != nil {
+		t.Fatal(err)
+	}
+	r.commit("Second", map[string]string{"index.php": "two"})
+	if status := moveTo(t, home, "public_html"); status.Run.Placed || status.Run.Taken != 1 {
+		t.Fatalf("back without one object: %+v", status.Run)
+	}
+}

@@ -6,12 +6,12 @@
 // release's install.sh with the options this server was installed with, so
 // a server installed without --dns must stay without PowerDNS.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { cleanBash } from "./clean-bash.mjs";
 
 const installer = fileURLToPath(new URL("./install/install.sh", import.meta.url));
 const source = readFileSync(installer, "utf8");
@@ -32,9 +32,9 @@ function sh(script, { args = [], ss = null } = {}) {
       chmodSync(join(bin, "ss"), 0o755);
       path = `${bin}:${path}`;
     }
-    const result = spawnSync("bash", ["-c", `source "$INSTALLER"\n${script}`, "install-dns", ...args], {
+    const result = cleanBash(["-c", `source "$INSTALLER"\n${script}`, "install-dns", ...args], {
       encoding: "utf8",
-      env: { ...process.env, PATH: path, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: installer, CASE: dir },
+      env: { PATH: path, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: installer, CASE: dir },
     });
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   } finally {
@@ -88,14 +88,14 @@ test("install-options records --dns as dns=yes, and an update from the panel pas
   const read = (text) => {
     const dir = mkdtempSync(join(tmpdir(), "sifruno-dns-options-"));
     try {
-      return spawnSync("bash", ["-c", [
+      return cleanBash(["-c", [
         'printf \'%s\' "$1" > "$CASE/install-options"',
         'OPTIONS="$CASE/install-options"',
         "INSTALL_OPTIONS=()",
         readOptions,
         "read_options",
         "printf '%s\\n' \"${INSTALL_OPTIONS[*]}\"",
-      ].join("\n"), "read-options", text], { encoding: "utf8", env: { ...process.env, CASE: dir } });
+      ].join("\n"), "read-options", text], { encoding: "utf8", env: { CASE: dir } });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -152,14 +152,14 @@ test("install-options keeps the name servers, and an update from the panel passe
   assert.match(written.stdout, /\ndns=yes\ndns_ns1=ns1\.example\.com\ndns_ns2=ns2\.example\.com\n$/);
   const dir = mkdtempSync(join(tmpdir(), "sifruno-dns-ns-"));
   try {
-    const out = spawnSync("bash", ["-c", [
+    const out = cleanBash(["-c", [
       'printf \'%s\' "$1" > "$CASE/install-options"',
       'OPTIONS="$CASE/install-options"',
       "INSTALL_OPTIONS=()",
       readOptions,
       "read_options",
       "printf '%s\\n' \"${INSTALL_OPTIONS[*]}\"",
-    ].join("\n"), "read-options", written.stdout], { encoding: "utf8", env: { ...process.env, CASE: dir } });
+    ].join("\n"), "read-options", written.stdout], { encoding: "utf8", env: { CASE: dir } });
     assert.equal(out.status, 0, out.stdout);
     assert.equal(out.stdout, "--dns --dns-ns1 ns1.example.com --dns-ns2 ns2.example.com\n");
   } finally {
@@ -249,9 +249,9 @@ test("the API key and its hash are made once, as a matching pair, and the key is
       'install() { while [ "$1" = -o ] || [ "$1" = -g ]; do shift 2; done; command install "$@"; }',
       'step_pdns_key; echo "changes=${#CHANGES[@]}"',
     ].join("\n");
-    const run = () => spawnSync("bash", ["-c", once, "pdns-key", copy], {
+    const run = () => cleanBash(["-c", once, "pdns-key", copy], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" },
+      env: { PATH: `${bin}:${process.env.PATH}`, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" },
     });
     const first = run();
     assert.equal(first.status, 0, first.stderr);

@@ -103,6 +103,17 @@ func TestRootOnlyAdoptPublicHTMLFollowsNoLink(t *testing.T) {
 		t.Fatalf("the adopted folder does not verify: %v", e)
 	}
 
+	// After a restart that gave the disk another number: the account's
+	// folders are known, and the recorded folder with another mode keeps its
+	// record, by which the access rules found in it are known.
+	next.Ownership = otherNumbers(next.Ownership)
+	if os.Chmod(public, 0700) != nil {
+		t.Fatal("public_html mode")
+	}
+	if kept, e := n.AdoptPublicHTML(t.Context(), next); e != nil || kept != next.Ownership.Public || modeOf(public) != 0750 {
+		t.Fatalf("the recorded folder, its disk with another number: %+v %v, want %+v", kept, e, next.Ownership.Public)
+	}
+
 	// A home that is not the recorded one is refused.
 	other := r
 	other.Ownership.Home.Ino++

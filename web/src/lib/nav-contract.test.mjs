@@ -16,7 +16,7 @@ const tools = await import(moduleURL(noIcons(read("../shell/tools.ts"))));
 const roles = await import(moduleURL(read("../shell/roles.ts").replace('"./pages"', JSON.stringify(pagesURL))));
 
 test("the admin's sidebar has Home on top, then its jobs under three headings", () => {
-  const sections = pages.sidebarSections(false, "admin");
+  const sections = pages.sidebarSections("admin");
   assert.deepEqual(sections.map((s) => [s.id, s.label, s.pages.map((p) => p.id)]), [
     ["top", "", ["home"]],
     ["hosting", "Websites and customers", ["websites", "files", "customers"]],
@@ -25,11 +25,11 @@ test("the admin's sidebar has Home on top, then its jobs under three headings", 
   ]);
   // Every main-menu page is in exactly one section, so none is lost.
   const shown = sections.flatMap((s) => s.pages.map((p) => p.id)).sort();
-  assert.deepEqual(shown, pages.sidebarMenu(false, "admin").main.map((p) => p.id).sort());
+  assert.deepEqual(shown, pages.sidebarMenu("admin").main.map((p) => p.id).sort());
 });
 
 test("a customer's menu has no headings", () => {
-  const sections = pages.sidebarSections(false, "customer");
+  const sections = pages.sidebarSections("customer");
   assert.equal(sections.length, 1);
   assert.equal(sections[0].label, "");
   assert.ok(sections[0].pages.every((p) => pages.customerPage(p)));

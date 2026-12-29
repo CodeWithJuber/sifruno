@@ -113,12 +113,17 @@ func TestDetachHomeRefusals(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.Account.Home, "index.php")); err != nil {
 		t.Fatal("a refused move moved the home")
 	}
+	// The disk may have had another number when the home was recorded.
+	r.Ownership = otherNumbers(r.Ownership)
 	if err := detachHome(homes, trash, r); err != nil {
 		t.Fatal(err)
 	}
 	var moved unix.Stat_t
-	if unix.Lstat(filepath.Join(trashPath, r.Account.ID), &moved) != nil || !homeIs(moved, r) {
+	if unix.Lstat(filepath.Join(trashPath, r.Account.ID), &moved) != nil || !homeIs(moved, uint64(moved.Dev), r) {
 		t.Fatal("the home in the trash is not the recorded one")
+	}
+	if homeIs(moved, uint64(moved.Dev)+1, r) {
+		t.Fatal("a home on another disk than the homes folder counts as the recorded one")
 	}
 	if _, err := os.Lstat(r.Account.Home); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the home is still in the homes folder")

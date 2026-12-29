@@ -57,7 +57,14 @@ if ! systemctl start sifruno-broker sifruno; then
   journalctl -u sifruno-broker -u sifruno -n 30 --no-pager
   exit 1
 fi
-for _ in $(seq 60); do answers 2>/dev/null && break; sleep 1; done
+# The broker's unit is Type=simple, so "started" does not mean it answers
+# yet; a list through its socket does.
+for _ in $(seq 60); do answers 2>/dev/null && drive list >/dev/null 2>&1 && break; sleep 1; done
+if ! { answers 2>/dev/null && drive list >/dev/null; }; then
+  echo "After 60 tries the panel or the account broker still does not answer." >&2
+  journalctl -u sifruno-broker -u sifruno -n 30 --no-pager
+  exit 1
+fi
 OLD="$(version)"
 OLD_SUMS="$(sums)"
 echo "  installed: $OLD; brought: $("$NEW/bin/sifruno" --version)"

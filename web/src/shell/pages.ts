@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, Layers, ListChecks, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, ListChecks, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 // One list drives the sidebar, the command palette, the breadcrumb and the
@@ -8,7 +8,7 @@ import type { LucideIcon } from "lucide-react";
 // signed-in person's Account at its foot. testId keeps the ids the browser
 // QA scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "tour";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers";
 
 export interface Page {
   id: PageId;
@@ -24,8 +24,6 @@ export interface Page {
   customerSubtitle?: string;
   icon: LucideIcon;
   testId: string;
-  // private: local panel only. preview: the public demo only. Both: everywhere.
-  audience: "private" | "preview" | "both";
   // Where the sidebar shows the page: main, the jobs list; more, folded
   // away (the older screens); account, the sidebar's foot. Without it the
   // page is reached from its parent's screen and from search only.
@@ -66,71 +64,70 @@ export const menuGroups: readonly { id: MenuGroupId; label: string }[] = [
 
 // The order here is the sidebar's order.
 export const pages: readonly Page[] = [
-  { id: "home", path: "/", label: "Home", title: "Home", subtitle: "", icon: Home, testId: "nav-overview", audience: "both", menu: "main", needs: websitesRead },
-  { id: "tour", path: "/tour", label: "Panel tour", title: "Panel tour", subtitle: "Websites, Files and Backups with sample content.", icon: Layers, testId: "nav-panel-preview", audience: "preview", menu: "main" },
-  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The websites on this server.", customerSubtitle: "Your websites on this server.", icon: Globe, testId: "nav-websites", audience: "private", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
-  { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "View and edit your website's files.", icon: Folder, testId: "nav-files", audience: "private", menu: "main", group: "hosting", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
-  { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "Create a WordPress, PHP or app website on this server.", customerSubtitle: "Create a WordPress, PHP or app website, for yourself or for one of your customers.", icon: Plus, testId: "nav-new-website", audience: "private", parent: "websites", keywords: "create add site wordpress php app joomla nextcloud" },
+  { id: "home", path: "/", label: "Home", title: "Home", subtitle: "", icon: Home, testId: "nav-overview", menu: "main", needs: websitesRead },
+  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The websites on this server.", customerSubtitle: "Your websites on this server.", icon: Globe, testId: "nav-websites", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
+  { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "View and edit your website's files.", icon: Folder, testId: "nav-files", menu: "main", group: "hosting", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
+  { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "Create a WordPress, PHP or app website on this server.", customerSubtitle: "Create a WordPress, PHP or app website, for yourself or for one of your customers.", icon: Plus, testId: "nav-new-website", parent: "websites", keywords: "create add site wordpress php app joomla nextcloud" },
   // The job's own heading says where it stands (creating, ready, failed), so
   // the page's title stays true in every state.
-  { id: "website-job", path: "/websites/jobs/$jobId", label: "New website", title: "New website", subtitle: "", icon: ListChecks, testId: "nav-website-job", audience: "private", parent: "websites", pattern: /^\/websites\/jobs\/[^/]+$/ },
-  { id: "move-website", path: "/websites/move", label: "Move a website here", title: "Move a website here", subtitle: "From a cPanel server, a cPanel, DirectAdmin or CyberPanel backup file, or another Linux server.", icon: ArrowRightLeft, testId: "nav-move-website", audience: "private", parent: "websites", keywords: "cpanel directadmin cyberpanel copy bring old server" },
+  { id: "website-job", path: "/websites/jobs/$jobId", label: "New website", title: "New website", subtitle: "", icon: ListChecks, testId: "nav-website-job", parent: "websites", pattern: /^\/websites\/jobs\/[^/]+$/ },
+  { id: "move-website", path: "/websites/move", label: "Move a website here", title: "Move a website here", subtitle: "From a cPanel server, a cPanel, DirectAdmin or CyberPanel backup file, or another Linux server.", icon: ArrowRightLeft, testId: "nav-move-website", parent: "websites", keywords: "cpanel directadmin cyberpanel copy bring old server" },
   // Its own heading says where the move stands; the glossary's word names it.
-  { id: "move-job", path: "/websites/move/$jobId", label: "Move", title: "Move", subtitle: "", icon: ArrowRightLeft, testId: "nav-move-job", audience: "private", parent: "websites", pattern: /^\/websites\/move\/[^/]+$/ },
+  { id: "move-job", path: "/websites/move/$jobId", label: "Move", title: "Move", subtitle: "", icon: ArrowRightLeft, testId: "nav-move-job", parent: "websites", pattern: /^\/websites\/move\/[^/]+$/ },
   // One website's page: one entry for each of its tabs.
-  { id: "website", path: "/websites/sites/$accountId", label: "Overview", title: "", subtitle: "", icon: Globe, testId: "nav-website", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+$/ },
-  { id: "site-databases", path: "/websites/sites/$accountId/databases", label: "Databases", title: "", subtitle: "", icon: Database, testId: "nav-site-databases", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/databases$/ },
-  { id: "site-backups", path: "/websites/sites/$accountId/backups", label: "Backups", title: "", subtitle: "", icon: ArchiveRestore, testId: "nav-site-backups", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/backups$/ },
-  { id: "site-domains", path: "/websites/sites/$accountId/domains", label: "Domains and SSL", title: "", subtitle: "", icon: Globe, testId: "nav-site-domains", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/domains$/ },
-  { id: "site-files", path: "/websites/sites/$accountId/files", label: "Files", title: "", subtitle: "", icon: Folder, testId: "nav-site-files", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/files$/ },
-  { id: "site-cron", path: "/websites/sites/$accountId/cron", label: "Cron jobs", title: "", subtitle: "", icon: Clock, testId: "nav-site-cron", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/cron$/ },
-  { id: "site-logs", path: "/websites/sites/$accountId/logs", label: "Logs", title: "", subtitle: "", icon: ScrollText, testId: "nav-site-logs", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/logs$/ },
+  { id: "website", path: "/websites/sites/$accountId", label: "Overview", title: "", subtitle: "", icon: Globe, testId: "nav-website", parent: "websites", pattern: /^\/websites\/sites\/[^/]+$/ },
+  { id: "site-databases", path: "/websites/sites/$accountId/databases", label: "Databases", title: "", subtitle: "", icon: Database, testId: "nav-site-databases", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/databases$/ },
+  { id: "site-backups", path: "/websites/sites/$accountId/backups", label: "Backups", title: "", subtitle: "", icon: ArchiveRestore, testId: "nav-site-backups", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/backups$/ },
+  { id: "site-domains", path: "/websites/sites/$accountId/domains", label: "Domains and SSL", title: "", subtitle: "", icon: Globe, testId: "nav-site-domains", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/domains$/ },
+  { id: "site-files", path: "/websites/sites/$accountId/files", label: "Files", title: "", subtitle: "", icon: Folder, testId: "nav-site-files", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/files$/ },
+  { id: "site-cron", path: "/websites/sites/$accountId/cron", label: "Cron jobs", title: "", subtitle: "", icon: Clock, testId: "nav-site-cron", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/cron$/ },
+  { id: "site-logs", path: "/websites/sites/$accountId/logs", label: "Logs", title: "", subtitle: "", icon: ScrollText, testId: "nav-site-logs", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/logs$/ },
   // A shell as the website's user: an admin's own (customerPage leaves it out).
-  { id: "site-terminal", path: "/websites/sites/$accountId/terminal", label: "Terminal", title: "", subtitle: "", icon: SquareTerminal, testId: "nav-site-terminal", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/terminal$/ },
-  { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", audience: "private", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
-  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "The customers you host, and the websites each one can manage.", customerSubtitle: "The customers you gave a login, and which of your websites each one can manage.", icon: Users, testId: "nav-customers", audience: "private", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
+  { id: "site-terminal", path: "/websites/sites/$accountId/terminal", label: "Terminal", title: "", subtitle: "", icon: SquareTerminal, testId: "nav-site-terminal", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/terminal$/ },
+  { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
+  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "The customers you host, and the websites each one can manage.", customerSubtitle: "The customers you gave a login, and which of your websites each one can manage.", icon: Users, testId: "nav-customers", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
   // The host's named plans, under Customers (Plans.tsx): admins only.
-  { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "The limits you give websites under one name, such as Starter.", icon: Package, testId: "nav-plans", audience: "private", parent: "customers", keywords: "hosting package packages starter" },
+  { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "The limits you give websites under one name, such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
   // Email: a website's mailboxes where the server hosts email, and where it
   // does not, what the panel does and where a customer's email lives. Admins and customers both, each with its own
   // view (Email.tsx); only a customer's menu lists it (docs/ux-workflows.md
   // plans it there), and an admin reaches it from Settings, Other settings,
   // and from search. It reads the host's contact to say who to ask.
-  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", audience: "private", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: ["GET /api/v1/host-contact", ...websitesRead, "GET /api/v1/websites/sites/{account_id}/email"] },
+  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: ["GET /api/v1/host-contact", ...websitesRead, "GET /api/v1/websites/sites/{account_id}/email"] },
   // Backup storage is the job "Backups"; its address stays under /server.
-  { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", audience: "private", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
+  { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
   // The server's health: its readings, services, storage and network. Its
   // entry sits under the Server heading, so it names the job, not the
   // server again, and the page's heading is Server health, so the menu
   // entry, the browser tab and the page agree. Other screens' "the Server
   // page" is the page under the Server heading.
-  { id: "server", path: "/server", label: "Health", title: "Server health", subtitle: "", icon: Server, testId: "nav-services", audience: "both", menu: "main", group: "server", keywords: "server services health status cpu memory uptime" },
-  { id: "storage", path: "/server/storage", label: "Storage", title: "Server health", subtitle: "", icon: HardDrive, testId: "nav-storage", audience: "both", parent: "server", keywords: "disk space usage volumes full" },
-  { id: "network", path: "/server/network", label: "Network", title: "Server health", subtitle: "", icon: Network, testId: "nav-network", audience: "both", parent: "server", keywords: "traffic bandwidth" },
+  { id: "server", path: "/server", label: "Health", title: "Server health", subtitle: "", icon: Server, testId: "nav-services", menu: "main", group: "server", keywords: "server services health status cpu memory uptime" },
+  { id: "storage", path: "/server/storage", label: "Storage", title: "Server health", subtitle: "", icon: HardDrive, testId: "nav-storage", parent: "server", keywords: "disk space usage volumes full" },
+  { id: "network", path: "/server/network", label: "Network", title: "Server health", subtitle: "", icon: Network, testId: "nav-network", parent: "server", keywords: "traffic bandwidth" },
   // An admin's other Sifruno servers. The sidebar lists it once there is one
   // (sidebarMenu); before that it is reached from Settings and from search.
-  { id: "servers", path: "/servers", label: "Servers", title: "Servers", subtitle: "This server and your other Sifruno servers, to look at.", icon: Network, testId: "nav-servers", audience: "private", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
-  { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", audience: "private", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
-  { id: "admins", path: "/security/admins", label: "Admins", title: "Admins", subtitle: "Who can do everything on this server.", icon: ShieldUser, testId: "nav-admins", audience: "private", parent: "security", keywords: "add another admin administrator team invite staff second reset remove" },
-  { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", audience: "private", parent: "security", keywords: "whmcs billing api key" },
-  { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", audience: "private", menu: "main", group: "panel", keywords: "ai spending budget limit" },
+  { id: "servers", path: "/servers", label: "Servers", title: "Servers", subtitle: "This server and your other Sifruno servers, to look at.", icon: Network, testId: "nav-servers", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
+  { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
+  { id: "admins", path: "/security/admins", label: "Admins", title: "Admins", subtitle: "Who can do everything on this server.", icon: ShieldUser, testId: "nav-admins", parent: "security", keywords: "add another admin administrator team invite staff second reset remove" },
+  { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", parent: "security", keywords: "whmcs billing api key" },
+  { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", menu: "main", group: "panel", keywords: "ai spending budget limit" },
   // Updating Sifruno itself: admins only (the server refuses customers).
-  { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "Which Sifruno this server runs, and the latest release.", icon: CircleArrowUp, testId: "nav-updates", audience: "private", menu: "main", group: "panel", keywords: "update upgrade version release new sifruno" },
-  { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "Who changed what on this panel, who signed in, and when.", icon: History, testId: "nav-trail", audience: "private", menu: "more", keywords: "audit log who changed signed in sign-ins logins ip address history changes recovery checkpoints" },
+  { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "Which Sifruno this server runs, and the latest release.", icon: CircleArrowUp, testId: "nav-updates", menu: "main", group: "panel", keywords: "update upgrade version release new sifruno" },
+  { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "Who changed what on this panel, who signed in, and when.", icon: History, testId: "nav-trail", menu: "more", keywords: "audit log who changed signed in sign-ins logins ip address history changes recovery checkpoints" },
   // The older hosting-accounts screen; it keeps the nav id the QA scripts click.
-  { id: "hosting-accounts", path: "/customers/accounts", label: "Hosting accounts", title: "Hosting accounts", subtitle: "Linux accounts on this server and their home folders.", icon: Users, testId: "nav-accounts", audience: "private", menu: "more" },
-  { id: "static-sites", path: "/websites/static", label: "Static sites (old)", title: "Static sites (old)", subtitle: "Websites made with the old static-file model.", icon: Globe, testId: "nav-static-sites", audience: "private", menu: "more" },
+  { id: "hosting-accounts", path: "/customers/accounts", label: "Hosting accounts", title: "Hosting accounts", subtitle: "Linux accounts on this server and their home folders.", icon: Users, testId: "nav-accounts", menu: "more" },
+  { id: "static-sites", path: "/websites/static", label: "Static sites (old)", title: "Static sites (old)", subtitle: "Websites made with the old static-file model.", icon: Globe, testId: "nav-static-sites", menu: "more" },
   // The old static sites' file screen, opened from Static sites (old) only.
-  { id: "static-files", path: "/websites/static/files", label: "Static site files (old)", title: "Static site files (old)", subtitle: "Files of the websites made with the old static-file model.", icon: Folder, testId: "nav-static-files", audience: "private", parent: "static-sites", pattern: /^\/websites\/static\/files$/ },
+  { id: "static-files", path: "/websites/static/files", label: "Static site files (old)", title: "Static site files (old)", subtitle: "Files of the websites made with the old static-file model.", icon: Folder, testId: "nav-static-files", parent: "static-sites", pattern: /^\/websites\/static\/files$/ },
   // The old static sites' ZIP backups; each website's own backups are its Backups tab.
-  { id: "backups", path: "/websites/backups", label: "Static site backups (old)", title: "Static site backups (old)", subtitle: "ZIP backups of the websites made with the old static-file model.", icon: Archive, testId: "nav-backups", audience: "private", menu: "more" },
+  { id: "backups", path: "/websites/backups", label: "Static site backups (old)", title: "Static site backups (old)", subtitle: "ZIP backups of the websites made with the old static-file model.", icon: Archive, testId: "nav-backups", menu: "more" },
   // The signed-in person's own login: its password and authenticator app,
   // and for a customer the websites it manages. Admins and customers both.
-  { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "Your password, authenticator app and passkeys.", customerSubtitle: "Your password, authenticator app, passkeys and where you are signed in.", icon: UserRound, testId: "nav-account", audience: "private", menu: "account", keywords: "password authenticator passkey profile", needs: ["GET /api/v1/session", ...websitesRead] },
+  { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "Your password, authenticator app and passkeys.", customerSubtitle: "Your password, authenticator app, passkeys and where you are signed in.", icon: UserRound, testId: "nav-account", menu: "account", keywords: "password authenticator passkey profile", needs: ["GET /api/v1/session", ...websitesRead] },
   // Where a customer lands from its setup link. It needs no session.
-  { id: "setup", path: "/setup", label: "Set up your login", title: "Set up your login", subtitle: "Choose a password and connect an authenticator app.", icon: ShieldCheck, testId: "nav-setup", audience: "private", pattern: /^\/setup$/ },
+  { id: "setup", path: "/setup", label: "Set up your login", title: "Set up your login", subtitle: "Choose a password and connect an authenticator app.", icon: ShieldCheck, testId: "nav-setup", pattern: /^\/setup$/ },
   // Where the hosting control panel sends a customer; the one-time link is in the #.
-  { id: "sign-in", path: "/sign-in", label: "Signing in", title: "Signing you in", subtitle: "Opening your website from the control panel.", icon: ShieldCheck, testId: "nav-sign-in", audience: "private", pattern: /^\/sign-in$/ },
+  { id: "sign-in", path: "/sign-in", label: "Signing in", title: "Signing you in", subtitle: "Opening your website from the control panel.", icon: ShieldCheck, testId: "nav-sign-in", pattern: /^\/sign-in$/ },
 ];
 
 export const serverTabs: readonly PageId[] = ["server", "storage", "network"];
@@ -164,17 +161,16 @@ export function opensFor(p: Page, role: MenuRole): boolean {
 
 // makes: whether the viewer makes websites (makesWebsites in
 // lib/auth-api.ts). Without it New website is not offered.
-export function visiblePages(publicPreview: boolean, role: MenuRole = "admin", makes = role === "admin"): Page[] {
-  return pages.filter((p) => !p.pattern && (p.audience === "both" || (publicPreview ? p.audience === "preview" : p.audience === "private"))
-    && opensFor(p, role) && (p.id !== "new-website" || makes));
+export function visiblePages(role: MenuRole = "admin", makes = role === "admin"): Page[] {
+  return pages.filter((p) => !p.pattern && opensFor(p, role) && (p.id !== "new-website" || makes));
 }
 
 // The sidebar: the jobs, the older screens folded under More, and the
 // Account entry for the foot.
 export interface Menu { main: Page[]; more: Page[]; account?: Page }
 // otherServers: whether another server is saved.
-export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin", otherServers = false): Menu {
-  const shown = visiblePages(publicPreview, role).filter((p) => (!p.menuFor || p.menuFor === (role === "admin" ? "admin" : "customer")) && (p.id !== "servers" || otherServers));
+export function sidebarMenu(role: MenuRole = "admin", otherServers = false): Menu {
+  const shown = visiblePages(role).filter((p) => (!p.menuFor || p.menuFor === (role === "admin" ? "admin" : "customer")) && (p.id !== "servers" || otherServers));
   return { main: shown.filter((p) => p.menu === "main"), more: shown.filter((p) => p.menu === "more"), account: shown.find((p) => p.menu === "account") };
 }
 
@@ -182,8 +178,8 @@ export function sidebarMenu(publicPreview: boolean, role: MenuRole = "admin", ot
 // pages, in the pages' order, empty groups left out. Pages with no group
 // (Home) come first, under no heading.
 export interface MenuSection { id: MenuGroupId | "top"; label: string; pages: Page[] }
-export function sidebarSections(publicPreview: boolean, role: MenuRole = "admin", otherServers = false): MenuSection[] {
-  const main = sidebarMenu(publicPreview, role, otherServers).main;
+export function sidebarSections(role: MenuRole = "admin", otherServers = false): MenuSection[] {
+  const main = sidebarMenu(role, otherServers).main;
   if (role !== "admin") return [{ id: "top", label: "", pages: main }];
   const top: MenuSection = { id: "top", label: "", pages: main.filter((p) => !p.group) };
   const grouped = menuGroups.map((g) => ({ id: g.id, label: g.label, pages: main.filter((p) => p.group === g.id) }));
@@ -206,8 +202,8 @@ export function menuEntry(page: Page | undefined): PageId | undefined {
 // reseller's New website when it makes websites.
 export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"], customers: ["plans"], security: ["admins", "api-tokens"] };
 
-export function sidebarActions(under: Page, publicPreview: boolean, role: MenuRole = "admin", makes = role === "admin"): Page[] {
-  const shown = visiblePages(publicPreview, role, makes);
+export function sidebarActions(under: Page, role: MenuRole = "admin", makes = role === "admin"): Page[] {
+  const shown = visiblePages(role, makes);
   return (menuActions[under.id] ?? []).flatMap((id) => shown.filter((p) => p.id === id));
 }
 

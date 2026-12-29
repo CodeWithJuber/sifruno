@@ -77,6 +77,14 @@ func logRecovery(operation string, r record, step string, cause error) {
 	fmt.Fprintf(recoveryLog, "sifruno broker: recovery: operation=%s account=%s user=%s step=%q error=%q\n", operation, account, user, step, errorClass(cause))
 }
 
+// logConflictOver says that the conflict of r's account ended, so whoever
+// reads the recovery line before it knows that it is over.
+func logConflictOver(r record) {
+	recoveryLogMu.Lock()
+	defer recoveryLogMu.Unlock()
+	fmt.Fprintf(recoveryLog, "sifruno broker: recovered: operation=conflict account=%s user=%s: what only root changes is as the broker recorded it again\n", r.Account.ID, r.Account.Username)
+}
+
 // logCleanup says that a step after a finished operation failed: the
 // operation's answer stands, and what the step should have removed is left
 // for the operator. Like a recovery line it names the account's ID, a fixed

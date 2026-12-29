@@ -86,7 +86,11 @@ private group, explicit UID/GID, regular-user mode, nologin shell, locked passwo
 from a private empty skeleton. A root-only ownership marker stays in broker state,
 outside tenant-owned directories. Home/public_html mutation uses nofollow opened
 directory handles. Captured dev/inode identities are durably recorded before
-ownership changes; subsequent observation requires those exact identities.
+ownership changes. Subsequent observation requires the recorded inode, on the
+filesystem its parent folder is on now: the homes folder's for a home and its
+public_html, the markers folder's for a marker. The recorded device number is
+not compared, because the kernel may give the same disk another one at the next
+start of the server (`fileIdentity.sameObject`).
 
 Each mutation appends immutable linked intent/result audit rows with operationID,
 sequence, before/after account metadata, actor/reason, status and timestamps.
@@ -291,8 +295,15 @@ adopting the current one: `AdoptPublicHTML`
 - An earlier broker journaled a conflict for these folder changes too. Such
   a conflict still stops every mutation, as the journal says; adopting the
   account's folder ends it `reconciled`, unchanged, before the adopt, once
-  what only root controls verifies again. No other conflict is resolved
-  this way.
+  what only root controls verifies again.
+- The broker checks every other conflict again when it starts. One whose
+  account verifies in full (user and group, home, marker, password lock and
+  expiry as journaled) ends `reconciled`: nothing about the account is changed,
+  and its state and revision stay. So does the one an earlier broker recorded
+  after a restart that numbered the disks otherwise. One that still differs
+  stays, stops every mutation, and is logged with its reason
+  (`step="check again at start"`). Nothing accepts a different home or marker
+  as the account's.
 
 Portable tests use a typed fake solely for validation, serial reservation, durable
 audit and recovery logic; they cannot certify provisioning. Real shadow-utils,

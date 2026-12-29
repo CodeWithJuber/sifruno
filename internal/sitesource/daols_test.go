@@ -557,7 +557,11 @@ func TestOLSConfigCommandFindsDirectAdminFiles(t *testing.T) {
 	for i, w := range words {
 		words[i] = root + w
 	}
-	out, err := exec.Command("/bin/sh", "-c", "for f in "+strings.Join(words, " ")+"; do "+body).Output()
+	cmd := exec.Command("/bin/sh", "-c", "for f in "+strings.Join(words, " ")+"; do "+body)
+	// A shell that is bash lists a glob in its locale's order; want is in
+	// byte order.
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

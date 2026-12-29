@@ -115,7 +115,7 @@ function quickstart(target) {
   const cli = windows ? '.\\bin\\panelctl.exe' : './bin/panelctl';
   return `# Sifruno local workbench — ${target}
 
-This archive contains a CGO-free monitoring panel, CLI, read-only preview proxy and optional account broker, built for ${target}.
+This archive contains a CGO-free monitoring panel, CLI and optional account broker, built for ${target}.
 Minimum Go 1.27 OS runtime: ${minimum[os]}. CPU baseline: ${target.endsWith('amd64') ? 'GOAMD64=v1' : 'GOARM64=v8.0'}.
 Reference: ${minimumSource}
 
@@ -168,10 +168,6 @@ automatically: run ${cli} --state .state/sifruno sites list in a second terminal
 while the panel runs. The separate local website listener is 127.0.0.1:8082;
 site-<id>.localhost aliases work locally. PHP, DNS, TLS, mail, databases and
 OS-account provisioning are not supplied by this static website slice.
-Optional panelpreview requires an explicit public IP and reachable firewall;
-it permits monitoring GET/HEAD routes and excludes website/session APIs and
-private trail/budget records.
-It supplies no authentication, remote mutations or automatic firewall changes.
 The evidence fixtures are synthetic and cannot count as observed parity.
 AI budget is capped locally and all changes require approval; this workbench
 does not call a paid model or execute hosting/vendor provisioning operations.

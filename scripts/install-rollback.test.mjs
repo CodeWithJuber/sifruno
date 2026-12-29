@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { cleanBash } from "./clean-bash.mjs";
 
 // Use the Linux tools the installer requires. Rewrite only the scratch copies:
 // no environment variable can redirect a root install or restore.
@@ -77,7 +77,7 @@ esac`);
   tool("df", 'exec /usr/bin/df "$@"');
   tool("cp", 'exec /usr/bin/cp "$@"');
   function run(args, success = true) {
-    const result = spawnSync("/bin/bash", args, { cwd: root, encoding: "utf8", timeout: 15000 });
+    const result = cleanBash(args, { bash: "/bin/bash", cwd: root, encoding: "utf8", timeout: 15000 });
     const text = result.stdout + result.stderr;
     assert.ifError(result.error);
     assert.equal(result.status === 0, success, text);

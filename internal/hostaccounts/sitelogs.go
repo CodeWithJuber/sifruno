@@ -205,7 +205,10 @@ func countTraffic(st trafficState, dir logDir, now time.Time, budget int64) (tra
 	start, offset := -1, int64(0)
 	if st.Ino != 0 {
 		for i, f := range files {
-			if f.Dev == st.Dev && f.Ino == st.Ino {
+			// All of them are in one folder, so the inode says which it is;
+			// the disk's device number may be another one since the last read
+			// (fileIdentity.sameObject).
+			if f.Ino == st.Ino {
 				start, offset = i, st.Offset
 				if f.Size < offset {
 					// Truncated or replaced in place: read it again.

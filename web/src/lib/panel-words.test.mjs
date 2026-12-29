@@ -23,7 +23,7 @@ const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf
 // Hosting accounts are admin-only, under More.
 const sources = [
   "Access.tsx", "Accounts.tsx", "Admins.tsx", "ApiTokens.tsx", "BackupParts.tsx", "BackupSchedule.tsx", "BackupStorage.tsx", "Backups.tsx", "OldWebsites.tsx", "ServerCopy.tsx",
-  "Dashboard.tsx", "FileManager.tsx", "MoveFromServer.tsx", "PanelPreview.tsx", "SiteBackups.tsx", "SiteDatabases.tsx", "SiteExport.tsx",
+  "Dashboard.tsx", "FileManager.tsx", "MoveFromServer.tsx", "SiteBackups.tsx", "SiteDatabases.tsx", "SiteExport.tsx",
   "SiteFiles.tsx", "SiteTools.tsx", "WebsiteLayout.tsx", "Websites.tsx", "WebsitesPage.tsx", "account/own-sessions.tsx", "CustomerLogin.tsx",
   "lib/access-api.ts", "lib/accounts-api.ts", "lib/admins-api.ts", "lib/accounts-web-preview.ts", "lib/archiveRestore.ts", "lib/backupCopy.ts", "lib/backupSchedule.ts", "lib/customer-websites.ts",
   "lib/customers-api.ts", "lib/databases-api.ts", "lib/delete-website.ts", "lib/files-api.ts", "lib/move-queue.ts",

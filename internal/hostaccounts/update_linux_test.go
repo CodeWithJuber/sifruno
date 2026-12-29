@@ -37,10 +37,13 @@ func TestUpdateCommandsAreExact(t *testing.T) {
 }
 
 // The updater's files count only as root's private files in folders only
-// root can change: a test's scratch folder under /tmp is not one, and a
+// root can change: a folder anyone can write is not one, and a
 // state folder with no status file is no update yet.
 func TestUpdateFilesAreReadOnlyFromRootsFolder(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
 	u := &linuxUpdater{stateDir: dir}
 	if status, log, err := u.UpdateFiles(); err != nil || status != nil || log != nil {
 		t.Fatalf("%q %q %v", status, log, err)

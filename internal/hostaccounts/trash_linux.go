@@ -85,11 +85,11 @@ func trashIn(homes *os.File, create bool, owner fileOwner) (*os.File, error) {
 	return trash, nil
 }
 
-// homeIs reports whether st is r's recorded home: a directory with the
-// recorded device and inode, of the account's UID and GID. Its mode is the
-// account's own to change and is not judged.
-func homeIs(st unix.Stat_t, r record) bool {
-	return st.Mode&unix.S_IFMT == unix.S_IFDIR && uint64(st.Dev) == r.Ownership.Home.Dev && st.Ino == r.Ownership.Home.Ino && int(st.Uid) == r.Account.UID && int(st.Gid) == r.Account.GID
+// homeIs reports whether st is r's recorded home (sameObject): a directory
+// on device, the homes directory's own, of the account's UID and GID. Its
+// mode is the account's own to change and is not judged.
+func homeIs(st unix.Stat_t, device uint64, r record) bool {
+	return st.Mode&unix.S_IFMT == unix.S_IFDIR && r.Ownership.Home.sameObject(fileIdentity{uint64(st.Dev), st.Ino}, device) && int(st.Uid) == r.Account.UID && int(st.Gid) == r.Account.GID
 }
 
 // detachHome moves r's home, by its name in the homes directory homes
@@ -106,6 +106,10 @@ func detachHome(homes, trash *os.File, r record) error {
 	if !validUsername(r.Account.Username) || !idPattern.MatchString(r.Account.ID) {
 		return ErrRecovery
 	}
+	device, e := heldDevice(homes)
+	if e != nil {
+		return e
+	}
 	var st unix.Stat_t
 	switch e := unix.Fstatat(hfd, r.Account.Username, &st, unix.AT_SYMLINK_NOFOLLOW); {
 	case errors.Is(e, unix.ENOENT):
@@ -113,7 +117,7 @@ func detachHome(homes, trash *os.File, r record) error {
 	case e != nil:
 		return ErrUnavailable
 	}
-	if !homeIs(st, r) {
+	if !homeIs(st, device, r) {
 		return ErrRecovery
 	}
 	switch e := unix.Renameat2(hfd, r.Account.Username, tfd, r.Account.ID, unix.RENAME_NOREPLACE); {
@@ -123,7 +127,7 @@ func detachHome(homes, trash *os.File, r record) error {
 		return ErrUnavailable
 	}
 	var moved unix.Stat_t
-	if unix.Fstatat(tfd, r.Account.ID, &moved, unix.AT_SYMLINK_NOFOLLOW) != nil || !homeIs(moved, r) {
+	if unix.Fstatat(tfd, r.Account.ID, &moved, unix.AT_SYMLINK_NOFOLLOW) != nil || !homeIs(moved, device, r) {
 		return ErrRecovery
 	}
 	if unix.Fsync(tfd) != nil || unix.Fsync(hfd) != nil {

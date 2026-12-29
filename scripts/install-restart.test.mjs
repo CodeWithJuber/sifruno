@@ -3,11 +3,11 @@
 // function with stand-ins for systemctl, curl and the clock; nothing on this
 // machine is started or stopped, and it runs as any user.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { cleanBash } from "./clean-bash.mjs";
 
 const source = readFileSync(new URL("./install/install.sh", import.meta.url), "utf8");
 
@@ -40,7 +40,7 @@ function run({ active, needed, fails = "", socket = true }) {
       RESTART_NEEDED="$NEEDED"
       step_start`;
     const server = socket ? `python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' '${sock}'; ` : "";
-    const out = spawnSync("bash", ["-c", server + script, "test", copy], { encoding: "utf8", env: { ...process.env, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", ACTIVE: active, NEEDED: needed, FAILS: fails, LOG: log } });
+    const out = cleanBash(["-c", server + script, "test", copy], { encoding: "utf8", env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", ACTIVE: active, NEEDED: needed, FAILS: fails, LOG: log } });
     return { status: out.status, asked: readFileSync(log, "utf8").trim().split("\n").filter(Boolean), stderr: out.stderr };
   } finally {
     rmSync(dir, { recursive: true, force: true });

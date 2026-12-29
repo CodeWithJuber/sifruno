@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { cleanBash } from "./clean-bash.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const installer = at("./install/install.sh");
@@ -67,9 +68,9 @@ function sh(script, { args = [], programs = {}, dir = null, script: file = insta
       writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`);
       chmodSync(join(bin, name), 0o755);
     }
-    const result = spawnSync("bash", ["-c", `source "$INSTALLER"\n${script}`, "install-email", ...args], {
+    const result = cleanBash(["-c", `source "$INSTALLER"\n${script}`, "install-email", ...args], {
       encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: file, CASE: home, ...env },
+      env: { PATH: `${bin}:${process.env.PATH}`, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: file, CASE: home, ...env },
     });
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   };
@@ -175,10 +176,10 @@ test("install-options keeps the mail host, and an update from the panel passes b
   assert.doesNotMatch(sh("parse_args; install_options_text").stdout, /mail/);
   const written = sh('parse_args "$@"; install_options_text', { args: email }).stdout;
   assert.match(written, /\nemail=yes\nmail_host=mail\.example\.com\n$/);
-  const read = (text) => inTemp((dir) => spawnSync("bash", ["-c", [
+  const read = (text) => inTemp((dir) => cleanBash(["-c", [
     'printf \'%s\' "$1" > "$CASE/install-options"', 'OPTIONS="$CASE/install-options"', "INSTALL_OPTIONS=()", readOptions, "read_options",
     "printf '%s\\n' \"${INSTALL_OPTIONS[*]}\"",
-  ].join("\n"), "read-options", text], { encoding: "utf8", env: { ...process.env, CASE: dir } }));
+  ].join("\n"), "read-options", text], { encoding: "utf8", env: { CASE: dir } }));
   assert.equal(read(written).stdout, "--email --mail-host mail.example.com\n");
   const no = read("email=no\n");
   assert.equal(no.status, 1);
@@ -701,7 +702,7 @@ test("the nightly helper keeps one finished copy before the next, and closes the
     let text = readFileSync(backupsProgram, "utf8");
     for (const [name, body] of Object.entries(programs)) text = text.replace("set -euo pipefail\n", `set -euo pipefail\n${name}() { ${body}; }\n`);
     writeFileSync(join(dir, "bin/helper"), text);
-    return spawnSync("bash", [join(dir, "bin/helper"), data, backups], { encoding: "utf8" });
+    return cleanBash([join(dir, "bin/helper"), data, backups], { encoding: "utf8" });
   };
   const roomy = { df: "printf 'h\\nx 1 1 900000 1%% /\\n'" };
   const ok = run(roomy);

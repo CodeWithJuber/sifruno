@@ -52,7 +52,10 @@ func checkApp(field string, a *App) error {
 // OpenLiteSpeed adds the visitor's address to X-Forwarded-For, after whatever
 // the visitor wrote there. The app would have to know which one is true, so
 // what the visitor sent goes first. On a WebSocket these lines do not run:
-// there the last address is the true one.
+// there the last address is the true one. What address that is, OpenLiteSpeed
+// decided before: the connection's own, or the one named by a proxy it
+// trusts, Cloudflare or the ones in the server's own configuration, but not
+// by the server itself (renderServer).
 func renderApp(b *bytes.Buffer, a *App) {
 	name := NamePrefix + a.Name
 	b.WriteString("\nextprocessor " + name + " {\n")

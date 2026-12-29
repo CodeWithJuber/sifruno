@@ -54,15 +54,8 @@ const panelOrigins = new Set([origin, ...(httpsOrigin ? [new URL(httpsOrigin).or
 const websiteRead = (url) => { try { const u = new URL(url); return panelOrigins.has(u.origin) && u.pathname.startsWith("/api/v1/websites/"); } catch { return false; } };
 const noAccountService = new Set();
 const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), ...(remoteHost ? { args: [`--host-resolver-rules=MAP ${remoteHost} 127.0.0.1`] } : {}) });
-async function context(viewport, preview = false, options = {}) {
+async function context(viewport, options = {}) {
   const ctx = await browser.newContext({ viewport, ...options });
-  if (preview) {
-    await ctx.route((url) => url.origin === origin && !url.pathname.startsWith("/api/") && !url.pathname.includes("."), async (route) => {
-      const response = await route.fetch();
-      const body = (await response.text()).replace("<head>", '<head><meta name="sifruno-public-preview" content="true">');
-      await route.fulfill({ response, body });
-    });
-  }
   const page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("response", (r) => { if (r.status() === 503 && websiteRead(r.url())) noAccountService.add(`${r.request().method()} ${new URL(r.url()).pathname}`); });
@@ -172,8 +165,10 @@ try {
   await page.screenshot({ path: join(outDir, "1440-light-home.png") });
   await page.getByTestId("nav-websites").click();
   check("Websites menu item opens /websites", path(page) === "/websites", path(page));
-  const why = await page.getByText("WordPress websites are not set up on this server. The panel needs the account service").first().waitFor({ timeout: 15000 }).then(() => true, () => false);
-  check("without the account service, Websites says why it cannot list the websites", why);
+  const problem = page.getByTestId("websites-problem");
+  const said = await problem.waitFor({ timeout: 15000 }).then(() => problem.innerText(), () => "");
+  check("without the account service, Websites says why it cannot list the websites",
+    said.includes("Your websites could not be loaded.") && said.includes("Websites are not set up on this server, so the panel cannot show or change them."), said.replace(/\s+/g, " ") || "no problem shown");
 
   // Create a static site so the Files handoff has something to carry. Static
   // sites live at /websites/static since Websites lists the WordPress sites.
@@ -236,8 +231,12 @@ try {
 
   await page.goto(origin + "/activity");
   await page.getByRole("heading", { name: "Activity", level: 1 }).waitFor();
+  // Wait for the terminals' answer too: leaving sooner drops it on a fast
+  // computer, and the list of 503s at the end would depend on the speed.
+  const terminals = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/websites/terminals");
   await page.goto(origin + "/settings");
   await page.getByRole("heading", { name: "AI spending" }).waitFor();
+  await terminals;
   check("Activity and Settings pages load", true);
 
   await page.goto(origin + "/websites/static");
@@ -252,7 +251,7 @@ try {
 
   // Phone width, signed in as the same admin: since 4fa1858 a browser that is
   // not signed in sees only the sign-in form.
-  const phone = await context({ width: 390, height: 844 }, false, { storageState: signedIn });
+  const phone = await context({ width: 390, height: 844 }, { storageState: signedIn });
   await phone.page.goto(origin + "/websites/files");
   await phone.page.getByRole("heading", { name: "Files", level: 1 }).waitFor();
   check("no horizontal overflow at 390", await noOverflow(phone.page));
@@ -277,20 +276,6 @@ try {
   await phone.page.screenshot({ path: join(outDir, "390-light-home.png"), fullPage: false });
   await phone.ctx.close();
 
-  // Public preview: private pages are neither listed nor reachable.
-  const pub = await context({ width: 1440, height: 900 }, true);
-  const privateCalls = [];
-  pub.page.on("request", (r) => { const p = new URL(r.url()).pathname; if (/^\/api\/v1\/(session|sites|accounts|trail|budget|operator)/.test(p)) privateCalls.push(p); });
-  await pub.page.goto(origin + "/");
-  await pub.page.getByTestId("server-overview").waitFor();
-  check("preview hides private menu items", (await pub.page.getByTestId("nav-websites").count()) === 0 && (await pub.page.getByTestId("nav-accounts").count()) === 0);
-  check("preview shows the panel tour", (await pub.page.getByTestId("nav-panel-preview").count()) === 1);
-  await pub.page.goto(origin + "/websites/files");
-  await pub.page.waitForURL(origin + "/");
-  check("preview redirects private URLs to Home", path(pub.page) === "/");
-  check("preview makes no private API calls", privateCalls.length === 0, privateCalls.join(","));
-  await pub.ctx.close();
-
   if (httpsOrigin) {
     // The panel beyond loopback, as another machine sees it.
     const { port } = new URL(httpsOrigin);
@@ -299,7 +284,7 @@ try {
       socket.on("error", reject);
     });
     check("the HTTPS listener serves the certificate whose fingerprint the panel printed", served === expectedFingerprint, `${served} vs ${expectedFingerprint}`);
-    const net = await context({ width: 1440, height: 900 }, false, { ignoreHTTPSErrors: true });
+    const net = await context({ width: 1440, height: 900 }, { ignoreHTTPSErrors: true });
     await net.page.goto(httpsOrigin + "/");
     await net.page.getByTestId("admin-sign-in").waitFor();
     check("over HTTPS even Home asks for sign-in first", (await net.page.getByTestId("server-overview").count()) === 0);
@@ -361,7 +346,7 @@ try {
 }
 const refused = [...noAccountService].sort();
 check("the only 503s are the website reads a panel without the account service refuses", refused.includes("GET /api/v1/websites/sites")
-  && refused.every((r) => ["GET /api/v1/websites/backup-storage", "GET /api/v1/websites/jobs", "GET /api/v1/websites/sites"].includes(r)), refused.join(", "));
+  && refused.every((r) => ["GET /api/v1/websites/backup-storage", "GET /api/v1/websites/jobs", "GET /api/v1/websites/sites", "GET /api/v1/websites/terminals"].includes(r)), refused.join(", "));
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
 const passed = checks.filter((c) => c.ok).length;
 writeFileSync(join(outDir, "report.json"), JSON.stringify({ origin, passed, failed: checks.length - passed, checks }, null, 2) + "\n");

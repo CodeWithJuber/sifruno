@@ -113,7 +113,7 @@ const logins = [
   { username: "bob", websites: [] },
 ];
 const adminGroups = (query, customers = logins) => paletteFor(query, customers);
-const paletteFor = (query, customers) => palette.paletteGroups({ pages: pages.visiblePages(false, "admin"), placeLabel: (p) => pages.pagePlace(p, "admin"),
+const paletteFor = (query, customers) => palette.paletteGroups({ pages: pages.visiblePages("admin"), placeLabel: (p) => pages.pagePlace(p, "admin"),
   admin: true, signedIn: true, theme: "light", websites: [bakery, shop], services: [], query, customers });
 const customersOf = (groups) => groups.find((g) => g.value === "Customers")?.items ?? [];
 
@@ -143,7 +143,7 @@ test("the Customers group comes after Websites, waits for something typed, and i
   // Not read (left out, or failed): search still finds pages and websites.
   assert.deepEqual(paletteFor("shop", undefined).map((g) => g.value), ["Actions", "Websites", "Pages"]);
   assert.ok(paletteFor("backups", undefined).find((g) => g.value === "Pages").items.some((c) => c.to === "/server/backups"));
-  const customerGroups = palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), placeLabel: (p) => pages.pagePlace(p, "customer"),
+  const customerGroups = palette.paletteGroups({ pages: pages.visiblePages("customer"), placeLabel: (p) => pages.pagePlace(p, "customer"),
     admin: false, signedIn: true, theme: "light", websites: [bakery], services: [], query: "alice", customers: logins });
   assert.ok(!customerGroups.some((g) => g.value === "Customers"));
   // At most customerLimit, by username.

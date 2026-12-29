@@ -68,9 +68,9 @@ test("moving to a section: at once for a reader who asked for less motion", () =
 // As the command palette shows them (CommandPalette.tsx): the groups in
 // order, each item kept when paletteMatch matches; Enter opens the first.
 const firstFor = (input, query) => palette.paletteGroups({ ...input, query }).flatMap((g) => g.items).find((c) => palette.paletteMatch(c.search, query));
-const admin = { pages: pages.visiblePages(false, "admin"), placeLabel: (p) => pages.pagePlace(p, "admin"), admin: true, signedIn: true, theme: "light", websites: [], services: [] };
+const admin = { pages: pages.visiblePages("admin"), placeLabel: (p) => pages.pagePlace(p, "admin"), admin: true, signedIn: true, theme: "light", websites: [], services: [] };
 // A customer's login and an admin viewing as one: the shell gives both the customer's menu.
-const customer = { pages: pages.visiblePages(false, "customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "light", websites: [], services: [] };
+const customer = { pages: pages.visiblePages("customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "light", websites: [], services: [] };
 
 test("Ctrl+K: an admin finds each section by its words, and Enter opens Settings there", () => {
   for (const [query, section] of [["Alerts", "alerts"], ["Webhook", "alerts"], ["Your business", "your-business"], ["Support email", "your-business"], ["AI spending", "ai-spending"],

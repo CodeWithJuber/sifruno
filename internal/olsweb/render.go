@@ -125,8 +125,8 @@ func challengeHosts(hosts []string, sites []site) []string {
 	return out
 }
 
-// renderServer writes the server-level fragment: one virtualhost block per
-// site, the challenge-only vhost for the panel's names when there are any,
+// renderServer writes the server-level fragment: whose word is taken for a
+// visitor's address, one virtualhost block per site, the challenge-only vhost for the panel's names when there are any,
 // then the listeners with their map lines. A secure listener is left out
 // while no site has its own certificate or asks for the listener's and there
 // is no webmail, because it would map nothing; it never maps the panel's
@@ -142,6 +142,11 @@ func renderServer(listeners []Listener, sites []site, challenge []string, challe
 	var b bytes.Buffer
 	b.WriteString(header)
 	b.WriteString("# Included from httpd_config.conf by: include " + pathpkg.Join(ServerRoot, ServerConfigPath) + "\n")
+	// By default OpenLiteSpeed trusts a request that comes from one of the
+	// server's own addresses to name another visitor in X-Forwarded-For. Any
+	// website's code can send such a request, and would pass every rule for
+	// addresses, of the other websites and of apps.
+	kv0(&b, "autoWhiteListLocalIps", "0")
 	for _, v := range sites {
 		enableScript, vhRoot := "1", pathpkg.Join(HomeRoot, v.Username)+"/"
 		if v.Suspended || v.App != nil {

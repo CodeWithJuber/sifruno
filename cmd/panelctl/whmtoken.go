@@ -12,8 +12,9 @@ import (
 	"sifruno/internal/whmapi"
 )
 
-// runWHMToken issues, lists and revokes WHM API tokens in the panel's
-// root-only store. The plaintext token prints exactly once at creation.
+// runWHMToken issues, lists and revokes WHM API tokens in the panel's store,
+// as root or the panel's user: the file stays the panel's either way. The
+// plaintext token prints exactly once at creation.
 func runWHMToken(args []string, state string, out, errs io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("usage: whm-token create --user USER --name NAME | list | revoke --name NAME")

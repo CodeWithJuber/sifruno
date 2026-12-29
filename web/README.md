@@ -48,7 +48,6 @@ node --test web/src/lib/*.test.mjs
 | `/settings`, `/updates`, `/activity`, `/account` | Settings, Updates, Activity and your own account |
 | `/setup`, `/sign-in` | Where a setup link and a billing system's sign-in link open |
 | `/customers/accounts`, `/websites/static`, `/websites/static/files`, `/websites/backups` | Older screens, under More |
-| `/tour` | Sample content, in the public preview only |
 
 ## Rules a change keeps
 

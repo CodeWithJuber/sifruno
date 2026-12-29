@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-29
+
+Two security fixes, and what a full test of 0.9.3 on real servers found. Update
+if your server restarted and its websites can no longer be changed: they can be
+again after this update.
+
 ### Security
 
 - **A revoked WHM API token stops working at the next request.** When root ran

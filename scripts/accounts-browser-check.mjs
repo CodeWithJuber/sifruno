@@ -22,7 +22,6 @@ const report = {
   fixture_only: true,
   main_state_mutated: false,
   linux_actions_verified: false,
-  public_preview: {},
   workflows: {},
   viewports: [],
 };
@@ -189,12 +188,7 @@ function startServer() {
       const file = resolve(dist, '.' + name);
       const rel = relative(dist, file);
       if (!rel || isAbsolute(rel) || rel.split(sep).includes('..')) { response.writeHead(404).end(); return; }
-      let bytes = await readFile(file);
-      if (name === '/index.html' && url.searchParams.get('publicPreview') === '1') {
-        let html = bytes.toString('utf8');
-        html = html.replace('</head>', '<meta name="sifruno-public-preview" content="fixture"></head>');
-        bytes = Buffer.from(html, 'utf8');
-      }
+      const bytes = await readFile(file);
       response.writeHead(200, { 'content-type': mime[extname(name).toLowerCase()] || 'application/octet-stream', 'cache-control': 'no-store', 'content-length': bytes.length });
       response.end(bytes);
     } catch {
@@ -210,7 +204,7 @@ function startServer() {
   });
 }
 
-async function contextFor(origin, state, theme, viewport, publicPreview = false) {
+async function contextFor(origin, state, theme, viewport) {
   const context = await browser.newContext({ viewport, colorScheme: theme, reducedMotion: 'reduce' });
   contexts.push(context);
   await context.addInitScript((selectedTheme) => localStorage.setItem('sifruno-theme', selectedTheme), theme);
@@ -220,10 +214,7 @@ async function contextFor(origin, state, theme, viewport, publicPreview = false)
     const url = new URL(request.url());
     if (url.origin !== origin) { health.externalBlocked++; return route.abort('blockedbyclient'); }
     const privateAccountApi = /^\/api\/v1\/(session|accounts)(\/|$)/.test(url.pathname);
-    if (privateAccountApi) {
-      health.accountCalls.push(`${request.method()} ${url.pathname}`);
-      if (publicPreview) return route.abort('blockedbyclient');
-    }
+    if (privateAccountApi) health.accountCalls.push(`${request.method()} ${url.pathname}`);
     if (url.pathname.startsWith('/api/v1/')) {
       if (url.pathname.startsWith('/api/v1/accounts') && request.method() !== 'GET' && request.method() !== 'POST') return route.abort('blockedbyclient');
       if (url.pathname.startsWith('/api/v1/session') && !['GET', 'POST'].includes(request.method())) return route.abort('blockedbyclient');
@@ -462,20 +453,6 @@ async function workflowChecks(origin) {
   await stale.context.close();
 }
 
-async function publicPreviewCheck(origin) {
-  phase = 'public-preview-exclusion';
-  const state = createScenario('populated');
-  const run = await contextFor(origin, state, 'light', { width: 1440, height: 1000 }, true);
-  await run.page.goto(`${origin}/?publicPreview=1`);
-  await run.page.getByTestId('server-overview').waitFor();
-  check(await run.page.getByTestId('nav-accounts').count() === 0, 'public_accounts_nav_visible');
-  check(run.health.accountCalls.length === 0, 'public_private_api_requested');
-  await screenshot(run.page, '1440-light-public-preview.png');
-  healthy(run.health);
-  report.public_preview = { accounts_nav_absent: true, session_capability_and_account_requests: 0, screenshot: '1440-light-public-preview.png' };
-  await run.context.close();
-}
-
 async function main() {
   await makeOutputDirectory();
   const indexStat = await lstat(join(dist, 'index.html'));
@@ -490,11 +467,10 @@ async function main() {
     browser = await chromium.launch({ headless: true, env: childEnv });
     await viewports(origin);
     await workflowChecks(origin);
-    await publicPreviewCheck(origin);
     report.passed = true;
     report.screenshot_directory = relative(root, output).split(sep).join('/');
     await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
-    process.stdout.write(`${JSON.stringify({ passed: true, screenshot_directory: report.screenshot_directory, viewports: report.viewports.length, workflows: Object.keys(report.workflows), public_preview: report.public_preview })}\n`);
+    process.stdout.write(`${JSON.stringify({ passed: true, screenshot_directory: report.screenshot_directory, viewports: report.viewports.length, workflows: Object.keys(report.workflows) })}\n`);
   } finally {
     for (const context of contexts) await context.close().catch(() => {});
     if (browser) await browser.close().catch(() => {});

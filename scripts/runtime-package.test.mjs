@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {commandsForTarget, commandMetadata, executableFixup, layoutQuickstart} from './runtime-package.mjs';
 
-const base = ['sifruno', 'panelctl', 'panelpreview', 'hostbroker'];
+const base = ['sifruno', 'panelctl', 'hostbroker'];
 
 test('Linux targets include hostsetup for compilation and package metadata', () => {
   for (const target of ['linux-amd64', 'linux-arm64']) {
     assert.deepEqual(commandsForTarget(target), [...base, 'hostsetup']);
     assert.deepEqual(commandMetadata(target), {included_commands: [...base, 'hostsetup'], unavailable_commands: []});
-    assert.equal(executableFixup(target), 'If your archive extractor did not preserve executable modes, run chmod +x bin/sifruno bin/panelctl bin/panelpreview bin/hostbroker bin/hostsetup.');
+    assert.equal(executableFixup(target), 'If your archive extractor did not preserve executable modes, run chmod +x bin/sifruno bin/panelctl bin/hostbroker bin/hostsetup.');
   }
 });
 

@@ -17,7 +17,7 @@ const check = (ok, code) => { if (!ok) throw Object.assign(new Error(code), { ch
 let phase = 'prepare', browser, credential;
 const report = { schema_version:1, evidence_kind:'observed_isolated_fixture_browser_qa', checked_at:new Date().toISOString(), origin,
   fixture_only:true, main_state_mutated:false, paid_provider_calls:0, compatibility_certified:false, remote_auth_qualified:false,
-  native_os:process.platform, browser:'Isolated Playwright Chromium', passed:false, workflow:{}, viewports:[], public_preview:{}, sources:{} };
+  native_os:process.platform, browser:'Isolated Playwright Chromium', passed:false, workflow:{}, viewports:[], sources:{} };
 
 async function directory(path) {
   const parts = relative(root,path).split(sep);
@@ -67,17 +67,17 @@ async function login(page) {
   await page.getByRole('button',{name:'Sign out locally',exact:true}).waitFor();
   check(await page.evaluate(key=>!document.body.innerText.includes(key) && !Object.values(localStorage).some(v=>v.includes(key)),credential),'credential_persisted_or_displayed');
 }
-async function contextFor(viewport,theme,publicView=false) {
+async function contextFor(viewport,theme) {
   const context=await browser.newContext({viewport,colorScheme:theme,reducedMotion:'reduce'});
   await context.addInitScript(t=>localStorage.setItem('sifruno-theme',t),theme);
   const health={page_errors:0,console_errors:0,failed_requests:0,external_blocked:0,unexpected_mutations:0,private_requests:0,http_errors:[]};
   await context.route('**/*',async route=>{
     const request=route.request(),url=new URL(request.url());
-    const local=url.origin===(publicView?'http://127.0.0.1:8081':origin);
+    const local=url.origin===origin;
     const preview=url.protocol==='http:' && url.port==='8082' && /^site-[a-f0-9]{32}\.localhost$/.test(url.hostname);
     if(!local && !preview){health.external_blocked++;return route.abort('blockedbyclient');}
     if(/^\/api\/v1\/(session|sites)(\/|$)/.test(url.pathname))health.private_requests++;
-    if(!['GET','HEAD'].includes(request.method()) && (publicView || !local || !/^\/api\/v1\/(session\/(login|logout)|sites(?:\/[a-f0-9]{32}\/(?:file|state|backups|restore))?)$/.test(url.pathname))) {
+    if(!['GET','HEAD'].includes(request.method()) && (!local || !/^\/api\/v1\/(session\/(login|logout)|sites(?:\/[a-f0-9]{32}\/(?:file|state|backups|restore))?)$/.test(url.pathname))) {
       health.unexpected_mutations++;return route.abort('blockedbyclient');
     }
     return route.continue();
@@ -127,10 +127,6 @@ async function focusedVisualRun() {
     healthy(v.health); report.viewports.push({width,theme,screenshot:filename,login_screenshot:width+'-'+theme+'-login.png',overflow:false,name_utf8_bytes_bound:{denied:82,admitted:80},health:v.health});
     await v.page.getByRole('button',{name:'Sign out locally',exact:true}).click(); await v.page.getByLabel('Operator access key',{exact:true}).waitFor(); await v.context.close();
   }
-  phase='focused public privacy'; const p=await contextFor({width:1440,height:1000},'light',true);
-  await p.page.goto('http://127.0.0.1:8081'); await p.page.getByTestId('server-overview').waitFor();
-  check(await p.page.getByTestId('nav-websites').count()===0 && p.health.private_requests===0,'focused_public_exposes_sites');
-  await shot(p.page,'1440-light-public.png'); healthy(p.health); report.public_preview={websites_nav_absent:true,private_fetches:0,screenshot:'1440-light-public.png'}; await p.context.close();
 }
 
 try {
@@ -200,10 +196,6 @@ try {
     report.viewports.push({width,theme,screenshot:filename,overflow:false,health:v.health});
     await v.page.getByRole('button',{name:'Sign out locally',exact:true}).click(); await v.page.getByLabel('Operator access key',{exact:true}).waitFor(); await v.context.close();
   }
-  phase='public privacy'; const p=await contextFor({width:1440,height:1000},'light',true); await p.page.goto('http://127.0.0.1:8081'); await p.page.getByTestId('server-overview').waitFor();
-  check(await p.page.getByTestId('nav-websites').count()===0 && p.health.private_requests===0,'public_view_exposes_websites');
-  const statuses=[]; for(const path of ['/api/v1/session','/api/v1/session/login','/api/v1/sites']) { const r=await p.context.request.get('http://127.0.0.1:8081'+path,{timeout:10000,maxRedirects:0}); statuses.push(r.status()); check(r.status()===404,'public_private_route_not_404'); }
-  await shot(p.page,'1440-light-public.png'); healthy(p.health); report.public_preview={websites_nav_absent:true,private_fetches:0,private_api_statuses:statuses,screenshot:'1440-light-public.png'}; await p.context.close();
   report.passed=true;
   }
   phase='final source fingerprint';

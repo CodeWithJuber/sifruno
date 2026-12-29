@@ -1954,7 +1954,7 @@ if [ "\$1" = restart ]; then exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer
 case "\$1" in
   from-outside)
     . "${SIFRUNO_DEVVM_DIR:-$HOME/.cache/sifruno-devvm}/ports"
-    exec curl -sk --noproxy '*' --max-time 60 --resolve "\$2:\$HTTPS_PORT:127.0.0.1" -H "Host: \$2" -H "\$4" "https://\$2:\$HTTPS_PORT\$3" ;;
+    exec curl -sk --noproxy '*' --max-time 60 --resolve "\$2:\$HTTPS_PORT:127.0.0.1" -H "Host: \$2" \${4:+-H "\$4"} "https://\$2:\$HTTPS_PORT\$3" ;;
   reboot)
     before="\$("$HERE/vm.sh" ssh cat /proc/sys/kernel/random/boot_id)"
     "$HERE/vm.sh" ssh systemctl reboot 2>/dev/null

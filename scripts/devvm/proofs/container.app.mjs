@@ -11,7 +11,7 @@ const reaches = async (url) => { try { return `HTTP ${(await fetch(url, { signal
 
 const started = String(Date.now());
 const server = createServer(async (req, res) => {
-  const said = { app: "node " + process.version, version: process.env.APP_VERSION ?? "", started, path: req.url, "x-forwarded-for": req.headers["x-forwarded-for"] ?? "", "x-forwarded-proto": req.headers["x-forwarded-proto"] ?? "" };
+  const said = { app: "node " + process.version, version: process.env.APP_VERSION ?? "", started, path: req.url, "x-forwarded-for": req.headers["x-forwarded-for"] ?? "", "x-real-ip": req.headers["x-real-ip"] ?? "", "cf-connecting-ip": req.headers["cf-connecting-ip"] ?? "", "x-forwarded-proto": req.headers["x-forwarded-proto"] ?? "" };
   if (req.url === "/log") console.log("a line the proof asked for");
   if (req.url === "/exit") { res.end("ending"); setTimeout(() => process.exit(7), 200); return; }
   if (req.url === "/look") {

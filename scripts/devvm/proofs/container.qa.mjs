@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
@@ -284,9 +285,28 @@ try {
   const upload = json(inGuest("upload", `https://${domain}/upload`, "100"));
   check("100 MB go up", upload.bytes === 100_000_000, JSON.stringify(upload).slice(0, 200));
   // From outside the VM: its own requests carry no address of a visitor.
-  // A visitor's own X-Forwarded-For must not reach the app.
+  // A visitor's own X-Forwarded-For must not reach the app. The address to
+  // expect is the one the web server logs for a request without a claim:
+  // what it is depends on how this computer reaches the server.
+  const mark = `/who-${randomBytes(6).toString("hex")}`;
+  inGuest("from-outside", domain, mark);
+  const seen = inGuest("client", site.account_id, mark).trim();
+  check("the web server's access log names this computer's address", isIP(seen) !== 0 && !/^(127\.|::1$)/.test(seen), seen || "nothing logged");
   const visitor = json(inGuest("from-outside", domain, "/who", "X-Forwarded-For: 192.0.2.66"));
-  check("the app gets the visitor's address, and not the one the visitor claims", visitor["x-forwarded-for"] === "10.0.2.2", visitor["x-forwarded-for"]);
+  check("the app gets the visitor's address, and not the one the visitor claims", visitor["x-forwarded-for"] === seen, `the app got ${visitor["x-forwarded-for"]}, the server saw ${seen}`);
+  // Nor from the server itself, where another website's program could claim
+  // to be anybody. CF-Connecting-IP goes through as it was sent, as any
+  // header the server does not write (docs/installation.md says so); it must
+  // not change the ones an app may trust.
+  const claims = { "X-Forwarded-For": "192.0.2.66", "X-Real-IP": "192.0.2.67", "CF-Connecting-IP": "192.0.2.68" };
+  for (const version of ["1.1", "2"]) for (const [header, address] of Object.entries(claims)) {
+    const out = ask(`https://${domain}/claim`, version === "2" ? "--http2" : "--http1.1", "-H", `${header}: ${address}`);
+    const got = json(out);
+    const given = Object.fromEntries(["x-forwarded-for", "x-real-ip"].map((h) => [h, got[h]]));
+    check(`a made-up ${header} sent on the server itself names no other visitor to the app, over HTTP/${version}`,
+      got.path === "/claim" && out.trimEnd().endsWith(`http/${version}`) && /^(127\.0\.0\.1|::1)$/.test(given["x-forwarded-for"]) && given["x-real-ip"] === "",
+      `the app got ${JSON.stringify(given)}; ${out.trimEnd().slice(-60)}`);
+  }
   const www = `www.${domain}`, sitePath = `/api/v1/websites/sites/${site.account_id}`;
   const added = await admin.call("POST", `${sitePath}/domain-add`, { domain: www, expected_revision: (await admin.call("GET", sitePath)).value.revision });
   check("another domain of the website shows the app too, and the first one goes on", added.status === 200 && (await serves(`http://${www}/`, /"app":"node/)).ok && (await serves(`https://${domain}/`, /"app":"node/)).ok, `${added.status} ${added.value.error ?? ""}`);

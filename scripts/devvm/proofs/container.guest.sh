@@ -5,6 +5,7 @@
 #   container.guest.sh cert ACCOUNT NAME...     a certificate for the names, from a CA
 #                                               made here and thrown away
 #   container.guest.sh ask URL [CURL OPTION]... a request from the server itself
+#   container.guest.sh client ACCOUNT PATH      the address the web server logged for PATH
 #   container.guest.sh upload URL MEGABYTES     post that much
 #   container.guest.sh websocket HOST           say hello over wss:// and print the answer
 #   container.guest.sh look UID                 who runs the app, and what the server has of it
@@ -58,7 +59,17 @@ case "${1:-}" in
     url="$2"
     shift 2
     # No answer is an answer here: it prints status 000.
-    one "$(host_of "$url")" -w '\nstatus %{http_code} %{redirect_url}\n' "$@" "$url" || true
+    one "$(host_of "$url")" -w '\nstatus %{http_code} %{redirect_url} http/%{http_version}\n' "$@" "$url" || true
+    ;;
+  client)
+    log="$LSWS/logs/sifruno/u${2:0:31}/access.log"
+    line=""
+    for _ in $(seq 1 60); do
+      line="$(grep -F " $3 " "$log" 2>/dev/null | tail -n 1)"
+      [ -n "$line" ] && break
+      sleep 1
+    done
+    awk '{gsub(/"/, "", $1); print $1}' <<<"$line"
     ;;
   upload) head -c "$(($3 * 1000000))" /dev/zero | one "$(host_of "$2")" -w '\nstatus %{http_code}\n' -X POST -H 'Content-Type: application/octet-stream' -T - "$2" ;;
   websocket)
@@ -227,7 +238,7 @@ PY
     echo "processes $(pgrep -u "$uid" | wc -l), the app's $(cat /sys/fs/cgroup/user.slice/"user-$uid.slice"/sifruno-app*/cgroup.procs 2>/dev/null | wc -l), units $(systemctl list-units --all --no-legend "sifruno-app*$uid*" | wc -l), unit files $(find /etc/systemd/system -name "sifruno-app*$uid*" | wc -l), mounts $(grep -c "sifruno-app-$uid\|/\.sifruno-container/" /proc/mounts), in /run $(find /run -maxdepth 2 \( -path "/run/sifruno-apps/$uid.sock" -o -path "/run/sifruno-app-$uid" \) | wc -l), records $(find "$APPS" -type f | wc -l), shared memory $(find /dev/shm -name 'libpod*' | wc -l), files of its number $(find / -xdev -uid "$uid" -not -path '/proc/*' -not -path '/var/lsns/*' 2>/dev/null | wc -l) and in /home $(find /home -uid "$uid" -path '*/.sifruno-container*' 2>/dev/null | wc -l)"
     ;;
   *)
-    echo "usage: container.guest.sh start | cert ACCOUNT NAME... | ask URL | upload URL MEGABYTES | websocket HOST | look UID | secret UID DIR | targets ACCOUNT UID USER PORT NEIGHBOUR-UID NEIGHBOUR-DOMAIN | try-page ACCOUNT UID | kill UID | hold UID | left UID" >&2
+    echo "usage: container.guest.sh start | cert ACCOUNT NAME... | ask URL | client ACCOUNT PATH | upload URL MEGABYTES | websocket HOST | look UID | secret UID DIR | targets ACCOUNT UID USER PORT NEIGHBOUR-UID NEIGHBOUR-DOMAIN | try-page ACCOUNT UID | kill UID | hold UID | left UID" >&2
     exit 2
     ;;
 esac

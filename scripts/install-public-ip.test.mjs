@@ -26,12 +26,12 @@
 // installer's real main, with the release check and every step replaced by
 // a marker, to show it stops before any of them.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { cleanBash } from "./clean-bash.mjs";
 
 const installer = fileURLToPath(new URL("./install/install.sh", import.meta.url));
 const source = readFileSync(installer, "utf8");
@@ -41,7 +41,7 @@ const getSource = readFileSync(fileURLToPath(new URL("./install/get.sh", import.
 // The tools the sourced functions run besides `ip` (HERE and STAMP at the
 // top of install.sh, find_public_ip's sed, usage's here-document), found on
 // this machine's PATH once, so a case can run with a PATH that has no `ip`.
-const where = (tool) => spawnSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+const where = (tool) => cleanBash(["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
 const bash = where("bash");
 const tools = Object.fromEntries(["dirname", "date", "sed", "cat"].map((tool) => [tool, where(tool)]));
 for (const [tool, path] of Object.entries({ bash, ...tools })) assert.ok(path.startsWith("/"), `${tool} is on PATH`);
@@ -87,9 +87,10 @@ function run(ip, args = []) {
       "printf 'REFUSALS=%s\\n' \"$REFUSALS\"",
       "print_public_ip",
     ].join("\n");
-    const result = spawnSync(bash, ["-c", script, "install-public-ip", installer, ...args], {
+    const result = cleanBash(["-c", script, "install-public-ip", installer, ...args], {
+      bash,
       encoding: "utf8",
-      env: { ...process.env, PATH: c.path, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" },
+      env: { PATH: c.path, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" },
     });
     return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls: c.calls() };
   } finally {
@@ -121,9 +122,10 @@ function runMain(ip, { lead = "", args = '"$@"', argv = [], env = {} } = {}) {
       "while read -r _ _ f; do case \"$f\" in step_*) eval \"$f() { mark $f; }\" ;; esac; done < <(declare -F)",
       `main ${args}`,
     ].join("\n");
-    const result = spawnSync(bash, ["-c", script, "install-main", ...argv], {
+    const result = cleanBash(["-c", script, "install-main", ...argv], {
+      bash,
       encoding: "utf8",
-      env: { ...process.env, ...env, PATH: c.path, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: installer, CASE: c.dir },
+      env: { ...env, PATH: c.path, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: installer, CASE: c.dir },
     });
     return { status: result.status, stdout: result.stdout, stderr: result.stderr, calls: c.calls(), marks: c.marks() };
   } finally {
@@ -270,7 +272,7 @@ test("a public IPv4 --public-ip is taken as it is", () => {
 test("the usage says --public-ip is this server's public IPv4 address and an IPv6 one is refused", () => {
   const c = caseDir(null);
   try {
-    const out = spawnSync(bash, ["-c", 'source "$1"; usage', "usage", installer], { encoding: "utf8", env: { ...process.env, PATH: c.path, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" } });
+    const out = cleanBash(["-c", 'source "$1"; usage', "usage", installer], { bash, encoding: "utf8", env: { PATH: c.path, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" } });
     assert.equal(out.status, 0, out.stderr);
     const text = out.stdout.replace(/\s+/g, " ");
     assert.match(text, /--public-ip ADDR this server's public IPv4 address\. DNS records the panel writes point at it/);

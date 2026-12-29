@@ -4,12 +4,12 @@
 // Nothing is installed; it runs as any user. A server installed without the
 // option gets no Podman, and an update from the panel keeps what was chosen.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { cleanBash } from "./clean-bash.mjs";
 
 const installer = fileURLToPath(new URL("./install/install.sh", import.meta.url));
 const updaterSource = readFileSync(fileURLToPath(new URL("./install/sifruno-update", import.meta.url)), "utf8");
@@ -17,9 +17,9 @@ const readOptions = /\nread_options\(\) \{\n[^]*?\n\}\n/.exec(updaterSource)?.[0
 assert.ok(readOptions, "sifruno-update has read_options");
 
 function sh(script, ...args) {
-  const result = spawnSync("bash", ["-c", `source "$INSTALLER"\n${script}`, "install-containers", ...args], {
+  const result = cleanBash(["-c", `source "$INSTALLER"\n${script}`, "install-containers", ...args], {
     encoding: "utf8",
-    env: { ...process.env, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: installer },
+    env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: installer },
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -50,7 +50,7 @@ test("an update from the panel keeps the option", () => {
   try {
     const read = (text) => {
       writeFileSync(join(dir, "install-options"), text);
-      return spawnSync("bash", ["-c", `OPTIONS=${dir}/install-options\nINSTALL_OPTIONS=()\n${readOptions}\nread_options\nprintf '%s\\n' "\${INSTALL_OPTIONS[@]}"`], { encoding: "utf8" });
+      return cleanBash(["-c", `OPTIONS=${dir}/install-options\nINSTALL_OPTIONS=()\n${readOptions}\nread_options\nprintf '%s\\n' "\${INSTALL_OPTIONS[@]}"`], { encoding: "utf8" });
     };
     assert.equal(read(written).stdout, "--containers\n");
     const other = read("containers=no\n");

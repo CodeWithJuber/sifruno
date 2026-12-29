@@ -8,12 +8,12 @@
 // so main does not run by itself) in a copy whose OpenLiteSpeed folder is
 // the case's own. Nothing is installed; it runs as any user.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { cleanBash } from "./clean-bash.mjs";
 
 const source = readFileSync(fileURLToPath(new URL("./install/install.sh", import.meta.url)), "utf8");
 
@@ -26,9 +26,9 @@ function sh(config, script) {
     writeFileSync(copy, placed);
     mkdirSync(join(dir, "lsws", "conf"), { recursive: true });
     if (config !== null) writeFileSync(join(dir, "lsws", "conf", "httpd_config.conf"), config);
-    const result = spawnSync("bash", ["-c", `source "$1"\n${script}`, "web-user", copy], {
+    const result = cleanBash(["-c", `source "$1"\n${script}`, "web-user", copy], {
       encoding: "utf8",
-      env: { ...process.env, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" },
+      env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" },
     });
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   } finally {

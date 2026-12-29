@@ -5,12 +5,12 @@
 // Roundcube's, so nothing is downloaded. Webmail's PHP has its own tests in
 // install-webmail-php.test.mjs.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { cleanBash } from "./clean-bash.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const own = at("./install/webmail");
@@ -33,8 +33,8 @@ function temp() {
 // The installer with its functions only; text: a changed copy of it.
 function sh(script, { args = [], dir = temp(), text = source } = {}) {
   write(join(dir, "install.sh"), text);
-  const { status, stdout, stderr } = spawnSync("bash", ["-c", `source "$CASE/install.sh"\n${script}`, "install-webmail", ...args], {
-    encoding: "utf8", env: { ...process.env, SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", CASE: dir },
+  const { status, stdout, stderr } = cleanBash(["-c", `source "$CASE/install.sh"\n${script}`, "install-webmail", ...args], {
+    encoding: "utf8", env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", CASE: dir },
   });
   return { status, stdout, stderr };
 }
@@ -89,7 +89,7 @@ test("a version is newer by its numbers, not by its letters", () => {
 
 // ---- files and database: a server in a folder
 
-const sums = (dir, script) => spawnSync("bash", ["-c", script], { cwd: dir, encoding: "utf8" }).stdout.trim();
+const sums = (dir, script) => cleanBash(["-c", script], { cwd: dir, encoding: "utf8" }).stdout.trim();
 
 // A folder with the installer, a small "Roundcube 1.7.7" to download, and a
 // php that keeps its database's schema in a file. fail: its upgrade fails.

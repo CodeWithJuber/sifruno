@@ -1,0 +1,43 @@
+# The certificate of a website that gets more domains
+# 2026-12-29T13:56:35Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  SELinux Enforcing
+
+## 1. A website
+PASS  the broker runs
+PASS  Pebble serves its directory
+PASS  the panel starts
+PASS  a website is made
+PASS  it answers over https, with the certificate the panel asked for
+17645
+17645
+17645
+PASS  the panel starts again
+PASS  the admin signs in
+
+## 2. A third domain while the second one's certificate is made
+PASS  the second domain is added
+PASS  its certificate is being made
+PASS  the third domain is added
+PASS  that changed the website
+PASS  while the certificate was still being made
+PASS  the certificate is installed all the same
+PASS  https on cert552595.proof.test
+PASS  https on second-cert552595.proof.test
+  the certificate names: cert552595.proof.test second-cert552595.proof.test
+PASS  the third domain is not on it yet
+PASS  it answers over http meanwhile
+PASS  the log says when the panel asks for it
+    acme: cert552595.proof.test, second-cert552595.proof.test (account e5ed277545892e15eee38c5905761408): certificate installed, valid until 2027-03-29
+    acme: cert552595.proof.test, second-cert552595.proof.test, third-cert552595.proof.test (account e5ed277545892e15eee38c5905761408): no certificate asked for: the last attempt was at 2026-12-29T13:58:14Z; the renewal check asks again from 2026-12-29T14:58:14Z
+
+## 3. An hour later
+  13:58:55Z: the panel asks again from 2026-12-29T14:58:14Z, in 59 minutes
+PASS  that is within the hour
+PASS  a minute before, the third domain has none
+PASS  within three minutes of that time it has
+  14:59:41Z: the certificate names: cert552595.proof.test second-cert552595.proof.test third-cert552595.proof.test
+PASS  the other two still work
+    acme: cert552595.proof.test, second-cert552595.proof.test (account e5ed277545892e15eee38c5905761408): certificate installed, valid until 2027-03-29
+    acme: cert552595.proof.test, second-cert552595.proof.test, third-cert552595.proof.test (account e5ed277545892e15eee38c5905761408): no certificate asked for: the last attempt was at 2026-12-29T13:58:14Z; the renewal check asks again from 2026-12-29T14:58:14Z
+    acme: cert552595.proof.test, second-cert552595.proof.test, third-cert552595.proof.test (account e5ed277545892e15eee38c5905761408): certificate installed, valid until 2027-03-29
+
+RESULT: all checks passed

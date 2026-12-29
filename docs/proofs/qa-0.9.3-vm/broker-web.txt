@@ -1,0 +1,55 @@
+# Broker web operation: access, quota and an OpenLiteSpeed vhost from a typed request
+# 2026-12-29T14:05:26Z  openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64
+# site user web53126, domain web53126.proof.test
+
+## 1. The broker runs with the web operation on
+PASS  the broker started with --web-user lswrkr
+
+## 2. An account and a page in its public_html
+PASS  the site user wrote index.php
+
+## 3. The web operation puts the site live
+  took 5 s
+PASS  the result records PHP 8.3 and a 200 MiB quota
+PASS  OpenLiteSpeed's user may traverse the home (ACL u:994:--x)
+PASS  OpenLiteSpeed's user may read public_html (ACL u:994:r-x)
+PASS  the home and public_html keep mode 0750
+PASS  a 200 MiB hard quota is set
+PASS  the broker wrote the vhost config (0600)
+PASS  the server fragment names the vhost
+PASS  the page is served for web53126.proof.test, PHP running as web53126
+PASS  /.htaccess is denied (403)
+PASS  /.git/config is denied (403)
+PASS  OpenLiteSpeed is still running after the graceful reload
+
+## 4. A PHP version that is not installed changes nothing
+PASS  there is a PHP version this server does not have (8.2)
+  broker answered: broker refused: php version not installed
+PASS  the broker refused a site for a PHP that is not installed, and said so
+PASS  the config files are byte for byte unchanged
+PASS  the account revision did not move
+PASS  the site still serves
+
+## 5. A tenant's symlink cannot redirect the access grant
+  === RUN   TestRootOnlyWebAccessFollowsNoLink
+  --- PASS: TestRootOnlyWebAccessFollowsNoLink (0.02s)
+PASS  the grant writes the ACLs, then refuses a symlinked or replaced public_html and leaves the target without an ACL
+
+## 6. What OpenLiteSpeed reports when a tenant breaks its own site
+  openlitespeed -t exited 1; new lines after the tenant moved public_html:
+    [WARN] [config:server:vhosts:vhost:sifruno-u972335f6b7ab6223f34a82308075cff] configuration failed!
+    [WARN] Path for document root is not accessible: /home/brk53126/public_html/
+PASS  the broker's config test passes this output for another account's change
+PASS  it passes it when that change rewrote the broken vhost: only the missing document root is excused
+PASS  it fails the same output for a change to the broken site itself
+
+## 7. Deleting the account takes the site out first
+PASS  the vhost config is gone
+PASS  the server fragment no longer names it
+PASS  the Linux user is gone
+PASS  OpenLiteSpeed is still running
+PASS  the domain no longer serves the page
+PASS  the third account's user and home are gone
+PASS  openlitespeed -t reports no error afterwards
+
+RESULT: all checks passed

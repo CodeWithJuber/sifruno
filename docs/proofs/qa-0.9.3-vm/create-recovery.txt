@@ -1,0 +1,133 @@
+# Create recovery: no killed shadow-utils, a stopped useradd finished, an unfinishable create abandoned
+# 2026-12-29T13:09:02Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  shadow-utils-4.9-17.el9.x86_64 glibc-2.34-290.el9_9.x86_64  SELinux Enforcing
+# accounts A cra49742, B crb49742, C crc49742, D crd49742, E cre49742, F crf49742, G crg49742, H crh49742, I cri49742, J crj49742, K crk49742
+
+## 1. The broker starts; nothing is unfinished
+PASS  the broker started
+PASS  no account is recovery_required
+
+## 2. groupadd waits on its lock: the broker lets it finish and logs why the create stopped
+  create of cra49742 while the lock was held answered after 17 s: broker refused: native account recovery required
+PASS  A's create ends recovery_required (groupadd could not take its lock)
+  broker log since the create:
+    sifruno broker: recovery: operation=create account=1c19b7a8ffbae060a823f04d8a2c4b81 user=cra49742 step="groupadd" error="groupadd exited with status 10"
+PASS  the log names A's create, step groupadd, and that groupadd exited by itself
+PASS  groupadd was not stopped at a time limit
+PASS  groupadd made no group
+  another create meanwhile: broker refused: native account recovery required
+PASS  another account's create is refused (recovery)
+PASS  the log names the account that holds it up
+
+## 3. useradd stopped after it made the home: the next start finishes the create
+  left: cra49742:x:20157:20157:sifruno-managed-1c19b7a8ffbae060a823f04d8a2c4b81:/home/cra49742:/usr/sbin/nologin
+  left: d---------. 2 root root 6 Dec 29 13:09 /home/cra49742
+PASS  the home is root:root, mode 0, empty
+PASS  the broker starts again
+PASS  A is active
+PASS  A's home is A's own with mode 0750
+PASS  A's public_html is A's own with mode 0750
+PASS  the start logged no recovery for A
+PASS  B is active
+
+## 4. A create the broker cannot finish holds up every account until the operator abandons it
+  create of crc49742 while the lock was held answered after 17 s: broker refused: native account recovery required
+PASS  C's create ends recovery_required
+PASS  the broker starts again
+PASS  C stays recovery_required: a group alone is not a finished create
+  broker log since the start:
+    sifruno broker: recovery: operation=create account=0012e18e02de084a385488ce945051ff user=crc49742 step="finish at start / passwd and group" error="differs from what the broker recorded"
+PASS  the log says why the start could not finish C
+PASS  another account's create is refused (recovery)
+  abandon of B, an active account: broker refused: abandon create refused: no_unfinished_create
+PASS  is refused: no_unfinished_create
+PASS  and B is still active
+  abandon of C with a home the create did not make: broker refused: abandon create refused: home
+PASS  is refused: home
+PASS  and removed nothing: C's group and the planted file are there
+  abandon of C: recovery_required
+PASS  C is gone from the list
+PASS  C's group is gone
+PASS  C's ownership marker is gone
+PASS  C's slice drop-in is gone
+PASS  the abandon logged no recovery
+PASS  D is active
+
+## 5. A delete whose userdel cannot take its lock stays pending; the next start finishes it
+  delete of E while the lock was held answered after 16 s: broker refused: native account recovery required
+PASS  E's delete ends recovery_required (userdel could not take its lock)
+PASS  E is recovery_required
+  broker log since the delete:
+    sifruno broker: recovery: operation=delete account=fc555574f9b26e302efbd2cc0377e08c user=cre49742 step="remove / remove user" error="userdel exited with status 1"
+PASS  the log names E's delete, step remove user, and that userdel exited by itself
+PASS  userdel changed nothing: E's user is still there
+PASS  another account's create is refused (recovery)
+PASS  the broker starts again
+PASS  E is gone from the list
+PASS  E's user and group are gone
+PASS  E's home left the homes folder
+PASS  E's ownership marker is gone
+PASS  E's slice drop-in is gone
+PASS  the trash remover empties E's home from the trash
+PASS  the start logged no recovery for E
+PASS  F is active
+
+## 6. A delete the broker cannot finish holds up every account until the operator finishes it
+  delete of G with a trash of mode 0755: broker refused: native account recovery required
+PASS  G's delete ends recovery_required
+PASS  the log names G's delete and the trash refusal
+PASS  the broker starts again
+PASS  G stays recovery_required: the start cannot finish it
+PASS  the log says why the start could not finish G
+PASS  another account's create is refused (recovery)
+  finish-delete of F, an active account: broker refused: delete refused: no_unfinished_delete
+PASS  is refused: no_unfinished_delete
+  finish-delete of G with the trash as it is: broker refused: delete refused: trash
+PASS  is refused: trash
+PASS  and removed nothing: G's user and home are there
+  finish-delete of G: 8c1dd8205d7ee3e956448ec033e745ed
+PASS  G is gone from the list
+PASS  G's user and group are gone
+PASS  G's home left the homes folder
+PASS  G's ownership marker is gone
+PASS  G's slice drop-in is gone
+PASS  the finish logged no recovery
+PASS  the trash remover empties G's home from the trash
+PASS  H is active
+
+## 7. A 200,000-file home: the delete answers at once, the trash drains, its UID is never given again
+PASS  the trash is empty before I is created
+PASS  I's home holds 200,000 files
+  the delete of 200,000 files answered after 6 s; 199667 of them were still in the trash then
+PASS  the delete answered within 30 s
+PASS  I is gone from the list
+PASS  I's home is in the trash, not in the homes folder
+PASS  no user and no group has I's UID now
+  I had UID 20165; J, created while I's home was in the trash, got 20166
+PASS  J's UID comes after I's
+PASS  the trash drains I's 200,000 files
+PASS  the folder on another filesystem is left, logged by I's account ID
+PASS  no cleanup line names a file of I's home
+PASS  the broker starts again
+PASS  the trash remover empties I's home from the trash
+  K, created by the broker's next start with the trash empty, got 20167
+PASS  I's UID is still free, and K's comes after J's
+
+## 8. The root-only Go tests of the same native code
+  --- PASS: TestRootOnlyRecoverCreateAdoptsUseraddHome (3.80s)
+  --- PASS: TestRootOnlyAbandonCreate (4.69s)
+  --- PASS: TestRootOnlyDeleteFinishesAfterUserdel (11.14s)
+  --- PASS: TestRootOnlyFinishDelete (7.44s)
+  --- PASS: TestRootOnlyPlanSkipsATrashedUID (0.02s)
+  PASS
+PASS  TestRootOnlyRecoverCreateAdoptsUseraddHome passed
+PASS  TestRootOnlyAbandonCreate passed
+PASS  TestRootOnlyDeleteFinishesAfterUserdel passed
+PASS  TestRootOnlyFinishDelete passed
+PASS  TestRootOnlyPlanSkipsATrashedUID passed
+PASS  no root-only test failed
+
+## 9. Clean up
+PASS  no account of this run is left
+PASS  the trash empties
+
+RESULT: all checks passed

@@ -312,9 +312,15 @@ func (j *gitJob) connect(source GitSource) (*GitStatus, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	if err == nil && saved.Source.Into != source.Into {
+	moved := err == nil && saved.Source.Into != source.Into
+	ctx, cancel := context.WithTimeout(context.Background(), gitAskTime)
+	defer cancel()
+	if moved {
 		// The index lists files of the old folder, which stay where they are.
-		if err := j.root.Remove("repo.git/index"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// It leaves before the settings name the new one, and the new one's
+		// comes after: ended anywhere between, no folder is deployed with
+		// another's list.
+		if err := j.keepIndex(ctx, saved.Source.Into); err != nil {
 			return nil, err
 		}
 		j.forgetPlacing()
@@ -325,6 +331,9 @@ func (j *gitJob) connect(source GitSource) (*GitStatus, error) {
 	saved.Source = source
 	if err := j.save(saved); err != nil {
 		return nil, err
+	}
+	if moved {
+		j.takeIndex(ctx, source.Into)
 	}
 	return j.status(saved)
 }
@@ -1282,9 +1291,18 @@ const gitPacks = "repo.git/objects/pack"
 // its lock files, for this job holds the only lock that counts, and the pack
 // that did not arrive whole, which can be large.
 func (j *gitJob) tidy() error {
-	stale := []string{"index.lock", "placing.index", "placing.index.lock", "shallow.lock", "config.lock", "HEAD.lock", "packed-refs.lock", "gc.pid", "gc.pid.lock", gitRef + ".lock", gitPlacing + ".lock"}
+	stale := []string{"index.lock", "placing.index", "placing.index.lock", "kept.index", "kept.index.lock", "shallow.lock", "config.lock", "HEAD.lock", "packed-refs.lock", "gc.pid", "gc.pid.lock", gitRef + ".lock", gitPlacing + ".lock"}
 	for i, name := range stale {
 		stale[i] = "repo.git/" + name
+	}
+	refs, err := fs.ReadDir(j.root.FS(), "repo.git/"+strings.TrimSuffix(gitKeptRef, "/"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, e := range refs {
+		if strings.HasSuffix(e.Name(), ".lock") {
+			stale = append(stale, "repo.git/"+gitKeptRef+e.Name())
+		}
 	}
 	entries, err := fs.ReadDir(j.root.FS(), gitPacks)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

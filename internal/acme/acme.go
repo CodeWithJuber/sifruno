@@ -900,10 +900,10 @@ func refreshWait(r record) time.Duration {
 }
 
 // nextWait is the time to the next check: 12 hours, or sooner when a
-// recorded site becomes due or a refused refresh may ask, but never less than a minute. A site already
-// due was left alone by the check just made (its account is suspended, its
-// site is not live, or the list could not be read), so it waits for the
-// regular check.
+// recorded site becomes due or a refused refresh may ask, but never less
+// than a minute. A site already due was left alone by the check just made
+// (its account is suspended, its site is not live, or the list could not be
+// read), so it waits for the regular check.
 func (m *Manager) nextWait() time.Duration {
 	now := m.now()
 	wait := checkEvery

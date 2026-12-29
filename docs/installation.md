@@ -527,6 +527,26 @@ A Look only token reads one thing, `GET /api/v1/look`: the host name, version, d
 
 **Remove** on this server forgets the address and token. The token still exists on the other server until you revoke it there.
 
+### More domains on a website
+
+On a website's **Domains** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.
+
+For one website the panel asks at most once an hour, because Let's Encrypt limits how often a server may ask. A domain you add within an hour of the last request gets its certificate when that hour is over. Until then `https://` on that domain gives the browser's certificate warning; no server can show a page of its own there without a certificate for the name. To avoid the wait, add all domains at once. If the panel restarts during that hour, the certificate comes with a later check, within 12 hours. `journalctl -u sifruno | grep acme:` says what the panel asked for and when it asks again.
+
+### Which visitor's address a website sees
+
+A website's PHP (`REMOTE_ADDR`), its `.htaccess` rules, its access log and an app in a container get the address the request came from. For a request that comes through Cloudflare that is the visitor's address: OpenLiteSpeed knows Cloudflare's own addresses and takes the visitor's from them. A program on this server, another website's PHP for example, is seen as this server, whatever address its request names.
+
+So if you run a proxy or a tunnel on this server, such as `cloudflared` or a cache in front of OpenLiteSpeed, every visitor has this server's address (`127.0.0.1`). To take the visitor's address from it, mark the address it connects from as trusted, with a `T`, in the `accessControl` block of `/usr/local/lsws/conf/httpd_config.conf`, and restart the web server with `systemctl restart lsws`:
+
+```text
+accessControl  {
+  allow                   ALL, 127.0.0.1T
+}
+```
+
+Do this only on a server where you trust every website: from then on each of them can name any address as the visitor's when it asks another one, and so get past rules that go by address. Sifruno does not change this block.
+
 ### Websites with Joomla or Nextcloud
 
 Under **Websites > New website**, **Another app** installs one of two apps from a fixed list: Joomla (a website with pages and menus) or Nextcloud (files, calendars and contacts). Each is published by its own project, not by you and not by Sifruno. The server downloads the release from the project's own address and installs it only when its SHA-512 is the one Sifruno lists. You choose the domain, the admin's name, email and password, and for Joomla the site name; the last page has **Open** and **Open admin**. An app goes only into a new website, and `panelctl websites create` and the billing modules do not make one.
@@ -575,7 +595,7 @@ What an app can and cannot do:
 - It reaches the internet, and not this server's databases, mail server or panel.
 - `.htaccess` files, password-protected folders and moved addresses do not apply to it: the app answers every address. The website's domains, certificate and **Always use HTTPS** stay.
 - **Always use HTTPS** and the panel's redirects do not apply to WebSockets: a program that opens one with `ws://` reaches the app without encryption. Let the app's pages open `wss://` only.
-- The web server itself writes `X-Forwarded-For` (the visitor's address), `X-Forwarded-Host` and `X-Forwarded-Proto`. An app must not trust any other header of this kind, such as `X-Forwarded-Port` or `CF-Connecting-IP`: a visitor can send it. On a WebSocket it can trust one thing only, the last address in `X-Forwarded-For`.
+- The web server itself writes `X-Forwarded-For` (the visitor's address), `X-Forwarded-Host` and `X-Forwarded-Proto`. An app must not trust any other header of this kind, such as `X-Forwarded-Port` or `CF-Connecting-IP`: a visitor can send it. [Which visitor's address a website sees](#which-visitors-address-a-website-sees) says what it gets behind a proxy. On a WebSocket it can trust one thing only, the last address in `X-Forwarded-For`.
 - The website's own programs, such as its cron jobs, run as the same Linux user and can read the app's variables and files.
 
 One app per website. The website's customer sees whether it runs and its last lines, and changes nothing. The app's output goes to the server's journal, which also keeps it for a while after the app or the website is gone.
@@ -641,6 +661,14 @@ If space runs low, wait until no update or rollback is running. Check the list a
 ### What is backed up, and where
 
 Set up a storage server under **Server > Backups** once: any machine you can reach over SFTP, best one at another provider. The panel makes an SSH key for it and shows the backup password once. Keep that password somewhere else. Everything in the storage is encrypted with it.
+
+If the storage server has SELinux on, as AlmaLinux does, and its backup user's home is not under `/home` (say `/srv/backup`), SSH refuses the panel's key until the key's folder has the type SSH may read. On the storage server, as root:
+
+```bash
+dnf -y install policycoreutils-python-utils
+semanage fcontext -a -t ssh_home_t '/srv/backup/\.ssh(/.*)?'
+restorecon -Rv /srv/backup/.ssh
+```
 
 ![Every night the panel sends its own settings and each website to a storage server and tests one website's backup a week. A whole website, one file or the panel's settings on a new server come back from there. A test that fails raises an alert.](diagrams/backup-restore.svg)
 
@@ -863,6 +891,10 @@ sifruno broker: recovery: operation=read account=- user=- step="homes folder hol
 2. Move the user's home elsewhere (`usermod -m -d /var/home/NAME NAME`, labelled as in step 1 of [Set up /home](#set-up-home)), or remove a user you do not need. Move any other file or folder out of `/home`.
 3. Reload **Websites**. The broker looks again at each request, so nothing needs a restart and no website needs a repair. Only if the broker was restarted in the meantime did it not start: run `systemctl reset-failed sifruno-broker && systemctl start sifruno-broker`.
 
+A line with `operation=conflict` means that something only root controls is not as Sifruno left it: the website's Linux user, its home folder or Sifruno's own marker file. One cause is a `/home` that was not mounted when the server started. Put it right, then restart the broker with `systemctl restart sifruno-broker`: it checks such a website again and, when everything is as recorded, manages it again. The log then says `sifruno broker: recovered: operation=conflict` with the website's Linux user. Nothing needs to be deleted or accepted by hand.
+
+Up to 0.9.3 this could also happen to every website after a restart of the server, with nothing wrong at all: the disks had been given other device numbers. An update to a newer release ends it by itself.
+
 Any other `recovery:` line names the account, the operation and the step that stopped. [The broker's own guide](../internal/hostaccounts/README.md) says how it recovers from an interrupted operation.
 
 ## Run from source on your own machine
@@ -982,6 +1014,29 @@ $ctl customers delete --username anna --confirm anna
 ```
 
 `add` prints a setup link. Send it to the customer in a private message: whoever opens it first gets the login. It works once and for 24 hours, and there they choose a password and connect an authenticator app. `link` makes a new one. For a customer who signs in already that resets the sign-in: the old password, authenticator app and passkeys stop working at once, so it asks for the username again with `--confirm`. `off` signs the customer and the people they added out and keeps them out until `on`; their websites go on, and the customers of a reseller are not changed. `delete` removes the login, and those of the people the customer added; the websites stay. `list`, `add` and `link` take `--json`, and for the last two that holds the link too. Adding a person to a customer and making a customer a reseller are done in the panel.
+
+### The WHM-compatible API
+
+The panel answers part of cPanel's WHM API 1, for a script that was written for WHM. For WHMCS and FOSSBilling use [the modules](../integrations) instead: they sign in with a token made in the panel under **Security › API tokens** and know its websites and plans.
+
+- **Where.** On the server itself only, at `http://127.0.0.1:8080/json-api/FUNCTION?api.version=1`. On port 8443 the address answers 404.
+- **Signing in.** With the header `Authorization: whm USER:TOKEN`. An access hash or a password does not work. Without a valid token the answer is 403. Make a token as root:
+
+  ```bash
+  ctl="/usr/local/lib/sifruno/bin/panelctl --state /var/lib/sifpanel/state"
+  $ctl whm-token create --user root --name billing
+  $ctl whm-token list
+  $ctl whm-token revoke --name billing
+  ```
+
+  The token is shown once. `create` and `revoke` count at the next request; nothing needs a restart. If the panel cannot read its list of tokens it accepts none, and `journalctl -u sifruno` says so: any `whm-token` command run as root, such as `list`, puts the list right.
+- **Accounts:** `listaccts`, `createacct`, `suspendacct`, `unsuspendacct`, `removeacct`, `changepackage`, `create_user_session`.
+- **Packages:** `listpkgs`, `getpkginfo`, `addpkg`, `killpkg`. These are a list of the API's own, not the panel's plans. The disk limit is `quota`; `maxdisk` is refused.
+- **Tokens:** `api_token_create`, `api_token_list`, `api_token_revoke`. The name goes in `token_name`.
+- **The server:** `version`, `gethostname`, `loadavg`, `listips`, `servicestatus`, `showbw`.
+- **Databases, DNS, certificates, backups:** `current_mysql_version`, `list_mysql_databases_and_users`, `set_mysql_password`, `rename_mysql_user`, `listzones`, `dumpzone`, `adddns`, `killdns`, `resetzone`, `getzonerecord`, `addzonerecord`, `removezonerecord`, `installssl`, `listcrts`, `fetchsslinfo`, `start_autossl_check_for_one_user`, `backup_user_list`. The DNS and certificate functions keep files of their own. They do not change the zones, mailboxes and certificates that the panel's pages show.
+
+A request that failed can still have the status 200: look at `metadata.result`, which is 1 for success and 0 for a failure, and read the cause in `metadata.reason`. Any other function answers that it is unknown. Nothing is added to this API any more; it gets fixes only.
 
 ### Troubleshooting the local panel
 

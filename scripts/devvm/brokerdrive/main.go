@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -452,6 +453,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if err != nil {
+		// A broker that is not there has refused nothing: say so, so that a
+		// proof's failure points at the start and not at the request.
+		if errors.Is(err, hostaccounts.ErrUnavailable) {
+			if dialErr := dialBroker(*socket); dialErr != nil {
+				fmt.Fprintf(stderr, "the broker does not answer at %s (is it running? has it finished starting?): %v\n", *socket, dialErr)
+				return 1
+			}
+		}
 		fmt.Fprintf(stderr, "broker refused: %v\n", err)
 		return 1
 	}
@@ -547,4 +556,13 @@ func readSecret(path string) (string, error) {
 		return "", err
 	}
 	return strings.TrimRight(string(raw), "\r\n"), nil
+}
+
+// dialBroker reports whether anything takes connections on the socket.
+func dialBroker(socket string) error {
+	conn, err := net.DialTimeout("unix", socket, 5*time.Second)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
 }

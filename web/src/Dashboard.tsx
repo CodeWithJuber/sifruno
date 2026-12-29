@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
-import { ChevronDown, Info, Layers, Search, Server } from "lucide-react";
+import { ChevronDown, Info, Search, Server } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import type { ServerReport, ServerSample, ServiceItem, ServicesReport } from "@/lib/api";
@@ -107,8 +107,7 @@ export const chartGrid = "stroke-border";
 // units, so 14 units (16 on a phone) render at 12px or more.
 export const chartText = "fill-muted-foreground text-sm max-[480px]:text-base";
 
-// The server's own figures with what they mean: Home (signed out, or the
-// public preview) and Server lead with them.
+// The server's own figures with what they mean: Server leads with them.
 export function serverFigures(report: ServerReport): FigureTileProps[] {
   const cpu = report.cpu.available ? report.cpu.usage_percent : null;
   const memory = report.memory.available ? report.memory.used_percent : null;
@@ -307,16 +306,4 @@ export function ServerOverview({ report, services, range, setRange, query, setQu
     {services && <ServiceInventory report={services} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}
     {report && <ResourceChart report={report} range={range} setRange={setRange} />}
   </div>;
-}
-
-// The public demo's Home: what the tour shows, then the server's readings.
-export function PreviewTour() {
-  return <section className={`${panel} flex flex-wrap items-center gap-4 p-4 md:px-6`} aria-labelledby="tour-heading">
-    <Layers className="size-6 text-primary" aria-hidden="true" />
-    <div className="min-w-0 flex-1 basis-60">
-      <h2 id="tour-heading">Explore the panel</h2>
-      <div className="mt-1 text-sm text-muted-foreground">Websites, Files and Backups with sample content.</div>
-    </div>
-    <Link to="/tour" className={buttonVariants({ variant: "default" })} data-testid="open-panel-preview">Explore the panel</Link>
-  </section>;
 }

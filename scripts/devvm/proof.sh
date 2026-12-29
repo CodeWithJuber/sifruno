@@ -274,8 +274,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 with throwaway state and a browser on this host drives it
                 (first-run admin setup with 2FA, sign-in, code replay and rate
                 limits, menu, page URLs, Ctrl+K, Websites to Files, phone
-                width, public preview), and over the HTTPS listener as
-                another machine would (admin-only, certificate fingerprint). Needs Node, the repo's npm packages and Playwright's
+                width), and over the HTTPS listener as another machine
+                would (admin-only, certificate fingerprint). Needs Node, the repo's npm packages and Playwright's
                 Chromium, or a Chrome binary in SIFRUNO_PROOF_CHROME. The
                 run's panel is stopped at the end, passed or failed, so
                 ports 443 and 8082 are free for the next proof.

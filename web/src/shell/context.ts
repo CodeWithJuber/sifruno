@@ -14,7 +14,6 @@ export interface SiteHandoff { requestId: number; siteId: string; siteName: stri
 export interface Crumb { label: string; to: string }
 
 export interface Shell {
-  publicPreview: boolean;
   revision: number;
   refresh: () => void;
   server: Resource<ServerReport>;

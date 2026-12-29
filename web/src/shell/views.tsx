@@ -31,7 +31,6 @@ const Admins = lazy(() => import("@/Admins").then((m) => ({ default: m.Admins })
 const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.ApiTokens })));
 const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.Storage })));
 const NetworkResources = lazy(() => import("@/HostResources").then((m) => ({ default: m.NetworkResources })));
-const PanelPreview = lazy(() => import("@/PanelPreview"));
 const TerminalsSwitch = lazy(() => import("@/shell/Terminals").then((m) => ({ default: m.TerminalsSwitch })));
 const Servers = lazy(() => import("@/Servers").then((m) => ({ default: m.Servers })));
 const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
@@ -241,10 +240,6 @@ export function ServersView() {
 
 export function ApiTokensView() {
   return <ApiTokens />;
-}
-
-export function TourView() {
-  return <PanelPreview />;
 }
 
 export function NewWebsiteView() {

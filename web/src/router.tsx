@@ -1,30 +1,26 @@
 import { lazy } from "react";
 import type { ReactNode } from "react";
-import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
-import { AppShell, isPublicPreview } from "@/shell/AppShell";
-import { AccountView, ActivityView, AdminsView, ApiTokensView, CustomerSetupView, CustomerSignInView, CustomersView, BackupStorageView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, TourView, UpdatesView, PlansView, WebsiteJobView, WebsitesView, WebsiteView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
+import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { AppShell } from "@/shell/AppShell";
+import { AccountView, ActivityView, AdminsView, ApiTokensView, CustomerSetupView, CustomerSignInView, CustomersView, BackupStorageView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, UpdatesView, PlansView, WebsiteJobView, WebsitesView, WebsiteView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
 
 // Every page has its own URL, so back, reload and shared links work. The Go
 // server already answers unknown extension-less paths with index.html.
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFoundView });
 
-// The public demo never shows private pages, and the local panel has no tour.
-const privateOnly = () => { if (isPublicPreview()) throw redirect({ to: "/" }); };
-const previewOnly = () => { if (!isPublicPreview()) throw redirect({ to: "/" }); };
-
-const route = (path: string, component: () => ReactNode, beforeLoad?: () => void) =>
-  createRoute({ getParentRoute: () => rootRoute, path, component, beforeLoad });
+const route = (path: string, component: () => ReactNode) =>
+  createRoute({ getParentRoute: () => rootRoute, path, component });
 
 // One setup job's progress. The id is in the address, so a reload keeps it.
-const websiteJobRoute = createRoute({ getParentRoute: () => rootRoute, path: "/websites/jobs/$jobId", component: WebsiteJobRoute, beforeLoad: privateOnly });
+const websiteJobRoute = createRoute({ getParentRoute: () => rootRoute, path: "/websites/jobs/$jobId", component: WebsiteJobRoute });
 function WebsiteJobRoute() {
   const { jobId } = websiteJobRoute.useParams();
   return <WebsiteJobView jobId={jobId} />;
 }
 
 // One website move's progress, comparison and cutover, by its job's id.
-const moveJobRoute = createRoute({ getParentRoute: () => rootRoute, path: "/websites/move/$jobId", component: MoveJobRoute, beforeLoad: privateOnly });
+const moveJobRoute = createRoute({ getParentRoute: () => rootRoute, path: "/websites/move/$jobId", component: MoveJobRoute });
 function MoveJobRoute() {
   const { jobId } = moveJobRoute.useParams();
   return <MoveJobView jobId={jobId} />;
@@ -33,7 +29,7 @@ function MoveJobRoute() {
 // One website's page, by its hosting account's id: a header and a tab bar,
 // with each tab a child route at its own address. The layout route's own
 // address is the Overview tab.
-const websiteRoute = createRoute({ getParentRoute: () => rootRoute, path: "/websites/sites/$accountId", component: WebsiteRoute, beforeLoad: privateOnly });
+const websiteRoute = createRoute({ getParentRoute: () => rootRoute, path: "/websites/sites/$accountId", component: WebsiteRoute });
 function WebsiteRoute() {
   const { accountId } = websiteRoute.useParams();
   return <WebsiteView accountId={accountId} />;
@@ -89,35 +85,34 @@ function SiteFilesRoute() {
 
 const routeTree = rootRoute.addChildren([
   route("/", HomeView),
-  route("/tour", TourView, previewOnly),
-  route("/websites", WebsitesView, privateOnly),
-  route("/websites/new", NewWebsiteView, privateOnly),
+  route("/websites", WebsitesView),
+  route("/websites/new", NewWebsiteView),
   websiteJobRoute,
-  route("/websites/move", MoveWebsiteView, privateOnly),
+  route("/websites/move", MoveWebsiteView),
   moveJobRoute,
   websiteRoute.addChildren([siteOverviewRoute, siteDomainsRoute, siteFilesRoute, siteDatabasesRoute, siteBackupsRoute, siteCronRoute, siteLogsRoute, siteTerminalRoute, siteSettingsRoute]),
-  route("/websites/static", ShellRendered, privateOnly),
-  route("/websites/static/files", ShellRendered, privateOnly),
-  route("/websites/files", FilesView, privateOnly),
-  route("/websites/backups", ShellRendered, privateOnly),
-  route("/activity", ActivityView, privateOnly),
-  route("/customers", CustomersView, privateOnly),
-  route("/customers/accounts", ShellRendered, privateOnly),
-  route("/customers/plans", PlansView, privateOnly),
-  route("/email", EmailView, privateOnly),
-  route("/account", AccountView, privateOnly),
-  route("/setup", CustomerSetupView, privateOnly),
-  route("/sign-in", CustomerSignInView, privateOnly),
+  route("/websites/static", ShellRendered),
+  route("/websites/static/files", ShellRendered),
+  route("/websites/files", FilesView),
+  route("/websites/backups", ShellRendered),
+  route("/activity", ActivityView),
+  route("/customers", CustomersView),
+  route("/customers/accounts", ShellRendered),
+  route("/customers/plans", PlansView),
+  route("/email", EmailView),
+  route("/account", AccountView),
+  route("/setup", CustomerSetupView),
+  route("/sign-in", CustomerSignInView),
   route("/server", ServicesView),
   route("/server/storage", StorageView),
   route("/server/network", NetworkView),
-  route("/server/backups", BackupStorageView, privateOnly),
-  route("/security", SecurityView, privateOnly),
-  route("/security/admins", AdminsView, privateOnly),
-  route("/security/api-tokens", ApiTokensView, privateOnly),
-  route("/settings", SettingsView, privateOnly),
-  route("/updates", UpdatesView, privateOnly),
-  route("/servers", ServersView, privateOnly),
+  route("/server/backups", BackupStorageView),
+  route("/security", SecurityView),
+  route("/security/admins", AdminsView),
+  route("/security/api-tokens", ApiTokensView),
+  route("/settings", SettingsView),
+  route("/updates", UpdatesView),
+  route("/servers", ServersView),
 ]);
 
 export const router = createRouter({ routeTree });

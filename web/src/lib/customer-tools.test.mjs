@@ -44,7 +44,7 @@ const table = JSON.parse(read("./customer-routes.json"));
 const customerRoutes = Object.keys(table).filter((route) => ["customerOpen", "ownWebsite", "ownWebsites"].includes(table[route]));
 const can = (route) => customerRoutes.includes(route);
 // The panel's rule for a page a customer may open (pages.ts customerPage): Home, Websites, Files, Account, and a website's own tabs.
-const customerMayOpen = (path) => pages.visiblePages(false, "customer").some((p) => p.path === path) || /^\/websites\/sites\/[a-f0-9]{32}(\/(domains|files|databases|backups|cron|logs|settings))?$/.test(path);
+const customerMayOpen = (path) => pages.visiblePages("customer").some((p) => p.path === path) || /^\/websites\/sites\/[a-f0-9]{32}(\/(domains|files|databases|backups|cron|logs|settings))?$/.test(path);
 
 const id = (n) => n.toString(16).padStart(32, "0");
 const wordpress = (n, change = {}) => ({ account_id: id(n), kind: "wordpress", url: `https://site${n}.example.com/`, admin_url: `https://site${n}.example.com/wp-admin/`, state: "active", ...change });

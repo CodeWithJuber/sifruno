@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, Eye, Info, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun } from "lucide-react";
+import { ArrowLeft, Eye, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -52,10 +52,6 @@ const FileManager = lazy(() => import("@/FileManager"));
 const keptAlive = ["static-sites", "static-files", "backups", "hosting-accounts"] as const;
 type KeptAlive = (typeof keptAlive)[number];
 
-export function isPublicPreview(): boolean {
-  return Boolean(document.querySelector('meta[name="sifruno-public-preview"]'));
-}
-
 // Ctrl+K and Cmd+K both open search; show the one this keyboard has.
 const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
 
@@ -89,7 +85,6 @@ function initialTheme(): "light" | "dark" {
 const ranges = ["60", "300", "600"];
 
 export function AppShell() {
-  const publicPreview = isPublicPreview();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const rangeParam = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>).range ?? "") });
@@ -131,8 +126,7 @@ export function AppShell() {
   // whether a customer is reading, and a customer's page load would send
   // the server requests it refuses. The page itself waits for the check
   // (gated, below), so an admin's readings start no later than its page.
-  const authKnown = publicPreview || auth.checked;
-  const readingsAllowed = authKnown && !limited && (publicPreview || Boolean(auth.session && !auth.adminRequired));
+  const readingsAllowed = auth.checked && !limited && Boolean(auth.session && !auth.adminRequired);
   const platform = useResource(readingsAllowed ? "/api/v1/platform" : null, validPlatform, revision);
   const server = useResource(readingsAllowed ? `/api/v1/server?range_seconds=${range}` : null, validServer, revision, 5000);
   const services = useResource(readingsAllowed ? "/api/v1/services" : null, validServices, revision, 30000);
@@ -168,17 +162,17 @@ export function AppShell() {
   // it when it mounts, so one kept past a view-as or a sign-out would run
   // again on the way back.
   useEffect(() => { setPaletteAct(undefined); }, [pathname, signedIn, limited]);
-  useEffect(() => { if (!publicPreview) void refreshAuth(); }, [publicPreview, refreshAuth]);
+  useEffect(() => { void refreshAuth(); }, [refreshAuth]);
   // A session ends after 30 minutes unused (24 hours if kept signed in) and at its
   // hard limit; notice it on return to the tab or within a minute. This check is
   // not activity, so an open tab still goes idle.
   useEffect(() => {
-    if (publicPreview || !auth.session) return;
+    if (!auth.session) return;
     const onFocus = () => { void refreshAuth(); };
     window.addEventListener("focus", onFocus);
     const timer = window.setInterval(onFocus, 60000);
     return () => { window.removeEventListener("focus", onFocus); window.clearInterval(timer); };
-  }, [publicPreview, auth.session, refreshAuth]);
+  }, [auth.session, refreshAuth]);
   const onSession = useCallback((session: AuthSession, adminCreated: boolean) => {
     setAuth((current) => ({ checked: true, session, adminRequired: adminCreated ? false : current.adminRequired, error: "" }));
     // Screens that were open before the session ended pick up the new one.
@@ -221,7 +215,7 @@ export function AppShell() {
   // page, Home and Server health included, asks for sign-in first (until
   // the first admin exists, the first-run setup); until the check answers,
   // a page waits for it rather than flash the panel.
-  const gated = !publicPreview && pageId !== "setup" && pageId !== "sign-in" && !signedIn;
+  const gated = pageId !== "setup" && pageId !== "sign-in" && !signedIn;
   // A page a customer has no use for; the server refuses its data anyway.
   const adminPage = Boolean(signedIn && limited && page && !opensFor(page, menuRole));
   useEffect(() => {
@@ -251,7 +245,7 @@ export function AppShell() {
   // The websites in search, read again each time it opens, and for a
   // customer once it starts typing in the sidebar, whose filter lists its
   // tools for its website.
-  const sitesWanted = !publicPreview && signedIn && (paletteOpen || (limited && menuQuery.trim() !== ""));
+  const sitesWanted = signedIn && (paletteOpen || (limited && menuQuery.trim() !== ""));
   useEffect(() => {
     if (!sitesWanted) return;
     const controller = new AbortController();
@@ -265,7 +259,7 @@ export function AppShell() {
   // as a customer), and replaced by an admin's save. A read that fails
   // leaves it unset: a customer then sees the generic words, and no error.
   const [hostContact, setHostContact] = useState<HostContact>();
-  const contactSession = !publicPreview && signedIn && allows(auth.session, hostContactRoute) ? `${auth.session?.username ?? ""} ${auth.session?.view_as ?? ""}` : "";
+  const contactSession = signedIn && allows(auth.session, hostContactRoute) ? `${auth.session?.username ?? ""} ${auth.session?.view_as ?? ""}` : "";
   useEffect(() => {
     setHostContact(undefined);
     if (!contactSession) return;
@@ -276,7 +270,7 @@ export function AppShell() {
   // How many other servers are saved, for the sidebar. Only the saved list is
   // read, which contacts no server.
   const [otherServers, setOtherServers] = useState(0);
-  const serversSession = !publicPreview && signedIn && !limited && allows(auth.session, serversRoute) ? auth.session?.username ?? "" : undefined;
+  const serversSession = signedIn && !limited && allows(auth.session, serversRoute) ? auth.session?.username ?? "" : undefined;
   useEffect(() => {
     setOtherServers(0);
     if (serversSession === undefined) return;
@@ -284,7 +278,7 @@ export function AppShell() {
     listServers({ signal: controller.signal }).then((list) => setOtherServers(list.servers.length)).catch(() => { /* Settings still leads to the page, which shows the problem. */ });
     return () => controller.abort();
   }, [serversSession]);
-  const findsCustomers = !publicPreview && signedIn && !limited && allows(auth.session, "GET /api/v1/session/customers");
+  const findsCustomers = signedIn && !limited && allows(auth.session, "GET /api/v1/session/customers");
   const customersWanted = findsCustomers && paletteOpen;
   useEffect(() => {
     if (!customersWanted) return;
@@ -328,7 +322,7 @@ export function AppShell() {
     : pageResources[page.id];
   const toggleTheme = useCallback(() => setTheme((value) => value === "light" ? "dark" : "light"), []);
   const signOutNow = useCallback(() => { void endSession(); }, [endSession]);
-  const shell: Shell = { publicPreview, revision, refresh, server, services, platform, range, setRange, setPageResource, setCrumb,
+  const shell: Shell = { revision, refresh, server, services, platform, range, setRange, setPageResource, setCrumb,
     viewer: { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) }, viewAs, endViewAs, signOut: signOutNow, setSession: (session: AuthSession) => onSession(session, false),
     hostContact, setHostContact, setOtherServers };
 
@@ -346,7 +340,7 @@ export function AppShell() {
 
   const commandGroups = useMemo<CommandGroup[]>(() => {
     const groups = paletteGroups({
-      pages: visiblePages(publicPreview, menuRole, makes),
+      pages: visiblePages(menuRole, makes),
       placeLabel: (p) => pagePlace(p, menuRole),
       admin: menuRole === "admin" && signedIn, signedIn, theme,
       websites: paletteSites, services: limited ? [] : splitServices(services.data?.items ?? []).hosting.map((h) => ({ id: h.item.id, name: h.item.name, display_name: `${h.title} (${h.software})` })), query: paletteQuery,
@@ -364,7 +358,7 @@ export function AppShell() {
         if (site) start({ verb: act.verb, site });
       } : c.run ? runs[c.run] : c.href ? () => { window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}), ...(c.toHash ? { hash: c.toHash } : {}) }),
     })) }));
-  }, [publicPreview, menuRole, makes, signedIn, auth.session, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
+  }, [menuRole, makes, signedIn, auth.session, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
   // Enter in the sidebar's field: the full search, with the words typed.
   const searchEverything = useCallback(() => {
     setPaletteQuery(menuQuery.trim());
@@ -377,7 +371,7 @@ export function AppShell() {
 
   // Before sign-in a visitor has one job: sign in, or finish a setup link. So the
   // page shows that form alone, without the menu, page names, search or readings.
-  const signedOut = !publicPreview && !signedIn && (gated || pageId === "setup" || pageId === "sign-in");
+  const signedOut = !signedIn && (gated || pageId === "setup" || pageId === "sign-in");
   // `/` goes to the sidebar's search field, as it goes to the search box in
   // WHM and cPanel; where the sidebar is hidden (a phone) it opens the full
   // search. Not while typing in a field or inside a dialog.
@@ -428,7 +422,7 @@ export function AppShell() {
     <TooltipProvider>
       {skipLink}
       <SidebarProvider>
-        <PanelSidebar direction={direction} page={page} publicPreview={publicPreview} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} otherServers={otherServers > 0}
+        <PanelSidebar direction={direction} page={page} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} otherServers={otherServers > 0}
           query={menuQuery} onQueryChange={setMenuQuery} onSearchEverything={searchEverything} searchRef={menuSearch} tools={menuTools} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
           <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:px-6">
@@ -452,7 +446,7 @@ export function AppShell() {
               </BreadcrumbList>
             </Breadcrumb>}
             <div className="ms-auto flex shrink-0 items-center gap-2">
-              <Freshness resource={active} tour={page?.id === "tour"} />
+              <Freshness resource={active} />
               {/* A word, not only a magnifier: on a phone the bare icon was not
                   recognised as search. Only where the sidebar is a drawer:
                   on a wide screen the sidebar's own field is the one search
@@ -468,7 +462,6 @@ export function AppShell() {
           {signedIn && auth.session?.view_as && <ViewAsBanner customer={auth.session.view_as} admin={auth.session.username} onBack={endViewAs} />}
           <main id="panel-main" tabIndex={-1} aria-labelledby={heading ? "page-title" : undefined} className="mx-auto w-full max-w-400 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
             {heading && <div className="mb-6"><h1 id="page-title" className="text-balance">{heading}</h1>{subtitle && <div className="mt-1 text-sm text-muted-foreground">{subtitle}</div>}</div>}
-            {publicPreview && page && page.id !== "home" && <div className="mb-4 flex items-center gap-2 text-xs text-muted-foreground" role="status"><Info className="size-4" aria-hidden="true" /><span>{page.id === "tour" ? "Sample content. Changes stay in the local panel." : "Public preview of this server's readings."}</span></div>}
               {signedIn && !limited && paletteAct && <Suspense fallback={null}><PaletteAction key={paletteAct.round} asked={paletteAct.asked} /></Suspense>}
               <Suspense fallback={<LoadingState label="Loading page" />}>
                 {gated && (auth.checked
@@ -477,10 +470,10 @@ export function AppShell() {
                 {!gated && adminPage && <AdminPageNotice />}
                 {!gated && !adminPage && <Outlet />}
                 <div hidden={gated || adminPage} key={authEpoch}>
-                {!publicPreview && visited.has("static-sites") && <div hidden={pageId !== "static-sites"}><Websites revision={revision} active={pageId === "static-sites"} onStatus={reporters["static-sites"]} onOpenSiteTool={openSiteTool} importRequest={importRequest} onImportRequestConsumed={consumeImportRequest} /></div>}
-                {!publicPreview && visited.has("hosting-accounts") && <div hidden={pageId !== "hosting-accounts"}><Accounts revision={revision} active={pageId === "hosting-accounts"} onStatus={reporters["hosting-accounts"]} /></div>}
-                {!publicPreview && visited.has("backups") && <div hidden={pageId !== "backups"}><Backups revision={revision} active={pageId === "backups"} onStatus={reporters.backups} siteHandoff={backupsHandoff} onHandoffConsumed={consumeBackupsHandoff} onImportZIP={openZIPImport} /></div>}
-                {!publicPreview && visited.has("static-files") && <div hidden={pageId !== "static-files"}><FileManager revision={revision} active={pageId === "static-files"} onStatus={reporters["static-files"]} siteHandoff={filesHandoff} onHandoffConsumed={consumeFilesHandoff} /></div>}
+                {visited.has("static-sites") && <div hidden={pageId !== "static-sites"}><Websites revision={revision} active={pageId === "static-sites"} onStatus={reporters["static-sites"]} onOpenSiteTool={openSiteTool} importRequest={importRequest} onImportRequestConsumed={consumeImportRequest} /></div>}
+                {visited.has("hosting-accounts") && <div hidden={pageId !== "hosting-accounts"}><Accounts revision={revision} active={pageId === "hosting-accounts"} onStatus={reporters["hosting-accounts"]} /></div>}
+                {visited.has("backups") && <div hidden={pageId !== "backups"}><Backups revision={revision} active={pageId === "backups"} onStatus={reporters.backups} siteHandoff={backupsHandoff} onHandoffConsumed={consumeBackupsHandoff} onImportZIP={openZIPImport} /></div>}
+                {visited.has("static-files") && <div hidden={pageId !== "static-files"}><FileManager revision={revision} active={pageId === "static-files"} onStatus={reporters["static-files"]} siteHandoff={filesHandoff} onHandoffConsumed={consumeFilesHandoff} /></div>}
                 </div>
               </Suspense>
           </main>
@@ -494,8 +487,7 @@ export function AppShell() {
 
 // When the page's readings were last read: the status light in the top bar.
 // A page that reads nothing for it (Account, Customers) shows nothing.
-function Freshness({ resource, tour }: { resource?: Resource<unknown>; tour: boolean }) {
-  if (tour) return <span className="hidden md:inline-flex"><StatusLight tone="neutral" label="Sample content" className="text-xs" /></span>;
+function Freshness({ resource }: { resource?: Resource<unknown> }) {
   if (!resource) return null;
   const light = resource.error ? { tone: "danger" as const, label: "Not updating", at: resource.loadedAt }
     : resource.loadedAt ? { tone: "success" as const, label: "Live", at: resource.loadedAt }

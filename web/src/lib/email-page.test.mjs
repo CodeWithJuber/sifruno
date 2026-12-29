@@ -196,11 +196,10 @@ test("Email is in a customer's menu, named for the job; an admin reaches it from
   assert.equal(page.label, "Email");
   assert.equal(page.path, "/email");
   assert.ok(pages.customerPage(page));
-  assert.ok(pages.sidebarMenu(false, "customer").main.some((p) => p.id === "email"));
+  assert.ok(pages.sidebarMenu("customer").main.some((p) => p.id === "email"));
   // docs/ux-workflows.md plans Email in the customer's menu, not the admin's.
-  assert.ok(!pages.sidebarMenu(false, "admin").main.some((p) => p.id === "email"));
-  assert.ok(pages.visiblePages(false, "admin").some((p) => p.id === "email"), "open to an admin by its address and search");
-  assert.ok(!pages.visiblePages(true, "admin").some((p) => p.id === "email"), "not in the public preview");
+  assert.ok(!pages.sidebarMenu("admin").main.some((p) => p.id === "email"));
+  assert.ok(pages.visiblePages("admin").some((p) => p.id === "email"), "open to an admin by its address and search");
   assert.match(read("../shell/views.tsx"), /\["email", "Where customers' email lives, and what this panel does for it"\]/);
   for (const route of page.needs) assert.ok(table[route] && table[route] !== "adminOnly", route);
   for (const word of ["back", "cpanel", "disk", "passkey"]) assert.ok(!`${page.label} ${page.keywords}`.toLowerCase().includes(word), word);
@@ -208,7 +207,7 @@ test("Email is in a customer's menu, named for the job; an admin reaches it from
 
 test("search: what an admin and a customer get first for email words", () => {
   const first = (role, query) => {
-    const groups = palette.paletteGroups({ pages: pages.visiblePages(false, role), placeLabel: (p) => pages.pagePlace(p, role), admin: role === "admin", signedIn: true, theme: "light", websites: [], services: [], query });
+    const groups = palette.paletteGroups({ pages: pages.visiblePages(role), placeLabel: (p) => pages.pagePlace(p, role), admin: role === "admin", signedIn: true, theme: "light", websites: [], services: [], query });
     return groups.flatMap((g) => g.items).find((c) => palette.paletteMatch(c.search, query));
   };
   // The admin's own settings stay first for their words.

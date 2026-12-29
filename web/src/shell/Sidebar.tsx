@@ -55,7 +55,6 @@ const labelClass = "h-7 text-sidebar-muted-foreground";
 export interface PanelSidebarProps {
   direction: "ltr" | "rtl";
   page?: Page;
-  publicPreview: boolean;
   role: MenuRole;
   // Whether New website is in the menu: an admin's, and a reseller's that an
   // admin lets make websites.
@@ -80,7 +79,7 @@ export interface PanelSidebarProps {
   otherServers: boolean;
 }
 
-export function PanelSidebar({ direction, page, publicPreview, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, otherServers }: PanelSidebarProps) {
+export function PanelSidebar({ direction, page, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, otherServers }: PanelSidebarProps) {
   const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // A new page closes the phone menu and empties the filter, so the whole
@@ -88,9 +87,9 @@ export function PanelSidebar({ direction, page, publicPreview, role, makes, them
   useEffect(() => { setOpenMobile(false); onQueryChange(""); }, [pathname, setOpenMobile, onQueryChange]);
   // Tapping the page you are already on changes no URL, so close it here too.
   const closeMobile = () => setOpenMobile(false);
-  const menu = sidebarMenu(publicPreview, role);
+  const menu = sidebarMenu(role);
   const typed = query.trim();
-  const view = menuView(sidebarSections(publicPreview, role, otherServers), menu.more, (p) => sidebarActions(p, publicPreview, role, makes), typed);
+  const view = menuView(sidebarSections(role, otherServers), menu.more, (p) => sidebarActions(p, role, makes), typed);
   const toolsShown = typed ? rankTools(tools.filter((t) => paletteMatch(t.search, typed)), typed) : [];
   const found = view.count + toolsShown.length;
   const lit = litEntry(page);

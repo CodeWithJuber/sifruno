@@ -29,7 +29,7 @@ const logins = [
 const names = (list) => list.map((login) => login.username);
 const filter = (query) => names(palette.filterCustomers(logins, query, domainOf));
 
-const groups = (query, customers = logins) => palette.paletteGroups({ pages: pages.visiblePages(false, "admin"), placeLabel: (p) => pages.pagePlace(p, "admin"),
+const groups = (query, customers = logins) => palette.paletteGroups({ pages: pages.visiblePages("admin"), placeLabel: (p) => pages.pagePlace(p, "admin"),
   admin: true, signedIn: true, theme: "light", websites: [bakery, shop], services: [], query, customers });
 const customersOf = (list) => list.find((g) => g.value === "Customers")?.items ?? [];
 const found = (query) => customersOf(groups(query)).map((c) => c.id);
@@ -104,7 +104,7 @@ test("a login without a name keeps the label it had", () => {
 });
 
 test("a customer's own search never lists logins, names or emails", () => {
-  const customerGroups = palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), placeLabel: (p) => pages.pagePlace(p, "customer"),
+  const customerGroups = palette.paletteGroups({ pages: pages.visiblePages("customer"), placeLabel: (p) => pages.pagePlace(p, "customer"),
     admin: false, signedIn: true, theme: "light", websites: [bakery], services: [], query: "baker", customers: logins });
   assert.ok(!customerGroups.some((g) => g.value === "Customers"));
   assert.ok(!JSON.stringify(customerGroups).includes("Alice Baker"));

@@ -49,12 +49,12 @@ test("only a session that names the route makes websites, and not an admin who v
 
 test("New website is in a reseller's menu only while it makes websites, and its pages open", () => {
   const websites = shell.pageById("websites");
-  const actions = (role, makes) => shell.sidebarActions(websites, false, role, makes).map((p) => p.label);
+  const actions = (role, makes) => shell.sidebarActions(websites, role, makes).map((p) => p.label);
   assert.deepEqual(actions("reseller", true), ["New website"]);
   assert.deepEqual(actions("reseller", false), []);
   assert.deepEqual(actions("customer", false), []);
   assert.deepEqual(actions("admin"), ["New website", "Move a website here"]);
-  const listed = (makes) => shell.visiblePages(false, "reseller", makes).some((p) => p.id === "new-website");
+  const listed = (makes) => shell.visiblePages("reseller", makes).some((p) => p.id === "new-website");
   assert.deepEqual([listed(true), listed(false)], [true, false]);
   for (const page of ["new-website", "website-job"]) {
     assert.equal(shell.opensFor(shell.pageById(page), "reseller"), true, page);

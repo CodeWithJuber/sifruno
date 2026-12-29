@@ -278,7 +278,7 @@ const tabs = (n) => ["files", "databases", "backups", "domains"].map((tab) => `/
 const addresses = (m) => [...m.sites.flatMap((s) => [s.to, ...s.links.map((l) => l.to)]), ...m.attention.map((a) => a.action?.to), m.primary?.to].filter(Boolean);
 const words = (m) => JSON.stringify([m.sites.map((s) => [s.state.word, s.https?.word, s.links.map((l) => l.label)]), m.attention.map((a) => [a.title, a.detail, a.next, a.action?.label]), m.usage.map((u) => [u.word, u.disk, u.traffic, u.limits]), m.primary?.label, m.help, m.problem]);
 // The panel's rule for a page a customer may open (shell/pages.ts): Home, Websites, Files, Account, and a website's own tabs.
-const customerMayOpen = (path) => pages.visiblePages(false, "customer").some((p) => p.path === path) || /^\/websites\/sites\/[a-f0-9]{32}(\/(domains|files|databases|backups|cron|logs|settings))?$/.test(path);
+const customerMayOpen = (path) => pages.visiblePages("customer").some((p) => p.path === path) || /^\/websites\/sites\/[a-f0-9]{32}(\/(domains|files|databases|backups|cron|logs|settings))?$/.test(path);
 const adminScreens = /\b(Settings|Server page|Customers|Security|New website|Move a website|Get started|This server|this server|whoever runs|hosting provider)\b/;
 
 test("a customer with two websites, one suspended: its websites, what needs attention and who can act", () => {
@@ -1116,7 +1116,7 @@ test("server readings get a word and a tone", () => {
 });
 
 test("Ctrl+K: actions, websites by domain and alias, pages with their search words", () => {
-  const shown = pages.visiblePages(false, "admin");
+  const shown = pages.visiblePages("admin");
   const blog = { account_id: id(1), domain: "blog.example.com", aliases: [{ name: "www.blog.example.com", https: "on" }] };
   const groupsFor = (query, websites = [blog]) => palette.paletteGroups({ pages: shown, placeLabel: (p) => pages.pagePlace(p, "admin"),
     admin: true, signedIn: true, theme: "light", websites, services: [{ id: "a", name: "apt-daily.service", display_name: "apt-daily.service" }], query });
@@ -1133,7 +1133,7 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
   const lots = Array.from({ length: 2000 }, (_, n) => ({ account_id: id(n + 10), domain: `site${n}.example.com` }));
   const sites = groupsFor("example", lots).find((g) => g.value === "Websites").items;
   assert.equal(sites.filter((c) => !c.id.includes("-files") && !c.id.includes("-backups")).length, palette.siteLimit);
-  const customer = palette.paletteGroups({ pages: pages.visiblePages(false, "customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "dark", websites: [], services: [] });
+  const customer = palette.paletteGroups({ pages: pages.visiblePages("customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "dark", websites: [], services: [] });
   assert.deepEqual(customer[0].items.map((c) => c.id), ["theme", "refresh", "sign-out"]);
   // What the palette shows first for what people type, words in any order, plurals too.
   const first = (query) => groupsFor(query).flatMap((g) => g.items).find((c) => palette.paletteMatch(c.search, query))?.to;
@@ -1156,14 +1156,13 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
 });
 
 test("the sidebar: eight jobs under their headings, the older screens under More, Account at the foot", () => {
-  const admin = pages.sidebarMenu(false, "admin");
+  const admin = pages.sidebarMenu("admin");
   assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Health", "Security", "Settings", "Updates"]);
   assert.deepEqual(admin.more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   assert.equal(admin.account?.label, "Account");
-  const customer = pages.sidebarMenu(false, "customer");
+  const customer = pages.sidebarMenu("customer");
   assert.deepEqual(customer.main.map((p) => p.label), ["Home", "Websites", "Files", "Email"]);
   assert.deepEqual(customer.more, []);
-  assert.deepEqual(pages.sidebarMenu(true).main.map((p) => p.label), ["Home", "Panel tour", "Health"]);
   // A page lights its own entry or the nearest one above it.
   assert.equal(pages.menuEntry(pages.pageById("storage")), "server");
   assert.equal(pages.menuEntry(pages.pageById("site-domains")), "websites");
@@ -1171,9 +1170,8 @@ test("the sidebar: eight jobs under their headings, the older screens under More
   assert.equal(pages.menuEntry(pages.pageById("static-files")), "static-sites");
   // New website and Move a website here sit under Websites in the admin's
   // sidebar and light themselves; a customer's menu has neither.
-  assert.deepEqual(pages.sidebarActions(pages.pageById("websites"), false, "admin").map((p) => p.label), ["New website", "Move a website here"]);
-  assert.deepEqual(pages.sidebarActions(pages.pageById("websites"), false, "customer"), []);
-  assert.deepEqual(pages.sidebarActions(pages.pageById("websites"), true, "admin"), []);
+  assert.deepEqual(pages.sidebarActions(pages.pageById("websites"), "admin").map((p) => p.label), ["New website", "Move a website here"]);
+  assert.deepEqual(pages.sidebarActions(pages.pageById("websites"), "customer"), []);
   assert.equal(pages.litEntry(pages.pageById("new-website")), "new-website");
   assert.equal(pages.litEntry(pages.pageById("website-job")), "websites");
 });

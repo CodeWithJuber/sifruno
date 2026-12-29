@@ -84,6 +84,18 @@ npm run check:workflows
 reuse lint
 ```
 
+Some Go tests need more of the machine than CI's run gives them:
+
+- The mail copy tests run `/usr/bin/rsync` and fail without it.
+- The `TestRootOnly*` tests run as root and skip otherwise. They make users and
+  write under `/etc` and `/var/lib`, so use a disposable machine.
+- Those in `hostaccounts` that open the real system need what the account broker
+  needs: `passwd`, `group` and `shadow` in `/etc/nsswitch.conf` each read
+  `files` and nothing else, and `/etc/default/useradd` has exactly one
+  `CREATE_MAIL_SPOOL=yes` or `=no` line.
+- The root tests of `hostwebruntime` want `umask 077`: they require folders of
+  mode 0700.
+
 `reuse` is the [REUSE tool](https://reuse.software/) (`pipx install reuse`).
 If you change a workflow, `npm run check:workflows` checks the rules for a
 public repository; [AGENTS.md](AGENTS.md) lists them.

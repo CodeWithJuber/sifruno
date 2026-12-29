@@ -244,12 +244,10 @@ func run() error {
 	var dbSvc *dbhost.LocalService
 	if *accountsSocket != "" {
 		// WHM API 1 compatibility transport over the real account broker.
-		// Tokens live in a root-only JSON file; an absent store denies all
-		// credentials (fail closed) until token issuance lands with pr-access.
-		tokens, terr := whmapi.OpenTokenStore(filepath.Join(dir, "whmapi-tokens.json"))
-		if terr != nil {
-			return terr
-		}
+		// Tokens live in a JSON file of the panel's user, written here and by
+		// panelctl; without it, or while it cannot be read, no token is
+		// accepted and the rest of the panel works.
+		tokens := whmapi.ServeTokenStore(filepath.Join(dir, "whmapi-tokens.json"), os.Stderr)
 		pkgs, perr := hostpkgs.Open(filepath.Join(dir, "packages.json"))
 		if perr != nil {
 			return perr

@@ -2,8 +2,51 @@
 
 ## [Unreleased]
 
+### Security
+
+- **A revoked WHM API token stops working at the next request.** When root ran
+  `panelctl whm-token`, the list of tokens became root's file. The panel could
+  no longer read it, said nothing, and went on with the tokens it knew: a
+  revoked one kept working, a new one was refused, and at its next start the
+  panel did not come up. The list now stays the panel's file. While the panel
+  cannot read it, no token is accepted, the panel itself works, and its log
+  says what to do. On a server where this has happened, run
+  `panelctl whm-token list` as root once after the update. Affects v0.9.3 and
+  earlier. Needs human review: credentials.
+- **A program on the server can no longer name another address as its own.**
+  OpenLiteSpeed believed a request from the server itself when it said on whose
+  behalf it came. A website on the server could so give another website, or
+  its app in a container, a made-up visitor's address. It now gets the address
+  the request came from. Visitors through Cloudflare are recognised as before.
+  If you run a proxy or a tunnel of your own on the server, see "Which
+  visitor's address a website sees" in the installation guide before you
+  update. Affects v0.9.3 and earlier. Needs human review: the web server's
+  configuration.
+
 ### Fixed
 
+- **A restart of the server no longer locks every website against changes.**
+  Sifruno knew each website's home by its number on the disk and by the disk's
+  own number. Linux may give the disk another number at the next start; then
+  the panel took every home for a different one and refused every change, for
+  good. It now goes by the home's number on whatever disk `/home` is. A server
+  that is stuck this way comes back by itself with this update, and websites
+  whose home or marker really is another one are still refused. The broker's
+  log says when such a lock is over. If you go back to 0.9.3 on that server,
+  it locks the websites again until the next update. Affects v0.9.3 and
+  earlier. Needs human review: the root broker.
+- **A website's traffic is no longer counted twice after such a restart.**
+- **A domain added within an hour of the site's last certificate request** gets
+  its certificate when that hour is over, as the log said. It could take up to
+  12 hours. Until then the domain works over `http://`.
+- **A website changed while its certificate was being made keeps that
+  certificate.** Two domains added within the same minute could end with no
+  certificate for a week: the first one's was made for the website as it had
+  been. It now goes on the website as it is by then, if it still fits.
+- **Git deploy: coming back to a folder asks nothing about Git's own files.**
+  After a website had deployed into another folder for a while, the first one
+  asked about every file that Git itself had put there. The last 8 folders are
+  now remembered. A file changed by hand is still asked about.
 - **"Try again" shows that it is trying, on every screen.** 0.9.3 did this for
   most lists and settings. Now it is so wherever the panel offers the button:
   the setup link, passkeys and the people on Account, files, logs, cron jobs,
@@ -23,6 +66,19 @@
 - **A move from a cPanel server that could not be opened again** offers "Try
   again", as a move from another Linux server does. Before, the page only had
   the empty form for a new connection.
+
+### Removed
+
+- **`panelpreview`**, a program that showed a read-only copy of the panel
+  without a sign-in, with the panel's part for it and its tour page. It was
+  never in a release. Needs human review: sign-in.
+
+### Documentation
+
+- The installation guide says what the WHM-compatible API answers and how it
+  is called, which visitor's address a website sees, how long a new domain
+  waits for its certificate, and what SELinux needs on a backup server whose
+  user's home is not under `/home`.
 
 ## [0.9.3] - 2026-12-28
 

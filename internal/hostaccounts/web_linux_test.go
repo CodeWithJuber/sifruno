@@ -327,7 +327,9 @@ func TestRootOnlyWebAccessFollowsNoLink(t *testing.T) {
 	}
 
 	// The web server's user changed (OpenLiteSpeed's workerUser): the new
-	// user takes the old one's place, so the old one reads nothing more.
+	// user takes the old one's place, so the old one reads nothing more. The
+	// disk has another number since the folders were recorded.
+	r.Ownership = otherNumbers(r.Ownership)
 	changed := &linuxSystem{opts: n.opts, webUID: 54323}
 	if e := changed.GrantWebAccess(t.Context(), r); e != nil {
 		t.Fatalf("grant for another web user: %v", e)

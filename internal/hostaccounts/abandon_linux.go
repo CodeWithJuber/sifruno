@@ -61,7 +61,7 @@ func (n *linuxSystem) AbandonCreate(ctx context.Context, r record, persist func(
 	marked := false
 	if _, e := os.Lstat(markerPath); e == nil {
 		mark, e := markerIdentity(markerPath, r.Tag)
-		if e != nil || r.Ownership.Marker.Ino != 0 && mark != r.Ownership.Marker {
+		if e != nil || r.Ownership.Marker.Ino != 0 && !markerIs(mark, r) {
 			return abandonRefused(AbandonMarker)
 		}
 		marked = r.Ownership.Marker.Ino != 0
@@ -248,7 +248,7 @@ func abandonedHome(parent *os.File, r record, userThere bool) (home, public *os.
 	case h.Dev != p.Dev:
 		return home, nil, owned, abandonRefused(AbandonHome)
 	case owned.Home.Ino != 0:
-		if owned.Home != id {
+		if !owned.Home.sameObject(id, uint64(p.Dev)) {
 			return home, nil, owned, abandonRefused(AbandonHome)
 		}
 	case userThere:
@@ -279,7 +279,7 @@ func abandonedHome(parent *os.File, r record, userThere bool) (home, public *os.
 		return home, public, owned, atStep("public_html", ErrUnavailable)
 	}
 	publicID := fileIdentity{uint64(s.Dev), s.Ino}
-	if s.Dev != h.Dev || owned.Public.Ino != 0 && owned.Public != publicID || owned.Public.Ino == 0 && (s.Uid != 0 || s.Gid != 0) {
+	if s.Dev != h.Dev || owned.Public.Ino != 0 && !owned.Public.sameObject(publicID, uint64(p.Dev)) || owned.Public.Ino == 0 && (s.Uid != 0 || s.Gid != 0) {
 		return home, public, owned, abandonRefused(AbandonHomeNotEmpty)
 	}
 	if names, e = entryNames(public, 1); e != nil || len(names) != 0 {
@@ -304,11 +304,16 @@ func entryNames(dir *os.File, max int) ([]string, error) {
 	return names, nil
 }
 
-// removeHeldDirectory removes the directory name in parent when it is
-// still the one with identity id. rmdir removes only an empty one.
+// removeHeldDirectory removes the directory name in parent, on parent's
+// filesystem, when it is still the one recorded as id (sameObject). rmdir
+// removes only an empty one.
 func removeHeldDirectory(parent *os.File, name string, id fileIdentity) error {
+	device, e := heldDevice(parent)
+	if e != nil {
+		return e
+	}
 	var st unix.Stat_t
-	if unix.Fstatat(int(parent.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || (fileIdentity{uint64(st.Dev), st.Ino}) != id {
+	if unix.Fstatat(int(parent.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || !id.sameObject(fileIdentity{uint64(st.Dev), st.Ino}, device) {
 		return ErrRecovery
 	}
 	if unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR) != nil {

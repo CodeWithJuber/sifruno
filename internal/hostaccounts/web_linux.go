@@ -412,12 +412,16 @@ func (n *linuxSystem) GrantWebAccess(_ context.Context, r record) error {
 		return ErrRecovery
 	}
 	defer homes.Close()
+	device, e := heldDevice(homes)
+	if e != nil {
+		return ErrRecovery
+	}
 	home, e := openDirectoryAt(int(homes.Fd()), r.Account.Username)
 	if e != nil {
 		return ErrRecovery
 	}
 	defer home.Close()
-	if id, e := heldIdentity(home, r.Account.UID, r.Account.GID, 0750); e != nil || id != r.Ownership.Home {
+	if id, e := heldIdentity(home, r.Account.UID, r.Account.GID, 0750); e != nil || !r.Ownership.Home.sameObject(id, device) {
 		return ErrRecovery
 	}
 	public, e := openDirectoryAt(int(home.Fd()), "public_html")
@@ -425,7 +429,7 @@ func (n *linuxSystem) GrantWebAccess(_ context.Context, r record) error {
 		return ErrRecovery
 	}
 	defer public.Close()
-	if id, e := heldIdentity(public, r.Account.UID, r.Account.GID, 0750); e != nil || id != r.Ownership.Public {
+	if id, e := heldIdentity(public, r.Account.UID, r.Account.GID, 0750); e != nil || !r.Ownership.Public.sameObject(id, device) {
 		return ErrRecovery
 	}
 	for _, d := range []struct {

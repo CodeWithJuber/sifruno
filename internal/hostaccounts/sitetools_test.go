@@ -720,6 +720,14 @@ func TestCountTrafficFollowsRotation(t *testing.T) {
 	if again != st || read != 0 || !complete || d.opens != opens {
 		t.Fatalf("idle read %+v read %d opens %d", again, read, d.opens-opens)
 	}
+	// The server started again and the disk has another device number:
+	// reading goes on where it stopped, and nothing is counted twice.
+	st.Dev += 16
+	d.write("access.log", accessLogLine(nov, "GET / HTTP/1.1", 200, "20"))
+	st, _, _, _ = countTraffic(st, d, now, trafficBudget)
+	if st.Bytes != 1400 {
+		t.Fatalf("after another device number %+v", st)
+	}
 	// A new month starts at 0 and skips what is left of the old one.
 	dec := time.Date(2026, 12, 1, 0, 5, 0, 0, zone)
 	d.write("access.log", accessLogLine(nov, "GET / HTTP/1.1", 200, "999"))

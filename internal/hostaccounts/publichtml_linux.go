@@ -35,8 +35,12 @@ func (n *linuxSystem) AdoptPublicHTML(_ context.Context, r record) (fileIdentity
 		return fileIdentity{}, ErrConflict
 	}
 	defer home.Close()
+	device, e := heldDevice(homes)
+	if e != nil {
+		return fileIdentity{}, ErrUnavailable
+	}
 	homeID, e := heldIdentity(home, r.Account.UID, r.Account.GID, 0)
-	if e != nil || homeID != r.Ownership.Home {
+	if e != nil || !r.Ownership.Home.sameObject(homeID, device) {
 		return fileIdentity{}, ErrConflict
 	}
 	public, e := openDirectoryAt(int(home.Fd()), "public_html")
@@ -58,6 +62,12 @@ func (n *linuxSystem) AdoptPublicHTML(_ context.Context, r record) (fileIdentity
 	}
 	if _, e := heldIdentity(public, r.Account.UID, r.Account.GID, 0750); e != nil {
 		return fileIdentity{}, ErrUnavailable
+	}
+	// The recorded folder with another mode keeps its record as it is, and
+	// with it the access rules found in it (access.go), whatever number its
+	// disk has now.
+	if r.Ownership.Public.sameObject(publicID, device) {
+		return r.Ownership.Public, nil
 	}
 	return publicID, nil
 }

@@ -24,6 +24,21 @@ type fileIdentity struct {
 	Dev uint64 `json:"dev"`
 	Ino uint64 `json:"ino"`
 }
+
+// sameObject reports whether live is the folder or file id was recorded
+// for. device is the one its parent folder is on now: the homes folder's for
+// a home and its public_html, the markers folder's for a marker. The object
+// must be there, so nothing mounted over it passes.
+//
+// The device number in the record is not compared. It is the number the
+// kernel gave the disk that day, in the order it found the disks, and the
+// next start of the server may give the same disk another one; the inode
+// number belongs to the filesystem and stays. A live object is compared with
+// its record through this alone.
+func (id fileIdentity) sameObject(live fileIdentity, device uint64) bool {
+	return id.Ino != 0 && id.Ino == live.Ino && live.Dev == device
+}
+
 type ownership struct {
 	Home   fileIdentity `json:"home"`
 	Public fileIdentity `json:"public"`
@@ -662,7 +677,25 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 			return ErrUnavailable
 		}
 		if r.Pending != nil {
-			if !reconcile || r.Pending.Action == "conflict" {
+			if !reconcile {
+				continue
+			}
+			if r.Pending.Action == "conflict" {
+				// Nothing was left half done: a conflict only holds changes
+				// back while what root controls is not as recorded. When all
+				// of it is again (the homes disk is mounted, or an earlier
+				// broker took the disk's new device number for another
+				// home), it ends here; otherwise it stays.
+				if e := s.native.VerifyAccount(ctx, r); e != nil {
+					logRecovery("conflict", r, "check again at start", e)
+					continue
+				}
+				operation := *r.Pending
+				r.Pending = nil
+				if _, e := s.resultEvent(r, operation, "reconciled"); e != nil {
+					return ErrRecovery
+				}
+				logConflictOver(r)
 				continue
 			}
 			if r.Pending.Action == "create" {

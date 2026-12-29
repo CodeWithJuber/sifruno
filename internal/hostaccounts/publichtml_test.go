@@ -339,3 +339,72 @@ func TestAdoptClientChecksBeforeSending(t *testing.T) {
 		}
 	}
 }
+
+// What only root controls did not verify once (the homes disk was not
+// mounted, or an earlier broker took the disk's new device number for another
+// home), and every change is refused since. The next start checks again: all
+// of it as recorded ends the conflict and changes work, with nothing done to
+// the account; what is still different keeps it.
+func TestConflictEndsAtStartOnceEverythingVerifies(t *testing.T) {
+	s, f, opts := setupStore(t)
+	ctx := context.Background()
+	one := createFixture(t, s)
+	two := createFixtureNamed(t, s, "secondacct", "second.test")
+	f.changed = true
+	for _, a := range []Account{one, two} {
+		if got := listedAccount(t, s, a.ID); got.State != "recovery_required" {
+			t.Fatalf("listed %+v", got)
+		}
+	}
+	reopen := func() {
+		t.Helper()
+		s.close()
+		var err error
+		if s, err = openStore(ctx, opts, f); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.close() })
+	}
+	logged := captureRecoveryLog(t)
+	reopen()
+	if got := listedAccount(t, s, one.ID); got.State != "recovery_required" {
+		t.Fatalf("a conflict ended while the account still differs: %+v", got)
+	}
+	if want := `operation=conflict account=` + one.ID + ` user=` + one.Username + ` step="check again at start"`; !strings.Contains(logged.String(), want) {
+		t.Fatalf("logged %q, want %q", logged.String(), want)
+	}
+
+	// One is as recorded again; the other's marker is not.
+	f.changed = false
+	actual := f.users[two.Username]
+	actual.Ownership.Marker.Ino++
+	f.users[two.Username] = actual
+	reopen()
+	if got := listedAccount(t, s, one.ID); got.State != "active" || got.Revision != one.Revision {
+		t.Fatalf("the account that verifies: %+v, was %+v", got, one)
+	}
+	if got := listedAccount(t, s, two.ID); got.State != "recovery_required" {
+		t.Fatalf("the account with another marker: %+v", got)
+	}
+	if text := logged.String(); !strings.Contains(text, "recovered: operation=conflict account="+one.ID+" user="+one.Username+": ") || strings.Contains(text, "recovered: operation=conflict account="+two.ID) {
+		t.Fatalf("which conflict ended is not logged: %q", text)
+	}
+	if _, err := s.setPlan(ctx, one.ID, PlanInput{Plan: "larger", ExpectedRevision: one.Revision, Reason: "Plan"}, "test operator"); !errors.Is(err, ErrRecovery) {
+		t.Fatalf("a change beside a conflict: %v", err)
+	}
+	actual.Ownership.Marker.Ino--
+	f.users[two.Username] = actual
+	reopen()
+	if got := listedAccount(t, s, two.ID); got.State != "active" || got.Revision != two.Revision {
+		t.Fatalf("the other account: %+v, was %+v", got, two)
+	}
+	for _, a := range []Account{one, two} {
+		want := []string{"create:intended", "create:succeeded", "conflict:intended", "conflict:recovery_required", "conflict:reconciled"}
+		if rows := historyActions(t, s, a.ID); !slices.Equal(rows, want) {
+			t.Fatalf("history of %s: %v", a.Username, rows)
+		}
+	}
+	if _, err := s.setPlan(ctx, one.ID, PlanInput{Plan: "larger", ExpectedRevision: one.Revision, Reason: "Plan"}, "test operator"); err != nil {
+		t.Fatalf("a change after both conflicts ended: %v", err)
+	}
+}

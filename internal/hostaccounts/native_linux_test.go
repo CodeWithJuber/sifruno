@@ -149,6 +149,41 @@ func TestDirectoryHandleRejectsSymlinkAndPinsMutation(t *testing.T) {
 // What the account's own user can do in its home shows in VerifySiteFiles
 // only; the home's object and owner, which the account checks and delete
 // read, stay the same. Runs as any user: the fixture is the caller's own.
+// otherNumbers is o as a broker recorded it when the kernel had numbered the
+// disks otherwise: a restart of the server may do that. The inodes are the
+// filesystem's own and stay.
+func otherNumbers(o ownership) ownership {
+	for _, id := range []*fileIdentity{&o.Home, &o.Public, &o.Marker} {
+		if id.Ino != 0 {
+			id.Dev += 16
+		}
+	}
+	return o
+}
+
+// The disk's device number is the kernel's and may be another one after a
+// restart; the inode, and the filesystem the folder above is on, tell a
+// recorded folder from another one.
+func TestSameObjectAfterAnotherDeviceNumber(t *testing.T) {
+	recorded := fileIdentity{Dev: 2064, Ino: 131}
+	for name, c := range map[string]struct {
+		id, live fileIdentity
+		device   uint64
+		want     bool
+	}{
+		"as recorded":                        {recorded, fileIdentity{2064, 131}, 2064, true},
+		"the disk has another number":        {recorded, fileIdentity{2080, 131}, 2080, true},
+		"another folder":                     {recorded, fileIdentity{2064, 132}, 2064, false},
+		"another folder, another number":     {recorded, fileIdentity{2080, 132}, 2080, false},
+		"another disk mounted at the folder": {recorded, fileIdentity{2080, 131}, 2064, false},
+		"nothing recorded":                   {fileIdentity{}, fileIdentity{2064, 0}, 2064, false},
+	} {
+		if got := c.id.sameObject(c.live, c.device); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
 func TestSiteFilesAreTheTenantsToChange(t *testing.T) {
 	homes := t.TempDir()
 	home := filepath.Join(homes, "webacct")
@@ -166,6 +201,10 @@ func TestSiteFilesAreTheTenantsToChange(t *testing.T) {
 	r := record{Account: Account{Username: "webacct", Home: home, PublicHTML: public, UID: uid, GID: gid}, Ownership: ownership{Home: homeID, Public: publicID}}
 	if e := n.VerifySiteFiles(r); e != nil {
 		t.Fatalf("the recorded folders: %v", e)
+	}
+	r.Ownership = otherNumbers(r.Ownership)
+	if e := n.VerifySiteFiles(r); e != nil {
+		t.Fatalf("the recorded folders on a disk with another number: %v", e)
 	}
 	accountHome := func() {
 		t.Helper()
@@ -1100,6 +1139,34 @@ func TestRootOnlyRecoverCreateAdoptsUseraddHome(t *testing.T) {
 	if err := n.Verify(t.Context(), targetRecord(finished, "active")); err != nil {
 		t.Fatalf("the finished account does not verify: %v", err)
 	}
+	// The same after a restart that gave the disks other numbers, and so
+	// is a create that was stopped before it.
+	finished.Ownership = otherNumbers(owned)
+	if err := n.Verify(t.Context(), targetRecord(finished, "active")); err != nil {
+		t.Fatalf("the account does not verify with other device numbers: %v", err)
+	}
+	// The home and public_html are recorded as they are now; the marker's
+	// record stays as it was.
+	want := owned
+	want.Marker = finished.Ownership.Marker
+	if again, err := n.RecoverCreate(t.Context(), finished, func(ownership) error { return nil }); err != nil || again != want {
+		t.Fatalf("a create stopped before the restart was not finished: %+v %v, want %+v", again, err, want)
+	}
+	// Another inode is another folder, whatever the numbers.
+	for name, change := range map[string]func(*ownership){
+		"home":        func(o *ownership) { o.Home.Ino++ },
+		"public_html": func(o *ownership) { o.Public.Ino++ },
+		"marker":      func(o *ownership) { o.Marker.Ino++ },
+	} {
+		other := finished
+		change(&other.Ownership)
+		if err := n.VerifyIdentity(other); !errors.Is(err, ErrRecovery) {
+			t.Fatalf("another %s verifies: %v", name, err)
+		}
+		if _, err := n.RecoverCreate(t.Context(), other, func(ownership) error { return nil }); !errors.Is(err, ErrRecovery) {
+			t.Fatalf("a create with another %s was finished: %v", name, err)
+		}
+	}
 }
 
 // An abandon takes only the user and group a create made: each refused case
@@ -1210,7 +1277,7 @@ func TestRootOnlyAbandonCreate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.Ownership = owned
+		r.Ownership = otherNumbers(owned)
 		if err := n.AbandonCreate(t.Context(), r, keep); err != nil {
 			t.Fatal(err)
 		}
@@ -1299,7 +1366,8 @@ func rootTestDeletable(t *testing.T, n *linuxSystem) record {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Ownership = owned
+	// Recorded before the server started again with other device numbers.
+	r.Ownership = otherNumbers(owned)
 	r.Account.State = "active"
 	r.Pending = &pending{Action: "delete"}
 	r.UserRemoval = true
@@ -1342,7 +1410,7 @@ func TestRootOnlyDeleteFinishesAfterUserdel(t *testing.T) {
 		}
 		// The home waits in the trash, as the account's ID, for the remover.
 		var st unix.Stat_t
-		if err := unix.Lstat(filepath.Join(n.opts.HomesDir, trashName, r.Account.ID), &st); err != nil || !homeIs(st, r) {
+		if err := unix.Lstat(filepath.Join(n.opts.HomesDir, trashName, r.Account.ID), &st); err != nil || !homeIs(st, uint64(st.Dev), r) {
 			t.Fatalf("the home is not in the trash: %v", err)
 		}
 		if err := n.Delete(t.Context(), r, func() error { return nil }); err != nil {

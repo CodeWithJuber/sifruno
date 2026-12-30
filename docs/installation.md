@@ -342,7 +342,7 @@ To put the newest copy back, as root (the mail that is there now is moved aside,
 
 ```bash
 systemctl stop stalwart
-mv /var/lib/stalwart /var/lib/stalwart.aside
+mv /var/lib/stalwart "/var/lib/stalwart.aside-$(date +%F-%H%M%S)"
 install -d -o stalwart -g stalwart -m 0700 /var/lib/stalwart
 runuser -u stalwart -- /usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json --restore-backup /var/lib/stalwart-backups
 systemctl start stalwart
@@ -359,7 +359,7 @@ truncate -s 0 /etc/sifruno/mail/setup
 
 ```bash
 systemctl stop stalwart
-mv /var/lib/stalwart /var/lib/stalwart.newer
+mv /var/lib/stalwart "/var/lib/stalwart.newer-$(date +%F-%H%M%S)"
 cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart
 install -o root -g root -m 0755 /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart
 restorecon -R /var/lib/stalwart /usr/local/lib/sifruno/stalwart
@@ -367,7 +367,7 @@ truncate -s 0 /etc/sifruno/mail/setup
 systemctl start stalwart
 ```
 
-The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
+The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer-DATE`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
 
 ### Webmail
 

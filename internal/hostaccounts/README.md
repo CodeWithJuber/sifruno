@@ -1469,9 +1469,9 @@ database would not.
   `--skip-email`, then the LiteSpeed Cache plugin (steps `cache plugin` and
   `cache setting`), then `core version` for the result.
 - LiteSpeed Cache is how WordPress asks OpenLiteSpeed's cache module to keep
-  a page (see Websites). WP-CLI installs version 7.9.5, pinned in code, from
+  a page (see Websites). WP-CLI installs version 7.9.6, pinned in code, from
   wordpress.org as the site's user (`plugin install litespeed-cache
-  --version=7.9.5`), checks every file against wordpress.org's published
+  --version=7.9.6`), checks every file against wordpress.org's published
   checksums for that version (`plugin verify-checksums`, which must print
   `Verified 1 of 1 plugins.`, because WP-CLI also answers success when it
   could not fetch the checksums), activates it, and turns its "Cache

@@ -177,7 +177,7 @@ case "${1:-}" in
     verified() { grep -q 'Verified 1 of 1 plugins' <<<"$(wp plugin verify-checksums litespeed-cache 2>&1)"; }
     plugin="$(wp plugin get litespeed-cache --field=version 2>/dev/null)"
     echo "  LiteSpeed Cache plugin: ${plugin:-not installed}"
-    check "the LiteSpeed Cache plugin 7.9.5 is installed" test "$plugin" = 7.9.5
+    check "the LiteSpeed Cache plugin 7.9.6 is installed" test "$plugin" = 7.9.6
     check "it is active" wp plugin is-active litespeed-cache
     check "its files match wordpress.org's checksums" verified
     check "it does not cache signed-in visitors (cache-priv 0)" test "$(wp litespeed-option get cache-priv 2>/dev/null)" = 0

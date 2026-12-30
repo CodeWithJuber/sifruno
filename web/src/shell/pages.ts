@@ -112,12 +112,12 @@ export const pages: readonly Page[] = [
   { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "", icon: CircleArrowUp, testId: "nav-updates", menu: "main", group: "panel", keywords: "update upgrade version release new sifruno" },
   { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "", icon: History, testId: "nav-trail", menu: "main", group: "panel", keywords: "audit log who changed signed in sign-ins logins ip address history changes recovery checkpoints" },
   // The older hosting-accounts screen; it keeps the nav id the QA scripts click.
-  { id: "hosting-accounts", path: "/customers/accounts", label: "Hosting accounts", title: "Hosting accounts", subtitle: "Linux accounts on this server and their home folders.", icon: Users, testId: "nav-accounts", menu: "more" },
-  { id: "static-sites", path: "/websites/static", label: "Static sites (old)", title: "Static sites (old)", subtitle: "Websites made with the old static-file model.", icon: Globe, testId: "nav-static-sites", menu: "more" },
+  { id: "hosting-accounts", path: "/customers/accounts", label: "Hosting accounts", title: "Hosting accounts", subtitle: "The Linux accounts websites run as.", icon: Users, testId: "nav-accounts", menu: "more" },
+  { id: "static-sites", path: "/websites/static", label: "Static sites (old)", title: "Static sites (old)", subtitle: "", icon: Globe, testId: "nav-static-sites", menu: "more" },
   // The old static sites' file screen, opened from Static sites (old) only.
-  { id: "static-files", path: "/websites/static/files", label: "Static site files (old)", title: "Static site files (old)", subtitle: "Files of the websites made with the old static-file model.", icon: Folder, testId: "nav-static-files", parent: "static-sites", pattern: /^\/websites\/static\/files$/ },
+  { id: "static-files", path: "/websites/static/files", label: "Static site files (old)", title: "Static site files (old)", subtitle: "", icon: Folder, testId: "nav-static-files", parent: "static-sites", pattern: /^\/websites\/static\/files$/ },
   // The old static sites' ZIP backups; each website's own backups are its Backups tab.
-  { id: "backups", path: "/websites/backups", label: "Static site backups (old)", title: "Static site backups (old)", subtitle: "ZIP backups of the websites made with the old static-file model.", icon: Archive, testId: "nav-backups", menu: "more" },
+  { id: "backups", path: "/websites/backups", label: "Static site backups (old)", title: "Static site backups (old)", subtitle: "", icon: Archive, testId: "nav-backups", menu: "more" },
   // The signed-in person's own login: its password and authenticator app,
   // and for a customer the websites it manages. Admins and customers both.
   { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "", icon: UserRound, testId: "nav-account", menu: "account", keywords: "password authenticator passkeys profile", needs: ["GET /api/v1/session", ...websitesRead] },

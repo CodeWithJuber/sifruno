@@ -1,4 +1,5 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 
 // What a send came to: the headline, why, what to do, and the mail server's
 // reply under Technical details.
@@ -9,10 +10,7 @@ export function EmailOutcome({ result, headline, testId }: { result: { delivered
       <span className="font-medium wrap-anywhere">{headline}</span>
       {result.reason && <span className="text-muted-foreground wrap-anywhere">{result.reason}</span>}
       {result.next && <span className="text-muted-foreground">{result.next}</span>}
-      {result.technical && <details>
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-        <div translate="no" dir="ltr" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap">{result.technical}</div>
-      </details>}
+      {result.technical && <Disclosure label="Technical details" technical bodyClassName="bg-card">{result.technical}</Disclosure>}
     </div>
   </div>;
 }

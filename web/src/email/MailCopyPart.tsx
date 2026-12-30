@@ -66,7 +66,7 @@ function ReportDialog({ accountId, domain, box, onClose }: { accountId: string; 
             {unfetched > 0 && <p data-testid="mail-copy-unfetched">{unfetchedWords(unfetched, box.copy?.last_from_file)}</p>}
             {report.folders.length > 0 && <div className="flex flex-col gap-1" data-testid="mail-copy-folders">
               <h3 className="font-medium">Folders whose mail is in another folder here</h3>
-              <ul role="list" className="flex flex-col divide-y divide-border">{report.folders.map((f, i) => <li key={i} className="py-1.5 wrap-anywhere">The mail of <bdi translate="no" className="font-medium">{f.folder}</bdi> is in <bdi translate="no" className="font-medium">{f.here}</bdi>, because {folderReason(f.reason)}.</li>)}</ul>
+              <ul role="list" className="flex flex-col divide-y divide-border">{report.folders.map((f, i) => <li key={i} className="py-2 wrap-anywhere">The mail of <bdi translate="no" className="font-medium">{f.folder}</bdi> is in <bdi translate="no" className="font-medium">{f.here}</bdi>, because {folderReason(f.reason)}.</li>)}</ul>
             </div>}
             {all === 0 && report.folders.length === 0 && <p data-testid="mail-copy-report-none">Nothing was left out, and every folder has the name it had.</p>}
           </>}
@@ -102,7 +102,7 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
 
   return <section aria-labelledby="email-copy-heading" className="flex flex-col gap-3 border-t border-border pt-4" data-testid="mail-copy" data-on={String(on)}>
     <h3 id="email-copy-heading" ref={heading} tabIndex={-1} className="font-medium outline-none">Copy the old mail</h3>
-    {!on && !finished && open.length > 0 && <p className="text-sm" data-testid="mail-copy-lead">Sifruno adds the messages {file ? "in the backup file" : "the old server has"} to the mailboxes here, each in its folder.{!file && " On the old server nothing changes."} Copying again adds only what is not here yet.</p>}
+    {!on && !finished && open.length > 0 && <p className="text-sm" data-testid="mail-copy-lead">Adds the messages {file ? "in the backup file" : "on the old server"} to the mailboxes here.{!file && " Nothing there changes."} Copying again adds only what is new.</p>}
     {status && (status.wait === "" ? <p className="flex items-center gap-2 text-sm" data-testid="mail-copy-status" data-waiting={job?.waiting}><progress className="wizard-spinner shrink-0" aria-hidden="true" />{status.words}</p>
       : <Alert variant={status.wait} data-testid="mail-copy-status" data-waiting={job?.waiting}><AlertDescription className="flex flex-col gap-1 text-foreground">
         <div>{status.words}</div>
@@ -119,7 +119,7 @@ export function MailCopyPart({ move, look, usable, copying }: { move: MailMove; 
         {ticks && (free.has(m.name)
           ? <Checkbox className="mt-0.5" checked={names.includes(m.name)} disabled={Boolean(busy)} onCheckedChange={(to) => { setChecked(false); copying.tick(m.name, to); }} aria-label={`Copy the mail of ${full}`} data-testid="mail-copy-tick" />
           : <span className="mt-0.5 size-4 shrink-0" aria-hidden="true" />)}
-        <div className="flex min-w-0 grow flex-col gap-1.5">
+        <div className="flex min-w-0 grow flex-col gap-2">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <span className="font-medium"><Address name={m.name} domain={move.domain} /></span>
             {size !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{formatBytes(size)} {look?.file ? "in the backup file" : "on the old server"}</span>}

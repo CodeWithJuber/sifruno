@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { CopyValue } from "@/components/dns-help";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -84,10 +85,7 @@ function PointHere({ n, email, look: seen, arriving }: { n: number; email: Websi
         <dt className="text-muted-foreground">Value (priority and server)</dt><dd className="min-w-0"><CopyValue value={record.value} label="value of the MX record" testId="mail-mx-value" /></dd>
       </dl>}
     </div>}
-    {technical && <details>
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-      <div translate="no" className="mt-2 rounded-lg border border-border p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap">{technical}</div>
-    </details>}
+    {technical && <Disclosure label="Technical details" technical>{technical}</Disclosure>}
     {problem && <ProblemAlert problem={problem} testId="mail-arrival-problem" />}
     {(arrival || problem) && <div className="flex flex-wrap gap-2">
       {(fix === "write" || fix === "blocked") && <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={toRecords} data-testid="mail-to-records">Go to the DNS records</Button>}
@@ -171,7 +169,7 @@ export function MailFinishPart({ email, move, look, boxes, arriving, copying, un
       <Step n={1} title="Copy the old mail" done={old.done} testId="mail-step-old"><p className="text-foreground wrap-anywhere" data-testid="mail-old-words">{old.words}</p></Step>
       <PointHere n={2} email={email} look={look} arriving={arriving} />
       <Step n={3} title="Change Email Routing on the old server" testId="mail-step-routing">
-        <p>Once new mail arrives here, open cPanel there, then Email Routing, and set <bdi translate="no" className="wrap-anywhere">{move.domain}</bdi> to Remote Mail Exchanger. Otherwise the websites on the old server go on delivering its mail there. Sifruno cannot see whether this was done.</p>
+        <p>Once new mail arrives here, open Email Routing in cPanel there and set <bdi translate="no" className="wrap-anywhere">{move.domain}</bdi> to Remote Mail Exchanger, or websites there keep delivering its mail to that server. Sifruno cannot see whether this was done.</p>
       </Step>
       <Step n={4} title="Copy new mail" testId="mail-step-new">
         <p data-testid={file ? "mail-new-file" : "mail-new-server"}>{newMailWords(file, unpacked)}</p>

@@ -219,6 +219,13 @@ test("a look that comes too soon waits and asks again by itself", async () => {
 
 // ---- The steps ----------------------------------------------------------------------
 
+test("a move is under way while a copy is on or a brought mailbox is not finished", () => {
+  assert.ok(!f.moveUnderWay(move([])));
+  assert.ok(!f.moveUnderWay(move([box("a", undefined, { finish: "done" })])));
+  assert.ok(f.moveUnderWay(move([box("a")])));
+  assert.ok(f.moveUnderWay({ ...move([]), copy: { mailboxes: ["a"] } }));
+});
+
 test("the steps come once old mail is here, and go when every move is finished", () => {
   const steps = (...boxes) => { const got = f.stepsOf(move(boxes)); return got && Object.fromEntries(Object.entries(got).map(([part, of]) => [part, of.map((b) => b.name).join()])); };
   assert.equal(f.stepsOf(undefined), undefined);

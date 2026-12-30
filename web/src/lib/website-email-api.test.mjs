@@ -226,3 +226,14 @@ test("webmail's address is read only as the mail host's own, and a mailbox's lin
   assert.equal(api.webmailSignIn("https://mail.host.test/", "anna+sales@example.com"), "https://mail.host.test/?_user=anna%2Bsales%40example.com");
   assert.doesNotMatch(api.webmailSignIn("https://mail.host.test/", "info@example.com"), /pass/i);
 });
+
+test("the first line of the page says how the DNS records stand", () => {
+  const record = (name, state) => ({ name, state });
+  const at = (records, state = "hosted") => api.dnsSummary({ records, dns: { state } });
+  const signed = record("sifruno._domainkey", "ok");
+  assert.deepEqual(at([record("@", "ok"), signed]), { tone: "success", words: "All 2 DNS records are right in this server's zone" });
+  assert.equal(at([record("@", "ok"), record("sifruno._domainkey", "missing")]).words, "1 of 2 DNS records is missing");
+  assert.equal(at([record("@", "different"), record("_dmarc", "missing"), signed]).words, "2 of 3 DNS records are not right");
+  assert.equal(at([record("@", "ok")]).words, "One DNS record is still being made");
+  for (const state of ["elsewhere", "unread"]) assert.equal(at([record("@", "unknown")], state).tone, "neutral", state);
+});

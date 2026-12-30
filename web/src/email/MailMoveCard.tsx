@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { HardDrive, Upload } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { formatBytes } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { boxNotes, checkChoices, fileWords, leftOutWords, madeWords, othersWords, staysWords, ticked, toBring, unfinishedHeading, unfinishedWords, unreadableMail } from "@/lib/mail-move";
 import { newerIsFile, readyBoxes, toBeCopied } from "@/lib/mail-copy";
-import { allFinished, lands, stepsOf } from "@/lib/mail-finish";
+import { allFinished, lands, moveUnderWay, stepsOf } from "@/lib/mail-finish";
 import type { Choices, MailMoveLook, MovedMailbox, OldMailbox } from "@/lib/mail-move";
 import { archiveElsewhere, checkArchiveFile } from "@/lib/migration-archive";
 import { checkSourceHost, checkSourcePort, preferredHostKey } from "@/lib/migration-api";
@@ -86,11 +87,11 @@ function LookNotes({ look, newer }: { look: MailMoveLook; newer: boolean }) {
     </Alert>}
     {mdbox.length > 0 && <Alert variant="warning" data-testid="mail-move-mdbox">
       <AlertTitle>Sifruno cannot read this mail</AlertTitle>
-      <AlertDescription className="text-foreground">The old server keeps the mail of {names(mdbox)} in a form Sifruno cannot read (mdbox). In WHM{look.file && " there"}, open Mailbox Conversion, convert the account to maildir, {!look.file ? "then press Look again" : newer ? "make a new backup, and connect with that file" : "then connect to the old server"}. The mailboxes themselves can come along before that, and their mail can be copied after it.</AlertDescription>
+      <AlertDescription className="text-foreground">The mail of {names(mdbox)} is in a form Sifruno cannot read (mdbox). In WHM{look.file && " there"}, open Mailbox Conversion, convert the account to maildir, {!look.file ? "then press Look again" : newer ? "make a new backup, and connect with that file" : "then connect to the old server"}. You can bring the mailboxes now and copy their mail after that.</AlertDescription>
     </Alert>}
     {both.length > 0 && <Alert variant="warning" data-testid="mail-move-both-forms">
       <AlertTitle>This mail is there in two forms</AlertTitle>
-      <AlertDescription className="text-foreground">{look.file ? "The backup file" : "The old server"} has mail of {names(both)} both as maildir and as mdbox. One of the two is out of date, and nothing says which. The mailboxes can come along, but Sifruno does not copy their old mail: read it on the old server.</AlertDescription>
+      <AlertDescription className="text-foreground">{look.file ? "The backup file" : "The old server"} has mail of {names(both)} as maildir and as mdbox, and one of the two is out of date. You can bring the mailboxes, but their old mail is not copied: read it on the old server.</AlertDescription>
     </Alert>}
   </>;
 }
@@ -153,7 +154,7 @@ const Waiting = ({ children }: { children: ReactNode }) =>
 
 // onBring: mailboxes are being made from now on, so what the page said last is
 // over.
-export function MailMoveCard({ email, replace, reload, announcer, onAllowance, onBring }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void; announcer: Announcer; onAllowance?: () => void; onBring: () => void }) {
+export function MailMoveCard({ email, replace, reload, announcer, onAllowance, onBring, onUnderWay }: { email: WebsiteEmail; replace: (next: WebsiteEmail) => void; reload: () => void; announcer: Announcer; onAllowance?: () => void; onBring: () => void; onUnderWay: () => void }) {
   const move = useMailMove({ email, replace, reload, announcer, onBring });
   const { record, made, usable, source, look, choices, busy, failure, progress, stage } = move;
   // What the person typed; the old server's name is filled in when it is
@@ -193,6 +194,15 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     const at = document.activeElement;
     if (!at || at === document.body || heading.current?.closest("section")?.contains(at)) heading.current?.focus();
   }, [stage]);
+
+  // Said once, by what the page read first: the card does not move about
+  // while someone is using it.
+  const told = useRef(false);
+  useEffect(() => {
+    if (told.current || !record.data) return;
+    told.current = true;
+    if (moveUnderWay(record.data)) onUnderWay();
+  }, [record.data, onUnderWay]);
 
   const offered = record.data?.offered || record.problem !== undefined;
   // What a connection left to say: that it is open, or how closing it went.
@@ -253,9 +263,9 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   const switchWay = (to: Way) => { setWay(to); setTouched(false); whm.setTouched(false); whm.empty(); move.switchWay(); };
   const label = busy === "connect" ? "Connecting…" : failure?.step === "connect" ? "Try again" : "Connect", again = failure?.step === "sign_in";
   const buttons = <>
-    {way !== "whm" && <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => switchWay("whm")} data-testid="move-use-whm">Use the WHM login instead</Button>}
-    {way !== "ssh" && <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => switchWay("ssh")} data-testid="move-use-ssh">{way === "whm" ? "No WHM login? Use SSH" : "Use SSH instead"}</Button>}
-    {way !== "file" && <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => switchWay("file")} data-testid="mail-move-use-file">No login at all? Use a backup file</Button>}
+    {way !== "whm" && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => switchWay("whm")} data-testid="move-use-whm">Use the WHM login instead</Button>}
+    {way !== "ssh" && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => switchWay("ssh")} data-testid="move-use-ssh">{way === "whm" ? "No WHM login? Use SSH" : "Use SSH instead"}</Button>}
+    {way !== "file" && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => switchWay("file")} data-testid="mail-move-use-file">No login at all? Use a backup file</Button>}
     <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={move.dismiss} data-testid="mail-move-back">Cancel</Button>
   </>;
   const sent = move.upload, percent = sent && sent.total > 0 ? Math.min(100, Math.floor(sent.sent / sent.total * 100)) : 0;
@@ -308,7 +318,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     {move.notice && <Outcome text={move.notice} testId="mail-move-notice" />}
 
     {!usable && <>
-      {email.live ? source && <p className="text-sm" data-testid="mail-move-off">Email is off for this website, so no mailbox can be made here. To go on, turn email on. If you are done with the old server, press Disconnect.</p>
+      {email.live ? source && <p className="text-sm" data-testid="mail-move-off">Email is off, so no mailbox can be made here. Turn email on to go on, or press Disconnect if you are done.</p>
         : <p className="text-sm" data-testid="mail-move-suspended">This website is suspended or not set up yet, so no mailbox can be made here. Resume it first.</p>}
       {problem}
       {source && <div>{disconnect}</div>}
@@ -317,20 +327,23 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
     {usable && (stage === "connect" || stage === "closed" && record.data) && unopened}
 
     {record.data && usable && stage === "closed" && <>
-      {made.length === 0 && <p className="text-sm wrap-anywhere" data-testid="mail-move-lead">The mailboxes of <bdi translate="no">{email.domain}</bdi> on {record.data.source_host ? <bdi translate="no">{record.data.source_host}</bdi> : "the old server"} can be made here, with the passwords people use now. The old server keeps everything. Their old mail can be copied after that.</p>}
+      {made.length === 0 && <p className="text-sm wrap-anywhere" data-testid="mail-move-lead">Make the mailboxes of <bdi translate="no">{email.domain}</bdi> on {record.data.source_host ? <bdi translate="no">{record.data.source_host}</bdi> : "the old server"} here, with the same passwords. Nothing is deleted there. Their old mail can be copied after that.</p>}
       {inStep}
       {busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting>
-        : <div><Button type="button" variant={made.length > 0 && !toConnect ? "outline" : "default"} onClick={() => void move.ask()} data-testid="mail-move-open">{made.length > 0 ? "Connect again" : "Connect"}</Button></div>}
+        : <div><Button type="button" variant={made.length > 0 && toConnect ? "default" : "outline"} onClick={() => void move.ask()} data-testid="mail-move-open">{made.length > 0 ? "Connect again" : "Connect"}</Button></div>}
     </>}
 
     {usable && stage === "connect" && (busy === "open" ? <Waiting>Opening the connection to the old server…</Waiting> : <>
-      <p className="text-sm" data-testid="mail-move-connect-lead">{way === "file" ? <>For when nobody can sign in to the old server as root any more. In cPanel, open Files, then Backup, and make a full account backup, or ask your old host for one. Sifruno takes only the mail, the passwords and the forwarders of <bdi translate="no">{email.domain}</bdi> out of the file, keeps them for 24 hours at most, and does not keep the file.</> : way === "whm" ? "Connect to the old cPanel server with its WHM login. Sifruno puts its own key there, and deletes it when you disconnect." : "Connect to the old cPanel server over SSH. Next you run one line there as root."}</p>
+      <p className="text-sm" data-testid="mail-move-connect-lead">{way === "file" ? "For when nobody can sign in to the old server as root. Upload a full account backup: in cPanel, open Files, then Backup, or ask your old host for one." : way === "whm" ? "Sign in with the old server's WHM login. Sifruno puts its own key there, and deletes it when you disconnect." : "Connect to the old server over SSH. Next you run one line there as root."}</p>
+      {way === "file" && <Disclosure label="What is kept of the file">
+        <p>Only the mail, the passwords and the forwarders of <bdi translate="no">{email.domain}</bdi>, for 24 hours at most. The file itself is not kept.</p>
+      </Disclosure>}
       {connectForm}
     </>)}
 
     {usable && stage === "sign_in" && source && <>
       {!again && problem}
-      <p className="text-sm wrap-anywhere" data-testid="mail-move-signed-out">To look at the mailboxes on <bdi translate="no">{source.host}</bdi> or to bring more, sign in to WHM again.{ready && ` Mail can be copied without that until ${dateLabel(source.expires_at)}.`} If you have no WHM login any more, press Disconnect, then connect over SSH or with a backup file.</p>
+      <p className="text-sm wrap-anywhere" data-testid="mail-move-signed-out">Sign in to WHM again to look at <bdi translate="no">{source.host}</bdi> or to bring more mailboxes.{ready && ` Mail can be copied without that until ${dateLabel(source.expires_at)}.`} No WHM login any more? Press Disconnect, then connect over SSH or with a backup file.</p>
       <WHMLoginForm form={whm} server={source.host} certificate={move.certificate} busy={Boolean(busy)} label={busy === "sign_in" ? "Signing in…" : again ? "Try again" : "Sign in"} problem={again && problem} onConnect={(login) => void move.signIn(login, whm.secret, whm.empty)} onDismiss={move.dismissCertificate}>{disconnect}</WHMLoginForm>
     </>}
 
@@ -349,13 +362,13 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
       {look.file ? <div className="flex flex-col gap-1 text-sm wrap-anywhere" data-testid="mail-move-connected">
         <p>This is the backup file of the hosting account <bdi translate="no">{look.source_user}</bdi>. {fileWords(look.file, look.mailboxes)}</p>
         {look.file.left_out > 0 && <p data-testid="mail-move-left-out">{leftOutWords(look.file.left_out)}</p>}
-        <p className="text-muted-foreground">Sifruno keeps what it took out of the file until {dateLabel(source.expires_at)}, or until you press Disconnect.</p>
+        <p className="text-muted-foreground">What was taken out of the file is kept until {dateLabel(source.expires_at)}, or until you press Disconnect.</p>
       </div> : <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="mail-move-connected">Connected to <bdi translate="no">{source.host}</bdi> (hosting account <bdi translate="no">{look.source_user}</bdi>), until {dateLabel(source.expires_at)}.</p>}
       <LookNotes look={look} newer={!record.data || newerIsFile(record.data, unpacked)} />
       {rows.length > 0 && <>
         <Choose look={look} choices={choices} missing={checked && check ? check.no_password : []} busy={Boolean(busy)}
           onTick={(name, on) => move.choose(name, { ticked: on })} onTickAll={move.chooseAll} onSize={(box) => setOpen({ kind: "size", box })} onPassword={(box) => setOpen({ kind: "password", box })} />
-        <p className="text-sm" data-testid="mail-move-from-now">From then on, mail that websites on this server send to these addresses arrives here. Mail from elsewhere arrives here once the domain's MX record names this server.</p>
+        <p className="text-sm" data-testid="mail-move-from-now">After that, mail from websites on this server to these addresses arrives here. Mail from elsewhere arrives once the domain's MX record names this server.</p>
       </>}
       {rows.length === 0 && <p className="text-sm" data-testid="mail-move-none">{look.mailboxes.length === 0 ? <>{look.file ? "The backup file" : "The old server"} has no mailboxes of <bdi translate="no">{look.domain}</bdi>.</> : "No mailbox is left to bring."} {move.forwards.chosen.length > 0 && "What can come along besides is below. "}{toCopy || needed ? `The connection is still needed to copy mail.${steps ? " Finish can close it." : ""}` : move.forwards.chosen.length === 0 && (look.file ? "Press Disconnect to delete what was unpacked of the file." : "Press Disconnect to remove Sifruno's key from the old server.")}</p>}
       <Stays look={look} />

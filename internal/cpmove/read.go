@@ -183,7 +183,22 @@ func Members(ctx context.Context, r io.Reader, limits Limits, each func(name str
 	if ctx == nil || r == nil || each == nil || !limits.valid() {
 		return ErrInvalid
 	}
-	return walk(ctx, r, limits, true, each)
+	return walk(ctx, r, limits, true, nil, each)
+}
+
+// MembersTail is Members for a writer that puts data of its own behind the
+// end of its archive, as Plesk does (internal/pleskbackup). What stands
+// there counts against the bounds and is thrown away, never read as an
+// entry. Another archive joined straight on is refused: its entries would
+// be lost without a word. One behind other data is that data's, as it is to
+// tar itself. expanded is how much the stream unpacked to, all of it, for a
+// caller that reads several under one bound.
+func MembersTail(ctx context.Context, r io.Reader, limits Limits, each func(name string, h *tar.Header, body io.Reader) error) (expanded int64, err error) {
+	if ctx == nil || r == nil || each == nil || !limits.valid() {
+		return 0, ErrInvalid
+	}
+	err = walk(ctx, r, limits, true, &expanded, each)
+	return expanded, err
 }
 
 // members reads one TAR stream, bare, in gzip or in zstd, from its first byte to its
@@ -193,7 +208,7 @@ func Members(ctx context.Context, r io.Reader, limits Limits, each func(name str
 // and names are within limits (how many entries may be is the caller's to
 // say), and no name is absolute or holds "..". What each says ends the read.
 func members(ctx context.Context, r io.Reader, limits Limits, each func(name string, h *tar.Header, body io.Reader) error) error {
-	return walk(ctx, r, limits, false, each)
+	return walk(ctx, r, limits, false, nil, each)
 }
 
 // maxZstdWindow is how far back a zstd frame may refer, which the decoder
@@ -223,8 +238,9 @@ func decompress(r *bufio.Reader) (io.ReadCloser, error) {
 	return io.NopCloser(r), nil
 }
 
-// walk is members; rootOK lets "." through.
-func walk(ctx context.Context, r io.Reader, limits Limits, rootOK bool, each func(name string, h *tar.Header, body io.Reader) error) error {
+// walk is members; rootOK lets "." through. With tail, data behind the end is
+// let through too, and tail is how much the stream unpacked to.
+func walk(ctx context.Context, r io.Reader, limits Limits, rootOK bool, tail *int64, each func(name string, h *tar.Header, body io.Reader) error) error {
 	source := &boundedReader{ctx: ctx, r: r, max: limits.MaxArchiveBytes}
 	decoded, err := decompress(bufio.NewReaderSize(source, 32768))
 	if err != nil {
@@ -232,6 +248,9 @@ func walk(ctx context.Context, r io.Reader, limits Limits, rootOK bool, each fun
 	}
 	defer decoded.Close()
 	expanded := &boundedReader{ctx: ctx, r: decoded, max: limits.MaxExpandedBytes}
+	if tail != nil {
+		defer func() { *tail = expanded.n }()
+	}
 	guard := &tarGuard{r: expanded, limits: limits}
 	tr := tar.NewReader(guard)
 	for {
@@ -265,7 +284,11 @@ func walk(ctx context.Context, r io.Reader, limits Limits, rootOK bool, each fun
 			return err
 		}
 	}
-	if err := guard.finish(); err != nil {
+	end := guard.finish
+	if tail != nil {
+		end = guard.finishTail
+	}
+	if err := end(); err != nil {
 		return sanitize(err)
 	}
 	if ctx.Err() != nil {

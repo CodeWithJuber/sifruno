@@ -22,6 +22,7 @@ import (
 	"sifruno/internal/cpsource"
 	"sifruno/internal/cyberbackup"
 	"sifruno/internal/htaccess"
+	"sifruno/internal/pleskbackup"
 )
 
 // fakeMigrate is the migration engine with a cPanel server behind it: it
@@ -275,7 +276,7 @@ func (f *fakeMigrate) ReadArchive(ctx context.Context, m migrationRecord) (*cpmo
 }
 
 func readFakeArchive(ctx context.Context, data []byte, names cyberbackup.Names) (*cpmove.Archive, error) {
-	a, err := cyberbackup.Open(ctx, bytes.NewReader(data), cpmove.DefaultLimits(), discardArchive{}, names)
+	a, err := pleskbackup.Open(ctx, bytes.NewReader(data), cpmove.DefaultLimits(), discardArchive{}, names)
 	if err != nil {
 		return nil, archiveFailure(err)
 	}

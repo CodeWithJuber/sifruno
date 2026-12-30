@@ -1058,6 +1058,18 @@ In an earlier run two pages took longer than the comparison's 20 seconds on this
 
 Not run: a backup from a real CyberPanel server, a backup with a certificate in it, and the upload through the page's own form (the run sent it to the panel's API).
 
+## A website from a Plesk backup file, on the dev VM
+
+Run 2026-12-30 with `scripts/devvm/proof.sh migrate-plesk` on AlmaLinux 9.9 with SELinux enforcing. The backup was not made by Plesk: the same container as above played the old server and packed the WordPress website in the layout that Plesk's public pages and schemas describe, with a second database, a second website and another name in the same subscription, mail, and scheduled tasks. The panel read the upload as Plesk's and said what does not come along, and it named the task that fetched an address without showing the address.
+
+The website moved. Its folder `httpdocs` became `public_html`, with a link by the old name that the moved cron job uses. Plesk encrypts database passwords, so the database that `wp-config.php` names got a new user with the password that file has, and the file was changed to the new names; the second database came with its data and without its users. A folder that `.htaccess` closes asked for the same password as before. The comparison with the old site found no difference, and the uploaded file was deleted.
+
+Five backups were refused before anything was made, each with what to do about it: a website with a password-protected folder in Plesk's settings, one served from another folder than `httpdocs`, an incremental backup, one part of a backup, and an archive whose names lead out of its folder. 68 checks passed, none failed: [transcript](migrate-plesk-vm/transcript.txt).
+
+In both runs some pages took longer than the comparison's 20 seconds on this emulated server, so the panel kept the cutover locked. The proof presses "Compare again" for that cause alone; here it did so once. In the run before it one check of the proof script itself was wrong and failed (it read the panel's answer with a Python module that was not there); the panel's code did not change between the two.
+
+Not run: a backup from a real Plesk server, a backup with a certificate in it, and the upload through the page's own form (the run sent it to the panel's API).
+
 ## Websites and customers from the command line, on the dev VM
 
 Run 2026-12-26 with `scripts/devvm/proof.sh panelctl-websites` on the same VM, with a new panel, the real broker and a stand-in SFTP storage. `panelctl` made a PHP website with a database from a password file and waited for it; the password was in no process's arguments, output, job record or panel log. The website was backed up, its page spoiled, and restored: the page was back and a file made since stayed. Suspended, it answered 403; resumed, it answered again. A customer was added for it. Their first setup link stopped working when a second was made; with the second they set a password and an authenticator and signed in, and they saw one website, then two, then one, as the command gave and took them. Turned off, they were signed out at once and could not sign in; turned on, the same password worked; a new link, asked for with the username a second time, reset the sign-in. Deleting the customer left the website; deleting the website left no files, Linux user or database. What asks for a second word did nothing without it. 85 checks passed, none failed: [transcript.txt](panelctl-vm/transcript.txt). The setup links are left out of it.

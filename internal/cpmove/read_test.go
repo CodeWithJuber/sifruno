@@ -904,3 +904,84 @@ func TestZstdWindow(t *testing.T) {
 		t.Errorf("read: %v", err)
 	}
 }
+
+// MembersTail takes what a writer puts behind the end of its archive for
+// nothing, and refuses an archive there; Members refuses both.
+func TestMembersTail(t *testing.T) {
+	var out bytes.Buffer
+	w := tar.NewWriter(&out)
+	if err := w.WriteHeader(&tar.Header{Name: "a", Typeflag: tar.TypeReg, Mode: 0644, Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("x")); err != nil || w.Close() != nil {
+		t.Fatal(err)
+	}
+	whole := out.String()
+	squeeze := func(s string) string {
+		z, err := zstd.NewWriter(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(z.EncodeAll([]byte(s), nil))
+	}
+	read := func(members func(context.Context, io.Reader, Limits, func(string, *tar.Header, io.Reader) error) error, data string, limits Limits) (int, error) {
+		n := 0
+		err := members(context.Background(), strings.NewReader(data), limits, func(string, *tar.Header, io.Reader) error { n++; return nil })
+		return n, err
+	}
+	var unpacked int64
+	withTail := func(ctx context.Context, r io.Reader, limits Limits, each func(string, *tar.Header, io.Reader) error) (err error) {
+		unpacked, err = MembersTail(ctx, r, limits, each)
+		return err
+	}
+	for name, c := range map[string]struct {
+		data       string
+		tail, none error
+	}{
+		"nothing behind":            {whole, nil, nil},
+		"zeros behind":              {whole + strings.Repeat("\x00", 9216), nil, nil},
+		"a short tail":              {whole + "plesk", nil, ErrArchive},
+		"a long tail":               {whole + strings.Repeat("plesk ", 9000), nil, ErrArchive},
+		"zeros, then a tail":        {whole + strings.Repeat("\x00", 1024) + strings.Repeat("plesk ", 900), nil, ErrArchive},
+		"another archive":           {whole + whole, ErrArchive, ErrArchive},
+		"zeros and another archive": {whole + strings.Repeat("\x00", 5120) + whole, ErrArchive, ErrArchive},
+		"cut before the end":        {whole[:len(whole)-512], ErrArchive, ErrArchive},
+		"a tail and no end":         {whole[:len(whole)-1024] + strings.Repeat("plesk ", 900), ErrArchive, ErrArchive},
+	} {
+		for form, data := range map[string]string{"bare": c.data, "zstd": squeeze(c.data)} {
+			if n, err := read(withTail, data, DefaultLimits()); !errors.Is(err, c.tail) || err == nil && (n != 1 || unpacked != int64(len(c.data))) {
+				t.Errorf("%s, %s: MembersTail read %d, %d bytes of %d, %v", name, form, n, unpacked, len(c.data), err)
+			}
+			if n, err := read(Members, data, DefaultLimits()); !errors.Is(err, c.none) || err == nil && n != 1 {
+				t.Errorf("%s, %s: Members read %d, %v", name, form, n, err)
+			}
+		}
+	}
+	// A packed archive that was cut off is refused, however little is gone.
+	var packed bytes.Buffer
+	z := gzip.NewWriter(&packed)
+	if _, err := io.WriteString(z, whole); err != nil || z.Close() != nil {
+		t.Fatal(err)
+	}
+	for form, data := range map[string]string{"gzip": packed.String(), "zstd": squeeze(whole)} {
+		for _, cut := range []int{1, 4, 8, 12} {
+			if _, err := read(withTail, data[:len(data)-cut], DefaultLimits()); err == nil {
+				t.Errorf("%s without its last %d bytes was read", form, cut)
+			}
+		}
+	}
+	// The tail counts, packed and unpacked.
+	limits := DefaultLimits()
+	limits.MaxArchiveBytes = int64(len(whole)) + 100
+	if _, err := read(withTail, whole+strings.Repeat("x", 5000), limits); !errors.Is(err, ErrLimit) {
+		t.Errorf("a tail over the archive's bound: %v", err)
+	}
+	limits = DefaultLimits()
+	limits.MaxExpandedBytes = int64(len(whole)) + 100
+	if _, err := read(withTail, squeeze(whole+strings.Repeat("x", 50000)), limits); !errors.Is(err, ErrLimit) {
+		t.Errorf("a tail over the unpacked bound: %v", err)
+	}
+	if _, err := MembersTail(context.Background(), nil, DefaultLimits(), nil); !errors.Is(err, ErrInvalid) {
+		t.Errorf("nothing to read: %v", err)
+	}
+}

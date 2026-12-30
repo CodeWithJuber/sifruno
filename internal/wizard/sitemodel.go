@@ -33,7 +33,7 @@ func cpanelSite(plan hostaccounts.MigrationPlan, source, php string, exact bool)
 		s.Users = append(s.Users, sitemodel.User{Name: u.Name, HasHash: u.Hash != "", Grants: u.Grants})
 	}
 	if len(plan.Aliases) > 0 {
-		s.Skip("domain", "The site's other domains ("+strings.Join(plan.Aliases, ", ")+") were not added; this version moves the main domain. Add them on the website's Domains tab.", "")
+		s.Skip("domain", "The site's other domains ("+strings.Join(plan.Aliases, ", ")+") were not added; this version moves the main domain. Add them on the website's Domains and SSL tab.", "")
 	}
 	for _, g := range plan.GrantsSkipped {
 		s.Skip("database", "A database grant was not copied: "+g+".", "")
@@ -86,9 +86,16 @@ func (j *run) renamedTaken(ctx context.Context, w *hostaccounts.ArchiveWordPress
 		return &stepError{why: "The Panel helper is not answering, so the database's new name could not be checked. Nothing was created here.", next: "Check that it is running, then move the website again.", technical: j.technical(err)}
 	}
 	for _, name := range []string{w.Database, w.User} {
+		named := "The database " + w.Source + " would be named " + name + " here"
+		switch {
+		case name == w.Source:
+			named = "The database " + name + " would keep its name here"
+		case name != w.Database:
+			named = "The user of the database " + w.Source + " would be named " + name + " here"
+		}
 		for _, a := range accounts {
 			if a.Username != account && strings.HasPrefix(name, a.Username+"_") {
-				return &stepError{why: "The database " + w.Source + " would be named " + name + " here, which belongs under the account " + a.Username + ". Nothing was created here.", next: "Move this website by hand: import the backup's dump into a database of another name, and put that name in wp-config.php."}
+				return &stepError{why: named + ", which belongs under the account " + a.Username + ". Nothing was created here.", next: "Move this website by hand: import the backup's dump into a database of another name, and put that name in wp-config.php."}
 			}
 		}
 		taken, err := j.nameTaken(ctx, name)
@@ -96,7 +103,7 @@ func (j *run) renamedTaken(ctx context.Context, w *hostaccounts.ArchiveWordPress
 			return &stepError{why: "The database server did not answer, so the database's new name could not be checked. Nothing was created here.", next: "Check that MariaDB is running, then move the website again.", technical: j.technical(err)}
 		}
 		if taken {
-			return &stepError{why: "The database " + w.Source + " would be named " + name + " here, and a database or database user of that name is on this server already. Nothing was created here.", next: "Remove it on the Databases tab of the website that has it, if nothing uses it, then move this website again."}
+			return &stepError{why: named + ", and a database or database user of that name is on this server already. Nothing was created here.", next: "Remove it on the Databases tab of the website that has it, if nothing uses it, then move this website again."}
 		}
 	}
 	return nil

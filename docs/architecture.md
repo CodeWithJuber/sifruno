@@ -177,7 +177,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/sitefiles`, `gitauto` | The file helper, with Git; automatic deploys |
 | `internal/siteterminal`, `termwire` | Open terminals and their switch; the frames between browser, panel and broker |
 | `internal/sitebackups`, `panelstate` | When backups run; the copy of the panel's state |
-| `internal/cpsource`, `whmsource`, `cpmove`, `dabackup`, `cyberbackup`, `sitesource`, `sitemodel`, `migrateverify`, `keyinstall` | Moves: reading a cPanel server, its WHM, a cPanel, DirectAdmin or CyberPanel backup file, another Linux server; the model they share; the comparison before the switch; the move's key |
+| `internal/cpsource`, `whmsource`, `cpmove`, `dabackup`, `cyberbackup`, `pleskbackup`, `sitesource`, `sitemodel`, `migrateverify`, `keyinstall` | Moves: reading a cPanel server, its WHM, a cPanel, DirectAdmin, CyberPanel or Plesk backup file, another Linux server; the model they share; the comparison before the switch; the move's key |
 | `internal/mailmove`, `mailcopy`, `rsynclist` | Moving old mail |
 | `internal/zonefile`, `dnssecond` | Reading a DNS zone file; asking the second name server whether it has the current zones |
 | `internal/servers` | Asking your other Sifruno servers for what the **Servers** page shows |

@@ -1,0 +1,125 @@
+# Migration v1: one website account from a cPanel stand-in over root SSH
+# 2026-12-30T06:35:07Z  openlitespeed-1.9.6-2.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64 podman-5.8.5-6.el9_9.x86_64 rsync-3.2.7-4.el9_9.x86_64 openssh-clients-9.9p1-17.el9_9.alma.1.x86_64
+# accounts shop12507, staff12507, odd12507, trig12507, race12507, hard12507; container sifruno-cpanel-standin-12507 from docker.io/library/almalinux@sha256:1d06c00a6025b4faf042d3827d9ea8dc6b7a75278cacc1c1399dcc7a89c07a01
+
+## 1. The broker and the panel
+PASS  the broker runs with the web operation on
+PASS  the panel answers on 127.0.0.1:47735 as sifpanel, its DNS address 10.0.2.15
+PASS  /usr/bin/rsync is a root-owned program the broker admits
+PASS  /usr/bin/ssh is a root-owned program the broker admits
+PASS  /usr/bin/ssh-keyscan is a root-owned program the broker admits
+PASS  /usr/bin/cp is a root-owned program the broker admits
+PASS  /usr/bin/mariadb is a root-owned program the broker admits
+
+## 2. The cPanel stand-in (Podman, not cPanel)
+PASS  the stand-in's base image is the pinned digest
+  stand-in address: 10.88.0.3
+  stand-in PHP: 83 (reported to Sifruno as ea-php83)
+PASS  the stand-in has sshd, MariaDB, Apache, PHP-FPM, rsync and crontab
+PASS  this server has LSPHP 83 for the copy
+PASS  the stand-in's MariaDB, sshd and Apache run
+  stand-in sshd: openssh-server-9.9p1-17.el9_9.alma.1.x86_64; persourcepenalties crash:90 authfail:5 noauth:1 grace-exceeded:10 refuseconnection:10 max:600 min:15 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive
+PASS  the stand-in's sshd keeps OpenSSH's penalties on, at their defaults (PerSourcePenalties is not in its sshd_config)
+PASS  the stand-in's four accounts, sites and databases are made
+PASS  the stand-in WordPress keeps the stock Akismet .htaccess (deny all, <FilesMatch>, both branches)
+  Akismet , .htaccess sha256 63553e7f320285fe2417cdb00664a136958d70baa07d7325e86f0847f11dd17c (the converter's test pins WordPress 7.1.5's: 63553e7f...)
+PASS  the stand-in whmapi1 prints listaccts JSON for the six accounts
+PASS  the old WordPress site answers with its title
+PASS  the old staff site closes /private/ with 401
+PASS  the old staff site opens /private/ with the password (200)
+PASS  the old staff site denies /backups/backup.sql and /backups/notes.txt with 403
+PASS  the old staff site answers 401 for /pub/index.html, rewritten into /private/
+PASS  the old staff site answers 403 for /old-backups/backup.sql, rewritten into /backups/
+PASS  the old staff site closes /office/ to this server (403) and opens /lobby/ (200)
+PASS  the old WordPress denies Akismet's folder with 403
+PASS  the old WordPress serves Akismet's allow-listed akismet.css with 200
+PASS  the old WordPress answers 403 for /wp-config.php (<Files> rules)
+PASS  the old WordPress answers 403 for /xmlrpc.php (<Files> rules)
+PASS  the old WordPress answers 403 for /xmlrpc.php/x (<Files> rules)
+PASS  the old WordPress answers 403 for /readme.html (<Files> rules)
+PASS  the old WordPress answers 403 for /.user.ini (<Files> rules)
+PASS  the old WordPress answers 403 for /.htaccess (<Files> rules)
+PASS  the old WordPress serves the post at its pretty address (200)
+PASS  the old WordPress answers its 403 with the ErrorDocument page
+  old: /old-page/sub?x=1 -> 301 http://shop12507.proof.test/moved-with-sifruno/sub?x=1; /archive/2026/ -> 302 http://shop12507.proof.test/?m=2026
+PASS  the old WordPress redirects /old-page (Redirect 301) and /archive/2026/ (RedirectMatch 302)
+  old: fonts/proof.woff2 sends 'Access-Control-Allow-Origin: *'
+PASS  the old WordPress sends the CORS header on a font (WP Rocket)
+PASS  the old WordPress serves the backup index.php.bak with its PHP source (200): the leak the copy closes
+  old: sifruno-ini.php says {"sapi":"fpm-fcgi","waf":true,"display_errors":"off","max_execution_time":"300","max_input_time":"600","max_input_vars":"3000","memory_limit":"512M","post_max_size":"128M","session.gc_maxlifetime":"7200","upload_max_filesize":"128M","zlib.output_compression":"off"}
+PASS  the old WordPress's PHP (PHP-FPM) has the site's settings (memory_limit 512M, upload_max_filesize 128M ...) and ran Wordfence's file before the script
+PASS  the panel signs in with the server's access key
+
+## 3. A Plesk-layout backup file of shop12507.proof.test (made by the stand-in, not by Plesk)
+PASS  the file holds the settings, both archives of the folder, the dumps and the mail, with data behind its end
+PASS  the old site's wp-config.php names the database without the account's name
+PASS  the old site asks for a password in /staff/
+  backup_shop12507.proof.test_2612291730.tar: 34408200 bytes
+
+## 4. Move shop12507.proof.test from it
+  not carried, info: The database wp_PFjlcH becomes plk12507_wp_PFjlcH and its user wpu_4sjXN6 becomes plk12507_wpu_4sjXN6, with the password wp-config.php gives: names here start with the account's name. wp-config.php is changed to any new name.
+  not carried, database: The database user gets all privileges on its database, from this server only. If the old server limited it, that is not carried.
+  not carried, database: The data of plk12507_stats moves, but not its users: Plesk writes their passwords so that only the old server can read them. Make a user for it on the website's Databases tab, and put its name and password in the website's settings.
+  not carried, files: The website's folder was /var/www/vhosts/shop12507.proof.test/httpdocs on the old server and is /home/plk12507/public_html here, which httpdocs beside it leads to. The move changes no file that names the old path: search PHP files, .user.ini and .htaccess for /var/www/vhosts/shop12507.proof.test and change it to /home/plk12507. Password files that .htaccess names with AuthUserFile are found at the new place.
+  not carried, cron: Scheduled tasks that fetch an address, run a PHP script, or are written in a way Sifruno does not read are not carried (1). Look them up in Plesk under Scheduled Tasks and add them on the website's Cron jobs tab.
+  not carried, cron: Plesk could run a scheduled task inside a closed folder, where the website's folder is / itself. Check on the website's Cron jobs tab that each command names its files by a path that is here.
+  not carried, domain: The website blog12507.proof.test of the same subscription is not set up here. Its files come along where they lie, in blog12507.proof.test. Add it as a website of its own.
+  not carried, mail: Email accounts and their mail are not carried: this moves the website. Until they are moved too, point the domain's MX records where the mail is.
+  not carried, dns: The DNS zone is not carried. Note the records you need before the old server is turned off.
+  not carried, rule: The website had settings in Plesk's web server that are not carried: additional directives, settings files of your own (vhost.conf, vhost_nginx.conf). Set the ones it needs again here.
+  not carried, rule: Redirects, expiry times and other rules that Plesk keeps outside .htaccess are not carried. Password protection and access rules there stop the move instead.
+  not carried, files: Left out of the subscription's folder, as logs, statistics, Plesk's error pages, caches, old keys and the old server's own programs: etc, logs. If one of them is a folder of your own, copy it from the old server.
+  not carried, domain: The subscription's plan, limits and owner are not carried.
+PASS  the upload is read as Plesk's: account plk12507, shop12507.proof.test, the databases plk12507_wp_PFjlcH and plk12507_stats
+PASS  it says the database takes a new name, whose users stay behind, and which other website is not set up
+PASS  it names the task that fetched an address, and not the address
+  job dcaaed6ca908c07d1ea3f80d85948589: succeeded
+    source   done     Found shop12507.proof.test: 2 database(s), 1 scheduled job(s), PHP 8.3, .htaccess rules OpenLiteSpeed acts on. 15 .htaccess rule(s) are converted into the web server's config: / (files named .htaccess, .user.ini, readme.html, readme.txt, wp-config.php, xmlrpc.php closed to everyone (403)); /staff/ (password "Staff area" for any user in its password file (401)); /wp-content/plugins/akismet/ (closed
+    php      done     PHP 8.3 is already installed on this server.
+    account  done     Created the hosting account plk12507.
+    web      done     The site is on this server with PHP 8.3 and 1 GB of disk. It answers for www.shop12507.proof.test too. Visitors still reach the old server: DNS has not changed.
+    files    done     Copied the home folder with public_html. It is a WordPress site. The converted .htaccess rules went into the web server's config before the files did: / (files named .htaccess, .user.ini, readme.html, readme.txt, wp-config.php, xmlrpc.php closed to everyone (403)); /staff/ (password "Staff area" for any user in its password file (401)); /wp-content/plugins/akismet/ (closed to everyone (403); excep
+    database done     Loaded 2 database(s) from the backup file: 13 tables, 160 rows. wp_PFjlcH is plk12507_wp_PFjlcH here, with its user plk12507_wpu_4sjXN6, and wp-config.php names them.
+    cron     done     Copied 1 scheduled job(s); they run as the site's user on this server's clock.
+    ssl      skipped  The backup file has no certificate for shop12507.proof.test. https works on this server with a temporary certificate that browsers warn about. No real one replaces it, because certificates are not set up here.
+    verify   done     CUTOVER LOCKED: 2 failed check(s)
+    key      done     Deleted the uploaded backup file from this server.
+  the comparison: CUTOVER LOCKED: 2 failed check(s); gate closed
+    FAIL page /: new site request failed: Get "http://shop12507.proof.test/": context deadline exceeded
+    FAIL page /wp-login.php: new site request failed: Get "http://shop12507.proof.test/wp-login.php": context deadline exceeded
+  Compare again (1): 200
+PASS  the move succeeded
+PASS  the job names the Plesk backup file
+PASS  the tier is Native
+PASS  the job says the website's other domain also12507.proof.test was not added
+PASS  wp-config.php is the site user's and names the new database and user
+PASS  httpdocs leads to public_html, and the folder beside it is there
+PASS  the file that Apache owned on the old server is the site user's here
+PASS  the second website's files are in the home, and logs, the chroot and the mail are not
+PASS  the database user plk12507_wpu_4sjXN6 has the password wp-config.php gives
+PASS  the database has the same rows (wp_posts 5 = 5)
+PASS  the second database's data moved
+PASS  the only database account that was added is plk12507_wpu_4sjXN6: the move's own is gone
+PASS  the scheduled job names the file by its new path, which leads to it
+PASS  the preview serves the site's title and its post
+PASS  /staff/ asks for the password here too, and takes the old one
+  verify: CUTOVER ALLOWED: every compared page and closed URL matches the old site; notes: ["Check before cutover: .htaccess line 38 (SetEnvIf Origin): sets a variable only this file's Header lines test, and those headers are not sent here: the copy does not set it. Check that the site's code does not read it before cutover.", "Check before cutover: .htaccess line 39 (Header set Access-Control-Allow-Origin): OpenLiteSpeed does not send response headers from .htaccess, and this server cannot write them into the site's configuration yet, so the copy does not send this CORS header (Access-Control-*): browsers then refuse the site's fonts, scripts or answers to pages on other domains, such as a CDN. Check them before cutover.", "Check before cutover: .htaccess line 47 (Header set Access-Control-Allow-Origin): OpenLiteSpeed does not send response headers from .htaccess, and this server cannot write them into the site's configuration yet, so the copy does not send this CORS header (Access-Control-*): browsers then refuse the site's fonts, scripts or answers to pages on other domains, such as a CDN. Check them before cutover.", "Check before cutover: .htaccess line 292 (Header set X-Robots-Tag): OpenLiteSpeed does not send response headers from .htaccess, and this server cannot write them into the site's configuration yet, so the copy does not send X-Robots-Tag: search engines may list pages or files the old site kept out of their results. Check them before cutover.", "Check before cutover: .user.ini line 13 (auto_prepend_file): the old server's PHP ran a file before every script (auto_prepend_file), often a security plugin's firewall such as Wordfence's extended protection. This server's PHP does not read .user.ini files, so after the move that file does not run and the firewall's extended protection is off, while the plugin itself still runs. Check the plugin's firewall settings on the copy before cutover.", 'Check before cutover: .htaccess line 282 (AddHandler): the old server runs / with PHP ea-php83, but this server runs the whole site with one PHP version, the one the old server names for the site (PHP 8.3). Check that part of the site before cutover.', "The site's other domains (also12507.proof.test) were not added; this version moves the main domain. Add them on the website's Domains and SSL tab.", 'The database user gets all privileges on its database, from this server only. If the old server limited it, that is not carried.', "The data of plk12507_stats moves, but not its users: Plesk writes their passwords so that only the old server can read them. Make a user for it on the website's Databases tab, and put its name and password in the website's settings.", "The website's folder was /var/www/vhosts/shop12507.proof.test/httpdocs on the old server and is /home/plk12507/public_html here, which httpdocs beside it leads to. The move changes no file that names the old path: search PHP files, .user.ini and .htaccess for /var/www/vhosts/shop12507.proof.test and change it to /home/plk12507. Password files that .htaccess names with AuthUserFile are found at the new place.", "Scheduled tasks that fetch an address, run a PHP script, or are written in a way Sifruno does not read are not carried (1). Look them up in Plesk under Scheduled Tasks and add them on the website's Cron jobs tab.", "Plesk could run a scheduled task inside a closed folder, where the website's folder is / itself. Check on the website's Cron jobs tab that each command names its files by a path that is here.", 'The website blog12507.proof.test of the same subscription is not set up here. Its files come along where they lie, in blog12507.proof.test. Add it as a website of its own.', "Email accounts and their mail are not carried: this moves the website. Until they are moved too, point the domain's MX records where the mail is.", 'The DNS zone is not carried. Note the records you need before the old server is turned off.', "The website had settings in Plesk's web server that are not carried: additional directives, settings files of your own (vhost.conf, vhost_nginx.conf). Set the ones it needs again here.", 'Redirects, expiry times and other rules that Plesk keeps outside .htaccess are not carried. Password protection and access rules there stop the move instead.', "Left out of the subscription's folder, as logs, statistics, Plesk's error pages, caches, old keys and the old server's own programs: etc, logs. If one of them is a folder of your own, copy it from the old server.", "The subscription's plan, limits and owner are not carried."]
+PASS  verify compared the copy with the old site and found no difference
+PASS  marked ready
+PASS  the uploaded file is deleted from this server, its folder too
+PASS  no password or hash was in any process's arguments
+
+## 5. What is refused, before anything is made
+  protected: The backup file could not be used. In Plesk, private.proof.test has a password-protected folder (/). Sifruno does not carry this, so the website could be open here to people who could not see it before. Remove it in Plesk, make the backup again, and protect the website here before its domain points here.
+PASS  protected: refused (422), saying "password-protected folder"
+  folder: The backup file could not be used. Plesk serves private.proof.test from the folder httpdocs/public, and this server serves httpdocs only, so files outside that folder would be open to everyone. In Plesk, set the website's document root to httpdocs with its files there, then make the backup again.
+PASS  folder: refused (422), saying "from the folder httpdocs/public"
+  incremental: The backup file could not be used. This is an incremental backup: it holds only what changed since an earlier one. In Plesk, make a new full backup, download it and upload that file.
+PASS  incremental: refused (422), saying "incremental backup"
+  part: The backup file could not be used. This is one part of a Plesk backup (the website's files alone), without its settings and databases. In Plesk, open the subscription's Backup & Restore, download the whole backup, and upload that file.
+PASS  part: refused (422), saying "one part of a Plesk backup"
+  climbs: The backup file could not be used. The backup file is damaged or in a form Sifruno does not read. It must be the whole .tar.gz, .tar.zst or .tar that cPanel's, DirectAdmin's, CyberPanel's or Plesk's backup made, as it was made.
+PASS  climbs: refused (422), saying "damaged"
+PASS  nothing of them was kept or made: no upload, no account, no database account, no file outside
+
+RESULT: every check passed

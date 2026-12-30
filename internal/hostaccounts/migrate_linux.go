@@ -380,7 +380,7 @@ func (m *migrator) Preflight(ctx context.Context, rec migrationRecord, home stri
 		return htaccess.SiteResult{}, false, ErrUnavailable
 	}
 	defer files.Close()
-	homeFile := hasAny(files, aboveWebsite(directAdminDomain(rec)))
+	homeFile := hasAny(files, aboveWebsite(websiteWas(rec)))
 	var st unix.Stat_t
 	// With no .htaccess at all, rsync's --prune-empty-dirs leaves no
 	// public_html: nothing for OpenLiteSpeed to ignore.
@@ -402,7 +402,7 @@ func scanSite(dir string) (htaccess.SiteResult, bool, error) {
 	return report.Sites[0], false, nil
 }
 
-// pointStagedWPConfig points a CyberPanel backup's staged wp-config.php at
+// pointStagedWPConfig points a CyberPanel or Plesk backup's staged wp-config.php at
 // the renamed database, as a site from another Linux server's is.
 func pointStagedWPConfig(stage *os.File, w *ArchiveWordPress) error {
 	public, err := openDirectoryAt(int(stage.Fd()), "files/public_html")
@@ -460,7 +460,7 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 				return MigrateFilesResult{}, err
 			}
 		}
-		return m.placeMoved(ctx, stage, stagePath, home, r, protect, moved, nil, directAdminDomain(rec))
+		return m.placeMoved(ctx, stage, stagePath, home, r, protect, moved, nil, websiteWas(rec))
 	}
 	// The old server's figure may be wrong, so the disk is watched while
 	// rsync writes, and rsync is stopped before the margin is crossed.
@@ -522,7 +522,7 @@ func (m *migrator) Files(ctx context.Context, rec migrationRecord, home string, 
 // carries set aside for the tier check. A left-out link the read never
 // made (one whose own text leaves the home, from a backup file) is not
 // there to take out.
-func (m *migrator) placeMoved(ctx context.Context, stage *os.File, stagePath, home string, r record, protect func(SiteProtection) error, moved movedLinks, server *sitesource.ServerSite, directAdmin string) (MigrateFilesResult, error) {
+func (m *migrator) placeMoved(ctx context.Context, stage *os.File, stagePath, home string, r record, protect func(SiteProtection) error, moved movedLinks, server *sitesource.ServerSite, was string) (MigrateFilesResult, error) {
 	files, err := openDirectoryAt(int(stage.Fd()), "files")
 	if err != nil {
 		return MigrateFilesResult{}, ErrUnavailable
@@ -533,7 +533,7 @@ func (m *migrator) placeMoved(ctx context.Context, stage *os.File, stagePath, ho
 			return MigrateFilesResult{}, ErrUnavailable
 		}
 	}
-	return m.placeFiles(ctx, stage, stagePath, home, r, protect, moved.carried, server, directAdmin)
+	return m.placeFiles(ctx, stage, stagePath, home, r, protect, moved.carried, server, was)
 }
 
 // unlinkStagedLink removes the link at the home-relative name below the
@@ -583,9 +583,9 @@ func unlinkStagedLink(files *os.File, name string) error {
 // (archiveLinks); the tier check sets those aside, and refuses every other
 // link it cannot see behind. server is the site's block on another Linux
 // server, nil for a cPanel source: its PHP_VALUE and, for PHP-FPM, the
-// staged .user.ini's settings carry too (serverPHPSettings). directAdmin
-// is the domain of a DirectAdmin backup (directAdminDomain).
-func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, home string, r record, protect func(SiteProtection) error, carried map[string]bool, server *sitesource.ServerSite, directAdmin string) (MigrateFilesResult, error) {
+// staged .user.ini's settings carry too (serverPHPSettings). was is
+// the website's folder in the old home (websiteWas).
+func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, home string, r record, protect func(SiteProtection) error, carried map[string]bool, server *sitesource.ServerSite, was string) (MigrateFilesResult, error) {
 	files, err := openDirectoryAt(int(stage.Fd()), "files")
 	if err != nil {
 		return MigrateFilesResult{}, ErrUnavailable
@@ -634,7 +634,7 @@ func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, ho
 		return MigrateFilesResult{}, err
 	}
 	site = site.WithoutLinks(func(rel string) bool { return carried[rel] })
-	homeFile := hasAny(files, aboveWebsite(directAdmin))
+	homeFile := hasAny(files, aboveWebsite(was))
 	conv := htaccess.ConvertSite(site)
 	if server != nil {
 		serverPHPSettings(&conv, site, *server)
@@ -648,7 +648,7 @@ func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, ho
 	}
 	result := MigrateFilesResult{Folders: append(migrationFolders(conv.Rules), migrationMoved(conv)...), Probes: foldersProbes(conv.Rules)}
 	if converts(conv) {
-		p, err := readProtection(files, home, siteName(r.Account.ID), conv, directAdmin)
+		p, err := readProtection(files, home, siteName(r.Account.ID), conv, was)
 		if err != nil {
 			return MigrateFilesResult{}, err
 		}
@@ -683,11 +683,11 @@ func (m *migrator) placeFiles(ctx context.Context, stage *os.File, stagePath, ho
 // staging folder stays root-only until after this, so no tenant can change
 // what root reads here; the path is walked one folder at a time from
 // the staged home's handle, never following a link, and must lie in the
-// source home the copy came from. A DirectAdmin website's files are in
-// public_html here, and its .htaccess still names them under
-// domains/DOMAIN/public_html, which is now a link, so that prefix is read
-// as public_html.
-func readProtection(files *os.File, sourceHome, site string, conv htaccess.SiteConversion, directAdmin string) (SiteProtection, error) {
+// source home the copy came from. The files of a website from DirectAdmin
+// or Plesk are in public_html here, and its .htaccess still names them in
+// the folder they were in (websiteWas), which is now a link, so that prefix
+// is read as public_html.
+func readProtection(files *os.File, sourceHome, site string, conv htaccess.SiteConversion, was string) (SiteProtection, error) {
 	folders, userFiles := protectionFolders(site, conv.Rules)
 	p := SiteProtection{Folders: folders, Users: map[string][]byte{}}
 	p.Redirects, p.ErrorPages = protectionMoved(conv)
@@ -699,7 +699,7 @@ func readProtection(files *os.File, sourceHome, site string, conv htaccess.SiteC
 		}
 		source := userFiles[f.Realm.UserFile]
 		at := source
-		if rest, ok := strings.CutPrefix(source, sourceHome+"/domains/"+directAdmin+"/public_html/"); ok && directAdmin != "" {
+		if rest, ok := strings.CutPrefix(source, sourceHome+"/"+was+"/"); ok && was != "" {
 			at = sourceHome + "/public_html/" + rest
 		}
 		data, ok := readStagedFile(files, sourceHome, at)

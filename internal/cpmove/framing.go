@@ -222,8 +222,59 @@ func (g *tarGuard) parseMetadata() error {
 	return nil
 }
 
+// whole says that the archive came to its own end.
+func (g *tarGuard) whole() bool {
+	return g.ended && g.zeros == 2 && !g.ready && g.remaining == 0 && g.padding == 0
+}
+
+// finishTail is finish for a writer with data of its own behind the end
+// (MembersTail). The first block there that is not zeros tells another
+// archive, joined on, from anything else: its checksum is a TAR header's.
+func (g *tarGuard) finishTail() error {
+	if !g.whole() {
+		return ErrArchive
+	}
+	for zeros := true; zeros; {
+		// Not io.ReadFull, whose error for a short last block is the one a
+		// decompressor gives for a stream that was cut off.
+		for n := 0; n < len(g.block); {
+			m, err := g.r.Read(g.block[n:])
+			if n += m; err == io.EOF && n < len(g.block) {
+				return nil
+			} else if err != nil && err != io.EOF {
+				return err
+			}
+		}
+		zeros = bytes.Equal(g.block[:], make([]byte, 512))
+	}
+	if headerBlock(g.block[:]) {
+		return ErrArchive
+	}
+	_, err := io.Copy(io.Discard, g.r)
+	return err
+}
+
+// headerBlock says whether a block has the checksum of a TAR header, of
+// either way it was ever counted: its bytes as unsigned or signed numbers,
+// with the checksum's own eight as spaces.
+func headerBlock(b []byte) bool {
+	want, ok := tarNumber(b[148:156])
+	if !ok {
+		return false
+	}
+	var unsigned, signed int64
+	for i, c := range b {
+		if i >= 148 && i < 156 {
+			c = ' '
+		}
+		unsigned += int64(c)
+		signed += int64(int8(c))
+	}
+	return want == unsigned || want == signed
+}
+
 func (g *tarGuard) finish() error {
-	if !g.ended || g.zeros != 2 || g.ready || g.remaining != 0 || g.padding != 0 {
+	if !g.whole() {
 		return ErrArchive
 	}
 	buf := make([]byte, 32768)

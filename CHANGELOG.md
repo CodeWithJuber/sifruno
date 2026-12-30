@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Move a website here from a Plesk backup file.** Upload the backup of one
+  subscription (`backup_DOMAIN_DATE.tar`) on the same page as cPanel's: files,
+  databases, `.htaccess`, cron jobs and the PHP version come along, and what
+  does not is listed first. Plesk encrypts database passwords, so a WordPress
+  site keeps the one in its own `wp-config.php`, and another database needs a
+  new user. A website Plesk protects with a password is refused, because it
+  would arrive open. Made from Plesk's public documentation: no backup from a
+  real Plesk server has been read yet.
+
 ### Changed
 
 - **The panel is calmer and says less.** The sidebar starts with the search

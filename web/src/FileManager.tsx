@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "cn";
-import { ArrowUpRight, Check, ChevronRight, CircleAlert, Download, File, FilePlus, Folder, Info, LoaderCircle, LockKeyhole, LogOut, Pencil, RefreshCw, Save, Search, Trash2, TriangleAlert, Upload } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, CircleAlert, Download, File, FilePlus, Folder, Info, LoaderCircle, Pencil, RefreshCw, Save, Search, Trash2, TriangleAlert, Upload } from "lucide-react";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { bytes, panel, TechnicalDetails } from "@/Dashboard";
-import { dateLabel } from "@/lib/api";
 import type { Resource } from "@/lib/api";
 import type { SiteHandoff } from "@/App";
 import { SiteApiError, downloadSiteFile, uploadSiteFile, replaceSiteFile, renameSiteFile, savedFilePreviewURL, siteRequest, siteURL, validFileContent, validFileList, validSession, validSite, validSiteList } from "@/lib/sites-api";
@@ -205,7 +204,7 @@ export default function FileManager({ revision, active, onStatus, siteHandoff, o
   useEffect(() => { onStatus({ data: session, loading: Boolean(busy), error, loadedAt }); }, [session, busy, error, loadedAt, onStatus]);
   useEffect(() => {
     if (!session?.authenticated) return;
-    const timer = setTimeout(() => { ++authEpoch.current; sessionRef.current = { authenticated: false }; setSession(sessionRef.current); clearPrivate(); setError("Your session ended. Sign in again; your File Manager draft is kept."); }, Math.max(0, Date.parse(session.expires_at) - Date.now()));
+    const timer = setTimeout(() => { ++authEpoch.current; sessionRef.current = { authenticated: false }; setSession(sessionRef.current); clearPrivate(); setError("Your session ended. Sign in again; your draft is kept."); }, Math.max(0, Date.parse(session.expires_at) - Date.now()));
     return () => clearTimeout(timer);
   }, [session, clearPrivate]);
   useEffect(() => { if (!dirty) return; const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; }; window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [dirty]);
@@ -249,7 +248,7 @@ export default function FileManager({ revision, active, onStatus, siteHandoff, o
     try { await action(isLive); if (isLive()) setLoadedAt(new Date()); } catch (failure) { if (isLive()) fail(failure); }
     finally { actionPending.current = false; if (isLive()) setBusy(undefined); else if (activeRef.current) setAttempt((value) => value + 1); }
   }
-  const requireClean = () => { if (!dirtyEditor(latestEditor.current)) return true; setError("Save or discard your draft before uploading, replacing, renaming or deleting a file, opening another file, switching websites or signing out. Panel navigation keeps your draft."); return false; };
+  const requireClean = () => { if (!dirtyEditor(latestEditor.current)) return true; setError("Save or discard your draft before uploading, replacing, renaming or deleting a file, opening another file, or switching websites. Your draft stays while you move around the panel."); return false; };
   async function login(event: React.FormEvent) {
     event.preventDefault(); if (!accessKey.trim()) return; const key = accessKey; setAccessKey("");
     await run("Signing in", async (isLive) => { const next = await siteRequest("/api/v1/session/login", validSession, { method: "POST", body: { access_key: key } }); if (!isLive()) return; if (!next.authenticated) throw new SiteApiError(401, "unauthorized", "The access key was not accepted."); sessionRef.current = next; setSession(next); await loadInventory(undefined, isLive); });
@@ -434,25 +433,17 @@ export default function FileManager({ revision, active, onStatus, siteHandoff, o
   return <section className="@container flex min-w-0 flex-col gap-3" data-testid="file-manager-page">
     <div className="flex items-start gap-2 text-xs text-muted-foreground"><Info className="size-4 shrink-0 translate-y-0.5" aria-hidden="true" /><span className="wrap-anywhere">Static site files - binary uploads and explicit UTF-8 text edits. This is not a server filesystem, FTP client or PHP runtime.</span></div>
     {error && <Alert variant="destructive"><CircleAlert aria-hidden="true" /><AlertTitle className="wrap-anywhere">{error}</AlertTitle></Alert>}{notice && <Alert variant="success" role="status"><Check aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
-    {!session ? <section className={cn(panel, "max-w-xl p-4 md:p-6")} aria-label="Admin session">
+    {!session ? <section className={cn(panel, "max-w-xl p-4 md:p-6")} aria-label="Your session">
       <div role="status" className="text-sm text-foreground">{busy || "Your session could not be checked."}</div>
       {error && <RetryButton size="default" className="mt-3" onRetry={() => setAttempt((value) => value + 1)} retrying={Boolean(busy)}>Check the session again</RetryButton>}
     </section> : !authenticated ? <section className={cn(panel, "max-w-xl p-4 md:p-6")} aria-labelledby="file-manager-sign-in-heading">
-      <div className="flex items-start gap-4">
-        <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0"><h2 id="file-manager-sign-in-heading">Admin sign-in</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">Use the access key created by this server in its private state directory.</div></div>
-      </div>
-      <form onSubmit={login} data-testid="operator-login" autoComplete="off" className="mt-6 flex flex-col items-start gap-2">
+      <h2 id="file-manager-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div>
+      <form onSubmit={login} data-testid="operator-login" className="mt-6 flex flex-col items-start gap-2">
         <label htmlFor="file-manager-key" className={fieldLabel}>Access key</label>
-        <Input id="file-manager-key" type="password" autoComplete="off" spellCheck={false} value={accessKey} onChange={(event) => setAccessKey(event.target.value)} required disabled={Boolean(busy)} className="max-w-sm" />
-        <Button type="submit" className="mt-1" disabled={Boolean(busy) || !accessKey.trim()}>{busy === "Signing in" && spinner}Sign in locally</Button>
+        <Input id="file-manager-key" name="access-key" type="password" translate="no" autoComplete="current-password" spellCheck={false} value={accessKey} onChange={(event) => setAccessKey(event.target.value)} required disabled={Boolean(busy)} className="max-w-sm" />
+        <Button type="submit" className="mt-1" disabled={Boolean(busy)}>{busy === "Signing in" && spinner}Sign in</Button>
       </form>
-      <div className="mt-6 text-xs text-muted-foreground">The key is cleared after submission. Your draft stays in this browser tab; credentials and drafts are not persisted by File Manager.</div>
     </section> : <>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span className="flex min-w-0 flex-1 basis-56 items-center gap-2 wrap-anywhere"><LockKeyhole className="size-4 shrink-0" aria-hidden="true" />Signed in locally · expires {dateLabel(session?.authenticated ? session.expires_at : "")}</span>
-        <Button variant="ghost" size="sm" disabled={Boolean(busy) || dirty} onClick={() => { if (!requireClean()) return; void run("Signing out", async (isLive) => { if (!session?.authenticated) return; const next = await siteRequest("/api/v1/session/logout", validSession, { method: "POST", csrf: session.csrf_token, body: {} }); if (!isLive()) return; if (next.authenticated) throw new SiteApiError(0, "invalid_response", "Sign-out was not confirmed."); setSession(next); clearPrivate(); setEditor(undefined); latestEditor.current = undefined; setViewedPath(undefined); setConflict(undefined); }); }}><LogOut aria-hidden="true" />Sign out locally</Button>
-      </div>
       <div className={cn(panel, "flex min-w-0 flex-wrap items-end gap-3 p-4")}>
         <div className="flex min-w-0 flex-1 basis-64 flex-col gap-2 @3xl:max-w-xl"><label htmlFor="file-manager-site-picker" className={fieldLabel}>Website</label><NativeSelect id="file-manager-site-picker" data-testid="file-manager-site-picker" aria-label="Website for files" className="w-full" value={selected?.id ?? ""} disabled={Boolean(busy) || dirty || !sites.length} onChange={(event) => { if (!requireClean()) return; const id = event.target.value; if (!id) return; setEditor(undefined); latestEditor.current = undefined; setConflict(undefined); setViewedPath(undefined); setFolder(""); setQuery(""); setFresh(false); void run("Loading website files", async (isLive) => { await loadInventory(id, isLive); }); }}>{!selected && <NativeSelectOption value="">{sites.length ? "Choose a website" : "No websites available"}</NativeSelectOption>}{sites.map((site) => <NativeSelectOption key={site.id} value={site.id}>{site.name} · {site.domain}</NativeSelectOption>)}</NativeSelect></div>
         <Button variant="outline" disabled={Boolean(busy)} onClick={() => setAttempt((value) => value + 1)}><RefreshCw aria-hidden="true" />Refresh file records</Button>

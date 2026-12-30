@@ -2491,8 +2491,8 @@ A forwarder is a Stalwart `MailingList`; an account has at most 50. With
 (`forwarder_not_found`). Lists Stalwart holds that this broker would not make
 are left alone and not shown, and go when email is turned off.
 
-What Stalwart 1.3.2 does with a forwarder, seen on a real server, and what
-the broker does about it:
+What Stalwart 1.3.2 and 1.4.0 do with a forwarder, seen on a real server of
+each, and what the broker does about it:
 
 - It takes mail for a forwarder whose address leads to a mailbox that does not
   exist, and drops it: the sender gets no error and no bounce, and the

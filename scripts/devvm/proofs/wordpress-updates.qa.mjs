@@ -7,7 +7,7 @@
 // download fails, and a check of a suspended website, show the words the page
 // has for them. In between, the website gets an old WordPress and an old
 // theme and loses its administrator, and one update brings it all up to date.
-// It deletes the website however it ends. The whole run stops itself after 35
+// It deletes the website however it ends. The whole run stops itself after 50
 // minutes.
 //   node wordpress-updates.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 import { execFileSync } from "node:child_process";
@@ -23,7 +23,7 @@ const wordpressPassword = randomBytes(15).toString("base64url");
 const title = "Sifruno updates proof";
 const plugin = "classic-editor", oldVersion = "1.6.5";
 const oldWordPress = "7.1.5", theme = "twentytwentyfour", oldTheme = "1.1";
-const deadline = Date.now() + 35 * 60 * 1000;
+const deadline = Date.now() + 50 * 60 * 1000;
 // What is left of the run, at most `ms`: no wait outlasts the run.
 const within = (ms) => Math.max(1000, Math.min(ms, deadline - Date.now()));
 const checks = [], errors = [];
@@ -52,7 +52,7 @@ let page = await context.newPage();
 // gone, the step that needs it fails, and the end of the run cleans up.
 const stop = (why) => { console.log(`  stopped: ${why}`); void page.close(); };
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(signal));
-const watchdog = setTimeout(() => stop("35 minutes are over"), within(Infinity));
+const watchdog = setTimeout(() => stop("50 minutes are over"), within(Infinity));
 process.stdout.on("error", () => {});
 page.setDefaultTimeout(60_000);
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));

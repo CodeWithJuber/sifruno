@@ -88,8 +88,8 @@ case "${1:-}" in
     if curl -fs -o /dev/null "http://127.0.0.1:$port/"; then pass "the broker and the panel run"; else tail -5 panel.log; fail "the panel answers"; fi
     done_checks
     ;;
-  sample)
-    nohup sh -c 'while :; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\0" " "; echo; sleep 0.1; done' > "$2/cmdlines" 2>/dev/null < /dev/null &
+  sample) # twice a second: ten times took one of the emulated VM's two CPUs
+    nohup sh -c 'while :; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\0" " "; echo; sleep 0.5; done' > "$2/cmdlines" 2>/dev/null < /dev/null &
     echo $! > "$2/sampler.pid"
     ;;
   stop-sample) kill "$(cat "$2/sampler.pid")" 2>/dev/null; true ;;

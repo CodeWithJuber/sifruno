@@ -65,7 +65,9 @@ async function make(kind, domain, password) {
   await shot(`${domain}-form`);
   await page.getByTestId("create-website").click();
   const ok = page.getByTestId("job-succeeded"), bad = page.getByTestId("job-failed");
-  await ok.or(bad).waitFor({ timeout: 25 * 60_000 });
+  // As long as the panel itself gives an app (AppTimeout), and a little more, so
+  // that an install that takes too long ends with the panel's own words.
+  await ok.or(bad).waitFor({ timeout: 35 * 60_000 });
   await shot(`${domain}-end`);
   return (await ok.count()) ? "succeeded" : "failed";
 }
@@ -83,7 +85,7 @@ try {
     check(`the wizard makes ${domain}`, state === "succeeded", state === "failed" ? await page.getByTestId("job-failed").innerText() : "");
     if (state !== "succeeded") throw new Error(`no ${kind} website`);
     check("the last page has Open and Open admin", (await page.getByTestId("open-site").count()) === 1 && (await page.getByTestId("open-admin").count()) === 1);
-    check("it says the app updates itself from its own admin pages", /updated from its own admin pages/.test(await page.getByTestId("app-after").innerText()));
+    check("it says that the panel does not update the app, and where to", /The panel does not update .+: use its own admin pages\./.test(await page.getByTestId("app-after").innerText()));
     users[kind] = server(["user", domain, dir, port], "", true);
     server(["visit", kind, domain, users[kind]]);
     server(["signin", kind, domain, "siteadmin"], `${password}\n`);

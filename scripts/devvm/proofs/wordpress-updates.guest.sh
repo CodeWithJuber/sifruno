@@ -194,8 +194,10 @@ case "${1:-}" in
     watch_stop
     : > "$SEEN"
     # Only the PHP that runs the phar: systemd-run and setpriv name it in
-    # their arguments while they are still root, on the way to the user.
-    nohup bash -c "while :; do ps -e -o uid=,comm=,args= | awk '\$2 ~ /^(php|lsphp)/ && /wp-cli-[0-9.]*[.]phar/' >> $SEEN; sleep 0.2; done" >/dev/null 2>&1 < /dev/null &
+    # their arguments while they are still root, on the way to the user. Every
+    # 2 seconds: a look takes half a second of the emulated VM's CPU, and a
+    # WP-CLI command there runs for several seconds.
+    nohup bash -c "while :; do ps -e -o uid=,comm=,args= | awk '\$2 ~ /^(php|lsphp)/ && /wp-cli-[0-9.]*[.]phar/' >> $SEEN; sleep 2; done" >/dev/null 2>&1 < /dev/null &
     echo $! > "$WATCHER"
     ;;
   watch-stop)

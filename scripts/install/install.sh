@@ -2690,6 +2690,17 @@ stalwart_program() {
   changed "Stalwart $STALWART_VERSION installed at $STALWART_BIN"
 }
 
+# stalwart_stop stops the mail server for a change. systemd starts it again
+# only at the next boot, so until the change has worked (step_stalwart_start)
+# or was settled (stalwart_settle), stalwart_left does when the run ends: at
+# an error no step expected, such as a full disk, or a lost SSH connection.
+STALWART_UNSETTLED=no
+stalwart_stop() {
+  trap stalwart_left EXIT
+  STALWART_UNSETTLED=yes
+  systemctl stop "$STALWART_UNIT"
+}
+
 # stalwart_keep_old stops the mail server and keeps its program and a copy
 # of its data for the way back: a newer Stalwart may write what the older
 # one cannot read. On XFS, AlmaLinux's own file system, the copy shares its
@@ -2708,12 +2719,15 @@ stalwart_keep_old() { # stalwart_keep_old WORK
       "$STALWART_DATA has $free MiB free on its disk, and the copy, the only way back to the older version, may need $need MiB. The mail server runs on as it was." \
       "Free some space on that disk, then run this again."
   fi
-  systemctl stop "$STALWART_UNIT"
+  stalwart_stop
+  # Without its copy an earlier update that was cut off has no way back.
+  rm -f -- "$STALWART_UPGRADING"
   rm -rf --one-file-system -- "$STALWART_OLD_DATA" "$STALWART_OLD_DATA.partial"
   if ! cp -a --reflink=auto -- "$STALWART_DATA" "$STALWART_OLD_DATA.partial" ||
     ! install -o root -g root -m 0755 "$STALWART_BIN" "$STALWART_OLD_BIN"; then
     rm -rf --one-file-system -- "$STALWART_OLD_DATA.partial" "$1"
     systemctl start "$STALWART_UNIT" || true
+    STALWART_UNSETTLED=no
     die "The mail could not be copied before the update to Stalwart $STALWART_VERSION." \
       "The copy is the only way back to the older version, so the update did not go on. The older version was started again." \
       "Read the message above, put the cause right (df -h $STALWART_DATA), then run this again."
@@ -2749,29 +2763,68 @@ stalwart_back() {
   STALWART_PUT_BACK="The older version is back and running, with the mail it had before the update. What the newer one left is in $aside; remove it once you do not need it."
 }
 
-# stalwart_failed WHAT WHY DETAILS stops the installer after a failed setup
-# or start: with the older version back if this was an update, and with the
-# mail server running if its settings were complete once. Without them it
-# must not run: Stalwart would open its own default ports to everyone.
+# stalwart_settle ends a change that did not work, and STALWART_NOW says how:
+# with the older version back if this was an update, and with the mail
+# server running if its settings were complete once. Without them it must
+# not run: Stalwart would open its own default ports to everyone. No signal
+# ends it half way; the run ends after it anyway.
 STALWART_PUT_BACK=""
 STALWART_UNSAFE=no
-stalwart_failed() {
-  local now
+STALWART_NOW=""
+stalwart_settle() {
+  trap '' HUP INT TERM PIPE
+  STALWART_UNSETTLED=no
   if stalwart_back; then
-    now="$STALWART_PUT_BACK"
+    STALWART_NOW="$STALWART_PUT_BACK"
   elif [ -e "$STALWART_UPGRADING" ] && [ "$STALWART_SERVED" = no ]; then
-    now="Putting the older version back failed too (the messages are above). The mail is safe in $STALWART_OLD_DATA and the older program in $STALWART_OLD_BIN; do not remove them."
+    STALWART_NOW="Putting the older version back failed too (the messages are above). The mail is safe in $STALWART_OLD_DATA and the older program in $STALWART_OLD_BIN; do not remove them."
   elif [ "$STALWART_UNSAFE" = no ] && [ -e "$MAIL_ETC/setup" ] && [ -e "$UNIT_DIR/$STALWART_UNIT" ] &&
     systemctl start "$STALWART_UNIT"; then
-    now="The mail server runs with the settings it has."
+    STALWART_NOW="The mail server runs with the settings it has."
   else
     [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT" || true
-    now="The mail server is stopped. No mail was deleted."
+    STALWART_NOW="The mail server is stopped. No mail was deleted."
   fi
-  die "$1" "$2 $now" \
+}
+
+# stalwart_failed WHAT WHY DETAILS stops the installer after a failed setup
+# or start.
+stalwart_failed() {
+  stalwart_settle
+  die "$1" "$2 $STALWART_NOW" \
     "Read the details below and journalctl -u $STALWART_UNIT, put the cause right, then run this again; it continues where this run stopped.
   Technical details:
 $(printf '%s\n' "$3" | sed 's/^/    /')"
+}
+
+# stalwart_end ends every Stalwart, also the one of a setup that still runs
+# after a signal that only ended the installer: nothing may write to the data
+# while it moves. The setup itself has the same words in its arguments.
+stalwart_end() {
+  local words="$STALWART_BIN --config"
+  [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT"
+  pkill -TERM -f -- "$words"
+  for _ in $(seq 1 120); do
+    pgrep -f -- "$words" >/dev/null || return 0
+    sleep 1
+  done
+  pkill -KILL -f -- "$words"
+}
+
+# stalwart_left is the EXIT trap of a run that stopped the mail server. It
+# goes on when the terminal it writes to is gone.
+stalwart_left() {
+  [ "$STALWART_UNSETTLED" = yes ] || return 0
+  set +e
+  trap '' HUP INT TERM PIPE
+  stalwart_end
+  # Up to 400 MB, if it was a full disk that ended the run.
+  rm -rf -- "$PREFIX"/.stalwart.* "$STALWART_BIN.new"
+  stalwart_settle
+  printf '\ninstall.sh: %s\n  Why: %s\n  What to do: %s\n' "This run ended while the mail server was stopped for a change." \
+    "An error (its message is above) or a signal, such as that of a lost SSH connection, ended it. $STALWART_NOW" \
+    "Put the cause right (for a full disk: df -h $PREFIX $STALWART_DATA), then run this again." >&2
+  rm -rf --one-file-system -- "$STALWART_OLD_DATA.partial"
 }
 
 # label_stalwart gives both programs the SELinux type bin_t, for the reason
@@ -2967,7 +3020,7 @@ stalwart_setup() {
   local out
   stalwart_setup_due
   if [ -e "$UNIT_DIR/$STALWART_UNIT" ]; then
-    systemctl stop "$STALWART_UNIT"
+    stalwart_stop
   fi
   if ! out="$(unshare --net -- /usr/bin/python3 -I "$HERE/email/stalwart-setup.py" setup \
     --binary "$STALWART_BIN" --config "$STALWART_ETC/config.json" --user "$STALWART_USER" --tls "$STALWART_TLS" \
@@ -3188,6 +3241,7 @@ step_stalwart_start() {
       "After its start, its ports, its management port's certificate check or the broker's API key was not right." \
       "${STALWART_WRONG:-systemctl could not start $STALWART_UNIT}"
   fi
+  STALWART_UNSETTLED=no
   if [ -e "$STALWART_UPGRADING" ]; then
     rm -f -- "$STALWART_UPGRADING"
     echo "The mail server runs Stalwart $STALWART_VERSION. The older version's program and data stay in $STALWART_OLD_BIN and $STALWART_OLD_DATA until the next update; remove them earlier if you need the room."

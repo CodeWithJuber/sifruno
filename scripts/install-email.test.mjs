@@ -653,8 +653,9 @@ test("an update to a newer Stalwart keeps the old program and the mail, and a fa
   writeFileSync(join(dir, "mail/setup"), "x");
   const run = (script) => sh(`${standIns}relabel() { :; }; systemctl() { echo "$*" >> "$CASE/calls"; }; parse_args "$@"\n${script}`, { args: email, dir, script: copy });
   const text = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
-  const kept = run('stalwart_keep_old "$CASE/none"; echo "new program" > "$STALWART_BIN"');
-  assert.equal(kept.status, 0, kept.stderr);
+  // KILL is a power cut here: nothing of the run's own ends it in order.
+  const kept = run('stalwart_keep_old "$CASE/none"; echo "new program" > "$STALWART_BIN"; kill -KILL $$');
+  assert.equal(kept.status, null, kept.stderr);
   assert.equal(text("data.before-upgrade/mail"), "old mail");
   assert.equal(text("prefix/stalwart.previous"), "old program");
   assert.equal(text("mail/setup"), "", "the settings are looked at again");
@@ -712,6 +713,54 @@ parse_args "$@"; step_stalwart_files; stalwart_setup`, { args: email, dir, scrip
   assert.match(dead.stderr, /The older version is back and running/);
   assert.equal(text("data/mail"), "old mail");
   assert.equal(text("prefix/stalwart"), "old program");
+}));
+
+// An update from an older Stalwart, up to where the newer program is in
+// place: the download is a stand-in, and so is its checksum.
+const anUpdate = `${standIns}systemctl() { echo "$*" >> "$CASE/calls"; }; stalwart_user() { :; }; ensure_dir() { :; }; put_file() { return 1; }
+stalwart_fetch() { [ "$4" != stalwart.tar.gz ] || { echo "new program" > "$1/stalwart"; tar -czf "$1/$4" -C "$1" stalwart; }; }
+sha256sum() { case "$(cat "$1" 2>/dev/null)" in "new program") echo "$STALWART_X86_64_PROGRAM_SHA256 $1" ;; *) command sha256sum "$1" ;; esac; }
+uname() { echo x86_64; }
+parse_args "$@"
+`;
+function olderServer(dir) {
+  for (const [name, text] of Object.entries({ "data/mail": "old mail", "prefix/stalwart": "old program", "mail/setup": "x", "units/stalwart.service": "" })) writeFileSync(join(dir, name), text);
+}
+
+test("a run that ends after it stopped the mail server puts it back and starts it", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const calls = join(dir, "calls");
+  const text = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
+  // Each ends the run at another step; none is an error that step expects.
+  for (const [what, script, status, back] of [
+    ["the disk of the programs is full", 'install() { case "$*" in *stalwart.new) echo "half of it" > "$STALWART_BIN.new"; echo "No space left on device" >&2; return 1 ;; esac; while [ "$1" = -o ] || [ "$1" = -g ]; do shift 2; done; command install "$@"; }; step_stalwart_files', 1, true],
+    ["the certificates cannot be made", 'step_stalwart_files; stalwart_make_certs() { return 1; }; step_stalwart_tls', 1, true],
+    ["the SSH connection is lost during the setup", 'unshare() { kill -HUP $$; sleep 1; }; step_stalwart_files; step_stalwart_setup', 129, true],
+    ["the update is stopped during the copy", 'cp() { command cp "$@"; kill -TERM $$; }; step_stalwart_files', 143, false],
+  ]) {
+    olderServer(dir);
+    const run = sh(`${anUpdate}${script}; echo "went on"`, { args: email, dir, script: copy });
+    assert.doesNotMatch(run.stdout, /went on/, what);
+    assert.notEqual(run.status, 0, what);
+    if (run.status !== null) assert.equal(run.status, status, what);
+    assert.match(readFileSync(calls, "utf8"), /^stop stalwart\.service\n(?:stop stalwart\.service\n)*start stalwart\.service\n$/, what);
+    assert.equal(text("prefix/stalwart"), "old program", what);
+    assert.equal(text("data/mail"), "old mail", what);
+    assert.match(run.stderr, back ? /This run ended while the mail server was stopped[^]*The older version is back and running/ : /This run ended while the mail server was stopped[^]*runs with the settings it has/, what);
+    for (const left of ["prefix/stalwart.new", "prefix/stalwart.upgrading", "data.before-upgrade.partial"]) assert.equal(existsSync(join(dir, left)), false, `${what}: ${left}`);
+    assert.deepEqual(readdirSync(join(dir, "prefix")).filter((name) => name.startsWith(".stalwart.")), [], what);
+    rmSync(calls);
+  }
+  // A signal does not end what the installer waits for: the setup, and the
+  // Stalwart it started, still write to the data folder by its name.
+  olderServer(dir);
+  const busy = sh(`${anUpdate}unshare() {
+  bash -c 'trap "sleep 0.5; exit" TERM; for _ in {1..60}; do echo late > "$1/late"; sleep 0.1; done' "$STALWART_BIN --config" "$STALWART_DATA" >/dev/null 2>&1 &
+  sleep 0.5; kill -HUP $$; wait
+}; step_stalwart_files; step_stalwart_setup`, { args: email, dir, script: copy });
+  assert.match(busy.stderr, /The older version is back and running/);
+  spawnSync("sleep", ["0.5"]);
+  assert.deepEqual(readdirSync(join(dir, "data")), ["mail"], "nothing else is in the older version's data");
 }));
 
 test("the nightly helper keeps one finished copy before the next, and closes the folder when the disk is short", () => inTemp((dir) => {

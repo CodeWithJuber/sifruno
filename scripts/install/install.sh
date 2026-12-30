@@ -2703,7 +2703,8 @@ STALWART_UNSETTLED=no
 stalwart_stop() {
   trap stalwart_left EXIT
   STALWART_UNSETTLED=yes
-  systemctl stop "$STALWART_UNIT"
+  # A first install that was cut off has no unit yet; systemctl fails then.
+  [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT"
 }
 
 # stalwart_keep_old stops the mail server and keeps its program and a copy
@@ -3035,9 +3036,7 @@ step_stalwart_setup() {
 stalwart_setup() {
   local out
   stalwart_setup_due
-  if [ -e "$UNIT_DIR/$STALWART_UNIT" ]; then
-    stalwart_stop
-  fi
+  stalwart_stop
   if ! out="$(unshare --net -- /usr/bin/python3 -I "$HERE/email/stalwart-setup.py" setup \
     --binary "$STALWART_BIN" --config "$STALWART_ETC/config.json" --user "$STALWART_USER" --tls "$STALWART_TLS" \
     --mail-host "$MAIL_HOST" --rules "$STALWART_RULES" --backups "$STALWART_BACKUPS" \

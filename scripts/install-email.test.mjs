@@ -651,6 +651,7 @@ test("an update to a newer Stalwart keeps the old program and the mail, and a fa
   writeFileSync(join(dir, "data/mail"), "old mail");
   writeFileSync(join(dir, "prefix/stalwart"), "old program");
   writeFileSync(join(dir, "mail/setup"), "x");
+  writeFileSync(join(dir, "units/stalwart.service"), "");
   const run = (script) => sh(`${standIns}relabel() { :; }; systemctl() { echo "$*" >> "$CASE/calls"; }; parse_args "$@"\n${script}`, { args: email, dir, script: copy });
   const text = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
   // KILL is a power cut here: nothing of the run's own ends it in order.
@@ -761,6 +762,16 @@ test("a run that ends after it stopped the mail server puts it back and starts i
   assert.match(busy.stderr, /The older version is back and running/);
   spawnSync("sleep", ["0.5"]);
   assert.deepEqual(readdirSync(join(dir, "data")), ["mail"], "nothing else is in the older version's data");
+}));
+
+test("a first install that was cut off before the unit was there goes on with a newer Stalwart", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  olderServer(dir);
+  rmSync(join(dir, "units/stalwart.service"));
+  // systemctl's own answer for a unit that is not there.
+  const run = sh(`${anUpdate}systemctl() { echo "Failed to $1 $2: Unit $2 not loaded." >&2; return 5; }; step_stalwart_files; cat "$STALWART_BIN"; kill -KILL $$`, { args: email, dir, script: copy });
+  assert.match(run.stdout, /new program\n$/, run.stderr);
+  assert.equal(readFileSync(join(dir, "data.before-upgrade/mail"), "utf8"), "old mail");
 }));
 
 test("a way back that is cut off is finished by the next run, and until then neither version opens the other's data", () => inTemp((dir) => {

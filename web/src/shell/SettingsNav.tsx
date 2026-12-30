@@ -84,7 +84,7 @@ export function SettingsNav({ sections, current }: { sections: readonly Settings
   // jump here. The router marks the link of the section in the address as
   // the current one (aria-current).
   const again = useCallback((id: SectionId) => { if (id === current) jumpTo(id); }, [current]);
-  return <nav aria-label="Settings sections" className="min-w-0 lg:sticky lg:top-20" data-testid="settings-nav">
+  return <nav aria-label="Settings sections" className="min-w-0 lg:sticky lg:top-6" data-testid="settings-nav">
     <p className="mb-1 text-xs font-medium text-muted-foreground lg:mb-2">On this page</p>
     <ul role="list" className="flex flex-wrap gap-x-1 gap-y-1 lg:flex-col">
       {sections.map((section) => <li key={section.id} className="min-w-0">

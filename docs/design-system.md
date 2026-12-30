@@ -192,7 +192,7 @@ The person came to do one job. The screen shows its state and the way to do it, 
 - **One level of boxes.** A section may be a card; inside it rows are parted by a line or by space, never by another box. A notice inside a card is a plain line with an icon, unless it is a problem or a warning.
 - **A constant fact is not a notice.** A tinted box is for something that is wrong or about to be.
 - **Say a thing once.** No count beside a heading when the list is right there and short, no status in a row that repeats its neighbour, no badge for the usual case ("Set here", "On"), only for the unusual one.
-- **A long settings page is a list of short rows**: the name, the value now, and "Change", which opens the form. The form is not on the page until it is asked for.
+- **A long settings page is a list of short rows** (`SettingRows` and `SettingRow`, `components/setting-row.tsx`): the name, the value now, and "Change", which opens the form. The form is not on the page until it is asked for.
 - **Units people know:** GB and MB. A field that takes a size takes it in GB or with a unit to choose, never "1048576 MiB".
 
 ## Writing and behaviour rules

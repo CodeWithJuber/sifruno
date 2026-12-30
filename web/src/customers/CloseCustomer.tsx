@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { Link } from "@tanstack/react-router";
-import { CircleAlert, CircleCheck, CircleDashed, Info, LoaderCircle, Trash2, TriangleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, Info, LoaderCircle, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Disclosure } from "@/components/disclosure";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import {
-  canCloseCustomer, changedNext, changedTitle, changesFor, checkLine, confirmFieldLabel, confirmHeading, confirmHint, confirmLabel, confirmProblem, defaultChoices, deleteRoute,
+  canCloseCustomer, changedNext, changedTitle, changesFor, checkLine, confirmFieldLabel, confirmHeading, confirmLabel, confirmProblem, defaultChoices, deleteRoute,
   dialogDescription, dialogTitle, domainsLine, firstOpen, isDone, keptState, keptWho, kindLine, leaveLine, loginGoesLine, loginsAfter, missingLine, noWebsites, noticeOf,
   orderLine, outcomeWord, partlyLine, planClose, problemOf, readBackupsRoute, reconcile, reportOf, rowsFor, runClose, sharedNote, startBackupRoute, staysFor, stepLabel, stopNext,
   stoppedNext, typedReset, websitesCount,
@@ -268,7 +269,7 @@ function Question({ username, people, rows, missing, changes, earlier, choices, 
       <TriangleAlert aria-hidden="true" />
       <AlertTitle className="wrap-anywhere">{changedTitle}</AlertTitle>
       <AlertDescription className="flex min-w-0 flex-col gap-2">
-        <ul role="list" className="m-0 flex list-none flex-col gap-1.5 p-0">
+        <ul role="list" className="m-0 flex list-none flex-col gap-2 p-0">
           {changes.map((change) => <li key={change.id} className="flex min-w-0 flex-col" data-testid="close-change" data-domain={change.domain}>
             {/* The spaces keep the lines apart when read as one text. */}
             <bdi className="font-medium wrap-anywhere" translate="no">{change.domain}</bdi>{" "}
@@ -282,28 +283,27 @@ function Question({ username, people, rows, missing, changes, earlier, choices, 
     </Alert>}
     <section aria-labelledby={`${ids}-sites`} className="flex min-w-0 flex-col gap-2">
       <h3 id={`${ids}-sites`} className="text-sm font-medium text-foreground">{rows.length === 0 ? noWebsites : `${username}'s ${rows.length === 1 ? "website" : `${rows.length} websites`}`}</h3>
-      {rows.length > 0 && <ul role="list" className="m-0 flex list-none flex-col gap-2 p-0" data-testid="close-websites">
+      {rows.length > 0 && <ul role="list" className="m-0 flex list-none flex-col divide-y divide-border p-0" data-testid="close-websites">
         {rows.map((row) => <WebsiteChoice key={row.id} row={row} choice={choices.get(row.id) ?? "keep"} onChoice={(choice) => choose(row.id, choice)} canDelete={canDelete}
           site={siteOf(row.id)} read={reads.get(row.id)} offer={offerOf(row.id)} backsUp={backsUp(row.id)} onBackUp={(on) => tick(row.id, on)} />)}
       </ul>}
       {missing > 0 && <div className="text-xs text-muted-foreground" data-testid="close-missing">{missingLine(missing)}</div>}
     </section>
 
-    <section aria-labelledby={`${ids}-confirm-heading`} className="flex min-w-0 flex-col gap-2 rounded-lg border border-destructive/40 p-3" data-testid="close-confirm">
+    <section aria-labelledby={`${ids}-confirm-heading`} className="flex min-w-0 flex-col gap-2 border-t border-border pt-4 text-sm" data-testid="close-confirm">
       <h3 id={`${ids}-confirm-heading`} className="text-sm font-medium text-foreground" data-testid="close-confirm-heading">{confirmHeading(deleting.length)}</h3>
-      {deleting.length > 0 && <ul role="list" className="m-0 flex list-disc flex-col gap-0.5 ps-5 marker:text-muted-foreground" data-testid="close-delete-list">
+      {deleting.length > 0 && <ul role="list" className="m-0 flex list-disc flex-col gap-1 ps-4 marker:text-muted-foreground" data-testid="close-delete-list">
         {deleting.map((row) => <li key={row.id} className="wrap-anywhere"><bdi translate="no">{row.domain}</bdi></li>)}
       </ul>}
-      {deleting.length > 0 && <div className="wrap-anywhere text-foreground" data-testid="close-domains-line">{domainsLine(deleting.length)}</div>}
+      {deleting.length > 1 && <div className="wrap-anywhere text-foreground" data-testid="close-domains-line">{domainsLine(deleting.length)}</div>}
       <div className="wrap-anywhere text-foreground" data-testid="close-login-line">{loginGoesLine(username, people)}</div>
       <div className="wrap-anywhere text-muted-foreground" data-testid="close-order-line">{orderLine(backups, deleting.length)}</div>
       {deleting.length > 0 && <div className="wrap-anywhere text-muted-foreground" data-testid="close-check-line">{checkLine}</div>}
       <Field data-invalid={error ? true : undefined} className="min-w-0">
         <FieldLabel htmlFor={`${ids}-typed`} className="flex-wrap gap-x-1">Type <span className="font-mono wrap-anywhere" translate="no">{username}</span> to confirm</FieldLabel>
         <Input id={`${ids}-typed`} ref={fieldRef} type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={64} translate="no"
-          aria-label={confirmFieldLabel(username)} aria-invalid={error ? true : undefined} aria-describedby={`${ids}-typed-hint${error ? ` ${ids}-typed-error` : ""}`}
+          aria-label={confirmFieldLabel(username)} aria-invalid={error ? true : undefined} aria-describedby={error ? `${ids}-typed-error` : undefined}
           value={typed} onChange={(event) => { setTyped(event.target.value.trim()); setReset(false); if (error) setError(""); }} data-testid="close-typed" />
-        <FieldDescription id={`${ids}-typed-hint`}>{confirmHint}</FieldDescription>
         {reset && <div role="status" className="text-sm text-warning wrap-anywhere" data-testid="close-typed-reset">{typedReset}</div>}
         {error && <FieldError id={`${ids}-typed-error`} className="wrap-anywhere" data-testid="close-typed-error">{error}</FieldError>}
       </Field>
@@ -312,7 +312,7 @@ function Question({ username, people, rows, missing, changes, earlier, choices, 
 
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onCancel} data-testid="close-cancel">Keep the customer</Button>
-      <Button type="submit" variant="destructive" data-testid="close-confirm-button"><Trash2 aria-hidden="true" data-icon="inline-start" />{confirmLabel(deleting.length)}</Button>
+      <Button type="submit" variant="destructive" data-testid="close-confirm-button">{confirmLabel(deleting.length)}</Button>
     </DialogFooter>
   </form>;
 }
@@ -329,8 +329,8 @@ function WebsiteChoice({ row, choice, onChoice, canDelete, site, read, offer, ba
   const lists = site && !partly ? deleteLists(site, { logins: loginsAfter(row), backups: read?.data?.configured, snapshots: read?.data && !read.data.snapshots_error ? read.data.snapshots.length : undefined }) : undefined;
   const running = backupProgress(read?.data, undefined);
   const note = offerNote(offer);
-  const list = "m-0 flex list-disc flex-col gap-1 ps-5 marker:text-muted-foreground wrap-anywhere";
-  return <li className={`flex min-w-0 flex-col gap-2 rounded-lg border p-3 ${choice === "delete" ? "border-destructive/40" : "border-border"}`} data-testid="close-website" data-domain={row.domain} data-choice={choice} data-shared={row.others.length > 0 ? "yes" : "no"}>
+  const list = "m-0 flex list-disc flex-col gap-1 ps-4 marker:text-muted-foreground wrap-anywhere";
+  return <li className="flex min-w-0 flex-col gap-2 py-3 text-sm first:pt-0 last:pb-0" data-testid="close-website" data-domain={row.domain} data-choice={choice} data-shared={row.others.length > 0 ? "yes" : "no"}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <span className="flex min-w-0 flex-col">
         <bdi id={`${ids}-name`} className="min-w-0 font-medium wrap-anywhere text-foreground" translate="no">{row.domain}</bdi>
@@ -341,7 +341,7 @@ function WebsiteChoice({ row, choice, onChoice, canDelete, site, read, offer, ba
         <RadioGroupItem value="delete" disabled={!canDelete} data-testid="close-delete">Delete</RadioGroupItem>
       </RadioGroup>
     </div>
-    {shared && <div className="flex min-w-0 items-start gap-1.5 text-xs text-warning" data-testid="close-shared"><TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{shared}</span></div>}
+    {shared && <div className="flex min-w-0 items-start gap-2 text-xs text-warning" data-testid="close-shared"><TriangleAlert className="size-4 shrink-0" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{shared}</span></div>}
     {choice === "keep" && <div className="text-xs text-muted-foreground wrap-anywhere" data-testid="close-kept-line">{keptState(stateFact(row.state).text)} {unownedWords(row.others.length === 0 ? 1 : 0, 1)}</div>}
     {choice === "delete" && partly && <div className="wrap-anywhere text-foreground" data-testid="close-partly">{partlyLine}</div>}
     {choice === "delete" && lists && <>
@@ -355,12 +355,12 @@ function WebsiteChoice({ row, choice, onChoice, canDelete, site, read, offer, ba
           <ul className={list}>{lists.stays.map((line) => <li key={line}>{line}</li>)}</ul>
         </section>
       </div>
-      <section aria-labelledby={`${ids}-backup`} className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border p-2.5" data-testid="close-backup" data-offer={offer.kind}>
-        <h4 id={`${ids}-backup`} className="text-sm font-medium">A last backup</h4>
+      <section aria-labelledby={`${ids}-backup`} className="flex min-w-0 flex-col gap-2" data-testid="close-backup" data-offer={offer.kind}>
+        <h4 id={`${ids}-backup`} className="sr-only">A last backup</h4>
         {offer.kind === "offer" && <label className="flex min-h-9 cursor-pointer items-start gap-2 text-foreground pointer-coarse:min-h-11">
-          <Checkbox className="mt-0.5" checked={backsUp} onCheckedChange={(on) => onBackUp(Boolean(on))} aria-describedby={`${ids}-backup-hint`} data-testid="close-back-up" />
-          <span className="flex min-w-0 flex-col gap-0.5"><span className="font-medium">Back up first</span>
-            <span id={`${ids}-backup-hint`} className="text-muted-foreground wrap-anywhere">Makes a backup of the website now, on your backup storage. Optional: you can delete without it.</span></span>
+          <Checkbox checked={backsUp} onCheckedChange={(on) => onBackUp(Boolean(on))} aria-describedby={`${ids}-backup-hint`} data-testid="close-back-up" />
+          <span className="flex min-w-0 flex-col gap-1"><span className="font-medium">Back up first</span>
+            <span id={`${ids}-backup-hint`} className="text-muted-foreground wrap-anywhere">Makes a backup on your backup storage before the delete.</span></span>
         </label>}
         {offer.kind === "reading" && <div className="text-muted-foreground" data-testid="close-backup-reading">Reading this website's backups…</div>}
         {note && <div className="text-foreground wrap-anywhere" data-testid="close-backup-note">{note}</div>}
@@ -414,7 +414,7 @@ function RunView({ username, run, rows, choices, configured, earlier, onStop, on
 
   if (!finished || !end) return <div className="flex min-w-0 flex-col gap-4" data-testid="close-run" data-state="running">
     <Progress value={doneCount} max={total} aria-label={`${doneCount} of ${total} steps done`} />
-    <div role="status" className="flex min-w-0 flex-col gap-0.5" data-testid="close-progress">
+    <div role="status" className="flex min-w-0 flex-col gap-1" data-testid="close-progress">
       <span className="font-medium text-foreground wrap-anywhere">{run.rereading ? "Reading the websites and logins again…" : current ? stepLabel(current) : ""}</span>
       {!run.rereading && current?.kind === "backup" && <span className="text-muted-foreground">The panel checks every 5 seconds until the backup has ended.</span>}
     </div>
@@ -441,10 +441,7 @@ function RunView({ username, run, rows, choices, configured, earlier, onStop, on
         <div className="font-medium" data-testid="close-stop-kind">{kindLine(stopped)}</div>
         <div className="wrap-anywhere" data-testid="close-stop-why">{stopped.problem.why}</div>
         <div className="wrap-anywhere" data-testid="close-stop-next"><span className="font-medium">Next step:</span> {stopNext(stopped, run.steps[at])}</div>
-        {stopped.problem.technical && <details>
-          <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-          <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{stopped.problem.technical}</div>
-        </details>}
+        {stopped.problem.technical && <Disclosure label="Technical details" technical>{stopped.problem.technical}</Disclosure>}
       </AlertDescription>
     </Alert>}
     {at !== undefined && end.stopped && !isStop(stopped) && <Alert variant="info" data-testid="close-stopped">
@@ -458,24 +455,21 @@ function RunView({ username, run, rows, choices, configured, earlier, onStop, on
         {report.deleted.map((item) => <li key={item.id} className="flex min-w-0 flex-col gap-1" data-testid="close-deleted-item" data-domain={item.domain}>
           <bdi className="font-medium wrap-anywhere text-foreground" translate="no">{item.domain}</bdi>
           {afterLine && <span className="wrap-anywhere text-foreground" data-testid="close-deleted-backups">{afterLine} <Link to="/server/backups" className="text-primary underline underline-offset-4 hover:decoration-2">Open Backups</Link></span>}
-          <details>
-            <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-            <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground" data-testid="close-deleted-technical">{[item.detail, afterLine ? afterDeleteTechnical(item.id) : ""].filter(Boolean).join("\n")}</div>
-          </details>
+          <Disclosure label="Technical details" technical><span data-testid="close-deleted-technical">{[item.detail, afterLine ? afterDeleteTechnical(item.id) : ""].filter(Boolean).join("\n")}</span></Disclosure>
         </li>)}
       </ul>
     </section>}
     {report.partly.length > 0 && <section aria-labelledby={`${ids}-partly`} className="flex min-w-0 flex-col gap-1" data-testid="close-partly-deleted">
       <h3 id={`${ids}-partly`} className="text-sm font-medium text-foreground">{stateFact("partly_deleted").text} ({report.partly.length})</h3>
-      <ul role="list" className="m-0 flex list-disc flex-col gap-0.5 ps-5 marker:text-muted-foreground">{report.partly.map((item) => <li key={item.id} className="wrap-anywhere"><bdi translate="no">{item.domain}</bdi></li>)}</ul>
+      <ul role="list" className="m-0 flex list-disc flex-col gap-1 ps-4 marker:text-muted-foreground">{report.partly.map((item) => <li key={item.id} className="wrap-anywhere"><bdi translate="no">{item.domain}</bdi></li>)}</ul>
     </section>}
     {report.notDeleted.length > 0 && <section aria-labelledby={`${ids}-not`} className="flex min-w-0 flex-col gap-1" data-testid="close-not-deleted">
       <h3 id={`${ids}-not`} className="text-sm font-medium text-foreground">Not deleted yet ({report.notDeleted.length})</h3>
-      <ul role="list" className="m-0 flex list-disc flex-col gap-0.5 ps-5 marker:text-muted-foreground">{report.notDeleted.map((item) => <li key={item.id} className="wrap-anywhere"><bdi translate="no">{item.domain}</bdi></li>)}</ul>
+      <ul role="list" className="m-0 flex list-disc flex-col gap-1 ps-4 marker:text-muted-foreground">{report.notDeleted.map((item) => <li key={item.id} className="wrap-anywhere"><bdi translate="no">{item.domain}</bdi></li>)}</ul>
     </section>}
     {kept.length > 0 && <section aria-labelledby={`${ids}-kept`} className="flex min-w-0 flex-col gap-2" data-testid="close-kept">
       <h3 id={`${ids}-kept`} className="text-sm font-medium text-foreground">Kept ({websitesCount(kept.length)})</h3>
-      <ul role="list" className="m-0 flex list-none flex-col gap-1.5 p-0">
+      <ul role="list" className="m-0 flex list-none flex-col gap-2 p-0">
         {kept.map((row) => <li key={row.id} className="flex min-w-0 flex-col" data-testid="close-kept-item" data-domain={row.domain}>
           <bdi className="font-medium wrap-anywhere text-foreground" translate="no">{row.domain}</bdi>
           <span className="text-muted-foreground wrap-anywhere">{keptState(stateFact(row.state).text)} {keptWho(row, username, report.loginRemoved)}</span>

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { CircleCheck, Link2, LoaderCircle, Plus, Power, RotateCcw, Trash2, UserRound, Users } from "lucide-react";
+import { CircleCheck, Link2, LoaderCircle, Plus, Power, RotateCcw, Trash2 } from "lucide-react";
 import { EmailSetupLink } from "@/components/email-setup-link";
 import { ConfirmForm, Name, SetupLinkOnce, useOwnPasskey } from "@/components/confirm-identity";
 import type { Confirm, Proof } from "@/components/confirm-identity";
 import { ProblemAlert } from "@/components/problem-alert";
+import { RowItem, RowMenu } from "@/customers/row-menu";
 import type { Problem } from "@/components/problem-alert";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -61,10 +62,10 @@ function AddForm({ people, onLink, ...rest }: FormProps & { people: readonly Cus
     takes: (refusal) => refusal instanceof AuthError && (refusal.code === "username_taken" || refusal.code === "invalid_username" ? fail("username", refusal.message) : refusal.code === "invalid_name" && fail("name", refusal.message)),
   };
   return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title={who.admin ? <>Add a person to <Name>{who.customer}</Name></> : "Add a person"} label="Add person" busyLabel="Adding…" icon={<Plus {...icon} />}
-    description={`They get their own password and authenticator app, and can do everything ${who.admin ? "the customer" : "you"} can on ${who.admin ? "the customer's" : "your"} websites: files, databases, email and backups. They cannot add or remove people.`}>
+    description={`They get their own sign-in and can do everything ${who.admin ? "the customer" : "you"} can on these websites, except add or remove people.`}>
     <Field data-invalid={error?.field === "username" ? true : undefined}>
       <FieldLabel htmlFor="person-username">Name they sign in with</FieldLabel>
-      <FieldDescription id="person-username-hint" className="text-start">It starts with {who.admin ? "the customer's username" : "your username"}. Choose the part after the dot, such as <span translate="no">ali</span>.</FieldDescription>
+      <FieldDescription id="person-username-hint" className="text-start">Choose the part after the dot, such as <span translate="no">ali</span>.</FieldDescription>
       {/* A username reads from left to right in every language. */}
       <div className="flex min-w-0 items-center gap-1" dir="ltr">
         <span id="person-username-start" className="max-w-1/2 shrink-0 truncate text-sm text-muted-foreground" translate="no" title={`${who.customer}.`}>{who.customer}.</span>
@@ -91,7 +92,7 @@ function LinkForm({ person, onLink, keepRef, ...rest }: FormProps & { person: Cu
     description={person.setup === "expired" ? "The link sent before has run out. The new one works once, for 24 hours." : "The link sent before stops working. The new one works once, for 24 hours."} />;
   return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title={<>Reset the sign-in of <Name>{u}</Name>?</>} label="Reset sign-in" busyLabel="Resetting…" danger keepRef={keepRef} icon={<RotateCcw {...icon} />}
     description="For someone who lost their password or authenticator app.">
-    <ul className="m-0 flex list-disc flex-col gap-1 ps-5 text-sm text-muted-foreground">
+    <ul className="m-0 flex list-disc flex-col gap-1 ps-4 text-sm text-muted-foreground">
       <li>They are signed out everywhere now.</li>
       <li>Their password, authenticator app and passkeys stop working.</li>
       <li>You get a setup link to send them. They cannot sign in until they have used it.</li>
@@ -118,30 +119,29 @@ type View = { view: "add" } | { view: "link" | "remove" | "off"; person: Custome
 const tones = { ready: "success", waiting: "secondary", attention: "warning", off: "outline" } as const;
 
 function PeopleList({ people, admin, busy, onOpen, onTurnOn }: { people: readonly CustomerPerson[]; admin: boolean; busy: string; onOpen: (view: View) => void; onTurnOn: (person: CustomerPerson) => void }) {
-  return <ul role="list" className="flex flex-col gap-2" data-testid="people-list">
+  return <ul role="list" className="divide-y divide-border" data-testid="people-list">
     {people.map((person) => {
       const state = loginState(person);
       const u = person.username;
-      return <li key={u} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2" data-testid="person-row" data-username={u} data-setup={person.setup}>
-        <div className="flex min-w-0 items-start gap-2">
-          <UserRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <div className="flex min-w-0 flex-col gap-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-              <span className="font-medium"><Name>{u}</Name></span>
-              {person.name && <bdi className="wrap-anywhere" data-testid="person-display-name">{person.name}</bdi>}
-              <Badge variant={tones[state.tone]} data-testid="person-state">{state.label}</Badge>
-            </div>
-            {person.disabled ? !admin && <div className="text-xs text-muted-foreground">Your host turned this off. Ask them to turn it on again.</div>
-              : person.setup === "pending" && person.setup_expires_at && <div className="text-xs text-muted-foreground tabular-nums">Their link works until <time dateTime={person.setup_expires_at}>{formatDateTime(person.setup_expires_at)}</time></div>}
+      return <li key={u} className="flex items-start justify-between gap-3 py-2" data-testid="person-row" data-username={u} data-setup={person.setup}>
+        <div className="flex min-w-0 flex-col gap-1 py-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+            <span className="font-medium"><Name>{u}</Name></span>
+            {person.name && <bdi className="wrap-anywhere text-muted-foreground" data-testid="person-display-name">{person.name}</bdi>}
+            {state.tone === "ready"
+              ? <span className="sr-only" data-testid="person-state">{state.label}</span>
+              : <Badge variant={tones[state.tone]} data-testid="person-state">{state.label}</Badge>}
           </div>
+          {person.disabled ? !admin && <div className="text-xs text-muted-foreground">Your host turned this off. Ask them to turn it on again.</div>
+            : person.setup === "pending" && person.setup_expires_at && <div className="text-xs text-muted-foreground tabular-nums">Their link works until <time dateTime={person.setup_expires_at}>{formatDateTime(person.setup_expires_at)}</time></div>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => onOpen({ view: "link", person })} data-testid="person-new-link">{person.setup === "done" ? <><RotateCcw {...icon} />Reset sign-in<span className="sr-only"> of {u}</span></> : <><Link2 {...icon} />New setup link<span className="sr-only"> for {u}</span></>}</Button>
+        <RowMenu label={`More actions for ${u}`} disabled={Boolean(busy)} testId="person-actions">
+          <RowItem onClick={() => onOpen({ view: "link", person })} testId="person-new-link">{person.setup === "done" ? "Reset sign-in" : "New setup link"}</RowItem>
           {admin && (person.disabled
-            ? <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => onTurnOn(person)} data-testid="person-turn-on">{busy === u ? <LoaderCircle className="motion-safe:animate-spin" {...icon} /> : <Power {...icon} />}Turn on sign-in<span className="sr-only"> for {u}</span></Button>
-            : <Button variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => onOpen({ view: "off", person })} data-testid="person-turn-off"><Power {...icon} />Turn off sign-in<span className="sr-only"> for {u}</span></Button>)}
-          <Button variant="destructive" size="sm" disabled={Boolean(busy)} onClick={() => onOpen({ view: "remove", person })} data-testid="person-remove"><Trash2 {...icon} />Remove<span className="sr-only"> {u}</span></Button>
-        </div>
+            ? <RowItem onClick={() => onTurnOn(person)} testId="person-turn-on">Turn on sign-in</RowItem>
+            : <RowItem onClick={() => onOpen({ view: "off", person })} testId="person-turn-off">Turn off sign-in</RowItem>)}
+          <RowItem danger onClick={() => onOpen({ view: "remove", person })} testId="person-remove">Remove person</RowItem>
+        </RowMenu>
       </li>;
     })}
   </ul>;
@@ -193,7 +193,7 @@ export function PeopleSection({ session, className }: { session: AuthSession; cl
     return () => { live = false; };
   }, [me, attempt, settle]);
   useLeaveGuard(open && Boolean(link), guard);
-  const show = (next: View) => { afterClose.current = null; setNotice(""); setLink(undefined); setView(next); setRound((value) => value + 1); setOpen(true); };
+  const show = (next: View) => { afterClose.current = next.view === "add" ? null : document.querySelector<HTMLElement>(`[data-testid="person-row"][data-username="${next.person.username}"] [data-testid="person-actions"]`); setNotice(""); setLink(undefined); setView(next); setRound((value) => value + 1); setOpen(true); };
   // Read again after every dialog: a change whose answer was lost shows then.
   const close = () => { setOpen(false); void reload(); };
   const said = (text: string) => { afterClose.current = heading.current; setNotice(text); void reload(); };
@@ -207,7 +207,7 @@ export function PeopleSection({ session, className }: { session: AuthSession; cl
       </div>
       <Button onClick={() => show({ view: "add" })} disabled={!list || full} data-testid="person-add"><Plus {...icon} />Add a person</Button>
     </div>
-    <div className="text-sm text-muted-foreground" data-testid="people-about">For someone who works on your websites with you, such as a web designer. Each signs in with their own name, password and authenticator app, so you never share yours, and you can remove them again.{full && ` You have ${list?.capacity}, the most there can be: remove one to add another.`}</div>
+    <div className="text-sm text-muted-foreground" data-testid="people-about">For someone who works on your websites with you. Each has their own sign-in, so you never share yours.{full && ` You have ${list?.capacity}, the most there can be: remove one to add another.`}</div>
     {notice && <Alert variant="success" role="status" data-testid="people-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={reload} testId="people-problem" />}
     {!list && !problem && <div aria-busy="true"><span className="sr-only">Loading the people…</span><Skeleton className="h-10 w-full" /></div>}
@@ -252,12 +252,12 @@ export function CustomerPeopleDialog({ customer, csrf, open, onOpenChange, onCha
   const list: ReactNode = <div className="grid gap-4" data-testid="customer-people">
     <DialogHeader>
       <DialogTitle ref={heading} tabIndex={-1} className="leading-snug wrap-anywhere outline-none">People who sign in for <Name>{who.customer}</Name></DialogTitle>
-      <DialogDescription className="text-start">Each has a login of their own and reaches the customer's websites. The customer adds and removes them too, on their Account page.</DialogDescription>
+      <DialogDescription className="text-start">They reach the customer's websites. The customer can add and remove them too.</DialogDescription>
     </DialogHeader>
     {notice && <Alert variant="success" role="status" data-testid="people-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {problem && <ProblemAlert problem={problem} testId="people-problem" />}
     {people.length > 0 ? <PeopleList people={people} admin busy={busy} onOpen={show} onTurnOn={(person) => void turnOn(person)} />
-      : <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="people-none"><Users className="size-4" aria-hidden="true" />Only the customer signs in now.</div>}
+      : <div className="text-sm text-muted-foreground" data-testid="people-none">Only the customer signs in now.</div>}
     {customer?.disabled && people.length > 0 && <div className="text-sm text-muted-foreground" data-testid="people-owner-off">Sign-in is turned off for this customer, so none of them can sign in either.</div>}
     {full && <div className="text-sm text-muted-foreground">There are {maxPeople}, the most one customer has. Remove one to add another.</div>}
     <DialogFooter>

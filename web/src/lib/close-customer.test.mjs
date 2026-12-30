@@ -96,11 +96,12 @@ test("words of the question", () => {
   assert.equal(c.confirmProblem("", "alice"), "Type alice to confirm.");
   assert.equal(c.confirmProblem("alic", "alice"), "That is not alice. Type the sign-in name exactly as it is shown.");
   assert.equal(c.confirmProblem("alice", "alice"), "");
-  assert.equal(c.orderLine(0, 0), "The panel removes the login only. Every website stays as it is.");
-  assert.match(c.orderLine(2, 3), /^In this order: the backups you asked for, then each website, one at a time, then the login last\. If a step is refused/);
+  assert.equal(c.orderLine(0, 0), "Every website stays as it is.");
+  assert.match(c.orderLine(2, 3), /^In this order: the backups you asked for, then each website, one at a time, then the login last\. If a step fails/);
   assert.match(c.orderLine(0, 1), /^In this order: the website, then the login last\./);
   assert.equal(c.domainsLine(0), "");
-  assert.match(c.domainsLine(2), /sends each domain for you/);
+  assert.equal(c.domainsLine(1), "");
+  assert.match(c.domainsLine(2), /One confirmation deletes all of them/);
   assert.equal(c.keptWho({ others: [] }, "alice", true), "No customer login can open it now.");
   assert.equal(c.keptWho({ others: ["bob"] }, "alice", true), "bob can still open it.");
   assert.equal(c.keptWho({ others: [] }, "alice", false), "alice can still open it.");

@@ -119,7 +119,7 @@ export const websitesCount = (n: number) => n === 1 ? "1 website" : `${n} websit
 
 export const dialogTitle = (username: string) => `Close ${username}?`;
 export const dialogDescription = (websites: number) =>
-  websites === 0 ? "They have no websites here, so the panel only removes their login." : "Choose what happens to each of their websites. The panel then removes their login, last.";
+  websites === 0 ? "They have no websites here, so the panel only removes their login." : "Keep or delete each website. Their login is removed last.";
 export const noWebsites = "This login has no websites on this server";
 export const missingLine = (n: number) => `${n === 1 ? "1 website given to this login is" : `${n} websites given to this login are`} no longer on the server.`;
 // The short dialog's words for a website already partly deleted
@@ -137,25 +137,21 @@ export function confirmHeading(deletes: number): string {
 // Why one typed name is enough: the delete route itself needs each
 // website's domain; the panel sends it.
 export function domainsLine(deletes: number): string {
-  if (deletes === 0) return "";
-  return deletes === 1
-    ? "Deleting a website needs its domain as confirmation. After this one confirmation, the panel sends the domain for you."
-    : "Deleting a website needs its domain as confirmation. After this one confirmation, the panel sends each domain for you.";
+  return deletes > 1 ? "One confirmation deletes all of them." : "";
 }
 
 export function orderLine(backups: number, deletes: number): string {
-  if (deletes === 0) return "The panel removes the login only. Every website stays as it is.";
+  if (deletes === 0) return "Every website stays as it is.";
   const parts = [backups ? (backups === 1 ? "the backup you asked for" : "the backups you asked for") : "", deletes === 1 ? "the website" : "each website, one at a time", "the login last"].filter(Boolean);
-  return `In this order: ${parts.slice(0, -1).join(", then ")}, then ${parts[parts.length - 1]}. If a step is refused, or the panel cannot tell whether it happened, it stops there and does not remove the login.`;
+  return `In this order: ${parts.slice(0, -1).join(", then ")}, then ${parts[parts.length - 1]}. If a step fails or its result is not known, the panel stops and keeps the login.`;
 }
 
 // The login's own words (Customers.tsx, Remove login).
 export const loginGoesLine = (username: string, people = 0) => `Then the login ${username} is removed: the customer is signed out and cannot sign in again.${people === 0 ? "" : people === 1 ? " So is the 1 person who signs in for them too." : ` So are the ${people} people who sign in for them too.`}`;
 
-export const leaveLine = "Stop, or leaving the page, ends the run after the step being sent. Steps already sent cannot be undone; the rest are not sent. Nothing is kept on the server to finish later.";
+export const leaveLine = "Stopping or leaving the page ends after the current step. The rest is not done, and finished steps cannot be undone.";
 
 export const confirmFieldLabel = (username: string) => `Type ${username} to confirm`;
-export const confirmHint = "Their sign-in name, in full.";
 export function confirmProblem(typed: string, username: string): string {
   if (typed === "") return `Type ${username} to confirm.`;
   return typed === username ? "" : `That is not ${username}. Type the sign-in name exactly as it is shown.`;
@@ -305,7 +301,7 @@ export function staysFor(username: string, logins: readonly ListedLogin[]): Prob
 
 export const changedTitle = "Nothing more was sent: a website chosen for deletion changed since the page read it.";
 export const changedNext = "Choose again for each website, as it is now, and type the sign-in name again. Steps already done stay done and are not sent again.";
-export const checkLine = "Just before it sends the first delete, the panel reads the logins and websites again and stops if a website to delete was given to another login or changed. A change made in the moment between that read and the delete cannot be seen.";
+export const checkLine = "Before the first delete the panel checks again and stops if a website changed. A change made at that very moment is not seen.";
 export const typedReset = "The choices changed, so type the sign-in name again.";
 
 // ---- The run -------------------------------------------------------------------------

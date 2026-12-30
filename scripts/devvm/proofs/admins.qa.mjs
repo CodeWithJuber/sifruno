@@ -204,7 +204,7 @@ try {
   check("asha signs in", await signIn(a, asha) === 200);
   await a.page.getByTestId("admins-list").waitFor();
   const about = await a.page.getByTestId("admins").innerText();
-  check("the page says an admin can do everything on this server", /everything on this server: every website, customer, file, database, backup and setting/.test(about));
+  check("the page says under its name that an admin can do everything on this server", await a.page.getByText("Who can do everything on this server.", { exact: true }).isVisible());
   check("it says what being the only admin means", /only admin who can sign in/.test(about));
   check("asha is marked You, with no button to remove or reset itself", await row(a.page, "asha").getByTestId("admin-you").count() === 1 && await a.page.getByTestId("admin-actions").count() === 0);
   await shoot(a.page, "one-admin");
@@ -223,6 +223,7 @@ try {
   check("a name that is an admin's already is said at the field", /already has this username/.test(await a.page.getByTestId("admin-username-error").innerText()));
   await a.page.getByTestId("admin-username").fill("ravi");
   await shoot(a.page, "add-dialog");
+  check("the form says what another admin can do, and that they can remove you", /everything on this server, as you can: every website, customer, backup and setting\. They can also remove you\./.test(await a.page.getByTestId("admin-dialog").innerText()));
   await confirm(a.page, asha, "not the password at all");
   check("a wrong password is refused, and the dialog stays with what to do", await send(a.page) === 422 && /not added/.test(await a.page.getByTestId("admin-problem").innerText()) && /your own password and the newest code/.test(await a.page.getByTestId("admin-problem").innerText()));
   await confirm(a.page, asha);

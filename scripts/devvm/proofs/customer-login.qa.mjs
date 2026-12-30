@@ -318,7 +318,7 @@ try {
     await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
     await shows(cust, "snapshots-table");
     const says = await cust.getByTestId("backups-host-only").innerText();
-    check("the page says the customer can restore, and who runs a backup now", says.includes("You can restore any of these: all of it, or one file or folder.") && says.includes("can run a backup now"), says);
+    check("the page offers the customer a restore, and says who runs a backup now", await cust.getByTestId("restore-snapshot").first().isEnabled() && says.includes("can run a backup now"), says);
     check("no request to the host is offered instead", (await cust.getByTestId("ask-restore").count()) === 0);
     await restore(cust, "1440-customer-restore-dialog");
     const back = await backupsUntil(cust, siteA.account_id, "the restore ends", (b) => b.last_restore && !b.running);

@@ -147,7 +147,7 @@ export function CopyBlock({ id, label, value }: { id: string; label: string; val
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span id={`${id}-label`} className="text-sm font-medium">{label}</span>
       <span className="flex items-center gap-2">
-        <span role="status" className="text-xs text-muted-foreground">{message}</span>
+        <span role="status" className="text-xs text-muted-foreground empty:sr-only">{message}</span>
         <Button type="button" variant="outline" size="sm" onClick={() => void copy()} aria-describedby={`${id}-label`} data-testid={`${id}-copy`}><Copy aria-hidden="true" data-icon="inline-start" />Copy</Button>
       </span>
     </div>

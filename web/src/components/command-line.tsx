@@ -31,7 +31,7 @@ export function CommandLine({ command, testId }: { command: string; testId: stri
     </code>
     <span className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => void copy()} data-testid={`${testId}-copy`}><Copy aria-hidden="true" data-icon="inline-start" />Copy command</Button>
-      <span role="status" className="text-xs text-muted-foreground">{message}</span>
+      <span role="status" className="text-xs text-muted-foreground empty:sr-only">{message}</span>
     </span>
   </div>;
 }

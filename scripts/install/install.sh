@@ -2620,9 +2620,6 @@ step_stalwart_files() {
   rm -rf -- "$PREFIX"/.stalwart.*
   ensure_dir root root 0700 "$MAIL_ETC"
   stalwart_user
-  if [ -e "$STALWART_UPGRADING" ] && [ -z "$(stalwart_ports_missing)" ]; then
-    STALWART_SERVED=yes
-  fi
   ensure_dir root "$STALWART_USER" 0750 "$STALWART_ETC"
   ensure_dir root "$STALWART_USER" 0750 "$STALWART_TLS"
   if [ -e "$STALWART_UPGRADING" ] && [ -d "$STALWART_OLD_DATA" ] && dir_fresh "$STALWART_DATA"; then
@@ -2728,7 +2725,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
   # and the whole one of an earlier update. Where that update was cut off
   # itself, its copy goes only if the older program still runs.
   rm -rf --one-file-system -- "$STALWART_OLD_DATA.partial"
-  if [ ! -e "$STALWART_UPGRADING" ] || cmp -s -- "$STALWART_BIN" "$STALWART_OLD_BIN"; then
+  if ! stalwart_cut_off; then
     rm -f -- "$STALWART_UPGRADING"
     rm -rf --one-file-system -- "$STALWART_OLD_DATA"
   fi
@@ -2758,21 +2755,21 @@ stalwart_keep_old() { # stalwart_keep_old WORK
   [ ! -e "$STALWART_OLD_BIN" ] || sync -- "$STALWART_OLD_BIN"
   mv -- "$STALWART_OLD_DATA.partial" "$STALWART_OLD_DATA"
   : > "$STALWART_UPGRADING"
-  STALWART_SERVED=no
+  STALWART_BEGUN=yes
   stalwart_setup_due
   STALWART_CHANGE=updated
   changed "the mail server stopped for an update; its data kept in $STALWART_OLD_DATA$([ ! -e "$STALWART_OLD_BIN" ] || printf ' and its program in %s' "$STALWART_OLD_BIN")"
 }
 
-# stalwart_back puts an unfinished update back: the older program with its
-# own data. What the newer version left is moved aside, never deleted.
-# Answers false when there is no unfinished update, or when it was an
-# earlier run that was cut off and the newer version has served mail since,
-# as after a power cut: the older data is without that mail.
-STALWART_SERVED=no
+# stalwart_back puts the update this run began back: the older program with
+# its own data. What the newer version left is moved aside, never deleted.
+# Answers false for one an earlier run began (stalwart_cut_off): the newer
+# version may have served mail since, whether it listens now or not, and the
+# older data is without that mail.
+STALWART_BEGUN=no
 stalwart_back() {
   local aside="$STALWART_DATA.failed-$STAMP"
-  [ "$STALWART_SERVED" = no ] || return 1
+  [ "$STALWART_BEGUN" = yes ] || return 1
   [ -e "$STALWART_UPGRADING" ] && [ -d "$STALWART_OLD_DATA" ] && [ -f "$STALWART_OLD_BIN" ] || return 1
   systemctl stop "$STALWART_UNIT" || true
   [ ! -e "$aside" ] || aside="$aside-$$"
@@ -2797,8 +2794,24 @@ stalwart_back_rest() {
   relabel "$STALWART_BIN"
 }
 
+# stalwart_cut_off: whether an earlier run was cut off in an update once the
+# newer program had its place.
+stalwart_cut_off() {
+  [ -e "$STALWART_UPGRADING" ] && ! cmp -s -- "$STALWART_BIN" "$STALWART_OLD_BIN"
+}
+
+# stalwart_older says for a message where the mail from before such an
+# update is, or nothing.
+stalwart_older() {
+  if ! stalwart_cut_off || [ ! -d "$STALWART_OLD_DATA" ]; then return 0; fi
+  printf ' %s' "An earlier run was cut off in its update. The newer version may have taken in mail since, so the mail that is in use stays: $STALWART_DATA. The mail as it was before that update is in $STALWART_OLD_DATA"
+  [ ! -e "$STALWART_OLD_BIN" ] ||
+    printf ', and the older program in %s. "Going back to the older mail server" in docs/installation.md has the commands to put both back' "$STALWART_OLD_BIN"
+  printf .
+}
+
 # stalwart_settle ends a change that did not work, and STALWART_NOW says how:
-# with the older version back if this was an update, and with the mail
+# with the older version back if this run began an update, and with the mail
 # server running if its settings were complete once. Without them it must
 # not run: Stalwart would open its own default ports to everyone. No signal
 # ends it half way; the run ends after it anyway.
@@ -2810,7 +2823,7 @@ stalwart_settle() {
   STALWART_UNSETTLED=no
   if stalwart_back; then
     STALWART_NOW="$STALWART_PUT_BACK"
-  elif [ -e "$STALWART_UPGRADING" ] && [ "$STALWART_SERVED" = no ]; then
+  elif [ "$STALWART_BEGUN" = yes ]; then
     [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT" || true
     STALWART_NOW="The mail server is stopped: its older version could not be put back. The mail as it was before is safe in $STALWART_OLD_DATA$([ ! -e "$STALWART_OLD_BIN" ] || printf ', and the older program in %s' "$STALWART_OLD_BIN"); do not remove it."
   elif [ "$STALWART_UNSAFE" = no ] && [ -e "$MAIL_ETC/setup" ] && [ -e "$UNIT_DIR/$STALWART_UNIT" ] &&
@@ -2820,6 +2833,7 @@ stalwart_settle() {
     [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT" || true
     STALWART_NOW="The mail server is stopped. No mail was deleted."
   fi
+  [ "$STALWART_BEGUN" = yes ] || STALWART_NOW="$STALWART_NOW$(stalwart_older)"
 }
 
 # stalwart_failed WHAT WHY DETAILS stops the installer after a failed setup

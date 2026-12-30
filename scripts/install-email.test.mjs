@@ -661,9 +661,10 @@ test("an update to a newer Stalwart keeps the old program and the mail, and a fa
   assert.equal(text("prefix/stalwart.previous"), "old program");
   assert.equal(text("mail/setup"), "", "the settings are looked at again");
   assert.equal(readFileSync(calls, "utf8"), "stop stalwart.service\n");
-  // The newer one writes something and then does not work.
-  writeFileSync(join(dir, "data/mail"), "new mail");
-  const failed = run('stalwart_failed "It does not work." "Because." "the details"');
+  // The newer one writes something and then does not work, all in one run.
+  writeFileSync(join(dir, "prefix/stalwart"), "old program");
+  const failed = run(`stalwart_keep_old "$CASE/none"; echo "new program" > "$STALWART_BIN"; printf "new mail" > "$STALWART_DATA/mail"
+stalwart_failed "It does not work." "Because." "the details"`);
   assert.equal(failed.status, 1);
   assert.match(failed.stderr, /The older version is back and running[^]*the details/);
   assert.equal(text("data/mail"), "old mail");
@@ -695,25 +696,33 @@ test("a run after an update that was cut off does not put the mail aside that th
     }
   };
   // Then a run whose setup Stalwart refuses.
-  const run = (listens) => sh(`${standIns}systemctl() { echo "$*" >> "$CASE/calls"; }; stalwart_user() { :; }; stalwart_program() { :; }; stalwart_fetch() { :; }; put_file() { return 1; }; ensure_dir() { :; }
+  const run = (listens, before = "") => sh(`${standIns}systemctl() { echo "$*" >> "$CASE/calls"; }; stalwart_user() { :; }; stalwart_program() { :; }; stalwart_fetch() { :; }; put_file() { return 1; }; ensure_dir() { :; }
 stalwart_ports_missing() { ${listens ? ":" : "echo 0.0.0.0:25"}; }
 unshare() { echo "Stalwart refused a setting"; return 1; }
-parse_args "$@"; step_stalwart_files; stalwart_setup`, { args: email, dir, script: copy });
+parse_args "$@"; ${before}
+step_stalwart_files; stalwart_setup`, { args: email, dir, script: copy });
   const text = (name) => readFileSync(join(dir, name), "utf8");
+  // It may listen now or not: stopped by the admin or by a run that was
+  // killed, it is silent, and has the mail of days all the same.
+  for (const listens of [false, true]) {
+    cutOff();
+    const failed = run(listens);
+    assert.equal(failed.status, 1);
+    assert.equal(text("data/mail"), "the mail since", `listens: ${listens}`);
+    assert.equal(text("prefix/stalwart"), "new program");
+    assert.equal(text("data.before-upgrade/mail"), "old mail", "the way back stays");
+    assert.equal(text("prefix/stalwart.previous"), "old program");
+    assert.deepEqual(readdirSync(dir).filter((name) => name.startsWith("data.")), ["data.before-upgrade"], "nothing is moved");
+    assert.match(readFileSync(calls, "utf8"), /start stalwart\.service\n$/);
+    assert.match(failed.stderr, /The mail server runs with the settings it has\. An earlier run was cut off in its update/);
+    assert.match(failed.stderr, /the mail that is in use stays: \S+\/data\. The mail as it was before that update is in \S+\/data\.before-upgrade, and the older program in \S+\/stalwart\.previous\. "Going back to the older mail server" in docs\/installation\.md has the commands/);
+  }
+  // Where it must not run, the message says the same about the mail.
   cutOff();
-  const served = run(true);
-  assert.equal(served.status, 1);
-  assert.match(served.stderr, /The mail server runs with the settings it has\./);
+  const unsafe = run(false, "STALWART_UNSAFE=yes");
+  assert.match(readFileSync(calls, "utf8"), /stop stalwart\.service\n$/);
+  assert.match(unsafe.stderr, /The mail server is stopped\. No mail was deleted\. An earlier run was cut off[^]*before-upgrade/);
   assert.equal(text("data/mail"), "the mail since");
-  assert.equal(text("prefix/stalwart"), "new program");
-  assert.equal(text("data.before-upgrade/mail"), "old mail", "the way back stays");
-  assert.match(readFileSync(calls, "utf8"), /start stalwart\.service\n$/);
-  // One that never worked took nothing in: the older version comes back.
-  cutOff();
-  const dead = run(false);
-  assert.match(dead.stderr, /The older version is back and running/);
-  assert.equal(text("data/mail"), "old mail");
-  assert.equal(text("prefix/stalwart"), "old program");
 }));
 
 // An update from an older Stalwart, up to where the newer program is in
@@ -917,10 +926,8 @@ test("a way back that is cut off is finished by the next run, and until then nei
   // The power goes after the first, the second and the third move.
   for (const moves of [1, 2, 3]) {
     olderServer(dir);
-    for (const [name, body] of Object.entries({ "data/mail": "new mail", "prefix/stalwart": "new program", "prefix/stalwart.previous": "old program", "prefix/stalwart.upgrading": "" })) writeFileSync(join(dir, name), body);
-    mkdirSync(join(dir, "data.before-upgrade"), { recursive: true });
-    writeFileSync(join(dir, "data.before-upgrade/mail"), "old mail");
-    const cut = sh(`${anUpdate}moves=0; mv() { command mv "$@"; moves=$((moves + 1)); [ "$moves" -lt ${moves} ] || kill -KILL $$; }
+    const cut = sh(`${anUpdate}step_stalwart_files; printf "new mail" > "$STALWART_DATA/mail"
+moves=0; mv() { command mv "$@"; moves=$((moves + 1)); [ "$moves" -lt ${moves} ] || kill -KILL $$; }
 stalwart_failed "It does not work." "Because." "the details"`, { args: email, dir, script: copy });
     assert.equal(cut.status, null, cut.stderr);
     // What the unit starts at the next boot, if it finds data at all.

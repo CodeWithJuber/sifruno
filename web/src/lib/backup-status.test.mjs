@@ -424,3 +424,17 @@ test("the words a person reads use the glossary's words", () => {
     model.checkLine(check), model.checkLine([...check, { accountId: id("2"), domain: "s.example.com" }]), "1 waiting for a check", "1 waiting for its first nightly backup", "2 waiting for their first nightly backup", "1 not taken by the nightly backup", model.firstNightlyNote("06:30, your time"), ...status.failed.flatMap((f) => [f.when, f.next])].join(" ");
   assert.doesNotMatch(words, /\bsites?\b|restic|broker|account service|snapshot|repositor/i);
 });
+
+// The first line of a website's Backups tab: what a person reads first.
+test("a website's state line: the last backup today, on another day, old, failed, or none", () => {
+  const at = (hours) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+  const state = (last, snapshots = []) => model.websiteBackupState({ last_backup: last, snapshots, timezone: "" }, new Date());
+  const succeeded = (hours) => ({ status: "succeeded", finished_at: at(hours) });
+  assert.deepEqual([state(succeeded(0)).tone, /^Last backup today at /.test(state(succeeded(0)).line)], ["success", true]);
+  assert.deepEqual([state(succeeded(30)).tone, /today/.test(state(succeeded(30)).line)], ["success", false]);
+  assert.equal(state(succeeded(80)).tone, "warning");
+  assert.match(state(succeeded(80)).line, /^The last backup is 3 days old, /);
+  assert.deepEqual([state({ status: "failed", finished_at: at(1) }).tone, state(null, [{ time: at(0) }]).tone], ["danger", "success"]);
+  assert.match(state({ status: "failed", finished_at: at(1) }).line, /^The last backup failed /);
+  assert.deepEqual(state(null), { tone: "neutral", line: "Not backed up yet" });
+});

@@ -259,8 +259,8 @@ export function oldRestoreEffect(old: OldWebsite, snapshot: Snapshot, target: Ol
 
 // What a restore changes, said before the person confirms it.
 export function restoreEffect(what: RestoreWhat): string {
-  const files = "The website's files are replaced by the backup's copies. Files added since the backup stay.";
-  const database = "The database is replaced by the backup's copy: changes made since the backup, such as new posts or orders, are lost.";
+  const files = "The website's files are replaced by the backup's. Files added since the backup stay.";
+  const database = "The database is replaced: posts, orders and other changes made since the backup are lost.";
   return what === "files" ? files : what === "database" ? database : `${files} ${database}`;
 }
 // A customer's restore has a backup of the website as it is made first.
@@ -284,6 +284,12 @@ export { formatBytes };
 // Without the schedule's zone (the Websites list carries none), the
 // reader's clock alone.
 export const formatWhen = (iso: string, timezone?: string): string => formatDateTime(iso, "datetime", timezone);
+
+// "today at 02:36" on the reader's clock; another day keeps its date.
+export function formatLatest(iso: string, timezone?: string): string {
+  const text = formatDateTime(iso, "auto", timezone);
+  return formatDateTime(iso, "auto") === formatDateTime(iso, "time") ? `today at ${text}` : text;
+}
 
 export function scheduleLine(nightlyAt: string, timezone: string): string {
   return `Every night at ${nightlyAt || "02:30"}, ${timezone || "server time"}. Kept: ${retention}.`;

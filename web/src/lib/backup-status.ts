@@ -1,6 +1,6 @@
-import { actorLabel, formatWhen } from "./site-backups-api";
-import type { BackupStorage, WebsiteLastBackup } from "./site-backups-api";
-import { awaitsFirstNightly, backupDaysOld, notBackedUpFor } from "./site-page";
+import { actorLabel, formatLatest, formatWhen } from "./site-backups-api";
+import type { BackupStorage, SiteBackups, WebsiteLastBackup } from "./site-backups-api";
+import { awaitsFirstNightly, backupDaysOld, lastBackupAge, notBackedUpFor } from "./site-page";
 
 // What the Backups page says about the websites' last backups, from the one
 // read of the backup storage (each website's last backup, from the server's
@@ -202,4 +202,17 @@ export function checkParts(items: NeverBackup[]): NamedLine {
 }
 export function checkLine(items: NeverBackup[]): string {
   return items.length === 0 ? "" : partsText(checkParts(items));
+}
+
+// The first line of a website's Backups: how things stand, from its last
+// backup, or from the newest backup when the server has no record of one.
+// Old by the same rule as the rest of the panel (backupDaysOld).
+export function websiteBackupState(data: Pick<SiteBackups, "last_backup" | "snapshots" | "timezone">, now: Date): { tone: "success" | "warning" | "danger" | "neutral"; line: string } {
+  const last = data.last_backup;
+  if (last?.status === "failed") return { tone: "danger", line: `The last backup failed ${formatWhen(last.finished_at, data.timezone)}` };
+  const at = last?.finished_at ?? data.snapshots[0]?.time;
+  if (!at) return { tone: "neutral", line: "Not backed up yet" };
+  const days = backupDaysOld(Date.parse(at), now);
+  if (days !== undefined) return { tone: "warning", line: lastBackupAge(days, formatWhen(at, data.timezone)) };
+  return { tone: "success", line: `Last backup ${formatLatest(at, data.timezone)}` };
 }

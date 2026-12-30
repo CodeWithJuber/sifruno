@@ -82,9 +82,9 @@ export function CopyButton({ text, label, testId }: { text: string; label: strin
 }
 
 export function PruneSummary({ prune, timezone }: { prune: PruneRecord | null; timezone: string }) {
-  if (!prune) return <div className="text-sm text-muted-foreground" data-testid="last-prune">Old backups have not been cleaned up yet. The first clean-up runs after the first nightly backup.</div>;
+  if (!prune) return <div className="text-sm text-muted-foreground" data-testid="last-prune">No old backup has been removed yet.</div>;
   return <div className="flex flex-col gap-2" data-testid="last-prune">
-    <div className="text-sm"><span className="font-medium text-foreground">Last clean-up:</span> <span className="text-foreground">{prune.passed ? `${prune.removed === 1 ? "1 old backup" : `${prune.removed} old backups`} removed` : "failed"}, {formatWhen(prune.at, timezone)}.</span></div>
+    <div>Last clean-up: <span>{prune.passed ? `${prune.removed === 1 ? "1 old backup" : `${prune.removed} old backups`} removed` : "failed"}, {formatWhen(prune.at, timezone)}.</span></div>
     {!prune.passed && <div className="text-sm text-muted-foreground">{prune.message}</div>}
     {(prune.step || prune.detail) && <TechnicalDetails>{resultTechnical(prune)}</TechnicalDetails>}
   </div>;

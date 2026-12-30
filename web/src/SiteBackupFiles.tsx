@@ -94,9 +94,11 @@ function Browse({ accountId, data, snapshot, path, opened, onPath, onPick }: { a
   return <div className="grid min-w-0 gap-4">
     <DialogHeader>
       <DialogTitle className="pe-8 leading-snug">Restore one file or folder</DialogTitle>
-      <DialogDescription>From the backup of <span className="tabular-nums">{formatWhen(snapshot.time, data.timezone)}</span>. Open a folder, then choose what to bring back.</DialogDescription>
+      <DialogDescription>From the backup of <span className="tabular-nums">{formatWhen(snapshot.time, data.timezone)}</span>.</DialogDescription>
     </DialogHeader>
-    <Breadcrumb aria-label="Folder in the backup">
+    <div className="flex min-w-0 items-center gap-2">
+    {path && <Button type="button" variant="outline" size="icon-sm" onClick={() => go(parentPath(path))} data-testid="backup-files-up"><ArrowLeft className="rtl:rotate-180" aria-hidden="true" /><span className="sr-only">Back one folder</span></Button>}
+    <Breadcrumb aria-label="Folder in the backup" className="min-w-0">
       <BreadcrumbList>
         {trail.map((step, index) => <span key={step.path} className="contents">
           {index > 0 && <BreadcrumbSeparator />}
@@ -108,6 +110,7 @@ function Browse({ accountId, data, snapshot, path, opened, onPath, onPick }: { a
         </span>)}
       </BreadcrumbList>
     </Breadcrumb>
+    </div>
     {problem
       ? <ProblemAlert problem={problem} onRetry={retry} testId="backup-files-problem">
         {path && <Button variant="outline" size="sm" onClick={() => go("")}><FolderOpen aria-hidden="true" />Go to the home folder</Button>}
@@ -159,8 +162,8 @@ function Row({ entry, path, timezone, onOpen, onPick }: { entry: BackupFile; pat
       </div>
       {why && <div className="text-xs text-muted-foreground">{why}</div>}
     </div>
-    {!why && <Button type="button" variant="outline" size="sm" onClick={() => onPick({ path, item: entry })} data-testid="backup-file-choose">
-      <ArchiveRestore aria-hidden="true" />Restore<span className="sr-only"> {entry.name}</span>
+    {!why && <Button type="button" variant="ghost" size="sm" className="text-primary" onClick={() => onPick({ path, item: entry })} data-testid="backup-file-choose">
+      Restore…<span className="sr-only"> {entry.name}</span>
     </Button>}
   </li>;
 }
@@ -239,7 +242,7 @@ function RestoreItem({ accountId, data, snapshot, picked, busy, problem, onBack,
         <AlertTitle>The folder it was in is gone</AlertTitle>
         <AlertDescription className="flex flex-col gap-2">
           {folder === siteFolder || folder === ""
-            ? <span>Close this and use Restore beside the backup to bring all the files back.</span>
+            ? <span>Close this and use Restore… beside the backup to bring all the files back.</span>
             : <><span>Bring that folder back instead: it has this {item.type} in it.</span>
               <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 self-start whitespace-normal wrap-anywhere" onClick={() => onPick({ path: folder, item: { name: name(folder), type: "folder", size: 0, modified: "" } })} data-testid="restore-item-parent">
                 <Folder aria-hidden="true" />Restore the folder {name(folder)}</Button></>}

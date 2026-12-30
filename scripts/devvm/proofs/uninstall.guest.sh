@@ -14,6 +14,8 @@ INSTALLED=/usr/local/lib/sifruno
 UNINSTALL="$INSTALLED/bin/sifruno-uninstall"
 SOCKET=/run/sifruno-broker/control.sock
 MAILFILE=/var/lib/sifruno-mailfile
+MOVES=/var/lib/sifruno-broker/migrate
+RESTORES=/var/lib/sifruno-restore
 RUNID="$(date +%s)"
 RUNID="${RUNID: -5}"
 STARTED="$(date '+%m/%d/%Y %H:%M:%S')"
@@ -61,6 +63,15 @@ refused() { # refused WHAT TEXT: --yes fails with TEXT, and the panel still runs
   check "both services run and the panel answers" running
 }
 
+holds() { # holds FOLDER WHAT TEXT: refused while FOLDER has something in it
+  local had
+  had="$(test -d "$1" && echo yes)"
+  install -d -m 0700 "$1/proof$RUNID"
+  refused "$2" "$3"
+  rmdir "$1/proof$RUNID"
+  [ -n "$had" ] || rmdir "$1"
+}
+
 exec 2>&1
 echo "# Taking the panel off, and putting it back"
 echo "# $(date -u +%FT%TZ)  $(cat /etc/redhat-release)  kernel $(uname -r)  SELinux $(getenforce)"
@@ -99,14 +110,29 @@ echo $! >"/sys/fs/cgroup$(systemctl show -p ControlGroup --value sifruno-broker)
 refused "a program the panel helper runs (a stand-in in its group)" 'a backup, a restore'
 kill %1
 wait 2>/dev/null
-had="$(test -d "$MAILFILE" && echo yes)"
-install -d -m 0700 "$MAILFILE/proof$RUNID"
-refused "mail out of an uploaded backup file waits" Disconnect
-rmdir "$MAILFILE/proof$RUNID"
-[ -n "$had" ] || rmdir "$MAILFILE"
+holds "$RESTORES" "a restore between two of its programs (its folder, with a stand-in)" 'a restore or a copy'
+holds "$MOVES" "a move that waits for a person" 'Finish or stop each move'
+holds "$MAILFILE" "an uploaded backup file is still there" Disconnect
 
 echo
-echo "## 4. With --yes"
+echo "## 4. Cut off halfway, then installed again"
+"$UNINSTALL" --yes >"$BIN/uninstall-cut.log" 2>&1 &
+cut_run=$!
+for ((n = 1200; n > 0; n--)); do [ -e /etc/systemd/system/sifruno.service ] || break; sleep 0.05; done
+kill -TERM "$cut_run"
+wait "$cut_run"
+check "it did not end well" test $? -ne 0
+tail -1 "$BIN/uninstall-cut.log" | sed 's/^/  /'
+check "it says that it stopped before the end" grep -q 'stopped before the end' "$BIN/uninstall-cut.log"
+check "the first unit is gone and the second is there" bash -c '! test -e /etc/systemd/system/sifruno.service && test -e /etc/systemd/system/sifruno-broker.service'
+check "the website answers" serves
+check "the installer takes the server from there" installer
+check "both services run and the panel answers" wait_for 60 running
+wait_for 60 drive list >/dev/null
+check "the account is known" account
+
+echo
+echo "## 5. With --yes"
 "$UNINSTALL" --yes | sed 's/^/  /'
 check "it ends well" test "${PIPESTATUS[0]}" -eq 0
 check "neither service is left" bash -c '! systemctl cat sifruno.service && ! systemctl cat sifruno-broker.service'
@@ -124,7 +150,7 @@ check "every file of the records is there, and the settings read the same" test 
 check "the SSH settings are valid" sshd -t
 
 echo
-echo "## 5. Installed again"
+echo "## 6. Installed again"
 check "the installer ends well" installer
 grep -iE 'already has state|started|enabled' "$BIN/uninstall-install.log" | sed 's/^/  /' | head -8
 check "both services run and the panel answers" wait_for 60 running
@@ -136,7 +162,7 @@ check "the panel helper works on the account" drive plan --id "$id" --revision "
 check "the programs have the label bin_t" bash -c '! ls -Z "$0"/bin | grep -v :bin_t:' "$INSTALLED"
 
 echo
-echo "## 6. Tidying up"
+echo "## 7. Tidying up"
 # shellcheck disable=SC2086 # a date and a time
 denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $STARTED 2>/dev/null </dev/null | grep 'denied' | grep -E 'sifruno|hostbroker' || true)"
 [ -z "$denials" ] || printf '%s\n' "$denials" | head -5 | sed 's/^/  /'

@@ -465,7 +465,7 @@ func setWebsitePlan(ctx context.Context, o Options, in *websitePlanInput) (*webs
 // the plan's already, so no answer says that nothing changed: a refusal is
 // certain about the rest, and for anything else the panel cannot tell.
 func planHalfDone(err error, plan string, quota int) error {
-	disk := fmt.Sprintf("The disk limit is now %d MiB, as the plan %s has it", quota, plan)
+	disk := fmt.Sprintf("The disk limit is now %s, as the plan %s has it", plans.SizeText(quota), plan)
 	const again = " Reload the page, then put the website on the plan again."
 	const unknown = "so the panel cannot tell whether the rest of the plan was applied."
 	switch {
@@ -531,7 +531,7 @@ func setPlanDisk(ctx context.Context, o Options, account hostaccounts.Account, p
 		}
 		// Above the soft limit the website could write for a limited time only.
 		if used, room := (usage.DiskUsedKiB+1023)/1024, hostaccounts.SoftQuotaMiB(want); used >= int64(room) {
-			return none, huma.Error409Conflict(fmt.Sprintf("The website uses %d MiB of disk, and the plan %s has room for less than %d MiB: its disk limit is %d MiB, and the server keeps the last tenth of it as a warning margin. Nothing changed. Free some space on the website, or choose a plan with more disk.", used, plan.Name, room, want))
+			return none, huma.Error409Conflict(fmt.Sprintf("The website uses %s of disk, and the plan %s has room for less than %s: its disk limit is %s, and the server keeps the last tenth of it as a warning margin. Nothing changed. Free some space on the website, or choose a plan with more disk.", plans.SizeText(used), plan.Name, plans.SizeText(room), plans.SizeText(want)))
 		}
 	}
 	res, err := web.SetWeb(ctx, account.ID, hostaccounts.WebInput{PHPVersion: account.Web.PHPVersion, QuotaMiB: want, ExpectedRevision: account.Revision, Reason: websitePlanReason}, siteActor(ctx))

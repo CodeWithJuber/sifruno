@@ -14,6 +14,7 @@ import (
 	"sifruno/internal/dbhost"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/migrateverify"
+	"sifruno/internal/plans"
 	"sifruno/internal/whmsource"
 )
 
@@ -629,7 +630,7 @@ var tierCauses = map[string]string{
 	"unknown":              "directives this panel does not know",
 	"malformed":            "lines it cannot read",
 	"unreadable_file":      "files it could not read",
-	"oversize_file":        "a file over 1 MiB",
+	"oversize_file":        "a file over 1 MB",
 	"irregular_file":       "an .htaccess that is not a plain file",
 	"symlink_not_followed": "folders reached through links",
 	"scan_truncated":       "more files than the check reads",
@@ -875,7 +876,7 @@ func planQuota(named *Plan, used, limit int64) (int, string) {
 		// The old server's limit has as little room as the plan's.
 		quota = migrationQuota(used, 0)
 	}
-	return quota, fmt.Sprintf(" The old website uses %d MiB, which the plan %s's %d MiB does not hold with room to spare, so the website's disk limit is larger and it shows as different from its plan.", used, named.Name, named.DiskMiB)
+	return quota, fmt.Sprintf(" The old website uses %s, which the plan %s's %s does not hold with room to spare, so the website's disk limit is larger and it shows as different from its plan.", plans.SizeText(used), named.Name, plans.SizeText(named.DiskMiB))
 }
 
 // decidePHP settles the version the copy runs before anything is made:
@@ -962,7 +963,7 @@ func (j *run) migrateWeb(ctx context.Context) (string, *stepError) {
 		return "", j.brokerFailure(err)
 	}
 	j.revision = res.Account.Revision
-	return fmt.Sprintf("The site is on this server with PHP %s and %d MiB of disk.%s%s Visitors still reach the old server: DNS has not changed.", j.migration.php, quota, about, j.keepWWW(ctx)), nil
+	return fmt.Sprintf("The site is on this server with PHP %s and %s of disk.%s%s Visitors still reach the old server: DNS has not changed.", j.migration.php, plans.SizeText(quota), about, j.keepWWW(ctx)), nil
 }
 
 // keepWWW adds www.<domain> to the moved website's Domains, as an Alias,

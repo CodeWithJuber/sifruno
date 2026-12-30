@@ -56,7 +56,7 @@ func registerWebsiteMailFile(mux *routeMux, a huma.API, o Options,
 			return none, newMigrationProblem(http.StatusUnsupportedMediaType, "The backup file did not arrive as a file upload.", emailFileAgain, "")
 		}
 		if r.ContentLength > maxArchiveUpload {
-			return none, newMigrationProblem(http.StatusRequestEntityTooLarge, "The backup file is larger than 32 GiB, the most one upload takes.", "Connect to the old server instead, with its WHM login or over SSH.", "")
+			return none, newMigrationProblem(http.StatusRequestEntityTooLarge, "The backup file is larger than 32 GB, the most one upload takes.", "Connect to the old server instead, with its WHM login or over SSH.", "")
 		}
 		extendDeadlines(w, archiveUploadWait)
 		// The website's revision is the one it has now: what is read of the

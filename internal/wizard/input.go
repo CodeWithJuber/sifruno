@@ -92,7 +92,7 @@ func Validate(in Input) (Input, error) {
 		in.QuotaMiB = quotaMiB
 	}
 	if in.QuotaMiB < quotaMiB || in.QuotaMiB > 1<<20 {
-		return in, refuseField("quota_mib", "must be a whole number from 1024 to 1048576 MiB.")
+		return in, refuseField("quota_mib", "must be from 1 GB to 1 TB: a whole number of MB from 1024 to 1048576.")
 	}
 	if in.Kind == "" {
 		in.Kind = KindWordPress

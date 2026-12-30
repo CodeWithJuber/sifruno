@@ -142,3 +142,11 @@ func TestCompare(t *testing.T) {
 		}
 	}
 }
+
+func TestSizeText(t *testing.T) {
+	for mib, want := range map[int]string{0: "0 MB", 64: "64 MB", 1024: "1 GB", 1844: "1844 MB", 5120: "5 GB", 1 << 20: "1024 GB"} {
+		if got := SizeText(mib); got != want {
+			t.Errorf("SizeText(%d) = %q, want %q", mib, got, want)
+		}
+	}
+}

@@ -47,7 +47,7 @@ func registerMigrationArchive(mux *routeMux, a huma.API, o Options) {
 			return
 		}
 		if r.ContentLength > maxArchiveUpload {
-			writeFileProblem(w, newMigrationProblem(http.StatusRequestEntityTooLarge, "The backup file is larger than 32 GiB, the most one move takes.", "Move this website from its server instead: choose \"cPanel server\" or \"Another Linux server\".", ""))
+			writeFileProblem(w, newMigrationProblem(http.StatusRequestEntityTooLarge, "The backup file is larger than 32 GB, the most one move takes.", "Move this website from its server instead: choose \"cPanel server\" or \"Another Linux server\".", ""))
 			return
 		}
 		extendDeadlines(w, archiveUploadWait)

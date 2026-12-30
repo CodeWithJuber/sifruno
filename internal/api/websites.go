@@ -586,7 +586,7 @@ func validateDiskIncrease(account hostaccounts.Account, body WebsiteDiskBody) er
 	const minQuota, maxQuota = 64, 1 << 20
 	switch {
 	case body.QuotaMiB < minQuota || body.QuotaMiB > maxQuota:
-		return huma.Error422UnprocessableEntity("Enter a disk quota between 64 and 1048576 MiB.")
+		return huma.Error422UnprocessableEntity("Enter a disk limit from 64 MB to 1 TB.")
 	case body.ExpectedRevision == 0:
 		return huma.Error422UnprocessableEntity(websiteNoRevision)
 	case body.ExpectedRevision != account.Revision:

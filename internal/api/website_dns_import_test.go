@@ -127,7 +127,7 @@ func TestWebsiteDNSImportTrustsNoPreview(t *testing.T) {
 		"take of numbers":             {map[string]any{"expected_revision": site.Revision, "expected_serial": 7, "text": importText1, "take": []any{map[string]any{"name": 1}}}, 422, "take must be a list"},
 		"another field":               {map[string]any{"expected_revision": site.Revision, "customer": false}, 422, "a field this form does not use"},
 		"a serial too large":          {map[string]any{"expected_revision": site.Revision, "expected_serial": 1 << 33, "text": importText1, "take": []any{}}, 422, "32 bits"},
-		"a body too large":            {importBody(seen, strings.Repeat("x", 1<<20), "blog A"), 413, "larger than 1 MiB"},
+		"a body too large":            {importBody(seen, strings.Repeat("x", 1<<20), "blog A"), 413, "larger than 1 MB"},
 	} {
 		b.calls = nil
 		w := websiteRequest(f.handler, "POST", sitePath(site, "dns/import"), c.body, cookie, csrf)

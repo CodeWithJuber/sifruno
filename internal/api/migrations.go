@@ -491,7 +491,7 @@ func registerMigrations(a huma.API, o Options) {
 		case len(b.DatabaseName) > 64 || len(b.DatabaseUser) > 64:
 			return nil, huma.Error422UnprocessableEntity("The database's name and its user are at most 64 characters each.")
 		case len(b.DatabasePassword) > 1024:
-			return nil, huma.Error422UnprocessableEntity("The database password is longer than 1 KiB, more than Sifruno hands to the old server's database.")
+			return nil, huma.Error422UnprocessableEntity("The database password is longer than 1 KB, more than Sifruno hands to the old server's database.")
 		}
 		b.DatabasePassword = ""
 		plan, err := newSitePlan(o, b.Plan)

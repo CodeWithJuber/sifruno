@@ -48,7 +48,7 @@ const (
 	importNoMail      = "It says that the domain takes no mail, which the panel cannot write yet."
 	importText        = "A text may hold plain letters, digits and signs here, at most 4,000 of them."
 	importValue       = "A value of this record is not one the DNS server here takes."
-	importTooLarge    = "It has more values than one record may hold here: at most 100, and 16 KiB together."
+	importTooLarge    = "It has more values than one record may hold here: at most 100, and 16 KB together."
 	importCNAMEFile   = "The file has other records at this name, and a CNAME record must be the only one."
 	importCNAMEThere  = "A CNAME record stands at this name, and nothing else may share it. Remove that one first if you want this one."
 	importOthersThere = "Other records stand at this name, and a CNAME record must be the only one. Remove them first if you want this one."

@@ -909,7 +909,7 @@ func TestWebsiteFilesExtractKeepsOutOfTheLockedFolder(t *testing.T) {
 func TestWebsiteFilesExtractWordsFitEveryCause(t *testing.T) {
 	for code, causes := range map[string][]string{
 		// Over the entries, or a zip's directory or a tar's names over 32 MiB.
-		sitefiles.ErrTooMany: {"100,000 files and folders", "32 MiB"},
+		sitefiles.ErrTooMany: {"100,000 files and folders", "32 MB"},
 		// A file of the archive in the folder, or the new folder's name
 		// taken while it extracted.
 		sitefiles.ErrExists: {"files in the archive are already there", "the new folder's name"},
@@ -1136,8 +1136,8 @@ func TestWebsiteFilesCompressFolders(t *testing.T) {
 
 func TestWebsiteFilesCompressWordsFitEveryCause(t *testing.T) {
 	for code, causes := range map[string][]string{
-		sitefiles.ErrTooMany:    {"100,000", "32 MiB"},
-		sitefiles.ErrTooLarge:   {"4 GiB"},
+		sitefiles.ErrTooMany:    {"100,000", "32 MB"},
+		sitefiles.ErrTooLarge:   {"4 GB"},
 		sitefiles.ErrTimeLimit:  {"13 minutes", "removed"},
 		sitefiles.ErrChanged:    {"changed", "reload the folder", "try again"},
 		sitefiles.ErrExists:     {"already there", "while the files were compressed", "Choose another name"},
@@ -1330,8 +1330,8 @@ func TestWebsiteFilesCopyNames(t *testing.T) {
 
 func TestWebsiteFilesCopyWordsFitEveryCause(t *testing.T) {
 	for code, causes := range map[string][]string{
-		sitefiles.ErrTooMany:    {"100,000", "32 MiB"},
-		sitefiles.ErrTooLarge:   {"4 GiB"},
+		sitefiles.ErrTooMany:    {"100,000", "32 MB"},
+		sitefiles.ErrTooLarge:   {"4 GB"},
 		sitefiles.ErrTimeLimit:  {"13 minutes", "removed"},
 		sitefiles.ErrExists:     {"already in the folder you chose", "nothing was replaced"},
 		sitefiles.ErrChanged:    {"changed", "removed"},

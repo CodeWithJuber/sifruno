@@ -38,7 +38,10 @@ while [ "${#complete[@]}" -gt 1 ]; do
   complete=("${complete[@]:1}")
 done
 
-need=$(($(du -sm -- "$data" | cut -f1) + 1024))
+# Stalwart runs, and du ends with an error, its total all the same, when a
+# file goes while it counts.
+need="$(du -sm -- "$data" 2>/dev/null | cut -f1)" || true
+need=$((${need:-0} + 1024))
 free="$(df -Pm -- "$backups" | awk 'NR == 2 { print $4 }')"
 if [ "$free" -lt "$need" ]; then
   chmod 0500 "$backups"

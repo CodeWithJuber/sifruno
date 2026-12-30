@@ -2717,7 +2717,10 @@ stalwart_stop() {
 # blocks with the original and takes little room at first.
 stalwart_keep_old() { # stalwart_keep_old WORK
   local need free now="The mail is as it was."
-  need=$(($(du -sm -- "$STALWART_DATA" | cut -f1) + 1024))
+  # The mail server runs on here, and du ends with an error, its total all
+  # the same, when a file goes while it counts.
+  need="$(du -sm -- "$STALWART_DATA" 2>/dev/null | cut -f1)" || true
+  need=$((${need:-0} + 1024))
   # What takes the room of the new copy goes first: a copy that was cut off,
   # and the whole one of an earlier update. Where that update was cut off
   # itself, its copy goes only if the older program still runs.

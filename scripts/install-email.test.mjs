@@ -774,6 +774,19 @@ test("a first install that was cut off before the unit was there goes on with a 
   assert.equal(readFileSync(join(dir, "data.before-upgrade/mail"), "utf8"), "old mail");
 }));
 
+// du over the data of a mail server that runs: it removes files as it goes on.
+const fileGone = `printf '500\\t%s\\n' "$3"; echo "du: cannot access '$3/000123.sst': No such file or directory" >&2; return 1`;
+
+test("the mail server may remove files while its data is measured for an update", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  olderServer(dir);
+  const measure = (free) => sh(`${anUpdate}du() { ${fileGone}; }; df() { printf 'h\\nx 1 1 ${free} 1%% /\\n'; }
+step_stalwart_files; cat "$STALWART_BIN"; kill -KILL $$`, { args: email, dir, script: copy });
+  const short = measure(1523);
+  assert.match(short.stderr, /There is no room for a copy of the mail[^]*may need 1524 MiB/, "its total counts");
+  assert.match(measure(1524).stdout, /new program\n$/);
+}));
+
 test("a copy of the mail that was cut off does not take the room of the next one", () => inTemp((dir) => {
   const copy = copyIn(dir);
   // A disk with room for the mail and one copy: 3100 MiB are free beside the
@@ -887,6 +900,9 @@ test("the nightly helper keeps one finished copy before the next, and closes the
   assert.ok(existsSync(join(backups, "backup-20261224T030000Z/manifest.json")), "the finished copy stays");
   assert.equal(run(roomy).status, 0);
   assert.equal(statSync(backups).mode & 0o777, 0o700, "open again");
+  const gone = run({ ...roomy, du: fileGone });
+  assert.equal(gone.status, 0, "a file that went while du counted");
+  assert.match(gone.stdout, /up to 1524 MiB needed/);
 }));
 
 test("the release holds both programs, and install.sh wants them", () => {

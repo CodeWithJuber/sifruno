@@ -2782,18 +2782,24 @@ stalwart_keep_old() { # stalwart_keep_old WORK
 # its own data. What the newer version left is moved aside, never deleted.
 # Answers false for one an earlier run began (stalwart_cut_off): the newer
 # version may have served mail since, whether it listens now or not, and the
-# older data is without that mail.
+# older data is without that mail. STALWART_NEWER is where the newer
+# version's data is, however far this comes.
 STALWART_BEGUN=no
+STALWART_NEWER="$STALWART_DATA"
 stalwart_back() {
-  local aside="$STALWART_DATA.failed-$STAMP"
+  local aside="$STALWART_DATA.failed-$STAMP" state="back and running, with the mail it had before the update"
   [ "$STALWART_BEGUN" = yes ] || return 1
   [ -e "$STALWART_UPGRADING" ] && [ -d "$STALWART_OLD_DATA" ] && [ -f "$STALWART_OLD_BIN" ] || return 1
   systemctl stop "$STALWART_UNIT" || true
   [ ! -e "$aside" ] || aside="$aside-$$"
   mv -- "$STALWART_DATA" "$aside" || return 1
+  STALWART_NEWER="$aside"
   stalwart_back_rest || return 1
-  systemctl start "$STALWART_UNIT" || return 1
-  STALWART_PUT_BACK="The older version is back and running, with the mail it had before the update. What the newer one left is in $aside; remove it once you do not need it."
+  if ! systemctl start "$STALWART_UNIT"; then
+    systemctl stop "$STALWART_UNIT" || true
+    state="back, with the mail it had before the update, but it did not start: the mail server is stopped"
+  fi
+  STALWART_PUT_BACK="The older version is $state. What the newer one left is in $aside; remove it once you do not need it."
 }
 
 # stalwart_back_rest is stalwart_back once the newer version's data is out of
@@ -2853,7 +2859,7 @@ stalwart_settle() {
     STALWART_NOW="$STALWART_PUT_BACK"
   elif [ "$STALWART_BEGUN" = yes ]; then
     [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT" || true
-    STALWART_NOW="The mail server is stopped: its older version could not be put back. The mail as it was before is safe in $STALWART_OLD_DATA$([ ! -e "$STALWART_OLD_BIN" ] || printf ', and the older program in %s' "$STALWART_OLD_BIN"); do not remove it."
+    STALWART_NOW="The mail server is stopped: its older version could not be put back. The mail as it was before is safe in $STALWART_OLD_DATA$([ ! -e "$STALWART_OLD_BIN" ] || printf ', and the older program in %s' "$STALWART_OLD_BIN"); do not remove it. What the newer one left is in $STALWART_NEWER."
   elif [ "$STALWART_UNSAFE" = no ] && [ -e "$MAIL_ETC/setup" ] && [ -e "$UNIT_DIR/$STALWART_UNIT" ] &&
     systemctl start "$STALWART_UNIT"; then
     STALWART_NOW="The mail server runs with the settings it has."

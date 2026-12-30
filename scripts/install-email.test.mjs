@@ -990,6 +990,40 @@ test("mail that an older Stalwart left without its program is copied too before 
   assert.equal(existsSync(old), false);
 }));
 
+test("a way back that ends in trouble says which folder holds which mail", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const text = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trim() : null);
+  const run = (trouble) => {
+    for (const name of readdirSync(dir).filter((entry) => entry.startsWith("data"))) rmSync(join(dir, name), { recursive: true });
+    for (const name of readdirSync(join(dir, "prefix"))) rmSync(join(dir, "prefix", name));
+    mkdirSync(join(dir, "data"));
+    olderServer(dir);
+    const failed = sh(`${anUpdate}step_stalwart_files; printf "newer mail" > "$STALWART_DATA/mail"
+${trouble}
+stalwart_failed "It does not work." "Because." "the details"`, { args: email, dir, script: copy });
+    const aside = readdirSync(dir).find((name) => name.startsWith("data.failed-"));
+    return { why: /Why: ([^\n]*)/.exec(failed.stderr)[1].replaceAll(`${dir}/`, ""), aside, newer: aside && text(`${aside}/mail`) };
+  };
+  // The mail is back, but systemd does not start the service.
+  const still = run('systemctl() { [ "$1" != start ]; }');
+  assert.equal(still.newer, "newer mail");
+  assert.equal(text("data/mail"), "old mail");
+  assert.equal(text("prefix/stalwart"), "old program");
+  assert.equal(still.why, `Because. The older version is back, with the mail it had before the update, but it did not start: the mail server is stopped. What the newer one left is in ${still.aside}; remove it once you do not need it.`);
+  // The program or the mail cannot be put in place once the newer mail is aside.
+  const program = run('mv() { case "$*" in *stalwart.previous*) return 1 ;; esac; command mv "$@"; }');
+  assert.equal(program.newer, "newer mail");
+  assert.equal(program.why, `Because. The mail server is stopped: its older version could not be put back. The mail as it was before is safe in data.before-upgrade, and the older program in prefix/stalwart.previous; do not remove it. What the newer one left is in ${program.aside}.`);
+  const mail = run('mv() { case "$*" in *data.before-upgrade*) return 1 ;; esac; command mv "$@"; }');
+  assert.equal(mail.newer, "newer mail");
+  assert.equal(text("data.before-upgrade/mail"), "old mail");
+  assert.equal(mail.why, `Because. The mail server is stopped: its older version could not be put back. The mail as it was before is safe in data.before-upgrade; do not remove it. What the newer one left is in ${mail.aside}.`);
+  // Nothing was moved: there is no such folder to name.
+  const none = run('mv() { return 1; }');
+  assert.equal(none.aside, undefined);
+  assert.equal(none.why, "Because. The mail server is stopped: its older version could not be put back. The mail as it was before is safe in data.before-upgrade, and the older program in prefix/stalwart.previous; do not remove it. What the newer one left is in data.");
+}));
+
 test("a way back that is cut off is finished by the next run, and until then neither version opens the other's data", () => inTemp((dir) => {
   const copy = copyIn(dir);
   const text = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);

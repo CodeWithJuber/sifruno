@@ -2716,14 +2716,14 @@ stalwart_stop() {
 # one cannot read. On XFS, AlmaLinux's own file system, the copy shares its
 # blocks with the original and takes little room at first.
 stalwart_keep_old() { # stalwart_keep_old WORK
-  local need free now="The mail is as it was."
+  local need free when now="The mail is as it was."
   # The mail server runs on here, and du ends with an error, its total all
   # the same, when a file goes while it counts.
   need="$(du -sm -- "$STALWART_DATA" 2>/dev/null | cut -f1)" || true
   need=$((${need:-0} + 1024))
   # What takes the room of the new copy goes first: a copy that was cut off,
-  # and the whole one of an earlier update. Where that update was cut off
-  # itself, its copy goes only if the older program still runs.
+  # and the whole one of an earlier update that was finished, or that ended
+  # before the newer program had its place.
   rm -rf --one-file-system -- "$STALWART_OLD_DATA.partial"
   if ! stalwart_cut_off; then
     rm -f -- "$STALWART_UPGRADING"
@@ -2734,13 +2734,22 @@ stalwart_keep_old() { # stalwart_keep_old WORK
   if [ "$free" -lt "$need" ]; then
     rm -rf -- "$1"
     die "There is no room for a copy of the mail before the update to Stalwart $STALWART_VERSION." \
-      "${STALWART_OLD_DATA%/*} has $free MiB free on its disk, and the copy, the only way back to the older version, may need $need MiB. The mail server runs on as it was." \
+      "${STALWART_OLD_DATA%/*} has $free MiB free on its disk, and the copy, the only way back to the older version, may need $need MiB. The mail server runs on as it was.$(stalwart_older)" \
       "Free some space on that disk, then run this again."
   fi
   stalwart_stop
-  # Without its copy an earlier update that was cut off has no way back.
-  rm -f -- "$STALWART_UPGRADING"
-  rm -rf --one-file-system -- "$STALWART_OLD_DATA" "$STALWART_OLD_DATA.partial"
+  if stalwart_cut_off; then
+    # That newer version may never have worked, and then only this older
+    # program can read this mail: both stay, out of the way of the new copy.
+    # The date is that update's, so after a cut here the next run uses it too.
+    when="$(date -r "$STALWART_UPGRADING" +%Y%m%d-%H%M%S)"
+    [ ! -d "$STALWART_OLD_DATA" ] || mv -T -- "$STALWART_OLD_DATA" "$STALWART_OLD_DATA-$when"
+    [ ! -e "$STALWART_OLD_BIN" ] || mv -T -- "$STALWART_OLD_BIN" "$STALWART_OLD_BIN-$when"
+    # The mail may be on another disk than the file that goes now.
+    sync -f "${STALWART_OLD_DATA%/*}"
+    rm -f -- "$STALWART_UPGRADING"
+    changed "the mail from before an earlier update that did not finish renamed to $STALWART_OLD_DATA-$when$([ ! -e "$STALWART_OLD_BIN-$when" ] || printf ', and its program to %s' "$STALWART_OLD_BIN-$when")"
+  fi
   [ -e "$STALWART_BIN" ] || rm -f -- "$STALWART_OLD_BIN"
   if ! cp -a --reflink=auto -- "$STALWART_DATA" "$STALWART_OLD_DATA.partial" ||
     { [ -e "$STALWART_BIN" ] && ! install -o root -g root -m 0755 "$STALWART_BIN" "$STALWART_OLD_BIN"; }; then
@@ -2748,7 +2757,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
     if systemctl start "$STALWART_UNIT"; then now="The older version was started again."; fi
     STALWART_UNSETTLED=no
     die "The mail could not be copied before the update to Stalwart $STALWART_VERSION." \
-      "The copy is the only way back to the older version, so the update did not go on. $now" \
+      "The copy is the only way back to the older version, so the update did not go on. $now$(stalwart_older)" \
       "Read the message above, put the cause right (df -h ${STALWART_OLD_DATA%/*}), then run this again."
   fi
   sync -f "$STALWART_OLD_DATA.partial"
@@ -2801,13 +2810,24 @@ stalwart_cut_off() {
 }
 
 # stalwart_older says for a message where the mail from before such an
-# update is, or nothing.
+# update is, or nothing: beside the data, or under a name with a date once a
+# later update began (stalwart_keep_old).
 stalwart_older() {
-  if ! stalwart_cut_off || [ ! -d "$STALWART_OLD_DATA" ]; then return 0; fi
-  printf ' %s' "An earlier run was cut off in its update. The newer version may have taken in mail since, so the mail that is in use stays: $STALWART_DATA. The mail as it was before that update is in $STALWART_OLD_DATA"
-  [ ! -e "$STALWART_OLD_BIN" ] ||
-    printf ', and the older program in %s. "Going back to the older mail server" in docs/installation.md has the commands to put both back' "$STALWART_OLD_BIN"
-  printf .
+  local data program
+  if [ "$STALWART_BEGUN" = no ] && stalwart_cut_off && [ -d "$STALWART_OLD_DATA" ]; then
+    printf ' %s' "An earlier run was cut off in its update. The newer version may have taken in mail since, so the mail that is in use stays: $STALWART_DATA. The mail as it was before that update is in $STALWART_OLD_DATA"
+    [ ! -e "$STALWART_OLD_BIN" ] ||
+      printf ', and the older program in %s. "Going back to the older mail server" in docs/installation.md has the commands to put both back' "$STALWART_OLD_BIN"
+    printf .
+  fi
+  for data in "$STALWART_OLD_DATA"-*; do
+    [ -d "$data" ] || continue
+    program="$STALWART_OLD_BIN${data#"$STALWART_OLD_DATA"}"
+    printf ' The mail from before an earlier update that did not finish is in %s' "$data"
+    [ ! -e "$program" ] ||
+      printf ', and its program in %s: "Going back to the older mail server" in docs/installation.md says how to put them back' "$program"
+    printf '. Remove what you do not need of it.'
+  done
 }
 
 # stalwart_settle ends a change that did not work, and STALWART_NOW says how:
@@ -2833,7 +2853,7 @@ stalwart_settle() {
     [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT" || true
     STALWART_NOW="The mail server is stopped. No mail was deleted."
   fi
-  [ "$STALWART_BEGUN" = yes ] || STALWART_NOW="$STALWART_NOW$(stalwart_older)"
+  STALWART_NOW="$STALWART_NOW$(stalwart_older)"
 }
 
 # stalwart_failed WHAT WHY DETAILS stops the installer after a failed setup
@@ -3256,7 +3276,7 @@ stalwart_run() {
 }
 
 step_stalwart_start() {
-  local units="$UNITS_WRITTEN" unit holders status=0
+  local units="$UNITS_WRITTEN" unit holders older status=0
   # UNITS_WRITTEN restarts the panel and the broker, which these do not need.
   UNITS_WRITTEN=no
   write_unit "$STALWART_UNIT" "$(stalwart_unit)"
@@ -3293,6 +3313,8 @@ step_stalwart_start() {
     rm -f -- "$STALWART_UPGRADING"
     echo "The mail server runs Stalwart $STALWART_VERSION. The older version's data stays in $STALWART_OLD_DATA$([ ! -e "$STALWART_OLD_BIN" ] || printf ' and its program in %s' "$STALWART_OLD_BIN") until the next update; remove them earlier if you need the room."
   fi
+  older="$(stalwart_older)"
+  [ -z "$older" ] || echo "${older# }"
   echo "The mail server listens on $(printf '%s\n' "${MAIL_PORTS[@]}" | join_words) as $STALWART_USER; $STALWART_API_LISTEN takes the broker's certificate and key, and nobody without them"
 }
 
@@ -4494,7 +4516,7 @@ print_email_rollback() {
        systemctl disable --now $STALWART_UNIT $STALWART_BACKUPS_UNIT.timer
        rm $UNIT_DIR/$STALWART_UNIT $UNIT_DIR/$STALWART_BACKUPS_UNIT.service $UNIT_DIR/$STALWART_BACKUPS_UNIT.timer
        systemctl daemon-reload
-       rm -f $STALWART_BIN $STALWART_BIN.previous $STALWART_BACKUPS_BIN && rm -rf $STALWART_ETC
+       rm -f $STALWART_BIN $STALWART_BIN.previous* $STALWART_BACKUPS_BIN && rm -rf $STALWART_ETC
        rm -f $MAIL_ETC/api.key
        semanage fcontext -d "$STALWART_BIN(-backups)?"   # where SELinux is on
      Remove $MAIL_ETC only together with $STALWART_DATA, once

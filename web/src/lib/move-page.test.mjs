@@ -19,7 +19,7 @@ const api = await import(moduleURL(withPhp(read("./migration-api.ts")).replace('
 
 const verify = (change = {}) => ({
   running: false, ran: true, cutover_allowed: true, verdict: "CUTOVER ALLOWED: every compared page and closed URL matches the old site",
-  pages_compared: 12, pages_pass: 12, pages_warn: 0, pages_fail: 0, probes_pass: 2, probes_fail: 0, pages_timed_out: 0, probes_timed_out: 0, problems: [], lines: [], finished_at: "2026-12-01T10:00:00Z", why: "", next: "", ...change,
+  pages_compared: 12, pages_pass: 12, pages_warn: 0, pages_fail: 0, probes_pass: 2, probes_fail: 0, problems: [], lines: [], finished_at: "2026-12-01T10:00:00Z", why: "", next: "", ...change,
 });
 const step = (name, state, change = {}) => ({ name, title: name, state, message: "", technical: "", started_at: "", finished_at: "", ...change });
 
@@ -42,13 +42,9 @@ test("the comparison's result is a sentence, never the tool's capitals", () => {
   // Every page matches but the move's notes keep the gate shut: never "matches" beside "locked".
   assert.deepEqual(page.comparisonResult(verify(), "closed"), { tone: "warning", title: "The pages match, but cutover waits for the notes below.", counts: "12 pages compared, 2 closed URLs checked" });
   assert.deepEqual(page.comparisonResult(verify({ cutover_allowed: false, verdict: "CUTOVER LOCKED: 3 failed check(s)", pages_pass: 10, pages_fail: 2, probes_pass: 1, probes_fail: 1 }), "closed"),
-    { tone: "warning", title: "2 pages and 1 closed URL differ from the old website.", counts: "12 pages compared, 2 closed URLs checked" });
-  assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_fail: 1, pages_pass: 11, probes_pass: 0, probes_fail: 0 }), "closed").title, "1 page differs from the old website.");
+    { tone: "warning", title: "2 pages and 1 closed URL differ from the old website, or could not be compared.", counts: "12 pages compared, 2 closed URLs checked" });
+  assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_fail: 1, pages_pass: 11, probes_pass: 0, probes_fail: 0 }), "closed").title, "1 page differs from the old website, or could not be compared.");
   assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_warn: 1, pages_pass: 11 }), "closed").title, "1 page to check by hand.");
-  // A page that did not answer in time was not compared, so it does not "differ".
-  assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_compared: 3, pages_pass: 3, pages_fail: 7, pages_timed_out: 7 }), "closed").title, "7 pages did not answer in time and were not compared.");
-  assert.equal(page.comparisonResult(verify({ cutover_allowed: false, probes_pass: 1, probes_fail: 1, probes_timed_out: 1 }), "closed").title, "1 closed URL did not answer in time and was not compared.");
-  assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_pass: 9, pages_fail: 3, pages_timed_out: 1 }), "closed").title, "2 pages differ from the old website. 1 page did not answer in time and was not compared.");
   // A warning that is not a page (a cut-short crawl) still keeps the gate shut, and says so.
   assert.equal(page.comparisonResult(verify({ cutover_allowed: false }), "closed").title, "Some checks need a look before cutover.");
   assert.equal(page.comparisonResult(verify({ pages_warn: 2, pages_pass: 10 }), "accepted").title, "No check failed. The differences were accepted.");

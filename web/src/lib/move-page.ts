@@ -66,13 +66,10 @@ export function comparisonResult(v: VerifySummary | null, gate: Gate, comparing 
   if (!v.ran) return { tone: "warning", title: "The comparison could not run.", counts: "" };
   const closed = v.probes_pass + v.probes_fail;
   const counts = [`${plural(v.pages_compared, "page")} compared`, closed ? `${plural(closed, "closed URL")} checked` : ""].filter(Boolean).join(", ");
-  // One that did not answer in time was not compared: never call it different.
-  const named = (pages: number, urls: number) => [pages ? plural(pages, "page") : "", urls ? plural(urls, "closed URL") : ""].filter(Boolean).join(" and ");
-  const late = named(v.pages_timed_out, v.probes_timed_out);
-  const pages = v.pages_fail - v.pages_timed_out, urls = v.probes_fail - v.probes_timed_out;
-  const slow = late ? `${late} did not answer in time and ${v.pages_timed_out + v.probes_timed_out === 1 ? "was" : "were"} not compared.` : "";
-  if (pages + urls > 0) return { tone: "warning", title: [`${named(pages, urls)} ${pages + urls === 1 ? "differs" : "differ"} from the old website.`, slow].filter(Boolean).join(" "), counts };
-  if (slow) return { tone: "warning", title: slow, counts };
+  // The server's Why, shown under this, says which: it counts a page that did
+  // not answer in time as failed too, and that one is not known to differ.
+  const failed = [v.pages_fail ? plural(v.pages_fail, "page") : "", v.probes_fail ? plural(v.probes_fail, "closed URL") : ""].filter(Boolean).join(" and ");
+  if (failed) return { tone: "warning", title: `${failed} ${v.pages_fail + v.probes_fail === 1 ? "differs" : "differ"} from the old website, or could not be compared.`, counts };
   if (v.pages_compared === 0) return { tone: "warning", title: "No page could be compared.", counts };
   if (!v.cutover_allowed) return { tone: "warning", title: v.pages_warn ? `${plural(v.pages_warn, "page")} to check by hand.` : "Some checks need a look before cutover.", counts };
   // The pages match, but the gate is shut by the move's own notes or a

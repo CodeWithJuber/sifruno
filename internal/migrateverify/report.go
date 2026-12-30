@@ -6,9 +6,6 @@ import (
 	"time"
 )
 
-// RequestTimeout is how long verify waits for one answer.
-const RequestTimeout = 20 * time.Second
-
 // SchemaVersion changes when a report field changes meaning or is removed.
 const SchemaVersion = 1
 
@@ -50,8 +47,8 @@ type Response struct {
 	Bytes       int64  `json:"bytes"`
 	Truncated   bool   `json:"truncated,omitempty"`
 	Error       string `json:"error,omitempty"`
-	// TimedOut: Error is there because no whole answer came within
-	// RequestTimeout. The site may only be slow.
+	// TimedOut: Error is there because no whole answer came in time. The
+	// site may only be slow.
 	TimedOut bool `json:"timed_out,omitempty"`
 }
 
@@ -154,7 +151,7 @@ func (r *Report) finalize() {
 			c.PagesWarn++
 		default:
 			c.PagesFail++
-			if p.Old.TimedOut || p.New.TimedOut {
+			if onlyLate(p.Old, p.New) {
 				c.PagesTimedOut++
 			}
 		}

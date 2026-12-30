@@ -122,11 +122,20 @@ func expectedStatus(kind ProbeKind) int {
 	return 403
 }
 
+// onlyLate says that nothing is known against either site but that one, or
+// both, did not answer in time: no other failure, and no two statuses that
+// differ (a page may stop after its first lines).
+func onlyLate(was, now Response) bool {
+	failed := (was.Error != "" && !was.TimedOut) || (now.Error != "" && !now.TimedOut)
+	differs := was.Status != 0 && now.Status != 0 && was.Status != now.Status
+	return (was.TimedOut || now.TimedOut) && !failed && !differs
+}
+
 // judgeProbe applies the closed-URL rules. new_open is checked before the old
 // status is judged: a URL that is closed on the old site and open on the new
 // one is the critical case even when the probe expected the other closed status.
 func judgeProbe(p Probe, was, now Response) ProbeResult {
-	r := ProbeResult{Path: p.Path, Kind: p.Kind, Result: Fail, TimedOut: was.TimedOut || now.TimedOut, ExpectedStatus: expectedStatus(p.Kind), OldStatus: was.Status, NewStatus: now.Status, OldAuthScheme: was.AuthScheme, NewAuthScheme: now.AuthScheme}
+	r := ProbeResult{Path: p.Path, Kind: p.Kind, Result: Fail, TimedOut: onlyLate(was, now), ExpectedStatus: expectedStatus(p.Kind), OldStatus: was.Status, NewStatus: now.Status, OldAuthScheme: was.AuthScheme, NewAuthScheme: now.AuthScheme}
 	switch {
 	case was.Error != "":
 		r.Code, r.Reason = CodeRequestFailed, "old site request failed: "+was.Error
@@ -213,6 +222,7 @@ func judgeHosts(p Probe, was, now Response, oldClient, newClient netip.Addr) Pro
 		r.Message = folder + "The address the copy sees this server's requests come from is not known, so Sifruno cannot tell what the copy should answer. Check " + p.Path + " on the copy from an address it allows, then accept."
 		return r
 	}
+	r.TimedOut = onlyLate(was, now)
 	r.ExpectedStatus, r.ExpectedNewStatus = hostsStatus(p, oldClient), hostsStatus(p, newClient)
 	switch {
 	case was.Error != "":

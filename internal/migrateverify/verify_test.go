@@ -979,6 +979,25 @@ func TestOnlyALateAnswerCountsAsTimedOut(t *testing.T) {
 	}
 }
 
+// One side that is late says nothing against the other; a side that failed in
+// another way, or another status before the late body, does.
+func TestLateIsCountedOnlyWhenNothingElseIsKnown(t *testing.T) {
+	ok, late, gone := Response{Status: 200}, Response{Error: "timeout", TimedOut: true}, Response{Error: "connection refused"}
+	lateBody := Response{Status: 500, Error: "reading body: timeout", TimedOut: true}
+	for _, c := range []struct {
+		was, now Response
+		want     bool
+	}{{ok, late, true}, {late, ok, true}, {late, late, true}, {late, gone, false}, {gone, late, false}, {ok, gone, false}, {ok, lateBody, false}, {ok, ok, false}} {
+		if got := onlyLate(c.was, c.now); got != c.want {
+			t.Errorf("%+v beside %+v: %v", c.was, c.now, got)
+		}
+	}
+	office := netip.MustParseAddr("192.0.2.7")
+	if r := judgeHosts(Probe{Path: "/office/", Kind: ProbeHosts, Hosts: HostsOnly, Networks: []string{"192.0.2.0/24"}}, ok, late, office, office); r.Result != Fail || !r.TimedOut {
+		t.Errorf("a folder open to some addresses that did not answer: %+v", r)
+	}
+}
+
 // A probe needs only the status and headers, so a copy that wrongly serves a
 // protected file does not have it downloaded.
 func TestProbesLeaveTheProtectedBodyUnread(t *testing.T) {

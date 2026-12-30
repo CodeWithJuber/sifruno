@@ -29,7 +29,7 @@ type tuning struct {
 	hosts map[string]string
 }
 
-var defaultTuning = tuning{concurrency: 2, delay: 100 * time.Millisecond, requestTimeout: RequestTimeout, maxBody: 2 << 20}
+var defaultTuning = tuning{concurrency: 2, delay: 100 * time.Millisecond, requestTimeout: 20 * time.Second, maxBody: 2 << 20}
 
 const insecureNewTLSWarning = "new site TLS certificate was not verified (--insecure-new-tls); the identity of the new server is unproven"
 

@@ -314,7 +314,7 @@ export function keptWords(set: Pick<DnsRecordSet, "type" | "kept">, hostName?: s
   }
 }
 // What a customer may do in the zone, above its records.
-export const customerIntro = (hostName?: string) => `Add, change or remove records here, such as the ones for email (MX) and for proving that the domain is yours (TXT). A few records keep the website working, and only ${hostLabel(hostName)} can change those.`;
+export const customerIntro = (hostName?: string) => `A few records keep the website working, and only ${hostLabel(hostName)} can change those.`;
 export const displayName = (name: string, domain: string) => (name === "@" ? domain : `${name}.${domain}`);
 
 // One journal row in words, for "Recent changes".

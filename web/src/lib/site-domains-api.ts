@@ -256,10 +256,10 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
   }
   if (!site.https.on) {
     return { kind, why, next: admin
-      ? `Point ${site.domain} at this server as shown below, and keep port 80 open to the internet: the certificate authority checks the domain there. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
-      : `Get a certificate on this tab first: point ${site.domain} at this server as shown below. If no certificate comes within a day, contact ${hostLabel(hostName)}.` };
+      ? `Point ${site.domain} at this server as shown above, and keep port 80 open to the internet: the certificate authority checks the domain there. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
+      : `Get a certificate on this tab first: point ${site.domain} at this server as shown above. If no certificate comes within a day, contact ${hostLabel(hostName)}.` };
   }
-  const check = `Check on this tab that ${site.domain} still points at this server as shown below.`;
+  const check = `Check on this tab that ${site.domain} still points at this server as shown above.`;
   return { kind, why, next: admin
     ? `${check} Check the renewal log on the server: journalctl -u sifruno | grep acme`
     : `${check} If it does, contact ${hostLabel(hostName)} to check the renewal.` };

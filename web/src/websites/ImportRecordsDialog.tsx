@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { TriangleAlert } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,9 +50,9 @@ export function ImportRecordsDialog({ open, moved, old, domain, preview, look, r
       <DialogHeader>
         <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere leading-snug outline-none">{step ? <>Choose the records for <bdi translate="no">{domain}</bdi></> : moved ? "Records from the old server" : "Import records"}</DialogTitle>
         <DialogDescription>{step
-          ? "Nothing is written until you press Import. The website's own addresses stay on this server."
-          : moved ? <>The move kept the zone file <bdi translate="no">{domain}</bdi> had on the old server. You see every record before anything changes.</>
-          : <>Take over the records <bdi translate="no">{domain}</bdi> has at its old DNS host. Get its zone file there: cPanel, Cloudflare and most others can download one. You see every record before anything changes.</>}</DialogDescription>
+          ? "Nothing changes until you press Import. The website's own addresses stay on this server."
+          : moved ? <>The zone file of <bdi translate="no">{domain}</bdi> from the old server. You see every record before anything changes.</>
+          : <>Download the zone file of <bdi translate="no">{domain}</bdi> from its old DNS host (cPanel, Cloudflare and most others can). You see every record before anything changes.</>}</DialogDescription>
         {old && text === old.text && <p className="text-sm text-foreground" data-testid="import-old">{oldZoneWords(dayLabel(old.read_at))}</p>}
       </DialogHeader>
       {preview
@@ -131,7 +132,7 @@ function Row({ record: r, domain, reason, ticked, busy, onTick }: { record: DnsI
   const id = useId();
   const state = importStateWords(r);
   return <li className="flex min-w-0 items-start gap-3 p-3" data-testid="import-row" data-name={r.name} data-type={r.type} data-state={r.state}>
-    <Checkbox id={id} checked={ticked} disabled={busy} className="mt-0.5" aria-describedby={reason ? `${id}-about ${reason}` : `${id}-about`} onCheckedChange={(on) => onTick(on)} data-testid="import-tick" />
+    <Checkbox id={id} checked={ticked} disabled={busy} className="mt-1" aria-describedby={reason ? `${id}-about ${reason}` : `${id}-about`} onCheckedChange={(on) => onTick(on)} data-testid="import-tick" />
     <div className="flex min-w-0 grow flex-col gap-1">
       <label htmlFor={id} className="flex min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
         <Badge variant="outline" className="font-mono">{r.type}</Badge>
@@ -154,9 +155,8 @@ function Values({ record }: { record: DnsImportRecord }) {
 }
 
 function Rest({ title, open, testId, records, domain }: { title: string; open?: boolean; testId: string; records: DnsImportRecord[]; domain: string }) {
-  return <details open={open} data-testid={testId}>
-    <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">{title}</summary>
-    <ul role="list" className="mt-2 flex min-w-0 flex-col divide-y divide-border rounded-lg border border-border">
+  return <Disclosure label={title} open={open} testId={testId} bodyClassName="max-w-none ps-0">
+    <ul role="list" className="flex min-w-0 flex-col divide-y divide-border rounded-lg border border-border">
       {records.map((r, i) => <li key={i} className="flex min-w-0 flex-col gap-1 p-3" data-testid="import-rest" data-name={r.name} data-type={r.type}>
         <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <Badge variant="outline" className="font-mono">{r.type}</Badge>
@@ -166,5 +166,5 @@ function Rest({ title, open, testId, records, domain }: { title: string; open?: 
         {r.note && <p className="text-muted-foreground">{r.note}</p>}
       </li>)}
     </ul>
-  </details>;
+  </Disclosure>;
 }

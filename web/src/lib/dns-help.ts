@@ -96,16 +96,14 @@ export const unknownValue = "This server's public IPv4 address";
 export const timing = "A change can take a few hours to reach everyone.";
 
 function where(count: number): string {
-  return count > 1
-    ? "Set these records where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another."
-    : "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
+  const records = count > 1 ? "these records" : "this record";
+  return `Set ${records} where the domain's DNS is managed, often at the company you registered it with. If a record with the same type and name is already there, change it.`;
 }
 
 // IPv4 only (see the top of this file): no AAAA record can point here.
 // Customers read it too, so it names nothing of the server's own.
-const ipv4Only = (count: number): string => count > 1
-  ? "This server serves websites over IPv4 only, so the A records are all you need. If either name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect."
-  : "This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.";
+const ipv4Only = (count: number): string =>
+  `Remove any AAAA (IPv6) record with ${count > 1 ? "these names" : "this name"}: this server serves websites over IPv4 only.`;
 
 // This server's recorded address is IPv6 (an AAAA point_to): no website is
 // served on it, so no record with it sends visitors here, and the panel has
@@ -135,8 +133,8 @@ export function addressProblem(address: Address, admin: boolean, hostName?: stri
 // The email check: short, with the Email page for the steps.
 export function emailCheck(admin: boolean): DnsHelpView["email"] {
   return admin
-    ? { text: "Check the domain's email first. If its MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends the domain's new email to this server, which takes it only if email is on for the website here.", link: "What to check first, on the Email page", hash: "email-dns-admin" }
-    : { text: "Check your email first. If your domain's MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends your new email to this server, which takes it only if email is on for your website here.", link: "What to check first, on the Email page", hash: "email-dns" };
+    ? { text: "Email on this domain? If its MX record names the domain itself (or a CNAME of it), new email comes to this server after this change, which takes it only if email is on for the website here.", link: "What to check first, on the Email page", hash: "email-dns-admin" }
+    : { text: "Email on this domain? If its MX record names the domain itself (or a CNAME of it), new email comes to this server after this change, which takes it only if email is on for your website here.", link: "What to check first, on the Email page", hash: "email-dns" };
 }
 
 export function dnsHelp({ domain, names, address, admin, hostName }: { domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string }): DnsHelpView {

@@ -214,7 +214,7 @@ export function keyWords(key: DnsKey): KeyWords {
 export const signIntro = (admin: boolean) => admin
   ? "This zone is not signed. Signing it lets internet providers that check DNSSEC tell a real answer from a forged one. It is optional."
   : "This zone is not signed. That is optional.";
-export const signedIntro = "This zone is signed. Internet providers check that once the domain's registrar has the DS record below. Registrars often ask for it under DNSSEC.";
+export const signedIntro = "It counts once the domain's registrar has the DS record below, often asked for under DNSSEC.";
 export const signedNoKeys = "This zone is signed, but its keys were changed on the server by hand and none of them can be shown, so there is no DS record here.";
 export const moreKeys = "This zone has more than one key, which this panel never makes. The registrar needs the DS record of one of them.";
 // For whoever moves the domain later, a customer too: it is the only step of
@@ -240,8 +240,8 @@ export const turnOffSignedEffects = ["The zone is signed, and its key is deleted
 
 // Said beside the name servers until a check has found that no DS record is
 // in the way, and to those who are not offered one.
-const dsFirstUnsigned = "If the domain has DNSSEC on at the DNS host it uses now, or had it on here, first remove its DS record at the registrar and wait two days. With it, the domain stops working when the name servers change.";
-const dsFirstSigned = "If the registrar has a DS record that is not the one under DNSSEC below, remove it: with it, the domain does not work here for many visitors. If the name servers are still to change, wait two days before you change them.";
+const dsFirstUnsigned = "DNSSEC on for this domain, now or here before? Then first remove its DS record at the registrar and wait two days. Otherwise the domain stops working.";
+const dsFirstSigned = "If the registrar has a DS record that is not the one under DNSSEC below, remove it, or the domain fails for many visitors. Name servers still to change? Then wait two days before you change them.";
 export const dsFirst = (zone: Pick<WebsiteDns, "signed" | "keys">) => zone.signed && zone.keys.length > 0 ? dsFirstSigned : dsFirstUnsigned;
 // Not once a check has looked: there is none, one that fits, or the alert.
 export const dsFirstStands = (ds: CheckedDs | undefined) => ds === undefined || ds.state === "not_checked";

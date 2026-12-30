@@ -875,9 +875,9 @@ archive_tools() {
     # A slow emulated server can miss the comparison's 20 s for a page that
     # starts PHP for the first time. The panel then says to press Compare
     # again, so this does, but only when no page and no closed URL differed in
-    # any other way.
+    # any other way. The proof still needs one comparison with nothing in it.
     local again
-    for again in 1 2; do
+    for again in 1 2 3 4 5; do
       archive_only_slow || break
       echo "  the comparison: $(jm "['verify']['verdict']"); gate $(jm "['gate']")"
       python3 -c "import json,sys; [print('    ' + l) for l in json.load(open(sys.argv[1]))['job']['migration']['verify']['lines'] if l.startswith('FAIL')]" "$WORK/job.json"

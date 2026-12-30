@@ -670,7 +670,9 @@ units() {
 }
 
 # watch_program: notes in $WORK/program what root can see of each run of
-# sifruno-mailcopy, until it is ended.
+# sifruno-mailcopy, until it is ended. It looks four times a second, and a run
+# lasts for seconds; fifty times took a third of one of the emulated VM's two
+# CPUs, while the answers of the panel are timed.
 watch_program() {
   cat > "$WORK/watch.py" <<'PY'
 import json, os, subprocess, time
@@ -696,7 +698,7 @@ while True:
             print(json.dumps({"unit": unit, "shown": shown.split()}), flush=True)
         except (OSError, IndexError):
             pass # it has ended meanwhile
-    time.sleep(0.02)
+    time.sleep(0.25)
 PY
   setsid nohup python3 "$WORK/watch.py" > "$WORK/program" 2>&1 < /dev/null &
   echo "$!" > "$WORK/watcher"
@@ -753,7 +755,7 @@ PHP
       answer=\"\$(curl -s --max-time 30 --resolve '$(kept domain):80:127.0.0.1' 'http://$(kept domain)/sifruno-proof.php')\"
       after=\"\$(systemctl list-units --plain --no-legend 'sifruno-mailcopy-*' | cut -d' ' -f1)\"
       if [ -n \"\$before\" ] && [ \"\$before\" = \"\$after\" ]; then echo \"\$answer\" >> '$WORK/php'; fi
-      sleep 0.2
+      sleep 1
     done" > /dev/null 2>&1 < /dev/null &
   echo "$!" > "$WORK/looker"
 }

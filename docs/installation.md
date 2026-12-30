@@ -362,8 +362,8 @@ rm -rf /var/lib/stalwart.older &&
 cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart.older &&
 install -o root -g root -m 0755 /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart.older &&
 systemctl stop stalwart &&
-{ test ! -e /var/lib/stalwart || mv -fT /var/lib/stalwart "/var/lib/stalwart.newer-$(date +%F-%H%M%S)"; } &&
-mv -fT /usr/local/lib/sifruno/stalwart.older /usr/local/lib/sifruno/stalwart &&
+{ test ! -e /var/lib/stalwart || mv -fT /var/lib/stalwart "/var/lib/stalwart.newer-$(date +%F-%H%M%S)"; } && sync &&
+mv -fT /usr/local/lib/sifruno/stalwart.older /usr/local/lib/sifruno/stalwart && sync &&
 mv -fT /var/lib/stalwart.older /var/lib/stalwart &&
 restorecon -R /var/lib/stalwart /usr/local/lib/sifruno/stalwart &&
 truncate -s 0 /etc/sifruno/mail/setup &&

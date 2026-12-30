@@ -2719,6 +2719,7 @@ stalwart_program() {
   # half minute or so, XFS can have the name on an empty file otherwise.
   sync -- "$STALWART_BIN.new"
   mv -f -- "$STALWART_BIN.new" "$STALWART_BIN"
+  stalwart_written
   rm -rf -- "$work"
   STALWART_RESTART=yes
   changed "Stalwart $STALWART_VERSION installed at $STALWART_BIN"
@@ -2734,6 +2735,16 @@ stalwart_stop() {
   STALWART_UNSETTLED=yes
   # A first install that was cut off has no unit yet; systemctl fails then.
   [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT"
+}
+
+# stalwart_written waits until the disks have the last step of an update, or of
+# its way back, before the next. The programs and the mail may be on two
+# disks, such as /usr and /var, and after a power cut one could have a later
+# step without an earlier one of the other: the older program with mail the
+# newer one has changed.
+stalwart_written() {
+  sync -f "$PREFIX" || true
+  sync -f "${STALWART_DATA%/*}" || true
 }
 
 # stalwart_start starts it, also after a program that crashed over and over:
@@ -2787,8 +2798,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
     when="$(date -r "$STALWART_UPGRADING" +%Y%m%d-%H%M%S)"
     [ ! -d "$STALWART_OLD_DATA" ] || mv -T -- "$STALWART_OLD_DATA" "$STALWART_OLD_DATA-$when"
     [ ! -e "$STALWART_OLD_BIN" ] || mv -T -- "$STALWART_OLD_BIN" "$STALWART_OLD_BIN-$when"
-    # The mail may be on another disk than the file that goes now.
-    sync -f "${STALWART_OLD_DATA%/*}"
+    stalwart_written
     rm -f -- "$STALWART_UPGRADING"
     changed "the mail from before an earlier update that did not finish renamed to $STALWART_OLD_DATA-$when$([ ! -e "$STALWART_OLD_BIN-$when" ] || printf ', and its program to %s' "$STALWART_OLD_BIN-$when")"
   fi
@@ -2805,6 +2815,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
   sync -f "$STALWART_OLD_DATA.partial"
   [ ! -e "$STALWART_OLD_BIN" ] || sync -- "$STALWART_OLD_BIN"
   mv -- "$STALWART_OLD_DATA.partial" "$STALWART_OLD_DATA"
+  stalwart_written
   : > "$STALWART_UPGRADING"
   STALWART_BEGUN=yes
   stalwart_setup_due
@@ -2828,6 +2839,7 @@ stalwart_back() {
   [ ! -e "$aside" ] || aside="$aside-$$"
   mv -- "$STALWART_DATA" "$aside" || return 1
   STALWART_NEWER="$aside"
+  stalwart_written
   stalwart_back_rest || return 1
   if ! stalwart_start; then
     systemctl stop "$STALWART_UNIT" || true
@@ -2843,9 +2855,11 @@ stalwart_back() {
 stalwart_back_rest() {
   if [ -f "$STALWART_OLD_BIN" ]; then
     mv -f -- "$STALWART_OLD_BIN" "$STALWART_BIN" || return 1
+    stalwart_written
   fi
   [ ! -d "$STALWART_DATA" ] || rmdir -- "$STALWART_DATA" || return 1
   mv -- "$STALWART_OLD_DATA" "$STALWART_DATA" || return 1
+  stalwart_written
   rm -f -- "$STALWART_UPGRADING"
   stalwart_setup_due
   relabel "$STALWART_BIN"

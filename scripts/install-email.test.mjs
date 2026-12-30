@@ -55,6 +55,7 @@ const standIns = [
   'chown() { :; }',
   'install() { while [ "$1" = -o ] || [ "$1" = -g ]; do shift 2; done; command install "$@"; }',
   'stat() { echo "root:stalwart 640"; }',
+  "sync() { :; }",
   "",
 ].join("\n");
 
@@ -837,6 +838,7 @@ test("the documented way back to the older mail server stops at a line that fail
   // command that fails the first time: half a copy, half a program, a stop
   // that does not work, a folder that cannot move.
   const shell = `restorecon() { :; }
+sync() { :; }
 systemctl() { case "$1" in
   stop) fails stop && return 1; echo stopped > "$CASE/state" ;;
   start) [ -e "${lib}/stalwart/mail" ] || return 1; echo "$(cat "${programs}/stalwart") on $(cat "${lib}/stalwart/mail")" > "$CASE/state" ;;
@@ -1120,6 +1122,63 @@ stalwart_run && echo started`, { args: email, dir, script: copy });
   assert.equal(next.stdout, "started\n", next.stderr);
   const block = /\n\*\*Going back to the older mail server\.\*\*[^]*?\n```bash\n([^]*?)```\n/.exec(readFileSync(at("../docs/installation.md"), "utf8"))[1];
   assert.match(block, /systemctl reset-failed stalwart[^\n]*\n?[^\n]*systemctl start stalwart/, "nor do the commands on the page stop there");
+}));
+
+// The programs and the mail may be on two disks, such as /usr and /var. Each
+// disk keeps its own order through a power cut, not that of the other: DISKS
+// is a copy of both as the last sync of each left them.
+const twoDisks = `disk() { case "$1" in "$PREFIX"*) echo prefix ;; *) echo mail-disk ;; esac; }
+saved() { # saved DISK: what is on it for certain
+  rm -rf "$CASE/disks/$1"; mkdir -p "$CASE/disks/$1"
+  if [ "$1" = prefix ]; then command cp -a "$PREFIX/." "$CASE/disks/prefix"; else command cp -a "$STALWART_DATA"* "$CASE/disks/mail-disk"; fi
+}
+sync() { command true; saved "$(disk "\${*: -1}")"; }
+steps=0
+step_done() { steps=$((steps + 1)); [ "$steps" != "$CUT" ] || kill -KILL $$; }
+mv() { command mv "$@" && step_done; }
+rm() { command rm "$@"; case "$*" in *upgrading) step_done ;; esac; }
+unshare() { printf "newer mail" > "$STALWART_DATA/mail"; saved mail-disk; step_done; echo refused; return 1; }
+systemctl() { [ "$1" != start ] || { printf "+more" >> "$STALWART_DATA/mail"; saved mail-disk; step_done; }; }
+`;
+
+test("a power cut leaves no program with the other version's mail when the two are on different disks", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const text = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
+  const clean = () => {
+    for (const name of readdirSync(dir).filter((entry) => entry.startsWith("data") || entry === "disks")) rmSync(join(dir, name), { recursive: true });
+    for (const name of readdirSync(join(dir, "prefix"))) rmSync(join(dir, "prefix", name), { recursive: true });
+    mkdirSync(join(dir, "data"));
+    olderServer(dir);
+  };
+  let cut = true;
+  for (let at = 1; cut; at++) {
+    // One disk has all of it, and the other only what was synced.
+    for (const late of ["prefix", "mail-disk"]) {
+      clean();
+      const run = sh(`${anUpdate}${twoDisks}saved prefix; saved mail-disk; step_stalwart_files; step_stalwart_setup`, { args: email, dir, script: copy, env: { CUT: String(at) } });
+      cut = run.status === null;
+      if (!cut) break;
+      if (late === "prefix") {
+        rmSync(join(dir, "prefix"), { recursive: true });
+        spawnSync("cp", ["-a", join(dir, "disks/prefix"), join(dir, "prefix")]);
+      } else {
+        for (const name of readdirSync(dir).filter((entry) => entry.startsWith("data"))) rmSync(join(dir, name), { recursive: true });
+        spawnSync("cp", ["-a", `${join(dir, "disks/mail-disk")}/.`, dir]);
+      }
+      const what = `step ${at}, ${late} is late: ${readdirSync(join(dir, "prefix"))}; ${readdirSync(dir).filter((name) => name.startsWith("data"))}`;
+      // What the next boot starts, if there is a folder with mail.
+      const mail = text("data/mail");
+      if (mail !== null && text("prefix/stalwart") === "old program") assert.doesNotMatch(mail, /newer/, what);
+      // The older mail and its program are both still there.
+      const folders = readdirSync(dir).filter((name) => /^data(\.before-upgrade)?$/.test(name) && /^old mail/.test(text(`${name}/mail`) ?? ""));
+      assert.ok(folders.length > 0, `the older mail, ${what}`);
+      assert.ok(["prefix/stalwart", "prefix/stalwart.previous"].some((name) => text(name) === "old program"), `the older program, ${what}`);
+      // The newer program does not get the only older mail to change.
+      if (text("prefix/stalwart") === "new program" && /^old mail/.test(mail ?? "")) assert.equal(text("data.before-upgrade/mail"), "old mail", what);
+      // And the installer knows where it was.
+      if (mail === null) assert.ok(existsSync(join(dir, "prefix/stalwart.upgrading")), `the next run finishes it, ${what}`);
+    }
+  }
 }));
 
 test("the nightly helper keeps one finished copy before the next, and closes the folder when the disk is short", () => inTemp((dir) => {

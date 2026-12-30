@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { Link } from "@tanstack/react-router";
-import { CircleAlert, CircleCheck, KeyRound, Link2, Plus, RotateCcw, Trash2, UserRound } from "lucide-react";
+import { CircleAlert, CircleCheck, KeyRound } from "lucide-react";
 import { ConfirmForm, Name, SetupLinkOnce, useOwnPasskey } from "@/components/confirm-identity";
 import type { Confirm, Proof } from "@/components/confirm-identity";
+import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
+import { RowItem, RowMenu } from "@/components/row-menu";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -72,7 +74,7 @@ function AddForm({ admins, onLink, ...rest }: FormProps & { admins: readonly str
     takes: (refusal) => refusal instanceof AuthError && (refusal.code === "username_taken" || refusal.code === "invalid_username") && fail(refusal.message),
     send: async (confirmation: Confirmation) => onLink(await addAdmin(rest.csrf, username, confirmation)),
   };
-  return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title="Add an admin" label="Add admin" busyLabel="Adding…" icon={<Plus aria-hidden="true" data-icon="inline-start" />}
+  return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title="Add an admin" label="Add admin" busyLabel="Adding…"
     description="They can do everything on this server, as you can: every website, customer, backup and setting. They can also remove you.">
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor="admin-username">Their username</FieldLabel>
@@ -88,14 +90,14 @@ function AddForm({ admins, onLink, ...rest }: FormProps & { admins: readonly str
 function LinkForm({ admin, onLink, ...rest }: FormProps & { admin: AdminLogin; onLink: (link: AdminSetupLink) => void }) {
   const u = admin.username;
   return <ConfirmForm confirm={{ ...change("setup-link", u, rest), send: async (c: Confirmation) => onLink(await newAdminLink(rest.csrf, u, c)) }} onCancel={rest.onCancel}
-    title={<>New setup link for <Name>{u}</Name></>} label="Make the link" busyLabel="Making…" icon={<Link2 aria-hidden="true" data-icon="inline-start" />}
+    title={<>New setup link for <Name>{u}</Name></>} label="Make the link" busyLabel="Making…"
     description={admin.setup === "expired" ? "The link you sent before has run out. The new one works once, for 24 hours." : "The link you sent before stops working. The new one works once, for 24 hours."} />;
 }
 
 function ResetForm({ admin, others, onLink, keepRef, ...rest }: FormProps & { admin: AdminLogin; others: readonly string[]; onLink: (link: AdminSetupLink) => void; keepRef: RefObject<HTMLButtonElement | null> }) {
   const u = admin.username;
   return <ConfirmForm confirm={{ ...change("reset-sign-in", u, rest), send: async (c: Confirmation) => onLink(await resetAdmin(rest.csrf, u, c)) }} onCancel={rest.onCancel}
-    title={<>Reset the sign-in of <Name>{u}</Name>?</>} label="Reset sign-in" busyLabel="Resetting…" danger keepRef={keepRef} icon={<RotateCcw aria-hidden="true" data-icon="inline-start" />}
+    title={<>Reset the sign-in of <Name>{u}</Name>?</>} label="Reset sign-in" busyLabel="Resetting…" danger keepRef={keepRef}
     description="For an admin who lost their password or authenticator app.">
     <ul className="m-0 flex list-disc flex-col gap-1 ps-5 text-sm text-muted-foreground">
       <li>They are signed out everywhere now.</li>
@@ -117,7 +119,7 @@ function RemoveForm({ admin, others, onRemoved, keepRef, ...rest }: FormProps & 
     return () => { live = false; controller.abort(); };
   }, []);
   return <ConfirmForm confirm={{ ...change("remove", u, rest), send: async (c: Confirmation) => onRemoved(await removeAdmin(rest.csrf, u, c)) }} onCancel={rest.onCancel}
-    title={<>Remove <Name>{u}</Name>?</>} label="Remove admin" busyLabel="Removing…" danger keep="Keep them" keepRef={keepRef} icon={<Trash2 aria-hidden="true" data-icon="inline-start" />}
+    title={<>Remove <Name>{u}</Name>?</>} label="Remove admin" busyLabel="Removing…" danger keep="Keep them" keepRef={keepRef}
     description={admin.setup === "done" ? "They are signed out everywhere now and cannot sign in again." : "Their setup link stops working, so they cannot sign in."}>
     <div className="flex flex-col gap-2 text-sm text-muted-foreground" data-testid="admin-remove-stays">
       <div>Websites, customers and backups stay as they are. So do setup links they sent to customers, until those run out.</div>
@@ -128,44 +130,45 @@ function RemoveForm({ admin, others, onRemoved, keepRef, ...rest }: FormProps & 
   </ConfirmForm>;
 }
 
-const tones = { ready: "success", waiting: "secondary", attention: "warning" } as const;
+const tones = { waiting: "secondary", attention: "warning" } as const;
 
-// One row per admin. A table from a wide container down; on a phone each
-// row stacks into a short card.
+// One row per admin, with its rarer actions in the row's menu. A table from a
+// wide container down; on a phone each row stacks. Only an admin who has not
+// set up yet shows a state: being able to sign in is the usual case.
 function AdminTable({ list, me, onOpen }: { list: AdminList; me?: string; onOpen: (view: "setup-link" | "reset-sign-in" | "remove", admin: AdminLogin) => void }) {
   return <div className="@container">
-    <table className="w-full text-sm @max-xl:block" aria-labelledby="admins-heading" data-testid="admins-list">
-      <thead className="@max-xl:hidden">
+    <table className="w-full text-sm @max-lg:block" aria-labelledby="admins-heading" data-testid="admins-list">
+      <thead className="@max-lg:hidden">
         <tr className="border-b border-border text-xs text-muted-foreground">
-          <th scope="col" className="h-10 px-3 text-start font-medium">Username</th>
-          <th scope="col" className="h-10 px-3 text-start font-medium">Sign-in</th>
+          <th scope="col" className="h-10 pe-3 text-start font-medium">Username</th>
           <th scope="col" className="h-10 px-3 text-start font-medium">Added</th>
-          <th scope="col" className="h-10 px-3 text-end font-medium"><span className="sr-only">Actions</span></th>
+          <th scope="col" className="h-10 ps-3 text-end font-medium"><span className="sr-only">Actions</span></th>
         </tr>
       </thead>
-      <tbody className="@max-xl:flex @max-xl:flex-col @max-xl:gap-2">
+      <tbody className="@max-lg:flex @max-lg:flex-col @max-lg:divide-y @max-lg:divide-border">
         {list.items.map((admin) => {
           const state = adminState(admin);
           const own = admin.username === me;
-          return <tr key={admin.username} className="border-b border-border last:border-0 @max-xl:flex @max-xl:flex-col @max-xl:gap-2 @max-xl:rounded-lg @max-xl:border @max-xl:p-3 @max-xl:last:border" data-testid="admin-row" data-name={admin.username} data-setup={admin.setup}>
-            <th scope="row" className="px-3 py-2 text-start font-medium @max-xl:p-0">
-              <span className="flex min-w-0 flex-wrap items-center gap-2"><UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><Name>{admin.username}</Name>{own && <Badge variant="outline" data-testid="admin-you">You</Badge>}</span>
-            </th>
-            <td className="px-3 py-2 @max-xl:p-0">
-              <span className="flex flex-wrap items-center gap-2"><Badge variant={tones[state.tone]} data-testid="admin-state">{state.label}</Badge>
-                {admin.setup === "pending" && admin.setup_expires_at && <span className="text-muted-foreground">link works until {formatDateTime(admin.setup_expires_at)}</span>}</span>
-            </td>
-            <td className="px-3 py-2 text-muted-foreground tabular-nums @max-xl:p-0"><span className="@xl:hidden">Added </span><time dateTime={admin.created_at} title={formatDateTime(admin.created_at)}>{formatRelative(admin.created_at)}</time></td>
-            <td className="px-3 py-2 @max-xl:p-0">
-              <span className="flex flex-wrap justify-end gap-2 @max-xl:justify-start">
-                {own ? <Link to="/account" className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="admin-own-account">Open your Account</Link>
-                  : me && <>
-                    {admin.setup === "done"
-                      ? <Button variant="outline" size="sm" onClick={() => onOpen("reset-sign-in", admin)} data-testid="admin-reset"><RotateCcw aria-hidden="true" data-icon="inline-start" />Reset sign-in<span className="sr-only"> of {admin.username}</span></Button>
-                      : <Button variant="outline" size="sm" onClick={() => onOpen("setup-link", admin)} data-testid="admin-new-link"><Link2 aria-hidden="true" data-icon="inline-start" />New setup link<span className="sr-only"> for {admin.username}</span></Button>}
-                    <Button variant="destructive" size="sm" onClick={() => onOpen("remove", admin)} data-testid="admin-remove"><Trash2 aria-hidden="true" data-icon="inline-start" />Remove<span className="sr-only"> {admin.username}</span></Button>
-                  </>}
+          return <tr key={admin.username} className="border-b border-border last:border-0 @max-lg:grid @max-lg:grid-cols-[minmax(0,1fr)_auto] @max-lg:items-center @max-lg:gap-x-3 @max-lg:gap-y-1 @max-lg:border-0 @max-lg:py-3" data-testid="admin-row" data-name={admin.username} data-setup={admin.setup}>
+            <th scope="row" className="py-2 pe-3 text-start font-medium @max-lg:p-0">
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <Name>{admin.username}</Name>
+                {own && <span className="font-normal text-muted-foreground" data-testid="admin-you">You</span>}
+                {state.tone === "ready"
+                  ? <span className="sr-only" data-testid="admin-state">{state.label}</span>
+                  : <Badge variant={tones[state.tone]} data-testid="admin-state">{state.label}</Badge>}
+                {admin.setup === "pending" && admin.setup_expires_at && <span className="text-xs font-normal text-muted-foreground tabular-nums">link works until {formatDateTime(admin.setup_expires_at)}</span>}
               </span>
+            </th>
+            <td className="px-3 py-2 text-muted-foreground tabular-nums @max-lg:col-start-1 @max-lg:row-start-2 @max-lg:p-0"><span className="@lg:hidden">Added </span><time dateTime={admin.created_at} title={formatDateTime(admin.created_at)}>{formatRelative(admin.created_at)}</time></td>
+            <td className="py-2 ps-3 text-end @max-lg:col-start-2 @max-lg:row-span-2 @max-lg:row-start-1 @max-lg:p-0">
+              {own ? <Link to="/account" className={buttonVariants({ variant: "link", size: "sm" })} data-testid="admin-own-account">Open your Account</Link>
+                : me && <RowMenu label={`More actions for ${admin.username}`} testId="admin-actions">
+                  {admin.setup === "done"
+                    ? <RowItem onClick={() => onOpen("reset-sign-in", admin)} testId="admin-reset">Reset sign-in</RowItem>
+                    : <RowItem onClick={() => onOpen("setup-link", admin)} testId="admin-new-link">New setup link</RowItem>}
+                  <RowItem danger onClick={() => onOpen("remove", admin)} testId="admin-remove">Remove admin</RowItem>
+                </RowMenu>}
             </td>
           </tr>;
         })}
@@ -208,25 +211,21 @@ export function Admins() {
   const form = me && session ? { proof: { me, passkey }, csrf: session.csrf_token, waiting: (value: boolean) => { waiting.current = value; }, onCancel: close } : undefined;
   return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="admins">
     <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="admins-heading">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-baseline gap-3">
-          <h2 id="admins-heading" ref={heading} tabIndex={-1} className="outline-none">Admins</h2>
-          {list && <span className="text-sm text-muted-foreground tabular-nums" data-testid="admins-count">{list.items.length} of {list.capacity}</span>}
-        </div>
-        {form && <Button onClick={() => show({ view: "add" })} disabled={!list || full} data-testid="admin-add"><Plus aria-hidden="true" data-icon="inline-start" />Add admin</Button>}
-      </div>
-      <div className="flex flex-col gap-1 text-sm text-muted-foreground" data-testid="admins-about">
-        <div>An admin can do everything on this server: every website, customer, file, database, backup and setting, and add or remove the other admins. All admins are equal.</div>
-        <div>For someone who looks after only some websites, <Link to="/customers" className="font-medium text-primary underline underline-offset-4">make a customer login</Link> instead.</div>
-      </div>
-      {!me && <Alert variant="info" data-testid="admins-key-session"><KeyRound aria-hidden="true" /><AlertTitle>Sign in with your admin username to change admins</AlertTitle><AlertDescription>This browser is signed in with the server's access key, which has no password or code to confirm a change with.</AlertDescription></Alert>}
+      {/* The page is named in the shell's heading row; this heading names the
+          table and takes focus after a change. */}
+      <h2 id="admins-heading" ref={heading} tabIndex={-1} className="sr-only outline-none">Admins</h2>
+      {form && <PageActions><Button onClick={() => show({ view: "add" })} disabled={!list || full} data-testid="admin-add">Add admin</Button></PageActions>}
+      {/* The count is worth reading only near the limit. */}
+      {list && <div className={list.capacity - list.items.length <= list.capacity / 10 ? "text-sm text-warning tabular-nums" : "sr-only"} data-testid="admins-count">{list.items.length} of {list.capacity} admins</div>}
+      {!me && <Alert variant="info" data-testid="admins-key-session"><KeyRound aria-hidden="true" /><AlertTitle>Sign in with your admin username to change admins</AlertTitle><AlertDescription>The access key has no password or code to confirm a change with.</AlertDescription></Alert>}
       {full && <Alert variant="warning" data-testid="admins-full"><CircleAlert aria-hidden="true" /><AlertTitle>The panel keeps at most {list?.capacity} admins</AlertTitle><AlertDescription>Remove one that is no longer needed to add another.</AlertDescription></Alert>}
       {notice && <Alert variant="success" role="status" data-testid="admins-notice"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
       {problem && <ProblemAlert problem={list ? { ...problem, next: `${problem.next} The list below is from the last successful read.` } : problem} onRetry={reload} retrying={loading} testId="admins-problem" />}
       {!list
         ? loading && <div className="flex flex-col gap-3" aria-busy="true" data-testid="admins-loading"><span className="sr-only">Loading the admins…</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
         : <AdminTable list={list} me={me} onOpen={(view, admin) => show({ view, admin })} />}
-      {me && ready === 1 && <div className="text-sm text-muted-foreground" data-testid="admins-only-one">You are the only admin who can sign in. If you lose your password or authenticator app, you need root on the server to get back in: <code className="text-foreground" translate="no">panelctl admin reset</code>. A second admin could reset your sign-in here.</div>}
+      {me && ready === 1 && <div className="text-sm text-muted-foreground" data-testid="admins-only-one">You are the only admin who can sign in. If you lose your password or app, you need root on the server: <code className="text-foreground" translate="no">panelctl admin reset</code>. A second admin could reset your sign-in here.</div>}
+      <div className="text-sm text-muted-foreground" data-testid="admins-about">For someone who looks after only some websites, <Link to="/customers" className="font-medium text-primary underline underline-offset-4">make a customer login</Link> instead.</div>
     </section>
 
     {/* A stray click outside must not lose a link or what was typed; a closed

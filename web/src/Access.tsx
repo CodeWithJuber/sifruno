@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CircleCheck, LoaderCircle, LockKeyhole, LogOut, RefreshCw } from "lucide-react";
+import { CircleCheck, LoaderCircle } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
+import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -35,7 +36,7 @@ function sessionProblem(failure: unknown, what: string): Problem {
     : status === 404 ? "That session has already ended. The list is read again."
       : status === 429 ? "Wait a minute, then try again."
         : status === 0 ? "Check that this computer is online, then try again."
-          : "Refresh the list, then try again.";
+          : "Refresh the page, then try again.";
   return { what, why, next, technical, status };
 }
 
@@ -177,16 +178,12 @@ function SignInForm({ busy, error, onSignIn }: { busy: boolean; error?: string; 
     if (!(await onSignIn(value))) field.current?.focus();
   };
   return <section className={`${panel} max-w-xl p-4 md:p-6`} aria-labelledby="access-sign-in-heading">
-    <div className="flex items-start gap-3">
-      <LockKeyhole className="size-5 shrink-0 translate-y-1 text-primary" aria-hidden="true" />
-      <div className="min-w-0"><h2 id="access-sign-in-heading">Sign in with the access key</h2><div className="mt-1 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>
-    </div>
+    <div className="min-w-0"><h2 id="access-sign-in-heading">Sign in with the access key</h2><div className="mt-1 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>
     <form onSubmit={(event) => void submit(event)} noValidate data-testid="access-login" className="mt-6 flex flex-col items-start gap-4">
       <Field className="max-w-sm" data-invalid={error ? true : undefined}>
         <FieldLabel htmlFor="access-key">Access key</FieldLabel>
         <Input id="access-key" ref={field} name="access-key" type="password" autoComplete="current-password" spellCheck={false} translate="no" value={key} onChange={(event) => setKey(event.target.value)} disabled={busy} required
-          aria-invalid={error ? true : undefined} aria-describedby={error ? "access-key-hint access-key-error" : "access-key-hint"} />
-        <FieldDescription id="access-key-hint">Cleared when you sign in; never kept in this browser.</FieldDescription>
+          aria-invalid={error ? true : undefined} aria-describedby={error ? "access-key-error" : undefined} />
         {error && <FieldError id="access-key-error">{error}</FieldError>}
       </Field>
       <Button type="submit" disabled={busy}>{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? "Signing in…" : "Sign in"}</Button>
@@ -204,28 +201,27 @@ function SessionTable({ inventory, names, canChange, busy, onSignOut, onEnd }: {
     <table className="w-full text-sm @max-lg:block" aria-labelledby="access-sessions-heading">
       <thead className="@max-lg:hidden">
         <tr className="border-b border-border text-xs text-muted-foreground">
-          <th scope="col" className="h-10 px-3 text-start font-medium">Session</th>
+          <th scope="col" className="h-10 pe-3 text-start font-medium">Session</th>
           <th scope="col" className="h-10 px-3 text-start font-medium">Ends</th>
-          <th scope="col" className="h-10 px-3 text-end font-medium"><span className="sr-only">Action</span></th>
+          <th scope="col" className="h-10 ps-3 text-end font-medium"><span className="sr-only">Action</span></th>
         </tr>
       </thead>
-      <tbody className="@max-lg:flex @max-lg:flex-col @max-lg:gap-2">
+      <tbody className="@max-lg:flex @max-lg:flex-col @max-lg:divide-y @max-lg:divide-border">
         {/* This browser first, then the newest. */}
         {[...inventory.items].sort((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.created_at) - Date.parse(a.created_at)).map((item) => {
           const name = names.get(item.id) ?? "Session";
-          return <tr key={item.id} className="border-b border-border last:border-0 @max-lg:grid @max-lg:grid-cols-[minmax(0,1fr)_auto] @max-lg:items-center @max-lg:gap-x-3 @max-lg:gap-y-1 @max-lg:rounded-lg @max-lg:border @max-lg:p-3 @max-lg:last:border" data-testid={item.current ? "access-current-row" : "access-other-row"}>
-            <th scope="row" className="px-3 py-2 text-start font-medium @max-lg:p-0">
-              <span className="flex min-w-0 flex-wrap items-center gap-2">
+          return <tr key={item.id} className="border-b border-border last:border-0 @max-lg:grid @max-lg:grid-cols-[minmax(0,1fr)_auto] @max-lg:items-center @max-lg:gap-x-3 @max-lg:gap-y-1 @max-lg:border-0 @max-lg:py-3" data-testid={item.current ? "access-current-row" : "access-other-row"}>
+            <th scope="row" className="py-2 pe-3 text-start font-medium @max-lg:p-0">
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="text-foreground tabular-nums">{name}</span>
-                {item.username ? <bdi className="text-muted-foreground wrap-anywhere" translate="no" data-testid="access-username">{item.username}</bdi> : <span className="text-muted-foreground">access key</span>}
-                {item.kept_signed_in && <Badge variant="outline">Kept signed in</Badge>}
+                {item.username ? <bdi className="font-normal text-muted-foreground wrap-anywhere" translate="no" data-testid="access-username">{item.username}</bdi> : <span className="font-normal text-muted-foreground">access key</span>}
               </span>
             </th>
-            <td className="px-3 py-2 text-muted-foreground tabular-nums @max-lg:col-start-1 @max-lg:row-start-2 @max-lg:p-0"><span className="@lg:hidden">Ends </span><time dateTime={item.expires_at} title={formatDateTime(item.expires_at)}>{formatRelative(item.expires_at)}</time></td>
-            <td className="px-3 py-2 text-end @max-lg:col-start-2 @max-lg:row-span-2 @max-lg:row-start-1 @max-lg:p-0">
+            <td className="px-3 py-2 text-muted-foreground tabular-nums @max-lg:col-start-1 @max-lg:row-start-2 @max-lg:p-0"><span className="@lg:hidden">Ends </span><time dateTime={item.expires_at} title={formatDateTime(item.expires_at)}>{formatRelative(item.expires_at)}</time>{item.kept_signed_in && ", kept signed in"}</td>
+            <td className="py-2 ps-3 text-end @max-lg:col-start-2 @max-lg:row-span-2 @max-lg:row-start-1 @max-lg:p-0">
               {item.current
-                ? <Button variant="outline" size="sm" disabled={busy} onClick={onSignOut} data-testid="access-signout"><LogOut aria-hidden="true" data-icon="inline-start" />Sign out<span className="sr-only"> of this browser</span></Button>
-                : <Button variant="destructive" size="sm" disabled={!canChange} onClick={() => onEnd(item, name)}>Sign out<span className="sr-only"> the session {name.replace(/^Signed in /, "signed in ")}</span></Button>}
+                ? <Button variant="ghost" size="sm" disabled={busy} onClick={onSignOut} data-testid="access-signout">Sign out<span className="sr-only"> of this browser</span></Button>
+                : <Button variant="ghost" size="sm" disabled={!canChange} onClick={() => onEnd(item, name)}>Sign out<span className="sr-only"> the session {name.replace(/^Signed in /, "signed in ")}</span></Button>}
             </td>
           </tr>;
         })}
@@ -264,24 +260,19 @@ export default function Access({ revision, onStatus }: { revision: number; onSta
       <div role="status" className="text-sm text-foreground">{busy ? "Checking your session…" : "Your session could not be checked."}</div>
     </section> : !authenticated ? <SignInForm busy={busy === "Signing in"} error={model.keyError} onSignIn={model.signIn} />
       : <section className={`${panel} flex min-w-0 flex-col gap-4 p-4 md:p-6`} aria-labelledby="access-sessions-heading">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-baseline gap-3">
-            <h2 id="access-sessions-heading" ref={sessionsHeading} tabIndex={-1} className="outline-none">Signed-in sessions</h2>
-            {inventory && <span className="text-sm text-muted-foreground tabular-nums" data-testid="access-count">{inventory.items.length} of {inventory.capacity}</span>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="ghost" size="icon-sm" disabled={Boolean(busy)} onClick={model.refresh} data-testid="access-refresh"><RefreshCw aria-hidden="true" /><span className="sr-only">Refresh the sessions</span></Button>
-            <Button variant="destructive" disabled={!canChange || others.length === 0} onClick={() => { afterEnd.current = null; setPending({ kind: "others", count: others.length }); }} data-testid="access-revoke-others">Sign out other sessions</Button>
-          </div>
-        </div>
-        {!fresh && <div className="text-sm text-muted-foreground" role="status">{busy ? "Reading the sessions…" : "Refresh the list before signing out other sessions."}</div>}
+        {/* The page is named in the shell's heading row; this heading names
+            the table and takes focus after a sign-out. */}
+        <h2 id="access-sessions-heading" ref={sessionsHeading} tabIndex={-1} className="sr-only outline-none">Signed-in sessions</h2>
+        {/* The count is worth reading only near the limit. */}
+        {inventory && <div className={inventory.capacity - inventory.items.length <= inventory.capacity / 10 ? "text-sm text-warning tabular-nums" : "sr-only"} data-testid="access-count">{inventory.items.length} of {inventory.capacity} sessions in use</div>}
+        {others.length > 0 && <PageActions><Button variant="outline" disabled={!canChange} onClick={() => { afterEnd.current = null; setPending({ kind: "others", count: others.length }); }} data-testid="access-revoke-others">Sign out other sessions</Button></PageActions>}
+        {!fresh && <div className="text-sm text-muted-foreground" role="status">{busy ? "Reading the sessions…" : "Refresh the page before signing out other sessions."}</div>}
         {inventory && <SessionTable inventory={inventory} names={names} canChange={canChange} busy={Boolean(busy)} onSignOut={() => void model.signOut()}
           onEnd={(item, name) => { afterEnd.current = null; setPending({ kind: "one", session: item, name }); }} />}
         {fresh && inventory && others.length === 0 && <div className="text-sm text-muted-foreground" data-testid="access-only-this">Only this browser is signed in.</div>}
-        {inventory && <details className="text-sm">
-          <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">How sessions end</summary>
-          <div className="mt-2 text-muted-foreground">A session ends after {idle} unused ({keptIdle} when kept signed in), and at the latest at the time under Ends. The panel does not record devices or places, so a session is known by when it signed in.</div>
-        </details>}
+        {inventory && <Disclosure label="How sessions end">
+          <div>A session ends after {idle} unused ({keptIdle} when kept signed in), and at the latest at the time under Ends. The panel does not record devices or places, so a session is known by when it signed in.</div>
+        </Disclosure>}
       </section>}
     {busy && session && <div className="sr-only" role="status">{busy}…</div>}
     {/* The confirmation names what goes; its safe action has focus. A closed

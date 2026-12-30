@@ -774,6 +774,31 @@ test("a first install that was cut off before the unit was there goes on with a 
   assert.equal(readFileSync(join(dir, "data.before-upgrade/mail"), "utf8"), "old mail");
 }));
 
+test("mail that an older Stalwart left without its program is copied too before a newer one opens it", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const old = join(dir, "data.before-upgrade");
+  const run = (setup, script = "kill -KILL $$") => {
+    rmSync(old, { recursive: true, force: true });
+    olderServer(dir);
+    // As the installer's own last words say to end email hosting here.
+    for (const name of ["units/stalwart.service", "prefix/stalwart"]) rmSync(join(dir, name));
+    writeFileSync(join(dir, "mail/setup"), setup);
+    return sh(`${anUpdate}step_stalwart_files; ${script}`, { args: email, dir, script: copy });
+  };
+  const version = /^readonly STALWART_VERSION=(.*)$/m.exec(source)[1];
+  for (const setup of ["1.3.2 mail.example.com x y 203.0.113.10\n", ""]) {
+    const kept = run(setup);
+    assert.equal(existsSync(old) && readFileSync(join(old, "mail"), "utf8"), "old mail", `setup ${JSON.stringify(setup)}: ${kept.stderr}`);
+  }
+  const failed = run("", 'unshare() { return 1; }; step_stalwart_setup');
+  assert.match(failed.stderr, /The mail server is stopped: its older version could not be put back\. The mail as it was before is safe in \S+before-upgrade; do not remove it/);
+  assert.equal(readFileSync(join(old, "mail"), "utf8"), "old mail");
+  // Data of this very version needs no way back.
+  rmSync(join(dir, "prefix/stalwart.upgrading"));
+  run(`${version} mail.example.com x y 203.0.113.10\n`);
+  assert.equal(existsSync(old), false);
+}));
+
 test("a way back that is cut off is finished by the next run, and until then neither version opens the other's data", () => inTemp((dir) => {
   const copy = copyIn(dir);
   const text = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);

@@ -85,7 +85,7 @@ test("a running move with its domain says which step of how many it is at", () =
   const line = h.moveLine(move(10, "running"));
   assert.equal(line.title, "shop.example.com");
   // The hosting account is the one the move makes here (it keeps the old account's name).
-  assert.equal(line.origin, "From old.example.com into hosting account alpha");
+  assert.equal(line.origin, "From old.example.com");
   assert.equal(line.detail, "Step 5 of 10: Copy the website's files");
   assert.equal(line.nameNote, "");
   assert.equal(line.problem, undefined);
@@ -98,9 +98,9 @@ test("a copied move says what it waits for; marked ready, it waits for the DNS c
   assert.deepEqual([closed.state, closed.label, closed.detail, closed.tone, closed.open], ["copied", "Copied", "Next: check the differences with the old website.", "success", "Its last steps"]);
   assert.equal(closed.accountId, "a".repeat(32));
   assert.ok(!h.underWay(closed));
-  assert.equal(h.moveLine(move(12, "succeeded", { migration: record({ gate: "open" }) })).detail, "Next: mark it ready for Cutover.");
+  assert.equal(h.moveLine(move(12, "succeeded", { migration: record({ gate: "open" }) })).detail, "Next: mark it ready for cutover.");
   const ready = h.moveLine(move(13, "succeeded", { migration: record({ gate: "ready" }) }));
-  assert.deepEqual([ready.state, ready.label, ready.detail, ready.open], ["ready", "Ready for Cutover", "Next: change the domain's DNS records.", "Open the move"]);
+  assert.deepEqual([ready.state, ready.label, ready.detail, ready.open], ["ready", "Ready for cutover", "Next: change the domain's DNS records.", "Open the move"]);
 });
 
 test("a copied move whose last step still runs is finishing; one being compared again is comparing", () => {
@@ -149,9 +149,9 @@ test("the server makes one website at a time, and the page says so while it is b
   assert.equal(h.serverBusy([move(1, "succeeded"), create(2)]), false);
   assert.equal(h.slotNote([move(1, "succeeded"), create(2)]), "");
   assert.equal(h.serverBusy([move(3, "running")]), true);
-  assert.equal(h.slotNote([move(3, "running")]), "This server moves or creates one website at a time, so a new move can start once this one has ended.");
+  assert.equal(h.slotNote([move(3, "running")]), "Another move is under way. A new one can start when it ends.");
   assert.equal(h.serverBusy([create(4, "running")]), true);
-  assert.equal(h.slotNote([create(4, "running"), move(3, "succeeded")]), "A website is being created on this server right now. It makes one website at a time, so a new move can start once that has ended.");
+  assert.equal(h.slotNote([create(4, "running"), move(3, "succeeded")]), "A website is being created right now. A new move can start when it is done.");
   // A comparison run again does not hold the server, but the page still reads again until it ends.
   const comparing = move(5, "succeeded", { migration: record({ verify: { running: true, ran: false, cutover_allowed: false, verdict: "", pages_compared: 0, pages_pass: 0, pages_warn: 0, pages_fail: 0, probes_pass: 0, probes_fail: 0, problems: [], lines: [], finished_at: "", why: "", next: "" } }) });
   assert.equal(h.serverBusy([comparing]), true);
@@ -166,16 +166,18 @@ test("the server makes one website at a time, and the page says so while it is b
 
 test("the list says it is the server's recent ones, not every move ever made", () => {
   assert.equal(h.listedJobs, 20);
-  const lead = h.historyLead();
   // The 20 are the server's newest attempts of every kind, failed ones and
-  // websites deleted since included (job.go maxListed), not 20 websites.
-  assert.equal(lead, "Moves under way and recent ones, among the server's 20 newest attempts to create or move a website (failed ones included). An older move is not listed.");
-  assert.doesNotMatch(lead, internal);
+  // websites deleted since included (job.go maxListed), not 20 websites: with
+  // that many answered an older move may be missing, and only then is it said.
+  assert.equal(h.historyLead(20), "Older moves are not listed.");
+  assert.equal(h.historyLead(19), "");
+  assert.equal(h.historyLead(0), "");
+  assert.doesNotMatch(h.historyLead(20), internal);
   // Fewer than 20 answered: nothing older was left out.
-  assert.deepEqual(h.emptyHistory(0), { title: "No recent moves", text: "Moves you start below are listed here while they run and after they end." });
+  assert.deepEqual(h.emptyHistory(0), { title: "No recent moves.", text: "Moves you start show here." });
   assert.deepEqual(h.emptyHistory(7), h.emptyHistory(0));
   // A full answer of other websites: an older move may exist.
-  assert.deepEqual(h.emptyHistory(20), { title: "No recent moves", text: "None of the server's 20 newest attempts to create or move a website was a move, so an older move is not listed. Moves you start below are listed here." });
+  assert.deepEqual(h.emptyHistory(20), { title: "No recent moves.", text: "Older moves are not listed." });
 });
 
 test("a read that failed says what, why and what next, in the panel's words", () => {
@@ -278,7 +280,7 @@ test("each place a move can be in marks its row in the words of the move's own l
   const closed = mark(siteMove(hex(3), "copied"));
   assert.deepEqual([closed.state, closed.busy, h.rowMoveText(closed)], ["copied", false, "Being moved here. Next: check the differences with the old website."]);
   assert.equal(closed.detail, h.moveLine(move(11, "succeeded")).detail);
-  for (const gate of ["open", "accepted"]) assert.equal(h.rowMoveText(mark(siteMove(hex(4), "copied", gate))), "Being moved here. Next: mark it ready for Cutover.");
+  for (const gate of ["open", "accepted"]) assert.equal(h.rowMoveText(mark(siteMove(hex(4), "copied", gate))), "Being moved here. Next: mark it ready for cutover.");
   assert.equal(h.rowMoveText(mark(siteMove(hex(4), "copied", "open"))), `Being moved here. ${h.moveLine(move(12, "succeeded", { migration: record({ gate: "open" }) })).detail}`);
   // Marked ready for Cutover: only the DNS change is left, so no mark.
   assert.equal(mark(siteMove(hex(5), "ready", "ready")), undefined);
@@ -398,7 +400,7 @@ test("the list's answer keeps what the panel's job reader leaves out: when the w
 test("a move from another Linux server is named by its domain from the start", () => {
   // migrate.go keeps the website's domain as source_site when the move starts.
   const line = h.moveLine({ ...move(48, "running", { domain: "", steps: steps(0), migration: record({ source_host: "web1.example.net" }) }), source_site: "news.example.org" });
-  assert.deepEqual([line.domain, line.title, line.nameNote, line.origin], ["news.example.org", "news.example.org", "", "From web1.example.net into hosting account alpha"]);
+  assert.deepEqual([line.domain, line.title, line.nameNote, line.origin], ["news.example.org", "news.example.org", "", "From web1.example.net"]);
   assert.equal(h.arrivingText(line), "Moving news.example.org here from web1.example.net: step 1 of 10. It is listed below once it is copied.");
 });
 

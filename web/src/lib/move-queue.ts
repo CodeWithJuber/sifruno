@@ -114,7 +114,7 @@ export function startChoice(plan: MovePhp | undefined, choice: PhpChoice | undef
 // each copy reads its account, so the review says that and the report
 // lists it.
 export function notCarriedBefore(choose: readonly SourceAccount[], choices: Readonly<Record<string, PhpChoice>>): string[] {
-  const lines = ["Email and DNS stay on the old server for every website: mail keeps arriving there, and nothing changes in DNS until you change it. If this server hosts email, a website's Email page can move its email afterwards."];
+  const lines = ["Email and DNS stay on the old server for every website until you change them. If this server hosts email, a website's Email page can move its email afterwards."];
   for (const a of choose) {
     const plan = a.php_plan!;
     if (startChoice(plan, choices[a.user]) === "nearest") lines.push(`${a.domain} runs PHP ${plan.php_nearest} here instead of PHP ${plan.php}, and may not work the same.`);

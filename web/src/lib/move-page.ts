@@ -69,12 +69,18 @@ export function comparisonResult(v: VerifySummary | null, gate: Gate, comparing 
   const differ = [v.pages_fail ? plural(v.pages_fail, "page") : "", v.probes_fail ? plural(v.probes_fail, "closed URL") : ""].filter(Boolean);
   if (differ.length) return { tone: "warning", title: `${differ.join(" and ")} ${v.pages_fail + v.probes_fail === 1 ? "differs" : "differ"} from the old website.`, counts };
   if (v.pages_compared === 0) return { tone: "warning", title: "No page could be compared.", counts };
-  if (!v.cutover_allowed) return { tone: "warning", title: v.pages_warn ? `${plural(v.pages_warn, "page")} to check by hand.` : "Some checks need a look before Cutover.", counts };
+  if (!v.cutover_allowed) return { tone: "warning", title: v.pages_warn ? `${plural(v.pages_warn, "page")} to check by hand.` : "Some checks need a look before cutover.", counts };
   // The pages match, but the gate is shut by the move's own notes or a
   // table whose rows differ: say so, never "matches" beside "locked".
-  if (gate === "closed") return { tone: "warning", title: "The pages match, but Cutover waits for the notes below.", counts };
+  if (gate === "closed") return { tone: "warning", title: "The pages match, but cutover waits for the notes below.", counts };
   if (gate === "accepted" || v.pages_warn) return { tone: "success", title: "No check failed. The differences were accepted.", counts };
   return { tone: "success", title: "The copy matches the old website.", counts };
+}
+
+// What a copied move put on this server, from the move's own record.
+export function copiedLine(databases: readonly string[]): string {
+  const parts = databases.length ? `Files, cron jobs and ${plural(databases.length, "database")} (${databases.join(", ")})` : "Files and cron jobs";
+  return `${parts}. Email and DNS are not copied.`;
 }
 
 // The Cutover gate as a badge: locked needs care, allowed is done, ready is
@@ -83,7 +89,7 @@ export const gateBadge: Record<Gate, { label: string; tone: "default" | "success
   closed: { label: "Cutover locked", tone: "warning" },
   open: { label: "Cutover allowed", tone: "success" },
   accepted: { label: "Cutover allowed", tone: "success" },
-  ready: { label: "Ready for Cutover", tone: "default" },
+  ready: { label: "Ready for cutover", tone: "default" },
 };
 
 // The steps the page lists, with the comparison step in the same plain
@@ -122,7 +128,7 @@ export function moveStatus(job: Pick<WebsiteJob, "state" | "steps" | "error">, g
   }
   if (job.state === "failed") return "The old website still runs as before.";
   if (gate === "ready") return "Next: change the domain's DNS records.";
-  if (gate === "open" || gate === "accepted") return "Next: mark it ready for Cutover.";
+  if (gate === "open" || gate === "accepted") return "Next: mark it ready for cutover.";
   return "Next: check the differences with the old website.";
 }
 
@@ -184,7 +190,7 @@ export function finishingStep(job: Pick<WebsiteJob, "state" | "steps">): LastSte
 }
 
 // What the page says where the buttons would be.
-export const finishingNote = "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself.";
+export const finishingNote = "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for cutover come once every step has ended; this page shows them by itself.";
 
 // Whether every step has ended, so a step still marked running was cut
 // short (a panel restart): not while a move copies, while a copied one
@@ -240,7 +246,7 @@ export function readsWebsite(job: ReadJob & Pick<WebsiteJob, "result">): boolean
 // gone, and what to do next, with the ids under Technical details.
 export interface GoneNotice { label: string; tone: "neutral" | "danger"; status: string; what: string; why: string; next: string; technical: string }
 export function goneNotice(gone: WebsiteGone, job: Pick<WebsiteJob, "id" | "result"> & Partial<MoveExtras>): GoneNotice {
-  const steps = "Compare again, Accept the differences and Mark ready for Cutover";
+  const steps = "Compare again, Accept the differences and Mark ready for cutover";
   if (gone === "removed") return {
     label: "Website deleted", tone: "neutral",
     status: "The website was deleted from this server after the move, so its last steps no longer apply.",

@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Check, CircleAlert, CircleCheck, ExternalLink, Globe, LifeBuoy, Search, SearchX, TriangleAlert } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Badge } from "@/components/ui/badge";
+import { Meter } from "@/components/ui/meter";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,7 @@ import type { SiteTabId } from "@/lib/site-page";
 import { hostNameOf } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { HomeHostContact } from "@/shell/HostContact";
-import { customerNoWebsitesFor, quotaBadPercent, quotaWarnPercent } from "@/shell/home-model";
+import { customerNoWebsitesFor } from "@/shell/home-model";
 import type { CustomerAttention, CustomerSite, CustomerUsage } from "@/shell/home-model";
 import { pageById } from "@/shell/pages";
 import { SuspensionReason } from "@/websites/SuspensionReason";
@@ -22,8 +23,6 @@ import { roleLabel } from "@/shell/roles";
 import { customerToolGrid, shownCards } from "@/shell/tools";
 import type { ToolGroupTiles, ToolTile } from "@/shell/tools";
 import { useCustomerHome, useWorkingSite } from "@/shell/use-home";
-// The disk gauge (meter.site-meter), as on a website's Overview.
-import "@/new-website.css";
 
 // A customer's Home, laid out as a hosting control panel's home: what needs
 // attention on its websites and who can act; its websites as cards, each
@@ -211,8 +210,7 @@ function UsageRows({ row }: { row: CustomerUsage }) {
       {row.usage ? <dd><StatusLight tone={row.tone} label={row.word} /></dd> : <dd className="sr-only">{row.word}</dd>}
       <dd className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <span className="tabular-nums">{row.disk}</span>
-        {row.usage && row.usage.disk_limit_bytes > 0 && <meter className="site-meter" min={0} max={row.usage.disk_limit_bytes} low={row.usage.disk_limit_bytes * quotaWarnPercent / 100} high={row.usage.disk_limit_bytes * quotaBadPercent / 100}
-          optimum={0} value={Math.min(row.usage.disk_used_bytes, row.usage.disk_limit_bytes)} aria-labelledby={`customer-glance-name-${row.id} customer-disk-${row.id}`}>{row.disk}</meter>}
+        {row.usage && row.usage.disk_limit_bytes > 0 && <Meter value={row.usage.disk_used_bytes} max={row.usage.disk_limit_bytes} aria-labelledby={`customer-glance-name-${row.id} customer-disk-${row.id}`} />}
       </dd>
     </div>
     {row.traffic && <div className="flex flex-wrap items-baseline justify-between gap-x-3">

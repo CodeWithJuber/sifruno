@@ -156,6 +156,7 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 
 - `Empty`: one line that says what is missing and the one way to fill it, as a button in `EmptyContent`, at the start edge where the first row would be. No picture, no icon tile, no dashed box, not centred; a reason only when it is not plain. `EmptyTitle` is a heading, an `h3` inside a section; pass `level={2}` when the empty state sits straight under the page's `h1`.
 - `Skeleton`: a placeholder in the shape of what is loading; mark the region `aria-busy="true"`.
+- `Meter`: how much of a limit is used, beside the same words ("6.1 GB of 20 GB"). In the warning colour from 80% and the danger one from 90%; the screen says in words what that means.
 - `Progress`: with a `ProgressLabel` that says what is happening and a `ProgressValue`. The bar fills with a transform from the inline start, so it mirrors in right-to-left.
 - `Tooltip`: supplementary only; never the only place a control's name or a state is written.
 - `Kbd` (monospace, grouped left to right in `KbdGroup`), `Breadcrumb`, `Separator`, `Sidebar`: shell pieces; the sidebar already uses the scale.

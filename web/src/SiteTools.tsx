@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Clock, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
+import { Meter } from "@/components/ui/meter";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -12,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatBytes } from "@/lib/format";
-import { commandProblem, cronPresets, diskUse, getLog, maxJobs, monthLabel, normalizeSchedule, scheduleLabel, scheduleProblem, serverClock, serverZone, usageWarningPercent } from "@/lib/site-tools-api";
+import { commandProblem, cronPresets, diskUse, getLog, maxJobs, monthLabel, normalizeSchedule, scheduleLabel, scheduleProblem, serverClock, serverZone } from "@/lib/site-tools-api";
 import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools-api";
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
 import { onlyYourHostCan } from "@/lib/your-host";
@@ -22,7 +23,6 @@ import { useSiteCron } from "@/websites/use-site-cron";
 import { BusyButton, Outcome } from "./WebsitesPage";
 import { ExplainErrors } from "@/websites/ExplainErrors";
 import type { Changes } from "@/websites/SuggestedChange";
-// The disk gauge's look (site-meter) lives with the wizard's progress styles.
 import "./new-website.css";
 
 // A website's disk gauge (header, Overview, the list), its Cron jobs tab and
@@ -34,14 +34,14 @@ const panel = "rounded-lg border border-border bg-card";
 // ---- Usage --------------------------------------------------------------------
 
 // Disk against its limit as a gauge, with the same words beside it. The
-// gauge turns to the warning colour at usageWarningPercent of the limit,
-// where the Overview starts to warn in words. wrap lets the words go under
+// gauge (ui/meter.tsx) turns to the warning colour at usageWarningPercent of
+// the limit, where the Overview starts to warn in words. wrap lets the words go under
 // the gauge where the space is narrow; without it they stay on one line.
 export function DiskMeter({ usage, labelledBy, wrap = false }: { usage: WebsiteUsage; labelledBy?: string; wrap?: boolean }) {
   const disk = diskUse(usage);
   if (disk.percent === undefined) return <span className="tabular-nums">{disk.used} <span className="text-muted-foreground">(no limit)</span></span>;
   return <span className={wrap ? "inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" : "inline-flex items-center gap-3 whitespace-nowrap"}>
-    <meter className="site-meter" min={0} max={usage.disk_limit_bytes} low={usage.disk_limit_bytes * usageWarningPercent / 100} high={usage.disk_limit_bytes * 0.9} optimum={0} value={usage.disk_used_bytes} aria-labelledby={labelledBy} />
+    <Meter value={usage.disk_used_bytes} max={usage.disk_limit_bytes} aria-labelledby={labelledBy} />
     <span className="tabular-nums">{disk.used} of {disk.limit}{disk.full && <span className="text-destructive"> Full</span>}</span>
   </span>;
 }

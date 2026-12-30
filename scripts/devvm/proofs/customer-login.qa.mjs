@@ -356,7 +356,8 @@ try {
     const choose = async (name) => {
       await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
       await shows(cust, "snapshots-table");
-      await cust.getByTestId("browse-snapshot").last().click();
+      await cust.getByTestId("backup-menu").last().click();
+      await cust.getByTestId("browse-snapshot").click();
       await cust.getByTestId("backup-files-list").waitFor({ timeout: 180_000 });
       const row = cust.getByTestId("backup-file").filter({ has: cust.getByText(name, { exact: true }) });
       await row.waitFor();

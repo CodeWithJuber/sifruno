@@ -710,7 +710,7 @@ Run the commands as root, on the new server:
 
 1. [Install](#install) Sifruno, with the options the old server had. If you do not have them, install with the ones you know: `install-options` in the copy lists them, and you can run the installer again with them after step 4.
 
-2. Sign in with the new server's access key. Open **Server > Backups** and choose **Open old backups**. Add the key it shows on the storage server, then give the storage's address, its folder and the saved password. The panel checks the password with the storage before it saves anything. From now on this server's own backups go there too, beside the old ones.
+2. Sign in with the new server's access key. Open **Server > Backups**, open **Get a lost server back** and choose **Open old backups**. Add the key it shows on the storage server, then give the storage's address, its folder and the saved password. The panel checks the password with the storage before it saves anything. From now on this server's own backups go there too, beside the old ones.
 
 3. Stop both services, list the copies and fetch the lost server's newest. Replace `ID` with the 64 characters at the start of its line, the one that ends in `another server`:
 

@@ -425,6 +425,7 @@ try {
   const again = await make(domain);
   check("made again, it does not have the page", !guest("page", `${domain}`).includes(words) && again.account_id !== id);
   await page.goto(`${origin}/server/backups`);
+  await by("old-websites").locator("summary").first().click();
   await by("find-old-websites").click();
   const old = page.locator(`[data-testid="old-website"][data-account-id="${id}"]`);
   await old.waitFor({ timeout: 180_000 });

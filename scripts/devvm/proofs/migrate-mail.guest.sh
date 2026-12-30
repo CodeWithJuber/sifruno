@@ -1003,8 +1003,9 @@ case "${1:-}" in
     { grep -vwF "$(mail_host)" /etc/hosts; echo "$ADDRESS $(mail_host)"; } > "$WORK/hosts"
     check "the panel answers, with the mail host $(mail_host)" start_panel
     # Every process and control group of this server, the stand-in's too,
-    # five times a second until the mailboxes are made.
-    setsid nohup bash -c 'while :; do ps -eo args; systemd-cgls --no-pager -l; sleep 0.2; done' > "$WORK/samples" 2>/dev/null < /dev/null &
+    # every two seconds or so until the mailboxes are made: without a pause
+    # that took one of the emulated VM's two CPUs.
+    setsid nohup bash -c 'while :; do ps -eo args; systemd-cgls --no-pager -l; sleep 1.5; done' > "$WORK/samples" 2>/dev/null < /dev/null &
     echo "$!" > "$WORK/sampler"
     step
     ;;

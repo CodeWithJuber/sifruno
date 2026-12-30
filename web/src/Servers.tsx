@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ExternalLink, LoaderCircle, Plus, Search, Server } from "lucide-react";
+import { CircleCheck, ExternalLink, LoaderCircle, Plus, Search, Server } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -30,6 +31,8 @@ const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="
 // The most websites listed at once; the search finds the rest.
 const shownRows = 100;
 
+// What a finished change says, and what is left to do after it.
+type Said = { done: string; more?: string };
 type DialogState = { view: "add" } | { view: "change"; server: Other } | { view: "remove"; server: Other };
 
 export function Servers() {
@@ -37,23 +40,25 @@ export function Servers() {
   const allowed = viewer.can(readRoute);
   const read = useRead<Readings>("servers", (signal) => readServers({ signal }), whatFailed.read, allowed);
   const [dialog, setDialog] = useState<DialogState>();
-  const [notice, setNotice] = useState("");
+  const [said, setSaid] = useState<Said>();
   const data = read.data;
   // The menu lists Servers once there is another one.
   const others = data?.others.length;
   useEffect(() => { if (others !== undefined) setOtherServers(others); }, [others, setOtherServers]);
 
   if (!allowed) return null;
-  const done = (message: string) => { setDialog(undefined); setNotice(message); read.retry(); };
+  const done = (message: Said) => { setDialog(undefined); setSaid(message); read.retry(); };
   return <div className="flex w-full flex-col gap-6" data-testid="servers">
-    <PageActions><Button onClick={() => { setNotice(""); setDialog({ view: "add" }); }} disabled={!data} data-testid="add-server"><Plus aria-hidden="true" data-icon="inline-start" />Add a server</Button></PageActions>
-    <div role="status" className="min-w-0 text-sm wrap-anywhere empty:sr-only" data-testid="servers-notice">{notice}</div>
+    <PageActions><Button onClick={() => { setSaid(undefined); setDialog({ view: "add" }); }} disabled={!data} data-testid="add-server"><Plus aria-hidden="true" data-icon="inline-start" />Add a server</Button></PageActions>
+    <div role="status" className="empty:sr-only" data-testid="servers-notice">{said && <Alert variant="success" role={undefined}>
+      <CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{said.done}</AlertTitle>{said.more && <AlertDescription className="wrap-anywhere">{said.more}</AlertDescription>}
+    </Alert>}</div>
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} retrying={read.loading} testId="servers-problem" />}
     {!data && !read.problem && <div role="status" aria-label="Asking the servers…" className="flex flex-col gap-3"><Skeleton className="h-28" /><Skeleton className="h-28" /></div>}
     {data && <>
       <ul role="list" className="@container min-w-0 divide-y divide-border rounded-lg border border-border bg-card px-4 md:px-6" aria-label="Servers">
         <li className="min-w-0"><ThisServer reading={data.this} /></li>
-        {data.others.map((o) => <li key={o.id} className="min-w-0"><OtherServer server={o} onChange={() => { setNotice(""); setDialog({ view: "change", server: o }); }} onRemove={() => { setNotice(""); setDialog({ view: "remove", server: o }); }} /></li>)}
+        {data.others.map((o) => <li key={o.id} className="min-w-0"><OtherServer server={o} onChange={() => { setSaid(undefined); setDialog({ view: "change", server: o }); }} onRemove={() => { setSaid(undefined); setDialog({ view: "remove", server: o }); }} /></li>)}
       </ul>
       {data.others.length === 0 && <AddHint />}
       <Websites readings={data} />
@@ -184,7 +189,7 @@ function WebsiteLink({ row }: { row: Row }) {
 
 const labels: Record<FieldName, string> = { name: "Name (optional)", address: "Address of its panel", token: "Look only token" };
 
-function ServerForm({ server, revision, onDone, onCancel }: { server?: Other; revision: number; onDone: (message: string) => void; onCancel: () => void }) {
+function ServerForm({ server, revision, onDone, onCancel }: { server?: Other; revision: number; onDone: (message: Said) => void; onCancel: () => void }) {
   const { viewer } = useShell();
   const ids = useId();
   const change = useChange<"save">();
@@ -202,7 +207,7 @@ function ServerForm({ server, revision, onDone, onCancel }: { server?: Other; re
     if (first) { document.getElementById(`${ids}-${first}`)?.focus(); return; }
     void change.run("save", server ? whatFailed.change : whatFailed.add,
       () => (server ? changeServer(server.id, values, revision, csrf) : addServer(values, revision, csrf)),
-      () => { onDone(server ? "Saved." : "Added. It is asked now."); return ""; });
+      () => { onDone({ done: server ? "The changes were saved." : "The server was added." }); return ""; });
   };
   const failed = change.failed("save");
   const field = (name: FieldName, hint: string, input: { type: string; dir?: "ltr"; placeholder?: string }) =>
@@ -231,7 +236,7 @@ function ServerForm({ server, revision, onDone, onCancel }: { server?: Other; re
   </form>;
 }
 
-function RemoveForm({ server, revision, onDone, onCancel }: { server: Other; revision: number; onDone: (message: string) => void; onCancel: () => void }) {
+function RemoveForm({ server, revision, onDone, onCancel }: { server: Other; revision: number; onDone: (message: Said) => void; onCancel: () => void }) {
   const { viewer } = useShell();
   const change = useChange<"remove">();
   const busy = Boolean(change.busy);
@@ -241,7 +246,7 @@ function RemoveForm({ server, revision, onDone, onCancel }: { server: Other; rev
     event.preventDefault();
     if (busy) return;
     void change.run("remove", whatFailed.remove, () => removeServer(server.id, revision, viewer.session?.csrf_token ?? ""),
-      () => { onDone(`Removed. The token still exists on ${name}: revoke it there under Security, API tokens.`); return ""; });
+      () => { onDone({ done: `${name} was removed from this list.`, more: "Nothing changed on that server. Revoke the token there, under Security, API tokens." }); return ""; });
   };
   return <form method="post" onSubmit={submit} className="grid gap-4" data-testid="server-remove-form">
     <DialogHeader>

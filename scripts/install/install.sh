@@ -2729,11 +2729,12 @@ stalwart_keep_old() { # stalwart_keep_old WORK
     rm -f -- "$STALWART_UPGRADING"
     rm -rf --one-file-system -- "$STALWART_OLD_DATA"
   fi
-  free="$(df -Pm -- "$STALWART_DATA" | awk 'NR == 2 { print $4 }')"
+  # Beside the data, which may be on a disk of its own.
+  free="$(df -Pm -- "${STALWART_OLD_DATA%/*}" | awk 'NR == 2 { print $4 }')"
   if [ "$free" -lt "$need" ]; then
     rm -rf -- "$1"
     die "There is no room for a copy of the mail before the update to Stalwart $STALWART_VERSION." \
-      "$STALWART_DATA has $free MiB free on its disk, and the copy, the only way back to the older version, may need $need MiB. The mail server runs on as it was." \
+      "${STALWART_OLD_DATA%/*} has $free MiB free on its disk, and the copy, the only way back to the older version, may need $need MiB. The mail server runs on as it was." \
       "Free some space on that disk, then run this again."
   fi
   stalwart_stop
@@ -2748,7 +2749,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
     STALWART_UNSETTLED=no
     die "The mail could not be copied before the update to Stalwart $STALWART_VERSION." \
       "The copy is the only way back to the older version, so the update did not go on. $now" \
-      "Read the message above, put the cause right (df -h $STALWART_DATA), then run this again."
+      "Read the message above, put the cause right (df -h ${STALWART_OLD_DATA%/*}), then run this again."
   fi
   sync -f "$STALWART_OLD_DATA.partial"
   mv -- "$STALWART_OLD_DATA.partial" "$STALWART_OLD_DATA"

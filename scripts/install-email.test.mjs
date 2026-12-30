@@ -787,6 +787,19 @@ step_stalwart_files; cat "$STALWART_BIN"; kill -KILL $$`, { args: email, dir, sc
   assert.match(measure(1524).stdout, /new program\n$/);
 }));
 
+test("the room for the copy is looked for on the disk the copy goes to", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  // The mail has a disk of its own.
+  const run = (own, beside) => {
+    olderServer(dir);
+    return sh(`${anUpdate}df() { case "$3" in "$STALWART_DATA") set -- ${own} ;; *) set -- ${beside} ;; esac; printf 'h\\nx 1 1 %s 1%% /\\n' "$1"; }
+step_stalwart_files; cat "$STALWART_BIN"; kill -KILL $$`, { args: email, dir, script: copy });
+  };
+  assert.match(run(900000, 7).stderr, /There is no room for a copy of the mail[^]*has 7 MiB free/);
+  assert.equal(existsSync(join(dir, "calls")), false, "the mail server ran on");
+  assert.match(run(7, 900000).stdout, /new program\n$/);
+}));
+
 test("a copy of the mail that was cut off does not take the room of the next one", () => inTemp((dir) => {
   const copy = copyIn(dir);
   // A disk with room for the mail and one copy: 3100 MiB are free beside the

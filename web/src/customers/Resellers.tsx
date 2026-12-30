@@ -1,10 +1,9 @@
 import { useCallback, useRef, useState } from "react";
 import type { FormEvent, Ref } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Info, LoaderCircle, Undo2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -93,14 +92,14 @@ export function ResellerForm({ login, under, capacity, save, onDone, onCancel }:
     {limit !== undefined && <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground wrap-anywhere">
       <span data-testid="reseller-end-words">{endWords(login.username, under.length)}</span>
       {under.length === 0 && <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void send("end")} data-testid="end-reseller">
-        {busy === "end" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Undo2 aria-hidden="true" data-icon="inline-start" />}Make it an ordinary customer
+        {busy === "end" && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}Make it an ordinary customer
       </Button>}
     </div>}
     {problem && <ProblemAlert problem={problem} testId="reseller-problem" />}
     <DialogFooter>
       <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={onCancel}>Cancel</Button>
       <Button type="submit" disabled={Boolean(busy)} data-testid="confirm-reseller">
-        {busy === "save" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Check aria-hidden="true" data-icon="inline-start" />}
+        {busy === "save" && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}
         {busy === "save" ? "Saving…" : limit === undefined ? "Make a reseller" : "Save limit"}
       </Button>
     </DialogFooter>
@@ -127,11 +126,11 @@ function PlansPicker({ ref, plans, problem, retry, picked, error, onChange }: {
     {!plans && !problem && <div role="status" className="text-sm text-muted-foreground">Loading the plans…</div>}
     {plans && plans.length > 0 && <div className="grid max-h-56 gap-1 overflow-y-auto rounded-lg border border-border p-2">
       {plans.map((plan) => <label key={plan.id} className="flex min-h-9 cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-sm text-foreground hover:bg-muted pointer-coarse:min-h-11">
-        <Checkbox name="plans" value={plan.id} className="mt-0.5" checked={picked.includes(plan.id)} data-testid="pick-plan" data-plan={plan.name}
+        <Checkbox name="plans" value={plan.id} checked={picked.includes(plan.id)} data-testid="pick-plan" data-plan={plan.name}
           onCheckedChange={(checked) => onChange(checked ? [...picked, plan.id] : picked.filter((id) => id !== plan.id))} />
         <span className="flex min-w-0 flex-col">
           <bdi className="wrap-anywhere" translate="no">{plan.name}</bdi>
-          <span className="text-xs text-muted-foreground">{planSummary(plan.limits)}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{planSummary(plan.limits)}</span>
         </span>
       </label>)}
     </div>}
@@ -148,11 +147,7 @@ export function ResellerStays({ username, under, onShow, onClose }: { username: 
       <DialogTitle className="leading-snug wrap-anywhere">{words.title}</DialogTitle>
       <DialogDescription className="text-start wrap-anywhere">{words.text}</DialogDescription>
     </DialogHeader>
-    <Alert variant="info">
-      <Info aria-hidden="true" />
-      <AlertTitle>What to do first</AlertTitle>
-      <AlertDescription className="wrap-anywhere">{words.next}</AlertDescription>
-    </Alert>
+    <div className="text-sm text-foreground wrap-anywhere">{words.next}</div>
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onClose}>Close</Button>
       <Button type="button" autoFocus onClick={onShow} data-testid="show-resellers-customers">{under.length === 1 ? "Show its customer" : "Show its customers"}</Button>

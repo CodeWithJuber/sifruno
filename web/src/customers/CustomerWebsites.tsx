@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { CircleAlert, CircleCheck, Pause, Play, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Disclosure } from "@/components/disclosure";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -174,7 +175,7 @@ function Question({ job, login, logins, siteOf, onCancel, onStart }: {
     </fieldset>
     {job === "suspend" && already.length > 0 && <div className="flex min-w-0 flex-col gap-1">
       <label className="flex min-h-9 cursor-pointer items-start gap-2 text-sm text-foreground has-data-disabled:cursor-not-allowed">
-        <Checkbox className="mt-0.5" checked={againOn} disabled={!(reason.trim() !== "" && !reasonWrong)} onCheckedChange={(on) => setAgainTo(Boolean(on))} aria-describedby={`${ids}-again-hint`} data-testid="customer-websites-again" />
+        <Checkbox checked={againOn} disabled={!(reason.trim() !== "" && !reasonWrong)} onCheckedChange={(on) => setAgainTo(Boolean(on))} aria-describedby={`${ids}-again-hint`} data-testid="customer-websites-again" />
         <span className="min-w-0 wrap-anywhere">{againLabel(already.length)}</span>
       </label>
       <div id={`${ids}-again-hint`} className="ps-6 text-xs text-muted-foreground wrap-anywhere" data-testid="customer-websites-again-hint">{againHint(reason)}</div>
@@ -196,10 +197,10 @@ function OfferRow({ job, offer, checked, enabled, onChange }: { job: Job; offer:
   // Only where the job changes it: a live website on Resume is not touched.
   const shared = offer.group === "change" ? sharedNote(job, offer.others) : "";
   const state = stateFact(offer.state).text;
-  return <label className={`flex min-h-9 min-w-0 shrink-0 items-start gap-2 rounded-lg px-2 py-1.5 text-sm text-foreground pointer-coarse:min-h-11 ${enabled ? "cursor-pointer hover:bg-muted" : "cursor-not-allowed"}`}
+  return <label className={`flex min-h-9 min-w-0 shrink-0 items-start gap-2 rounded-lg px-2 py-2 text-sm text-foreground pointer-coarse:min-h-11 ${enabled ? "cursor-pointer hover:bg-muted" : "cursor-not-allowed"}`}
     data-testid="customer-websites-item" data-domain={offer.domain} data-group={offer.group} data-shared={offer.others.length > 0 ? "yes" : "no"}>
-    <Checkbox className="mt-0.5" checked={checked} disabled={!enabled} onCheckedChange={(on) => onChange(Boolean(on))} data-testid="customer-websites-tick" />
-    <span className="flex min-w-0 flex-col gap-0.5">
+    <Checkbox checked={checked} disabled={!enabled} onCheckedChange={(on) => onChange(Boolean(on))} data-testid="customer-websites-tick" />
+    <span className="flex min-w-0 flex-col gap-1">
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <bdi className="min-w-0 font-medium wrap-anywhere" translate="no">{offer.domain}</bdi>
         <span className="text-xs text-muted-foreground">{offer.state === "suspended" ? suspendedSince(offer, (iso) => formatDateTime(iso, "date")) : state}</span>
@@ -207,7 +208,7 @@ function OfferRow({ job, offer, checked, enabled, onChange }: { job: Job; offer:
       {offer.state === "suspended" && (offer.reason
         ? <SuspensionReason reason={offer.reason} className="text-xs text-muted-foreground" testId="customer-websites-item-reason" />
         : <span className="text-xs text-muted-foreground" data-testid="customer-websites-item-reason">{noReasonGiven}</span>)}
-      {shared && <span className="flex min-w-0 items-start gap-1 text-xs text-warning" data-testid="customer-websites-shared"><TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{shared}</span></span>}
+      {shared && <span className="flex min-w-0 items-start gap-1 text-xs text-warning" data-testid="customer-websites-shared"><TriangleAlert className="size-4 shrink-0" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{shared}</span></span>}
       {offer.group === "other" && <span className="text-xs text-muted-foreground wrap-anywhere">{otherNote(offer.state)}</span>}
     </span>
   </label>;
@@ -233,7 +234,7 @@ function RunView({ job, username, run, onStop, onClose }: { job: Job; username: 
       <DialogDescription>One at a time. Stop finishes the website being {past} and sends no more.</DialogDescription>
     </DialogHeader>
     <Progress value={run.results.length} max={total} aria-label={line} />
-    <div role="status" className="flex min-w-0 flex-col gap-0.5 text-sm" data-testid="customer-websites-progress">
+    <div role="status" className="flex min-w-0 flex-col gap-1 text-sm" data-testid="customer-websites-progress">
       <span className="font-medium tabular-nums text-foreground">{line}</span>
       <bdi className="min-w-0 wrap-anywhere text-muted-foreground" translate="no">{run.steps[run.index]?.domain}</bdi>
     </div>
@@ -250,7 +251,7 @@ function RunView({ job, username, run, onStop, onClose }: { job: Job; username: 
   return <div className="flex min-w-0 flex-col gap-4" data-testid="customer-websites-run" data-state="finished" data-tone={tone}>
     <DialogHeader>
       <DialogTitle className="flex min-w-0 items-start gap-2 wrap-anywhere" data-testid="customer-websites-report-title">
-        {tone === "done" ? <CircleCheck className="mt-0.5 size-5 shrink-0 text-success" aria-hidden="true" data-testid="customer-websites-mark-done" /> : <TriangleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" data-testid="customer-websites-mark-warning" />}
+        {tone === "done" ? <CircleCheck className="size-5 shrink-0 text-success" aria-hidden="true" data-testid="customer-websites-mark-done" /> : <TriangleAlert className="size-5 shrink-0 text-warning" aria-hidden="true" data-testid="customer-websites-mark-warning" />}
         <span className="min-w-0">{reportTitle(job, t)}</span>
       </DialogTitle>
       <DialogDescription className="text-start wrap-anywhere" data-testid="customer-websites-summary">{runSummary(job, username, t)}</DialogDescription>
@@ -265,10 +266,7 @@ function RunView({ job, username, run, onStop, onClose }: { job: Job; username: 
         {result.result === "changed" && <span className="wrap-anywhere text-foreground" data-testid="customer-websites-failure-now">{changedNow(job, result.now)}</span>}
         {result.result === "unknown" && <span className="wrap-anywhere text-foreground" data-testid="customer-websites-failure-now">{unknownNow(job, result.now)}</span>}
         <span className="wrap-anywhere"><span className="font-medium">Next step:</span> {result.result === "changed" ? changedNext(job) : result.result === "unknown" ? unknownNext(job, result.now) : result.problem.next}</span>
-        {result.problem.technical && <details>
-          <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-          <div className="mt-2 rounded-lg border border-border bg-card p-2 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{result.problem.technical}</div>
-        </details>}
+        {result.problem.technical && <Disclosure label="Technical details" technical>{result.problem.technical}</Disclosure>}
       </li>)}
       {warned.map((result) => <li key={result.id} className="flex min-w-0 flex-col gap-1 rounded-lg border border-warning/40 p-3 text-sm" data-testid="customer-websites-warning" data-domain={result.domain}>
         <span className="flex min-w-0 items-start gap-2 font-medium text-foreground">
@@ -280,7 +278,7 @@ function RunView({ job, username, run, onStop, onClose }: { job: Job; username: 
     </ul>}
     {run.end.untried.length > 0 && <div className="flex min-w-0 flex-col gap-1 text-sm" data-testid="customer-websites-untried">
       <span className="font-medium text-foreground">Not tried, so not changed</span>
-      <ul role="list" className="m-0 flex max-h-40 list-none flex-col gap-0.5 overflow-y-auto p-0 text-muted-foreground">
+      <ul role="list" className="m-0 flex max-h-40 list-none flex-col gap-1 overflow-y-auto p-0 text-muted-foreground">
         {run.end.untried.map((step) => <li key={step.id} className="wrap-anywhere" data-testid="customer-websites-untried-item"><bdi translate="no">{step.domain}</bdi></li>)}
       </ul>
       <span className="text-muted-foreground">To change them, open the same menu again: it lists the websites as they are now.</span>

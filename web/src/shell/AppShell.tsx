@@ -5,7 +5,6 @@ import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Kbd } from "@/components/ui/kbd";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useResource, validPlatform, validServer, validServices } from "@/lib/api";
@@ -27,15 +26,16 @@ import { CommandPalette } from "@/shell/CommandPalette";
 import type { Command, CommandGroup } from "@/shell/CommandPalette";
 import { ShellContext } from "@/shell/context";
 import type { Crumb, Shell, SiteHandoff } from "@/shell/context";
-import { opensFor, pageById, pagePlace, pageSubtitle, pages, visiblePages } from "@/shell/pages";
+import { opensFor, pageById, pagePlace, pages, visiblePages } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups, toolCommands } from "@/shell/palette";
 import type { PaletteCustomer, ToolAccess } from "@/shell/palette";
 import type { PaletteActionAsked } from "@/shell/PaletteAction";
-import { PanelSidebar, RoleChip } from "@/shell/Sidebar";
+import { PanelSidebar } from "@/shell/Sidebar";
 import type { Tool } from "@/shell/tools";
 import { splitServices } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
+import { formatDateTime } from "@/lib/format";
 import { LoadingState } from "@/shell/views";
 
 const PaletteAction = lazy(() => import("@/shell/PaletteAction"));
@@ -51,9 +51,6 @@ const FileManager = lazy(() => import("@/FileManager"));
 // own home folder now (SiteFiles).
 const keptAlive = ["static-sites", "static-files", "backups", "hosting-accounts"] as const;
 type KeptAlive = (typeof keptAlive)[number];
-
-// Ctrl+K and Cmd+K both open search; show the one this keyboard has.
-const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K";
 
 function pageForPath(pathname: string): Page | undefined {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
@@ -110,6 +107,7 @@ export function AppShell() {
   const [pageResources, setPageResources] = useState<Partial<Record<PageId, Resource<unknown>>>>({});
   // The breadcrumb step a page names itself by (a website's domain).
   const [crumb, setCrumb] = useState<Crumb>();
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   // Who is signed in. Private pages wait for this; monitoring pages do not.
   const [auth, setAuth] = useState<{ checked: boolean; session: AuthSession | null; adminRequired: boolean; error: string }>({ checked: false, session: null, adminRequired: false, error: "" });
   // Bumped on sign-out so the kept-alive screens drop what they had loaded.
@@ -322,7 +320,7 @@ export function AppShell() {
     : pageResources[page.id];
   const toggleTheme = useCallback(() => setTheme((value) => value === "light" ? "dark" : "light"), []);
   const signOutNow = useCallback(() => { void endSession(); }, [endSession]);
-  const shell: Shell = { revision, refresh, server, services, platform, range, setRange, setPageResource, setCrumb,
+  const shell: Shell = { revision, refresh, server, services, platform, range, setRange, setPageResource, setCrumb, actionsSlot,
     viewer: { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) }, viewAs, endViewAs, signOut: signOutNow, setSession: (session: AuthSession) => onSession(session, false),
     hostContact, setHostContact, setOtherServers };
 
@@ -366,7 +364,7 @@ export function AppShell() {
   }, [menuQuery]);
 
   const heading = page ? page.title : "Page not found";
-  const subtitle = page ? pageSubtitle(page, menuRole) : "";
+  const subtitle = page?.subtitle ?? "";
   const parent = page?.parent ? pageById(page.parent) : undefined;
 
   // Before sign-in a visitor has one job: sign in, or finish a setup link. So the
@@ -425,43 +423,48 @@ export function AppShell() {
         <PanelSidebar direction={direction} page={page} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} otherServers={otherServers > 0}
           query={menuQuery} onQueryChange={setMenuQuery} onSearchEverything={searchEverything} searchRef={menuSearch} tools={menuTools} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
-          <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-card px-4 md:px-6">
+          {/* Only where the sidebar is a menu behind a button: the button,
+              the logo, search and Refresh. Beside the sidebar the page's own
+              first line has what this bar would hold. */}
+          <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-card px-4 md:hidden">
             <MobileMenuButton />
-            {/* Below 768 px wide the sidebar is a menu behind a button, so the
-                bar says who is signed in: the role under the logo. */}
-            <div className="flex shrink-0 flex-col items-start gap-0.5 md:hidden">
-              <img className="h-6 w-auto" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="86" height="24" />
-              {signedIn && <RoleChip role={menuRole} testId="role-chip-header" className="h-5 px-1.5" scopeHidden />}
-            </div>
-            {/* One row: a long name is cut short, with its full name in the
-                title, so the bar never grows a second line, and the controls
-                at the end keep their size. Below 1024 px wide, beside the
-                menu, the controls leave the breadcrumb no room, and the
-                page's own heading names the page. */}
-            {parent && <Breadcrumb className="hidden min-w-0 lg:block">
-              <BreadcrumbList className="flex-nowrap">
-                <BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />
-                {crumb && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to={crumb.to} />} className="block truncate" translate="no" title={crumb.label} data-testid="breadcrumb-crumb">{crumb.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="block truncate">{page ? page.label : "Page not found"}</BreadcrumbPage></BreadcrumbItem>
-              </BreadcrumbList>
-            </Breadcrumb>}
+            <Link to="/" activeOptions={{ exact: true }} aria-label="Sifruno home"><img className="h-6 w-auto" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="86" height="24" /></Link>
             <div className="ms-auto flex shrink-0 items-center gap-2">
-              <Freshness resource={active} />
               {/* A word, not only a magnifier: on a phone the bare icon was not
-                  recognised as search. Only where the sidebar is a drawer:
-                  on a wide screen the sidebar's own field is the one search
-                  box, and Ctrl+K still opens the full search. */}
-              <Button variant="outline" className="gap-1.5 px-2.5 sm:w-56 sm:justify-start sm:px-3 sm:text-muted-foreground md:hidden" onClick={() => setPaletteOpen(true)} aria-label={limited ? "Search tools, websites and pages" : "Search websites, pages and actions"} data-testid="open-search">
-                <Search aria-hidden="true" /><span>Search<span className="hidden sm:inline">…</span></span><Kbd className="ms-auto hidden sm:inline-flex">{shortcutLabel}</Kbd>
+                  recognised as search. */}
+              <Button variant="outline" className="gap-2 px-3" onClick={() => setPaletteOpen(true)} aria-label={limited ? "Search tools, websites and pages" : "Search websites, pages and actions"} data-testid="open-search">
+                <Search aria-hidden="true" />Search
               </Button>
-              <Button variant="outline" size="icon" onClick={refresh} disabled={active?.loading} focusableWhenDisabled aria-label={active?.loading ? "Refreshing…" : "Refresh"} title="Refresh">
-                <RefreshCw className={active?.loading ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
-              </Button>
+              <RefreshButton resource={active} onRefresh={refresh} />
             </div>
           </header>
           {signedIn && auth.session?.view_as && <ViewAsBanner customer={auth.session.view_as} admin={auth.session.username} onBack={endViewAs} />}
-          <main id="panel-main" tabIndex={-1} aria-labelledby={heading ? "page-title" : undefined} className="mx-auto w-full max-w-400 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
-            {heading && <div className="mb-6"><h1 id="page-title" className="text-balance">{heading}</h1>{subtitle && <div className="mt-1 text-sm text-muted-foreground">{subtitle}</div>}</div>}
+          <main id="panel-main" tabIndex={-1} aria-labelledby={heading ? "page-title" : undefined} className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
+            {/* The page's own first lines: where it sits, its name, when its
+                readings came in, Refresh, and at the end the page's buttons
+                (components/page-actions.tsx). A long name in the breadcrumb is
+                cut short, with the full one in its title. */}
+            <div className={heading ? "mb-6" : "mb-4"}>
+              {parent && <div className="mb-1 flex min-h-9 min-w-0 items-center gap-4">
+                <Breadcrumb className="min-w-0">
+                  <BreadcrumbList className="flex-nowrap">
+                    <BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />
+                    {crumb && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to={crumb.to} />} className="block truncate" translate="no" title={crumb.label} data-testid="breadcrumb-crumb">{crumb.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
+                    <BreadcrumbItem className="shrink-0"><BreadcrumbPage>{page?.label}</BreadcrumbPage></BreadcrumbItem>
+                  </BreadcrumbList>
+                </Breadcrumb>
+                {!heading && <PageRefresh resource={active} onRefresh={refresh} />}
+              </div>}
+              {/* What the page is for stands under its name: on a phone
+                  above the buttons, on a wide screen below the whole row. */}
+              {heading && <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+                <h1 id="page-title" className="text-balance">{heading}</h1>
+                <PageRefresh resource={active} onRefresh={refresh} />
+                {subtitle && <div className="-mt-2 w-full md:order-last"><div className="max-w-prose text-sm text-muted-foreground">{subtitle}</div></div>}
+                <div ref={setActionsSlot} className="flex flex-wrap items-center gap-2 empty:hidden max-md:w-full" data-testid="page-actions" />
+              </div>}
+              {!heading && subtitle && <div className="mt-1 max-w-prose text-sm text-muted-foreground">{subtitle}</div>}
+            </div>
               {signedIn && !limited && paletteAct && <Suspense fallback={null}><PaletteAction key={paletteAct.round} asked={paletteAct.asked} /></Suspense>}
               <Suspense fallback={<LoadingState label="Loading page" />}>
                 {gated && (auth.checked
@@ -485,14 +488,29 @@ export function AppShell() {
   </ShellContext.Provider>;
 }
 
-// When the page's readings were last read: the status light in the top bar.
-// A page that reads nothing for it (Account, Customers) shows nothing.
+function RefreshButton({ resource, onRefresh }: { resource?: Resource<unknown>; onRefresh: () => void }) {
+  return <Button variant="ghost" size="icon" onClick={onRefresh} disabled={resource?.loading} focusableWhenDisabled aria-label={resource?.loading ? "Refreshing…" : "Refresh"} title="Refresh">
+    <RefreshCw className={resource?.loading ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
+  </Button>;
+}
+
+// Beside a page's name on a wide screen: when its readings were last read,
+// or that they no longer come in, and Refresh. A phone has Refresh in its bar.
+function PageRefresh({ resource, onRefresh }: { resource?: Resource<unknown>; onRefresh: () => void }) {
+  return <div className="ms-auto hidden shrink-0 items-center gap-1 md:flex">
+    <Freshness resource={resource} />
+    <RefreshButton resource={resource} onRefresh={onRefresh} />
+  </div>;
+}
+
 function Freshness({ resource }: { resource?: Resource<unknown> }) {
   if (!resource) return null;
-  const light = resource.error ? { tone: "danger" as const, label: "Not updating", at: resource.loadedAt }
-    : resource.loadedAt ? { tone: "success" as const, label: "Live", at: resource.loadedAt }
-    : { tone: "neutral" as const, label: "Checking…" };
-  return <span className="hidden md:inline-flex" data-testid="freshness" title={resource.error}><StatusLight tone={light.tone} label={light.label} at={light.at} className="text-xs" /></span>;
+  const at = resource.loadedAt ? new Date(resource.loadedAt) : undefined;
+  const time = at && !Number.isNaN(at.getTime()) ? <time dateTime={at.toISOString()}>{formatDateTime(at, "auto")}</time> : undefined;
+  return <span className="text-xs text-muted-foreground tabular-nums" data-testid="freshness" title={resource.error}>
+    {resource.error ? <StatusLight tone="danger" label="Not updating" className="text-xs" /> : time ? <>Updated {time}</> : "Reading…"}
+    {resource.error && time && <>, last read {time}</>}
+  </span>;
 }
 
 // The panel could not ask the server who is signed in, so it cannot tell

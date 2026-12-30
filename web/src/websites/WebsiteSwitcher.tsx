@@ -13,6 +13,7 @@ import type { SwitchCache, SwitchList, SwitchRow } from "@/lib/website-switcher"
 import { useShell } from "@/shell/context";
 import { problemFrom } from "@/websites/state";
 import type { Problem } from "@/websites/state";
+import { Disclosure } from "@/components/disclosure";
 import { RetryButton } from "@/components/retry-button";
 import { useRetry } from "@/hooks/use-retry";
 
@@ -115,10 +116,7 @@ export function WebsiteSwitcher({ accountId, tab, siteActions }: { accountId: st
           {list.kind === "failed"
             ? <div className="flex flex-col items-start gap-3 p-3 text-sm" role="alert" data-testid="website-switcher-failed">
               <p className="m-0 text-foreground">{problem ? `${problem.what} ${problem.next}` : "Your websites could not be loaded. Try again."} This website's page is not affected.</p>
-              {problem?.technical && <details className="w-full">
-                <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-                <div translate="no" className="mt-2 font-mono text-xs break-words text-foreground">{problem.technical}</div>
-              </details>}
+              {problem?.technical && <Disclosure label="Technical details" technical className="w-full">{problem.technical}</Disclosure>}
               <RetryButton onRetry={retry} data-testid="website-switcher-retry" />
             </div>
             : choices && <Autocomplete.Root open inline items={choices.rows} mode="none" value={query} onValueChange={(value) => setQuery(value)} autoHighlight="always" keepHighlight itemToStringValue={(row: SwitchRow) => row.domain}>

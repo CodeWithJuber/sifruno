@@ -310,7 +310,7 @@ func migrationBrokerErrorAgain(err error, again string) error {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return newMigrationProblem(http.StatusConflict, "Too many connections to old servers are open (16 at most), or this one changed meanwhile.", "Finish a move or press Stop and remove the key on another one, then "+again+". One whose page is gone ends by itself after 24 hours.", "")
 	}
-	return newMigrationProblem(http.StatusServiceUnavailable, "The account service, which holds the migration key, is not answering.", "Check that the sifruno-broker service is running on this server, then "+again+".", "")
+	return newMigrationProblem(http.StatusServiceUnavailable, "The Panel helper, which holds the migration key, is not answering.", "Check that the sifruno-broker service is running on this server, then "+again+".", "")
 }
 
 // migrationAccountsError is migrationBrokerError for the list of hosting
@@ -491,7 +491,7 @@ func registerMigrations(a huma.API, o Options) {
 		case len(b.DatabaseName) > 64 || len(b.DatabaseUser) > 64:
 			return nil, huma.Error422UnprocessableEntity("The database's name and its user are at most 64 characters each.")
 		case len(b.DatabasePassword) > 1024:
-			return nil, huma.Error422UnprocessableEntity("The database password is longer than 1 KiB, more than Sifruno hands to the old server's database.")
+			return nil, huma.Error422UnprocessableEntity("The database password is longer than 1 KB, more than Sifruno hands to the old server's database.")
 		}
 		b.DatabasePassword = ""
 		plan, err := newSitePlan(o, b.Plan)

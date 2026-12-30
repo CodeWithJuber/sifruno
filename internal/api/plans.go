@@ -66,7 +66,7 @@ type PlanEntry struct {
 type PlanList struct {
 	Revision      uint64      `json:"revision"`
 	Plans         []PlanEntry `json:"plans"`
-	WebsitesKnown bool        `json:"websites_known" doc:"False when the account service did not say which websites are on the plans: the lists of them are then empty, which does not mean there are none."`
+	WebsitesKnown bool        `json:"websites_known" doc:"False when the Panel helper did not say which websites are on the plans: the lists of them are then empty, which does not mean there are none."`
 }
 
 // PlanBody creates or changes a plan: every value, and the list's revision.
@@ -148,7 +148,7 @@ const (
 	plansUnwritable  = "The plans could not be saved: the panel could not write the file that keeps them. Nothing was changed. Check that the server has free disk space, then try again."
 	planGone         = "That plan is no longer there, so nothing was changed. Reload the page."
 	plansFull        = "There is no room for more: a panel keeps at most 50 plans, and a plan at most 20 earlier names. Nothing was changed. Delete a plan you do not use."
-	planNoLimits     = "The account service did not report this website's limits, so its plan cannot be changed. Nothing changed. Update and restart the account service, then try again."
+	planNoLimits     = "The Panel helper did not report this website's limits, so its plan cannot be changed. Nothing changed. Update and restart the Panel helper, then try again."
 )
 
 var planLabels = map[string]string{"name": "The plan's name", "disk_mib": "Disk", "processes": "Processes", "memory_mib": "Memory", "cpu_percent": "CPU", "io_mib_per_second": "Disk speed", "iops": "Disk operations"}
@@ -333,7 +333,7 @@ func registerPlans(a huma.API, o Options) {
 		}
 		now, err := planAccounts(ctx, o, plans.Saved{Plans: saved.Plans[i : i+1]})
 		if !now.WebsitesKnown {
-			return nil, huma.Error503ServiceUnavailable("The account service did not say which websites are on this plan, so it was not deleted. Try again when the websites show.", technical(err))
+			return nil, huma.Error503ServiceUnavailable("The Panel helper did not say which websites are on this plan, so it was not deleted. Try again when the websites show.", technical(err))
 		}
 		var domains []string
 		for _, w := range now.Plans[0].Websites {
@@ -465,7 +465,7 @@ func setWebsitePlan(ctx context.Context, o Options, in *websitePlanInput) (*webs
 // the plan's already, so no answer says that nothing changed: a refusal is
 // certain about the rest, and for anything else the panel cannot tell.
 func planHalfDone(err error, plan string, quota int) error {
-	disk := fmt.Sprintf("The disk limit is now %d MiB, as the plan %s has it", quota, plan)
+	disk := fmt.Sprintf("The disk limit is now %s, as the plan %s has it", plans.SizeText(quota), plan)
 	const again = " Reload the page, then put the website on the plan again."
 	const unknown = "so the panel cannot tell whether the rest of the plan was applied."
 	switch {
@@ -523,15 +523,15 @@ func setPlanDisk(ctx context.Context, o Options, account hostaccounts.Account, p
 	if want < account.Web.QuotaMiB {
 		tools, ok := o.Accounts.(hostaccounts.SiteToolsService)
 		if !ok {
-			return none, huma.Error503ServiceUnavailable("The account service cannot say how much disk the website uses, so its disk limit was not lowered. Nothing changed. Update and restart the account service, then try again.")
+			return none, huma.Error503ServiceUnavailable("The Panel helper cannot say how much disk the website uses, so its disk limit was not lowered. Nothing changed. Update and restart the Panel helper, then try again.")
 		}
 		usage, err := tools.SiteUsage(ctx, account.ID)
 		if err != nil {
-			return none, huma.Error503ServiceUnavailable("The account service did not say how much disk the website uses, so its disk limit was not lowered. Nothing changed. Try again.", technical(err))
+			return none, huma.Error503ServiceUnavailable("The Panel helper did not say how much disk the website uses, so its disk limit was not lowered. Nothing changed. Try again.", technical(err))
 		}
 		// Above the soft limit the website could write for a limited time only.
 		if used, room := (usage.DiskUsedKiB+1023)/1024, hostaccounts.SoftQuotaMiB(want); used >= int64(room) {
-			return none, huma.Error409Conflict(fmt.Sprintf("The website uses %d MiB of disk, and the plan %s has room for less than %d MiB: its disk limit is %d MiB, and the server keeps the last tenth of it as a warning margin. Nothing changed. Free some space on the website, or choose a plan with more disk.", used, plan.Name, room, want))
+			return none, huma.Error409Conflict(fmt.Sprintf("The website uses %s of disk, and the plan %s has room for less than %s: its disk limit is %s, and the server keeps the last tenth of it as a warning margin. Nothing changed. Free some space on the website, or choose a plan with more disk.", plans.SizeText(used), plan.Name, plans.SizeText(room), plans.SizeText(want)))
 		}
 	}
 	res, err := web.SetWeb(ctx, account.ID, hostaccounts.WebInput{PHPVersion: account.Web.PHPVersion, QuotaMiB: want, ExpectedRevision: account.Revision, Reason: websitePlanReason}, siteActor(ctx))

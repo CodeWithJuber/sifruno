@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowRight, CircleX, Globe, LoaderCircle, Plus } from "lucide-react";
+import { ArrowRight, CircleX, LoaderCircle, Plus } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { buttonVariants } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { makesWebsites, makeWebsiteRoute } from "@/lib/auth-api";
 import { ownCustomers } from "@/lib/customers-api";
@@ -82,9 +82,8 @@ export function OwnJobs({ lines }: { lines: ReturnType<typeof jobLines> }) {
 
 // Why there is no form, said in its place.
 function NoForm({ title, children, testId }: { title: string; children: ReactNode; testId: string }) {
-  return <Empty className={`${panel} max-w-4xl border-dashed py-12`} data-testid={testId}>
+  return <Empty className={`${panel} max-w-2xl`} data-testid={testId}>
     <EmptyHeader>
-      <EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia>
       <EmptyTitle level={2}>{title}</EmptyTitle>
       <EmptyDescription className="wrap-anywhere">{children}</EmptyDescription>
     </EmptyHeader>
@@ -126,8 +125,8 @@ export function MakerGate({ children }: { children: (maker: Maker) => ReactNode 
   // the form back when they cannot be read.
   if (allowance.data && plans.data && (customers.data || customers.problem)) return <Settled room={hasRoom(allowance.data)} maker={{ line: allowanceLine(allowance.data, hostName), plans: plans.data.plans, customers: customers.data?.items, unread: !customers.data && customers.problem ? { problem: { ...customers.problem, next: "Try again, or make the website now and give it to a customer when it is ready." }, retry: customers.retry, retrying: customers.loading } : undefined }}>{children}</Settled>;
   const failed = allowance.problem ?? plans.problem;
-  if (failed) return <div className="w-full max-w-4xl"><ProblemAlert problem={failed} onRetry={() => Promise.all([allowance.retry(), plans.retry()])} testId="new-website-read-problem" /></div>;
-  return <div className="flex w-full max-w-4xl flex-col gap-4" role="status" aria-label="Loading the form">
+  if (failed) return <div className="w-full max-w-2xl"><ProblemAlert problem={failed} onRetry={() => Promise.all([allowance.retry(), plans.retry()])} testId="new-website-read-problem" /></div>;
+  return <div className="flex w-full max-w-2xl flex-col gap-4" role="status" aria-label="Loading the form">
     <Skeleton className="h-8 w-60" /><Skeleton className="h-80 w-full" /><span className="sr-only">Loading the form</span>
   </div>;
 }

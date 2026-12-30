@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/plans"
 	"sifruno/internal/securestate"
 )
 
@@ -78,16 +79,16 @@ func validateApp(in Input) (Input, error) {
 	}
 	switch {
 	case in.Plan != nil && in.QuotaMiB < app.MinDiskMiB:
-		return in, refuseField("plan", fmt.Sprintf("gives %d MiB of disk, and %s needs %d MiB. Choose a larger plan.", in.QuotaMiB, app.Name, app.MinDiskMiB))
+		return in, refuseField("plan", fmt.Sprintf("gives %s of disk, and %s needs %s. Choose a larger plan.", plans.SizeText(in.QuotaMiB), app.Name, plans.SizeText(app.MinDiskMiB)))
 	case in.Plan != nil && in.Plan.Limits.MemoryMiB < app.MinMemoryMiB:
-		return in, refuseField("plan", fmt.Sprintf("gives %d MiB of memory, and %s needs %d MiB. Choose a larger plan.", in.Plan.Limits.MemoryMiB, app.Name, app.MinMemoryMiB))
+		return in, refuseField("plan", fmt.Sprintf("gives %s of memory, and %s needs %s. Choose a larger plan.", plans.SizeText(in.Plan.Limits.MemoryMiB), app.Name, plans.SizeText(app.MinMemoryMiB)))
 	case in.Plan != nil && in.Plan.Limits.CPUPercent < app.MinCPUPercent:
 		return in, refuseField("plan", fmt.Sprintf("gives %d%% of a CPU, and %s needs %d%% to be installed in time. Choose a larger plan.", in.Plan.Limits.CPUPercent, app.Name, app.MinCPUPercent))
 	// 0 is a plan from before it had a disk speed: the usual one.
 	case in.Plan != nil && in.Plan.Limits.IOMiBPerSecond != 0 && in.Plan.Limits.IOMiBPerSecond < app.MinIOMiB:
-		return in, refuseField("plan", fmt.Sprintf("lets the disk do %d MiB a second, and %s needs %d to be installed in time. Choose a larger plan.", in.Plan.Limits.IOMiBPerSecond, app.Name, app.MinIOMiB))
+		return in, refuseField("plan", fmt.Sprintf("lets the disk do %d MB a second, and %s needs %d to be installed in time. Choose a larger plan.", in.Plan.Limits.IOMiBPerSecond, app.Name, app.MinIOMiB))
 	case in.QuotaMiB < app.MinDiskMiB || in.QuotaMiB > 1<<20:
-		return in, refuseField("quota_mib", fmt.Sprintf("must be a whole number from %d to 1048576 MiB: %s needs that much.", max(quotaMiB, app.MinDiskMiB), app.Name))
+		return in, refuseField("quota_mib", fmt.Sprintf("must be from %s to 1 TB: %s needs that much.", plans.SizeText(max(quotaMiB, app.MinDiskMiB)), app.Name))
 	case in.Database || in.DBPassword != "":
 		return in, refuse(ErrInvalid, "%s always gets its own database; the panel makes its password.", app.Name)
 	case !validDomain(in.Domain):
@@ -114,7 +115,7 @@ func (j *run) app(ctx context.Context) (string, *stepError) {
 	app, _ := hostaccounts.AppByID(j.in.App)
 	broker, ok := j.runner.accounts.(appInstaller)
 	if !ok {
-		return "", &stepError{why: "The account service cannot install apps.", next: "Update sifruno-broker to the panel's version, then create the website again."}
+		return "", &stepError{why: "The Panel helper cannot install apps.", next: "Update sifruno-broker to the panel's version, then create the website again."}
 	}
 	account, err := broker.SetPHPSettings(ctx, j.accountID, hostaccounts.PHPSettingsInput{Settings: app.Settings, ExpectedRevision: j.revision, Reason: appReason}, j.actor)
 	if err != nil {

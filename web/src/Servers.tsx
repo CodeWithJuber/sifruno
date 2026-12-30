@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ExternalLink, LoaderCircle, Plus, Server } from "lucide-react";
+import { CircleCheck, ExternalLink, LoaderCircle, Plus, Search, Server } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,23 +10,29 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
+import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
-import { formatBytes, formatNumber, formatRelative } from "@/lib/format";
+import { RowItem, RowMenu } from "@/components/row-menu";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { formatBytes, formatNumber } from "@/lib/format";
 import { addServer, changeServer, hostOf, missingFrom, needingAttention, percent, problems, readRoute, readServers, reasonLabel, removeServer, searchRows, serverName, thisName, websiteRows, whatFailed } from "@/lib/servers-api";
 import type { Field as FieldName, Other, Reading, Readings, Row, Space, Values } from "@/lib/servers-api";
 import { useShell } from "@/shell/context";
 import { useChange, useRead } from "@/websites/state";
 
-// Servers: this server and the other Sifruno servers an admin added, and one
-// list of all their websites. It only looks: "Open" and each website lead to
+// Servers: one list of this server and the other Sifruno servers an admin
+// added, and one list of all their websites. It only looks: "Open" and each website lead to
 // that server's own panel, where the person signs in as usual. The other
 // servers' words are shown as text, never as markup.
 
-const card = "flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4";
+// One server's row in the list; its readings line up from row to row.
+const row = "flex min-w-0 flex-col gap-3 py-4";
 const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />;
 // The most websites listed at once; the search finds the rest.
 const shownRows = 100;
 
+// What a finished change says, and what is left to do after it.
+type Said = { done: string; more?: string };
 type DialogState = { view: "add" } | { view: "change"; server: Other } | { view: "remove"; server: Other };
 
 export function Servers() {
@@ -33,25 +40,25 @@ export function Servers() {
   const allowed = viewer.can(readRoute);
   const read = useRead<Readings>("servers", (signal) => readServers({ signal }), whatFailed.read, allowed);
   const [dialog, setDialog] = useState<DialogState>();
-  const [notice, setNotice] = useState("");
+  const [said, setSaid] = useState<Said>();
   const data = read.data;
   // The menu lists Servers once there is another one.
   const others = data?.others.length;
   useEffect(() => { if (others !== undefined) setOtherServers(others); }, [others, setOtherServers]);
 
   if (!allowed) return null;
-  const done = (message: string) => { setDialog(undefined); setNotice(message); read.retry(); };
-  return <div className="flex w-full max-w-5xl flex-col gap-6" data-testid="servers">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p role="status" className="min-w-0 text-sm text-muted-foreground" data-testid="servers-notice">{notice || "Nothing here changes another server."}</p>
-      <Button onClick={() => { setNotice(""); setDialog({ view: "add" }); }} disabled={!data} data-testid="add-server"><Plus aria-hidden="true" data-icon="inline-start" />Add a server</Button>
-    </div>
+  const done = (message: Said) => { setDialog(undefined); setSaid(message); read.retry(); };
+  return <div className="flex w-full flex-col gap-6" data-testid="servers">
+    <PageActions><Button onClick={() => { setSaid(undefined); setDialog({ view: "add" }); }} disabled={!data} data-testid="add-server"><Plus aria-hidden="true" data-icon="inline-start" />Add a server</Button></PageActions>
+    <div role="status" className="empty:sr-only" data-testid="servers-notice">{said && <Alert variant="success" role={undefined}>
+      <CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{said.done}</AlertTitle>{said.more && <AlertDescription className="wrap-anywhere">{said.more}</AlertDescription>}
+    </Alert>}</div>
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} retrying={read.loading} testId="servers-problem" />}
-    {!data && !read.problem && <div role="status" aria-label="Asking the servers…" className="grid gap-3 md:grid-cols-2"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>}
+    {!data && !read.problem && <div role="status" aria-label="Asking the servers…" className="flex flex-col gap-3"><Skeleton className="h-28" /><Skeleton className="h-28" /></div>}
     {data && <>
-      <ul role="list" className="grid min-w-0 gap-3 md:grid-cols-2" aria-label="Servers">
-        <li className="flex min-w-0"><ThisServer reading={data.this} /></li>
-        {data.others.map((o) => <li key={o.id} className="flex min-w-0"><OtherServer server={o} onChange={() => { setNotice(""); setDialog({ view: "change", server: o }); }} onRemove={() => { setNotice(""); setDialog({ view: "remove", server: o }); }} /></li>)}
+      <ul role="list" className="@container min-w-0 divide-y divide-border rounded-lg border border-border bg-card px-4 md:px-6" aria-label="Servers">
+        <li className="min-w-0"><ThisServer reading={data.this} /></li>
+        {data.others.map((o) => <li key={o.id} className="min-w-0"><OtherServer server={o} onChange={() => { setSaid(undefined); setDialog({ view: "change", server: o }); }} onRemove={() => { setSaid(undefined); setDialog({ view: "remove", server: o }); }} /></li>)}
       </ul>
       {data.others.length === 0 && <AddHint />}
       <Websites readings={data} />
@@ -67,39 +74,42 @@ export function Servers() {
 }
 
 function AddHint() {
-  return <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground" data-testid="servers-none">
-    <p className="text-foreground">No other server yet.</p>
-    <ol className="mt-2 list-decimal ps-5">
-      <li>On the other server, open Security, API tokens, and create a token with <strong>Look only</strong> access.</li>
-      <li>Here, press Add a server, enter the address of its panel and paste the token.</li>
-    </ol>
-  </div>;
+  return <Empty className="border border-border bg-card" data-testid="servers-none">
+    <EmptyHeader>
+      <EmptyTitle>No other server yet</EmptyTitle>
+      <EmptyDescription>On the other server, open API tokens and create a token with <strong className="font-medium text-foreground">Look only</strong> access. Then press Add a server here and paste it.</EmptyDescription>
+    </EmptyHeader>
+  </Empty>;
 }
 
 function Numbers({ reading }: { reading: Reading }) {
   const space = (s: Space | undefined) => s ? `${formatBytes(s.used_bytes)} of ${formatBytes(s.total_bytes)} (${percent(s)}%)` : "Not measured";
   const needing = needingAttention(reading);
-  return <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-    <dt className="text-muted-foreground">Version</dt>
-    <dd className="flex min-w-0 flex-wrap items-center gap-2"><bdi translate="no" className="wrap-anywhere">{reading.version}</bdi>
-      {reading.update === "available" && <Badge variant="warning" data-testid="server-update">Update waiting</Badge>}
-      {reading.update === "unknown" && <span className="text-muted-foreground">Updates not checked</span>}</dd>
-    <dt className="text-muted-foreground">Disk</dt><dd className="tabular-nums"><bdi>{space(reading.disk)}</bdi></dd>
-    <dt className="text-muted-foreground">Memory</dt><dd className="tabular-nums"><bdi>{space(reading.memory)}</bdi></dd>
-    <dt className="text-muted-foreground">Websites</dt>
-    <dd data-testid="server-websites">{reading.websites_known
-      ? <>{formatNumber(reading.website_count)}{needing > 0 ? <span className="text-warning">, {formatNumber(needing)} need{needing === 1 ? "s" : ""} attention</span> : reading.website_count > 0 ? ", none needs attention" : ""}</>
-      : "Could not be listed"}</dd>
+  const cell = "flex min-w-0 flex-col";
+  const term = "text-xs text-muted-foreground";
+  return <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm @2xl:grid-cols-4">
+    <div className={cell}><dt className={term}>Version</dt>
+      <dd className="flex min-w-0 flex-wrap items-center gap-x-2"><bdi translate="no" className="wrap-anywhere">{reading.version}</bdi>
+        {reading.update === "available" && <Badge variant="warning" data-testid="server-update">Update waiting</Badge>}
+        {reading.update === "unknown" && <span className="text-muted-foreground">Updates not checked</span>}</dd></div>
+    <div className={cell}><dt className={term}>Disk</dt><dd className="tabular-nums"><bdi>{space(reading.disk)}</bdi></dd></div>
+    <div className={cell}><dt className={term}>Memory</dt><dd className="tabular-nums"><bdi>{space(reading.memory)}</bdi></dd></div>
+    <div className={cell}><dt className={term}>Websites</dt>
+      <dd data-testid="server-websites">{reading.websites_known
+        ? <>{formatNumber(reading.website_count)}{needing > 0 && <span className="text-warning">, {formatNumber(needing)} need{needing === 1 ? "s" : ""} attention</span>}</>
+        : "Could not be listed"}</dd></div>
   </dl>;
 }
 
 function ThisServer({ reading }: { reading: Reading }) {
-  return <article className={`${card} flex-1`} data-testid="server-card" data-this="true">
-    <div className="flex min-w-0 flex-col gap-1">
-      <h2 className="flex min-w-0 flex-wrap items-center gap-2"><bdi translate="no" className="wrap-anywhere">{thisName(reading)}</bdi><Badge variant="secondary">This server</Badge></h2>
-      <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{window.location.origin}</bdi>
+  return <article className={row} data-testid="server-card" data-this="true">
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h2 className="flex min-w-0 flex-wrap items-center gap-2 text-base"><bdi translate="no" className="wrap-anywhere">{thisName(reading)}</bdi><Badge variant="secondary">This server</Badge></h2>
+        <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{window.location.origin}</bdi>
+      </div>
+      <StatusLight tone="success" label="Answering" />
     </div>
-    <StatusLight tone="success" label="Answering" />
     <Numbers reading={reading} />
   </article>;
 }
@@ -107,21 +117,25 @@ function ThisServer({ reading }: { reading: Reading }) {
 function OtherServer({ server, onChange, onRemove }: { server: Other; onChange: () => void; onRemove: () => void }) {
   const name = serverName(server);
   const reading = server.reading;
-  return <article className={`${card} flex-1`} data-testid="server-card" data-address={server.address}>
-    <div className="flex min-w-0 flex-col gap-1">
-      <h2 className="min-w-0"><bdi translate="no" className="wrap-anywhere">{name}</bdi></h2>
-      <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{server.address}</bdi>
+  return <article className={row} data-testid="server-card" data-address={server.address}>
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h2 className="min-w-0 text-base"><bdi translate="no" className="wrap-anywhere">{name}</bdi></h2>
+        <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{server.address}</bdi>
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <StatusLight tone={reading ? "success" : "danger"} label={reading ? "Answering" : "Not shown"} at={server.asked_at} lead="asked" />
+        <Button variant="outline" size="sm" nativeButton={false} render={<a href={`${server.address}/`} target="_blank" rel="noopener noreferrer" />} data-testid="server-open">
+          Open<ExternalLink className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> the panel of {name}, in a new tab</span>
+        </Button>
+        <RowMenu label={`More for ${name}`} testId="server-actions">
+          <RowItem onClick={onChange} testId="server-change">Change name, address or token</RowItem>
+          <RowItem onClick={onRemove} danger testId="server-remove">Remove from this list</RowItem>
+        </RowMenu>
+      </div>
     </div>
-    <StatusLight tone={reading ? "success" : "danger"} label={reading ? "Answering" : "Not shown"} at={server.asked_at} lead="asked" />
     {reading && <Numbers reading={reading} />}
     {server.problem && <ProblemAlert problem={{ ...server.problem, status: 0 }} testId="server-problem" />}
-    <div className="mt-auto flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" nativeButton={false} render={<a href={`${server.address}/`} target="_blank" rel="noopener noreferrer" />} data-testid="server-open">
-        <ExternalLink aria-hidden="true" />Open<span className="sr-only"> the panel of {name}, in a new tab</span>
-      </Button>
-      <Button variant="outline" size="sm" onClick={onChange} data-testid="server-change">Change<span className="sr-only"> {name}</span></Button>
-      <Button variant="destructive" size="sm" onClick={onRemove} data-testid="server-remove">Remove<span className="sr-only"> {name}</span></Button>
-    </div>
   </article>;
 }
 
@@ -133,15 +147,15 @@ function Websites({ readings }: { readings: Readings }) {
   const missing = missingFrom(readings);
   return <section aria-labelledby={`${id}-heading`} className="@container flex min-w-0 flex-col gap-3" data-testid="all-websites">
     <h2 id={`${id}-heading`}>All websites</h2>
-    <Field className="max-w-md">
-      <FieldLabel htmlFor={`${id}-search`}>Search by domain</FieldLabel>
-      <Input id={`${id}-search`} type="search" dir="ltr" autoComplete="off" spellCheck={false} value={typed} onChange={(event) => setTyped(event.target.value)} data-testid="servers-search" />
-    </Field>
+    <div className="relative max-w-md">
+      <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground" aria-hidden="true" />
+      <Input id={`${id}-search`} type="search" className="ps-9" aria-label="Search by domain" placeholder="Domain…" autoComplete="off" spellCheck={false} value={typed} onChange={(event) => setTyped(event.target.value)} data-testid="servers-search" />
+    </div>
     <p role="status" className="text-sm text-muted-foreground" data-testid="servers-found">
       {found.length > shownRows ? `Showing ${shownRows} of ${formatNumber(found.length)} websites. Search to find the rest.` : `${formatNumber(found.length)} ${found.length === 1 ? "website" : "websites"}`}
     </p>
     {missing.length > 0 && <p className="text-sm text-warning" data-testid="servers-missing">The list is not complete: it does not hold every website of <bdi translate="no">{missing.join(", ")}</bdi>.</p>}
-    {found.length > 0 && <table className="w-full text-sm @max-xl:block" aria-labelledby={`${id}-heading`}>
+    {found.length > 0 && <div className="rounded-lg border border-border bg-card px-4 md:px-6"><table className="w-full text-sm @max-xl:block" aria-labelledby={`${id}-heading`}>
       <thead className="@max-xl:hidden">
         <tr className="border-b border-border text-xs text-muted-foreground">
           <th scope="col" className="h-10 pe-3 text-start font-medium">Domain</th>
@@ -157,25 +171,25 @@ function Websites({ readings }: { readings: Readings }) {
             <span className="flex flex-wrap gap-1">
               {row.state === "suspended" && <Badge variant="secondary">Suspended</Badge>}
               {row.attention.map((reason) => <Badge key={reason} variant="warning">{reasonLabel(reason)}</Badge>)}
-              {row.attention.length === 0 && row.state !== "suspended" && <span className="text-muted-foreground">Nothing</span>}
+              {row.attention.length === 0 && row.state !== "suspended" && <span className="text-muted-foreground @max-xl:sr-only">Nothing</span>}
             </span>
           </td>
         </tr>)}
       </tbody>
-    </table>}
+    </table></div>}
   </section>;
 }
 
 function WebsiteLink({ row }: { row: Row }) {
   const domain = <bdi translate="no" className="wrap-anywhere">{row.domain}</bdi>;
-  const look = "text-foreground underline underline-offset-4 hover:text-primary";
+  const look = "text-primary underline-offset-4 hover:underline";
   if (row.local) return <Link to="/websites/sites/$accountId" params={{ accountId: row.href.split("/").pop()! }} className={look}>{domain}</Link>;
   return <a href={row.href} target="_blank" rel="noopener noreferrer" className={look}>{domain}<span className="sr-only"> (on {hostOf(row.href)}, in a new tab)</span></a>;
 }
 
 const labels: Record<FieldName, string> = { name: "Name (optional)", address: "Address of its panel", token: "Look only token" };
 
-function ServerForm({ server, revision, onDone, onCancel }: { server?: Other; revision: number; onDone: (message: string) => void; onCancel: () => void }) {
+function ServerForm({ server, revision, onDone, onCancel }: { server?: Other; revision: number; onDone: (message: Said) => void; onCancel: () => void }) {
   const { viewer } = useShell();
   const ids = useId();
   const change = useChange<"save">();
@@ -193,7 +207,7 @@ function ServerForm({ server, revision, onDone, onCancel }: { server?: Other; re
     if (first) { document.getElementById(`${ids}-${first}`)?.focus(); return; }
     void change.run("save", server ? whatFailed.change : whatFailed.add,
       () => (server ? changeServer(server.id, values, revision, csrf) : addServer(values, revision, csrf)),
-      () => { onDone(server ? "Saved." : "Added. It is asked now."); return ""; });
+      () => { onDone({ done: server ? "The changes were saved." : "The server was added." }); return ""; });
   };
   const failed = change.failed("save");
   const field = (name: FieldName, hint: string, input: { type: string; dir?: "ltr"; placeholder?: string }) =>
@@ -222,7 +236,7 @@ function ServerForm({ server, revision, onDone, onCancel }: { server?: Other; re
   </form>;
 }
 
-function RemoveForm({ server, revision, onDone, onCancel }: { server: Other; revision: number; onDone: (message: string) => void; onCancel: () => void }) {
+function RemoveForm({ server, revision, onDone, onCancel }: { server: Other; revision: number; onDone: (message: Said) => void; onCancel: () => void }) {
   const { viewer } = useShell();
   const change = useChange<"remove">();
   const busy = Boolean(change.busy);
@@ -232,7 +246,7 @@ function RemoveForm({ server, revision, onDone, onCancel }: { server: Other; rev
     event.preventDefault();
     if (busy) return;
     void change.run("remove", whatFailed.remove, () => removeServer(server.id, revision, viewer.session?.csrf_token ?? ""),
-      () => { onDone(`Removed. The token still exists on ${name}: revoke it there under Security, API tokens.`); return ""; });
+      () => { onDone({ done: `${name} was removed from this list.`, more: "Nothing changed on that server. Revoke the token there, under Security, API tokens." }); return ""; });
   };
   return <form method="post" onSubmit={submit} className="grid gap-4" data-testid="server-remove-form">
     <DialogHeader>

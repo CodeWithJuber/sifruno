@@ -1,18 +1,20 @@
-import { Fragment, useEffect, useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { ChevronDown, Info, Search, Server } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { useChartWidth } from "@/hooks/use-chart-width";
 import type { ServerReport, ServerSample, ServiceItem, ServicesReport } from "@/lib/api";
 import { dateLabel } from "@/lib/api";
 import { formatBytes, formatDateTime, formatDuration, formatPercent } from "@/lib/format";
 import type { Tone } from "@/shell/home-model";
-import { meter, serviceReading, splitServices, uptimeReading } from "@/shell/server-model";
+import { meter, serviceReading, splitServices, uptimeReading, verdict } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 
 // Server (its first tab) and the pieces Home, Storage and Network share:
@@ -60,7 +62,7 @@ export function MetricTile({ label, icon, children }: { label: string; icon: Rea
   </div>;
 }
 export const metricRow = "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border @3xl:grid-cols-4";
-export const metricValue = "block font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground wrap-anywhere @max-sm:text-lg";
+export const metricValue = "block text-xl font-semibold tracking-tight tabular-nums text-foreground wrap-anywhere";
 export const metricNote = "text-xs text-muted-foreground wrap-anywhere";
 
 // A figure that matters, large, with its status light: Home's strip and the
@@ -73,9 +75,9 @@ export function FigureRow({ figures, label, testId, sampledAt }: { figures: read
         const body = <>
           <span className="text-xs text-muted-foreground">{f.label}</span>
           <strong className={metricValue} data-testid={f.testId} data-metric-value={f.raw === undefined ? undefined : f.raw ?? "null"} translate="no">{f.value}</strong>
-          {f.tone ? <StatusLight tone={f.tone} label={f.word} className="mt-auto text-muted-foreground" /> : <span className="mt-auto text-sm text-muted-foreground">{f.word}</span>}
+          {f.tone ? <StatusLight tone={f.tone} label={f.word} className="text-muted-foreground" /> : <span className="text-sm text-muted-foreground">{f.word}</span>}
         </>;
-        const box = "flex h-full min-h-28 min-w-0 flex-col gap-2 bg-card p-4";
+        const box = "flex h-full min-w-0 flex-col gap-1 bg-card p-4";
         return <li key={f.label} className="min-w-0">
           {f.to ? <Link to={f.to} className={`${box} transition-colors hover:bg-muted focus-visible:relative focus-visible:z-10 focus-visible:-outline-offset-2`}>{body}</Link> : <div className={box}>{body}</div>}
         </li>;
@@ -84,16 +86,26 @@ export function FigureRow({ figures, label, testId, sampledAt }: { figures: read
   </div>;
 }
 
+// Readings as lines that line up, label, number, what it means: Server,
+// Storage and Network. The usual case is a word, not a badge; a reading that
+// needs a look has its status light.
+export function ReadingRows({ figures, label, testId, sampledAt }: { figures: readonly FigureTileProps[]; label: string; testId?: string; sampledAt?: string }) {
+  return <dl aria-label={label} className={`${panel} min-w-0 divide-y divide-border px-4 md:px-6`} data-testid={testId} data-sampled-at={sampledAt}>
+    {figures.map((f) => <div key={f.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 py-3 text-sm sm:grid-cols-[minmax(0,9rem)_minmax(0,6rem)_minmax(0,1fr)]">
+      <dt className="min-w-0 text-muted-foreground">{f.to ? <Link to={f.to} className="underline-offset-4 hover:text-foreground hover:underline">{f.label}</Link> : f.label}</dt>
+      <dd className="text-end font-medium tabular-nums wrap-anywhere text-foreground" data-testid={f.testId} data-metric-value={f.raw === undefined ? undefined : f.raw ?? "null"} translate="no">{f.value}</dd>
+      <dd className="col-span-2 min-w-0 text-muted-foreground wrap-anywhere sm:col-span-1">{f.tone === "warning" || f.tone === "danger" ? <StatusLight tone={f.tone} label={f.word} /> : f.word}</dd>
+    </div>)}
+  </dl>;
+}
+
 // A reading that is partly or wholly missing. It is a state, not an error.
 export function CollectorNotice({ children }: { children: ReactNode }) {
   return <div className="flex items-start gap-2 text-xs text-muted-foreground" role="status"><Info className="size-4 shrink-0" aria-hidden="true" /><span className="wrap-anywhere">{children}</span></div>;
 }
 
 export function TechnicalDetails({ children, summary = "Technical details" }: { children: ReactNode; summary?: string }) {
-  return <details className="text-sm">
-    <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">{summary}</summary>
-    <div className="mt-2 rounded-lg border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground" translate="no">{children}</div>
-  </details>;
+  return <Disclosure label={summary} technical>{children}</Disclosure>;
 }
 
 export function ChartLegend({ first, second }: { first: string; second: string }) {
@@ -103,9 +115,7 @@ export function ChartLegend({ first, second }: { first: string; second: string }
   </div>;
 }
 export const chartGrid = "stroke-border";
-// The chart scales its drawing to the card, about 0.85 to 0.9 of its own
-// units, so 14 units (16 on a phone) render at 12px or more.
-export const chartText = "fill-muted-foreground text-sm max-[480px]:text-base";
+export const chartText = "fill-muted-foreground text-xs";
 
 // The server's own figures with what they mean: Server leads with them.
 export function serverFigures(report: ServerReport): FigureTileProps[] {
@@ -139,35 +149,29 @@ const sampleCount = new Intl.PluralRules();
 export const samples = (n: number) => `${n.toLocaleString()} ${sampleCount.select(n) === "one" ? "sample" : "samples"}`;
 
 export function ResourceChart({ report, range, setRange }: { report: ServerReport; range: string; setRange: (v: string) => void }) {
-  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 480px)").matches);
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 480px)");
-    const update = () => setCompact(media.matches);
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
+  const [box, width] = useChartWidth();
+  const compact = width < 480;
   const history = report.history;
   const start = history.length ? Date.parse(history[0].sampled_at) : Date.parse(report.sampled_at);
   const end = history.length ? Date.parse(history.at(-1)!.sampled_at) : start;
-  const width = compact ? 400 : 660;
-  const left = 48, right = width - 18;
+  const left = 44, right = width - 4;
   const x = (sample: ServerSample) => left + (end === start ? 0.5 : (Date.parse(sample.sampled_at) - start) / (end - start)) * (right - left);
   const chartTime = (timestamp: string | number) => time(timestamp, end - start < 120000);
   const hasValues = history.some((s) => s.cpu_usage_percent !== null || s.memory_used_percent !== null);
   const axis = new Intl.NumberFormat(undefined, { style: "percent" });
   return <section className={`${panel} min-w-0`} aria-labelledby="activity-heading">
-    <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3 p-4 md:px-6">
       <h2 id="activity-heading">CPU and memory</h2>
       <Segments label="Chart time range" value={range} onChange={setRange} options={rangeSegments} />
     </div>
-    <div className="px-3 max-[480px]:px-2">
+    <div ref={box} className="px-4 md:px-6">
       {/* The chart's own coordinates are left-to-right; the page around it follows the reading direction. */}
-      <svg className="block h-56 w-full [direction:ltr] max-[480px]:h-52" viewBox={`0 0 ${width} 246`} role="img" aria-labelledby="activity-title activity-description">
+      <svg className="block h-auto w-full [direction:ltr]" viewBox={`0 24 ${width} 210`} role="img" aria-labelledby="activity-title activity-description">
         <title id="activity-title">CPU and memory use</title>
         <desc id="activity-description">{samples(history.length)}, one every {report.collector.interval_seconds} seconds. {history.length ? `From ${chartTime(history[0].sampled_at)} to ${chartTime(history.at(-1)!.sampled_at)}.` : "History is collecting."} Gaps are readings that were not available.</desc>
         {[0, 25, 50, 75, 100].map((value) => <g key={value}>
           <line className={chartGrid} x1={left} x2={right} y1={200 - value * 1.65} y2={200 - value * 1.65} />
-          <text className={chartText} x={compact ? 39 : 34} y={204 - value * 1.65} textAnchor="end">{axis.format(value / 100)}</text>
+          <text className={chartText} x={left - 10} y={204 - value * 1.65} textAnchor="end">{axis.format(value / 100)}</text>
         </g>)}
         {[0, 1, 2, 3, 4].map((index) => <g key={index}>
           <line className={chartGrid} x1={left + index * (right - left) / 4} x2={left + index * (right - left) / 4} y1="35" y2="200" />
@@ -210,17 +214,17 @@ const startMode = (mode: ServiceItem["start_type"]) => ({ automatic: "Starts wit
 function ServiceRow({ item, title, software, hosting, open, onToggle, sampledAt, manager }: { item: ServiceItem; title: string; software?: string; hosting: boolean; open: boolean; onToggle: () => void; sampledAt: string; manager: ServicesReport["manager"] }) {
   const detailId = useId();
   const state = serviceReading(item.status, hosting);
-  return <li className="min-w-0 border-t border-border @4xl:odd:border-e" data-testid={hosting ? "hosting-service" : "service-row"} data-state={item.status}>
+  return <li className="min-w-0 border-t border-border" data-testid={hosting ? "hosting-service" : "service-row"} data-state={item.status}>
     <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={detailId}
-      className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-3 text-start text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2">
-      <span className="min-w-0">
-        <span className="block font-medium wrap-break-word text-foreground">{hosting ? title : breakable(title)}</span>
-        {software && <span className="block text-xs text-muted-foreground" translate="no">{software}</span>}
+      className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2 text-start text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 pointer-coarse:min-h-11 md:px-6">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <span className="font-medium wrap-break-word text-foreground">{hosting ? title : breakable(title)}</span>
+        {software && <span className="text-xs text-muted-foreground" translate="no">{software}</span>}
       </span>
-      <StatusLight tone={state.tone} label={state.word} />
+      {state.tone === "warning" || state.tone === "danger" ? <StatusLight tone={state.tone} label={state.word} /> : <span className="text-muted-foreground">{state.word}</span>}
       <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
-    <div id={detailId} hidden={!open} className="px-4 pb-3">
+    <div id={detailId} hidden={!open} className="px-4 pb-3 md:px-6">
       <dl className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-3 @sm:grid-cols-3" aria-label={`Facts for ${title}`}>
         {([["Unit", <span translate="no" className="font-mono">{item.name}</span>], ["Start", startMode(item.start_type)], ["Read", <>{dateLabel(sampledAt)} from {managerName(manager)}</>]] as const).map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-1">
           <dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm wrap-anywhere text-foreground">{value}</dd>
@@ -254,36 +258,32 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
   </Alert>;
   return <div className="@container flex min-w-0 flex-col gap-4" data-testid="service-inventory" data-sampled-at={report.sampled_at}>
     <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="hosting-services-heading">
-      <h2 id="hosting-services-heading" className="px-4 pt-4 pb-3">Hosting services</h2>
-      {hosting.length ? <ul role="list" className="grid @4xl:grid-cols-2">
+      <h2 id="hosting-services-heading" className="px-4 py-3 md:px-6">Hosting services</h2>
+      {hosting.length ? <ul role="list">
         {hosting.map((h) => <ServiceRow key={h.item.id} item={h.item} title={h.title} software={h.software} hosting open={open === h.item.id} onToggle={() => toggle(h.item.id)} sampledAt={report.sampled_at} manager={report.manager} />)}
-      </ul> : <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground">None of the usual hosting services is in the list.</div>}
+      </ul> : <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground md:px-6">None of the usual hosting services is in the list.</div>}
     </section>
-    <details className={`${panel} group min-w-0 overflow-hidden`} open={searching || undefined}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
-        <h2 className="text-base">Other services <span className="font-normal text-muted-foreground tabular-nums">{other.length.toLocaleString()}</span></h2>
-        <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
-      </summary>
-      <div className="flex flex-wrap items-center gap-3 border-t border-border p-4">
+    <Disclosure open={searching || undefined} className={`${panel} overflow-hidden [&>summary]:ms-0 [&>summary]:px-4 [&>summary]:py-3 md:[&>summary]:px-6`} bodyClassName="mt-0 max-w-none gap-0 ps-0 text-foreground"
+      label={<h2 className="inline text-base text-foreground">Other services <span className="font-normal text-muted-foreground tabular-nums">{other.length.toLocaleString()}</span></h2>}>
+      <div className="flex flex-wrap items-center gap-3 border-t border-border p-4 md:px-6">
         <div className="relative min-w-0 flex-1 basis-56">
           <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input type="search" name="service-search" autoComplete="off" spellCheck={false} aria-label="Search services" placeholder="Search services…" className="ps-9" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
         </div>
         <Segments label="Service state" value={filter} onChange={(v) => { setFilter(v); setPage(0); }} options={[{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "stopped", label: "Stopped" }]} />
       </div>
-      {report.truncated && <div className="px-4 pb-3 text-sm text-muted-foreground">The service manager listed only its first {report.items.length.toLocaleString()} services.</div>}
+      {report.truncated && <div className="px-4 pb-3 md:px-6 text-sm text-muted-foreground">The service manager listed only its first {report.items.length.toLocaleString()} services.</div>}
       {visible.length > 0 && <ul role="list" className="grid">
         {visible.map((s) => <ServiceRow key={s.id} item={s} title={s.display_name || s.name} hosting={false} open={open === s.id} onToggle={() => toggle(s.id)} sampledAt={report.sampled_at} manager={report.manager} />)}
       </ul>}
       {!filtered.length && <Empty className="border-t border-border py-8">
         <EmptyHeader>
-          <EmptyMedia variant="icon"><Search aria-hidden="true" /></EmptyMedia>
           <EmptyTitle><h3>{other.length ? "No matching services" : "No other services"}</h3></EmptyTitle>
           {other.length > 0 && <EmptyDescription>Try another name, or choose All.</EmptyDescription>}
         </EmptyHeader>
         {other.length > 0 && <EmptyContent><Button variant="outline" onClick={() => { setQuery(""); setFilter("all"); setPage(0); }}>Clear the search</Button></EmptyContent>}
       </Empty>}
-      {pageCount > 1 && <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted-foreground" aria-label="Service pages">
+      {pageCount > 1 && <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 md:px-6 text-xs text-muted-foreground" aria-label="Service pages">
         <span className="tabular-nums">{(currentPage * pageSize + 1).toLocaleString()}–{Math.min((currentPage + 1) * pageSize, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()}</span>
         <span className="flex items-center gap-2">
           <Button size="sm" variant="ghost" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous<span className="sr-only"> services</span></Button>
@@ -291,16 +291,29 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
           <Button size="sm" variant="ghost" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>Next<span className="sr-only"> services</span></Button>
         </span>
       </nav>}
-    </details>
+    </Disclosure>
   </div>;
 }
 
-// Server, its first tab: the health figures, the hosting services, the
-// rest folded away, and the CPU and memory chart.
-export function ServerOverview({ report, services, range, setRange, query, setQuery, filter, setFilter }: { report?: ServerReport; services?: ServicesReport; range: string; setRange: (v: string) => void; query: string; setQuery: (q: string) => void; filter: string; setFilter: (f: string) => void }) {
+// Server, its first tab: whether it is fine in one line, what needs a look,
+// the readings, the hosting services, the rest folded away, and the CPU and
+// memory chart. second is the second name server, where there is one.
+export function ServerOverview({ report, services, second, range, setRange, query, setQuery, filter, setFilter }: { report?: ServerReport; services?: ServicesReport; second?: ReactNode; range: string; setRange: (v: string) => void; query: string; setQuery: (q: string) => void; filter: string; setFilter: (f: string) => void }) {
+  const figures = report ? serverFigures(report) : [];
+  const said = report && verdict(figures, services?.available ? splitServices(services.items).hosting : undefined, !services?.truncated);
   return <div className="flex min-w-0 flex-col gap-6">
+    {said && <div className="flex min-w-0 flex-col gap-2" data-testid="server-verdict" data-tone={said.tone}>
+      <h2 className="flex items-center gap-2"><StatusLight tone={said.tone} label={said.title} /></h2>
+      {said.looks.length > 0 && <ul role="list" className={`${panel} divide-y divide-border px-4 md:px-6`} aria-label="What needs a look">
+        {said.looks.map((look) => <li key={look.key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm">
+          <StatusLight tone={look.tone} label={look.text} />
+          {look.to && <Link to={look.to} className="font-medium text-primary underline-offset-4 hover:underline">See the disks</Link>}
+        </li>)}
+      </ul>}
+    </div>}
+    {second}
     {report && <div className="flex flex-col gap-3">
-      <FigureRow figures={serverFigures(report)} label="This server's readings" testId="server-overview" sampledAt={report.sampled_at} />
+      <ReadingRows figures={figures} label="This server's readings" testId="server-overview" sampledAt={report.sampled_at} />
       {report.collector.status !== "available" && <CollectorNotice>{report.collector.status === "partial" ? "Some readings are not available." : "No readings are available."} {report.collector.reasons.join(" ")}</CollectorNotice>}
     </div>}
     {services && <ServiceInventory report={services} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}

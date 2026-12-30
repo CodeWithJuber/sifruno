@@ -86,7 +86,7 @@ async function controlsOn(page, base, accountId) {
   const count = async (...ids) => { for (const id of ids) counts[id] = await page.getByTestId(id).count(); };
   await page.goto(base + "/websites");
   await shows(page, page.getByTestId("websites-count").filter({ hasText: "website" }));
-  await count("new-website-link", "move-website-link", "static-sites-link");
+  await count("new-website-link", "move-website-link", "menu-more");
   await page.goto(base + `/websites/sites/${accountId}/settings`);
   await shows(page, "site-settings");
   await count("site-action-php", "use-current-folder", "change-state", "delete-website");
@@ -140,7 +140,7 @@ try {
   await admin.getByLabel("Password again", { exact: true }).fill(adminPassword);
   await admin.getByRole("button", { name: "Continue", exact: true }).click();
   await admin.getByTestId("setup-code").waitFor();
-  const adminSecret = (await admin.getByTestId("setup-secret").innerText()).replace(/\s+/g, "");
+  const adminSecret = (await admin.getByTestId("setup-secret").textContent()).replace(/\s+/g, "");
   await admin.getByLabel("6-digit code from the app", { exact: true }).fill(totp(adminSecret, stepNow()));
   await admin.getByRole("button", { name: "Create admin account", exact: true }).click();
   // Argon2id is slow under the VM's software emulation.
@@ -227,7 +227,7 @@ try {
   await cust.getByTestId("customer-setup-secret").waitFor();
   check("the setup page takes the secret out of the address bar", !cust.url().includes("#"));
   check("the password field asks for a new password", (await cust.locator("#customer-password").getAttribute("autocomplete")) === "new-password");
-  const customerSecret = (await cust.getByTestId("customer-setup-secret").innerText()).replace(/\s+/g, "");
+  const customerSecret = (await cust.getByTestId("customer-setup-secret").textContent()).replace(/\s+/g, "");
   await cust.screenshot({ path: join(outDir, "1440-customer-setup.png"), mask: [cust.getByTestId("customer-setup-secret")] });
   await cust.locator("#customer-password").fill(customerPassword);
   await cust.locator("#customer-code").fill(totp(customerSecret, stepNow() + 5));
@@ -318,7 +318,7 @@ try {
     await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
     await shows(cust, "snapshots-table");
     const says = await cust.getByTestId("backups-host-only").innerText();
-    check("the page says the customer can restore, and who runs a backup now", says.includes("You can restore any of these: all of it, or one file or folder.") && says.includes("can run a backup now"), says);
+    check("the page offers the customer a restore, and says who runs a backup now", await cust.getByTestId("restore-snapshot").first().isEnabled() && says.includes("can run a backup now"), says);
     check("no request to the host is offered instead", (await cust.getByTestId("ask-restore").count()) === 0);
     await restore(cust, "1440-customer-restore-dialog");
     const back = await backupsUntil(cust, siteA.account_id, "the restore ends", (b) => b.last_restore && !b.running);
@@ -356,7 +356,8 @@ try {
     const choose = async (name) => {
       await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}/backups`);
       await shows(cust, "snapshots-table");
-      await cust.getByTestId("browse-snapshot").last().click();
+      await cust.getByTestId("backup-menu").last().click();
+      await cust.getByTestId("browse-snapshot").click();
       await cust.getByTestId("backup-files-list").waitFor({ timeout: 180_000 });
       const row = cust.getByTestId("backup-file").filter({ has: cust.getByText(name, { exact: true }) });
       await row.waitFor();
@@ -480,6 +481,7 @@ try {
 
   await admin.goto(origin + "/settings#customers-php");
   await shows(admin, "customers-php-not-set");
+  await admin.getByTestId("change-customers-php").click();
   await admin.getByTestId("customers-php-suggest").click();
   check("the suggested limits are filled in, not saved", (await admin.getByTestId("customers-php-max_input_vars").inputValue()) === "10000" && (await admin.getByTestId("customers-php-status").innerText()) === "Not saved yet.");
   for (const [name, value] of [["memory_limit", ""], ["upload_max_filesize", "64m"], ["post_max_size", "32M"], ["max_execution_time", ""], ["max_input_time", ""], ["max_input_vars", "5000"]]) await admin.getByTestId(`customers-php-${name}`).fill(value);
@@ -653,7 +655,7 @@ try {
 
   console.log("## Admin: the controls the customer is not offered");
   const adminOffered = await controlsOn(admin, origin, siteA.account_id);
-  for (const name of ["new-website-link", "move-website-link", "static-sites-link", "site-action-php", "change-state", "delete-website"]) check(`the admin is offered ${name}`, adminOffered[name] > 0, String(adminOffered[name]));
+  for (const name of ["new-website-link", "move-website-link", "menu-more", "site-action-php", "change-state", "delete-website"]) check(`the admin is offered ${name}`, adminOffered[name] > 0, String(adminOffered[name]));
   check("the admin is offered Back up now, or Set up backup storage before any", adminOffered["back-up-now"] + adminOffered["go-backup-storage"] > 0, JSON.stringify(adminOffered));
   await admin.screenshot({ path: join(outDir, "1440-admin-backups.png"), fullPage: true });
   await admin.goto(origin + "/account");

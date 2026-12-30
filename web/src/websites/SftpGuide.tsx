@@ -1,14 +1,15 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/disclosure";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { addKeyStep, defaultApp, guideApps, hostIsDomain, hostKeyLine, sftpCommand, shownValue, signInNote, standardPort, troubles, unreadNote } from "@/lib/sftp-guide";
+import { addKeyStep, defaultApp, guideApps, hostIsDomain, hostKeyLine, sftpCommand, shownValue, signInNote, troubles, unreadNote } from "@/lib/sftp-guide";
 import type { AppId, ConnectionValues, GuideApp, Part, ValueName } from "@/lib/sftp-guide";
 import type { WebsiteSftp } from "@/lib/ssh-keys";
 import { hostLabel } from "@/lib/your-host";
 
-// The SFTP guide under a website's SFTP access: the steps to find or make a
+// The SFTP guide in a website's SFTP access, closed until asked for: the steps to find or make a
 // key, add its public half here and connect, for the app the person picks,
 // with the website's own values in each step. The choice of app lives in
 // this page only; nothing is stored. The words and steps are in
@@ -33,31 +34,20 @@ export interface SftpGuideProps {
 }
 
 export function SftpGuide({ sftp, domain, failedStatus, changeable, restricted, hostName }: SftpGuideProps) {
-  const ids = useId();
   const [app, setApp] = useState<AppId>(defaultApp);
   const values: ConnectionValues | undefined = sftp && { host: sftp.host, port: sftp.port, username: sftp.username, folder: sftp.folder };
   const host = hostLabel(hostName);
   const addStep = addKeyStep({ keys: sftp?.keys.length, maxKeys: sftp?.max_keys, state: sftp?.state, changeable, restricted, host });
   const note = signInNote({ state: sftp?.state });
-  const port = sftp?.port ?? standardPort;
   const list = troubles({ restricted, host, hostIsDomain: hostIsDomain(sftp?.host, domain) });
   const render = (step: Part[]) => <Step step={step} values={values} />;
 
-  return <div className="flex min-w-0 flex-col gap-4 border-t border-border pt-4" data-testid="sftp-guide" aria-labelledby={`${ids}-heading`} role="group">
-    <div className="flex flex-col gap-1">
-      <h3 id={`${ids}-heading`}>Connect with an SFTP app</h3>
-      <p className="text-sm text-muted-foreground">SFTP signs in with an SSH key, never with a password. You use a key on your own computer (or make one), add its public half to this website, and tell your app where the private half is.</p>
-    </div>
-    {!sftp && <p className="text-sm text-foreground" data-testid="sftp-guide-unread">
+  // Closed until asked for: most visits are not to set up an app.
+  return <Disclosure label="How to connect with an SFTP app" bodyClassName="max-w-none gap-4 text-foreground" testId="sftp-guide">
+    {!sftp && <p data-testid="sftp-guide-unread">
       {failedStatus !== undefined ? unreadNote(failedStatus) : "The steps fill in this website's own values once SFTP access has loaded."}
     </p>}
-    {note && <p className="text-sm text-foreground" data-testid="sftp-guide-signin">{note}</p>}
-    <p className="text-sm text-muted-foreground" data-testid="sftp-port">
-      Port: SFTP uses the server's SSH port, usually <span className="tabular-nums" translate="no">{port}</span>. The panel cannot see whether this server moved it. {restricted
-        ? <>If the connection is refused or times out, ask <bdi>{host}</bdi> which port to use.</>
-        : "If SSH was moved to another port on this server, give that one instead."}
-    </p>
-
+    {note && <p data-testid="sftp-guide-signin">{note}</p>}
     <Tabs value={app} onValueChange={(next) => setApp(next as AppId)} className="min-w-0 gap-3">
       <TabsList aria-label="Your SFTP app" className="grid w-full grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto @md:grid-cols-4" data-testid="sftp-guide-apps">
         {guideApps.map((item) => <TabsTrigger key={item.id} value={item.id} className="h-8 pointer-coarse:min-h-11" data-testid={`sftp-guide-tab-${item.id}`}>{item.name}</TabsTrigger>)}
@@ -67,26 +57,21 @@ export function SftpGuide({ sftp, domain, failedStatus, changeable, restricted, 
       </TabsContent>)}
     </Tabs>
 
-    <details className="text-sm" data-testid="sftp-guide-troubles">
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">If it does not connect</summary>
-      <div className="mt-3 flex flex-col gap-4">
-        {list.map((trouble) => <div key={trouble.id} className="flex flex-col gap-1" data-testid={`sftp-trouble-${trouble.id}`}>
-          <h4 className="text-sm font-semibold text-foreground">{trouble.title}</h4>
-          {trouble.steps.map((step, index) => <p key={index} className="text-muted-foreground">{render(step)}</p>)}
-        </div>)}
-        {restricted && <p className="text-muted-foreground" data-testid="sftp-guide-still">Still stuck? Send <bdi>{host}</bdi> the exact message your app shows, and the time you tried.</p>}
-      </div>
-    </details>
-  </div>;
+    <Disclosure label="If it does not connect" bodyClassName="gap-4" testId="sftp-guide-troubles">
+      {list.map((trouble) => <div key={trouble.id} className="flex flex-col gap-1" data-testid={`sftp-trouble-${trouble.id}`}>
+        <h4 className="text-sm font-semibold text-foreground">{trouble.title}</h4>
+        {trouble.steps.map((step, index) => <p key={index}>{render(step)}</p>)}
+      </div>)}
+      {restricted && <p data-testid="sftp-guide-still">Still stuck? Send <bdi>{host}</bdi> the exact message your app shows, and the time you tried.</p>}
+    </Disclosure>
+  </Disclosure>;
 }
 
 function AppSteps({ app, render, addStep }: { app: GuideApp; render: (step: Part[]) => ReactNode; addStep: Part[] }) {
   return <div className="flex min-w-0 flex-col gap-4">
-    <p className="text-muted-foreground">{app.name} runs on {app.systems}.</p>
     <ol className="flex min-w-0 flex-col gap-4">
       <Section number={1} title="Use the key you have, or make one" testId="sftp-guide-key">
         <ol className="flex list-decimal flex-col gap-2 ps-5 marker:text-muted-foreground">{app.key.map((step, index) => <li key={index}>{render(step)}</li>)}</ol>
-        <p className="text-muted-foreground">The server takes ed25519, ECDSA and RSA keys of 2,048 to 4,096 bits.</p>
       </Section>
       <Section number={2} title="Add its public half to this website" testId="sftp-guide-add">
         {app.publicHalf.map((step, index) => <p key={index}>{render(step)}</p>)}

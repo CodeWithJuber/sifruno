@@ -224,7 +224,7 @@ func TestWebsiteMailArrivalRefusals(t *testing.T) {
 	b.email.Available = true
 	c.refused(look(), 409, "", "Email is not on for this website.", "turn email on")
 	b.email, b.err = hosted, hostaccounts.ErrUnavailable
-	c.refused(look(), 503, "", "The mail server or the account service did not answer.", "press Try again")
+	c.refused(look(), 503, "", "The mail server or the Panel helper did not answer.", "press Try again")
 	b.err = nil
 	customer, _ := customerSession(t, f, cookie, csrf, "alice", loopback(f), site.AccountID)
 	if w := websiteRequest(f.handler, "GET", sitePath(site, "email/move/arrival"), nil, customer, ""); w.Code != 403 {

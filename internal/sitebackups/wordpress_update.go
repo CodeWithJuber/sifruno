@@ -17,7 +17,7 @@ import (
 
 // ErrNoWordPressUpdate means the account service has no WordPress update:
 // a broker older than the panel.
-var ErrNoWordPressUpdate = errors.New("the account service cannot update WordPress")
+var ErrNoWordPressUpdate = errors.New("the Panel helper cannot update WordPress")
 
 // WordPressParts names what a WordPress update changes: core, and plugins
 // and themes by their folder names (hostaccounts.UpdateWordPressInput).
@@ -257,10 +257,10 @@ func explainUpdate(err error) (message, step, detail string) {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return "The website was busy or changed since the page was loaded, so nothing was updated. Reload the page and try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return "The account service refused the update as invalid, so nothing was updated. Reload the page and check for updates again.", "", "account service: " + err.Error()
+		return "The Panel helper refused the update as invalid, so nothing was updated. Reload the page and check for updates again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrUnavailable):
-		return "The account service could not run WP-CLI with this website's PHP, so nothing was updated. Run the installer again, then try again.", "", "account service: " + err.Error()
+		return "The Panel helper could not run WP-CLI with this website's PHP, so nothing was updated. Run the installer again, then try again.", "", "account service: " + err.Error()
 	default:
-		return "The account service did not answer, so the panel cannot tell how far the update got. Open the website to check it, and restore the backup taken just before the update if it does not work.", "", technical(err.Error())
+		return "The Panel helper did not answer, so the panel cannot tell how far the update got. Open the website to check it, and restore the backup taken just before the update if it does not work.", "", technical(err.Error())
 	}
 }

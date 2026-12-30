@@ -41,8 +41,8 @@ type UpdatesReport struct {
 	UpdateAvailable bool            `json:"update_available" doc:"The latest release is one the update installs and is newer than this panel. Always false for a development build or an unknown version: its commit cannot be ordered against a release tag offline, so no release is called an update for it."`
 	// ReleaseInstallable is the separate signal for a development build.
 	ReleaseInstallable bool       `json:"release_installable" doc:"A release can replace this development build: the install is a development build or unknown, and the latest release is one the update installs. This is not an update, because the release may be older than this build; installing it needs replace_development_build: true in the POST."`
-	CanUpdate          bool       `json:"can_update" doc:"This panel can start an update: the account service runs here."`
-	Run                *UpdateRun `json:"run" doc:"The running or last update on this server; null when none has run or the account service did not answer (run_problem says which)."`
+	CanUpdate          bool       `json:"can_update" doc:"This panel can start an update: the Panel helper runs here."`
+	Run                *UpdateRun `json:"run" doc:"The running or last update on this server; null when none has run or the Panel helper did not answer (run_problem says which)."`
 	RunProblem         string     `json:"run_problem,omitempty" doc:"Why the state of the update could not be read, when it could not."`
 }
 
@@ -84,7 +84,7 @@ func registerUpdates(a huma.API, o Options) {
 
 	huma.Register(a, huma.Operation{OperationID: "start-update", Method: http.MethodPost, Path: updatesPath, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Update Sifruno to the latest release",
-		Description: "Admins only, with Origin and the CSRF header. Takes exactly the latest release's tag, which must be newer than this panel (409 otherwise). A server that runs a development build or an unknown version is never told a release is an update, so it answers 409 unless the request says replace_development_build: true, which installs the release even though it may be older than the build. The account service starts the updater in a systemd unit of its own and answers once it runs; the update then downloads the release, checks it and runs its install.sh, which restarts the panel: it does not answer for a minute or two. One update runs at a time (409)."},
+		Description: "Admins only, with Origin and the CSRF header. Takes exactly the latest release's tag, which must be newer than this panel (409 otherwise). A server that runs a development build or an unknown version is never told a release is an update, so it answers 409 unless the request says replace_development_build: true, which installs the release even though it may be older than the build. The Panel helper starts the updater in a systemd unit of its own and answers once it runs; the update then downloads the release, checks it and runs its install.sh, which restarts the panel: it does not answer for a minute or two. One update runs at a time (409)."},
 		func(ctx context.Context, in *updateStartInput) (*updatesOutput, error) {
 			tag := in.Body.Tag
 			service, ok := o.Accounts.(hostaccounts.UpdateService)
@@ -120,11 +120,11 @@ func registerUpdates(a huma.API, o Options) {
 			case errors.Is(err, hostaccounts.ErrConflict):
 				return nil, huma.Error409Conflict("An update is already running on this server, and one runs at a time, so nothing else was started. Wait for it to finish; this page shows how it went.", errors.New("account service: "+err.Error()))
 			case errors.Is(err, hostaccounts.ErrUpdateNotNewer):
-				return nil, huma.Error409Conflict("The account service runs a release that is not older than "+tag+", so nothing was started. Reload the page: the panel may be about to restart on it.", errors.New("account service: "+err.Error()))
+				return nil, huma.Error409Conflict("The Panel helper runs a release that is not older than "+tag+", so nothing was started. Reload the page: the panel may be about to restart on it.", errors.New("account service: "+err.Error()))
 			case errors.Is(err, hostaccounts.ErrInvalid):
-				return nil, huma.Error422UnprocessableEntity("The account service refused to start the update, so nothing was started. Update from the command line as docs/installation.md describes (Update Sifruno).", errors.New("account service: "+err.Error()))
+				return nil, huma.Error422UnprocessableEntity("The Panel helper refused to start the update, so nothing was started. Update from the command line as docs/installation.md describes (Update Sifruno).", errors.New("account service: "+err.Error()))
 			case err != nil:
-				return nil, huma.Error503ServiceUnavailable("The account service did not answer, so the panel cannot tell whether the update started. Reload this page in a minute to see.", errors.New("account service: "+err.Error()))
+				return nil, huma.Error503ServiceUnavailable("The Panel helper did not answer, so the panel cannot tell whether the update started. Reload this page in a minute to see.", errors.New("account service: "+err.Error()))
 			}
 			return &updatesOutput{Body: updatesReport(ctx, o, false)}, nil
 		})
@@ -153,8 +153,8 @@ func newer(tag string, installed version.Info) bool {
 // noAccountService is why a panel without the account service has no
 // Update now; cannotUpdate is its answer to one.
 const (
-	noAccountService = "The panel does not run with the account service here, so it cannot update the server or read an update's state."
-	cannotUpdate     = "This panel cannot update the server: it does not run with the account service here. Update from the command line as docs/installation.md describes (Update Sifruno)."
+	noAccountService = "The panel does not run with the Panel helper here, so it cannot update the server or read an update's state."
+	cannotUpdate     = "This panel cannot update the server: it does not run with the Panel helper here. Update from the command line as docs/installation.md describes (Update Sifruno)."
 )
 
 // brokerNotConfigured reports a panel started without --accounts-socket.
@@ -187,7 +187,7 @@ func updatesReport(ctx context.Context, o Options, refresh bool) UpdatesReport {
 		out.CanUpdate = false
 		out.RunProblem = noAccountService
 	case err != nil:
-		out.RunProblem = "The account service did not answer, so the state of an update could not be read: " + strings.TrimPrefix(err.Error(), "hostaccounts: ") + "."
+		out.RunProblem = "The Panel helper did not answer, so the state of an update could not be read: " + strings.TrimPrefix(err.Error(), "hostaccounts: ") + "."
 	case status.State != "none":
 		out.Run = &UpdateRun{State: status.State, Tag: status.Tag, StartedAt: status.StartedAt, FinishedAt: status.FinishedAt, ExitStatus: status.ExitStatus, Log: status.Log}
 	}

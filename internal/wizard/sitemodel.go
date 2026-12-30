@@ -83,7 +83,7 @@ func sourceName(m hostaccounts.Migration) string {
 func (j *run) renamedTaken(ctx context.Context, w *hostaccounts.ArchiveWordPress, account string) *stepError {
 	accounts, err := j.runner.accounts.List(ctx)
 	if err != nil {
-		return &stepError{why: "The account service is not answering, so the database's new name could not be checked. Nothing was created here.", next: "Check that it is running, then move the website again.", technical: j.technical(err)}
+		return &stepError{why: "The Panel helper is not answering, so the database's new name could not be checked. Nothing was created here.", next: "Check that it is running, then move the website again.", technical: j.technical(err)}
 	}
 	for _, name := range []string{w.Database, w.User} {
 		for _, a := range accounts {

@@ -180,7 +180,7 @@ export const trashWords = {
 } as const;
 
 const mailServer = "Check the stalwart service on this server (systemctl status stalwart).";
-const accountLog = "The account service's log on this server says more (journalctl -u sifruno-broker).";
+const accountLog = "The Panel helper's log on this server says more (journalctl -u sifruno-broker).";
 
 // Why a copy stopped, or cannot go on now, and what to do about it. The words
 // are the account service's (internal/hostaccounts/mailcopy.go) and the
@@ -197,7 +197,7 @@ export function copyCause(problem: string, first?: LookFirst, file = false, reac
   }
   switch (problem) {
     case "": case "asked": return { why: "The copy was stopped.", next: "" };
-    case "interrupted": return { why: "The account service on this server was restarted in the middle.", next: "" };
+    case "interrupted": return { why: "The Panel helper on this server was restarted in the middle.", next: "" };
     case "connection_ended": return { why: "The connection to the old server ended in the middle.", next: "" };
     case "old_server": return { why: "The old server does not answer, or refused.", next: "Check that it is on, that SSH to it works, and that root there still has Sifruno's key." };
     case "old_mailbox": return { why: "Sifruno found no mail folder for this mailbox on the old server.", next: first
@@ -216,8 +216,8 @@ export function copyCause(problem: string, first?: LookFirst, file = false, reac
     case "email_off": return { why: "Email was turned off, or the website suspended, in the middle.", next: "" };
     case "busy": return { why: "An earlier copy on this server has not ended yet.", next: accountLog };
     case "changing": return { why: "The website is busy with another change.", next: accountLog };
-    case "no_answer": return { why: "The account service on this server does not answer.", next: "Check it (systemctl status sifruno-broker)." };
-    case "old_service": return { why: "The account service on this server is older than this panel and cannot copy mail yet.", next: "Restart it as root (systemctl restart sifruno-broker). If that does not help, update Sifruno." };
+    case "no_answer": return { why: "The Panel helper on this server does not answer.", next: "Check it (systemctl status sifruno-broker)." };
+    case "old_service": return { why: "The Panel helper on this server is older than this panel and cannot copy mail yet.", next: "Restart it as root (systemctl restart sifruno-broker). If that does not help, update Sifruno." };
     case "mailbox_gone": return { why: "The mailbox was deleted here in the middle.", next: "Reload the page to see which mailboxes are still here." };
     case "failed": return { why: "The copy broke off on this server.", next: accountLog };
     case "recovery": return { why: "A change to this website was cut off, and its account has to be repaired first.", next: accountLog };
@@ -316,7 +316,7 @@ export const doubledWords = (copy: MailCopy | undefined): string => !copy?.doubl
 export interface JobWords { words: string; next: string; wait: "" | "info" | "warning" }
 export function jobWords(job: CopyJob, file?: boolean): JobWords {
   if (job.stopping) return job.problem
-    ? { words: "Stop was pressed, and the account service on this server has not confirmed it yet. Sifruno asks it again until it does.", next: copyCause(job.problem).next, wait: "warning" }
+    ? { words: "Stop was pressed, and the Panel helper on this server has not confirmed it yet. Sifruno asks it again until it does.", next: copyCause(job.problem).next, wait: "warning" }
     : { words: "The copy is stopping: the last messages are on their way.", next: "", wait: "" };
   const { why, next } = copyCause(job.problem);
   switch (job.waiting) {

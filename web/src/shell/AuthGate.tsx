@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Check, Copy, ExternalLink, FingerprintPattern, KeyRound, LoaderCircle, LogIn, ShieldCheck } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { AuthenticatorQr } from "@/components/qr-code";
-import { AuthError, beginPasskeyLogin, beginSetup, finishPasskeyLogin, finishSetup, groupedSecret, onThisServer, passkeyLoginStatus, signInAdmin, signInWithKey } from "@/lib/auth-api";
+import { AddToApp } from "@/components/qr-code";
+import { ShowSecret } from "@/components/show-secret";
+import { AuthError, beginPasskeyLogin, beginSetup, finishPasskeyLogin, finishSetup, onThisServer, passkeyLoginStatus, signInAdmin, signInWithKey } from "@/lib/auth-api";
 import type { AuthSession, PasskeyStatus, SetupSecret } from "@/lib/auth-api";
 import { credentialJSON, passkeyBrowserProblem, passkeySupport, requestOptions, signalUnknown } from "@/lib/passkey";
 import type { PasskeySupport } from "@/lib/passkey";
@@ -45,7 +46,7 @@ function Problem({ error, what, next }: { error?: Failure; what: string; next: s
   if (!error) return null;
   const step = error.code === "rate_limited" ? "Wait a minute, then try again."
     : error.code === "connection_failed" ? "Check that this computer is online, then try again." : next;
-  return <div ref={box} tabIndex={-1} className="mt-4 outline-none"><ProblemAlert problem={{ what, why: error.why, next: step, technical: error.technical, status: 0 }} testId="auth-problem" /></div>;
+  return <div ref={box} tabIndex={-1} className="outline-none"><ProblemAlert problem={{ what, why: error.why, next: step, technical: error.technical, status: 0 }} testId="auth-problem" /></div>;
 }
 
 // The form-wide refusals: the rest belong to a field.
@@ -153,10 +154,9 @@ function Busy({ busy, label, children }: { busy: boolean; label: string; childre
   return busy ? <><LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />{label}</> : <>{children}</>;
 }
 
-function Heading({ id, icon, title, children }: { id: string; icon: ReactNode; title: string; children?: ReactNode }) {
-  return <div className="mb-6 flex gap-3">
-    <span className="mt-1 text-primary [&_svg]:size-5" aria-hidden="true">{icon}</span>
-    <div><h2 id={id}>{title}</h2>{children && <div className="mt-1 text-sm text-muted-foreground">{children}</div>}</div>
+function Heading({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
+  return <div className="mb-6">
+    <h2 id={id}>{title}</h2>{children && <div className="mt-1 text-sm text-muted-foreground">{children}</div>}
   </div>;
 }
 
@@ -167,7 +167,7 @@ function CopyText({ text, label, testId, primary = false, children }: { text: st
     try { await navigator.clipboard.writeText(text); setState("copied"); } catch { setState("failed"); }
   };
   return <span className="inline-flex flex-wrap items-center gap-2">
-    <Button type="button" variant={primary ? "default" : "outline"} size="sm" onClick={() => void copy()} data-testid={testId}>{state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}{state === "copied" ? "Copied" : label}</Button>
+    <Button type="button" variant={primary ? "default" : "outline"} size="sm" onClick={() => void copy()} data-testid={testId}>{state === "copied" ? "Copied" : label}</Button>
     {children}
     <span aria-live="polite" className="text-xs text-muted-foreground">{state === "failed" ? "Copying did not work here. Select the text and copy it." : ""}</span>
   </span>;
@@ -192,16 +192,16 @@ function KeyForm({ intro, submit: label, onSession }: { intro: ReactNode; submit
     {intro}
     <FieldGroup>
       <Field data-invalid={checks.errors.key ? true : undefined}><FieldLabel htmlFor="access-key">Access key</FieldLabel>
-        <FieldDescription id="access-key-hint" className="flex flex-col gap-2">Show it on the server and paste it here. Keep it to yourself.
+        <FieldDescription id="access-key-hint" className="flex flex-col gap-2">Run this on the server, then paste what it prints. Keep it to yourself.
           <Command text={command} />
           <CopyText text={command} label="Copy command" />
         </FieldDescription>
         <Input {...checks.bind("key", "access-key-hint")} name="access-key" type="password" autoComplete="off" spellCheck={false} translate="no" value={key} onChange={(e) => { setKey(e.target.value); checks.edited("key"); }} />
         <FieldProblem id="access-key" message={checks.errors.key} />
       </Field>
-      <Button type="submit" disabled={busy}><Busy busy={busy} label="Checking…"><KeyRound aria-hidden="true" />{label}</Busy></Button>
+      <Problem error={error} what="The access key was not accepted" next="Run the command again, then copy and paste all of the key." />
+      <Button type="submit" disabled={busy}><Busy busy={busy} label="Checking…">{label}</Busy></Button>
     </FieldGroup>
-    <Problem error={error} what="The access key was not accepted" next="Show the key again with the command above, copy all of it, and paste it here." />
   </form>;
 }
 
@@ -210,10 +210,10 @@ function KeyForm({ intro, submit: label, onSession }: { intro: ReactNode; submit
 function SetupOnServer() {
   const tunnel = `ssh -L 8080:127.0.0.1:8080 root@${location.hostname}`;
   return <section className={panel} aria-labelledby="setup-remote-title" data-testid="setup-on-server">
-    <Heading id="setup-remote-title" icon={<ShieldCheck />} title="Set up the panel on the server">Setup needs the server's access key, so it opens through the server itself.</Heading>
+    <Heading id="setup-remote-title" title="Set up the panel on the server">Setup works only through the server itself.</Heading>
     <ol className="flex list-decimal flex-col gap-3 ps-5 text-sm text-foreground marker:text-muted-foreground">
-      <li className="flex flex-col gap-2">On your computer, open a tunnel to the server:<Command text={tunnel} /><CopyText text={tunnel} label="Copy command" testId="copy-tunnel" primary /></li>
-      <li>Open <a className="font-medium text-primary underline underline-offset-4" href="http://localhost:8080/" translate="no">http://localhost:8080</a> and follow the steps there.</li>
+      <li><div className="flex flex-col gap-2">On your computer, run:<Command text={tunnel} /><CopyText text={tunnel} label="Copy command" testId="copy-tunnel" primary /></div></li>
+      <li>Open <a className="font-medium text-primary underline underline-offset-4" href="http://localhost:8080/" translate="no">http://localhost:8080</a> and finish the setup.</li>
       <li>Then sign in here.</li>
     </ol>
   </section>;
@@ -303,13 +303,10 @@ function PasskeyNote({ status, support }: { status?: PasskeyStatus; support?: Pa
   const detail = !status.available ? status.detail : !support.supported ? "This browser cannot use passkeys. Sign in with your password and code, or use another browser." : "";
   if (!detail) return null;
   const elsewhere = status.address && status.address !== location.origin ? status.address : "";
-  return <Alert variant="info" className="mt-4" data-testid="passkey-note">
-    <FingerprintPattern aria-hidden="true" />
-    <AlertDescription className="flex flex-col gap-1 text-foreground">
-      <span>{detail}</span>
-      {elsewhere && <a className="font-medium text-primary underline underline-offset-4 wrap-anywhere" href={elsewhere} translate="no">{elsewhere}</a>}
-    </AlertDescription>
-  </Alert>;
+  return <div className="mt-4 flex flex-col gap-1 text-sm text-muted-foreground" data-testid="passkey-note">
+    <span>{detail}</span>
+    {elsewhere && <a className="font-medium text-primary underline underline-offset-4 wrap-anywhere" href={elsewhere} translate="no">{elsewhere}</a>}
+  </div>;
 }
 
 function SignIn({ onSession }: { onSession: Props["onSession"] }) {
@@ -338,11 +335,11 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
     void run(async () => { const s = await signInAdmin(username.trim(), password, code, remember); setPassword(""); setCode(""); onSession(s, false); });
   };
   if (useKey) return <section className={panel} aria-labelledby="sign-in-title">
-    <KeyForm submit="Sign in" onSession={(s) => onSession(s, false)} intro={<Heading id="sign-in-title" icon={<KeyRound />} title="Sign in with the access key">For work on the server itself, for example when the authenticator app is lost.</Heading>} />
+    <KeyForm submit="Sign in" onSession={(s) => onSession(s, false)} intro={<Heading id="sign-in-title" title="Sign in with the access key" />} />
     <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(false)}>Back to username and password</Button>
   </section>;
   return <section className={panel} aria-labelledby="sign-in-title" data-testid="admin-sign-in">
-    <Heading id="sign-in-title" icon={<LogIn />} title="Sign in" />
+    <Heading id="sign-in-title" title="Sign in" />
     <form onSubmit={submit} noValidate>
       <FieldGroup>
         {/* "webauthn" lets the browser offer this panel's passkeys in the field's autofill. */}
@@ -350,12 +347,12 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
           <Input {...checks.bind("username")} name="username" autoComplete={passkey.autofill ? "username webauthn" : "username"} autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" enterKeyHint="next" value={username} onChange={(e) => { setUsername(e.target.value); checks.edited("username"); }}
             autoFocus={pointer} data-testid="sign-in-username" />
           <FieldProblem id="sign-in-username" message={checks.errors.username} /></Field>
-        {/* The show toggle sits beside the label but comes after the field in
-            the page, so Tab goes from the field to the toggle. */}
-        <Field data-invalid={checks.errors.phrase ? true : undefined} className="grid grid-cols-[1fr_auto] items-center *:data-[slot=field-error]:col-span-2 *:data-[slot=input]:col-span-2">
+        <Field data-invalid={checks.errors.phrase ? true : undefined}>
           <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
-          <Input {...checks.bind("phrase")} name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" enterKeyHint="next" value={password} onChange={(e) => { setPassword(e.target.value); checks.edited("phrase"); }} />
-          <Button type="button" variant="link" size="sm" className="col-start-2 row-start-1 h-auto justify-self-end px-0" aria-controls="sign-in-password" aria-pressed={showPassword} onClick={() => setShowPassword((v) => !v)}>{showPassword ? "Hide" : "Show"} password</Button>
+          <div className="flex gap-2">
+            <Input {...checks.bind("phrase")} name="password" type={showPassword ? "text" : "password"} className="min-w-0 flex-1" autoComplete="current-password" enterKeyHint="next" value={password} onChange={(e) => { setPassword(e.target.value); checks.edited("phrase"); }} />
+            <ShowSecret shown={showPassword} onToggle={setShowPassword} controls="sign-in-password" />
+          </div>
           <FieldProblem id="sign-in-password" message={checks.errors.phrase} /></Field>
         <Field data-invalid={checks.errors.code ? true : undefined}><FieldLabel htmlFor="sign-in-code">6-digit code</FieldLabel>
           <Input {...checks.bind("code")} name="one-time-code" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} translate="no" enterKeyHint="done" maxLength={6} value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); checks.edited("code"); }} />
@@ -368,22 +365,25 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
           </FieldContent>
           <Switch id="sign-in-remember" checked={remember} onCheckedChange={(on) => setRemember(on)} aria-describedby="sign-in-remember-hint" data-testid="sign-in-remember" />
         </Field>
-        <Button type="submit" disabled={busy || passkey.busy}><Busy busy={busy} label="Signing in…"><LogIn aria-hidden="true" />Sign in</Busy></Button>
+        {/* Above the button, where the eye is. */}
+        <Problem error={error} what="You are not signed in" next="Check them, then enter the newest code from your app." />
+        <Button type="submit" disabled={busy || passkey.busy}><Busy busy={busy} label="Signing in…">Sign in</Busy></Button>
       </FieldGroup>
     </form>
     {passkey.usable && <div className="mt-4 flex flex-col gap-3">
       <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden="true"><span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" /></div>
       <Button type="button" variant="outline" disabled={busy || passkey.busy} onClick={passkey.signIn} data-testid="passkey-sign-in">
-        <Busy busy={passkey.busy} label="Waiting for your passkey…"><FingerprintPattern aria-hidden="true" />Sign in with a passkey</Busy>
+        <Busy busy={passkey.busy} label="Waiting for your passkey…">Sign in with a passkey</Busy>
       </Button>
     </div>}
     <PasskeyNote status={passkey.status} support={passkey.support} />
-    <Problem error={error} what="You are not signed in" next="Check your username and password, enter the newest code from your authenticator app, then sign in again." />
     {!error && passkey.error && <div className="mt-4"><ProblemAlert problem={{ what: "Passkey sign-in did not work", why: passkey.error, next: "Try the passkey again, or sign in with your username, password and code.", technical: "", status: 0 }} testId="passkey-problem" /></div>}
     {/* The same words whoever is typing, so they say nothing about which
         usernames exist. An admin's way back is under Troubleshooting in
         docs/installation.md. */}
-    <p className="mt-4 text-sm text-muted-foreground" data-testid="sign-in-lost">Lost your password or phone? Ask your host for a new setup link. If you run this server, its access key signs you in on the server itself, and the installation guide says how to set up the admin again with panelctl admin reset.</p>
+    <Disclosure label="Lost your password or phone?" className="mt-4">
+      <p className="m-0 text-muted-foreground" data-testid="sign-in-lost">Ask your host for a new setup link. If you run this server, its access key signs you in on the server itself, and the installation guide says how to set up the admin again with panelctl admin reset.</p>
+    </Disclosure>
     {onThisServer() && <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(true)}>Sign in with the server's access key instead</Button>}
   </section>;
 }
@@ -406,7 +406,7 @@ function Setup({ keySession, onSession }: { keySession: AuthSession | null; onSe
   const hintId = useId();
 
   if (!keySession) return <section className={panel} aria-labelledby="setup-title" data-testid="setup-key">
-    <KeyForm submit="Continue" onSession={(s) => onSession(s, false)} intro={<Heading id="setup-title" icon={<ShieldCheck />} title="Set up the panel">Step 1 of 3: prove you control this server with its access key.</Heading>} />
+    <KeyForm submit="Continue" onSession={(s) => onSession(s, false)} intro={<Heading id="setup-title" title="Set up the panel">Step 1 of 3</Heading>} />
   </section>;
 
   const chooseAccount = (e: FormEvent) => {
@@ -427,7 +427,7 @@ function Setup({ keySession, onSession }: { keySession: AuthSession | null; onSe
   };
 
   if (!secret) return <section className={panel} aria-labelledby="setup-title" data-testid="setup-account">
-    <Heading id="setup-title" icon={<ShieldCheck />} title="Choose your admin login">Step 2 of 3.</Heading>
+    <Heading id="setup-title" title="Choose your admin login">Step 2 of 3</Heading>
     <form onSubmit={chooseAccount} noValidate>
       <FieldGroup>
         <Field data-invalid={account.errors.username ? true : undefined}><FieldLabel htmlFor="setup-username">Username</FieldLabel>
@@ -441,36 +441,24 @@ function Setup({ keySession, onSession }: { keySession: AuthSession | null; onSe
         <Field data-invalid={account.errors.confirm ? true : undefined}><FieldLabel htmlFor="setup-confirm">Password again</FieldLabel>
           <Input {...account.bind("confirm")} name="confirm-password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => { setConfirm(e.target.value); account.edited("confirm"); }} />
           <FieldProblem id="setup-confirm" message={account.errors.confirm} /></Field>
+        <Problem error={error} what="The login was not saved" next="Check the username and password against the hints, then press Continue." />
         <Button type="submit" disabled={busy}><Busy busy={busy} label="Preparing…">Continue</Busy></Button>
       </FieldGroup>
     </form>
-    <Problem error={error} what="The login was not saved" next="Check the username and password against the hints above, then press Continue again." />
   </section>;
 
   return <section className={panel} aria-labelledby="setup-title" data-testid="setup-code">
-    <Heading id="setup-title" icon={<ShieldCheck />} title="Connect your authenticator app">Step 3 of 3: scan the code, then type the 6 digits the app shows.</Heading>
-    <div className="mb-6 flex flex-wrap items-start gap-4 rounded-lg border border-border bg-muted p-4">
-      <AuthenticatorQr uri={secret.otpauth_uri} username={username.trim()} testId="setup-qr" />
-      <div className="flex min-w-0 flex-1 basis-48 flex-col gap-3">
-        <div>
-          <div className="text-xs text-muted-foreground">Or type this key for <span translate="no">{username.trim()}</span></div>
-          <code className="mt-1 block font-mono text-base tracking-wider break-all" data-testid="setup-secret" translate="no">{groupedSecret(secret.secret)}</code>
-        </div>
-        <CopyText text={secret.secret} label="Copy key">
-          <a className={buttonVariants({ variant: "outline", size: "sm" })} href={secret.otpauth_uri}><ExternalLink aria-hidden="true" />Open in authenticator app</a>
-        </CopyText>
-      </div>
-      <div className="basis-full text-xs text-muted-foreground">Shown only now. Do not share it, photograph it or save it in a note.</div>
-    </div>
+    <Heading id="setup-title" title="Connect your authenticator app">Step 3 of 3</Heading>
+    <div className="mb-6"><AddToApp entry={secret} username={username.trim()} qrTestId="setup-qr" keyTestId="setup-secret" /></div>
     <form onSubmit={create} noValidate>
       <FieldGroup>
         <Field data-invalid={codeCheck.errors.code ? true : undefined}><FieldLabel htmlFor="setup-code">6-digit code from the app</FieldLabel>
-          <Input {...codeCheck.bind("code")} name="one-time-code" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} translate="no" maxLength={6} value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); codeCheck.edited("code"); }} />
+          <Input {...codeCheck.bind("code")} name="one-time-code" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} translate="no" maxLength={6} className="font-mono tracking-widest" value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); codeCheck.edited("code"); }} />
           <FieldProblem id="setup-code" message={codeCheck.errors.code} /></Field>
-        <Button type="submit" disabled={busy}><Busy busy={busy} label="Creating…"><ShieldCheck aria-hidden="true" />Create admin account</Busy></Button>
+        <Problem error={error} what="The admin account was not created" next="Enter the newest code your app shows. If codes keep failing, check that the phone's clock is set automatically." />
+        <Button type="submit" disabled={busy}><Busy busy={busy} label="Creating…">Create admin account</Busy></Button>
       </FieldGroup>
     </form>
-    <Problem error={error} what="The admin account was not created" next="Enter the newest code your app shows. If codes keep failing, check that the phone's clock is set automatically." />
     <Button variant="link" className="mt-3 px-0" onClick={() => { setSecret(undefined); setCode(""); }}>Back to choose your login</Button>
   </section>;
 }

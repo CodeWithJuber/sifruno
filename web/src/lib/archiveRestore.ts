@@ -17,7 +17,7 @@ function current(input: Input) {
 }
 async function transfer(input: Input, preview?: ArchiveRestorePreview): Promise<unknown> {
   current(input);
-  if (!/^[a-f0-9]{32}$/.test(input.site.id) || !Number.isSafeInteger(input.site.revision) || input.site.revision < 1 || !input.csrf || !input.archive || input.archive.size < 1 || input.archive.size > 34 << 20) throw new SiteApiError(422, "invalid_request", "Choose a static site ZIP made by Sifruno, up to 34 MiB, and an available website.");
+  if (!/^[a-f0-9]{32}$/.test(input.site.id) || !Number.isSafeInteger(input.site.revision) || input.site.revision < 1 || !input.csrf || !input.archive || input.archive.size < 1 || input.archive.size > 34 << 20) throw new SiteApiError(422, "invalid_request", "Choose a static site ZIP made by Sifruno, up to 34 MB, and an available website.");
   if (preview && (!validArchiveRestorePreview(preview) || preview.site_id !== input.site.id || preview.current_revision !== input.site.revision || input.site.revision >= Number.MAX_SAFE_INTEGER)) throw new SiteApiError(0, "invalid_preview", "Review a fresh preview before replacing files.");
   const form = new FormData();
   form.append("archive", input.archive.slice(0, input.archive.size, "application/zip"), input.archive.name || "site.zip");
@@ -47,6 +47,6 @@ export async function previewArchiveRestore(input: Input): Promise<ArchiveRestor
 }
 export async function confirmArchiveRestore(input: Input & { preview: ArchiveRestorePreview }): Promise<Site> {
   const value = await transfer(input, input.preview), before = input.site;
-  if (!validSite(value) || value.id !== before.id || value.revision !== before.revision + 1 || value.name !== before.name || value.domain !== before.domain || value.state !== before.state || value.preview_host !== before.preview_host || value.created_at !== before.created_at) throw new SiteApiError(0, "invalid_response", "The restore did not confirm preserved website identity and the next revision. Refresh records before trying again.");
+  if (!validSite(value) || value.id !== before.id || value.revision !== before.revision + 1 || value.name !== before.name || value.domain !== before.domain || value.state !== before.state || value.preview_host !== before.preview_host || value.created_at !== before.created_at) throw new SiteApiError(0, "invalid_response", "The restore did not confirm preserved website identity and the next revision. Press Refresh before trying again.");
   return value;
 }

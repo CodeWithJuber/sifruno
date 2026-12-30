@@ -44,7 +44,7 @@ export function useSiteActions({ site, onChanged, onPatch, onDeleted, onReload, 
     (next) => applied(next, `${next.domain} now runs PHP ${next.php_version}.`));
   // The answer says what is installed now; the website itself did not change.
   const installPhp = () => void change.run("install", "The PHP version was not installed.", () => installPhpVersion(toInstall),
-    (done) => { onPatch({ php_versions: done.installed, php_installable: done.installable }); return `PHP ${done.version} is installed. Choose it under Change to.`; });
+    (done) => { onPatch({ php_versions: done.installed, php_installable: done.installable }); return `PHP ${done.version} is installed. Choose it as the new version to use it here.`; });
   // A suspend carries the reason from the dialog (reasonBody); a resume none.
   // When the reason could not be kept, the website is still suspended: the
   // Settings row shows the answer's warning instead of the done mark.

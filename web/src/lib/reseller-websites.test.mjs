@@ -61,7 +61,7 @@ test("New website is in a reseller's menu only while it makes websites, and its 
     assert.equal(shell.opensFor(shell.pageById(page), "customer"), false, page);
   }
   for (const page of ["move-website", "move-job", "plans"]) assert.equal(shell.opensFor(shell.pageById(page), "reseller"), false, page);
-  assert.doesNotMatch(shell.pageSubtitle(shell.pageById("new-website"), "reseller"), /this server/);
+  assert.doesNotMatch(shell.pageById("new-website").subtitle, /this server/);
 });
 
 test("the number says what is left, and whom to ask when nothing is", () => {

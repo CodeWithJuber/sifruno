@@ -43,8 +43,8 @@ test("sizes, modes and dates read plainly", () => {
   const point = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(1.5);
   assert.equal(api.sizeLabel(0), "0\u00a0B");
   assert.equal(api.sizeLabel(1), "1\u00a0B");
-  assert.equal(api.sizeLabel(1536), `${point}\u00a0KiB`);
-  assert.equal(api.sizeLabel(64 << 20), "64\u00a0MiB");
+  assert.equal(api.sizeLabel(1536), `${point}\u00a0KB`);
+  assert.equal(api.sizeLabel(64 << 20), "64\u00a0MB");
   assert.equal(api.modeLabel("0644"), "rw-r--r--");
   assert.equal(api.modeLabel("0750"), "rwxr-x---");
   const p = api.permissionsOf("0640");
@@ -192,7 +192,7 @@ test("modifiedLabel builds one date formatter per locale, not one per name", () 
 // next is the admin's step and may name the server; customerNext is the part
 // a customer's own login can do, and the screen adds who to ask.
 test("a failure the server did not explain carries the admin's step and the customer's own step", async () => {
-  const serverWords = /Sifruno|service log|server's load|account service/;
+  const serverWords = /Sifruno|service log|server's load|account service|[Pp]anel helper/;
   const unexplained = (status) => async (url) => url === "/api/v1/session" ? json(session) : new Response("<html>error</html>", { status });
   await withFetch(unexplained(503), async () => {
     await assert.rejects(api.listFolder(accountId, ""), (e) => {

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CircleAlert, Download, FileArchive, LoaderCircle } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -27,16 +28,13 @@ export function ExportDialog({ exp, open, onOpenChange }: { exp: Export; open: b
   return <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
     <DialogContent className="sm:max-w-lg" data-testid="export-dialog">
       <DialogHeader>
-        <DialogTitle>Download as a cPanel backup</DialogTitle>
-        <DialogDescription>The server makes one file with the whole website, for cPanel or another Sifruno.</DialogDescription>
+        <DialogTitle>Download a copy</DialogTitle>
+        <DialogDescription>One file with the whole website, as a cPanel backup. cPanel or another Sifruno can open it.</DialogDescription>
       </DialogHeader>
-      {data && <details className="text-sm">
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">What the file holds</summary>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
-          <ul className="list-disc ps-5" data-testid="export-holds">{exportHolds(data, includeKey).map((line) => <li key={line}>{line}</li>)}</ul>
-          <ul className="list-disc ps-5 text-muted-foreground" data-testid="export-leaves">{exportLeaves.map((line) => <li key={line}>Not: {line}</li>)}</ul>
-        </div>
-      </details>}
+      {data && <Disclosure label="What the file holds" bodyClassName="grid gap-3 sm:grid-cols-2">
+        <ul className="list-disc ps-5 text-foreground" data-testid="export-holds">{exportHolds(data, includeKey).map((line) => <li key={line}>{line}</li>)}</ul>
+        <ul className="list-disc ps-5" data-testid="export-leaves">{exportLeaves.map((line) => <li key={line}>Not: {line}</li>)}</ul>
+      </Disclosure>}
       {data?.has_certificate && <label className="flex min-h-9 items-start gap-2 text-sm pointer-coarse:min-h-11">
         <Checkbox className="translate-y-0.5" checked={includeKey} disabled={busy} onCheckedChange={(checked) => setIncludeKey(checked)} data-testid="export-include-key" />
         <span>Include the certificate and its private key. Anyone with the file can then use the key.</span>

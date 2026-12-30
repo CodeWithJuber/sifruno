@@ -152,7 +152,7 @@ const (
 	dnsStale          = "The DNS zone changed after the page loaded it, so nothing was changed. Reload the page to see the zone as it is now, then try again."
 	dnsGone           = "This server no longer hosts this website's DNS zone, so nothing was changed. Reload the page to see it as it is now."
 	dnsBadRecord      = "The server refused the record as it was written, or the zone would hold more than 500 record sets, so nothing was changed. Check the name, the time to live (60 to 86400 seconds) and each value, then try again."
-	dnsSetTooLarge    = "The values of this record are together larger than one DNS answer should carry (16 KiB), so nothing was changed. Shorten them or remove some, then try again."
+	dnsSetTooLarge    = "The values of this record are together larger than one DNS answer should carry (16 KB), so nothing was changed. Shorten them or remove some, then try again."
 	dnsBadStart       = "The server refused the panel's name servers or address for a new zone, so DNS hosting was not turned on. Check --dns-ns1, --dns-ns2 and --dns-ip for the panel service, then restart it."
 	dnsNSNotReady     = "The panel has no two different name servers or no public IPv4 address set, so the zone's name servers were not changed. Set --dns-ns1, --dns-ns2 and --dns-ip for the panel service, then restart it."
 	dnsNSTaken        = "Another website on this server uses one of the name servers' names, so the zone's name servers were not changed. Check --dns-ns1 and --dns-ns2 for the panel service."
@@ -165,7 +165,7 @@ const (
 	// a failed one, may come after the change was made.
 	dnsNotConfirmed = "The DNS server did not confirm the change, so the panel cannot tell whether it was made. Reload the page to see the zone as it is now before you try again."
 	// An admin's: signing, stopping it and the zone's name servers.
-	dnsOlderService = "The account service on this server is older than this panel and does not know this change, so nothing was changed. Update Sifruno on the server, then restart the account service."
+	dnsOlderService = "The Panel helper on this server is older than this panel and does not know this change, so nothing was changed. Update Sifruno on the server, then restart the Panel helper."
 	dnsNoNameserver = "The panel does not know two different name servers of this server's own, so DNS hosting cannot be turned on. Run the installer again with --dns, --dns-ns1 and --dns-ns2, giving this server's two name server host names."
 	dnsNoAddress    = "The panel's server address is not a public IPv4 address, so a zone would point visitors nowhere. Set --dns-ip for the panel service to this server's public IPv4 address, then restart it."
 )
@@ -179,9 +179,9 @@ const (
 
 func dnsNote(err error, step string) error { return errors.New(err.Error() + "; " + step) }
 
-var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
+var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
-var dnsOlderServiceNote = errors.New("account service: not_found for this operation, and the zone is still here; update Sifruno, then restart the account service (sifruno-broker)")
+var dnsOlderServiceNote = errors.New("account service: not_found for this operation, and the zone is still here; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
 var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|import/preview|import|nameservers|sign|unsign|disable)$`)
 
@@ -250,7 +250,7 @@ func prepareDNSRecordsJSON(w http.ResponseWriter, r *http.Request) bool {
 		return fail(400, "The request could not be read.")
 	}
 	if len(raw) > dnsBodyLimit {
-		return fail(413, "The request is larger than 512 KiB.")
+		return fail(413, "The request is larger than 512 KB.")
 	}
 	if !utf8.Valid(raw) || !json.Valid(raw) {
 		return fail(400, "The request must be one JSON object.")

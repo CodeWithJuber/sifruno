@@ -410,7 +410,7 @@ test("before the switch: what nobody has looked up or shown is said, and where c
   // Also with a catch-all: somebody else may get that mail there.
   assert.match(notHereWords(there(forwarding([], { unread: ["default"], default: undefined })), here(taking)), /did not show its default address/);
   // An account service that knows nothing of it has not looked.
-  assert.equal(notHereWords(there(undefined), here()), "The old server's forwarders and default address were not looked up, because the account service on this server is older than this panel. cPanel there has them under Email: Forwarders and Default Address.");
+  assert.equal(notHereWords(there(undefined), here()), "The old server's forwarders and default address were not looked up, because the Panel helper on this server is older than this panel. cPanel there has them under Email: Forwarders and Default Address.");
 });
 
 test("what nobody has read is named as a kind, and nothing else is", () => {

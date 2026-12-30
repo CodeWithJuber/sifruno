@@ -73,7 +73,10 @@ test("the certificate light: no certificate, and none coming while certificates 
   // Each screen that shows the light gives it the rule.
   const list = read("../WebsitesPage.tsx");
   assert.match(list, /const certificatesOff = certificatesOffOn\(sites\);/);
-  assert.match(list, /<StatusLight fact=\{certificateFact\(site\.https, now, certificatesOff\)\} \/>/);
+  assert.match(list, /const https = certificateFact\(site\.https, now, certificatesOff\);/);
+  assert.match(list, /<HttpsCell fact=\{https\} \/>/);
+  // The list says "On" only for a certificate that is fine; any other light in its own words.
+  assert.match(list, /if \(fact\.tone !== "ok"\) return <StatusLight fact=\{fact\} \/>;/);
   const domains = read("../SiteDomains.tsx");
   assert.equal(domains.match(/certificateFact\(site\.https, new Date\(\), certificatesNotSetUp\(site\)\)/g)?.length, 2, "the Main domain card and Certificate for …");
   assert.doesNotMatch(domains, /No certificate yet/);

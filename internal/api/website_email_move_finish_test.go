@@ -92,7 +92,7 @@ func TestWebsiteMailFinish(t *testing.T) {
 	f.refused(f.finish(`["info","sales"]`), 409, "copying", "The old mail of these mailboxes is still being copied, so nothing was finished.", "Press Stop")
 	b.mu.Lock()
 	if last := b.asked[len(b.asked)-1]; strings.HasPrefix(last, "finish") {
-		t.Errorf("the account service was asked: %s", last)
+		t.Errorf("the Panel helper was asked: %s", last)
 	}
 	b.mu.Unlock()
 	// A copy of another mailbox is no hindrance.
@@ -123,12 +123,12 @@ func TestWebsiteMailFinishRefusals(t *testing.T) {
 		{hostaccounts.ErrMailboxNotFound, "", 409, "stopped", "One of these mailboxes was deleted here meanwhile", "press Finish again"},
 		{named(hostaccounts.ErrMailMoveUnsaved), "sales", 503, "stopped", "This server could not write to its own disk, so sales@example.com is not finished.", "free disk space"},
 		{hostaccounts.ErrInvalid, "", 422, "", "The request names no mailbox, one twice, or more than 100, so nothing was finished.", "Reload"},
-		{hostaccounts.ErrNotFound, "", 503, "", "The account service on this server is older than this page and cannot finish a move yet, so nothing was finished.", "systemctl restart sifruno-broker"},
+		{hostaccounts.ErrNotFound, "", 503, "", "The Panel helper on this server is older than this page and cannot finish a move yet, so nothing was finished.", "systemctl restart sifruno-broker"},
 		{hostaccounts.ErrConflict, "", 409, "", "The website changed after the page loaded it", "Reload"},
 		{hostaccounts.ErrEmailNotHosted, "", 409, "", "Email is not on for this website.", "turn email on"},
 		{hostaccounts.ErrEmailOff, "", 409, "", "This server does not host email.", "install.sh"},
 		{hostaccounts.ErrRecovery, "", 503, "", websiteRecovery, "journalctl"},
-		{hostaccounts.ErrMailMoveNotStarted, "", 503, "", "The mail server or the account service on this server did not answer, so nothing was finished.", "sifruno-broker and stalwart"},
+		{hostaccounts.ErrMailMoveNotStarted, "", 503, "", "The mail server or the Panel helper on this server did not answer, so nothing was finished.", "sifruno-broker and stalwart"},
 		{hostaccounts.ErrUnavailable, "", 503, "stopped", "The server did not confirm the change, so the panel cannot tell which mailboxes are finished.", "press Finish again"},
 	} {
 		f, b := mailFinishFixture(t)
@@ -198,7 +198,7 @@ func TestWebsiteMailFinishIsTheAdminsOwn(t *testing.T) {
 	f.refused(f.finish(`["info"]`), 409, "", "This website is suspended or not set up yet", "Resume the website first")
 	for _, call := range b.asked {
 		if strings.HasPrefix(call, "finish") {
-			t.Errorf("reached the account service: %s", call)
+			t.Errorf("reached the Panel helper: %s", call)
 		}
 	}
 }
@@ -207,7 +207,7 @@ func TestWebsiteMailFinishIsTheAdminsOwn(t *testing.T) {
 // changes says.
 func TestWebsiteMailFinishWithoutItsOperationAndInActivity(t *testing.T) {
 	f := mailCopyFixture(t, nil)
-	f.refused(f.finish(`["info"]`), 503, "", "The account service on this server is older than this page and cannot finish a move yet, so nothing was finished.", "systemctl restart sifruno-broker")
+	f.refused(f.finish(`["info"]`), 503, "", "The Panel helper on this server is older than this page and cannot finish a move yet, so nothing was finished.", "systemctl restart sifruno-broker")
 
 	dir := filepath.Join(realTempDir(t), "activity")
 	activity := openActivity(t, dir)

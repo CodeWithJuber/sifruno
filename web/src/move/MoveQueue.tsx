@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Circle, CircleCheck, CircleMinus, CircleX, Eye, EyeOff, LoaderCircle, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleCheck, LoaderCircle, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { StatusLight } from "@/components/ui/status-light";
+import type { StatusTone } from "@/components/ui/status-light";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -14,10 +15,12 @@ import type { SourceAccount } from "@/lib/migration-api";
 import type { PhpChoice } from "@/lib/migration-php";
 import { groupNotes, notePart } from "@/lib/move-page";
 import { busyRetryMs, countLines, nextIndex, notCarriedBefore, queueLine, queueOver, queueSummary, reportNotCarried, resumeNote, reviewSelection, reviewTitle, runningIndex, startChoice, waitingLine } from "@/lib/move-queue";
-import type { LineState, QueueItem } from "@/lib/move-queue";
+import type { QueueItem, QueueLine } from "@/lib/move-queue";
 import { NoteGroups, ProblemBox, StopConfirm, focusFirst, movePanel } from "@/MoveParts";
 import type { useMoveQueue } from "@/move-state";
+import { Disclosure } from "@/components/disclosure";
 import { RetryButton } from "@/components/retry-button";
+import { ShowSecret } from "@/components/show-secret";
 import { BusyButton } from "@/websites/busy-button";
 
 // Several hosting accounts from one cPanel server, as one list: the
@@ -26,7 +29,7 @@ import { BusyButton } from "@/websites/busy-button";
 // the words in lib/move-queue.ts.
 
 // A name with no place to break wraps where it must, not inside every word.
-const accountName = (domain: string, user: string) => <><bdi className="font-medium wrap-anywhere text-foreground" translate="no">{domain || user}</bdi>{domain && <> <code className="text-xs wrap-anywhere text-muted-foreground" translate="no">{user}</code></>}</>;
+const accountName = (domain: string, user: string) => <><bdi className="font-medium wrap-anywhere text-foreground" translate="no">{domain || user}</bdi>{domain && <> <span className="text-xs wrap-anywhere text-muted-foreground" translate="no">{user}</span></>}</>;
 
 // ---- The review: Not carried first, then each group ---------------------------------
 
@@ -41,10 +44,10 @@ export function QueueReview({ accounts, selected, busy, onBack, onStart }: {
   // The list runs in the old server's order, as the review shows it.
   const order = accounts.filter((a) => moving.includes(a));
   const start = () => onStart(order.map((a) => ({ user: a.user, domain: a.domain, state: "waiting", ...(startChoice(a.php_plan, choices[a.user] ?? "install") ? { php: startChoice(a.php_plan, choices[a.user] ?? "install") } : {}) })));
-  return <section className={`${movePanel} flex flex-col gap-6`} aria-labelledby="move-queue-review-heading" data-testid="move-queue-review">
+  return <section className="flex flex-col gap-6" aria-labelledby="move-queue-review-heading" data-testid="move-queue-review">
     <div className="flex flex-col gap-1">
       <h2 id="move-queue-review-heading" ref={headingRef} tabIndex={-1} className="break-words outline-none">{reviewTitle(review)}</h2>
-      <p>The server copies one website at a time, in this order. Nothing is copied until you press Start, and no website is switched over: each one's Cutover stays on its own page.</p>
+      <p>They are copied one at a time, in this order. Cutover stays on each website's own move page.</p>
     </div>
 
     <section className="flex flex-col gap-2" aria-labelledby="move-queue-not-carried" data-testid="move-queue-not-carried">
@@ -56,8 +59,8 @@ export function QueueReview({ accounts, selected, busy, onBack, onStart }: {
 
     {review.cannot.length > 0 && <section className="flex flex-col gap-2" aria-labelledby="move-queue-cannot" data-testid="move-queue-cannot">
       <h3 id="move-queue-cannot" className="text-base">Cannot be moved, left out ({review.cannot.length})</h3>
-      <ul role="list" className="flex flex-col gap-2">
-        {review.cannot.map((c) => <li key={c.user} className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3 text-sm" data-user={c.user}>
+      <ul role="list" className="divide-y divide-border border-y border-border">
+        {review.cannot.map((c) => <li key={c.user} className="flex min-w-0 flex-col gap-1 py-2 text-sm" data-user={c.user}>
           <span className="min-w-0">{accountName(c.domain, c.user)}</span>
           <span className="wrap-break-word text-muted-foreground">{c.why}</span>
         </li>)}
@@ -66,14 +69,14 @@ export function QueueReview({ accounts, selected, busy, onBack, onStart }: {
 
     {review.choose.length > 0 && <section className="flex flex-col gap-2" aria-labelledby="move-queue-choose" data-testid="move-queue-choose">
       <h3 id="move-queue-choose" className="text-base">Needs a choice ({review.choose.length})</h3>
-      <p className="text-sm">Their PHP version is not on this server. Installing it first is the default; nothing is installed until its copy starts.</p>
+      <p className="text-sm">Their PHP version is not on this server. Nothing is installed until the copy starts.</p>
       <ul role="list" className="flex flex-col gap-3">
         {review.choose.map((a) => {
           const plan = a.php_plan!;
           const choice = startChoice(plan, choices[a.user] ?? "install");
           const id = `move-queue-php-${a.user}`;
           return <li key={a.user} className="min-w-0" data-user={a.user}>
-            <FieldSet className="gap-2 rounded-lg border border-border p-3" data-testid={id}>
+            <FieldSet className="gap-2" data-testid={id}>
               <FieldLegend id={`${id}-legend`} variant="label" className="mb-0 min-w-0">{accountName(a.domain, a.user)}</FieldLegend>
               <RadioGroup value={choice} onValueChange={(value) => setChoices((c) => ({ ...c, [a.user]: value === "nearest" ? "nearest" : "install" }))} aria-labelledby={`${id}-legend`} disabled={busy}>
                 <FieldLabel htmlFor={`${id}-install`}><Field orientation="horizontal">
@@ -93,8 +96,8 @@ export function QueueReview({ accounts, selected, busy, onBack, onStart }: {
 
     {review.ready.length > 0 && <section className="flex flex-col gap-2" aria-labelledby="move-queue-ready" data-testid="move-queue-ready">
       <h3 id="move-queue-ready" className="text-base">Ready ({review.ready.length})</h3>
-      <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border">
-        {review.ready.map((a) => <li key={a.user} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 p-3 text-sm" data-user={a.user}>
+      <ul role="list" className="divide-y divide-border border-y border-border">
+        {review.ready.map((a) => <li key={a.user} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm" data-user={a.user}>
           <span className="min-w-0">{accountName(a.domain, a.user)}</span>
           <span className="text-muted-foreground tabular-nums">PHP {a.php_plan?.php ?? (a.php_source || "not named")} · {formatBytes(a.disk_used_mib * 1024 * 1024)}</span>
         </li>)}
@@ -110,8 +113,9 @@ export function QueueReview({ accounts, selected, busy, onBack, onStart }: {
 
 // ---- The list as it runs -------------------------------------------------------------
 
-const lineIcon: Record<LineState, typeof Circle> = { waiting: Circle, copying: LoaderCircle, copied: CircleCheck, failed: CircleX, skipped: CircleMinus, stopped: CircleMinus, unknown: TriangleAlert };
-const lineTone: Record<LineState, string> = { waiting: "text-muted-foreground", copying: "text-primary motion-safe:animate-spin", copied: "text-success", failed: "text-destructive", skipped: "text-muted-foreground", stopped: "text-muted-foreground", unknown: "text-warning" };
+const lineTone: Record<QueueLine["tone"], StatusTone> = { info: "info", success: "success", warning: "warning", danger: "danger", neutral: "neutral" };
+const rowLink = "inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11";
+const chevron = <ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />;
 
 type Queue = ReturnType<typeof useMoveQueue>;
 
@@ -136,10 +140,10 @@ function NextLogin({ mq, domain }: { mq: Queue; domain: string }) {
     if (addressProblem || secretProblem) { focusFirst(Boolean(addressProblem) && "move-queue-address", Boolean(secretProblem) && "move-queue-secret"); return; }
     send();
   };
-  return <form noValidate onSubmit={submit} autoComplete="off" className="flex flex-col gap-4 rounded-lg border border-primary/40 bg-muted p-4" data-testid="move-queue-login">
+  return <form noValidate onSubmit={submit} autoComplete="off" className="flex flex-col gap-4 border-t border-border pt-4" data-testid="move-queue-login">
     <div className="flex flex-col gap-1">
       <h3 ref={headingRef} tabIndex={-1} className="text-base break-words outline-none">Sign in to WHM again for <bdi translate="no">{domain}</bdi></h3>
-      <p className="text-sm">The connection to the old server ended with the last copy: Sifruno removes its key from the old server after each website. Your login is sent once for this website and not kept.</p>
+      <p className="text-sm">The last copy ended the connection to the old server. Your login is used once for this website and not kept.</p>
       {!mq.driving && <p className="text-sm" data-testid="move-queue-other-tab">Another tab, or this one before a reload, ran this list. Signing in here runs it from this tab.</p>}
     </div>
     {mq.dropped && !mq.problem && <div data-testid="move-queue-dropped"><ProblemBox problem={mq.dropped} /></div>}
@@ -174,9 +178,7 @@ function NextLogin({ mq, domain }: { mq: Queue; domain: string }) {
         <div className="flex gap-2">
           <Input id="move-queue-secret" className="min-w-0 flex-1" type={show ? "text" : "password"} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go"
             aria-invalid={touched && Boolean(secretProblem)} aria-describedby={touched && secretProblem ? "move-queue-secret-error" : undefined} data-testid="move-queue-secret" />
-          <Button type="button" variant="outline" className="shrink-0" aria-pressed={show} aria-controls="move-queue-secret" onClick={() => setShow((v) => !v)}>
-            {show ? <EyeOff aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}Show
-          </Button>
+          <ShowSecret shown={show} onToggle={setShow} controls="move-queue-secret" what={secret === "token" ? "token" : "password"} />
         </div>
         {touched && secretProblem && <FieldError id="move-queue-secret-error">{secretProblem}</FieldError>}
       </Field>
@@ -195,7 +197,7 @@ function OtherKey({ mq }: { mq: Queue }) {
   useEffect(() => { headingRef.current?.focus(); }, []);
   if (!mq.offered || !key) return null;
   const other = Boolean(mq.confirmedKey);
-  return <div className={`flex flex-col gap-3 rounded-lg border p-4 ${other ? "border-warning bg-warning-surface" : "border-border bg-muted"}`} data-testid="move-queue-confirm" data-other={other || undefined}>
+  return <div className={`flex flex-col gap-3 ${other ? "rounded-lg border border-warning bg-warning-surface p-4" : "border-t border-border pt-4"}`} data-testid="move-queue-confirm" data-other={other || undefined}>
     <h3 ref={headingRef} tabIndex={-1} className="text-base break-words outline-none">{other ? "The old server shows another SSH key" : <>Confirm the SSH key of <bdi translate="no">{mq.offered.host}</bdi></>}</h3>
     <p className="text-sm text-foreground">{other ? "It is not the one you confirmed for the first website of this list. " : "This page does not hold the key you confirmed before the reload, so it asks once more. "}Compare it on the old server (<code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>); if it is not the same, stop: something else answered at <bdi translate="no">{mq.offered.host}</bdi>.</p>
     <code className="rounded-lg border border-border bg-card p-2 font-mono text-xs break-all text-foreground">{key.type} {key.fingerprint}</code>
@@ -218,9 +220,9 @@ export function QueueRun({ mq }: { mq: Queue }) {
   return <section className={`${movePanel} flex flex-col gap-6`} aria-labelledby="move-queue-heading" data-testid="move-queue" data-over={over || undefined}>
     <div className="flex flex-col gap-1">
       <h2 id="move-queue-heading" ref={headingRef} tabIndex={-1} className="break-words outline-none">{title}</h2>
-      {!over && <p data-testid="move-queue-status">{done} of {q.items.length} done. One website is copied at a time: this server makes one website at a time. You can leave this page; a copy that runs goes on, and this list picks up again here.</p>}
+      {!over && <p data-testid="move-queue-status">{done} of {q.items.length} done, one at a time. You can leave this page; the list picks up again here.</p>}
     </div>
-    {mq.resumed && !over && <Alert variant="info" data-testid="move-queue-resumed"><AlertDescription>{resumeNote(q)}</AlertDescription></Alert>}
+    {mq.resumed && !over && <p className="text-sm text-muted-foreground" data-testid="move-queue-resumed">{resumeNote(q)}</p>}
     {over ? <QueueReport mq={mq} /> : <>
       {mq.refused && next >= 0 && <ProblemBox problem={mq.refused}>
         {mq.refused.status === 401
@@ -251,18 +253,16 @@ export function QueueRun({ mq }: { mq: Queue }) {
 
 function QueueLines({ mq, next }: { mq: Queue; next: number }) {
   const q = mq.queue!;
-  return <ol role="list" aria-label="Websites in this list" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="move-queue-lines">
+  return <ol role="list" aria-label="Websites in this list" className="divide-y divide-border border-y border-border" data-testid="move-queue-lines">
     {q.items.map((item, i) => {
       const job = item.job ? mq.jobs[item.job] : undefined;
       const line = queueLine(item, job, i === next);
-      const Icon = lineIcon[line.state];
-      return <li key={item.user} className="flex min-w-0 items-start gap-3 p-3 text-sm" data-user={item.user} data-state={line.state} aria-current={line.state === "copying" ? "step" : undefined}>
-        <Icon className={`mt-0.5 size-4 shrink-0 ${lineTone[line.state]}`} aria-hidden="true" />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      return <li key={item.user} className="flex min-w-0 flex-col gap-1 py-3 text-sm" data-user={item.user} data-state={line.state} aria-current={line.state === "copying" ? "step" : undefined}>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <span className="min-w-0">{accountName(item.domain, item.user)}</span>
-          {line.detail && <span className="wrap-break-word text-muted-foreground">{line.detail}</span>}
-        </span>
-        <span className="shrink-0 text-xs font-medium text-foreground">{line.label}</span>
+          <StatusLight tone={lineTone[line.tone]} label={line.label} />
+        </div>
+        {line.detail && <span className="wrap-break-word text-muted-foreground">{line.detail}</span>}
       </li>;
     })}
   </ol>;
@@ -279,11 +279,14 @@ function QueueReport({ mq }: { mq: Queue }) {
     <Alert variant={summary.tone} data-testid="move-queue-summary">
       {summary.tone === "success" ? <CircleCheck aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
       <AlertTitle>{summary.title}</AlertTitle>
-      <AlertDescription>{[summary.left, "No website was switched over: each copied one waits for its last steps (compare, mark ready, change DNS) on its own page."].filter(Boolean).join(" ")}</AlertDescription>
+      <AlertDescription>{[summary.left, "No website is switched over yet: finish each copied one on its own page."].filter(Boolean).join(" ")}</AlertDescription>
     </Alert>
     <section className="flex flex-col gap-2" aria-labelledby="move-queue-report-not-carried" data-testid="move-queue-report-not-carried">
       <h3 id="move-queue-report-not-carried" className="text-base">Not carried</h3>
-      <p className="text-sm text-foreground">Email and DNS stay on the old server for now, for every website. If this server hosts email, a website's Email page brings its mailboxes, their old mail and then its new mail, once email is on for the website. That takes the old server's WHM login for root, or root SSH access to it.</p>
+      <p className="text-sm text-foreground">Email and DNS stay on the old server for now, for every website.</p>
+      <Disclosure label="Moving the email">
+        <p>If this server hosts email, a website's Email page brings its mailboxes, their old mail and then its new mail, once email is on for the website. That takes the old server's WHM login for root, or root SSH access to it.</p>
+      </Disclosure>
       {notes.length === 0 && <p className="text-sm">The moves noted nothing else.</p>}
       {notes.map((n) => <div key={n.user} className="flex min-w-0 flex-col gap-1" data-user={n.user}>
         <h4 className="text-sm font-medium break-all"><bdi translate="no">{n.domain}</bdi> <span className="font-normal text-muted-foreground tabular-nums">({n.notes.length})</span></h4>
@@ -292,23 +295,23 @@ function QueueReport({ mq }: { mq: Queue }) {
     </section>
     <section className="flex flex-col gap-2" aria-labelledby="move-queue-report-sites">
       <h3 id="move-queue-report-sites" className="text-base">Each website</h3>
-      <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="move-queue-report-lines">
+      <ul role="list" className="divide-y divide-border border-y border-border" data-testid="move-queue-report-lines">
         {q.items.map((item) => {
           const job = item.job ? mq.jobs[item.job] : undefined;
           const line = queueLine(item, job);
           const real = job && job !== "missing" ? job : undefined;
-          return <li key={item.user} className="flex min-w-0 flex-col gap-2 p-3 text-sm" data-user={item.user} data-state={line.state}>
-            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          return <li key={item.user} className="flex min-w-0 flex-col gap-1 py-3 text-sm" data-user={item.user} data-state={line.state}>
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <span className="min-w-0">{accountName(item.domain, item.user)}</span>
-              <Badge variant={line.tone === "success" ? "success" : line.tone === "danger" ? "destructive" : line.tone === "warning" ? "warning" : "secondary"}>{line.label}</Badge>
+              <StatusLight tone={lineTone[line.tone]} label={line.label} />
             </div>
             {line.detail && <span className="wrap-break-word text-muted-foreground">{line.detail}</span>}
-            {item.job && <div className="flex flex-wrap gap-2">
-              <Link to="/websites/move/$jobId" params={{ jobId: item.job }} className={buttonVariants({ size: "sm", variant: line.state === "copied" ? "default" : "outline" })} data-testid={`move-queue-open-${item.user}`}>
-                {line.state === "copied" ? "Its last steps" : "What happened"}<span className="sr-only">: {item.domain || item.user}</span><ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" />
+            {item.job && <div className="flex flex-wrap gap-x-6 gap-y-1">
+              <Link to="/websites/move/$jobId" params={{ jobId: item.job }} className={rowLink} data-testid={`move-queue-open-${item.user}`}>
+                {line.state === "copied" ? "Its last steps" : "What happened"}<span className="sr-only">: {item.domain || item.user}</span>{chevron}
               </Link>
-              {real?.state === "succeeded" && real.result?.account_id && <Link to="/websites/sites/$accountId" params={{ accountId: real.result.account_id }} className={buttonVariants({ size: "sm", variant: "outline" })}>
-                Open the website's page<span className="sr-only">: {item.domain || item.user}</span>
+              {real?.state === "succeeded" && real.result?.account_id && <Link to="/websites/sites/$accountId" params={{ accountId: real.result.account_id }} className={rowLink}>
+                Open the website's page<span className="sr-only">: {item.domain || item.user}</span>{chevron}
               </Link>}
             </div>}
           </li>;

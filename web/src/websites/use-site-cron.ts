@@ -1,4 +1,4 @@
-import { getCron, maxJobs, saveCron, scheduleLabel } from "@/lib/site-tools-api";
+import { getCron, maxJobs, saveCron, scheduleWords } from "@/lib/site-tools-api";
 import type { CronJob, WebsiteCron } from "@/lib/site-tools-api";
 import type { Website } from "@/lib/websites-api";
 import { useAnnouncer, useChange, useRead } from "./state";
@@ -18,7 +18,7 @@ export function useSiteCron(site: Website, onRevision: (revision: number) => voi
   const save = (name: "add" | `remove-${number}`, next: CronJob[], done: string) => change.run(name, "The cron jobs were not saved.", () => saveCron(site.account_id, revision, next),
     (saved) => { read.replace(saved); onRevision(saved.revision); return done; });
 
-  const add = (job: CronJob) => save("add", [...plain(jobs), job], `Cron job added. It runs ${scheduleLabel(job.schedule)?.toLowerCase() ?? `on the schedule ${job.schedule}`}.`);
+  const add = (job: CronJob) => save("add", [...plain(jobs), job], `Cron job added. ${scheduleWords(job.schedule) ?? `Schedule: ${job.schedule}`}.`);
   const remove = (index: number) => save(`remove-${index}`, plain(jobs.filter((_, i) => i !== index)), `Cron job ${index + 1} removed.`);
 
   return {

@@ -40,7 +40,7 @@ Status tones. Each is a text and icon colour plus a tinted surface; the pair pas
 | destructive (danger) | `text-destructive` #B33838 / #FFACA9 | `bg-destructive-surface` #F9EFEF / #38494D | Failed, or an action that removes something |
 | info | `text-foreground` | `bg-muted` | Guidance and context; neutral on purpose |
 
-Charts use `--chart-primary` (teal lifted with mint) and `--chart-memory` (ink or paper); see the comment in `index.css`.
+Charts use `--chart-primary` (teal lifted with mint) and `--chart-memory` (ink or paper); see the comment in `index.css`. A chart is drawn at the width it has (`hooks/use-chart-width.ts`), so its lines and text keep their size on a phone.
 
 ### Radius: three levels
 
@@ -64,7 +64,7 @@ Charts use `--chart-primary` (teal lifted with mint) and `--chart-memory` (ink o
 
 ### Type
 
-Inter, from the local WOFF2 files. Only 400, 500 and 600 are loaded: use `font-normal`, `font-medium` and `font-semibold`, never `font-bold`. The system monospace stack (`font-mono`) is for code, paths, hashes, keys (`Kbd`), Technical details, and status figures with tabular digits (the status light's time, the "This server" strip on Home) and a website's terminal, nothing else.
+Inter, from the local WOFF2 files. Only 400, 500 and 600 are loaded: use `font-normal`, `font-medium` and `font-semibold`, never `font-bold`. The system monospace stack (`font-mono`) is for code, paths, hashes, keys (`Kbd`), Technical details and a website's terminal, nothing else. Numbers, dates and times are Inter with `tabular-nums`.
 
 | Size | Utility | Line height | Use |
 | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ Common rhythm: 8px between a label and its control, 24px between fields, 16px in
 | `outline` | Most actions: "Manage", "Open site", "Cancel", toolbar buttons |
 | `ghost` | Low-weight actions in dense places: icon buttons in rows, menu items |
 | `destructive` (danger) | Actions that remove or stop something; in a confirmation dialog, next to an outline "Keep it" that has focus |
-| `link` | An action that reads as a link (underlined) inside text or a list |
+| `link` | An action that stands alone as a link, beside a value or in a list |
 
 Sizes: `xs` 24px, `sm` 32px (rows, toolbars, cards), `default` 36px (forms; matches inputs), `lg` 40px (a page's call to action), and `icon-xs` `icon-sm` `icon` `icon-lg` for square icon buttons. An icon-only button needs `aria-label`; as `outline` it takes the input border tone, since no label marks it as a control. Mark a leading or trailing icon with `data-icon="inline-start"` or `"inline-end"` to tighten the padding on that side. For a link styled as a button use `buttonVariants({ variant, size })` on the `<a>` or `<Link>`.
 
@@ -154,8 +154,9 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 
 ### Empty, Skeleton, Progress, and the rest
 
-- `Empty`: what is missing, why it can be empty, and the next action as a button in `EmptyContent`. `EmptyTitle` is a heading, an `h3` inside a section; pass `level={2}` when the empty state sits straight under the page's `h1`.
+- `Empty`: one line that says what is missing and the one way to fill it, as a button in `EmptyContent`, at the start edge where the first row would be. No picture, no icon tile, no dashed box, not centred; a reason only when it is not plain. `EmptyTitle` is a heading, an `h3` inside a section; pass `level={2}` when the empty state sits straight under the page's `h1`.
 - `Skeleton`: a placeholder in the shape of what is loading; mark the region `aria-busy="true"`.
+- `Meter`: how much of a limit is used, beside the same words ("6.1 GB of 20 GB"). In the warning colour from 80% and the danger one from 90%; the screen says in words what that means.
 - `Progress`: with a `ProgressLabel` that says what is happening and a `ProgressValue`. The bar fills with a transform from the inline start, so it mirrors in right-to-left.
 - `Tooltip`: supplementary only; never the only place a control's name or a state is written.
 - `Kbd` (monospace, grouped left to right in `KbdGroup`), `Breadcrumb`, `Separator`, `Sidebar`: shell pieces; the sidebar already uses the scale.
@@ -170,16 +171,34 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 - `DnsHelp`: how to point a domain at this server: the records to add with this server's address and a Copy button on each value, and "Check now" where the panel can look the domain up.
 - `CommandLine`: a command to run on the server, in a block of its own with a Copy button. It reads left to right in any page direction and never breaks inside an option.
 - `confirm-identity`: the form that asks for the signed-in person's own password and code, or a passkey, before a change to who can sign in, and the one-time setup link such a change makes.
+- `ShowSecret`: the Show and Hide button beside a password field, the same in every form.
 - `EmailSetupLink` and `EmailOutcome`: sending a new setup link by email, and what came of a message the panel sent.
 
 ### Status light (`ui/status-light.tsx`)
 
-`StatusLight({ tone, label, at? })` is the panel's signature for a live state (a service, a Website, a certificate): a small dot in the tone (`success`, `warning`, `danger`, `info`; `neutral`, for off or unknown, is a ring instead of a filled dot so it never looks like success in dark), the state in words, and " · checked 16:26" in the mono stack when `at` is given. The words carry the state; the dot repeats it and is hidden from assistive technology. Use it only for states that change on their own; a fixed property is a `Badge`.
+`StatusLight({ tone, label, at? })` is the panel's signature for a live state (a service, a Website, a certificate): a small dot in the tone (`success`, `warning`, `danger`, `info`; `neutral`, for off or unknown, is a ring instead of a filled dot so it never looks like success in dark), the state in words, and " · checked 16:26" when `at` is given. The words carry the state; the dot repeats it and is hidden from assistive technology. Use it only for states that change on their own; a fixed property is a `Badge`.
 
 ## Shared modules (`web/src/lib/`)
 
-- **Figures: `lib/format.ts`.** Every figure goes through it, never a local formatter: `formatBytes` (binary units, "1.5 KiB", "64 MiB"), `formatNumber`, `formatPercent(fraction, digits?)`, `formatDateTime(value, style?)` ("date", "time", "datetime", or "auto", which drops the date for today; on the reader's clock: the browser's zone and locale, its own 12- or 24-hour clock), `formatRelative` ("5 minutes ago") and `formatDuration` ("1 h 5 min"). A non-breaking space joins a number and its unit. A value that is not a number or a date reads "Unknown…" rather than NaN. `formatDateTime`'s optional third argument is the server's zone, for the backup schedule: the time stays on the reader's clock, and the reader's zone is named after it ("22:31 UTC") only when the server's clock shows another time. The old names (`formatBytes` and `formatWhen` in `site-backups-api`, `sizeLabel`, `bytesLabel`, `sizeText`) are the same functions under their old names.
+- **Figures: `lib/format.ts`.** Every figure goes through it, never a local formatter: `formatBytes` (1024 bytes to a KB and the names people know, "1.5 KB", "64 MB"; never "MiB" on a screen), `formatNumber`, `formatPercent(fraction, digits?)`, `formatDateTime(value, style?)` ("date", "time", "datetime", or "auto", which drops the date for today; on the reader's clock: the browser's zone and locale, its own 12- or 24-hour clock), `formatRelative` ("5 minutes ago") and `formatDuration` ("1 h 5 min"). A non-breaking space joins a number and its unit. A value that is not a number or a date reads "Unknown…" rather than NaN. `formatDateTime`'s optional third argument is the server's zone, for the backup schedule: the time stays on the reader's clock, and the reader's zone is named after it ("22:31 UTC") only when the server's clock shows another time. The old names (`formatBytes` and `formatWhen` in `site-backups-api`, `sizeLabel`, `bytesLabel`, `sizeText`) are the same functions under their old names.
 - **Leaving with unsaved work: `lib/leave-guard.ts`.** `useLeaveGuard(when, message)`: while `when` is true, a panel link, Back or Forward asks with `message` and stays on Cancel, and closing or reloading the tab shows the browser's own question. Use it for an unsaved draft, an upload in progress and a one-time token on screen, never a local `beforeunload`.
+
+## How a screen is laid out
+
+The person came to do one job. The screen shows its state and the way to do it, and leaves the rest one click away.
+
+- **The heading row is the shell's.** The page's name, "Updated 10:00", Refresh, and at the end the page's own buttons through `PageActions` (`components/page-actions.tsx`). Beside the sidebar there is no top bar; only a phone has one. The line under the name (`subtitle` in `shell/pages.ts`) says something the name does not, or is left out.
+- **One page width.** The shell sets it (1152px at most), and a list or a table fills it, so its end lines up with the buttons in the heading row. A form, or a page that is read, keeps to `max-w-3xl` from the start edge.
+- **A link inside a sentence is underlined**, so colour is not all that marks it. A link that stands alone (a name in a list, "Change limits") is teal and underlined under the pointer.
+- **One primary button on a screen**, for what most people came to do. The rest are `outline`; the way out of a row in a list is a text link with a chevron; rare actions go into the row's menu. A dialog has its own one primary button.
+- **A section starts with `SectionHeader`** (`components/section-header.tsx`): its name, at most one short sentence, its buttons at the end. A sentence that says the heading again is left out.
+- **What a person may want to know goes in a `Disclosure`** (`components/disclosure.tsx`, "How this works", "Technical details"), or in the docs. What they must know to do the job stays on the page, next to the control it is about. There is one fold-out look; no bare `<details>` in a screen.
+- **One level of boxes.** A section may be a card; inside it rows are parted by a line or by space, never by another box. A notice inside a card is a plain line with an icon, unless it is a problem or a warning.
+- **A constant fact is not a notice.** A tinted box is for something that is wrong or about to be.
+- **Say a thing once.** No count beside a heading when the list is right there and short, no status in a row that repeats its neighbour, no badge for the usual case ("Set here", "On"), only for the unusual one.
+- **A long settings page is a list of short rows** (`SettingRows` and `SettingRow`, `components/setting-row.tsx`): the name, the value now, and "Change", which opens the form. The form is not on the page until it is asked for.
+- **A row's rarer actions are behind one "…" button** (`RowMenu`, `components/row-menu.tsx`): when a row has more than two actions, or one that deletes. The button's name says whose actions they are, and the action that deletes comes last, in red.
+- **Units people know:** GB and MB. A field that takes a size takes it in GB or with a unit to choose, never "1048576 MiB".
 
 ## Writing and behaviour rules
 
@@ -196,7 +215,7 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 - Colour plus a word, an icon or a shape for every state.
 - Logical properties for anything that should mirror in right-to-left languages: `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`/`text-end`, `border-s`/`border-e`, `rounded-s-`/`rounded-e-`. Flip direction icons with `rtl:rotate-180` or `rtl:-scale-x-100`. Wrap domains, addresses and paths in `<bdi>` so their punctuation stays in place in a right-to-left sentence; keyboard shortcuts in `KbdGroup` stay left to right.
 - No sideways page scroll at 390px.
-- Headings `h1` to `h3` balance their lines (`text-wrap: balance`), and `html` has `scroll-padding-top` so a control reached with Tab never hides under the sticky top bar. The skip link sits above that bar.
+- Headings `h1` to `h3` balance their lines (`text-wrap: balance`), and `html` has `scroll-padding-top` so a control reached with Tab never hides under a phone's sticky top bar. The skip link sits above that bar.
 
 ## Contrast, checked with `forge uicheck contrast`
 

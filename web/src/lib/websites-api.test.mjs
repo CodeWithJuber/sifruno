@@ -111,7 +111,7 @@ test("listWebsites reads GET /api/v1/websites/sites with the session cookie and 
 });
 
 test("errors say what happened, why and what next, with the request under technical details", async () => {
-  const notSetUp = "WordPress websites are not set up on this server. The panel needs the account service and the database service for them.";
+  const notSetUp = "WordPress websites are not set up on this server. The panel needs the Panel helper and the database service for them.";
   await withFetch(async () => json({ title: "Service Unavailable", status: 503, detail: notSetUp }, 503), async () => {
     await assert.rejects(api.listWebsites(), (error) => {
       assert.ok(error instanceof api.WebsitesApiError);
@@ -136,7 +136,7 @@ test("errors say what happened, why and what next, with the request under techni
   // internal service; the service's name goes under technical details.
   await withFetch(async () => json({ title: "Service Unavailable" }, 503), async () => {
     await assert.rejects(api.listWebsites(), (error) => error.why === "A part of the server that this needs is not available right now."
-      && !/account service/.test(`${error.why} ${error.next}`) && /HTTP 503 \(Service Unavailable\); no detail from the server; .*account service/.test(error.technical));
+      && !/account service|[Pp]anel helper/.test(`${error.why} ${error.next}`) && /HTTP 503 \(Service Unavailable\); no detail from the server; .*account service/.test(error.technical));
   });
   // A control character in the server's detail is not shown as is.
   await withFetch(async () => json({ title: "Service Unavailable", detail: "line one\nline two" }, 503), async () => {
@@ -216,7 +216,7 @@ test("using the current folder and applying a suspension again post their own bo
   ]);
   for (const post of posts) assert.equal(post.init.headers["X-CSRF-Token"], session.csrf_token);
 
-  const refused = "The account service did not use the folder, so nothing changed. public_html is missing, is a link or a file, or does not belong to the hosting account; or the account was busy with another change.";
+  const refused = "The Panel helper did not use the folder, so nothing changed. public_html is missing, is a link or a file, or does not belong to the hosting account; or the account was busy with another change.";
   await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail: refused, errors: [{ message: "account service: native account identity or revision conflict" }] }, 409), async () => {
     await assert.rejects(api.adoptCurrentFolder(detail({ site_folder_changed: true })), (error) => error.status === 409 && error.message === "The current public_html was not used."
       && error.why === refused && /Reload the page/.test(error.next) && /folder returned HTTP 409 \(Conflict\); account service: .*; expected revision 7$/.test(error.technical));
@@ -238,7 +238,7 @@ test("a delete that suspended the website first says so before what it removed",
   }
 });
 
-test("disk increases require an active website with a positive existing quota and a larger whole MiB total", async () => {
+test("disk increases require an active website with a positive existing quota and a larger total", async () => {
   assert.equal(api.parseWebsiteDetail(detail({ quota_mib: 0 })).quota_mib, 0);
   const current = api.parseWebsiteDetail(detail({ quota_mib: 1024 }));
   assert.equal(current.quota_mib, 1024);
@@ -248,14 +248,23 @@ test("disk increases require an active website with a positive existing quota an
     for (const quota_mib of [undefined, 0, 63, 1048576, 1048577]) assert.equal(api.canIncreaseDisk(detail({ quota_mib })), false);
     for (const invalid of [{ site_folder_changed: true }, { quota_mib: 63 }, { php_version: "" }, { php_version: "8.5", php_versions: ["8.5"] }]) {
       assert.equal(api.canIncreaseDisk({ ...current, ...invalid }), false);
-      await assert.rejects(api.increaseDisk({ ...current, ...invalid }, "2048"));
+      await assert.rejects(api.increaseDisk({ ...current, ...invalid }, "2"));
     }
     for (const php_version of ["7.4", "8.0", "8.1", "8.2", "8.3", "8.4"])
       assert.equal(api.canIncreaseDisk(detail({ quota_mib: 64, php_version })), true);
-    for (const state of ["suspended", "recovery_required", "partly_deleted"]) await assert.rejects(api.increaseDisk({ ...current, state }, "2048"));
-    for (const value of ["", "1023", "1024", "1024.5", "1e4", "0x1000", "1048577"]) await assert.rejects(api.increaseDisk(current, value));
+    for (const state of ["suspended", "recovery_required", "partly_deleted"]) await assert.rejects(api.increaseDisk({ ...current, state }, "2"));
+    for (const value of ["", "0.9", "1", "1.0001", "1e4", "0x10", "-2", "2 GB", "1024.5", "1025"]) await assert.rejects(api.increaseDisk(current, value));
   });
   assert.equal(requests, 0);
+});
+
+test("a disk limit is typed in GB and sent in whole MiB", () => {
+  for (const [typed, mib] of [["2", 2048], ["1.5", 1536], [" 1,5 ", 1536], ["0.01", 10], ["1024", 1048576]]) assert.equal(api.diskGBToMiB(typed), mib, typed);
+  for (const typed of ["", "a", "-1", "1.", ".5", "1.234", "2,048", "1.2345", "1 000", "1e3"]) assert.equal(api.diskGBToMiB(typed), undefined, typed);
+  assert.deepEqual([512, 1024, 1536, 20480, 1048576].map(api.diskLimitText), ["512 MB", "1 GB", "1.5 GB", "20 GB", "1024 GB"]);
+  const site = detail({ quota_mib: 20480 });
+  assert.equal(api.diskProblem(site, "20"), "Enter more than 20 GB, up to 1024 GB.");
+  assert.equal(api.diskProblem(site, "25"), undefined);
 });
 
 test("disk posts the new total and revision, checks the response and offers reload on conflict", async () => {
@@ -268,13 +277,13 @@ test("disk posts the new total and revision, checks the response and offers relo
     assert.equal(init.headers["X-CSRF-Token"], session.csrf_token);
     assert.deepEqual(JSON.parse(init.body), { quota_mib: 1048576, expected_revision: 7 });
     return json(updated);
-  }, async () => assert.deepEqual(await api.increaseDisk(current, "1048576"), updated));
+  }, async () => assert.deepEqual(await api.increaseDisk(current, "1024"), updated));
   for (const bad of [current, detail(), { ...updated, account_id: "a".repeat(32) }, { ...updated, php_version: "8.2" }, { ...updated, revision: 7 }]) {
     await withFetch(async url => json(url === "/api/v1/session" ? session : bad),
-      async () => assert.rejects(api.increaseDisk(current, "1048576"), error => error.status === 0));
+      async () => assert.rejects(api.increaseDisk(current, "1024"), error => error.status === 0));
   }
   await withFetch(async url => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409 }, 409),
-    async () => assert.rejects(api.increaseDisk(current, "1025"), error => error.status === 409 && /Reload/.test(error.next)));
+    async () => assert.rejects(api.increaseDisk(current, "1,5"), error => error.status === 409 && /Reload/.test(error.next)));
 });
 
 test("a change reads the session token, then posts its own field and the page's revision with CSRF", async () => {

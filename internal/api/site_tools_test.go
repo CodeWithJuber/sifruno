@@ -159,7 +159,7 @@ func TestWebsiteCronThroughTheHandler(t *testing.T) {
 		}
 	}
 	if len(broker.setCalls) != calls {
-		t.Fatal("a refused body reached the account service")
+		t.Fatal("a refused body reached the Panel helper")
 	}
 	// Admission: no CSRF token, no session.
 	if w := websiteRequest(f.handler, "POST", path, r(`{"jobs":[],"expected_revision":REV}`), cookie, ""); w.Code != 403 {
@@ -251,7 +251,7 @@ func TestSiteToolsNeedTheAccountService(t *testing.T) {
 	cookie, _ := websiteSignIn(t, f)
 	for _, suffix := range []string{"/cron", "/logs/access", "/usage"} {
 		w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.Result.AccountID+suffix, nil, cookie, "")
-		if w.Code != 503 || problemDetail(t, w) != siteToolsMissing || !strings.Contains(problemTechnical(t, w), "restart the account service") {
+		if w.Code != 503 || problemDetail(t, w) != siteToolsMissing || !strings.Contains(problemTechnical(t, w), "restart the Panel helper") {
 			t.Errorf("%s: %d %s", suffix, w.Code, w.Body.String())
 		}
 	}

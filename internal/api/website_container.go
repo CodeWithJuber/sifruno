@@ -114,7 +114,7 @@ const (
 	containerStopped    = "The app is stopped already, so nothing changed. Reload the page to see it as it is now."
 	containerWrongForm  = "Something in the form cannot be used, so nothing changed. Correct what is marked, then start it again."
 	containerLeft       = "This website was suspended or deleted while the server was at this change, so the server ended it."
-	containerUnfinished = "The server could not bring this change to an end, so the app may be between the old state and the new one. Try the same again: the server ends what is half done first. If it fails again, the account service's log says why: as root on this server, run journalctl -u sifruno-broker."
+	containerUnfinished = "The server could not bring this change to an end, so the app may be between the old state and the new one. Try the same again: the server ends what is half done first. If it fails again, the Panel helper's log says why: as root on this server, run journalctl -u sifruno-broker."
 	containerNoAnswer   = "The server did not answer in time, so the panel cannot tell whether the app changed. It may still be at it: reload the page to see the app as it is now."
 	containerEnvShape   = "env must be a list of at most 64 variables, each with a name and, for a new value, a value, both text."
 
@@ -127,7 +127,7 @@ const (
 	containerBase      = "/api/v1/websites/sites/{account_id}/container"
 )
 
-var containerNotSetUpNote = errors.New("account service: no operation for apps in containers; update Sifruno, then restart the account service (sifruno-broker)")
+var containerNotSetUpNote = errors.New("account service: no operation for apps in containers; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
 // containerStays says how things are after a change that failed. now is the
 // app before it.

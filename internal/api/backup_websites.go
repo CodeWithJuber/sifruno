@@ -29,7 +29,7 @@ type WebsiteLastBackup struct {
 	AccountID         string     `json:"account_id" doc:"The website's hosting account. Its Backups tab is /websites/sites/{account_id}/backups."`
 	Domain            string     `json:"domain"`
 	State             string     `json:"state" doc:"The hosting account's state, as the Websites list sends it: active, suspended or recovery_required. One that is recovery_required waits for a check: the nightly backup skips it, and Back up now refuses it until then. A partly deleted website is not listed: its hosting account is gone, so there is nothing to back up."`
-	Nightly           bool       `json:"nightly" doc:"Whether the nightly backup takes the website, by the rule the nightly run uses: its hosting account is active or suspended and the account service reports its PHP version. False for one that is recovery_required."`
+	Nightly           bool       `json:"nightly" doc:"Whether the nightly backup takes the website, by the rule the nightly run uses: its hosting account is active or suspended and the Panel helper reports its PHP version. False for one that is recovery_required."`
 	WaitsFirstNightly bool       `json:"waits_first_nightly" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (see nightly), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come."`
 	CreatedAt         string     `json:"created_at" doc:"When the wizard job that made the website started, RFC 3339, as the Websites list sends it."`
 	Status            string     `json:"status" enum:"failed,succeeded,never" doc:"How the website's last backup ended. never: no backup of it has ended yet."`
@@ -37,7 +37,7 @@ type WebsiteLastBackup struct {
 	Actor             string     `json:"actor" doc:"Who started the last backup: scheduler for the nightly backup. Empty when never."`
 	Reason            string     `json:"reason" doc:"For a failed backup: what happened and why, in plain words. Empty otherwise."`
 	Next              string     `json:"next" doc:"For a failed backup: what the admin does next. Empty otherwise."`
-	Technical         string     `json:"technical" doc:"For a failed backup, for Technical details: the step, the admin's step in the internal names and the account service's own words. Empty otherwise."`
+	Technical         string     `json:"technical" doc:"For a failed backup, for Technical details: the step, the admin's step in the internal names and the Panel helper's own words. Empty otherwise."`
 }
 
 // Why the Backups page cannot list the websites' last backups.

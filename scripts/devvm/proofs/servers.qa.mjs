@@ -138,7 +138,8 @@ try {
   await add(byNumber, token);
   await card(byNumber).getByTestId("server-problem").waitFor();
   check("a certificate for another name is refused, and says what to do", /certificate is not trusted/.test(await card(byNumber).textContent()));
-  await card(byNumber).getByTestId("server-change").click();
+  await card(byNumber).getByTestId("server-actions").click();
+  await page.getByTestId("server-change").click();
   await page.getByTestId("server-address").fill(otherHTTPS);
   await page.getByTestId("server-save").click();
   check("a new address asks for the token again", await page.getByTestId("server-token-error").count() === 1);
@@ -152,7 +153,7 @@ try {
   await card(off).getByTestId("server-problem").waitFor();
   check("the one that is off says it could not be reached", /could not be reached/.test(await card(off).textContent()));
   const shown = await card(otherHTTPS).textContent();
-  check("the other one is still shown, with disk, memory and one website", /Answering/.test(shown) && /GiB of/.test(shown) && await card(otherHTTPS).getByTestId("server-websites").textContent().then((t) => t.startsWith("1")));
+  check("the other one is still shown, with disk, memory and one website", /Answering/.test(shown) && /GB of/.test(shown) && await card(otherHTTPS).getByTestId("server-websites").textContent().then((t) => t.startsWith("1")));
   check("the menu has Servers now", await page.getByTestId("nav-servers").count() === 1);
   const row = (domain) => page.locator(`[data-testid="website-row"][data-domain="${domain}"]`);
   check("one list holds both websites, each leading to its own server", await row(theirs).locator("a").getAttribute("href") === `${otherHTTPS}/websites/sites/${theirSite}` && (await row(mine).locator("a").getAttribute("href")).startsWith("/websites/sites/"));
@@ -172,7 +173,8 @@ try {
   step("5. A token with more access, and one the server does not know");
   const wide = (await there.call("POST", "/api/v1/session/tokens", { name: "Too much", scope: "admin", expires_in_days: 1 })).value.token;
   const change = async (value) => {
-    await card(otherHTTPS).getByTestId("server-change").click();
+    await card(otherHTTPS).getByTestId("server-actions").click();
+    await page.getByTestId("server-change").click();
     await page.getByTestId("server-token").fill(value);
     await page.getByTestId("server-save").click();
     await page.getByTestId("server-form").waitFor({ state: "detached" });
@@ -186,7 +188,8 @@ try {
   await card(otherHTTPS).getByTestId("server-websites").waitFor();
 
   step("6. Removing, and what is recorded");
-  await card(otherHTTPS).getByTestId("server-remove").click();
+  await card(otherHTTPS).getByTestId("server-actions").click();
+  await page.getByTestId("server-remove").click();
   check("Remove says the token still exists there", /still exists/.test(await page.getByTestId("server-remove-form").textContent()));
   await shoot(page, "remove");
   await page.getByTestId("server-remove-confirm").click();

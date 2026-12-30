@@ -8,10 +8,11 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import { formatWhen, getOldWebsites, oldRestoreBody, oldRestoreEffect, sameWebsite, startOldRestore } from "@/lib/site-backups-api";
 import type { OldWebsite, OldWebsites as Listing, OldWebsiteTarget } from "@/lib/site-backups-api";
-import { panel, problemFrom, TechnicalDetails } from "@/BackupParts";
+import { problemFrom, TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/BackupParts";
 
 // Websites in the backup storage that are not on this server: a lost
@@ -105,7 +106,7 @@ function RestoreOldDialog({ old, websites, onClose, onStarted }: { old: OldWebsi
 
 // round changes when the storage dialog opens: a list read before then may
 // be of other storage, so it goes.
-export function OldWebsites({ configured, round, openButton }: { configured: boolean; round: number; openButton: ReactNode }) {
+export function OldWebsites({ configured, round, open, openButton }: { configured: boolean; round: number; open: boolean; openButton: ReactNode }) {
   const [listing, setListing] = useState<Listing>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
@@ -124,11 +125,10 @@ export function OldWebsites({ configured, round, openButton }: { configured: boo
     finally { if (!controller.signal.aborted) setBusy(false); }
   };
   const items = listing?.old_websites ?? [];
-  return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="old-websites-heading" data-testid="old-websites">
-    <div className="flex flex-col gap-1">
-      <h2 id="old-websites-heading">Bring back a lost server's websites</h2>
-      <div className="text-sm text-muted-foreground">Open the lost server's backups with the password you saved, make each website again here, then restore its backup into it.</div>
-    </div>
+  // open: once old backups were opened here, the next step is in this fold.
+  return <section data-testid="old-websites">
+    <Disclosure label="Bring back a deleted website or a lost server" open={open} bodyClassName="max-w-none gap-3">
+    <div className="max-w-prose">A website deleted here: make it again, then restore its backup into it. A lost server: first open its backups with the password you saved, then do the same for each of its websites.</div>
     <div className="flex flex-wrap gap-2">
       {openButton}
       {configured && <Button type="button" variant="outline" disabled={busy} focusableWhenDisabled onClick={() => void find()} data-testid="find-old-websites">
@@ -144,8 +144,8 @@ export function OldWebsites({ configured, round, openButton }: { configured: boo
       <AlertTitle className="wrap-anywhere">The restore into {started.domain} has started</AlertTitle>
       <AlertDescription><span><Link to="/websites/sites/$accountId/backups" params={{ accountId: started.account_id }} className={linkClass}>Its Backups tab</Link> says when it has finished, and what is left to do.</span></AlertDescription>
     </Alert>}
-    {items.length > 0 && <ul role="list" className="-mx-4 -mb-4 border-t border-border md:-mx-6 md:-mb-6">
-      {items.map((old) => <li key={old.account_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0 md:px-6" data-testid="old-website" data-account-id={old.account_id}>
+    {items.length > 0 && <ul role="list" className="rounded-lg border border-border bg-card">
+      {items.map((old) => <li key={old.account_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0" data-testid="old-website" data-account-id={old.account_id}>
         <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1 text-sm">
           <h3 className="font-medium wrap-anywhere text-foreground"><OldName old={old} /></h3>
           <div className="text-muted-foreground">{old.snapshots.length === 1 ? "1 backup" : `${old.snapshots.length} backups, the newest`} from {formatWhen(old.snapshots[0].time)}</div>
@@ -153,6 +153,7 @@ export function OldWebsites({ configured, round, openButton }: { configured: boo
         <button type="button" className={buttonVariants({ variant: "outline", size: "sm" })} onClick={() => setChosen(old)} data-testid="restore-old-website">Restore<span className="sr-only"> <OldName old={old} /></span></button>
       </li>)}
     </ul>}
+    </Disclosure>
     {chosen && listing && <RestoreOldDialog key={chosen.account_id} old={chosen} websites={listing.websites} onClose={() => setChosen(undefined)} onStarted={setStarted} />}
   </section>;
 }

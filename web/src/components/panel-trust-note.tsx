@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink, TriangleAlert } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { passkeyLoginStatus } from "@/lib/auth-api";
@@ -38,7 +39,7 @@ export function PanelTrustNote({ place, admin, testId }: { place: TrustPlace; ad
     <AlertTitle>{note.title}</AlertTitle>
     <AlertDescription className="flex flex-col gap-2">
       <div>{note.next}</div>
-      <details className="text-sm"><summary className="w-fit cursor-pointer underline-offset-4 hover:underline">Why</summary><div className="mt-1">{note.what}</div></details>
+      <Disclosure label="Why">{note.what}</Disclosure>
       {admin && <div className="flex flex-wrap gap-2">
         {note.href && <a href={note.href} target="_blank" rel="noopener noreferrer" className={control}>
           Open <span translate="no">{new URL(note.href).host}</span><ExternalLink className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>

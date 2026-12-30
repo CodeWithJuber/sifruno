@@ -223,6 +223,7 @@ try {
   const [small, big] = [`Small ${stamp}`, `Big ${stamp}`];
   for (const [name, values] of [[small, { disk: "1", processes: "50", memory: "1", cpu: "1" }], [big, { disk: "3", processes: "150", memory: "2", cpu: "2" }]]) {
     await a.page.getByTestId("new-plan").click();
+    await a.page.getByTestId("plan-form").getByText("More limits").click();
     for (const [part, value] of Object.entries({ name, ...values })) await a.page.getByTestId(`plan-${part}`).fill(value);
     await a.page.getByTestId("save-plan").click();
     await a.page.locator(`[data-testid="plan"][data-plan="${name}"]`).waitFor();

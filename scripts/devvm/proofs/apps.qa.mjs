@@ -39,8 +39,7 @@ async function setUpAdmin() {
   const password = newPassword();
   for (const field of await page.locator("#setup-password, #setup-confirm").all()) await field.fill(password);
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByText("Or type this key for").waitFor();
-  const secret = (await page.locator("body").innerText()).split("Or type this key for")[1].split("\n").slice(1).join(" ").split("Copy key")[0].replace(/\s/g, "");
+  const secret = (await page.getByTestId("setup-secret").textContent()).replace(/\s+/g, "");
   const bits = [...secret].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));

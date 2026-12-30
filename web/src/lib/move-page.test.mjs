@@ -40,13 +40,13 @@ test("every kind of move ends with Copy and compare, then Cutover, and says so i
 test("the comparison's result is a sentence, never the tool's capitals", () => {
   assert.deepEqual(page.comparisonResult(verify(), "open"), { tone: "success", title: "The copy matches the old website.", counts: "12 pages compared, 2 closed URLs checked" });
   // Every page matches but the move's notes keep the gate shut: never "matches" beside "locked".
-  assert.deepEqual(page.comparisonResult(verify(), "closed"), { tone: "warning", title: "The pages match, but Cutover waits for the notes below.", counts: "12 pages compared, 2 closed URLs checked" });
+  assert.deepEqual(page.comparisonResult(verify(), "closed"), { tone: "warning", title: "The pages match, but cutover waits for the notes below.", counts: "12 pages compared, 2 closed URLs checked" });
   assert.deepEqual(page.comparisonResult(verify({ cutover_allowed: false, verdict: "CUTOVER LOCKED: 3 failed check(s)", pages_pass: 10, pages_fail: 2, probes_pass: 1, probes_fail: 1 }), "closed"),
     { tone: "warning", title: "2 pages and 1 closed URL differ from the old website.", counts: "12 pages compared, 2 closed URLs checked" });
   assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_fail: 1, pages_pass: 11, probes_pass: 0, probes_fail: 0 }), "closed").title, "1 page differs from the old website.");
   assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_warn: 1, pages_pass: 11 }), "closed").title, "1 page to check by hand.");
   // A warning that is not a page (a cut-short crawl) still keeps the gate shut, and says so.
-  assert.equal(page.comparisonResult(verify({ cutover_allowed: false }), "closed").title, "Some checks need a look before Cutover.");
+  assert.equal(page.comparisonResult(verify({ cutover_allowed: false }), "closed").title, "Some checks need a look before cutover.");
   assert.equal(page.comparisonResult(verify({ pages_warn: 2, pages_pass: 10 }), "accepted").title, "No check failed. The differences were accepted.");
   assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_compared: 0, pages_pass: 0, probes_pass: 0 }), "closed").title, "No page could be compared.");
   assert.equal(page.comparisonResult(verify({ ran: false, verdict: "The comparison could not run: timeout" }), "closed").title, "The comparison could not run.");
@@ -76,8 +76,8 @@ test("a move's status line says where it is and what comes next", () => {
   // A copied move whose steps have all ended (one still running its last steps is below).
   const copied = { ...running, state: "succeeded", steps: [step("source", "done"), step("files", "done"), step("verify", "done")] };
   assert.equal(page.moveStatus(copied, "ready"), "Next: change the domain's DNS records.");
-  assert.equal(page.moveStatus(copied, "open"), "Next: mark it ready for Cutover.");
-  assert.equal(page.moveStatus(copied, "accepted"), "Next: mark it ready for Cutover.");
+  assert.equal(page.moveStatus(copied, "open"), "Next: mark it ready for cutover.");
+  assert.equal(page.moveStatus(copied, "accepted"), "Next: mark it ready for cutover.");
   assert.equal(page.moveStatus(copied, "closed"), "Next: check the differences with the old website.");
 });
 
@@ -106,7 +106,7 @@ test("a move that failed but still says running is told as failed, never as fini
 });
 
 test("the gate's badge names Cutover and is calm until it is ready", () => {
-  assert.deepEqual(Object.fromEntries(Object.entries(page.gateBadge).map(([k, v]) => [k, v.label])), { closed: "Cutover locked", open: "Cutover allowed", accepted: "Cutover allowed", ready: "Ready for Cutover" });
+  assert.deepEqual(Object.fromEntries(Object.entries(page.gateBadge).map(([k, v]) => [k, v.label])), { closed: "Cutover locked", open: "Cutover allowed", accepted: "Cutover allowed", ready: "Ready for cutover" });
   assert.equal(page.gateBadge.ready.tone, "default");
 });
 
@@ -369,7 +369,7 @@ test("a move whose website is gone says what happened, why its last steps are go
   assert.equal(removed.tone, "neutral");
   assert.equal(removed.status, "The website was deleted from this server after the move, so its last steps no longer apply.");
   assert.equal(removed.what, "The website was deleted from this server.");
-  assert.match(removed.why, /Compare again, Accept the differences and Mark ready for Cutover/);
+  assert.match(removed.why, /Compare again, Accept the differences and Mark ready for cutover/);
   assert.match(removed.why, /refuses them/);
   assert.equal(removed.next, "If you still want the website here, start a new move.");
   assert.equal(removed.technical, `Job: ${"3".repeat(32)}\nWebsite deleted at 2026-12-10T15:04:00Z\nPOST /api/v1/websites/migrations/${"3".repeat(32)}/verify, accept and ready answer 409 for this move`);
@@ -386,7 +386,7 @@ test("a move whose website is gone says what happened, why its last steps are go
   assert.match(partly.next, /^Delete it again on the website's page to remove the rest\./);
   assert.match(partly.next, /start a new move/);
   assert.equal(partly.technical, `Job: ${"3".repeat(32)}\nHosting account ${"a".repeat(32)}: partly_deleted, delete asked at revision 9`);
-  for (const n of [removed, partly]) for (const words of [n.status, n.what, n.why, n.next]) assert.doesNotMatch(words, /\bmigration\b|\bjob\b|\bsite\b|\bbroker\b|\baccount service\b/i, words);
+  for (const n of [removed, partly]) for (const words of [n.status, n.what, n.why, n.next]) assert.doesNotMatch(words, /\bmigration\b|\bjob\b|\bsite\b|\bbroker\b|\baccount service\b|\bpanel helper\b/i, words);
 });
 
 test("the route of a move whose website is gone says Cutover no longer applies", () => {
@@ -431,9 +431,9 @@ test("a copied move whose comparison or key step still runs is finishing, and sa
   assert.equal(page.moveStatus(job("done", "running"), "open", true), "Copied. Its last step deletes the uploaded backup file.");
   assert.equal(page.moveStatus(job("running", "pending"), "closed", true), "Copied. Comparing the copy with the old website; then the move deletes the uploaded backup file.");
   // In place of the buttons: why they are not there, and when they come.
-  assert.equal(page.finishingNote, "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for Cutover come once every step has ended; this page shows them by itself.");
+  assert.equal(page.finishingNote, "The move is still finishing its last steps. Compare again, Accept the differences and Mark ready for cutover come once every step has ended; this page shows them by itself.");
   // Once every step has ended, the next step is the person's again.
-  assert.equal(page.moveStatus(job("done", "done"), "open"), "Next: mark it ready for Cutover.");
+  assert.equal(page.moveStatus(job("done", "done"), "open"), "Next: mark it ready for cutover.");
 
   // The comparison says it runs while the move's own comparison step runs (Verify is saved only when it ends).
   assert.equal(page.comparisonResult(null, "closed", true).title, "Comparing the copy with the old website…");
@@ -481,4 +481,14 @@ test("the move key has one name under its step", () => {
   assert.ok(api.includes('"The move key was not removed."'));
   const wizard = readFileSync(new URL("../../../internal/wizard/migrate.go", import.meta.url), "utf8");
   assert.doesNotMatch(wizard, /(accepts|deleted) the migration key|The migration key could not be removed/);
+});
+
+test("a copied move says what it put on this server, and what stayed", () => {
+  const cron = (state) => [{ name: "files", state: "done" }, { name: "cron", state }];
+  assert.equal(page.copiedLine([], cron("done")), "Files and cron jobs. Email and DNS are not copied.");
+  assert.equal(page.copiedLine(["shop_wp"], cron("done")), "Files, cron jobs and 1 database (shop_wp). Email and DNS are not copied.");
+  assert.equal(page.copiedLine(["shop_wp", "shop_log"], cron("done")), "Files, cron jobs and 2 databases (shop_wp, shop_log). Email and DNS are not copied.");
+  // A CyberPanel backup holds none, and an account can have none.
+  assert.equal(page.copiedLine(["shop_wp"], cron("skipped")), "Files and 1 database (shop_wp). No cron jobs were copied. Email and DNS are not copied.");
+  assert.equal(page.copiedLine([], []), "Files. No cron jobs were copied. Email and DNS are not copied.");
 });

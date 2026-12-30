@@ -201,12 +201,8 @@ export function deadEndWords(kind: Exclude<CreateFailure, "other" | "unconfirmed
 // What the last step says. The link is never part of these words.
 export function setupLinkWords(username: string, expiresAt: string | null, formatTime: (iso: string) => string): { purpose: string; lifetime: string; tell: string[] } {
   return {
-    purpose: `${username} opens this link once to choose a password and connect an authenticator app. After that they sign in with ${username} and that password.`,
-    lifetime: `It works once, for ${setupLinkHours} hours${expiresAt ? `, until ${formatTime(expiresAt)}` : ""}. If it runs out, make a new one from the customer's row.`,
-    tell: [
-      "Send it in a private message, not in a group or a public place: whoever opens it first gets the login.",
-      `Tell them to open it within ${setupLinkHours} hours and to have an authenticator app on their phone ready.`,
-      `Tell them their username is ${username}.`,
-    ],
+    purpose: `${username} opens it once to choose a password and connect an authenticator app, then signs in as ${username}.`,
+    lifetime: `It works once, for ${setupLinkHours} hours${expiresAt ? `, until ${formatTime(expiresAt)}` : ""}. The panel shows it only now.`,
+    tell: [`Send it privately: whoever opens it first gets the login. Their username is ${username}.`],
   };
 }

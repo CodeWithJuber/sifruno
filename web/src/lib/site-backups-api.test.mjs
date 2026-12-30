@@ -85,8 +85,8 @@ test("numbers, times and lines read plainly", () => {
   const point = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(1.5);
   assert.equal(api.formatBytes(0), "0\u00a0B");
   assert.equal(api.formatBytes(1), "1\u00a0B");
-  assert.equal(api.formatBytes(1536), `${point}\u00a0KiB`);
-  assert.equal(api.formatBytes(52428800), "50\u00a0MiB");
+  assert.equal(api.formatBytes(1536), `${point}\u00a0KB`);
+  assert.equal(api.formatBytes(52428800), "50\u00a0MB");
   assert.equal(api.formatBytes(-1), "Unknown size");
   // A server time on the browser's clock (lib/format's rule): 22:31 UTC is
   // 02:31 the next day in Dubai (UTC+4), in either clock. The browser's
@@ -95,7 +95,6 @@ test("numbers, times and lines read plainly", () => {
   try {
     process.env.TZ = "Asia/Dubai";
     assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Asia/Dubai"), /24.*\b0?2[:.]31\b(\s?AM)?$/);
-    assert.match(api.drillLine(storage().last_drill, "Asia/Dubai"), /^Passed, .*24.*\b0?3[:.]10\b(\s?AM)?, example\.test\.$/);
     process.env.TZ = "UTC";
     assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Asia/Dubai"), /23.*\b(22[:.]31|10[:.]31\s?PM) UTC$/);
     assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Local"), /23.*\b(22[:.]31|10[:.]31\s?PM) UTC$/);
@@ -104,8 +103,6 @@ test("numbers, times and lines read plainly", () => {
   }
   assert.equal(api.formatWhen("not a date", "UTC"), "Unknown time");
   assert.equal(api.scheduleLine("02:30", "Asia/Dubai"), "Every night at 02:30, Asia/Dubai. Kept: all from the last 7 days, and 4 weekly.");
-  assert.equal(api.drillLine(storage().last_drill, "Asia/Dubai"), `Passed, ${api.formatWhen(storage().last_drill.checked_at, "Asia/Dubai")}, example.test.`);
-  assert.match(api.drillLine(null, "UTC"), /^No restore test has run yet\. .*test one now on a website's Backups tab\.$/);
   assert.match(api.runningLine({ kind: "backup", started_at: "2026-11-23T22:30:00Z", actor: "scheduler" }, "UTC"), /^A backup is running\. Started by the nightly schedule/);
   // The panel's own sessions are recorded as local-operator, which names no person.
   assert.match(api.runningLine({ kind: "drill", started_at: "2026-11-23T22:30:00Z", actor: "local-operator" }, "UTC"), /^A restore test is running\. Started by an admin at /);
@@ -391,14 +388,14 @@ test("the cPanel backup file's state is read strictly", () => {
   assert.deepEqual(api.parseSiteExport(siteExport()), siteExport());
   const ready = siteExport({ state: "ready", bytes: 52428800, name: "cpmove-examplecom.tar.gz", databases: ["examplecom_wp"], certificate: true, started_at: "2026-12-01T10:00:00Z", expires_at: "2026-12-02T10:00:00Z" });
   assert.deepEqual(api.parseSiteExport(ready), ready);
-  const failed = siteExport({ state: "failed", problem: { message: "The server has less than 2.0 GiB of disk free.", step: "space" } });
-  assert.deepEqual(api.parseSiteExport(failed).problem, { message: "The server has less than 2.0 GiB of disk free.", step: "space" });
+  const failed = siteExport({ state: "failed", problem: { message: "The server has less than 2.0 GB of disk free.", step: "space" } });
+  assert.deepEqual(api.parseSiteExport(failed).problem, { message: "The server has less than 2.0 GB of disk free.", step: "space" });
   for (const bad of [
     siteExport({ state: "done" }), siteExport({ step: "other" }), siteExport({ bytes: -1 }),
     siteExport({ state: "ready", name: "../etc/passwd", expires_at: "2026-12-02T10:00:00Z" }), siteExport({ state: "ready", name: "cpmove-examplecom.tar.gz" }),
     siteExport({ state: "failed" }), siteExport({ problem: { message: "x" } }), siteExport({ databases: ["a b"] }),
   ]) assert.equal(api.parseSiteExport(bad), undefined, JSON.stringify(bad));
-  assert.equal(api.exportProgressLine({ step: "files", bytes: 3 << 20 }), "Packing the files: 3\u00a0MiB written so far.");
+  assert.equal(api.exportProgressLine({ step: "files", bytes: 3 << 20 }), "Packing the files: 3\u00a0MB written so far.");
   assert.equal(api.exportProgressLine({ step: "starting", bytes: 0 }), "Starting.");
   assert.match(api.exportHolds({ has_certificate: true }, true)[3], /private key/);
   assert.match(api.exportHolds({ has_certificate: true }, false)[3], /No HTTPS certificate/);
@@ -429,7 +426,7 @@ test("making the file sends include_key alone, with the CSRF token", async () =>
 // next is the admin's step and may name the server; customerNext is the part
 // a customer's own login can do, and a website's screens add who to ask.
 test("a server failure carries the admin's step and the customer's own step", async () => {
-  const serverWords = /Sifruno|service log|server's load|account service/;
+  const serverWords = /Sifruno|service log|server's load|account service|[Pp]anel helper/;
   const unavailable = server(() => new Response("<html>unavailable</html>", { status: 503 }));
   await withFetch(unavailable.mock, async () => {
     // A read: reloading is the step for both.
@@ -497,7 +494,7 @@ test("why the backups could not be listed: the reason for both readers, the rest
   // Read strictly, as the other fields are.
   for (const bad of [42, null, ["step: connect"], "x".repeat(2001)]) assert.equal(api.parseSiteBackups(site({ snapshots_error: reason, snapshots_error_technical: bad })), undefined, JSON.stringify(bad).slice(0, 40));
   // The reason a person reads first names no internal part; those are in the technical part.
-  assert.doesNotMatch(api.listFailure(read).why, /restic|broker|account service|journalctl|installer/i);
+  assert.doesNotMatch(api.listFailure(read).why, /restic|broker|account service|panel helper|journalctl|installer/i);
 });
 
 // A failed backup or restore as the server now answers it (internal/api's
@@ -534,7 +531,7 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   // What a person reads first names no internal part and no step only an
   // admin can take; the admin's step and the server's words are technical.
   for (const f of [failed, restored]) {
-    assert.doesNotMatch(`${f.why} ${f.customerNext}`, /restic|broker|account service|journalctl|installer|MariaDB|under Backups|Sifruno/i);
+    assert.doesNotMatch(`${f.why} ${f.customerNext}`, /restic|broker|account service|panel helper|journalctl|installer|MariaDB|under Backups|Sifruno/i);
   }
   assert.match(failed.technical, /under Backups/);
   // An older record with no step or detail: nothing to open, so the admin's
@@ -590,7 +587,7 @@ test("a cPanel backup file that could not be made: the server's reason and its n
     message: "There is not enough free disk space on this server to make the file, so the cPanel backup file was not made.",
     next: "Try again later. If it keeps failing, ask whoever runs this server to free up disk space.",
     step: "space",
-    detail: "The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.",
+    detail: "The server has less than 2.0 GB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.",
   };
   const read = api.parseSiteExport(siteExport({ state: "failed", problem }));
   assert.deepEqual(read.problem, problem);
@@ -652,11 +649,11 @@ test("the server's own settings: the last copy, the last good one, and an older 
   assert.deepEqual([api.serverCopyWords(none, false, "UTC").detail, api.serverCopyWords(none, true, "UTC").detail], ["Set up backup storage first.", "The next nightly backup makes the first one, or choose Copy now."]);
   assert.equal(api.serverCopyWords({ ...copies, running_since: "2026-11-25T08:00:00Z" }, true, "UTC").label, "Copying now");
   const good = api.serverCopyWords({ ...copies, last: goodCopy }, true, "UTC");
-  assert.deepEqual([good.tone, good.at, good.detail.replaceAll("\u00a0", " "), good.technical], ["success", goodCopy.finished_at, "5 MiB. Started by the nightly schedule.", `backup id: ${snapshotId}`]);
+  assert.deepEqual([good.tone, good.at, good.detail.replaceAll("\u00a0", " "), good.technical], ["success", goodCopy.finished_at, "5 MB. Started by the nightly schedule.", `backup id: ${snapshotId}`]);
   // A failure says why, what is still there, and what to do.
   const failed = api.serverCopyWords(copies, true, "UTC");
   assert.equal(failed.tone, "danger");
-  assert.match(failed.detail, /so nothing was copied\. The last good copy is from .*2026.*, 5\u00a0MiB\.$/);
+  assert.match(failed.detail, /so nothing was copied\. The last good copy is from .*2026.*, 5\u00a0MB\.$/);
   assert.match(failed.next, /Copy now/);
   assert.equal(failed.technical, "step: connect\nno route to host");
   assert.match(api.serverCopyWords({ ...copies, last_good: null }, true, "UTC").detail, /There is no good copy yet\.$/);

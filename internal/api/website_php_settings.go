@@ -98,7 +98,7 @@ const (
 )
 
 // What the sentences above leave out, for Technical details.
-var phpSettingsNotSetUpNote = errors.New("account service: no PHP settings operation; update Sifruno, then restart the account service (sifruno-broker)")
+var phpSettingsNotSetUpNote = errors.New("account service: no PHP settings operation; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
 // phpSettingsWrong is the first sentence of a set refused for its values:
 // each entry that is wrong has its own line in errors.
@@ -140,7 +140,7 @@ func preparePHPSettingsJSON(w http.ResponseWriter, r *http.Request) bool {
 		return fail(400, "The request could not be read.")
 	}
 	if len(raw) > phpSettingsBodyLimit {
-		return fail(413, "The request is larger than 4 KiB.")
+		return fail(413, "The request is larger than 4 KB.")
 	}
 	if !utf8.Valid(raw) || !json.Valid(raw) {
 		return fail(400, "The request must be one JSON object.")

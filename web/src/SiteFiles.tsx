@@ -1,16 +1,17 @@
 import { createContext, memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent, ReactNode, Ref } from "react";
+import type { FormEvent, KeyboardEvent, Ref } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, ArrowUp, Check, CircleAlert, Copy, Download, File, FileArchive, FileText, Folder, FolderInput, FolderOpen, FolderPlus, KeyRound, Link2, LockKeyhole, PackageOpen, Pencil, Plus, RefreshCw, Save, Search, Trash2, Undo2, Upload, X } from "lucide-react";
+import { ArrowUp, ChevronRight, CircleAlert, Copy, Download, File, FileArchive, FileText, Folder, FolderInput, FolderOpen, FolderPlus, Link2, LockKeyhole, PackageOpen, Pencil, Plus, RefreshCw, Save, Search, Trash2, Undo2, Upload, X } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Disclosure } from "@/components/disclosure";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,7 +32,7 @@ import { filterEntries, findActive, findAnnouncement, findCountText, findHint } 
 import { allShownState, checkMoveMany, countWords, moveManyEffects, deleteQuestion, fileRights, filesSearch, findFromAddress, haltReason, moreText, moveManySummary, progressLine, pruneSelection, rightsNote, runSummary, selectable, selectAgain, selectAllLabel, selectedText, selectionAnnouncement, stopsTheRun, toggleAllShown } from "@/lib/files-select";
 import type { FileRights, RunKind } from "@/lib/files-select";
 import type { CopyResult, FileEntry, Folder as FolderList, Permissions, Triple } from "@/lib/files-api";
-import { getWebsite, listWebsites, websiteKindName } from "@/lib/websites-api";
+import { getWebsite, listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
@@ -45,7 +46,10 @@ import { keyName, useSiteSftp } from "@/websites/use-site-sftp";
 import { CopyFact } from "@/websites/CopyFact";
 import { SftpGuide } from "@/websites/SftpGuide";
 import { gitAnchor, SiteGit } from "@/websites/SiteGit";
+import { SettingRow, SettingRows } from "@/components/setting-row";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { ActionMenu, BusyButton, Outcome } from "./WebsitesPage";
+import type { MenuAction } from "./WebsitesPage";
 import { RetryButton } from "@/components/retry-button";
 import { useRetry } from "@/hooks/use-retry";
 
@@ -61,11 +65,12 @@ const linkButton = (variant: "default" | "outline" | "ghost", size: "sm" | "defa
   cn(buttonVariants({ variant, size }));
 
 // A file name keeps its extension in view when it is cut short: only the
-// part before it truncates. The whole name stays in the text.
+// part before it truncates. The whole name stays in the text, and reads the
+// same way round in a right-to-left panel.
 function FileName({ name }: { name: string }) {
   const dot = name.lastIndexOf(".");
   const split = dot > 0 && name.length - dot <= 8;
-  return <span className="flex min-w-0 whitespace-nowrap" title={name}>
+  return <span dir="ltr" className="flex min-w-0 whitespace-nowrap" title={name}>
     <span className="min-w-0 overflow-hidden text-ellipsis">{split ? name.slice(0, dot) : name}</span>{split ? name.slice(dot) : ""}
   </span>;
 }
@@ -155,6 +160,9 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [selectSpoken, setSelectSpoken] = useState("");
   const selectAllRef = useRef<HTMLElement>(null);
+  // On a phone a row's Edit and Download, and New file and Refresh, are in
+  // "…" menus.
+  const phone = useIsMobile();
   const [run, setRun] = useState<Run>();
   // The last run's summary when it left entries behind: the status line
   // then shows it with a warning mark, not the mark for done.
@@ -169,7 +177,6 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   // Each action is offered only when the viewer may call its route. Rename
   // and Move are one route; a viewer who may not call it is offered neither.
   const rights = useMemo(() => fileRights(viewer.can), [viewer.can]);
-  const mayRename = rights.rename;
   const mayExtract = viewer.can(extractRoute);
   const limits = rightsNote(rights, hostName);
   // An extract can take minutes; its dialog stays open until it answers.
@@ -242,7 +249,12 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const locked = folder && folder.path === path ? folder.locked : undefined;
   const writable = site?.state === "active" && !locked;
   const current = folder && folder.path === path ? folder : undefined;
-  const entries = useMemo(() => current ? sortEntries(current.entries) : [], [current]);
+  // In the home folder the website's own folder comes first: it is the one
+  // most people came for.
+  const entries = useMemo(() => {
+    const sorted = current ? sortEntries(current.entries) : [];
+    return path ? sorted : [...sorted].sort((a, b) => Number(b.name === siteFolder) - Number(a.name === siteFolder));
+  }, [current, path]);
   const names = new Set(entries.map((entry) => entry.name));
   const shown = useMemo(() => filterEntries(entries, query), [entries, query]);
   const finding = findActive(query);
@@ -396,20 +408,20 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
     }
   };
 
-  if (!site) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files">
+  if (!site) return <div className="flex w-full flex-col gap-4" data-testid="site-files">
     {problem
       ? <ProblemAlert problem={problem} testId="files-problem">{problem.status !== 404 && <RetryButton onRetry={reload} retrying={loading} />}</ProblemAlert>
       : <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true" data-testid="files-loading"><span className="sr-only">Loading the files</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-64 w-full" /></div>}
   </div>;
 
-  if (editing) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
+  if (editing) return <div className="flex w-full flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
     <Editor accountId={accountId} editing={editing} onChange={setEditing} readOnly={!editing.isNew && (!writable || !rights.save)}
       onClose={() => { const where = parentPath(editing.path); setEditing(undefined); if (where !== path) goTo(where); else reload(); }} />
     <div aria-live="polite" className="sr-only" data-testid="files-announcer">{spoken}</div>
   </div>;
 
   const trail = pathTrail(path);
-  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
+  return <div className="flex w-full flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
     <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="files-heading">Files</h2>
     {site.state !== "active" && <Alert variant="info" data-testid="files-read-only">
       <LockKeyhole aria-hidden="true" />
@@ -426,19 +438,19 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
     <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="files-folder-heading">
       <div className="flex flex-col gap-3">
-        <Breadcrumb aria-label="Folder">
-          <BreadcrumbList>
-            {trail.map((step, index) => <span key={step.path} className="contents">
-              {index > 0 && <BreadcrumbSeparator />}
-              <BreadcrumbItem>
-                {index === trail.length - 1
-                  ? <BreadcrumbPage className="font-medium wrap-anywhere" data-testid="files-current">{step.name}</BreadcrumbPage>
-                  : <BreadcrumbLink render={<Link to="/websites/sites/$accountId/files" params={{ accountId }} search={step.path ? { path: step.path } : {}} onClick={() => { setNotice(""); setActionProblem(undefined); }} />} className="wrap-anywhere text-primary" translate="no" data-testid="files-crumb">{step.name}</BreadcrumbLink>}
-              </BreadcrumbItem>
-            </span>)}
-          </BreadcrumbList>
-        </Breadcrumb>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <Breadcrumb aria-label="Folder">
+            <BreadcrumbList>
+              {trail.map((step, index) => <span key={step.path} className="contents">
+                {index > 0 && <BreadcrumbSeparator />}
+                <BreadcrumbItem>
+                  {index === trail.length - 1
+                    ? <BreadcrumbPage className="font-medium wrap-anywhere" data-testid="files-current">{step.name}</BreadcrumbPage>
+                    : <BreadcrumbLink render={<Link to="/websites/sites/$accountId/files" params={{ accountId }} search={step.path ? { path: step.path } : {}} onClick={() => { setNotice(""); setActionProblem(undefined); }} />} className="wrap-anywhere text-primary" translate="no" data-testid="files-crumb">{step.name}</BreadcrumbLink>}
+                </BreadcrumbItem>
+              </span>)}
+            </BreadcrumbList>
+          </Breadcrumb>
           <h3 id="files-folder-heading" className="sr-only" translate="no">{path ? `/${path}` : "Home folder"}</h3>
           <div className="flex flex-wrap items-center gap-2">
             {writable && <>
@@ -448,12 +460,18 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
                   onChange={(event) => { const picked = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (picked.length) void startUploads(picked); }} />
               </>}
               {rights.newFolder && <Button variant="outline" size="sm" onClick={() => open({ kind: "new-folder" })} data-testid="files-new-folder"><FolderPlus aria-hidden="true" />New folder</Button>}
-              {rights.save && <Button variant="outline" size="sm" onClick={() => open({ kind: "new-file" })} data-testid="files-new-file"><FileText aria-hidden="true" />New file</Button>}
+              {!phone && rights.save && <Button variant="outline" size="sm" onClick={() => open({ kind: "new-file" })} data-testid="files-new-file"><FileText aria-hidden="true" />New file</Button>}
             </>}
-            {path && <Link to="/websites/sites/$accountId/files" params={{ accountId }} search={parentPath(path) ? { path: parentPath(path) } : {}} className={cn(buttonVariants({ variant: "ghost", size: "sm" }))} data-testid="files-up"><ArrowLeft className="rtl:rotate-180" aria-hidden="true" />Up</Link>}
-            <Button variant="ghost" size="icon-sm" onClick={reload} disabled={loading} data-testid="files-refresh"><RefreshCw aria-hidden="true" /><span className="sr-only">Refresh</span></Button>
+            {phone
+              ? <ActionMenu label="More for this folder" testId="files-more" actions={[
+                ...(writable && rights.save ? [{ label: "New file", onClick: () => open({ kind: "new-file" }), testId: "files-new-file" }] : []),
+                { label: "Refresh", onClick: reload, disabled: loading, testId: "files-refresh" },
+              ]} />
+              : <Button variant="ghost" size="icon-sm" onClick={reload} disabled={loading} data-testid="files-refresh"><RefreshCw aria-hidden="true" /><span className="sr-only">Refresh</span></Button>}
           </div>
         </div>
+        {(entries.length > 0 || !current) && folder && !problem && <FindField inputRef={findRef} query={query} onChange={find} onClear={clearFind} hint={findHint(folderLabel(path), partial)} finding={finding} none={finding && shown.length === 0}
+          count={finding ? findCountText(shown.length, entries.length, formatNumber) : `${formatNumber(entries.length)} ${entries.length === 1 ? "entry" : "entries"}`} />}
         {moved && moved.message === notice
           ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="files-moved">
             <Outcome text={notice} testId="files-notice" />
@@ -484,33 +502,25 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
         </ProblemAlert>
         : loading && !folder ? <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading the folder</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
         : entries.length === 0 && current
-          ? <Empty className="border border-dashed border-border py-8" data-testid="files-empty">
-            <EmptyHeader>
-              <EmptyMedia variant="icon"><FolderOpen aria-hidden="true" /></EmptyMedia>
-              <EmptyTitle>This folder is empty</EmptyTitle>
-              <EmptyDescription>{writable && rights.upload && rights.newFolder && rights.save ? "Upload files, or make a new folder or file here." : "There is nothing in this folder."}</EmptyDescription>
-            </EmptyHeader>
+          ? <Empty data-testid="files-empty">
+            <EmptyHeader><EmptyTitle>This folder is empty</EmptyTitle></EmptyHeader>
           </Empty>
-          : <>
-            <FindField inputRef={findRef} query={query} onChange={find} onClear={clearFind} hint={findHint(folderLabel(path), partial)}
-              count={finding ? findCountText(shown.length, entries.length, formatNumber) : `${formatNumber(entries.length)} ${entries.length === 1 ? "entry" : "entries"}`} />
-            {finding && shown.length === 0
-              ? <Empty className="border border-dashed border-border py-8" data-testid="files-find-empty">
-                <EmptyHeader>
-                  <EmptyMedia variant="icon"><Search aria-hidden="true" /></EmptyMedia>
-                  <EmptyTitle className="wrap-anywhere">Nothing in this folder matches <span translate="no">{query.trim()}</span></EmptyTitle>
-                  <EmptyDescription>Only the names in {folderLabel(path)} are searched, not what is inside its folders. Check the spelling, or clear the search to see everything here.</EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent><Button variant="outline" size="sm" onClick={clearFind} data-testid="files-find-clear-empty"><X aria-hidden="true" />Clear the search</Button></EmptyContent>
-              </Empty>
-              : <>
-                {selectableShown.length > 0 && <SelectionBar boxRef={selectAllRef} count={chosen.length} selectableShown={selectableShown.length} finding={finding}
-                  mayMove={rights.rename} mayCopy={writable && mayCopy} mayDelete={rights.remove} mayCompress={writable && mayCompress} onToggleAll={toggleAll} onClear={clearSelection}
-                  onMove={() => open({ kind: "move-many", entries: chosen })} onCopy={() => open({ kind: "copy", entries: chosen, ticked: true })} onDelete={() => open({ kind: "delete-many", entries: chosen })} onCompress={() => open({ kind: "compress-many", entries: chosen })} />}
-                <FileTable key={path} entries={shown} path={path} writable={writable} rights={rights} mayExtract={mayExtract} mayCompress={mayCompress} mayCopy={mayCopy} accountId={accountId} busy={loading}
-                  selected={rowsSelected} selectable={selectableSet} onToggle={toggle} onEdit={onEdit} onDialog={onDialog} />
-              </>}
-          </>}
+          : finding && shown.length === 0
+            ? <Empty data-testid="files-find-empty">
+              <EmptyHeader>
+                <EmptyTitle className="wrap-anywhere">Nothing in this folder matches <span translate="no">{query.trim()}</span></EmptyTitle>
+                <EmptyDescription>Only the names here are searched, not what is inside the folders.</EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent><Button variant="outline" size="sm" onClick={clearFind} data-testid="files-find-clear-empty"><X aria-hidden="true" />Clear the search</Button></EmptyContent>
+            </Empty>
+            : <>
+              {chosen.length > 0 && <SelectionBar count={chosen.length}
+                mayMove={rights.rename} mayCopy={writable && mayCopy} mayDelete={rights.remove} mayCompress={writable && mayCompress} onClear={clearSelection}
+                onMove={() => open({ kind: "move-many", entries: chosen })} onCopy={() => open({ kind: "copy", entries: chosen, ticked: true })} onDelete={() => open({ kind: "delete-many", entries: chosen })} onCompress={() => open({ kind: "compress-many", entries: chosen })} />}
+              <FileTable key={path} entries={shown} path={path} writable={writable} rights={rights} mayExtract={mayExtract} mayCompress={mayCompress} mayCopy={mayCopy} accountId={accountId} busy={loading} phone={phone}
+                selected={rowsSelected} selectable={selectableSet} onToggle={toggle} onEdit={onEdit} onDialog={onDialog}
+                all={{ boxRef: selectAllRef, state: allShownState(selectableShown.length, chosen.length), label: selectAllLabel(selectableShown.length, finding, formatNumber), onToggle: toggleAll }} />
+            </>}
       {current && (current.skipped > 0 || current.truncated) && <div className="text-sm text-muted-foreground" data-testid="files-hidden-note">
         {current.truncated && <div>This folder holds more than 5000 names; the first 5000 are shown. Use SFTP to work with the rest.</div>}
         {current.skipped > 0 && <div>{current.skipped === 1 ? "1 name is" : `${current.skipped} names are`} not shown because the file manager cannot use {current.skipped === 1 ? "it" : "them"} (not text, a control character, or longer than 255 bytes). Use SFTP for {current.skipped === 1 ? "it" : "them"}.</div>}
@@ -518,8 +528,11 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
       </div>}
     </section>
 
-    <SftpAccess site={site} />
-    <SiteGit site={site} onDeployed={reload} />
+    {/* The two other ways to get files in: a row each until asked for. */}
+    <SettingRows label="Other ways to add files">
+      <SftpAccess site={site} />
+      <SiteGit site={site} onDeployed={reload} />
+    </SettingRows>
 
     <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next && !running && !extracting && !compressing && !copying) { if (dialog?.kind === "run") focusAfterRun.current = true; setDialogOpen(false); } }}>
       <DialogContent className="sm:max-w-md" data-testid="files-dialog"
@@ -595,22 +608,22 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
 // ---- Find in this folder --------------------------------------------------------------
 
-// Filters the names listed, as typed. Escape clears it.
-function FindField({ inputRef, query, onChange, onClear, hint, count }: { inputRef: Ref<HTMLInputElement>; query: string; onChange: (next: string) => void; onClear: () => void; hint: string; count: string }) {
+// Filters the names listed, as typed. Escape clears it. The label and the
+// longer words are for screen readers; the placeholder says the same.
+function FindField({ inputRef, query, onChange, onClear, hint, count, finding, none }: { inputRef: Ref<HTMLInputElement>; query: string; onChange: (next: string) => void; onClear: () => void; hint: string; count: string; finding: boolean; none: boolean }) {
   const id = useId();
-  return <div role="search" className="flex flex-col gap-1.5" data-testid="files-find">
-    <label htmlFor={`${id}-find`} className="text-sm font-medium text-foreground">Find in this folder</label>
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <div className="relative min-w-0 grow basis-56">
-        <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <Input ref={inputRef} id={`${id}-find`} type="search" value={query} placeholder="Name, or a pattern such as *.php" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
-          className="ps-8 [&::-webkit-search-cancel-button]:hidden" aria-describedby={`${id}-hint ${id}-count`} enterKeyHint="search"
-          onChange={(event) => onChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape" && query) { event.preventDefault(); onClear(); } }} data-testid="files-find-input" />
-      </div>
-      <span id={`${id}-count`} className="text-sm text-muted-foreground tabular-nums" data-testid="files-find-count">{count}</span>
-      {query && <Button variant="ghost" size="sm" onClick={onClear} data-testid="files-find-clear"><X aria-hidden="true" />Clear<span className="sr-only"> the search</span></Button>}
+  return <div role="search" className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="files-find">
+    <label htmlFor={`${id}-find`} className="sr-only">Find in this folder</label>
+    <div className="relative min-w-0 grow basis-56">
+      <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+      <Input ref={inputRef} id={`${id}-find`} type="search" value={query} placeholder="Find a name, or *.php" title={hint} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+        className="ps-8 [&::-webkit-search-cancel-button]:hidden" aria-describedby={`${id}-hint ${id}-count`} enterKeyHint="search"
+        onChange={(event) => onChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape" && query) { event.preventDefault(); onClear(); } }} data-testid="files-find-input" />
     </div>
-    <span id={`${id}-hint`} className="text-xs text-muted-foreground" data-testid="files-find-hint">{hint}</span>
+    <span id={`${id}-count`} className={finding ? "text-sm text-muted-foreground tabular-nums" : "sr-only"} data-testid="files-find-count">{count}</span>
+    {/* With no match the list's own place offers the way back. */}
+    {query && !none && <Button variant="ghost" size="sm" onClick={onClear} data-testid="files-find-clear"><X aria-hidden="true" />Clear<span className="sr-only"> the search</span></Button>}
+    <span id={`${id}-hint`} className="sr-only" data-testid="files-find-hint">{hint}</span>
   </div>;
 }
 
@@ -620,7 +633,9 @@ function FindField({ inputRef, query, onChange, onClear, hint, count }: { inputR
 // page answers at once, and the rest come with Show all.
 const rowsAtOnce = 500;
 
-function FileTable({ entries: all, path, writable, rights, mayExtract, mayCompress, mayCopy, accountId, busy, selected, selectable: canTick, onToggle, onEdit, onDialog }: { entries: FileEntry[]; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; mayCopy: boolean; accountId: string; busy: boolean; selected: ReadonlySet<string>; selectable: ReadonlySet<string>; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+interface SelectAll { boxRef: Ref<HTMLElement>; state: boolean | "some"; label: string; onToggle: () => void }
+
+function FileTable({ entries: all, all: every, phone, path, writable, rights, mayExtract, mayCompress, mayCopy, accountId, busy, selected, selectable: canTick, onToggle, onEdit, onDialog }: { all: SelectAll; phone: boolean; entries: FileEntry[]; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; mayCopy: boolean; accountId: string; busy: boolean; selected: ReadonlySet<string>; selectable: ReadonlySet<string>; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const caption = useId();
   const [showAll, setShowAll] = useState(false);
   const entries = showAll ? all : all.slice(0, rowsAtOnce);
@@ -633,19 +648,28 @@ function FileTable({ entries: all, path, writable, rights, mayExtract, mayCompre
         its actions. The header row is then hidden, as its columns are. */}
     <Table className="table-fixed @max-xl:block">
       <TableCaption id={caption} className="sr-only">Files and folders in {path ? `/${path}` : "the home folder"}</TableCaption>
-      <TableHeader className="@max-xl:hidden">
-        <TableRow>
-          <TableHead scope="col" className="ps-3 text-start">Name</TableHead>
+      {/* Stacked, the header keeps only the box that ticks them all. */}
+      <TableHeader className={cn("@max-xl:block", !ticking && "@max-xl:hidden")}>
+        <TableRow className="@max-xl:block">
+          <TableHead scope="col" className="ps-3 text-start @max-xl:flex @max-xl:items-center">
+            {ticking
+              ? <label className="flex min-w-0 items-center gap-2 pointer-coarse:min-h-11" data-testid="files-select-all-row">
+                <Checkbox ref={every.boxRef} checked={every.state === true} indeterminate={every.state === "some"} onCheckedChange={every.onToggle} aria-label={every.label} data-testid="files-select-all" />
+                <span className="@xl:sr-only" aria-hidden="true">{every.label}</span>
+                <span className="@max-xl:hidden">Name</span>
+              </label>
+              : "Name"}
+          </TableHead>
           <TableHead scope="col" className="hidden w-24 text-end @xl:table-cell">Size</TableHead>
-          <TableHead scope="col" className="hidden w-52 text-start @4xl:table-cell">Permissions</TableHead>
+          <TableHead scope="col" className="hidden w-32 text-start @3xl:table-cell">Permissions</TableHead>
           <TableHead scope="col" className="hidden w-44 text-start @2xl:table-cell">Modified</TableHead>
-          <TableHead scope="col" className="w-32 pe-3 text-end"><span className="sr-only">Actions</span></TableHead>
+          <TableHead scope="col" className="w-32 pe-3 text-end @max-xl:hidden"><span className="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
       <TableBody className="@max-xl:block">
         <TickedContext.Provider value={selected}>
           {entries.map((entry) => <FileRow key={entry.name} entry={entry} path={path} writable={writable} rights={rights} mayExtract={mayExtract} mayCompress={mayCompress} mayCopy={mayCopy} accountId={accountId}
-            ticking={ticking} tickable={canTick.has(entry.name)} onToggle={onToggle} onEdit={onEdit} onDialog={onDialog} />)}
+            phone={phone} ticking={ticking} tickable={canTick.has(entry.name)} onToggle={onToggle} onEdit={onEdit} onDialog={onDialog} />)}
         </TickedContext.Provider>
       </TableBody>
     </Table>
@@ -668,7 +692,7 @@ function RowTick({ name, onToggle }: { name: string; onToggle: (name: string, on
 // One entry's row. Drawn again only when its own entry changes; its tick
 // box follows the selection by itself, so ticking one of thousands, or all
 // of them, stays quick. A ticked row is shaded from its box's state.
-const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtract, mayCompress, mayCopy, accountId, ticking, tickable, onToggle, onEdit, onDialog }: { entry: FileEntry; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; mayCopy: boolean; accountId: string; ticking: boolean; tickable: boolean; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
+const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtract, mayCompress, mayCopy, accountId, phone, ticking, tickable, onToggle, onEdit, onDialog }: { phone: boolean; entry: FileEntry; path: string; writable: boolean; rights: FileRights; mayExtract: boolean; mayCompress: boolean; mayCopy: boolean; accountId: string; ticking: boolean; tickable: boolean; onToggle: (name: string, on: boolean) => void; onEdit: (entry: FileEntry) => void; onDialog: (dialog: Dialogs) => void }) {
   const can = actionsFor(entry, joinPath(path, entry.name), writable);
   const rename = can.rename && rights.rename;
   const move = can.move && rights.rename;
@@ -683,75 +707,90 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
   const copy = writable && mayCopy && canCopy(entry, joinPath(path, entry.name));
   // The lines under the name start where the name does.
   const indent = ticking ? "ps-12" : "ps-6";
-  return <TableRow className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[[data-slot=checkbox][data-checked]]:bg-muted/60 @max-xl:flex @max-xl:flex-col" data-testid="file-row" data-name={entry.name} data-type={entry.type}>
-    <TableCell className="ps-3 @max-xl:block @max-xl:pe-3">
+  const edit = can.edit && rights.read;
+  const download = can.download && rights.download;
+  const editWord = writable && rights.save ? "Edit" : "Read";
+  const main = joinPath(path, entry.name) === siteFolder;
+  const actions: MenuAction[] = [
+    ...(phone && edit ? [{ label: editWord, onClick: () => onEdit(entry), testId: "edit-file" }] : []),
+    ...(phone && download ? [{ label: "Download", onClick: () => saveFile(downloadURL(accountId, joinPath(path, entry.name)), entry.name), testId: "download-file" }] : []),
+    ...(extract ? [{ label: "Extract…", onClick: () => onDialog({ kind: "extract", entry }), testId: "extract-entry" }] : []),
+    ...(compress ? [{ label: "Compress…", onClick: () => onDialog({ kind: "compress", entry }), testId: "compress-entry" }] : []),
+    ...(rename ? [{ label: "Rename", onClick: () => onDialog({ kind: "rename", entry }), testId: "rename-entry" }] : []),
+    ...(move ? [{ label: "Move…", onClick: () => onDialog({ kind: "move", entry }), testId: "move-entry" }] : []),
+    ...(copy ? [{ label: "Copy to…", onClick: () => onDialog({ kind: "copy", entries: [entry], ticked: false }), testId: "copy-entry" }] : []),
+    ...(permissions ? [{ label: "Permissions", onClick: () => onDialog({ kind: "mode", entry }), testId: "mode-entry" }] : []),
+    ...(remove ? [{ label: "Delete", danger: true, onClick: () => onDialog({ kind: "delete", entry }), testId: "delete-entry" }] : []),
+  ];
+  // What the short form means, for the pointer and for a screen reader. Where
+  // the Permissions dialog, which says it too, cannot be opened, it is written
+  // out under the name.
+  const words = modeWords(entry.mode, entry.type);
+  return <TableRow className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[[data-slot=checkbox][data-checked]]:bg-muted/60 @max-xl:flex @max-xl:items-center" data-testid="file-row" data-name={entry.name} data-type={entry.type}>
+    <TableCell className="ps-3 @max-xl:block @max-xl:min-w-0 @max-xl:flex-1">
       <div className="flex min-w-0 items-center gap-2">
         {ticking && (tickable
           ? <RowTick name={entry.name} onToggle={onToggle} />
           : <span className="size-4 shrink-0" aria-hidden="true" />)}
         <EntryIcon entry={entry} />
         {can.open
-          ? <Link to="/websites/sites/$accountId/files" params={{ accountId }} search={{ path: joinPath(path, entry.name) }} className="flex min-w-0 text-start text-primary underline-offset-4 hover:underline" translate="no" data-testid="open-folder"><FileName name={entry.name} /><span className="sr-only"> (folder)</span></Link>
+          ? <Link to="/websites/sites/$accountId/files" params={{ accountId }} search={{ path: joinPath(path, entry.name) }} className={cn("flex min-w-0 text-start text-primary underline-offset-4 hover:underline", main && "font-semibold")} translate="no" data-testid="open-folder"><FileName name={entry.name} /><span className="sr-only"> (folder)</span></Link>
           : <span className="flex min-w-0 text-foreground" translate="no"><FileName name={entry.name} /></span>}
         {entry.type === "link" && <Badge variant="secondary" className="shrink-0">Link</Badge>}
         {entry.type === "other" && <Badge variant="secondary" className="shrink-0">Special</Badge>}
-        {joinPath(path, entry.name) === siteFolder
-          ? <Badge variant="outline" className="shrink-0">Website folder</Badge>
+        {main
+          ? <Badge variant="secondary" className="shrink-0">Website folder</Badge>
           : entry.locked && <Badge variant="outline" className="shrink-0" data-testid="file-locked"><LockKeyhole aria-hidden="true" />Locked</Badge>}
       </div>
       {entry.locked && <div className={cn("mt-1 text-xs whitespace-normal text-muted-foreground", indent)} data-testid="file-locked-note">{entry.locked}</div>}
       {/* On a narrow table the hidden columns' values move under the name. */}
       <div className={cn("mt-1 text-xs whitespace-normal text-muted-foreground @2xl:hidden", indent)}>
-        {typeLabel(entry)}{entry.type === "file" ? `, ${sizeLabel(entry.size)}` : ""} · {modifiedLabel(entry.modified)}
+        {entry.type === "file" ? sizeLabel(entry.size) : typeLabel(entry)} · {modifiedLabel(entry.modified)}
       </div>
-      <div className={cn("mt-1 text-xs whitespace-normal text-muted-foreground @4xl:hidden", indent)} data-testid="file-mode-words-narrow">
-        {modeWords(entry.mode, entry.type)} (<code>{modeLabel(entry.mode)}</code>)
-      </div>
+      {!permissions && !main && entry.type !== "link"
+        ? <div className={cn("mt-1 text-xs whitespace-normal text-muted-foreground", indent)} data-testid="file-mode-words-narrow">{words}</div>
+        : <span className="sr-only @3xl:hidden" data-testid="file-mode-words-narrow">{words} ({modeLabel(entry.mode)})</span>}
     </TableCell>
-    <TableCell className="hidden text-end text-muted-foreground tabular-nums @xl:table-cell">{entry.type === "file" ? sizeLabel(entry.size) : "—"}</TableCell>
-    <TableCell className="hidden whitespace-normal @4xl:table-cell">
-      <span className="block text-xs text-foreground" data-testid="file-mode-words">{modeWords(entry.mode, entry.type)}</span>
-      <code className="text-xs text-muted-foreground" title={`${entry.mode}`}>{modeLabel(entry.mode)}</code>
+    <TableCell className="hidden text-end whitespace-nowrap text-muted-foreground tabular-nums @xl:table-cell">{entry.type === "file" ? sizeLabel(entry.size) : "—"}</TableCell>
+    <TableCell className="hidden @3xl:table-cell">
+      <span title={words} data-testid="file-mode-words">
+        <code className="font-mono text-xs text-muted-foreground" aria-hidden="true">{entry.type === "link" ? "—" : modeLabel(entry.mode)}</code>
+        <span className="sr-only">{words}</span>
+      </span>
     </TableCell>
     <TableCell className="hidden text-muted-foreground @2xl:table-cell">{modifiedLabel(entry.modified)}</TableCell>
-    <TableCell className={cn("pe-3 @max-xl:block @max-xl:pt-0", ticking ? "@max-xl:ps-12" : "@max-xl:ps-6")}>
-      <div className="flex flex-wrap justify-end gap-1 @max-xl:justify-start">
-        {can.edit && rights.read && <Button variant="ghost" size="icon-sm" onClick={() => onEdit(entry)} data-testid="edit-file"><Pencil aria-hidden="true" /><span className="sr-only">{writable && rights.save ? "Edit" : "Read"} {entry.name}</span></Button>}
-        {can.download && rights.download && <a href={downloadURL(accountId, joinPath(path, entry.name))} download={entry.name} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} data-testid="download-file"><Download aria-hidden="true" /><span className="sr-only">Download {entry.name}</span></a>}
-        {(extract || compress || copy || rename || permissions || remove) && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={[
-          ...(extract ? [{ label: "Extract…", onClick: () => onDialog({ kind: "extract", entry }), testId: "extract-entry" }] : []),
-          ...(compress ? [{ label: "Compress…", onClick: () => onDialog({ kind: "compress", entry }), testId: "compress-entry" }] : []),
-          ...(rename ? [{ label: "Rename", onClick: () => onDialog({ kind: "rename", entry }), testId: "rename-entry" }] : []),
-          ...(move ? [{ label: "Move…", onClick: () => onDialog({ kind: "move", entry }), testId: "move-entry" }] : []),
-          ...(copy ? [{ label: "Copy to…", onClick: () => onDialog({ kind: "copy", entries: [entry], ticked: false }), testId: "copy-entry" }] : []),
-          ...(permissions ? [{ label: "Permissions", onClick: () => onDialog({ kind: "mode", entry }), testId: "mode-entry" }] : []),
-          ...(remove ? [{ label: "Delete", danger: true, onClick: () => onDialog({ kind: "delete", entry }), testId: "delete-entry" }] : []),
-        ]} />}
+    <TableCell className="pe-3 @max-xl:block @max-xl:shrink-0 @max-xl:ps-0">
+      <div className="flex justify-end gap-1">
+        {!phone && edit && <Button variant="ghost" size="icon-sm" onClick={() => onEdit(entry)} data-testid="edit-file"><Pencil aria-hidden="true" /><span className="sr-only">{editWord} {entry.name}</span></Button>}
+        {!phone && download && <a href={downloadURL(accountId, joinPath(path, entry.name))} download={entry.name} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} data-testid="download-file"><Download aria-hidden="true" /><span className="sr-only">Download {entry.name}</span></a>}
+        {actions.length > 0 && <ActionMenu label={`More actions for ${entry.name}`} testId="entry-actions" actions={actions} />}
       </div>
     </TableCell>
   </TableRow>;
 });
 
+// The same download as the row's link, from a menu item.
+function saveFile(url: string, name: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+}
+
 // ---- Several at once ----------------------------------------------------------------------
 
-// Above the table: one box that ticks every entry shown (only the matches
-// while a search is typed), and with a selection its count, Move, Copy,
-// Compress, Delete and Clear. It is in the page's Tab order before the rows.
-function SelectionBar({ boxRef, count, selectableShown, finding, mayMove, mayCopy, mayDelete, mayCompress, onToggleAll, onClear, onMove, onCopy, onDelete, onCompress }: { boxRef: Ref<HTMLElement>; count: number; selectableShown: number; finding: boolean; mayMove: boolean; mayCopy: boolean; mayDelete: boolean; mayCompress: boolean; onToggleAll: () => void; onClear: () => void; onMove: () => void; onCopy: () => void; onDelete: () => void; onCompress: () => void }) {
-  const state = allShownState(selectableShown, count);
-  const label = selectAllLabel(selectableShown, finding, formatNumber);
-  return <div role="group" aria-label="Selected files and folders" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-1.5" data-testid="files-select-bar" data-count={count}>
-    <span className="flex min-h-9 min-w-0 items-center gap-2 text-sm pointer-coarse:min-h-11">
-      <Checkbox ref={boxRef} checked={state === true} indeterminate={state === "some"} onCheckedChange={onToggleAll} aria-label={label} data-testid="files-select-all" />
-      <span className={cn("tabular-nums", count ? "font-medium text-foreground" : "text-muted-foreground")} aria-hidden="true" data-testid="files-select-count">{count ? selectedText(count, formatNumber) : label}</span>
-    </span>
-    {count > 0 && <div className="flex flex-wrap items-center gap-2">
+// Above the table once something is ticked: how many, and what can be done
+// with them. The box that ticks every entry shown is in the table's header.
+function SelectionBar({ count, mayMove, mayCopy, mayDelete, mayCompress, onClear, onMove, onCopy, onDelete, onCompress }: { count: number; mayMove: boolean; mayCopy: boolean; mayDelete: boolean; mayCompress: boolean; onClear: () => void; onMove: () => void; onCopy: () => void; onDelete: () => void; onCompress: () => void }) {
+  return <div role="group" aria-label="Selected files and folders" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2" data-testid="files-select-bar" data-count={count}>
+    <span className="text-sm font-medium text-foreground tabular-nums" aria-hidden="true" data-testid="files-select-count">{selectedText(count, formatNumber)}</span>
+    <div className="flex flex-wrap items-center gap-2">
       {mayMove && <Button variant="outline" size="sm" onClick={onMove} data-testid="files-selected-move"><FolderInput aria-hidden="true" />Move…</Button>}
       {mayCopy && <Button variant="outline" size="sm" onClick={onCopy} data-testid="files-selected-copy"><Copy aria-hidden="true" />Copy…</Button>}
       {mayCompress && <Button variant="outline" size="sm" onClick={onCompress} data-testid="files-selected-compress"><FileArchive aria-hidden="true" />Compress…</Button>}
       {mayDelete && <Button variant="outline" size="sm" className="text-destructive" onClick={onDelete} data-testid="files-selected-delete"><Trash2 aria-hidden="true" />Delete…</Button>}
       <Button variant="ghost" size="sm" onClick={onClear} data-testid="files-selected-clear"><X aria-hidden="true" />Clear<span className="sr-only"> the selection</span></Button>
-    </div>}
+    </div>
   </div>;
 }
 
@@ -803,7 +842,7 @@ function RunView({ run, onStop, onClose }: { run: Run; onStop: () => void; onClo
           <DialogDescription>One at a time. Stop finishes the one being {past} and leaves the rest as they are.</DialogDescription>
         </DialogHeader>
         <Progress value={run.results.length} max={total} aria-label={line} />
-        <div role="status" className="flex min-w-0 flex-col gap-0.5 text-sm" data-testid="files-run-progress">
+        <div role="status" className="flex min-w-0 flex-col gap-1 text-sm" data-testid="files-run-progress">
           <span className="font-medium tabular-nums text-foreground">{line}</span>
           <span className="min-w-0 wrap-anywhere text-muted-foreground" translate="no">{run.names[run.index]}</span>
         </div>
@@ -821,10 +860,7 @@ function RunView({ run, onStop, onClose }: { run: Run; onStop: () => void; onClo
             </span>
             <span className="wrap-anywhere text-foreground">{result.problem.why}</span>
             {result.problem.next && <span className="wrap-anywhere"><span className="font-medium">Next step:</span> {result.problem.next}</span>}
-            {result.problem.technical && <details>
-              <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-              <div className="mt-2 rounded-lg border border-border bg-card p-2 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{result.problem.technical}</div>
-            </details>}
+            {result.problem.technical && <Disclosure label="Technical details" technical>{result.problem.technical}</Disclosure>}
           </li>)}
         </ul>}
         {run.untried.length > 0 && <div className="flex min-w-0 flex-col gap-1 text-sm" data-testid="files-run-untried">
@@ -1231,7 +1267,7 @@ function MoveForm({ accountId, entries, folder, job = "move", onMoved, onStart, 
           {at && <Button variant="outline" size="sm" onClick={() => go("")}><FolderOpen aria-hidden="true" />Go to the home folder</Button>}
         </ProblemAlert>
         : !ready
-          ? <div aria-busy="true" className="flex flex-col gap-1.5"><span className="sr-only">Loading the folder</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
+          ? <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading the folder</span><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
           : <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-1">
             {at && <Button type="button" variant="ghost" size="sm" className="w-full justify-start" onClick={() => go(parentPath(at))} data-testid="move-up"><ArrowUp aria-hidden="true" />Up one folder</Button>}
             {folders.length === 0
@@ -1253,7 +1289,7 @@ function MoveForm({ accountId, entries, folder, job = "move", onMoved, onStart, 
             {ready.truncated && <span className="px-3 py-1 text-xs text-muted-foreground">This folder holds more than 5000 names; only folders among the first 5000 are listed. Type a path below to reach another.</span>}
           </div>}
     </div>
-    <form onSubmit={openTyped} noValidate className="flex min-w-0 flex-col gap-1.5" data-testid="move-typed">
+    <form onSubmit={openTyped} noValidate className="flex min-w-0 flex-col gap-2" data-testid="move-typed">
       <Label htmlFor={`${id}-typed`}>Or type a folder path</Label>
       <div className="flex min-w-0 gap-2">
         <Input id={`${id}-typed`} value={typed} placeholder="/public_html/images" dir="ltr" translate="no" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
@@ -1319,7 +1355,7 @@ function ModeForm({ entry, onSave, onCancel }: { entry: FileEntry; onSave: (mode
   return <form onSubmit={send} className="flex flex-col gap-4">
     <DialogHeader>
       <DialogTitle className="wrap-anywhere">Permissions of {entry.name}</DialogTitle>
-      <DialogDescription>Now {entry.mode} ({modeLabel(entry.mode)}). Files usually have 0644 and folders 0755. {entry.type === "folder" ? "A folder needs Open for the web server to serve what is inside it." : ""}</DialogDescription>
+      <DialogDescription>Now {entry.mode} ({modeLabel(entry.mode)}): {modeWords(entry.mode, entry.type)}. Files usually have 0644 and folders 0755. {entry.type === "folder" ? "A folder needs Open for the web server to serve what is inside it." : ""}</DialogDescription>
     </DialogHeader>
     <div className="flex flex-col gap-3">
       {who.map((w) => <fieldset key={w.key} className="flex flex-col gap-2">
@@ -1367,6 +1403,9 @@ function SftpAccess({ site }: { site: Website }) {
   const removeRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusLine = useRef<string>(undefined);
   const hash = useLocation({ select: (location) => location.hash });
+  // A link to this section opens it; otherwise it is one row until asked for.
+  const [shown, setShown] = useState(hash === sftpAnchor);
+  useEffect(() => { if (hash === sftpAnchor) setShown(true); }, [hash]);
   const data = sftp.sftp;
   const loaded = Boolean(data);
   // Arriving from a link to this section: bring it into view once drawn.
@@ -1407,61 +1446,61 @@ function SftpAccess({ site }: { site: Website }) {
     if (!await sftp.undo()) focusLine.current = undefined;
   };
 
-  return <section id={sftpAnchor} className={`${panel} @container flex scroll-mt-20 flex-col gap-4 p-4 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="sftp-access" data-busy={sftp.busy ?? ""}>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <h2 ref={headingRef} id={`${ids}-heading`} tabIndex={-1} className="scroll-mt-24 outline-none">SFTP access</h2>
-        {status && <span data-testid="sftp-status" data-tone={status.tone}><StatusLight tone={status.tone} label={status.label} /></span>}
-      </div>
-      {changeable && !sftp.full && <Button ref={addRef} variant="outline" onClick={() => { sftp.reset(); setAdding(true); }} data-testid="sftp-open-add"><Plus data-icon="inline-start" aria-hidden="true" />Add SSH key</Button>}
-    </div>
-    {sftp.problem && <ProblemAlert problem={sftp.problem} onRetry={sftp.retry} testId="sftp-problem" />}
-    {!data && sftp.loading && <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading SFTP access</span><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div>}
-    {data && <>
-      <dl className="grid gap-3 @xl:grid-cols-3">
-        <CopyFact label="Server" value={data.host} testId="sftp-host" />
-        <CopyFact label="Username" value={data.username} testId="sftp-username" />
-        <CopyFact label="Website folder" value={data.folder} testId="sftp-folder" />
-      </dl>
-      {data.keys.length === 0
-        ? <Empty className="border border-dashed border-border py-6" data-testid="sftp-empty">
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><KeyRound aria-hidden="true" /></EmptyMedia>
-            <EmptyTitle>No SSH keys yet</EmptyTitle>
-            <EmptyDescription>Add your public key to sign in with SFTP.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-        : <ul role="list" aria-label="SSH keys" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="sftp-keys">
-          {data.keys.map((key, index) => {
-            const bits = key.type === "ssh-rsa" ? rsaKeyBits(key.line) : undefined;
-            return <li key={key.fingerprint} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3" data-testid="sftp-key" data-fingerprint={key.fingerprint}>
-              <div className="flex min-w-0 grow basis-64 flex-col gap-1">
-                <span className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="font-medium wrap-anywhere text-foreground" translate="no" data-testid="sftp-key-comment">{key.comment || <span className="font-normal text-muted-foreground" translate="yes">No comment</span>}</span>
-                  <Badge variant="secondary" data-testid="sftp-key-type">{typeName(key.type)}{bits ? <>&nbsp;{formatNumber(bits)}</> : ""}</Badge>
-                </span>
-                <code className="text-xs wrap-anywhere text-muted-foreground" translate="no" dir="ltr" data-testid="sftp-key-fingerprint">{key.fingerprint}</code>
-              </div>
-              {changeable && <Button ref={(el) => { if (el) removeRefs.current.set(key.line, el); else removeRefs.current.delete(key.line); }} variant="ghost" size="sm"
-                disabled={Boolean(sftp.busy)} focusableWhenDisabled onClick={() => void remove(index)} data-testid="sftp-remove">
-                <Trash2 data-icon="inline-start" aria-hidden="true" />Remove<span className="sr-only"> {keyName(key)}</span>
-              </Button>}
-            </li>;
-          })}
-        </ul>}
-      {sftp.full && <div className="text-sm text-muted-foreground" data-testid="sftp-full">{limitReached}</div>}
-      {/* The outcome sits where the change was made, with Undo after a removal. */}
-      {!adding && (sftp.notice || showUndo) && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Outcome text={sftp.notice} testId="sftp-outcome" />
-        {showUndo && <BusyButton ref={undoRef} variant="outline" size="sm" busy={sftp.busy === "undo"} busyLabel="Putting it back…" onClick={() => void undo()} data-testid="sftp-undo"><Undo2 data-icon="inline-start" className="rtl:-scale-x-100" aria-hidden="true" />Undo</BusyButton>}
-      </div>}
-      <div role="status" className="text-sm text-muted-foreground empty:hidden" data-testid="sftp-busy">{sftp.busy === "remove" ? "Removing the key…" : sftp.busy === "undo" ? "Putting the key back…" : ""}</div>
-      {!adding && sftp.failure && <ProblemAlert problem={sftp.failure.problem} testId="sftp-save-problem">
-        <Button variant="outline" size="sm" onClick={sftp.reset}>Dismiss</Button>
-      </ProblemAlert>}
-    </>}
-    {/* The guide reads sensibly without the API's answer, so it shows while loading and after a failure too. */}
-    <SftpGuide sftp={data} domain={site.domain} failedStatus={sftp.problem?.status} changeable={changeable} restricted={viewer.restricted} hostName={hostName} />
+  return <section id={sftpAnchor} className="scroll-mt-20" aria-labelledby={`${ids}-heading`} data-testid="sftp-access" data-busy={sftp.busy ?? ""}>
+    <SettingRow level={2}
+      title={<span ref={headingRef} id={`${ids}-heading`} tabIndex={-1} className="scroll-mt-24 outline-none">SFTP access</span>}
+      state={status
+        ? <span data-testid="sftp-status" data-tone={status.tone}><StatusLight tone={status.tone} label={status.label} /></span>
+        : sftp.loading ? <span aria-busy="true"><span className="sr-only">Loading SFTP access</span><Skeleton className="h-4 w-40" /></span> : undefined}
+      below={<>
+        {sftp.problem && <ProblemAlert problem={sftp.problem} onRetry={sftp.retry} testId="sftp-problem" />}
+        {data && (shown || data.keys.length > 0) && <dl className="flex flex-col gap-1">
+          <CopyFact label="Server" value={data.host} testId="sftp-host" />
+          <CopyFact label="Username" value={data.username} testId="sftp-username" />
+          <CopyFact label="Website folder" value={data.folder} testId="sftp-folder" />
+        </dl>}
+        {shown && <div id={`${ids}-more`} className="flex min-w-0 flex-col gap-3">
+          {data && <>
+            {data.keys.length === 0
+              ? <p className="text-sm text-foreground" data-testid="sftp-empty">SFTP signs in with an SSH key, never with a password. Add your public key to turn it on.</p>
+              : <ul role="list" aria-label="SSH keys" className="flex flex-col divide-y divide-border border-y border-border" data-testid="sftp-keys">
+                {data.keys.map((key, index) => {
+                  const bits = key.type === "ssh-rsa" ? rsaKeyBits(key.line) : undefined;
+                  return <li key={key.fingerprint} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3" data-testid="sftp-key" data-fingerprint={key.fingerprint}>
+                    <div className="flex min-w-0 grow basis-64 flex-col gap-1">
+                      <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+                        <span className="font-medium wrap-anywhere text-foreground" translate="no" data-testid="sftp-key-comment">{key.comment || <span className="font-normal text-muted-foreground" translate="yes">No comment</span>}</span>
+                        <Badge variant="secondary" data-testid="sftp-key-type">{typeName(key.type)}{bits ? <>&nbsp;{formatNumber(bits)}</> : ""}</Badge>
+                      </span>
+                      <code className="text-xs wrap-anywhere text-muted-foreground" translate="no" dir="ltr" data-testid="sftp-key-fingerprint">{key.fingerprint}</code>
+                    </div>
+                    {changeable && <Button ref={(el) => { if (el) removeRefs.current.set(key.line, el); else removeRefs.current.delete(key.line); }} variant="ghost" size="sm"
+                      disabled={Boolean(sftp.busy)} focusableWhenDisabled onClick={() => void remove(index)} data-testid="sftp-remove">
+                      <Trash2 data-icon="inline-start" aria-hidden="true" />Remove<span className="sr-only"> {keyName(key)}</span>
+                    </Button>}
+                  </li>;
+                })}
+              </ul>}
+            {sftp.full && <div className="text-sm text-muted-foreground" data-testid="sftp-full">{limitReached}</div>}
+            {/* The outcome sits where the change was made, with Undo after a removal. */}
+            {!adding && (sftp.notice || showUndo) && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Outcome text={sftp.notice} testId="sftp-outcome" />
+              {showUndo && <BusyButton ref={undoRef} variant="outline" size="sm" busy={sftp.busy === "undo"} busyLabel="Putting it back…" onClick={() => void undo()} data-testid="sftp-undo"><Undo2 data-icon="inline-start" className="rtl:-scale-x-100" aria-hidden="true" />Undo</BusyButton>}
+            </div>}
+            <div role="status" className="text-sm text-muted-foreground empty:hidden" data-testid="sftp-busy">{sftp.busy === "remove" ? "Removing the key…" : sftp.busy === "undo" ? "Putting the key back…" : ""}</div>
+            {!adding && sftp.failure && <ProblemAlert problem={sftp.failure.problem} testId="sftp-save-problem">
+              <Button variant="outline" size="sm" onClick={sftp.reset}>Dismiss</Button>
+            </ProblemAlert>}
+            {changeable && !sftp.full && <Button ref={addRef} variant="outline" size="sm" className="w-fit" onClick={() => { sftp.reset(); setAdding(true); }} data-testid="sftp-open-add"><Plus data-icon="inline-start" aria-hidden="true" />Add SSH key</Button>}
+          </>}
+          {/* The guide reads sensibly without the API's answer, so it shows while loading and after a failure too. */}
+          <SftpGuide sftp={data} domain={site.domain} failedStatus={sftp.problem?.status} changeable={changeable} restricted={viewer.restricted} hostName={hostName} />
+        </div>}
+      </>}>
+      <Button variant="outline" size="sm" aria-expanded={shown} aria-controls={shown ? `${ids}-more` : undefined} onClick={() => setShown(!shown)} data-testid="sftp-toggle">
+        {shown ? "Close" : data && data.keys.length > 0 ? "Manage SFTP" : "Set up SFTP"}<span className="sr-only">{shown ? " SFTP access" : ""}</span>
+      </Button>
+    </SettingRow>
 
     {data && <AddKeyDialog open={adding} onOpenChange={setAdding} kept={sftp.lines} busy={sftp.busy === "add"} problem={sftp.failed("add")}
       finalFocus={() => addRef.current ?? headingRef.current ?? true}
@@ -1631,17 +1670,19 @@ export function FilesSitePicker() {
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="files-sites">
     {problem && <ProblemAlert problem={problem} onRetry={retry} testId="files-sites-problem" />}
     {(only || (!sites && !problem)) && <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading your websites</span><Skeleton className="h-14 w-full" /><Skeleton className="h-14 w-full" /></div>}
-    {sites && !only && <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="files-sites-heading">
+    {sites && !only && <section className="flex flex-col gap-3" aria-labelledby="files-sites-heading">
       <h2 id="files-sites-heading">Choose a website</h2>
       {usable.length === 0
-        ? <Empty className="border border-border py-8"><EmptyHeader><EmptyMedia variant="icon"><Folder aria-hidden="true" /></EmptyMedia><EmptyTitle>No websites yet</EmptyTitle><EmptyDescription>{canCreate ? "Create a website first; its files then appear here." : `Your login has no websites at the moment. ${onlyYourHostCan("add a website to it", hostName)}`}</EmptyDescription></EmptyHeader>{canCreate && <EmptyContent><Link to="/websites/new" className={linkButton("default")} data-testid="files-sites-new">New website</Link></EmptyContent>}</Empty>
-        : <ul role="list" className="flex flex-col gap-2">
-          {usable.map((site) => <li key={site.account_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3" data-testid="files-site">
-            <div className="flex min-w-0 flex-col">
-              <span className="font-medium wrap-anywhere text-foreground" translate="no">{site.domain}</span>
-              <span className="text-sm text-muted-foreground">{site.state === "suspended" ? "Suspended: files are read-only" : site.kind === "php" ? "PHP website" : websiteKindName(site)}</span>
-            </div>
-            <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} search={{ path: "public_html" }} className={linkButton("outline", "sm")} data-testid="files-site-open"><FolderOpen aria-hidden="true" />Open files<span className="sr-only"> of {site.domain}</span></Link>
+        ? <Empty className="px-0 md:px-0"><EmptyHeader><EmptyTitle>No websites yet</EmptyTitle>{!canCreate && <EmptyDescription>{`Your login has no websites at the moment. ${onlyYourHostCan("add a website to it", hostName)}`}</EmptyDescription>}</EmptyHeader>{canCreate && <EmptyContent><Link to="/websites/new" className={linkButton("default")} data-testid="files-sites-new">New website</Link></EmptyContent>}</Empty>
+        : <ul role="list" className={`${panel} flex flex-col divide-y divide-border`}>
+          {usable.map((site) => <li key={site.account_id} data-testid="files-site">
+            <Link to="/websites/sites/$accountId/files" params={{ accountId: site.account_id }} search={{ path: "public_html" }} className="flex min-h-11 items-center justify-between gap-3 rounded-lg px-4 py-3 text-sm text-foreground transition-colors hover:bg-muted md:px-6" data-testid="files-site-open">
+              <span className="flex min-w-0 flex-col">
+                <span className="font-medium wrap-anywhere"><span className="sr-only">Open files of </span><bdi translate="no">{site.domain}</bdi></span>
+                {site.state === "suspended" && <span className="text-muted-foreground">Suspended: files are read-only</span>}
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
+            </Link>
           </li>)}
         </ul>}
       {canStatic && <div className="text-sm text-muted-foreground">Files of the older static sites open from <Link to="/websites/static" className="text-primary underline underline-offset-4 hover:decoration-2">Static sites (old)</Link>.</div>}

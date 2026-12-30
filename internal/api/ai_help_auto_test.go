@@ -1213,7 +1213,7 @@ func TestAIHelpAutomaticPutBackIsNotOfferedWhenItCannotBe(t *testing.T) {
 	}
 	r.save(200, "post_max_size=64M", "upload_max_filesize=32M")
 	if n := raisedNote(); n.CanPutBack || len(n.PutBack) != 0 {
-		t.Fatalf("a set the account service refuses is offered: %+v", n)
+		t.Fatalf("a set the Panel helper refuses is offered: %+v", n)
 	}
 	page := r.do("GET", "/api/v1/websites/sites/"+r.id+"/php-settings", nil, 200)
 	for _, words := range []string{"cannot be put back", "post_max_size must be at least upload_max_filesize (32M)", "Change it in the PHP settings instead."} {

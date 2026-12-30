@@ -114,6 +114,8 @@ const session = (page) => page.evaluate(async () => (await fetch("/api/v1/sessio
 const alive = async (page) => (await session(page)).authenticated;
 const get = (page, path) => page.evaluate(async (path) => { const r = await fetch(path); return { status: r.status, value: await r.json().catch(() => ({})) }; }, path);
 const row = (page, name) => page.locator(`[data-testid="person-row"][data-username="${name}"]`);
+// A person's actions are in the row's menu.
+const choose = async (page, username, action) => { await row(page, username).getByTestId("person-actions").click(); await page.getByTestId(action).click(); };
 async function confirm(page, login, password = login.password) {
   await turn(login.name);
   await page.getByTestId("person-confirm-password").fill(password);
@@ -245,7 +247,7 @@ try {
   await shoot(o.page, "account-one-person", { part: row(o.page, ali) });
 
   step("4. The customer resets the person's sign-in, then removes them");
-  await row(o.page, ali).getByTestId("person-new-link").click();
+  await choose(o.page, ali, "person-new-link");
   await o.page.getByTestId("person-form").waitFor();
   check("the reset says what it ends, and Cancel has the focus", /signed out everywhere now/.test(await o.page.getByTestId("person-form").innerText()) && await o.page.evaluate(() => document.activeElement?.getAttribute("data-testid") === "person-cancel"));
   await shoot(o.page, "reset-person");
@@ -258,7 +260,7 @@ try {
   person = await setUp(p, again, ali);
   check("the new link lets them in again", await alive(p.page));
   await o.page.reload();
-  await row(o.page, ali).getByTestId("person-remove").click();
+  await choose(o.page, ali, "person-remove");
   await o.page.getByTestId("person-remove-stays").waitFor();
   await shoot(o.page, "remove-person");
   await confirm(o.page, owner);
@@ -291,15 +293,18 @@ try {
   check("the customer's row says one more person signs in", /1 more person signs in/.test(await login.innerText()));
   await login.getByTestId("login-actions").click();
   await a.page.getByTestId("open-people").click();
-  await row(a.page, eve).getByTestId("person-turn-off").click();
+  await choose(a.page, eve, "person-turn-off");
   check("the admin turns their sign-in off", await send(a.page) === 200);
-  await row(a.page, eve).getByTestId("person-turn-on").waitFor();
+  const turnedOff = row(a.page, eve).getByTestId("person-state").filter({ hasText: "Sign-in turned off" });
+  await turnedOff.waitFor();
   check("they are signed out at once", await alive(e.page) === false);
   await o.page.reload();
   await row(o.page, eve).waitFor();
-  check("the customer sees that the host turned it off, and cannot turn it on", /Your host turned this off/.test(await row(o.page, eve).innerText()) && await row(o.page, eve).getByTestId("person-turn-on").count() === 0);
-  await row(a.page, eve).getByTestId("person-turn-on").click();
-  await row(a.page, eve).getByTestId("person-turn-off").waitFor();
+  await row(o.page, eve).getByTestId("person-actions").click();
+  await o.page.getByTestId("person-remove").waitFor();
+  check("the customer sees that the host turned it off, and cannot turn it on", /Your host turned this off/.test(await row(o.page, eve).innerText()) && await o.page.getByTestId("person-turn-on").count() === 0);
+  await choose(a.page, eve, "person-turn-on");
+  await turnedOff.waitFor({ state: "detached" });
   check("the admin turns it on again", /can sign in again/.test(await a.page.getByTestId("people-notice").innerText()));
   check("and they sign in again", await signIn(e, second) === 200 && await alive(e.page));
   await a.page.getByTestId("people-close").click();

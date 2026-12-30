@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The panel is calmer and says less.** The sidebar starts with the search
+  and shows the whole menu without scrolling on a usual screen; who is signed
+  in, the theme and Sign out are at its foot. The empty bar over every page is
+  gone on wide screens: a page's name, when it was last read, Refresh and its
+  buttons are one row. Lines that only said a heading again are gone, sizes
+  read GB and MB everywhere, and Home lists the setup steps that are left
+  before the ones that are done. Activity is in the menu, no longer under More.
+- **Every page is laid out the same way.** A setting is one line with what it is
+  now and one button; its form opens in that place. The seldom used actions of a
+  row are in its menu, and explanations and technical details open when you want
+  them. A first form asks only what it needs, and the rest is under More options.
+- **One next step.** Home on a new server starts with Get started. Moving a
+  website, a new customer, backup storage and a finished website each show one
+  main button, and an error names the page and the button that fix it.
+- **The service that changes websites has one name, "Panel helper".** Messages
+  and alerts called it the account service or the Sifruno broker. On the server
+  it is still `sifruno-broker`.
+- **On a phone** nothing runs off the side of a page any more: tables become
+  short rows, a website's tabs are one menu, and charts keep readable text.
+
+### Fixed
+
+- **A move says which cron jobs came along.** It no longer says that they were
+  copied when the old account had none or the backup file holds none.
+- **A cron job's times are shown in words**, and a date that never comes, such as
+  31 April, is not made to look like one that does.
+- **Backups that could not be read are no longer shown as "Not backed up yet"**,
+  and Server health no longer calls a server fine whose services it could not
+  read.
+- **A DMARC record that points at another service** is no longer counted as one
+  to fix on the Email page.
+
 ## [0.9.4] - 2026-12-29
 
 Two security fixes, and what a full test of 0.9.3 on real servers found. Update

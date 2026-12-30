@@ -197,7 +197,7 @@ test("refusals say why and what next, with the server's words under Technical de
     for (const op of ["plan", "change"]) {
       const { why, next } = api.explainLimits(op, status, "Linux account broker unavailable");
       assert.ok(why && next, `${op} ${status}`);
-      assert.doesNotMatch(`${why} ${next}`, /broker|restic|account service/i, `${op} ${status}`);
+      assert.doesNotMatch(`${why} ${next}`, /broker|restic|account service|panel helper/i, `${op} ${status}`);
     }
   }
 });

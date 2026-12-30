@@ -205,8 +205,8 @@ const (
 	filesBadPath       = "That path cannot be used. A path is relative to the website's home folder; it cannot start with / or hold .., an empty name, or a control character, and each name is at most 255 bytes. Choose another name."
 	filesSiteFolder    = "public_html is the folder the website serves, so the file manager does not delete, rename or change the permissions of it. Change what is inside it instead."
 	filesLsns          = ".lsns is OpenLiteSpeed's working folder for this website: the website's PHP keeps its temporary files in .lsns/tmp, and the web server makes the folder again whenever it is gone. So the file manager does not rename, move, delete or change it, or anything in it. Nothing was changed. Your website's files are in public_html."
-	filesTooLargeText  = "The file is larger than 1 MiB, the most the editor opens or saves. Download it to change it on your computer, then upload it."
-	filesTooLargeUp    = "The file is larger than 64 MiB, the most one upload can be. Use SFTP for large files."
+	filesTooLargeText  = "The file is larger than 1 MB, the most the editor opens or saves. Download it to change it on your computer, then upload it."
+	filesTooLargeUp    = "The file is larger than 64 MB, the most one upload can be. Use SFTP for large files."
 	filesUploadNeeds   = "The upload must be sent as the file's own bytes with its size (Content-Length), not as a form. Upload it from the Files page."
 	filesChanged       = "The file changed after you opened it, so your version was not saved and the newer one is kept. Copy your changes, open the file again, and save them there."
 	filesBusy          = "The website is busy: a WordPress install or a restore is writing its files, or four file operations are already running. Nothing was changed. Wait for them to finish, then try again."
@@ -227,7 +227,7 @@ var fileErrorText = map[string]struct {
 	sitefiles.ErrIsAFolder:   {422, "That is a folder, not a file. Open it to see what is inside."},
 	sitefiles.ErrNotAFile:    {422, "That is not an ordinary file (it is a device, socket or pipe), so the file manager does not open it. Use SFTP if you need it."},
 	sitefiles.ErrIsLink:      {422, "That path is, or goes through, a link. The file manager never follows links, so it does not open, change or write through them. Open the folder the link points to inside the home instead, or delete the link itself."},
-	sitefiles.ErrTooLarge:    {413, "The file is larger than the file manager allows: 1 MiB for the editor, 1 GiB for a download. Use SFTP for it."},
+	sitefiles.ErrTooLarge:    {413, "The file is larger than the file manager allows: 1 MB for the editor, 1 GB for a download. Use SFTP for it."},
 	sitefiles.ErrBinary:      {422, "This file is not plain text (it is not UTF-8, or it holds NUL bytes), so the editor does not open it. Download it instead."},
 	sitefiles.ErrChanged:     {409, filesChanged},
 	sitefiles.ErrPermission:  {403, "The website's own permissions do not allow this: the file or folder is not readable or writable by the website's user. Change its permissions in the file manager, then try again."},
@@ -253,8 +253,8 @@ var extractErrorText = map[string]struct {
 }{
 	sitefiles.ErrNotArchive: {422, "The archive could not be read, so nothing was extracted: it is damaged or empty, protected by a password, or packed with a compression the file manager does not read (zip with deflate or no compression, tar, and tar with gzip). Make the archive again in one of those forms, upload it, and try again."},
 	sitefiles.ErrUnsafe:     {422, "The archive holds a name that would land outside the folder (it starts with / or holds ..), an empty name, or the same name twice, so nothing was extracted. Archives like this can overwrite other files, so the file manager refuses them whole. Make the archive again from the folder itself, then try again."},
-	sitefiles.ErrTooMany:    {413, "The archive lists more than the file manager extracts at once (over 100,000 files and folders, or a list of names over 32 MiB), so nothing was extracted. Split it into smaller archives, or extract it over SSH."},
-	sitefiles.ErrTooLarge:   {413, "The archive unpacks to more than the file manager allows (1 GiB for one file, 4 GiB in all, or over 200 times its own size, the mark of an archive built to fill a disk), so nothing was extracted. Split it into smaller archives, or extract it over SSH."},
+	sitefiles.ErrTooMany:    {413, "The archive lists more than the file manager extracts at once (over 100,000 files and folders, or a list of names over 32 MB), so nothing was extracted. Split it into smaller archives, or extract it over SSH."},
+	sitefiles.ErrTooLarge:   {413, "The archive unpacks to more than the file manager allows (1 GB for one file, 4 GB in all, or over 200 times its own size, the mark of an archive built to fill a disk), so nothing was extracted. Split it into smaller archives, or extract it over SSH."},
 	sitefiles.ErrExists:     {409, "A name the extract needs is already taken, so nothing was extracted and nothing was replaced: files in the archive are already there, or a file or folder with the new folder's name was made while the archive was being extracted. Tick \"Replace files that are already there\" to replace files of the same name, or extract into a new folder with another name."},
 	sitefiles.ErrIsLink:     {422, "The folder to extract into is a link, goes through one, or holds a link where the archive puts a file or folder. The file manager never writes through links, so nothing was extracted. Extract into a new folder, or delete the link first."},
 	sitefiles.ErrIsAFolder:  {409, "The archive has a file where that folder already has a folder of the same name, so nothing was extracted. Extract into a new folder, or rename that folder first."},
@@ -277,7 +277,7 @@ const (
 	filesCompressHome  = "Nothing was compressed: the home folder itself cannot be packed into a .zip inside it. Open the home folder, tick the files and folders to compress, and choose Compress."
 	filesNoneTicked    = "Nothing was compressed: no file or folder was ticked. Tick at least one, or compress the folder itself from its menu."
 	filesTickedName    = "Nothing was compressed: each ticked name must be one file or folder in this folder (not empty, no slash or control character, at most 255 bytes), ticked once, and none may have the .zip's own name. Reload the folder, tick again, and give the .zip a name no ticked file has."
-	filesTooManyTicked = "Nothing was compressed: more names are ticked than one compress takes (1,000 names, or 32 KiB of names in all). Compress the folder that holds them instead, from its menu."
+	filesTooManyTicked = "Nothing was compressed: more names are ticked than one compress takes (1,000 names, or 32 KB of names in all). Compress the folder that holds them instead, from its menu."
 )
 
 var compressErrorText = map[string]struct {
@@ -290,8 +290,8 @@ var compressErrorText = map[string]struct {
 	sitefiles.ErrIsLink:     {422, "The folder to compress is a link, or its path goes through one, so nothing was compressed: the file manager never follows links. Compress the folder the link points to inside the home instead. (A link inside the folder, or a ticked link, is only left out.)"},
 	sitefiles.ErrNotAFolder: {422, "The folder to compress is a file, or a name on its path is a file, so nothing was compressed. To compress files, tick them and choose Compress."},
 	sitefiles.ErrPermission: {403, "The website's own permissions do not allow this compress, so nothing was compressed: the website's user cannot read a file or folder to compress, or cannot write in the folder the .zip goes in. Change their permissions in the file manager, then try again."},
-	sitefiles.ErrTooMany:    {413, "There is more than the file manager compresses at once (over 100,000 files, folders and links, or over 32 MiB of names), so nothing was compressed. Compress smaller folders one at a time, or use SSH."},
-	sitefiles.ErrTooLarge:   {413, "The files add up to more than 4 GiB, the most the file manager compresses at once, so nothing was compressed. Compress smaller folders one at a time, or use SSH."},
+	sitefiles.ErrTooMany:    {413, "There is more than the file manager compresses at once (over 100,000 files, folders and links, or over 32 MB of names), so nothing was compressed. Compress smaller folders one at a time, or use SSH."},
+	sitefiles.ErrTooLarge:   {413, "The files add up to more than 4 GB, the most the file manager compresses at once, so nothing was compressed. Compress smaller folders one at a time, or use SSH."},
 	sitefiles.ErrTimeLimit:  {413, "Compressing took longer than the file manager allows (13 minutes), so it was stopped and no .zip was made: what was written so far was removed. Compress smaller folders one at a time, or use SSH."},
 	sitefiles.ErrQuota:      {507, "The website's disk quota filled up while the .zip was written, so no .zip was made: what was written so far was removed. Delete files the website does not need, or ask whoever runs this server to raise its quota, then try again."},
 	sitefiles.ErrNoSpace:    {507, "The server's disk does not have enough free space for the .zip (a compress keeps some space free for the server's other websites), so no .zip was made, and anything already written was removed. Ask whoever runs this server to free space, then try again."},
@@ -379,7 +379,7 @@ const (
 	filesCopyInto      = "Nothing was copied: a folder cannot be copied into itself or into a folder inside it. Choose a folder outside it."
 	filesCopyNone      = "Nothing was copied: no file or folder was ticked. Tick at least one, or choose Copy from a file's or folder's menu."
 	filesCopyTicked    = "Nothing was copied: each ticked name must be one file or folder in this folder (not empty, no slash or control character, at most 255 bytes), ticked once. Reload the folder and tick again."
-	filesCopyTooMany   = "Nothing was copied: more names are ticked than one copy takes (1,000 names, or 32 KiB of names in all). Copy the folder that holds them instead, from its menu."
+	filesCopyTooMany   = "Nothing was copied: more names are ticked than one copy takes (1,000 names, or 32 KB of names in all). Copy the folder that holds them instead, from its menu."
 	filesCopyLsns      = "Nothing was copied: .lsns is OpenLiteSpeed's working folder for this website, so the file manager copies nothing out of the home's .lsns and puts nothing there, a folder named .lsns copied into the home included. Your website's files are in public_html; copy into another folder, or rename the folder first."
 	filesCopyTakenName = "Nothing was copied and nothing was replaced: %s is already in the folder you chose. Rename or delete it there first, or copy into another folder."
 )
@@ -394,8 +394,8 @@ var copyErrorText = map[string]struct {
 	sitefiles.ErrIsLink:     {422, "Nothing was copied: the folder to copy into, or the folder the files are in, is a link or its path goes through one, and the file manager never follows links. Choose the folder the link points to inside the home instead. (A link inside a copied folder, or a ticked link, is only left out.)"},
 	sitefiles.ErrNotAFolder: {422, "Nothing was copied: the place to copy into, or the folder the files are in, is a file, or a name on its path is a file. Choose a folder."},
 	sitefiles.ErrPermission: {403, "The website's own permissions do not allow this copy, so nothing was copied: the website's user cannot read a ticked file or folder, or cannot write in the folder to copy into. Change their permissions in the file manager, then try again."},
-	sitefiles.ErrTooMany:    {413, "There is more than the file manager copies at once (over 100,000 files, folders and links, or over 32 MiB of names), so nothing was copied. Copy smaller folders one at a time, or use SSH."},
-	sitefiles.ErrTooLarge:   {413, "The files add up to more than 4 GiB, the most the file manager copies at once, so nothing was copied. Copy smaller folders one at a time, or use SSH."},
+	sitefiles.ErrTooMany:    {413, "There is more than the file manager copies at once (over 100,000 files, folders and links, or over 32 MB of names), so nothing was copied. Copy smaller folders one at a time, or use SSH."},
+	sitefiles.ErrTooLarge:   {413, "The files add up to more than 4 GB, the most the file manager copies at once, so nothing was copied. Copy smaller folders one at a time, or use SSH."},
 	sitefiles.ErrTimeLimit:  {413, "Copying took longer than the file manager allows (13 minutes), so it was stopped and nothing was copied: what was written so far was removed. Copy smaller folders one at a time, or use SSH."},
 	sitefiles.ErrQuota:      {507, "The website's disk quota filled up while the files were copied, so nothing was copied: what was written so far was removed. Delete files the website does not need, or ask whoever runs this server to raise its quota, then try again."},
 	sitefiles.ErrNoSpace:    {507, "The server's disk does not have enough free space for the copy (a copy keeps some space free for the server's other websites), so nothing was copied, and anything already written was removed. Ask whoever runs this server to free space, then try again."},
@@ -546,7 +546,7 @@ func filesFor(ctx context.Context, o Options, id string, write bool) (hostaccoun
 	files, ok := o.Accounts.(hostaccounts.FilesService)
 	switch {
 	case !ok:
-		return nil, hostaccounts.Account{}, huma.Error503ServiceUnavailable(filesNotSetUp, errors.New("the panel runs without the account service's file operations"))
+		return nil, hostaccounts.Account{}, huma.Error503ServiceUnavailable(filesNotSetUp, errors.New("the panel runs without the Panel helper's file operations"))
 	case site.State == partlyDeleted:
 		return nil, hostaccounts.Account{}, huma.Error409Conflict(websitePartly)
 	case account.State == "recovery_required":
@@ -674,7 +674,7 @@ func prepareNamesJSON(w http.ResponseWriter, r *http.Request, route string) bool
 		return fail(400, "The request could not be read.")
 	}
 	if len(raw) > maxCompressBody {
-		return fail(413, "The request is larger than 256 KiB.")
+		return fail(413, "The request is larger than 256 KB.")
 	}
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || trimmed[0] != '{' || !utf8.Valid(raw) || !json.Valid(raw) {
@@ -1107,7 +1107,7 @@ func documentFileTransfers(a huma.API) {
 	errorsFor := func(codes ...string) map[string]*huma.Response {
 		out := map[string]*huma.Response{}
 		for _, c := range codes {
-			out[c] = &huma.Response{Description: "A problem: what happened, why and what to do; the account service's own word is in errors[0].message.", Content: problem}
+			out[c] = &huma.Response{Description: "A problem: what happened, why and what to do; the Panel helper's own word is in errors[0].message.", Content: problem}
 		}
 		return out
 	}

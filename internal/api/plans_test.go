@@ -196,10 +196,10 @@ func TestPlanNeverSetsTheDiskBelowWhatIsUsed(t *testing.T) {
 	// No usage: not lowered. Used more than the plan: not lowered.
 	refused(503, "did not say how much disk")
 	p.broker.usage = []hostaccounts.SiteUsage{{AccountID: id, DiskUsedKiB: 3000 << 10}}
-	refused(409, "uses 3000 MiB")
+	refused(409, "uses 3000 MB")
 	// Under the limit, but over the soft limit the server sets a tenth lower.
 	p.broker.usage[0].DiskUsedKiB = 1844 << 10
-	refused(409, "less than 1844 MiB")
+	refused(409, "less than 1844 MB")
 	p.broker.change(id, func(a *hostaccounts.Account) { a.State = "suspended" })
 	refused(409, "suspended")
 	p.broker.change(id, func(a *hostaccounts.Account) { a.State = "active" })
@@ -231,7 +231,7 @@ func TestPlanHalfAppliedSaysSo(t *testing.T) {
 			p.broker.planErr = c.err
 			w := p.put(t, id, "Starter")
 			words := problemDetail(t, w)
-			if w.Code != c.status || !strings.HasPrefix(words, "The disk limit is now 2048 MiB, as the plan Starter has it") || !strings.Contains(words, "Reload the page") {
+			if w.Code != c.status || !strings.HasPrefix(words, "The disk limit is now 2 GB, as the plan Starter has it") || !strings.Contains(words, "Reload the page") {
 				t.Fatalf("%d %s", w.Code, w.Body)
 			}
 			if strings.Contains(strings.ToLower(words), "nothing changed") || strings.Contains(words, "was not applied") != c.known || strings.Contains(words, "cannot tell whether the rest") == c.known {

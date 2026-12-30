@@ -14,6 +14,7 @@ import (
 	"sifruno/internal/dbhost"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/migrateverify"
+	"sifruno/internal/plans"
 	"sifruno/internal/whmsource"
 )
 
@@ -370,7 +371,7 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return Job{}, refuse(ErrConflict, "That connection to the old server has ended (it lasts 24 hours). Connect to the old server again.")
 	case err != nil:
-		return Job{}, refuse(ErrUnavailable, "The account service is not answering, so nothing was moved. Check that it is running, then try again.")
+		return Job{}, refuse(ErrUnavailable, "The Panel helper is not answering, so nothing was moved. Check that it is running, then try again.")
 	case source.Pinned == "" && source.Via != hostaccounts.ViaArchive:
 		return Job{}, refuse(ErrConflict, "Confirm the old server's fingerprint first, so Sifruno knows it talks to the right server.")
 	case source.Via != hostaccounts.ViaServer && in.Database != nil:
@@ -384,7 +385,7 @@ func (r *Runner) StartMigration(ctx context.Context, in MigrationInput, actor st
 	}
 	accounts, err := r.accounts.List(ctx)
 	if err != nil {
-		return Job{}, refuse(ErrUnavailable, "The account service is not answering, so nothing was moved. Check that it is running, then try again.")
+		return Job{}, refuse(ErrUnavailable, "The Panel helper is not answering, so nothing was moved. Check that it is running, then try again.")
 	}
 	if slices.ContainsFunc(accounts, func(a hostaccounts.Account) bool { return a.Username == in.Username }) {
 		return Job{}, refuse(ErrConflict, "This server already has an account named %s. The moved site keeps its name, so remove that account first or move another site.", in.Username)
@@ -629,7 +630,7 @@ var tierCauses = map[string]string{
 	"unknown":              "directives this panel does not know",
 	"malformed":            "lines it cannot read",
 	"unreadable_file":      "files it could not read",
-	"oversize_file":        "a file over 1 MiB",
+	"oversize_file":        "a file over 1 MB",
 	"irregular_file":       "an .htaccess that is not a plain file",
 	"symlink_not_followed": "folders reached through links",
 	"scan_truncated":       "more files than the check reads",
@@ -829,7 +830,7 @@ func (j *run) migrateAccount(ctx context.Context) (string, *stepError) {
 			return "", &stepError{why: "This server already has an account named " + j.job.Username + " or one for " + j.job.Domain + ".", next: "Remove it first, or move another website.", technical: j.technical(err)}
 		}
 		if errors.Is(err, hostaccounts.ErrUnavailable) {
-			return "", &stepError{why: "The account service did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.job.Domain, j.again()), technical: j.technical(err)}
+			return "", &stepError{why: "The Panel helper did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.job.Domain, j.again()), technical: j.technical(err)}
 		}
 		return "", j.brokerFailure(err)
 	}
@@ -875,7 +876,7 @@ func planQuota(named *Plan, used, limit int64) (int, string) {
 		// The old server's limit has as little room as the plan's.
 		quota = migrationQuota(used, 0)
 	}
-	return quota, fmt.Sprintf(" The old website uses %d MiB, which the plan %s's %d MiB does not hold with room to spare, so the website's disk limit is larger and it shows as different from its plan.", used, named.Name, named.DiskMiB)
+	return quota, fmt.Sprintf(" The old website uses %s, which the plan %s's %s does not hold with room to spare, so the website's disk limit is larger and it shows as different from its plan.", plans.SizeText(used), named.Name, plans.SizeText(named.DiskMiB))
 }
 
 // decidePHP settles the version the copy runs before anything is made:
@@ -888,7 +889,7 @@ func (j *run) decidePHP(ctx context.Context, want string) *stepError {
 	mr.php, mr.installPHP, mr.nearest = want, "", false
 	status, err := mr.options.Broker.PHPStatus(ctx)
 	if err != nil {
-		return &stepError{why: "The account service did not say which PHP versions are installed on this server, so nothing was made.", next: "Check that the account service (sifruno-broker) is running, then move the website again.", technical: j.technical(err)}
+		return &stepError{why: "The Panel helper did not say which PHP versions are installed on this server, so nothing was made.", next: "Check that the Panel helper (sifruno-broker) is running, then move the website again.", technical: j.technical(err)}
 	}
 	if slices.Contains(status.Installed, want) {
 		return nil
@@ -927,9 +928,9 @@ func (j *run) migratePHP(ctx context.Context) (string, *stepError) {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return "", &stepError{why: "Another PHP version is being installed on this server, and one install runs at a time. Nothing was made.", next: "Wait a few minutes, then move the website again.", technical: j.technical(err)}
 	case err != nil:
-		return "", &stepError{why: "The account service did not install PHP " + version + ". Nothing was made.", next: "Check that the account service (sifruno-broker) is running, then move the website again.", technical: j.technical(err)}
+		return "", &stepError{why: "The Panel helper did not install PHP " + version + ". Nothing was made.", next: "Check that the Panel helper (sifruno-broker) is running, then move the website again.", technical: j.technical(err)}
 	}
-	return "Installed PHP " + res.Version + " on this server through the account service (LiteSpeed's lsphp" + strings.ReplaceAll(res.Version, ".", "") + " packages), so the site keeps its version.", nil
+	return "Installed PHP " + res.Version + " on this server through the Panel helper (LiteSpeed's lsphp" + strings.ReplaceAll(res.Version, ".", "") + " packages), so the site keeps its version.", nil
 }
 
 // phpGone is the web step's answer when the version the copy runs is not
@@ -962,7 +963,7 @@ func (j *run) migrateWeb(ctx context.Context) (string, *stepError) {
 		return "", j.brokerFailure(err)
 	}
 	j.revision = res.Account.Revision
-	return fmt.Sprintf("The site is on this server with PHP %s and %d MiB of disk.%s%s Visitors still reach the old server: DNS has not changed.", j.migration.php, quota, about, j.keepWWW(ctx)), nil
+	return fmt.Sprintf("The site is on this server with PHP %s and %s of disk.%s%s Visitors still reach the old server: DNS has not changed.", j.migration.php, plans.SizeText(quota), about, j.keepWWW(ctx)), nil
 }
 
 // keepWWW adds www.<domain> to the moved website's Domains, as an Alias,
@@ -1333,8 +1334,8 @@ const (
 	restartVerdict    = "The comparison did not finish: the panel restarted first."
 	restartVerifyWhy  = "The panel stopped before the comparison ended, so the copy has not been compared with the old site."
 	restartVerifyNext = "Press Compare again."
-	restartKey        = "The panel restarted before it ended the migration, so the key was not removed. The account service ends the migration 24 hours after you connected and removes the line then, or lists it for you to remove."
-	restartArchive    = "The panel restarted before it deleted the uploaded backup file. The account service deletes it 24 hours after the upload."
+	restartKey        = "The panel restarted before it ended the migration, so the key was not removed. The Panel helper ends the migration 24 hours after you connected and removes the line then, or lists it for you to remove."
+	restartArchive    = "The panel restarted before it deleted the uploaded backup file. The Panel helper deletes it 24 hours after the upload."
 	restartStep       = "The panel restarted before this step finished."
 )
 
@@ -1413,13 +1414,13 @@ func (j *run) removeKey() {
 		j.end(i, StepDone, message)
 	case m.Via == hostaccounts.ViaArchive:
 		// No server holds a key; only the file is left, and it expires.
-		message = "The uploaded backup file could not be deleted yet; the account service deletes it 24 hours after the upload."
+		message = "The uploaded backup file could not be deleted yet; the Panel helper deletes it 24 hours after the upload."
 		j.end(i, StepFailed, message)
 	case errors.Is(err, hostaccounts.ErrNotFound):
-		message = "The account service no longer knows this migration, so the panel cannot tell whether the old server still has its key line. " + manual
+		message = "The Panel helper no longer knows this migration, so the panel cannot tell whether the old server still has its key line. " + manual
 		j.end(i, StepFailed, message)
 	case err != nil:
-		message = "The account service did not answer, so the key was not removed. It ends the migration 24 hours after you connected and removes the line then, or lists it for you to remove. " + manual
+		message = "The Panel helper did not answer, so the key was not removed. It ends the migration 24 hours after you connected and removes the line then, or lists it for you to remove. " + manual
 		j.end(i, StepFailed, message+" "+j.technical(err))
 	case res.RemovedFromSource:
 		m.KeyRemoved = true

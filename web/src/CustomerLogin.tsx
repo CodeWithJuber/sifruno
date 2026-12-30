@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Check, CircleAlert, CircleCheck, Copy, ExternalLink, Eye, EyeOff, FingerprintPattern, Globe, KeyRound, LoaderCircle, Plus, ShieldCheck, Smartphone, Trash2, UserRound } from "lucide-react";
+import { CircleAlert, CircleCheck, LoaderCircle, UserRound } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -10,10 +10,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AuthenticatorQr } from "@/components/qr-code";
+import { AddToApp } from "@/components/qr-code";
+import { SettingRow, SettingRows } from "@/components/setting-row";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
-import { AuthError, currentSession, beginAuthenticatorChange, beginCustomerSetup, beginPasskey, changeOwnPassword, finishAuthenticatorChange, finishCustomerSetup, finishPasskey, finishSignInLink, groupedSecret, listPasskeys, removePasskey } from "@/lib/auth-api";
+import { ShowSecret } from "@/components/show-secret";
+import { AuthError, currentSession, beginAuthenticatorChange, beginCustomerSetup, beginPasskey, changeOwnPassword, finishAuthenticatorChange, finishCustomerSetup, finishPasskey, finishSignInLink, listPasskeys, removePasskey } from "@/lib/auth-api";
 import type { AuthSession, CustomerSetupSecret, Passkey, PasskeyList, SetupSecret } from "@/lib/auth-api";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { creationOptions, credentialJSON, passkeyBrowserProblem, passkeySupport, signalAccepted, signalUnknown } from "@/lib/passkey";
@@ -48,44 +50,6 @@ function setupProblem(error: unknown, hostName?: string): Problem {
   return setupRefusal(error.status, error.code, error.message, hostName);
 }
 
-// The authenticator key for a person who cannot scan: under a disclosure,
-// with Copy and a status beside it. On a phone, "Open in authenticator app"
-// is the way in, so it sits beside the code, not inside this.
-function KeyDisclosure({ entry, username, testId }: { entry: SetupSecret; username: string; testId: string }) {
-  const [copied, setCopied] = useState("");
-  const copyKey = async () => {
-    try { await navigator.clipboard.writeText(entry.secret); setCopied("Copied"); }
-    catch { setCopied("Copy failed. Select the key and copy it with the keyboard."); }
-  };
-  return <details className="text-sm">
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Cannot scan? Type the key</summary>
-    <div className="mt-2 flex flex-col gap-2">
-      <span className="text-xs text-muted-foreground">Key for <bdi translate="no">{username}</bdi>. Keep it private.</span>
-      <code className="block font-mono text-base tracking-wider break-all text-foreground" translate="no" data-testid={testId}>{groupedSecret(entry.secret)}</code>
-      <span className="flex flex-wrap items-center gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => void copyKey()}>{copied === "Copied" ? <Check aria-hidden="true" data-icon="inline-start" /> : <Copy aria-hidden="true" data-icon="inline-start" />}Copy key</Button>
-        <span role="status" className="text-xs text-muted-foreground">{copied}</span>
-      </span>
-    </div>
-  </details>;
-}
-
-// The new entry for an authenticator app: the QR code to scan, the link that
-// opens the app on this device, and the key for typing.
-function AddToApp({ entry, username, qrTestId, keyTestId }: { entry: SetupSecret; username: string; qrTestId: string; keyTestId: string }) {
-  return <div className="flex flex-col gap-3">
-    <div className="flex flex-wrap items-center gap-4">
-      <AuthenticatorQr uri={entry.otpauth_uri} username={username} testId={qrTestId} />
-      {/* Sized by its button, so it goes under the code when both do not fit. */}
-      <div className="flex grow flex-col items-start gap-2">
-        <span className="text-sm text-muted-foreground">On this phone?</span>
-        <a className={cn(buttonVariants({ variant: "outline" }))} href={entry.otpauth_uri}><Smartphone aria-hidden="true" data-icon="inline-start" />Open in authenticator app</a>
-      </div>
-    </div>
-    <KeyDisclosure entry={entry} username={username} testId={keyTestId} />
-  </div>;
-}
-
 export function PasswordField({ id, label, value, onChange, error, hint, testId, autoComplete }: { id: string; label: string; value: string; onChange: (value: string) => void; error?: string; hint?: string; testId?: string; autoComplete: "new-password" | "current-password" }) {
   const [shown, setShown] = useState(false);
   const describedBy = [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined;
@@ -95,9 +59,7 @@ export function PasswordField({ id, label, value, onChange, error, hint, testId,
     <div className="flex gap-2">
       <Input id={id} name={autoComplete} type={shown ? "text" : "password"} autoComplete={autoComplete} enterKeyHint="next" required className="min-w-0 flex-1"
         value={value} onChange={(event) => onChange(event.target.value)} aria-invalid={error ? true : undefined} aria-describedby={describedBy} data-testid={testId} />
-      <Button type="button" variant="outline" onClick={() => setShown((v) => !v)} aria-pressed={shown}>
-        {shown ? <EyeOff aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}{shown ? "Hide" : "Show"}<span className="sr-only"> {label.toLowerCase()}</span>
-      </Button>
+      <ShowSecret shown={shown} onToggle={setShown} controls={id} what={label.toLowerCase()} />
     </div>
     {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
   </Field>;
@@ -152,12 +114,9 @@ function SetupWelcome({ username }: { username: string }) {
     window.requestAnimationFrame(() => setCopied(next));
   };
   return <section className={card} aria-labelledby="setup-welcome-heading" data-testid="customer-setup-welcome">
-    <div className="flex items-start gap-3">
-      <CircleCheck className="mt-1 size-5 shrink-0 text-success" aria-hidden="true" />
-      <div className="flex min-w-0 flex-col gap-1">
-        <h2 id="setup-welcome-heading" ref={heading} tabIndex={-1} className="outline-none" data-testid="setup-welcome-heading">{welcomeHeading}</h2>
-        <span className="text-sm text-muted-foreground" data-testid="setup-welcome-who">{welcomeWho(signedIn)} <bdi translate="no" className="font-medium text-foreground">{username}</bdi>.</span>
-      </div>
+    <div className="flex min-w-0 flex-col gap-1">
+      <h2 id="setup-welcome-heading" ref={heading} tabIndex={-1} className="outline-none" data-testid="setup-welcome-heading">{welcomeHeading}</h2>
+      <span className="text-sm text-muted-foreground" data-testid="setup-welcome-who">{welcomeWho(signedIn)} <bdi translate="no" className="font-medium text-foreground">{username}</bdi>.</span>
     </div>
     <div className="flex flex-col gap-2">
       <h3 id="setup-welcome-next" className="text-sm font-medium">{nextTimeTitle}</h3>
@@ -165,7 +124,7 @@ function SetupWelcome({ username }: { username: string }) {
         <Input id="setup-welcome-address" ref={field} readOnly value={address} className="min-w-0 flex-1 font-mono" translate="no" spellCheck={false} autoComplete="off"
           aria-labelledby="setup-welcome-next" aria-describedby="setup-welcome-bookmark" onFocus={(event) => event.currentTarget.select()} data-testid="setup-welcome-address" />
         <Button type="button" variant="outline" className="w-fit" onClick={() => void copy()} data-testid="copy-panel-address">
-          {copied.startsWith("Copied") ? <Check aria-hidden="true" data-icon="inline-start" /> : <Copy aria-hidden="true" data-icon="inline-start" />}Copy address
+          Copy address
         </Button>
       </div>
       <span role="status" className={`min-h-5 text-sm ${failed ? "text-destructive" : "text-muted-foreground"}`} data-testid="copy-panel-address-status">{copied}</span>
@@ -183,8 +142,8 @@ function SetupWelcome({ username }: { username: string }) {
       <span className="text-sm text-foreground" data-testid="setup-welcome-lost">{lostLine(hostName)}</span>
     </div>
     <div className="flex flex-wrap gap-2">
-      <Link to="/websites" className={cn(buttonVariants())} data-testid="setup-welcome-websites"><Globe aria-hidden="true" data-icon="inline-start" />{toWebsites}</Link>
-      <Link to="/account" className={cn(buttonVariants({ variant: "outline" }))} data-testid="setup-welcome-account"><FingerprintPattern aria-hidden="true" data-icon="inline-start" />{toAccount}</Link>
+      <Link to="/websites" className={cn(buttonVariants())} data-testid="setup-welcome-websites">{toWebsites}</Link>
+      <Link to="/account" className={cn(buttonVariants({ variant: "outline" }))} data-testid="setup-welcome-account">{toAccount}</Link>
     </div>
   </section>;
 }
@@ -317,7 +276,7 @@ export function CustomerSetup() {
           error={fieldError?.field === "password" ? fieldError.text : undefined} />
         <CodeField id="customer-code" label="6-digit code" value={code} onChange={setCode} error={fieldError?.field === "code" ? fieldError.text : undefined} testId="customer-setup-code" />
         <Button type="submit" className="w-fit" disabled={busy} data-testid="customer-setup-submit">
-          {busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <ShieldCheck aria-hidden="true" data-icon="inline-start" />}{busy ? "Finishing…" : "Finish setup"}
+          {busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? "Finishing…" : "Finish setup"}
         </Button>
       </FieldGroup>
     </form>}
@@ -395,7 +354,7 @@ export function CustomerSignIn() {
           </Alert>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setGo(true)} data-testid="sign-in-link-continue">Continue</Button>
-            <Button variant="outline" onClick={() => void navigate({ to: "/" })} data-testid="sign-in-link-stay">Stay signed in as <bdi translate="no">{signedInAs(current)}</bdi></Button>
+            <Button variant="outline" onClick={() => void navigate({ to: "/" })} data-testid="sign-in-link-stay"><span>Stay signed in as <bdi translate="no">{signedInAs(current)}</bdi></span></Button>
           </div>
         </>
         : <div className="flex flex-col gap-3" aria-busy="true"><span className="sr-only">Signing you in…</span><Skeleton className="h-10 w-full" /></div>}
@@ -526,7 +485,7 @@ function AddPasskeyForm({ username, csrf, onAdded, onCancel }: { username: strin
     {problem && <ProblemAlert problem={problem} testId="passkey-problem" />}
     <DialogFooter>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
-      <Button type="submit" disabled={busy} data-testid="add-passkey">{busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <FingerprintPattern aria-hidden="true" data-icon="inline-start" />}{busy ? "Waiting for your device…" : "Add passkey"}</Button>
+      <Button type="submit" disabled={busy} data-testid="add-passkey">{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? "Waiting for your device…" : "Add passkey"}</Button>
     </DialogFooter>
   </form>;
 }
@@ -574,7 +533,7 @@ function PasswordForm({ username, csrf, onChanged, onCancel }: { username: strin
     {problem && <ProblemAlert problem={problem} testId="password-problem" />}
     <DialogFooter>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
-      <Button type="submit" disabled={busy} data-testid="change-password-submit">{busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <KeyRound aria-hidden="true" data-icon="inline-start" />}{busy ? "Changing…" : "Change password"}</Button>
+      <Button type="submit" disabled={busy} data-testid="change-password-submit">{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? "Changing…" : "Change password"}</Button>
     </DialogFooter>
   </form>;
 }
@@ -638,28 +597,13 @@ function AuthenticatorForm({ username, csrf, onChanged, onCancel }: { username: 
         <PasswordField id="authenticator-current" label="Current password" autoComplete="current-password" value={current} onChange={setCurrent} error={fieldError?.field === "current" ? fieldError.text : undefined} testId="authenticator-password" />
         <CodeField id="authenticator-code" label="6-digit code from the app you use now" value={code} onChange={setCode} error={fieldError?.field === "code" ? fieldError.text : undefined} testId="authenticator-code" />
       </FieldGroup>
-      {footer(<Button type="submit" disabled={busy} data-testid="authenticator-begin">{busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <ShieldCheck aria-hidden="true" data-icon="inline-start" />}{busy ? "Checking…" : "Continue"}</Button>)}
+      {footer(<Button type="submit" disabled={busy} data-testid="authenticator-begin">{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? "Checking…" : "Continue"}</Button>)}
     </form> : <form method="post" noValidate onSubmit={(event) => void finish(event)} className="grid gap-4" aria-label="Confirm the new app" data-testid="authenticator-finish-form">
       <h3 ref={keyHeading} tabIndex={-1} className="m-0 text-sm font-medium outline-none">Add this entry to the new app</h3>
       <AddToApp entry={secret} username={username} qrTestId="authenticator-qr" keyTestId="authenticator-secret" />
       <CodeField id="authenticator-new-code" label="6-digit code from the new app" hint="From the entry you just added." value={newCode} onChange={setNewCode} error={fieldError?.field === "new" ? fieldError.text : undefined} testId="authenticator-new-code" />
-      {footer(<Button type="submit" disabled={busy} data-testid="authenticator-finish">{busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <ShieldCheck aria-hidden="true" data-icon="inline-start" />}{busy ? "Saving…" : "Use the new app"}</Button>)}
+      {footer(<Button type="submit" disabled={busy} data-testid="authenticator-finish">{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? "Saving…" : "Use the new app"}</Button>)}
     </form>}
-  </div>;
-}
-
-// One sign-in method as a row: its name, its state in a few words, and
-// the action that changes it.
-function MethodRow({ icon, title, state, action, children, testId }: { icon: ReactNode; title: string; state: ReactNode; action: ReactNode; children?: ReactNode; testId: string }) {
-  return <div className="flex flex-col gap-3 border-t border-border pt-4 first:border-0 first:pt-0" data-testid={testId}>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 items-start gap-3">
-        <span className="mt-1 text-muted-foreground [&_svg]:size-4" aria-hidden="true">{icon}</span>
-        <div className="flex min-w-0 flex-col gap-1"><h3 className="m-0 text-sm font-medium">{title}</h3><div className="text-sm text-muted-foreground">{state}</div></div>
-      </div>
-      {action}
-    </div>
-    {children}
   </div>;
 }
 
@@ -715,59 +659,60 @@ export function CustomerAccount() {
     } finally { setRemoving(false); }
   };
   const list = passkeys.list;
-  const passkeyState = !list ? "Reading…" : list.items.length === 0 ? "None yet" : list.items.length === 1 ? "1 passkey" : `${list.items.length} passkeys`;
+  // The list itself says how many there are.
+  const passkeyState = !list ? (passkeys.problem ? undefined : "Reading…") : list.items.length === 0 ? "None yet. A passkey signs you in with your fingerprint, face or device PIN." : undefined;
   const passkeyNote = list && !list.available ? null : list?.available && passkeys.support && !passkeys.support.supported ? "This browser cannot make passkeys. Try another browser or your phone." : passkeys.full ? `This login has ${list?.capacity} passkeys, the most it can have. Remove one to add another.` : "";
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="customer-account">
     {/* Always in the page, so a message is announced when it appears. */}
     <div role="status" className="text-sm text-foreground" data-testid="account-changed">{done && <Alert variant="success" role={undefined}><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{done}</AlertTitle></Alert>}</div>
-    <section className={section} aria-labelledby="account-login">
-      <div className="flex flex-wrap items-center gap-3">
-        <UserRound className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <h2 id="account-login" className="min-w-0 wrap-anywhere" data-testid="account-username">{name ? <bdi translate="no">{name}</bdi> : "Signed in with the access key"}</h2>
-        {customer && <Badge variant="outline">Customer</Badge>}
+    <SettingRows labelledBy="account-methods" testId={own ? "account-passkeys" : undefined}>
+      <div className="flex flex-col gap-1 py-4">
+        <h2 id="account-methods" ref={methodsHeading} tabIndex={-1} className="outline-none">{own ? "How you sign in" : "Your login"}</h2>
+        <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="account-username">{name ? <>Signed in as <bdi translate="no" className="font-medium text-foreground">{name}</bdi></> : "Signed in with the access key"}</div>
+        {session.person && <div className="text-sm text-muted-foreground" data-testid="account-person">You sign in for <bdi className="text-foreground" translate="no">{customerOf(name)}</bdi> and reach its websites. Only its own login can add or remove people.</div>}
+        {customer && <div className="text-sm text-muted-foreground" data-testid="account-lost">Lost your phone or password? Ask {session.person ? <>whoever signs in as <bdi translate="no">{customerOf(name)}</bdi>, or {hostLabel(hostName)},</> : hostLabel(hostName)} for a new setup link.</div>}
+        {session.view_as && <div className="text-sm text-muted-foreground" data-testid="account-view-as-note">Its password and authenticator app belong to <bdi translate="no">{session.view_as}</bdi>. Go back to your admin view to change yours.</div>}
+        {!session.username && <div className="text-sm text-muted-foreground" data-testid="account-key-note">The access key has no password or authenticator app. Sign in with your admin username to change those.</div>}
       </div>
-      {session.person && <div className="text-sm text-muted-foreground" data-testid="account-person">You sign in for <bdi className="text-foreground" translate="no">{customerOf(name)}</bdi> and reach its websites. Only its own login can add or remove people.</div>}
-      {customer && <div className="text-sm text-muted-foreground" data-testid="account-lost">Lost your phone or password? Ask {session.person ? <>whoever signs in as <bdi translate="no">{customerOf(name)}</bdi>, or {hostLabel(hostName)},</> : hostLabel(hostName)} for a new setup link.</div>}
-      {session.view_as && <div className="text-sm text-muted-foreground" data-testid="account-view-as-note">Its password and authenticator app belong to <bdi translate="no">{session.view_as}</bdi>. Go back to your admin view to change yours.</div>}
-      {!session.username && <div className="text-sm text-muted-foreground" data-testid="account-key-note">The access key has no password or authenticator app. Sign in with your admin username to change those.</div>}
+      {own && session.username && <>
+        <SettingRow testId="method-passkeys" title="Passkeys" state={passkeyState}
+          below={<>
+            {passkeys.problem && <ProblemAlert problem={passkeys.problem} onRetry={passkeys.reload} testId="passkeys-load-problem" />}
+            {!list && !passkeys.problem && <div aria-busy="true"><span className="sr-only">Loading your passkeys…</span><Skeleton className="h-10 w-full" /></div>}
+            {list && !list.available && list.detail && <div className="flex flex-col gap-1 text-sm text-muted-foreground" data-testid="passkeys-unavailable">
+              <span>{list.detail}</span>
+              {list.address && list.address !== location.origin && <a className="font-medium text-primary underline underline-offset-4 wrap-anywhere" href={list.address} translate="no">{list.address}</a>}
+            </div>}
+            {passkeyNote && <div className="text-sm text-muted-foreground" data-testid="passkeys-browser-note">{passkeyNote}</div>}
+            {list && list.items.length > 0 && <ul role="list" className="divide-y divide-border border-t border-border" data-testid="passkeys-list">
+              {list.items.map((passkey) => <li key={passkey.id} className="flex items-center justify-between gap-3 py-2 last:pb-0" data-testid="passkey-row" data-name={passkey.name}>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="text-sm text-foreground wrap-anywhere">{passkey.name}</span>
+                    {passkey.blocked && <Badge variant="destructive">Blocked</Badge>}
+                  </div>
+                  <div className="text-xs text-muted-foreground tabular-nums">{passkey.synced && "Synced · "}{passkey.last_used_at ? <>Last used <time dateTime={passkey.last_used_at} title={formatDateTime(passkey.last_used_at)}>{formatRelative(passkey.last_used_at)}</time></> : <>Added <time dateTime={passkey.created_at} title={formatDateTime(passkey.created_at)}>{formatRelative(passkey.created_at)}</time>, not used yet</>}</div>
+                  {passkey.blocked && <div className="text-xs text-destructive">It reported fewer uses than before, which can mean it was copied, so it no longer signs in. Remove it and add it again.</div>}
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => { setDone(""); setRemoveProblem(undefined); setTarget(passkey); }} data-testid="remove-passkey">
+                  Remove<span className="sr-only"> the passkey {passkey.name}</span>
+                </Button>
+              </li>)}
+            </ul>}
+            {removeProblem && <ProblemAlert problem={removeProblem} testId="passkey-remove-problem" />}
+          </>}>
+          <Button variant="outline" onClick={() => openDialog("passkey")} disabled={!passkeys.canAdd} focusableWhenDisabled data-testid="open-add-passkey">Add a passkey</Button>
+        </SettingRow>
+        <SettingRow testId="method-password" title="Password" state="Used with a 6-digit code">
+          <Button variant="outline" onClick={() => openDialog("password")} data-testid="open-change-password">Change</Button>
+        </SettingRow>
+        <SettingRow testId="method-authenticator" title="Authenticator app" state="Gives the 6-digit code">
+          <Button variant="outline" onClick={() => openDialog("authenticator")} data-testid="open-new-authenticator">Move to a new phone</Button>
+        </SettingRow>
+      </>}
       {(sessionsMode === "admin" || sessionsMode === "view-as") && <SessionsLine mode={sessionsMode} customer={session.view_as} />}
-    </section>
-    {own && session.username && <section className={section} aria-labelledby="account-methods" data-testid="account-passkeys">
-      <h2 id="account-methods" ref={methodsHeading} tabIndex={-1} className="outline-none">How you sign in</h2>
-      <MethodRow testId="method-passkeys" icon={<FingerprintPattern />} title="Passkeys" state={passkeyState}
-        action={<Button onClick={() => openDialog("passkey")} disabled={!passkeys.canAdd} focusableWhenDisabled data-testid="open-add-passkey"><Plus aria-hidden="true" data-icon="inline-start" />Add a passkey</Button>}>
-        {passkeys.problem && <ProblemAlert problem={passkeys.problem} onRetry={passkeys.reload} testId="passkeys-load-problem" />}
-        {!list && !passkeys.problem && <div aria-busy="true"><span className="sr-only">Loading your passkeys…</span><Skeleton className="h-10 w-full" /></div>}
-        {list && !list.available && list.detail && <Alert variant="info" data-testid="passkeys-unavailable">
-          <FingerprintPattern aria-hidden="true" />
-          <AlertDescription className="flex flex-col gap-1 text-foreground"><span>{list.detail}</span>
-            {list.address && list.address !== location.origin && <a className="font-medium text-primary underline underline-offset-4 wrap-anywhere" href={list.address} translate="no">{list.address}</a>}</AlertDescription>
-        </Alert>}
-        {passkeyNote && <div className="text-sm text-muted-foreground" data-testid="passkeys-browser-note">{passkeyNote}</div>}
-        {list && list.items.length > 0 && <ul role="list" className="flex flex-col gap-2" data-testid="passkeys-list">
-          {list.items.map((passkey) => <li key={passkey.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2" data-testid="passkey-row" data-name={passkey.name}>
-            <div className="flex min-w-0 flex-col gap-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="text-sm font-medium wrap-anywhere text-foreground">{passkey.name}</span>
-                {passkey.synced && <Badge variant="outline">Synced</Badge>}
-                {passkey.blocked && <Badge variant="destructive">Blocked</Badge>}
-              </div>
-              <div className="text-xs text-muted-foreground tabular-nums">{passkey.last_used_at ? <>Last used <time dateTime={passkey.last_used_at} title={formatDateTime(passkey.last_used_at)}>{formatRelative(passkey.last_used_at)}</time></> : <>Added <time dateTime={passkey.created_at} title={formatDateTime(passkey.created_at)}>{formatRelative(passkey.created_at)}</time>, not used yet</>}</div>
-              {passkey.blocked && <div className="text-xs text-destructive">It reported fewer uses than before, which can mean it was copied, so it no longer signs in. Remove it and add it again.</div>}
-            </div>
-            <Button variant="destructive" size="sm" onClick={() => { setDone(""); setRemoveProblem(undefined); setTarget(passkey); }} data-testid="remove-passkey">
-              <Trash2 aria-hidden="true" data-icon="inline-start" />Remove<span className="sr-only"> the passkey {passkey.name}</span>
-            </Button>
-          </li>)}
-        </ul>}
-        {removeProblem && <ProblemAlert problem={removeProblem} testId="passkey-remove-problem" />}
-      </MethodRow>
-      <MethodRow testId="method-password" icon={<KeyRound />} title="Password" state="Asked with a 6-digit code"
-        action={<Button variant="outline" onClick={() => openDialog("password")} data-testid="open-change-password">Change</Button>} />
-      <MethodRow testId="method-authenticator" icon={<Smartphone />} title="Authenticator app" state="Gives the 6-digit code"
-        action={<Button variant="outline" onClick={() => openDialog("authenticator")} data-testid="open-new-authenticator">Move to a new phone</Button>} />
-    </section>}
+    </SettingRows>
     {own && customer && !session.person && shell.viewer.can(peopleRoute) && <PeopleSection session={session} className={section} />}
     {(sessionsMode === "customer" || sessionsMode === "customer-without-list") && <OwnSessions listed={sessionsMode === "customer"} />}
     {listed && <section className={section} aria-labelledby="account-websites">
@@ -778,8 +723,8 @@ export function CustomerAccount() {
         ? <div className="text-sm text-muted-foreground">No websites yet. Ask your host to add yours.</div>
         : <ul role="list" className="flex flex-col gap-2" data-testid="account-websites-list">
           {sites.map((site) => <li key={site.account_id}>
-            <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="inline-flex items-center gap-2 text-sm font-medium text-primary underline-offset-4 hover:underline">
-              <Globe className="size-4" aria-hidden="true" /><span className="wrap-anywhere" translate="no">{site.domain}</span>
+            <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="text-sm font-medium text-primary underline-offset-4 wrap-anywhere hover:underline">
+              <span translate="no">{site.domain}</span>
             </Link>
           </li>)}
         </ul>)}
@@ -802,7 +747,7 @@ export function CustomerAccount() {
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" autoFocus disabled={removing} onClick={() => setTarget(undefined)} data-testid="cancel-remove-passkey">Keep it</Button>
-            <Button type="button" variant="destructive" disabled={removing} onClick={() => void remove()} data-testid="confirm-remove-passkey">{removing ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Trash2 aria-hidden="true" data-icon="inline-start" />}{removing ? "Removing…" : "Remove passkey"}</Button>
+            <Button type="button" variant="destructive" disabled={removing} onClick={() => void remove()} data-testid="confirm-remove-passkey">{removing && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{removing ? "Removing…" : "Remove passkey"}</Button>
           </DialogFooter>
         </>}
       </DialogContent>

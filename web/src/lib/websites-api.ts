@@ -529,7 +529,7 @@ function serverText(v: unknown, limit = 500): string {
 
 const rejectedNext: Partial<Record<Operation, string>> = {
   disk: "Reload the website and check the current disk limit before trying again.",
-  php: "Choose another PHP version, or check the web server on the Server page.",
+  php: "Choose another PHP version, or check the web server on the Server health page.",
   install: "Read Technical details, put the cause right, then reload the page and try again.",
   suspend: "Try again after the web server has been checked.",
   resuspend: "Try again after the web server has been checked.",
@@ -673,16 +673,29 @@ export function canIncreaseDisk(site: WebsiteDetail): site is WebsiteDetail & { 
     && count(site.quota_mib) && site.quota_mib >= 64 && site.quota_mib < maxDiskMiB;
 }
 
+// A disk limit as the panel writes it: "20 GB", or "512 MB" below one GB.
+export function diskLimitText(mib: number): string {
+  return mib >= 1024 ? `${Number((mib / 1024).toFixed(2))} GB` : `${mib} MB`;
+}
+
+// What a person typed in GB, in the server's whole MiB; a comma may mark the
+// decimals. Two of them at most: "2,048" is not read as a little over 2 GB.
+export function diskGBToMiB(value: string): number | undefined {
+  const text = value.trim().replace(",", ".");
+  return /^\d{1,6}(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 1024) : undefined;
+}
+
 export function diskProblem(site: WebsiteDetail, value: string): string | undefined {
   if (!canIncreaseDisk(site)) return "This website has no disk limit that can be increased.";
-  if (!/^\d+$/.test(value) || Number(value) <= site.quota_mib || Number(value) > maxDiskMiB)
-    return `Enter a whole number greater than ${site.quota_mib} and at most ${maxDiskMiB} MiB.`;
+  const mib = diskGBToMiB(value);
+  if (mib === undefined || mib <= site.quota_mib || mib > maxDiskMiB)
+    return `Enter more than ${diskLimitText(site.quota_mib)}, up to ${diskLimitText(maxDiskMiB)}.`;
 }
 
 export async function increaseDisk(site: WebsiteDetail, value: string): Promise<WebsiteDetail> {
   const problem = diskProblem(site, value);
   if (problem) throw new WebsitesApiError(422, whatFailed.disk, problem, rejectedNext.disk!, "Invalid disk limit; nothing was sent");
-  const quota_mib = Number(value);
+  const quota_mib = diskGBToMiB(value) as number;
   const next = changedSite("disk", site, "disk", await change("disk", site, "disk", { quota_mib }));
   if (next.quota_mib !== quota_mib || next.revision <= site.revision || next.php_version !== site.php_version)
     throw unexpected("disk", `POST /api/v1/websites/sites/${site.account_id}/disk`);

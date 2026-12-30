@@ -81,7 +81,7 @@ const (
 )
 
 // What the first sentence leaves out, for Technical details.
-var wordPressUpdatesNotSetUpNote = errors.New("account service: no WordPress update check; update Sifruno, then restart the account service (sifruno-broker)")
+var wordPressUpdatesNotSetUpNote = errors.New("account service: no WordPress update check; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
 var wordPressUpdatesPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/wordpress-updates$`)
 
@@ -188,7 +188,7 @@ func prepareWordPressUpdateJSON(w http.ResponseWriter, r *http.Request) bool {
 		return fail(400, "The request could not be read.")
 	}
 	if len(raw) > wordPressUpdateBodyLimit {
-		return fail(413, "The request is larger than 16 KiB.")
+		return fail(413, "The request is larger than 16 KB.")
 	}
 	if !utf8.Valid(raw) || !json.Valid(raw) {
 		return fail(400, "The request must be one JSON object.")

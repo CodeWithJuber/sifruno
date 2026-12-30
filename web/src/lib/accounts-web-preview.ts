@@ -60,7 +60,7 @@ export function parseAccountsWebPreview(raw: string): AccountsWebPreview {
     }
     if (!validAccountsWebPreview(value)) throw new Error("invalid metadata");
   } catch {
-    throw new AccountsWebPreviewError(0, "invalid_response", "The server's answer about the preview was not in the form the panel expects. No preview is shown; try again, or check the Panel helper on the Server page.");
+    throw new AccountsWebPreviewError(0, "invalid_response", "The server's answer about the preview was not in the form the panel expects. No preview is shown; try again, or check the Panel helper on the Server health page.");
   }
   return value;
 }

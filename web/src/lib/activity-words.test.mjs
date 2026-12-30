@@ -21,6 +21,8 @@ test("who made a change, in a person's words", () => {
   assert.equal(aw.who(entry({ actor: "admin:jev as customer:bakery" })), "Admin jev, viewing as bakery");
   assert.equal(aw.who(entry({ actor: "admin:local-operator as customer:bakery", access_key: true })), "Access key, viewing as bakery");
   assert.equal(aw.who(entry({ actor: "admin:jev" })), "Admin jev");
+  assert.equal(aw.who(entry({ actor: "admin:admin" })), "Admin");
+  assert.equal(aw.who(entry({ actor: "local-operator", admin: "admin" })), "Admin");
   assert.equal(aw.who(entry({ token: true })), "An API token");
   // "An API token" only when a token acted as the admin; otherwise the actor.
   assert.equal(aw.who(entry({ token: true, actor: "customer:bakery" })), "Customer bakery");
@@ -38,7 +40,7 @@ test("what was done comes from the table, else the method and path", () => {
   // Every sentence reads as a sentence: a capital, no full stop, no internal name.
   for (const [op, sentence] of Object.entries(aw.sentences)) {
     assert.match(sentence, /^[A-Z]/, op);
-    assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
+    assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
   assert.equal(Object.keys(aw.sentences).length, 221);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });

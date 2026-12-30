@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { CircleCheck, LoaderCircle, LogOut, MonitorSmartphone } from "lucide-react";
+import { CircleCheck, LoaderCircle } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
+import { SettingRow } from "@/components/setting-row";
 import { Alert, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getOwnInventory, revokeAccessSession, revokeOtherAccessSessions } from "@/lib/access-api";
@@ -30,11 +31,13 @@ const section = "flex flex-col gap-4 rounded-lg border border-border bg-card p-4
 
 type Pending = { kind: "one"; row: OwnSessionRow } | { kind: "others"; count: number };
 
-// The line for an admin (its sessions are on Security) and for an admin
+// The row for an admin (its sessions are on Security) and for an admin
 // viewing as a customer (the customer's sessions are its own).
 export function SessionsLine({ mode, customer }: { mode: Extract<OwnSessionsMode, "admin" | "view-as">; customer?: string }) {
-  if (mode === "view-as") return <div className="text-sm text-muted-foreground" data-testid="account-sessions-view-as">Where <bdi translate="no">{customer}</bdi> is signed in is not shown here: the sessions are the customer&apos;s own.</div>;
-  return <div className="text-sm text-muted-foreground" data-testid="account-sessions-admin">See where you are signed in, and sign other browsers out, on <Link to="/security" className="font-medium text-primary underline underline-offset-4" data-testid="account-sessions-security">Security</Link>.</div>;
+  if (mode === "view-as") return <SettingRow title="Where you are signed in" testId="account-sessions-view-as" state={<>Not shown here: the sessions of <bdi translate="no">{customer}</bdi> are the customer&apos;s own.</>} />;
+  return <SettingRow title="Where you are signed in" testId="account-sessions-admin" state="See your sessions and sign out other browsers.">
+    <Link to="/security" className={buttonVariants({ variant: "outline" })} data-testid="account-sessions-security">Open Security</Link>
+  </SettingRow>;
 }
 
 // The customer's section. listed is false when this panel's customer table
@@ -100,41 +103,35 @@ export function OwnSessions({ listed }: { listed: boolean }) {
   return <section className={section} aria-labelledby="own-sessions-heading" aria-busy={loading || busy} data-testid="own-sessions">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 id="own-sessions-heading" ref={heading} tabIndex={-1} className="outline-none">Where you are signed in</h2>
-      <Button variant="destructive" disabled={!ready || others.length === 0} focusableWhenDisabled onClick={() => ask({ kind: "others", count: others.length })} data-testid="own-sessions-revoke-others">
-        <LogOut className="rtl:-scale-x-100" aria-hidden="true" data-icon="inline-start" />Sign out everywhere else
-      </Button>
+      {others.length > 0 && <Button variant="outline" disabled={!ready} focusableWhenDisabled onClick={() => ask({ kind: "others", count: others.length })} data-testid="own-sessions-revoke-others">
+        Sign out everywhere else
+      </Button>}
     </div>
-    <div className="text-sm text-muted-foreground">Each browser where your login is signed in{inventory ? `, up to ${inventory.capacity} at once` : ""}. Sign out any you no longer use or do not know.</div>
+    {others.length > 0 && <div className="text-sm text-muted-foreground">Sign out any you no longer use or do not know.</div>}
     {/* Always in the page, so a sign-out's outcome is announced. */}
     <div role="status" data-testid="own-sessions-notice">{notice && <Alert variant="success" role={undefined}><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}</div>
     {actionProblem && <ProblemAlert problem={actionProblem} testId="own-sessions-action-problem" />}
     {loadProblem && <ProblemAlert problem={loadProblem} onRetry={() => setAttempt((value) => value + 1)} retrying={loading} testId="own-sessions-problem" />}
     {!inventory && !loadProblem && <div aria-busy="true"><span className="sr-only">Reading where you are signed in…</span><Skeleton className="h-14 w-full" /></div>}
-    {inventory && <ul role="list" className="flex flex-col gap-2" data-testid="own-sessions-list">
-      {rows.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2" data-testid="own-session-row" data-current={row.current ? "true" : undefined} data-kept={row.kept ? "true" : undefined}>
-        <div className="flex min-w-0 items-start gap-3">
-          <MonitorSmartphone className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <div className="flex min-w-0 flex-col gap-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="text-sm font-medium text-foreground tabular-nums wrap-anywhere" data-testid="own-session-name">{row.name}</span>
-              {row.kept && <Badge variant="outline">Kept signed in</Badge>}
-            </div>
-            <div className="text-xs text-muted-foreground tabular-nums" data-testid="own-session-meta">
-              {row.current && <>Signed in <time dateTime={row.started} title={formatDateTime(row.started)}>{formatDateTime(row.started, "auto")}</time>. </>}
-              Ends after {row.idle} unused, and by <time dateTime={row.endsBy} title={formatDateTime(row.endsBy)}>{formatDateTime(row.endsBy, "auto")}</time> at the latest.
-            </div>
+    {inventory && <ul role="list" className="divide-y divide-border border-y border-border" data-testid="own-sessions-list">
+      {rows.map((row) => <li key={row.id} className="flex items-center justify-between gap-3 py-2" data-testid="own-session-row" data-current={row.current ? "true" : undefined} data-kept={row.kept ? "true" : undefined}>
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-sm font-medium text-foreground tabular-nums wrap-anywhere" data-testid="own-session-name">{row.name}</span>
+          <div className="text-xs text-muted-foreground tabular-nums" data-testid="own-session-meta">
+            {row.current && <>Signed in <time dateTime={row.started} title={formatDateTime(row.started)}>{formatDateTime(row.started, "auto")}</time>. </>}
+            {row.kept && "Kept signed in. "}
+            Ends by <time dateTime={row.endsBy} title={formatDateTime(row.endsBy)}>{formatDateTime(row.endsBy, "auto")}</time>, or after {row.idle} unused.
           </div>
         </div>
-        {!row.current && <Button variant="destructive" size="sm" disabled={!ready} focusableWhenDisabled onClick={() => ask({ kind: "one", row })} data-testid="own-session-signout">
+        {!row.current && <Button variant="ghost" size="sm" disabled={!ready} focusableWhenDisabled onClick={() => ask({ kind: "one", row })} data-testid="own-session-signout">
           Sign out<span className="sr-only"> the session {row.name.replace(/^Signed in /, "signed in ")}</span>
         </Button>}
       </li>)}
     </ul>}
     {inventory && others.length === 0 && <div className="text-sm text-muted-foreground" data-testid="own-sessions-only-this">Only this browser is signed in.</div>}
-    {inventory && <details className="text-sm">
-      <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">How sessions end</summary>
-      <div className="mt-2 text-muted-foreground">A session ends after {idleWords(inventory.idle_seconds)} unused, or {idleWords(inventory.kept_idle_seconds)} when kept signed in, and at the latest at the time shown. Your login can be signed in on {inventory.capacity} browsers at once; signing in on another signs out the oldest. The panel does not record devices or places, so a session is known by when it signed in.</div>
-    </details>}
+    {inventory && <Disclosure label="How sessions end">
+      <div>A session ends after {idleWords(inventory.idle_seconds)} unused, or {idleWords(inventory.kept_idle_seconds)} when kept signed in, and at the latest at the time shown. Your login can be signed in on {inventory.capacity} browsers at once; signing in on another signs out the oldest. The panel does not record devices or places, so a session is known by when it signed in.</div>
+    </Disclosure>}
     {/* The confirmation names what goes; its safe action has focus. */}
     <Dialog open={Boolean(pending)} onOpenChange={(open) => { if (!open && !busy) setPending(undefined); }}>
       <DialogContent showCloseButton={false} data-testid="own-sessions-confirm" initialFocus={keepButton} finalFocus={() => afterEnd.current ?? true}>

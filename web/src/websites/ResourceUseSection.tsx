@@ -1,12 +1,15 @@
 import { useEffect, useId, useState } from "react";
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
+import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import {
-  chartHeight, chartLines, chartSentence, chartWidth, cpuText, getResourceUse, lastReading, limitEvents, memoryNear, memoryOf, memoryText, nextSteps, pollWhileUsed, rangeWords, rowEvents, tableRows,
+  chartFigures, chartHeight, chartLines, chartSentence, chartWidth, cpuText, getResourceUse, lastReading, limitEvents, memoryNear, memoryOf, memoryText, nextSteps, pollWhileUsed, rangeWords, rowEvents, tableRows,
 } from "@/lib/resource-use";
 import type { Range, ResourceSeries, ResourceUse } from "@/lib/resource-use";
 import { limitsAnchor } from "@/lib/site-limits";
@@ -14,82 +17,98 @@ import { hostLabel } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { useHostName, useRead } from "./state";
 
-// The Overview's CPU and memory: what the website uses now against its
-// limits, the last day and week as lines and as a table, and what to do when
-// a limit held it back. What the words say is in lib/resource-use.ts.
+// The Overview's CPU and memory: LiveUse is what the website uses now, as
+// rows of the page's Usage card; ResourceHistorySection is the last day and
+// week as lines and as a table, and what to do when a limit held the website
+// back. Both read the one answer of useResourceUse. What the words say is in
+// lib/resource-use.ts.
 
 const panel = "rounded-lg border border-border bg-card";
 // The panel reads every website once a minute.
 const rereadMs = 60_000;
 
-export function ResourceUseSection({ accountId }: { accountId: string }) {
+export type ResourceRead = ReturnType<typeof useResourceUse>;
+
+export function useResourceUse(accountId: string, allowed: boolean) {
+  const read = useRead(undefined, (signal) => getResourceUse(accountId, { signal }), "CPU and memory use could not be loaded.", allowed);
+  const { retry } = read;
+  useEffect(() => allowed ? pollWhileUsed(retry, { every: rereadMs, target: window, visible: () => document.visibilityState === "visible" }) : undefined, [allowed, retry]);
+  return read;
+}
+
+// One line of the Usage card: what, how much of its limit, and the same as a
+// gauge at the end. The gauge turns to the warning colour at 80% of the
+// limit; the words beside it never leave it to the colour.
+export function UseRow({ label, words, value, limit, testId, children, ...data }: { label: string; words: ReactNode; value?: number; limit?: number; testId: string; children?: ReactNode } & Record<`data-${string}`, string | number>) {
+  const id = useId();
+  return <div className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
+    <div className="flex items-baseline gap-3">
+      <dt id={id} className="w-20 shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="m-0 flex min-w-0 grow items-center justify-between gap-x-4 gap-y-2 text-foreground tabular-nums max-sm:flex-col max-sm:items-start" data-testid={testId} {...data}>
+        <span className="min-w-0"><bdi>{words}</bdi></span>
+        {limit !== undefined && limit > 0 && value !== undefined && <Meter value={value} max={limit} className="max-sm:w-full" aria-labelledby={id} />}
+      </dd>
+    </div>
+    {children}
+  </div>;
+}
+
+export function LiveUse({ read }: { read: ResourceRead }) {
+  const use = read.data;
+  if (read.problem && !use) return null;
+  if (use && !use.available) return null;
+  const now = use?.now;
+  if (use && !now) {
+    const last = lastReading(use);
+    return <div className="py-2 text-sm text-muted-foreground" data-testid="resources-no-reading">
+      {last ? <>No reading of CPU and memory since {formatDateTime(last, "auto")}. If this stays, restart the Sifruno panel.</> : "The first reading of CPU and memory comes within a minute."}
+    </div>;
+  }
+  const wait = <span className="text-muted-foreground">Reading…</span>;
+  return <>
+    <UseRow label="Memory" testId="resources-memory" data-bytes={now?.memory_bytes ?? ""} words={now ? memoryOf(now.memory_bytes, use?.memory_limit_bytes) : wait} value={now?.memory_bytes} limit={use?.memory_limit_bytes}>
+      {use && memoryNear(use) && <StatusLight tone="warning" label="Close to its memory limit" className="sm:ps-[5.75rem]" />}
+    </UseRow>
+    <UseRow label="CPU" testId="resources-cpu" data-percent={now?.cpu_percent ?? ""} words={!now ? wait : now.cpu_percent === undefined ? <span className="text-muted-foreground">Ready in a minute</span> : cpuText(now.cpu_percent, use?.cpu_limit_percent)} value={now?.cpu_percent} limit={use?.cpu_limit_percent}>
+      {now?.held_back && <StatusLight tone="warning" label="Held back by its CPU limit just now" className="sm:ps-[5.75rem]" />}
+    </UseRow>
+    <UseRow label="Processes" testId="resources-processes" words={now ? `${formatNumber(now.processes)}${use?.process_limit ? ` of ${formatNumber(use.process_limit)}` : ""}` : wait} value={now?.processes} limit={use?.process_limit} />
+  </>;
+}
+
+export function ResourceHistorySection({ accountId, read }: { accountId: string; read: ResourceRead }) {
   const { viewer } = useShell();
   const hostName = useHostName();
   const ids = useId();
   const [range, setRange] = useState<Range>("day");
-  const read = useRead(undefined, (signal) => getResourceUse(accountId, { signal }), "CPU and memory use could not be loaded.");
-  const { retry } = read;
-  useEffect(() => pollWhileUsed(retry, { every: rereadMs, target: window, visible: () => document.visibilityState === "visible" }), [retry]);
   const use = read.data;
   const canLimits = !viewer.restricted && viewer.can("POST /api/v1/accounts/{id}/plan");
 
-  return <section className={`${panel} flex min-w-0 flex-col gap-4 p-4 md:p-5`} aria-labelledby={`${ids}-heading`} data-testid="site-resources">
-    <h3 id={`${ids}-heading`}>CPU and memory</h3>
-    {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} testId="resources-problem" />}
-    {!use && !read.problem && <div aria-busy="true"><span className="sr-only">Loading CPU and memory use</span><Skeleton className="h-24 w-full" /></div>}
-    {use && !use.available && <div className="text-sm text-foreground" data-testid="resources-unavailable">
-      This server does not report CPU and memory use for each website, so none is shown. {viewer.restricted ? `Ask ${hostLabel(hostName)} about it.` : "It needs Linux with cgroup v2, as AlmaLinux 9 has by default."}
-    </div>}
-    {use?.available && <>
-      <Now use={use} />
-      <Tabs value={range} onValueChange={(value) => setRange(value as Range)} className="gap-3">
-        <TabsList aria-label="Time shown">
+  return <section className={`${panel} min-w-0 p-4 md:p-5`} aria-labelledby={`${ids}-heading`} data-testid="site-resources">
+    <Tabs value={range} onValueChange={(value) => setRange(value as Range)} className="gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h3 id={`${ids}-heading`}>CPU and memory over time</h3>
+        {use?.available && <TabsList aria-label="Time shown">
           {(["day", "week"] as const).map((r) => <TabsTrigger key={r} value={r} data-testid={`resources-${r}`}>{rangeWords[r].label}</TabsTrigger>)}
-        </TabsList>
-        {(["day", "week"] as const).map((r) => <TabsContent key={r} value={r} className="flex flex-col gap-4">
-          <History use={use} series={use[r]} range={r} host={hostLabel(hostName)} restricted={viewer.restricted} accountId={accountId} canLimits={canLimits} />
-        </TabsContent>)}
-      </Tabs>
-      <details className="text-sm">
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">What is counted</summary>
-        <div className="mt-2 flex flex-col gap-1 text-foreground" data-testid="resources-counted">
-          <p>Counted: the website's PHP, its cron jobs and its SFTP sessions.</p>
-          <p>Not counted: the web server sending pages and files, the database server, email and backups.</p>
-          <p>Each website is read once a minute, so work that starts and ends in between can be missed.</p>
-          <p>Memory leaves out file cache: copies of files the server keeps in memory and gives back when the website needs the room. The memory limit counts both.</p>
-        </div>
-      </details>
-    </>}
+        </TabsList>}
+      </div>
+      {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} testId="resources-problem" />}
+      {!use && !read.problem && <div aria-busy="true"><span className="sr-only">Loading CPU and memory use</span><Skeleton className="h-24 w-full" /></div>}
+      {use && !use.available && <div className="text-sm text-foreground" data-testid="resources-unavailable">
+        This server does not report CPU and memory use for each website, so none is shown. {viewer.restricted ? `Ask ${hostLabel(hostName)} about it.` : "It needs Linux with cgroup v2, as AlmaLinux 9 has by default."}
+      </div>}
+      {use?.available && (["day", "week"] as const).map((r) => <TabsContent key={r} value={r} className="flex flex-col gap-4">
+        <History use={use} series={use[r]} range={r} host={hostLabel(hostName)} restricted={viewer.restricted} accountId={accountId} canLimits={canLimits} />
+      </TabsContent>)}
+    </Tabs>
+    {use?.available && <Disclosure label="What is counted" className="mt-1">
+      <div className="flex flex-col gap-2" data-testid="resources-counted">
+        <p>Counted: the website's PHP, its cron jobs and its SFTP sessions, once a minute. Work that starts and ends in between can be missed.</p>
+        <p>Not counted: the web server sending pages and files, the database server, email and backups.</p>
+        <p>Memory leaves out copies of files that the server keeps in memory and gives back when the website needs the room{use.now && use.now.cache_bytes >= 1 << 20 ? ` (${memoryText(use.now.cache_bytes)} now)` : ""}. The memory limit counts both.</p>
+      </div>
+    </Disclosure>}
   </section>;
-}
-
-function Now({ use }: { use: ResourceUse }) {
-  const now = use.now;
-  if (!now) {
-    const last = lastReading(use);
-    return <div className="text-sm text-muted-foreground" data-testid="resources-no-reading">
-      {last ? <>No reading since {formatDateTime(last, "auto")}. The panel reads each website once a minute; if this stays, restart the Sifruno panel.</> : "No reading yet. The panel reads each website once a minute."}
-    </div>;
-  }
-  const none = " (no limit set)";
-  return <div className="flex flex-col gap-2">
-    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
-      <dt className="text-muted-foreground">CPU now</dt>
-      <dd className="text-foreground tabular-nums" data-testid="resources-cpu" data-percent={now.cpu_percent ?? ""}>
-        {now.cpu_percent === undefined ? "Measuring: ready in a minute" : <><bdi>{cpuText(now.cpu_percent, use.cpu_limit_percent)}</bdi>{!use.cpu_limit_percent && <span className="text-muted-foreground">{none}</span>}</>}
-      </dd>
-      <dt className="text-muted-foreground">Memory now</dt>
-      <dd className="text-foreground tabular-nums" data-testid="resources-memory" data-bytes={now.memory_bytes}>
-        <bdi>{memoryOf(now.memory_bytes, use.memory_limit_bytes)}</bdi>{!use.memory_limit_bytes && <span className="text-muted-foreground">{none}</span>}
-        {now.cache_bytes >= 1 << 20 && <span className="block text-muted-foreground">plus {memoryText(now.cache_bytes)} of file cache</span>}
-      </dd>
-      <dt className="text-muted-foreground">Processes now</dt>
-      <dd className="text-foreground tabular-nums" data-testid="resources-processes"><bdi>{formatNumber(now.processes)}{use.process_limit ? ` of ${formatNumber(use.process_limit)}` : ""}</bdi></dd>
-    </dl>
-    {!now.running && <div className="text-sm text-muted-foreground" data-testid="resources-idle">Nothing of this website is running right now.</div>}
-    {now.held_back && <StatusLight tone="warning" label="Held back by its CPU limit just now" />}
-    {memoryNear(use) && <StatusLight tone="warning" label="Close to its memory limit" />}
-  </div>;
 }
 
 function History({ use, series, range, host, restricted, accountId, canLimits }: { use: ResourceUse; series: ResourceSeries; range: Range; host: string; restricted: boolean; accountId: string; canLimits: boolean }) {
@@ -110,13 +129,13 @@ function History({ use, series, range, host, restricted, accountId, canLimits }:
         {step.limits && canLimits && <>{" "}<Link to="/websites/sites/$accountId/settings" params={{ accountId }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2">Change limits</Link></>}
       </div>)}
     </div>}
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-6 md:grid-cols-2">
       <Chart kind="cpu" title="CPU" series={series} range={range} end={end} limit={use.cpu_limit_percent} />
       <Chart kind="memory" title="Memory" series={series} range={range} end={end} limit={use.memory_limit_bytes} />
     </div>
-    {rows.length > 0 && <details className="text-sm">
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid={`resources-numbers-${range}`}>Show the numbers</summary>
-      <div className="mt-2 overflow-x-auto" tabIndex={0} role="region" aria-label={`CPU and memory ${rangeWords[range].over}, in numbers`}>
+    <Legend limit={Boolean(use.cpu_limit_percent || use.memory_limit_bytes)} />
+    {rows.length > 0 && <Disclosure label={<span data-testid={`resources-numbers-${range}`}>Show the numbers</span>} bodyClassName="max-w-none ps-0 text-foreground">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`CPU and memory ${rangeWords[range].over}, in numbers`}>
         <table className="w-full border-collapse text-xs tabular-nums sm:text-sm" data-testid={`resources-table-${range}`}>
           <caption className="sr-only">CPU and memory {rangeWords[range].over}: average and highest {range === "day" ? "each hour" : "each day"}, on this computer's clock</caption>
           <thead><tr className="border-b border-border text-muted-foreground">
@@ -133,7 +152,7 @@ function History({ use, series, range, host, restricted, accountId, canLimits }:
           </tr>)}</tbody>
         </table>
       </div>
-    </details>}
+    </Disclosure>}
   </>;
 }
 
@@ -141,16 +160,28 @@ function History({ use, series, range, host, restricted, accountId, canLimits }:
 // that is from right to left, so the drawing is mirrored with the labels.
 function Chart({ kind, title, series, range, end, limit }: { kind: "cpu" | "memory"; title: string; series: ResourceSeries; range: Range; end: number; limit?: number }) {
   const lines = chartLines(kind, series, range, end, limit);
-  const sentence = chartSentence(kind, series, range, limit);
-  return <figure className="m-0 flex min-w-0 flex-col gap-1" data-testid={`resources-chart-${kind}-${range}`}>
-    <figcaption className="text-sm font-medium text-foreground">{title}</figcaption>
-    <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" className="h-20 w-full overflow-visible border-b border-border rtl:-scale-x-100" aria-hidden="true">
+  const figures = chartFigures(kind, series);
+  return <figure className="m-0 flex min-w-0 flex-col gap-2" data-testid={`resources-chart-${kind}-${range}`}>
+    <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 text-sm">
+      <span className="font-medium text-foreground">{title}</span>
+      <span className="text-muted-foreground tabular-nums" aria-hidden="true">{figures}</span>
+      <span className="sr-only" data-testid={`resources-sentence-${kind}-${range}`}>{chartSentence(kind, series, range, limit)}</span>
+    </figcaption>
+    <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" className="h-24 w-full overflow-visible border-b border-border rtl:-scale-x-100" aria-hidden="true">
       {lines.limit !== undefined && <line x1="0" x2={chartWidth} y1={lines.limit} y2={lines.limit} className="stroke-warning" strokeWidth="1.5" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />}
       <path d={lines.highest} fill="none" className="stroke-muted-foreground" strokeWidth="1" strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
       <path d={lines.average} fill="none" className="stroke-primary" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
     <div className="flex justify-between text-xs text-muted-foreground" aria-hidden="true"><span>{range === "day" ? "24 hours ago" : "7 days ago"}</span><span>Now</span></div>
-    <div className="text-sm text-foreground" data-testid={`resources-sentence-${kind}-${range}`}>{sentence}</div>
-    <div className="text-xs text-muted-foreground" aria-hidden="true">Solid: average. Dotted: highest.{limit ? " Dashed: the limit." : ""}</div>
   </figure>;
+}
+
+// What the lines are, once for both charts, drawn as the lines are.
+function Legend({ limit }: { limit: boolean }) {
+  const items = [["Average", "stroke-primary", "2", undefined], ["Highest", "stroke-muted-foreground", "1", "2 2"], ...(limit ? [["Limit", "stroke-warning", "1.5", "6 4"]] : [])] as const;
+  return <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-hidden="true">
+    {items.map(([name, stroke, width, dash]) => <span key={name} className="inline-flex items-center gap-2">
+      <svg viewBox="0 0 24 4" className="h-1 w-6"><line x1="0" x2="24" y1="2" y2="2" className={stroke} strokeWidth={width} strokeDasharray={dash} /></svg>{name}
+    </span>)}
+  </div>;
 }

@@ -183,7 +183,7 @@ func TestNewWebsitePHPInstallFailureSaysWhatToDo(t *testing.T) {
 	f, b = newPHPFixture(t, "8.3")
 	b.installErr = hostaccounts.ErrUnavailable
 	done = f.runJob(t, Input{Kind: KindPHP, Domain: "example.com", PHPVersion: "8.4"})
-	if e := done.Error; done.State != StateFailed || e.Why != "The account service did not install PHP 8.4, so the site was not put live." || e.Next != "Check that the account service (sifruno-broker) is running, then create the website again." {
+	if e := done.Error; done.State != StateFailed || e.Why != "The Panel helper did not install PHP 8.4, so the site was not put live." || e.Next != "Check that the Panel helper (sifruno-broker) is running, then create the website again." {
 		t.Fatalf("job %+v", done.Error)
 	}
 }

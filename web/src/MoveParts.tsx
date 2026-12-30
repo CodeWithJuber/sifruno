@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode, Ref } from "react";
 import { cn } from "cn";
-import { Check, Copy, Eye, EyeOff, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Copy, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
+import { ShowSecret } from "@/components/show-secret";
 import { dateLabel } from "@/lib/api";
 import { checkOptionalSSHPort, checkSourceHost, checkSourcePort, checkWHMAddress, checkWHMPort, checkWHMSecret } from "@/lib/migration-api";
 import type { HostKey, MigrationSource, WHMCertificate, WHMLogin } from "@/lib/migration-api";
@@ -36,19 +38,14 @@ export function focusFirst(...ids: (string | false | undefined)[]) {
   if (id) requestAnimationFrame(() => document.getElementById(id)?.focus());
 }
 
-// Where the person is: on a phone the current step with "Step 2 of 5", from
-// the sm width up every step's short title. A done step carries a check and
-// "(done)" for a screen reader; the current one is aria-current="step".
+// Where the person is, as text: on a phone "Step 2 of 5" and the current
+// step, from the sm width up every step's short title with the current one
+// underlined. A done step says "(done)" to a screen reader; the current one
+// is aria-current="step".
 export function StepBar({ steps, current }: { steps: readonly MoveStep[]; current: number }) {
-  return <ol aria-label="Steps of the move" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs" data-testid="move-steps">
-    {steps.map((step, i) => <li key={step.title} aria-current={i === current ? "step" : undefined} className={cn("items-center gap-2", i === current ? "flex" : "hidden sm:flex")}>
-      <span aria-hidden="true" className={cn("flex size-6 shrink-0 items-center justify-center rounded-full border font-medium tabular-nums",
-        i < current ? "border-primary bg-primary text-primary-foreground" : i === current ? "border-primary text-primary" : "border-border text-muted-foreground")}>
-        {i < current ? <Check className="size-4" /> : i + 1}
-      </span>
-      <span className={i === current ? "font-medium text-foreground" : "text-muted-foreground"}>
-        {i === current && <span className="sm:hidden">Step {i + 1} of {steps.length}: </span>}{step.title}{i < current && <span className="sr-only"> (done)</span>}
-      </span>
+  return <ol aria-label="Steps of the move" className="flex flex-wrap gap-x-6 gap-y-1 text-sm" data-testid="move-steps">
+    {steps.map((step, i) => <li key={step.title} aria-current={i === current ? "step" : undefined} className={cn("border-b-2 pb-1", i === current ? "border-primary font-medium text-foreground" : "hidden border-transparent text-muted-foreground sm:block")}>
+      {i === current && <span className="font-normal text-muted-foreground sm:hidden">Step {i + 1} of {steps.length}: </span>}{step.title}{i < current && <span className="sr-only"> (done)</span>}
     </li>)}
   </ol>;
 }
@@ -56,25 +53,22 @@ export function StepBar({ steps, current }: { steps: readonly MoveStep[]; curren
 // The longer story behind the steps, folded away: one line per step, and
 // anything else the move's kind needs said.
 export function HowItWorks({ steps, children }: { steps: readonly MoveStep[]; children?: ReactNode }) {
-  return <details className="text-sm" data-testid="move-how">
-    <summary className="w-fit cursor-pointer py-1 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How this works</summary>
-    <div className="mt-3 flex flex-col gap-3">
-      <ol className="flex list-decimal flex-col gap-2 ps-6">
-        {steps.map((step) => <li key={step.title}><span className="font-medium text-foreground">{step.title}:</span> {step.what}</li>)}
-      </ol>
-      {children && <div className="flex flex-col gap-2 text-foreground">{children}</div>}
-    </div>
-  </details>;
+  return <Disclosure label="How this works" testId="move-how">
+    <ol className="flex list-decimal flex-col gap-2 ps-6">
+      {steps.map((step) => <li key={step.title}><span className="font-medium text-foreground">{step.title}:</span> {step.what}</li>)}
+    </ol>
+    {children && <div className="flex flex-col gap-2 text-foreground">{children}</div>}
+  </Disclosure>;
 }
 
-// One step of a move: the step bar, a title that takes focus when the step
+// One step of a move: the steps, a title that takes focus when the step
 // appears, at most one short line, what the step asks for, and How this
 // works at the end, where it does not push the step's action down.
 export function MoveStage({ steps, current, title, lead, headingRef, testId, how, children }: {
   steps: readonly MoveStep[]; current: number; title: ReactNode; lead?: ReactNode; headingRef: Ref<HTMLHeadingElement>; testId: string; how?: ReactNode; children: ReactNode;
 }) {
   return <section className={`${movePanel} flex flex-col gap-6`} aria-labelledby={`${testId}-heading`} data-testid={testId}>
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <StepBar steps={steps} current={current} />
       <div className="flex flex-col gap-1">
         <h2 id={`${testId}-heading`} ref={headingRef} tabIndex={-1} className="break-words text-pretty outline-none">{title}</h2>
@@ -87,12 +81,12 @@ export function MoveStage({ steps, current, title, lead, headingRef, testId, how
 }
 
 // Stopping a move throws away what was set up for it, so it asks first and
-// names what goes. "Keep going" has focus, so Enter never stops by accident;
+// names what goes. The way out is a quiet text button; the dialog's is red. "Keep going" has focus, so Enter never stops by accident;
 // Base UI returns focus to the Stop button when the dialog closes.
 export function StopConfirm({ label, title, what, busy, onStop, testId }: { label: string; title: string; what: string; busy: boolean; onStop: () => void; testId: string }) {
   const [open, setOpen] = useState(false);
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger disabled={busy} render={<Button type="button" variant="destructive" data-testid={testId} />}>{label}</DialogTrigger>
+    <DialogTrigger disabled={busy} render={<Button type="button" variant="ghost" className="text-muted-foreground" data-testid={testId} />}>{label}</DialogTrigger>
     <DialogContent showCloseButton={false} data-testid={`${testId}-confirm`}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
@@ -124,12 +118,13 @@ export function ProblemBox({ problem, onRetry, children }: { problem: Problem; o
 // start. render gives one item's words.
 export function NoteGroups<T>({ groups, render, testId }: { groups: NoteGroup<T>[]; render: (item: T) => ReactNode; testId?: string }) {
   return <div className="flex flex-col gap-1" data-testid={testId}>
-    {groups.map((g) => <details key={g.part} open={g.open} data-part={g.part} className="text-sm">
-      <summary className="w-fit cursor-pointer py-1 font-medium text-foreground underline-offset-4 hover:underline">{g.label} <span className="font-normal text-muted-foreground tabular-nums">({g.items.length})</span></summary>
-      <ul className="mt-1 mb-2 flex list-disc flex-col gap-2 ps-6 marker:text-muted-foreground">
-        {g.items.map((item, i) => <li key={i} className="min-w-0 wrap-break-word text-foreground">{render(item)}</li>)}
-      </ul>
-    </details>)}
+    {groups.map((g) => <div key={g.part} data-part={g.part}>
+      <Disclosure open={g.open} label={<span className="font-medium text-foreground">{g.label} <span className="font-normal text-muted-foreground tabular-nums">({g.items.length})</span></span>}>
+        <ul className="flex list-disc flex-col gap-2 ps-6 marker:text-muted-foreground">
+          {g.items.map((item, i) => <li key={i} className="min-w-0 wrap-break-word text-foreground">{render(item)}</li>)}
+        </ul>
+      </Disclosure>
+    </div>)}
   </div>;
 }
 
@@ -251,7 +246,7 @@ export function WHMLoginForm({ form, server, certificate, busy, label, problem, 
       <ShieldAlert aria-hidden="true" />
       <AlertTitle ref={certificateRef} tabIndex={-1} className="outline-none">Check WHM's certificate</AlertTitle>
       <AlertDescription className="flex flex-col gap-3">
-        <div>This server does not trust it yet, so your login was not sent. cPanel's own certificate looks like this; so would another machine.</div>
+        <div>This server does not trust it yet, so your login was not sent. Another machine at this address would look the same.</div>
         <div className="flex flex-col gap-1">
           <span className="font-medium">SHA-256 fingerprint</span>
           {/* Left to right in any page direction, or its pairs change places. */}
@@ -282,15 +277,13 @@ export function WHMLoginForm({ form, server, certificate, busy, label, problem, 
       </FieldSet>
       <Field data-invalid={touched && Boolean(secretProblem)}>
         <FieldLabel htmlFor={secretId}>{secret === "token" ? "WHM API token" : "Root's password"}</FieldLabel>
-        <FieldDescription id="move-whm-secret-help">{secret === "token" ? "In WHM: Development, Manage API Tokens, Generate Token. " : ""}Sifruno uses it in memory for this move only. It is never stored, logged or shown again.</FieldDescription>
+        <FieldDescription id="move-whm-secret-help">{secret === "token" ? "In WHM: Development, Manage API Tokens. " : ""}Used for this move only, never stored.</FieldDescription>
         <div className="flex gap-2">
           {/* autocomplete off: this is another server's login, not one for this panel to save. */}
           <Input id={secretId} name={secretId} className={`min-w-0 flex-1`} type={shown ? "text" : "password"} value={secret === "token" ? login.token : login.password}
             onChange={(e) => change({ [secret]: e.target.value })} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" required
             aria-invalid={touched && Boolean(secretProblem)} aria-describedby={touched && secretProblem ? "move-whm-secret-help move-whm-secret-error" : "move-whm-secret-help"} data-testid="move-whm-secret" />
-          <Button type="button" variant="outline" className="shrink-0" aria-pressed={shown} aria-controls={secretId} onClick={() => setShown((v) => !v)}>
-            {shown ? <EyeOff aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}Show
-          </Button>
+          <ShowSecret shown={shown} onToggle={setShown} controls={secretId} what={secret === "token" ? "token" : "password"} />
         </div>
         {touched && secretProblem && <FieldError id="move-whm-secret-error">{secretProblem}</FieldError>}
       </Field>
@@ -299,15 +292,14 @@ export function WHMLoginForm({ form, server, certificate, busy, label, problem, 
         <Input id="move-whm-port" value={port} onChange={(e) => change({ whm_port: e.target.value.trim(), tls_fingerprint: "" })} inputMode="numeric" autoComplete="off"
           aria-invalid={touched && Boolean(portProblem)} aria-describedby={touched && portProblem ? "move-whm-port-error" : undefined} data-testid="move-whm-port" />
         {touched && portProblem && <FieldError id="move-whm-port-error">{portProblem}</FieldError>}
-      </Field> : <details className="text-sm" open={Boolean(sshPortProblem && touched)}>
-        <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">SSH port, if it is not 22</summary>
-        <Field data-invalid={touched && Boolean(sshPortProblem)} className="mt-3 max-w-40">
+      </Field> : <Disclosure label="SSH port, if it is not 22" open={Boolean(sshPortProblem && touched)}>
+        <Field data-invalid={touched && Boolean(sshPortProblem)} className="max-w-40">
           <FieldLabel htmlFor="move-whm-ssh-port">SSH port</FieldLabel>
           <Input id="move-whm-ssh-port" value={login.ssh_port} onChange={(e) => change({ ssh_port: e.target.value.trim() })} inputMode="numeric" autoComplete="off"
             aria-invalid={touched && Boolean(sshPortProblem)} aria-describedby={touched && sshPortProblem ? "move-whm-ssh-port-error" : undefined} />
           {touched && sshPortProblem && <FieldError id="move-whm-ssh-port-error">{sshPortProblem}</FieldError>}
         </Field>
-      </details>}
+      </Disclosure>}
     </FieldGroup>
     {problem}
     <div className="flex flex-wrap gap-2">
@@ -325,10 +317,9 @@ export function ConfirmHostKey({ hostKey, expires, busy, disabled, problem, stop
       <span className="text-sm font-medium">{hostKey.type} fingerprint</span>
       <code dir="ltr" className="rounded-lg border border-border bg-muted p-3 text-start font-mono text-xs break-all text-foreground" data-testid="move-fp">{hostKey.fingerprint}</code>
     </div>
-    <details className="text-sm">
-      <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">Check it on the old server yourself</summary>
-      <p className="mt-2">As root there, run <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> (or the file of the type above). It prints the same fingerprint. If it does not, stop: something else answered at this address. The panel's key for this move expires {dateLabel(expires)}.</p>
-    </details>
+    <Disclosure label="Check it on the old server yourself">
+      <p>As root there, run <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> (or the file of the type above). It prints the same fingerprint. If it does not, stop: something else answered at this address. The panel's key for this move expires {dateLabel(expires)}.</p>
+    </Disclosure>
     {problem}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" disabled={disabled || busy} data-testid="move-confirm-fp"><ShieldCheck aria-hidden="true" data-icon="inline-start" />{busy ? "Checking…" : "Confirm and continue"}</Button>
@@ -362,7 +353,7 @@ export function FingerprintChoice({ keys, value, onChange, label, none = "Stop t
 export function PhpChoiceField({ id, plan, choice, onChoice, disabled }: { id: string; plan: MovePhp; choice: PhpChoice; onChoice: (choice: PhpChoice) => void; disabled?: boolean }) {
   const nearest = plan.php_nearest;
   const chosen = choice === "nearest" && nearest ? "nearest" : "install";
-  return <FieldSet className="gap-3 rounded-lg border border-border p-4" data-testid="move-php-choice" data-php={plan.php}>
+  return <FieldSet className="gap-3" data-testid="move-php-choice" data-php={plan.php}>
     <FieldLegend id={`${id}-legend`} variant="label" className="mb-0">PHP {plan.php} is not on this server</FieldLegend>
     <FieldDescription className="text-start">Nothing is installed until you press Move.</FieldDescription>
     <RadioGroup value={chosen} onValueChange={(value) => onChoice(value === "nearest" ? "nearest" : "install")} disabled={disabled} aria-labelledby={`${id}-legend`}>
@@ -371,7 +362,7 @@ export function PhpChoiceField({ id, plan, choice, onChoice, disabled }: { id: s
           <RadioGroupItem value="install" id={`${id}-install`} data-testid="move-php-install" />
           <FieldContent>
             <FieldTitle>Install PHP {plan.php} first (recommended)</FieldTitle>
-            <FieldDescription className="text-start">The website keeps its version. Takes a few minutes; other websites can use it too.</FieldDescription>
+            <FieldDescription className="text-start">The website keeps its version. Takes a few minutes.</FieldDescription>
           </FieldContent>
         </Field>
       </FieldLabel>

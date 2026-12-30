@@ -83,12 +83,12 @@ test("a chosen file is checked before it is sent", () => {
   // The glossary's words, not cPanel's file prefix.
   assert.doesNotMatch(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /cpmove/);
   assert.match(archive.checkArchiveFile({ name: "cpmove-shopone.tar.gz", size: 0 }), /empty/);
-  assert.match(archive.checkArchiveFile({ name: "cpmove-shopone.tar.gz", size: archive.maxArchiveBytes + 1 }), /32 GiB/);
+  assert.match(archive.checkArchiveFile({ name: "cpmove-shopone.tar.gz", size: archive.maxArchiveBytes + 1 }), /32 GB/);
 });
 
 test("sizes read as a person reads them", () => {
   // sizeText is lib/format's formatBytes now (format.test.mjs covers it).
   assert.equal(archive.sizeText(10), "10\u00a0B");
-  assert.equal(archive.sizeText(5 * 1024 * 1024), "5\u00a0MiB");
-  assert.equal(archive.sizeText(3 * 1024 ** 3), "3\u00a0GiB");
+  assert.equal(archive.sizeText(5 * 1024 * 1024), "5\u00a0MB");
+  assert.equal(archive.sizeText(3 * 1024 ** 3), "3\u00a0GB");
 });

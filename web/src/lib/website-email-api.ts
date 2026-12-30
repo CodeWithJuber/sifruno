@@ -247,18 +247,18 @@ export function checkPassword(password: string): string | undefined {
   return undefined;
 }
 
-export type SizeUnit = "MiB" | "GiB";
+export type SizeUnit = "MB" | "GB";
 // A size as typed, in whole MiB, or what is wrong with it.
 export function checkSize(input: string, unit: SizeUnit, max = maxMailboxMb): { mb: number } | { problem: string } {
   const typed = input.trim();
-  const mb = /^[0-9]{1,7}(\.[0-9]{1,3})?$/.test(typed) ? Math.round(Number(typed) * (unit === "GiB" ? 1024 : 1)) : NaN;
+  const mb = /^[0-9]{1,7}(\.[0-9]{1,3})?$/.test(typed) ? Math.round(Number(typed) * (unit === "GB" ? 1024 : 1)) : NaN;
   if (Number.isNaN(mb)) return { problem: "Enter a number, such as 2 or 1.5." };
-  if (mb < minMailboxMb || mb > max) return { problem: `Choose from ${minMailboxMb} MiB to ${max >= maxAllowanceMb ? "1 TiB" : `${max / 1024} GiB`}.` };
+  if (mb < minMailboxMb || mb > max) return { problem: `Choose from ${minMailboxMb} MB to ${max >= maxAllowanceMb ? "1 TB" : `${max / 1024} GB`}.` };
   return { mb };
 }
 // A size back into the two fields.
 export function sizeFields(mb: number): { value: string; unit: SizeUnit } {
-  return mb % 1024 === 0 ? { value: String(mb / 1024), unit: "GiB" } : { value: String(mb), unit: "MiB" };
+  return mb % 1024 === 0 ? { value: String(mb / 1024), unit: "GB" } : { value: String(mb), unit: "MB" };
 }
 
 export const givenMb = (mailboxes: readonly Pick<Mailbox, "quota_mb">[]) => mailboxes.reduce((sum, m) => sum + m.quota_mb, 0);
@@ -298,6 +298,21 @@ export const dnsChanges = (email: Pick<WebsiteEmail, "records">): DnsChange[] =>
   email.records.filter((r) => r.after.length > 0).map((r) => ({ name: r.name, type: r.type, now: r.current, after: r.after }));
 
 export const hasDkim = (email: Pick<WebsiteEmail, "records">) => email.records.some((r) => r.name.endsWith("._domainkey"));
+
+// How the DNS records stand, in the page's first line. action: what the
+// button beside it says, where there is something to look up further down.
+export function dnsSummary(email: Pick<WebsiteEmail, "records" | "dns">): { tone: "success" | "warning" | "neutral"; words: string; action?: string } {
+  if (email.dns.state === "elsewhere") return { tone: "neutral", words: "Its DNS is hosted elsewhere, so the records are not checked", action: "Show the records" };
+  if (email.dns.state === "unread") return { tone: "neutral", words: "The DNS records could not be checked just now", action: "Show the records" };
+  const total = email.records.length, wrong = email.records.filter((r) => r.state === "missing" || r.state === "different");
+  if (wrong.length > 0) return { tone: "warning", words: `${wrong.length} of ${total} DNS records ${wrong.length === 1 ? "is" : "are"} ${wrong.every((r) => r.state === "missing") ? "missing" : "not right"}`, action: "Show what to fix" };
+  // The signing key, and so its record, comes a little after email is on.
+  if (!hasDkim(email)) return { tone: "neutral", words: "One DNS record is still being made", action: "Show the records" };
+  // A record that is kept at another service stays as it is.
+  const elsewhere = email.records.filter((r) => r.state === "unknown").length;
+  if (elsewhere > 0) return { tone: "neutral", words: `${total - elsewhere} of ${total} DNS records are right, and ${elsewhere} ${elsewhere === 1 ? "is" : "are"} kept elsewhere`, action: "Show the records" };
+  return { tone: "success", words: `All ${total} DNS records are right in this server's zone` };
+}
 
 // What a change did, and the same words for one that was only tried.
 function changeWords(e: EmailEvent, domain: string, size: (mb: number) => string): { done: string; tried: string } {

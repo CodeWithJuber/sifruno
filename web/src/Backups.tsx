@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ArrowDownToLine, CircleCheck, Globe, Info, LoaderCircle, LockKeyhole, RefreshCw, TriangleAlert, Upload } from "lucide-react";
+import { CircleCheck, LoaderCircle, TriangleAlert } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
+import { PageActions } from "@/components/page-actions";
+import { RowItem, RowMenu, RowSeparator } from "@/components/row-menu";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { bytes } from "@/Dashboard";
 import { dateLabel } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import type { Resource } from "@/lib/api";
 import type { SiteHandoff } from "@/App";
 import { downloadSiteBackup, SiteApiError, siteRequest, siteURL, validBackup, validBackupList, validSession, validSite, validSiteList } from "@/lib/sites-api";
@@ -31,8 +32,8 @@ import { RetryButton } from "@/components/retry-button";
 
 type Restore = { site: Site; backup: SiteBackup };
 const backupError = (error: unknown) => error instanceof SiteApiError && error.status === 409
-  ? "The website changed on the server. Refresh backup records and review the current revision before confirming again. Your Websites editor draft is kept."
-  : error instanceof SiteApiError ? error.message : "The backup operation could not be confirmed. Refresh backup records before trying again.";
+  ? "The website changed on the server. Press Refresh, look at it again, then confirm. Your Websites editor draft is kept."
+  : error instanceof SiteApiError ? error.message : "The backup operation could not be confirmed. Press Press Refresh before trying again.";
 // What failed, for an error's title, by the label of the action that ran.
 const failedAction: Record<string, string> = {
   "Checking backup records": "The backup records could not be loaded.",
@@ -57,11 +58,12 @@ const dialogTitle = "wrap-anywhere";
 const checkLabel = "flex items-start gap-3 text-sm text-foreground wrap-anywhere";
 const Busy = ({ when }: { when: boolean }) => when ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : null;
 const fileCount = (count: number) => `${count} ${count === 1 ? "file" : "files"}`;
-const Fact = ({ term, children }: { term: string; children: React.ReactNode }) => <div className="flex min-w-0 flex-col gap-1"><dt className="text-xs text-muted-foreground">{term}</dt><dd className="text-sm wrap-anywhere text-foreground">{children}</dd></div>;
 
 export default function Backups({ revision, active, onStatus, siteHandoff, onHandoffConsumed, onImportZIP }: { revision: number; active: boolean; onStatus: (value: Resource<unknown>) => void; siteHandoff?: SiteHandoff; onHandoffConsumed: (requestId: number) => void; onImportZIP: (snapshot?: BackupCopySelection) => void }) {
   const [session, setSession] = useState<OperatorSession>();
   const [accessKey, setAccessKey] = useState("");
+  // Each backup row's "…" button, where focus goes back to after a dialog.
+  const rowMenus = useRef(new Map<string, HTMLButtonElement>());
   const [sites, setSites] = useState<Site[]>([]);
   const [selected, setSelected] = useState<Site>();
   const [backups, setBackups] = useState<SiteBackup[]>([]);
@@ -90,7 +92,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
   // it; say() files one and hands the message back for its setter.
   const problems = useRef(new Map<string, Problem>());
   const say = useCallback((message: string, what: string, failure?: unknown, next?: string) => { problems.current.set(message, siteProblem(message, what, failure, next)); return message; }, []);
-  const problemFor = (message: string): Problem => problems.current.get(message) ?? { what: "The backup action did not finish.", why: message, next: "Use Refresh backup records and try again.", technical: "", status: 0 };
+  const problemFor = (message: string): Problem => problems.current.get(message) ?? { what: "The backup action did not finish.", why: message, next: "Press Refresh and try again.", technical: "", status: 0 };
   const [previewError, setPreviewError] = useState<string>();
   const [uploadFile, setUploadFile] = useState<File>();
   const [uploadTarget, setUploadTarget] = useState<Site>();
@@ -162,7 +164,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
     if (!chosen) { setSites(list.items); setSelected(undefined); setBackups([]); setFresh(true); setLoadedAt(new Date()); return; }
     const [site, listBackups] = await Promise.all([siteRequest(siteURL(chosen.id), validSite), siteRequest(siteURL(chosen.id, "/backups"), validBackupList)]);
     if (!isLive()) return;
-    if (site.id !== chosen.id || listBackups.items.some((backup) => backup.site_id !== chosen.id)) throw new SiteApiError(0, "invalid_response", "The backup list did not match the selected website. Refresh before trying again.");
+    if (site.id !== chosen.id || listBackups.items.some((backup) => backup.site_id !== chosen.id)) throw new SiteApiError(0, "invalid_response", "The backup list did not match the selected website. Press Refresh before trying again.");
     if (scheduleDraft.current && selectedId.current !== site.id) throw new SiteApiError(409, "draft_kept", "Your backup schedule draft is kept. Save or discard it, then open the requested website again from Websites.");
     selectedId.current = site.id;
     setSites(list.items.map((item) => item.id === site.id ? site : item));
@@ -254,7 +256,8 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
   const refreshRecords = () => { if (actionPending.current || busy || uploadTarget || removal) return; clearRestore(); setNotice(undefined); setAttempt((value) => value + 1); };
   function closeRemoval() {
     if (busy === "Removing ZIP backup") return;
-    clearRemoval(); if (removalOpener.current?.isConnected) removalOpener.current.focus();
+    // Closed first: nothing outside an open dialog can take the focus.
+    removalDialog.current?.close(); clearRemoval(); if (removalOpener.current?.isConnected) removalOpener.current.focus();
   }
   function openRemoval(backup: SiteBackup, opener: HTMLButtonElement) {
     if (!canChange || !selected || !session?.authenticated || Date.parse(session.expires_at) <= Date.now() || restore || uploadTarget || scheduleDirty || actionPending.current || !canRemoveBackup(selected, backup)) return;
@@ -306,7 +309,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
       const site = await confirmFileRestore({ site: target.site, backup: target.backup, path, preview: verified, confirmed: true, csrf: token, isLive });
       if (!isLive()) return;
       clearRestore(); setFresh(false);
-      setNotice(`Restored only ${path} for ${site.name}. All other saved files are preserved. Current revision ${site.revision}. Your Websites editor draft is kept.`);
+      setNotice(`Restored only ${path} for ${site.name}. All other files stay. Your Websites editor draft is kept.`);
       await loadInventory(site.id, sessionLive);
     });
   }
@@ -327,8 +330,8 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
     await run("Creating ZIP backup", async (isLive) => {
       const backup = await siteRequest(siteURL(target.id, "/backups"), validBackup, { method: "POST", csrf: session.csrf_token, body: { expected_revision: target.revision } });
       if (!isLive()) return;
-      if (backup.site_id !== target.id || backup.revision !== target.revision) throw new SiteApiError(0, "invalid_response", "The backup response did not match this website revision. Refresh records before trying again.");
-      setFresh(false); setNotice(`Created ZIP backup of ${target.name}, revision ${backup.revision}.`);
+      if (backup.site_id !== target.id || backup.revision !== target.revision) throw new SiteApiError(0, "invalid_response", "The backup response did not match this website. Press Press Refresh before trying again.");
+      setFresh(false); setNotice(`Backed up ${target.name}.`);
       await loadInventory(target.id, isLive);
     });
   }
@@ -341,7 +344,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
       const url = URL.createObjectURL(archive), link = document.createElement("a");
       link.href = url; link.download = "sifruno-site.zip"; link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setNotice(`Verified ZIP hash for ${target.name}. Download started.`);
+      setNotice(`The ZIP was checked and its download started.`);
     });
   }
   async function confirmRestore() {
@@ -353,9 +356,9 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
       const isLive = () => sessionLive() && generation === previewEpoch.current;
       const site = await siteRequest(siteURL(target.site.id, "/restore"), validSite, { method: "POST", csrf: token, body: { backup_id: target.backup.id, expected_revision: target.site.revision } });
       if (!isLive()) return;
-      if (site.id !== target.site.id || site.revision <= target.site.revision) throw new SiteApiError(0, "invalid_response", "The restore response did not confirm an updated website revision. Refresh records before trying again.");
+      if (site.id !== target.site.id || site.revision <= target.site.revision) throw new SiteApiError(0, "invalid_response", "The restore response did not confirm an updated website revision. Press Refresh before trying again.");
       clearRestore(); setFresh(false);
-      setNotice(`Restored saved files for ${site.name}. Current revision ${site.revision}. Your Websites editor draft is kept.`);
+      setNotice(`Restored saved files for ${site.name}. Your Websites editor draft is kept.`);
       await loadInventory(site.id, sessionLive);
     });
   }
@@ -363,7 +366,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
   function closeUploadedRestore() {
     if (busy === "Restoring uploaded ZIP") return;
     ++uploadEpoch.current; setUploadTarget(undefined); setUploadPreview(undefined); setUploadConfirmed(false); setUploadError(undefined);
-    uploadInput.current?.focus();
+    uploadDialog.current?.close(); uploadInput.current?.focus();
   }
   async function reviewUploadedRestore() {
     if (!active || !authenticated || !selected || !uploadFile || busy || restore || uploadTarget || removal || scheduleDirty || selected.state === "recovery_required" || !session?.authenticated) return;
@@ -390,7 +393,7 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
       try {
         const site = await confirmArchiveRestore({ site: target, archive: file, preview: verified, csrf: token, isLive });
         if (!isLive()) return;
-        clearUpload(); setFresh(false); setNotice(`Restored uploaded ZIP files for ${site.name}. Website routing, backup history and schedule are preserved. Current revision ${site.revision}. Your Websites editor draft is kept.`);
+        clearUpload(); setFresh(false); setNotice(`Restored ${site.name} from the uploaded ZIP. Its backups and schedule stay. Your Websites editor draft is kept.`);
         await loadInventory(site.id, sessionLive);
       } catch (failure) { if (isLive()) { setUploadPreview(undefined); setUploadConfirmed(false); setUploadError(say(backupError(failure), "The uploaded ZIP was not restored.", failure)); throw failure; } }
     });
@@ -400,111 +403,97 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
     {error && <ProblemAlert problem={problemFor(error)} testId="backup-handoff-error" />}
     {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Your session"><div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : "Your session could not be checked."}</div>{error && <RetryButton size="default" className="mt-3" onRetry={refreshRecords} retrying={Boolean(busy)} />}</section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="backups-sign-in-heading">
-      <div className="flex items-start gap-4">
-        <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0"><h2 id="backups-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>
-      </div>
+      <h2 id="backups-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div>
       <form onSubmit={login} data-testid="operator-login" className="mt-6 flex flex-col items-start gap-3"><label htmlFor="backup-access-key" className="text-sm font-medium text-foreground">Access key</label><Input id="backup-access-key" name="access-key" type="password" translate="no" autoComplete="current-password" spellCheck={false} value={accessKey} onChange={(event) => setAccessKey(event.target.value)} disabled={Boolean(busy)} required className="max-w-sm" /><Button type="submit" disabled={Boolean(busy)}><Busy when={busy === "Signing in"} />Sign in</Button></form>
-      <div className="mt-5 text-xs text-muted-foreground">Cleared when you sign in; never kept in this browser.</div>
     </section> : <>
-      <section className={`${panel} flex min-w-0 flex-wrap items-end gap-3 p-4`} aria-label="Website and ZIP import">
-        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-2 @3xl:max-w-xl"><label htmlFor="backups-site-picker" className="text-sm font-medium text-foreground">Website</label><NativeSelect id="backups-site-picker" data-testid="backups-site-picker" aria-label="Website for backups" className="w-full" value={selected?.id ?? ""} disabled={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || !sites.length} onChange={(event) => { if (actionPending.current || busy || restore || uploadTarget || removal || scheduleDraft.current) return; const id = event.target.value; if (!id) return; clearRestore(); setFresh(false); void run("Loading website backups", async (isLive) => { await loadInventory(id, isLive); }); }}>
-          {!selected && <NativeSelectOption value="">{sites.length ? "Choose a website" : "No websites available"}</NativeSelectOption>}{sites.map((site) => <NativeSelectOption key={site.id} value={site.id}>{site.name} · {site.domain}</NativeSelectOption>)}
-        </NativeSelect></div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={Boolean(busy)} onClick={refreshRecords}><RefreshCw aria-hidden="true" />Refresh backup records</Button>
-          <Button variant="outline" disabled={!active || !fresh || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || !session?.authenticated || Date.parse(session.expires_at) <= Date.now()} onClick={() => { if (!activeRef.current || actionPending.current || busy || restore || uploadTarget || removal || !fresh || !sessionRef.current?.authenticated || Date.parse(sessionRef.current.expires_at) <= Date.now()) return; clearRestore(); onImportZIP(); }}><Upload aria-hidden="true" />Import static site ZIP</Button>
-        </div>
-      </section>
+      {active && <PageActions>
+        <Button variant="outline" disabled={!fresh || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || !session?.authenticated || Date.parse(session.expires_at) <= Date.now()} onClick={() => { if (!activeRef.current || actionPending.current || busy || restore || uploadTarget || removal || !fresh || !sessionRef.current?.authenticated || Date.parse(sessionRef.current.expires_at) <= Date.now()) return; clearRestore(); onImportZIP(); }}>Import static site ZIP</Button>
+        {selected && <Button disabled={!canChange || Boolean(restore) || backups.length >= 8} onClick={() => void createBackup()}><Busy when={busy === "Creating ZIP backup"} />Back up now</Button>}
+      </PageActions>}
+      <div className="flex min-w-0 max-w-xl flex-col gap-2"><label htmlFor="backups-site-picker" className="text-sm font-medium text-foreground">Website</label><NativeSelect id="backups-site-picker" data-testid="backups-site-picker" aria-label="Website for backups" className="w-full" value={selected?.id ?? ""} disabled={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || !sites.length} onChange={(event) => { if (actionPending.current || busy || restore || uploadTarget || removal || scheduleDraft.current) return; const id = event.target.value; if (!id) return; clearRestore(); setFresh(false); void run("Loading website backups", async (isLive) => { await loadInventory(id, isLive); }); }}>
+        {!selected && <NativeSelectOption value="">{sites.length ? "Choose a website" : "No websites available"}</NativeSelectOption>}{sites.map((site) => <NativeSelectOption key={site.id} value={site.id}>{site.name} · {site.domain}</NativeSelectOption>)}
+      </NativeSelect></div>
       {selected ? <>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground"><span className="flex min-w-0 items-center gap-2 wrap-anywhere"><Globe className="size-4 shrink-0" aria-hidden="true" />{selected.domain}</span><span className="tabular-nums">{selected.state.replaceAll("_", " ")} · {backups.length === 1 ? "1 ZIP backup" : `${backups.length} ZIP backups`} · {bytes(backups.reduce((sum, backup) => sum + backup.bytes, 0))}{backups.length > 0 && <> · latest {dateLabel([...backups].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0].created_at)}</>}</span></div>
-        {!fresh && !busy && <div className="text-sm text-foreground" role="status">Records need to be refreshed before another backup or restore.</div>}
+        {selected.state === "suspended" && <div className="text-sm text-foreground" role="status">This website is suspended.</div>}
+        {!fresh && !busy && <div className="text-sm text-foreground" role="status">The list is not current. Press Refresh before you back up or restore.</div>}
         {selected.state === "recovery_required" && <Alert variant="destructive"><TriangleAlert aria-hidden="true" /><AlertTitle className="wrap-anywhere">This website requires recovery. Backup creation and restore are disabled until its recovery is resolved.</AlertTitle></Alert>}
         <section className={`${panel} min-w-0`} aria-labelledby="backups-inventory-heading" data-testid="backups-inventory" data-site-id={selected.id} data-revision={selected.revision} data-fresh={fresh}>
-          <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-            <div className="min-w-0 flex-1 basis-64"><h2 id="backups-inventory-heading" className="text-base wrap-anywhere">ZIP backups · {selected.name}</h2></div>
-            <Button disabled={!canChange || Boolean(restore) || backups.length >= 8} onClick={() => void createBackup()}>{busy === "Creating ZIP backup" ? <Busy when /> : <Archive aria-hidden="true" />}Create ZIP backup</Button>
-          </div>
-          {backups.length ? <ul className="m-0 list-none p-0" aria-label={`ZIP backups of ${selected.name}`}>{[...backups].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).map((backup) => <li key={backup.id} className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-border p-4" data-testid="backup-row" data-backup-id={backup.id}>
-            <Archive className="mt-1 hidden size-4 shrink-0 text-muted-foreground @xl:block" aria-hidden="true" />
-            <div className="min-w-0 flex-1 basis-64">
-              <h3 className="font-medium"><time dateTime={backup.created_at}>{dateLabel(backup.created_at)}</time></h3>
-              <div className="mt-1 text-sm text-muted-foreground">{fileCount(backup.files)} · {bytes(backup.bytes)} · snapshot revision {backup.revision}</div>
-              <details className="mt-2 text-xs"><summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Backup ID and SHA-256</summary><dl className="mt-2 flex flex-col gap-2"><Fact term="Backup ID">{backup.id}</Fact><Fact term="SHA-256"><code className="font-mono text-xs break-all">{backup.sha256}</code></Fact></dl></details>
+          <h2 id="backups-inventory-heading" className="px-4 py-3 text-base">ZIP backups<span className="sr-only"> of {selected.name}</span></h2>
+          {backups.length ? <ul className="m-0 list-none p-0" aria-label={`ZIP backups of ${selected.name}`}>{[...backups].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).map((backup) => <li key={backup.id} className="border-t border-border px-4 py-3" data-testid="backup-row" data-backup-id={backup.id}>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0 flex-1 basis-40">
+                <h3 className="text-sm font-medium"><time dateTime={backup.created_at}>{dateLabel(backup.created_at)}</time></h3>
+                <div className="mt-1 text-sm text-muted-foreground">{fileCount(backup.files)} · {bytes(backup.bytes)}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" disabled={!canChange || Boolean(restore) || scheduleDirty} onClick={event => void openRestore(backup, event.currentTarget)}>Restore<span className="sr-only"> backup {backup.id}</span></Button>
+                <RowMenu label={`More actions for the backup of ${dateLabel(backup.created_at)}`} triggerRef={(node) => { if (node) rowMenus.current.set(backup.id, node); else rowMenus.current.delete(backup.id); }} testId="backup-actions" disabled={Boolean(busy)}>
+                  <RowItem disabled={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || !fresh} onClick={() => void downloadBackup(backup)}>Download ZIP</RowItem>
+                  <RowItem testId="backup-recover-new" disabled={!active || !fresh || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || !authenticated} onClick={() => { if (!selected || !activeRef.current || actionPending.current || busy || restore || uploadTarget || removal || !fresh || !sessionRef.current?.authenticated || Date.parse(sessionRef.current.expires_at) <= Date.now()) return; try { onImportZIP(backupCopySelection(selected, backup)); } catch (failure) { fail(failure, "The ZIP could not be opened as a new website."); } }}>Recover as new website</RowItem>
+                  <RowSeparator />
+                  <RowItem danger testId="backup-remove-open" disabled={!canChange || Boolean(restore) || scheduleDirty || !canRemoveBackup(selected, backup)} onClick={() => { const opener = rowMenus.current.get(backup.id); if (opener) openRemoval(backup, opener); }}>Remove ZIP</RowItem>
+                </RowMenu>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="ghost" size="sm" disabled={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || !fresh} onClick={() => void downloadBackup(backup)}><ArrowDownToLine aria-hidden="true" />Download ZIP<span className="sr-only"> backup {backup.id}</span></Button>
-              <Button variant="outline" size="sm" data-testid="backup-recover-new" data-backup-id={backup.id} disabled={!active || !fresh || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || !authenticated} onClick={() => { if (!selected || !activeRef.current || actionPending.current || busy || restore || uploadTarget || removal || !fresh || !sessionRef.current?.authenticated || Date.parse(sessionRef.current.expires_at) <= Date.now()) return; try { onImportZIP(backupCopySelection(selected, backup)); } catch (failure) { fail(failure, "The ZIP could not be opened as a new website."); } }}>Recover as new website<span className="sr-only"> backup {backup.id}</span></Button>
-              <Button variant="outline" size="sm" disabled={!canChange || Boolean(restore) || scheduleDirty} onClick={event => void openRestore(backup, event.currentTarget)}>Restore<span className="sr-only"> backup {backup.id}</span></Button>
-              <Button variant="destructive" size="sm" data-testid="backup-remove-open" disabled={!canChange || Boolean(restore) || scheduleDirty || !canRemoveBackup(selected, backup)} onClick={event => openRemoval(backup, event.currentTarget)}>Remove ZIP<span className="sr-only"> backup {backup.id}</span></Button>
-            </div>
-          </li>)}</ul> : <Empty className="border-t border-border px-4 py-8"><EmptyHeader><EmptyMedia variant="icon"><Archive aria-hidden="true" /></EmptyMedia><EmptyTitle>No ZIP backups recorded</EmptyTitle><EmptyDescription>Create a snapshot of this website’s saved static files.</EmptyDescription></EmptyHeader></Empty>}
-          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-3 text-xs text-muted-foreground"><span>{backups.length} / 8 snapshots for this static site</span><span>{loadedAt ? `Checked ${formatDateTime(loadedAt, "time")}` : "Waiting for backup records"}</span></div>
+            <Disclosure label="Technical details" technical>Backup {backup.id}{"\n"}Revision {backup.revision}{"\n"}SHA-256 {backup.sha256}</Disclosure>
+          </li>)}</ul> : <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground">No backups yet.</div>}
+          {backups.length >= 7 && <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground">{backups.length >= 8 ? "8 of 8 backups. Remove one before you make another." : "7 of 8 backups. There is room for one more."}</div>}
         </section>
-        <BackupSchedule key={selected.id} site={selected} session={session} active={active} fresh={fresh} busy={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal)} archives={backups.length} onRefresh={refreshRecords} onAction={run} onUnauthorized={failSchedule} onDirtyChange={onScheduleDirty} />
-        <section className={`${panel} flex min-w-0 flex-col items-start gap-3 p-4`} aria-labelledby="uploaded-restore-heading">
-          <h2 id="uploaded-restore-heading" className="text-base">Restore from a downloaded ZIP</h2>
-          <div className="text-sm text-muted-foreground wrap-anywhere">Replace the static files of <strong className="font-semibold text-foreground">{selected.name}</strong> · {selected.domain}. Website identity, routing, backup history and schedule are preserved. Static site ZIPs made by Sifruno only.</div>
-          <label htmlFor="uploaded-restore-file" className="text-sm font-medium text-foreground">Choose static site ZIP</label>
+        <BackupSchedule key={selected.id} site={selected} session={session} active={active} fresh={fresh} busy={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal)} archives={backups.length} onAction={run} onUnauthorized={failSchedule} onDirtyChange={onScheduleDirty} />
+        <Disclosure label="Restore from a downloaded ZIP" bodyClassName="items-start gap-3 text-foreground">
+          <div className="text-muted-foreground wrap-anywhere">Replaces the files of <strong className="font-semibold text-foreground">{selected.name}</strong> · {selected.domain} with those in a static site ZIP made by Sifruno. Its backups and schedule stay.</div>
+          <label htmlFor="uploaded-restore-file" className="text-sm font-medium">Choose static site ZIP</label>
           <Input ref={uploadInput} id="uploaded-restore-file" data-testid="uploaded-restore-file" type="file" accept=".zip,application/zip" className="max-w-md" disabled={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || selected.state === "recovery_required"} onChange={event => { ++uploadEpoch.current; setUploadFile(event.target.files?.[0]); setUploadPreview(undefined); setUploadConfirmed(false); setUploadError(undefined); }} />
-          {uploadFile && <div className="text-sm text-foreground wrap-anywhere">{uploadFile.name} · {bytes(uploadFile.size)}</div>}
-          <Button variant="outline" disabled={!active || !uploadFile || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || selected.state === "recovery_required"} onClick={() => void reviewUploadedRestore()}><Upload aria-hidden="true" />Preview uploaded ZIP</Button>
-          {scheduleDirty && <div className="text-xs text-muted-foreground">Save or discard your schedule draft before reviewing an uploaded ZIP.</div>}
-          {!uploadFile && !scheduleDirty && <div className="text-xs text-muted-foreground">Choose a ZIP file above first.</div>}
-        </section>
-      </> : <Empty className={`${panel} border-solid py-10`}><EmptyHeader><EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia><EmptyTitle>{busy ? "Loading website backups" : error ? "Website records unavailable" : "No websites available"}</EmptyTitle><EmptyDescription>{busy ? "Reading the static sites and their backups." : error ? "Refresh backup records to check the current list." : "Create a static website under Static sites (old) before creating a ZIP backup."}</EmptyDescription></EmptyHeader></Empty>}
+          {uploadFile && <div className="wrap-anywhere">{uploadFile.name} · {bytes(uploadFile.size)}</div>}
+          <Button variant="outline" disabled={!active || !uploadFile || Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || selected.state === "recovery_required"} onClick={() => void reviewUploadedRestore()}>Preview uploaded ZIP</Button>
+          {scheduleDirty && <div className="text-xs text-muted-foreground">Save or cancel your schedule change first.</div>}
+        </Disclosure>
+      </> : <section className={`${panel} p-4`} aria-labelledby="backups-none-heading"><h2 id="backups-none-heading" className="text-base">{busy ? "Loading…" : error ? "The backups could not be loaded" : "No static websites"}</h2><div className="mt-2 text-sm text-muted-foreground">{busy ? "Reading the list." : error ? "Press Refresh to try again." : "Create one under Static sites (old) before you make a backup."}</div></section>}
     </>}
     {busy && <div className="text-xs text-muted-foreground" role="status">{busy}…</div>}
     {removal && active && authenticated && <dialog ref={removalDialog} className={dialogClass} data-testid="backup-remove-confirm" aria-labelledby="backup-remove-title" onCancel={event => { event.preventDefault(); closeRemoval(); }}><div className="flex flex-col gap-3">
       <h2 id="backup-remove-title" className={dialogTitle}>Remove saved static site ZIP</h2>
-      <div className="text-sm text-foreground wrap-anywhere">Permanently remove this one ZIP snapshot from <strong className="font-semibold">{removal.site.name}</strong> · {removal.site.domain}. The current saved website files, routing, other ZIPs and schedule are preserved.</div>
-      <dl className="grid gap-3 sm:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-1 sm:col-span-2"><dt className="text-xs text-muted-foreground">Backup ID</dt><dd className="text-sm wrap-anywhere text-foreground" data-testid="backup-remove-id"><code className="font-mono text-xs break-all">{removal.backup.id}</code></dd></div>
-        <div className="flex min-w-0 flex-col gap-1 sm:col-span-2"><dt className="text-xs text-muted-foreground">SHA-256</dt><dd className="text-sm text-foreground"><code className="font-mono text-xs break-all">{removal.backup.sha256}</code></dd></div>
-        <Fact term="Expected website revision">{removal.site.revision}</Fact>
-        <Fact term="Snapshot">{dateLabel(removal.backup.created_at)} · {bytes(removal.backup.bytes)} · {fileCount(removal.backup.files)}</Fact>
-      </dl>
-      <div className="text-sm text-muted-foreground wrap-anywhere">Download the ZIP first if you need to keep it. Removal frees its saved archive storage and slot. Your unsaved Websites editor draft is kept. A schedule paused at capacity stays paused; review and re-enable it separately.</div>
+      <div className="text-sm text-foreground wrap-anywhere">The backup of <strong className="font-semibold">{dateLabel(removal.backup.created_at)}</strong> ({fileCount(removal.backup.files)}, {bytes(removal.backup.bytes)}) of <strong className="font-semibold">{removal.site.name}</strong> · {removal.site.domain} is removed for good. The website and its other backups stay.</div>
+      <div className="text-sm text-muted-foreground wrap-anywhere">Download it first if you need to keep it. A schedule that stopped because there were 8 backups stays stopped until you save it again. Your unsaved Websites editor draft is kept.</div>
+      <Disclosure label="Technical details" technical>Backup <span data-testid="backup-remove-id">{removal.backup.id}</span>{"\n"}SHA-256 {removal.backup.sha256}{"\n"}Expected website revision {removal.site.revision}</Disclosure>
       {removalError && <ProblemAlert problem={problemFor(removalError)} testId="backup-remove-error" />}
       <label className={checkLabel}><Checkbox className="translate-y-0.5" data-testid="backup-remove-checkbox" checked={removalConfirmed} disabled={!canConfirmRemoval} onCheckedChange={checked => setRemovalConfirmed(checked)} />Remove this ZIP backup for good</label>
       <div className="mt-2 flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={busy === "Removing ZIP backup"} onClick={closeRemoval}>Cancel ZIP removal</Button><Button variant="destructive" data-testid="backup-remove-submit" disabled={!removalConfirmed || !canConfirmRemoval} onClick={() => void confirmRemoval()}><Busy when={busy === "Removing ZIP backup"} />Confirm ZIP removal</Button></div>
     </div></dialog>}
     {uploadTarget && active && authenticated && <dialog ref={uploadDialog} className={dialogClass} data-testid="uploaded-restore-confirm" aria-labelledby="uploaded-restore-title" onCancel={event => { event.preventDefault(); closeUploadedRestore(); }}><div className="flex flex-col gap-3">
-      <h2 id="uploaded-restore-title" className={dialogTitle}>Review uploaded ZIP restore</h2><div className="text-sm text-foreground wrap-anywhere">Replace saved static files in <strong className="font-semibold">{uploadTarget.name}</strong> · {uploadTarget.domain} with <strong className="font-semibold">{uploadFile?.name}</strong>. Routing, backup history and schedule stay with this website.</div>
-      {busy === "Previewing uploaded ZIP" && <div className="text-sm text-foreground" role="status">Verifying current files and uploaded ZIP. No restore has been sent…</div>}
+      <h2 id="uploaded-restore-title" className={dialogTitle}>Review uploaded ZIP restore</h2><div className="text-sm text-foreground wrap-anywhere">Replace the files of <strong className="font-semibold">{uploadTarget.name}</strong> · {uploadTarget.domain} with <strong className="font-semibold">{uploadFile?.name}</strong>. Its domain, backups and schedule stay.</div>
+      {busy === "Previewing uploaded ZIP" && <div className="text-sm text-foreground" role="status">Checking the files and the ZIP. Nothing is changed yet…</div>}
       {uploadPreview && <section className="flex min-w-0 flex-col gap-3" data-testid="uploaded-restore-preview" aria-label="Verified uploaded ZIP preview">
-        <div className="text-sm text-foreground">Current website revision {uploadPreview.current_revision} · archive source revision {uploadPreview.backup_revision}</div>
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">{restoreKinds.map(kind => <div key={kind} className="min-w-0 rounded-lg border border-border p-2"><dt className="text-xs capitalize text-muted-foreground">{kind}</dt><dd className="mt-1 text-lg font-semibold tabular-nums text-foreground" data-testid={`uploaded-restore-count-${kind}`}>{uploadPreview.counts[kind]}</dd></div>)}</dl>
-        <ul className="m-0 max-h-60 list-none overflow-y-auto overscroll-contain border-y border-border p-0" aria-label="Uploaded ZIP file changes">{uploadPreview.files.map(file => <li key={file.path} data-kind={file.kind} className="border-b border-border py-3 last:border-b-0"><div className="flex items-baseline justify-between gap-3"><code className="min-w-0 font-mono text-xs wrap-anywhere text-foreground">{file.path}</code><span className="shrink-0 text-xs capitalize text-muted-foreground">{file.kind}</span></div><small className="mt-1 block text-xs text-muted-foreground">Current: {file.before ? bytes(file.before.bytes) : "absent"} · ZIP: {file.after ? bytes(file.after.bytes) : "absent"}</small></li>)}</ul>
-        <details className="text-xs"><summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Verified archive SHA-256</summary><code className="mt-2 block font-mono text-xs break-all text-foreground">{uploadPreview.archive_sha256}</code></details>
+                <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">{restoreKinds.map(kind => <div key={kind} className="min-w-0 rounded-lg border border-border p-2"><dt className="text-xs capitalize text-muted-foreground">{kind}</dt><dd className="mt-1 text-lg font-semibold tabular-nums text-foreground" data-testid={`uploaded-restore-count-${kind}`}>{uploadPreview.counts[kind]}</dd></div>)}</dl>
+        <ul className="m-0 max-h-60 list-none overflow-y-auto overscroll-contain border-y border-border p-0" aria-label="Uploaded ZIP file changes">{uploadPreview.files.map(file => <li key={file.path} data-kind={file.kind} className="border-b border-border py-3 last:border-b-0"><div className="flex items-baseline justify-between gap-3"><code className="min-w-0 font-mono text-xs wrap-anywhere text-foreground">{file.path}</code><span className="shrink-0 text-xs capitalize text-muted-foreground">{file.kind}</span></div><small className="mt-1 block text-xs text-muted-foreground">Now: {file.before ? bytes(file.before.bytes) : "not there"} · ZIP: {file.after ? bytes(file.after.bytes) : "not there"}</small></li>)}</ul>
+        <Disclosure label="Technical details" technical>Current website revision {uploadPreview.current_revision}{"\n"}Revision in the ZIP {uploadPreview.backup_revision}{"\n"}SHA-256 {uploadPreview.archive_sha256}</Disclosure>
       </section>}
-      {uploadError && <ProblemAlert problem={{ ...problemFor(uploadError), next: "Close this dialog and use Preview uploaded ZIP to review a fresh comparison." }} testId="uploaded-restore-error" />}
-      <div className="text-sm text-muted-foreground">Your unsaved Websites editor draft is kept. Compare it with the restored files before saving.</div>
-      <label className={checkLabel}><Checkbox className="translate-y-0.5" data-testid="uploaded-restore-checkbox" checked={uploadConfirmed} disabled={!uploadPreview || Boolean(busy) || !fresh || uploadTarget.revision >= Number.MAX_SAFE_INTEGER} onCheckedChange={checked => setUploadConfirmed(checked)} />Replace this website’s saved files with the uploaded ZIP</label>
+      {uploadError && <ProblemAlert problem={{ ...problemFor(uploadError), next: "Close this and press Preview uploaded ZIP again." }} testId="uploaded-restore-error" />}
+      <div className="text-sm text-muted-foreground">Your unsaved Websites editor draft is kept. Compare it with the restored files before you save it.</div>
+      <label className={checkLabel}><Checkbox className="translate-y-0.5" data-testid="uploaded-restore-checkbox" checked={uploadConfirmed} disabled={!uploadPreview || Boolean(busy) || !fresh || uploadTarget.revision >= Number.MAX_SAFE_INTEGER} onCheckedChange={checked => setUploadConfirmed(checked)} />Replace this website’s files with the uploaded ZIP</label>
       <div className="mt-2 flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={busy === "Restoring uploaded ZIP"} onClick={closeUploadedRestore}>Cancel uploaded ZIP restore</Button><Button data-testid="uploaded-restore-submit" disabled={!uploadPreview || !uploadConfirmed || Boolean(busy) || !fresh || uploadTarget.revision >= Number.MAX_SAFE_INTEGER} onClick={() => void restoreUploadedZIP()}><Busy when={busy === "Restoring uploaded ZIP"} />Confirm uploaded ZIP restore</Button></div>
     </div></dialog>}
     {restore && active && authenticated && session.csrf_token === restoreSessionToken.current && <dialog ref={dialog} className={dialogClass} data-testid="backup-restore-confirm" data-site-id={restore.site.id} data-backup-id={restore.backup.id} data-backup-sha={restore.backup.sha256} aria-labelledby="backup-restore-title" aria-describedby="backup-restore-description" onCancel={event => { event.preventDefault(); closeRestore(); }}><div className="flex flex-col gap-3">
       <h2 id="backup-restore-title" className={dialogTitle}>{filePath ? "Review single-file restore" : "Review ZIP restore"}</h2>
-      <div id="backup-restore-description" className="text-sm text-foreground wrap-anywhere">{filePath ? <>Restore only <strong className="font-semibold">{filePath}</strong> in <strong className="font-semibold">{restore.site.name}</strong>. Every other currently saved file stays unchanged.</> : <>Replace the saved app-owned static files of <strong className="font-semibold">{restore.site.name}</strong> with the snapshot from {dateLabel(restore.backup.created_at)}, or choose one file below. This does not restore a server, database or mail system.</>}</div>
-      <dl className="grid gap-3 sm:grid-cols-2"><Fact term="Snapshot">{fileCount(restore.backup.files)} · {bytes(restore.backup.bytes)} · revision {restore.backup.revision}</Fact><Fact term="Expected current revision">{restore.site.revision}</Fact></dl>
-      {busy === "Verifying restore preview" && <div className="text-sm text-foreground" role="status" data-testid="restore-preview-loading">Verifying current saved files and the selected archive. No restore has been sent…</div>}
-      {previewVerified && preview && <div className="flex min-w-0 flex-col gap-2"><label htmlFor="backup-restore-file-picker" className="text-sm font-medium text-foreground">Restore scope</label><NativeSelect id="backup-restore-file-picker" data-testid="backup-restore-file-picker" className="w-full" value={filePath} disabled={Boolean(busy)} onChange={event => void chooseRestoreFile(event.target.value)}><NativeSelectOption value="">All files from this ZIP</NativeSelectOption>{preview.files.filter(file => file.after).map(file => <NativeSelectOption key={file.path} value={file.path}>Only {file.path}</NativeSelectOption>)}</NativeSelect><div className="text-xs text-muted-foreground">Select one archived file to preserve all other current saved files.</div></div>}
-      {busy === "Verifying selected file" && <div className="text-sm text-foreground" role="status">Verifying the selected file and merged website limits…</div>}
-      {filePath && filePreview && previewVerified && <section className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3 text-sm text-foreground" data-testid="backup-file-restore-preview" aria-label="Verified single-file restore preview"><div className="wrap-anywhere">Only <code className="font-mono text-xs">{filePreview.file.path}</code> will be {filePreview.file.kind === "added" ? "added" : filePreview.file.kind === "unchanged" ? "restored with identical bytes" : "replaced"}.</div><div>Current: {filePreview.file.before ? bytes(filePreview.file.before.bytes) : "absent"} / snapshot: {bytes(filePreview.file.after!.bytes)}</div><div className="text-muted-foreground">{filePreview.preserved_files} other saved files preserved. Website routing, state, saved ZIPs and schedule stay unchanged.</div></section>}
+      <div id="backup-restore-description" className="text-sm text-foreground wrap-anywhere">{filePath ? <>Restore only <strong className="font-semibold">{filePath}</strong> in <strong className="font-semibold">{restore.site.name}</strong>. Every other currently saved file stays unchanged.</> : <>Replace the files of <strong className="font-semibold">{restore.site.name}</strong> with the backup of {dateLabel(restore.backup.created_at)} ({fileCount(restore.backup.files)}, {bytes(restore.backup.bytes)}), or choose one file below.</>}</div>
+      {busy === "Verifying restore preview" && <div className="text-sm text-foreground" role="status" data-testid="restore-preview-loading">Checking the files and the backup. Nothing is changed yet…</div>}
+      {previewVerified && preview && <div className="flex min-w-0 flex-col gap-2"><label htmlFor="backup-restore-file-picker" className="text-sm font-medium text-foreground">What to restore</label><NativeSelect id="backup-restore-file-picker" data-testid="backup-restore-file-picker" className="w-full" value={filePath} disabled={Boolean(busy)} onChange={event => void chooseRestoreFile(event.target.value)}><NativeSelectOption value="">All files from this ZIP</NativeSelectOption>{preview.files.filter(file => file.after).map(file => <NativeSelectOption key={file.path} value={file.path}>Only {file.path}</NativeSelectOption>)}</NativeSelect><div className="text-xs text-muted-foreground">Choose one file to keep all the others as they are.</div></div>}
+      {busy === "Verifying selected file" && <div className="text-sm text-foreground" role="status">Checking the file…</div>}
+      {filePath && filePreview && previewVerified && <section className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3 text-sm text-foreground" data-testid="backup-file-restore-preview" aria-label="Verified single-file restore preview"><div className="wrap-anywhere">Only <code className="font-mono text-xs">{filePreview.file.path}</code> will be {filePreview.file.kind === "added" ? "added" : filePreview.file.kind === "unchanged" ? "restored as it already is" : "replaced"}.</div><div>Now: {filePreview.file.before ? bytes(filePreview.file.before.bytes) : "not there"} · In the backup: {bytes(filePreview.file.after!.bytes)}</div><div className="text-muted-foreground">{filePreview.preserved_files} other files stay as they are.</div></section>}
       {!filePath && previewVerified && preview && <section className="flex min-w-0 flex-col gap-3" data-testid="restore-preview-verified" aria-label="Verified restore preview">
-        <div className="text-sm text-foreground" role="status">Verified preview · current revision {preview.current_revision} and selected snapshot revision {preview.backup_revision}</div>
+        <div className="text-sm text-foreground" role="status">Checked. These changes would be made.</div>
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">{restoreKinds.map(kind => <div key={kind} className="min-w-0 rounded-lg border border-border p-2"><dt className="text-xs capitalize text-muted-foreground">{kind}</dt><dd className="mt-1 text-lg font-semibold tabular-nums text-foreground" data-testid={`restore-count-${kind}`}>{preview.counts[kind]}</dd></div>)}</dl>
-        {preview.counts.added + preview.counts.modified + preview.counts.removed === 0 && <div className="text-sm text-foreground" data-testid="restore-preview-no-changes">No file content changes were found. Confirmation still sends a restore request.</div>}
-        <ul className="m-0 max-h-60 list-none overflow-y-auto overscroll-contain border-y border-border p-0" aria-label="File changes">{preview.files.map(file => <li key={file.path} data-kind={file.kind} className="border-b border-border py-3 last:border-b-0"><div className="flex items-baseline justify-between gap-3"><code className="min-w-0 font-mono text-xs wrap-anywhere text-foreground">{file.path}</code><span className="shrink-0 text-xs capitalize text-muted-foreground">{file.kind}</span></div><small className="mt-1 block text-xs text-muted-foreground">Current: {file.before ? bytes(file.before.bytes) : "absent"} · snapshot: {file.after ? bytes(file.after.bytes) : "absent"}</small></li>)}</ul>
-        <div className="text-xs text-muted-foreground">Hashes were checked by the server. Only file paths and metadata are shown; a new server change can still reject confirmation.</div>
+        {preview.counts.added + preview.counts.modified + preview.counts.removed === 0 && <div className="text-sm text-foreground" data-testid="restore-preview-no-changes">The files are already the same as in this backup.</div>}
+        <ul className="m-0 max-h-60 list-none overflow-y-auto overscroll-contain border-y border-border p-0" aria-label="File changes">{preview.files.map(file => <li key={file.path} data-kind={file.kind} className="border-b border-border py-3 last:border-b-0"><div className="flex items-baseline justify-between gap-3"><code className="min-w-0 font-mono text-xs wrap-anywhere text-foreground">{file.path}</code><span className="shrink-0 text-xs capitalize text-muted-foreground">{file.kind}</span></div><small className="mt-1 block text-xs text-muted-foreground">Now: {file.before ? bytes(file.before.bytes) : "not there"} · In the backup: {file.after ? bytes(file.after.bytes) : "not there"}</small></li>)}</ul>
+        <Disclosure label="Technical details" technical>Current revision {preview.current_revision}{"\n"}Backup revision {preview.backup_revision}</Disclosure>
       </section>}
       {previewError && <ProblemAlert problem={problemFor(previewError)} testId="restore-preview-error" />}
-      {previewVerified && restore.site.revision === Number.MAX_SAFE_INTEGER && <div className="text-sm text-foreground" role="status">The website revision limit was reached. This preview is readable, but a further restore cannot be confirmed.</div>}
-      {!previewVerified && !busy && !previewError && <div className="text-sm text-foreground">A matching verified preview is required. Refresh records and review the restore again.</div>}
-      <div className="text-sm text-muted-foreground">Your unsaved Websites editor draft will be kept. Compare it with the restored files before saving it.</div>
+      {previewVerified && restore.site.revision === Number.MAX_SAFE_INTEGER && <div className="text-sm text-foreground" role="status">This website has been changed too many times to be restored again.</div>}
+      {!previewVerified && !busy && !previewError && <div className="text-sm text-foreground">Press Refresh, then review the restore again.</div>}
+      <div className="text-sm text-muted-foreground">Your unsaved Websites editor draft is kept. Compare it with the restored files before you save it.</div>
       {!filePath && <label className={checkLabel}><Checkbox className="translate-y-0.5" data-testid="restore-confirm-checkbox" checked={confirmed} onCheckedChange={checked => setConfirmed(checked)} disabled={!canRestore} />Replace the saved files with this backup</label>}
       {filePath && <label className={checkLabel}><Checkbox className="translate-y-0.5" data-testid="backup-file-restore-checkbox" checked={fileConfirmed} disabled={!canRestoreFile} onCheckedChange={checked => setFileConfirmed(checked)} />Restore only {filePath} and keep every other file</label>}
-      <div className="mt-2 flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={busy === "Restoring ZIP backup" || busy === "Restoring selected file"} onClick={closeRestore}>Cancel restore</Button>{(!fresh || previewError) && <Button variant="outline" disabled={Boolean(busy)} onClick={refreshRecords}>Refresh backup records</Button>}{filePath ? <Button data-testid="backup-file-restore-submit" disabled={!fileConfirmed || !canRestoreFile} onClick={() => void restoreSelectedFile()}><Busy when={busy === "Restoring selected file"} />Restore only selected file</Button> : <Button disabled={!confirmed || !canRestore} onClick={() => void confirmRestore()} data-testid="restore-confirm"><Busy when={busy === "Restoring ZIP backup"} />Confirm restore</Button>}</div>
+      <div className="mt-2 flex flex-wrap justify-end gap-2"><Button variant="ghost" disabled={busy === "Restoring ZIP backup" || busy === "Restoring selected file"} onClick={closeRestore}>Cancel restore</Button>{(!fresh || previewError) && <Button variant="outline" disabled={Boolean(busy)} onClick={refreshRecords}>Refresh</Button>}{filePath ? <Button data-testid="backup-file-restore-submit" disabled={!fileConfirmed || !canRestoreFile} onClick={() => void restoreSelectedFile()}><Busy when={busy === "Restoring selected file"} />Restore only selected file</Button> : <Button disabled={!confirmed || !canRestore} onClick={() => void confirmRestore()} data-testid="restore-confirm"><Busy when={busy === "Restoring ZIP backup"} />Confirm restore</Button>}</div>
       {error && !previewError && <ProblemAlert problem={problemFor(error)} testId="backup-restore-problem" />}
     </div></dialog>}
   </div>;

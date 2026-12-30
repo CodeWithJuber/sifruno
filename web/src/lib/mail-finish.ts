@@ -357,3 +357,7 @@ export const finished = (move: MailMove | undefined, names: readonly string[]): 
 // that mail could still come to.
 export const nothingLeft = (move: MailMove, finishing: readonly string[]): boolean =>
   readyBoxes(move).every((m) => m.finish === "done" || finishing.includes(m.name)) && notReady(move).length === 0;
+
+// Whether a move is under way: a copy is on or waits, or a mailbox that was
+// brought is not finished. The Email page then shows it above everything else.
+export const moveUnderWay = (move: MailMove): boolean => move.copy !== undefined || move.mailboxes.length > 0 && !allFinished(move);

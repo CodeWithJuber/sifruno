@@ -243,7 +243,7 @@ test("Stop finishes the request in flight and sends no more", async () => {
 test("an ended sign-in, a 503 or a lost connection stops the rest and says why", async () => {
   // Review fix: a 503 the handler gives before any change, and an answer
   // that leaves the outcome unknown, each stop with words that fit them.
-  const recovery = { ...problem(503), why: "The account service has an unfinished change and refuses every other change until someone has checked it. Nothing changed." };
+  const recovery = { ...problem(503), why: "The Panel helper has an unfinished change and refuses every other change until someone has checked it. Nothing changed." };
   for (const [p, why] of [[problem(401), "your sign-in ended"], [recovery, "the server refuses every website change until someone has checked it"], [problem(0, "POST /x: network error"), "the panel could not tell whether the change to b.example.com was made"], [problem(0, "POST /x: no answer within 60 s; expected revision 3"), "the panel could not tell whether the change to b.example.com was made"]]) {
     const d = deps({ [id("b")]: p });
     const end = await cw.runSteps("suspend", steps, d);
@@ -336,7 +336,7 @@ test("an unknown outcome is read again once, said as it is now, and never counte
     assert.equal(b.result, "unknown");
     assert.equal(b.now, now);
     assert.equal(b.problem.what, notConfirmed);
-    assert.doesNotMatch(b.problem.why, /account service/);
+    assert.doesNotMatch(b.problem.why, /account service|[Pp]anel helper/);
     assert.match(b.problem.technical, /HTTP 503/);
     assert.match(b.problem.technical, /cannot tell whether the change was made/);
     assert.equal(cw.unknownNow("suspend", b.now), said);

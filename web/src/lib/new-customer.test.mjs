@@ -114,7 +114,7 @@ test("each dead end says what happened, why and what to do next", () => {
   for (const kind of ["taken", "limit", "website-gone", "given-meanwhile", "made-no-link"]) {
     const words = job.deadEndWords(kind, { username: "dana", capacity: 500, domains: ["studio.example.com"], customers: ["bob"] });
     assert.ok(words.what && words.why && words.next, kind);
-    assert.doesNotMatch(`${words.what} ${words.why} ${words.next}`, /account service|broker|operator|HTTP|restic/, kind);
+    assert.doesNotMatch(`${words.what} ${words.why} ${words.next}`, /account service|[Pp]anel helper|broker|operator|HTTP|restic/, kind);
   }
   assert.match(job.deadEndWords("taken", { username: "dana" }).why, /dana/);
   assert.match(job.deadEndWords("limit", { username: "dana", capacity: 500 }).why, /500/);

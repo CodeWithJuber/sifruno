@@ -1,23 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CircleCheck, CircleDashed, CircleMinus, CircleSlash, CircleX, Info, LoaderCircle } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { ChevronRight, Info } from "lucide-react";
+import { SectionHeader } from "@/components/section-header";
+import { StatusLight } from "@/components/ui/status-light";
+import type { StatusTone } from "@/components/ui/status-light";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { dateLabel } from "@/lib/api";
 import { emptyHistory, historyLead, historyLines, historyReadProblem, recentMovesPollMs, rereadDelay, serverBusy, slotMove, slotNote, withExtras } from "@/lib/move-history";
-import type { MoveLine, MoveProblem, MoveState, RecentJob } from "@/lib/move-history";
+import type { MoveLine, RecentJob } from "@/lib/move-history";
 import { parseJobList, readTimeoutMs, request, WordPressApiError } from "@/lib/wordpress-api";
 import { useShell } from "@/shell/context";
 
 // Move a website here's recent moves: the moves among the server's recent
 // website jobs, each with its state in plain words, when it started (the
-// reader's clock) and one link to its own page; and, at the top of the
-// page, that the server makes one website at a time while it is busy. The
-// words live in lib/move-history.ts.
+// reader's clock) and one link to its own page; and, by the choice where a
+// move starts, that the server is busy with another website. The words live
+// in lib/move-history.ts.
 
 // ---- Reading the server's recent jobs -------------------------------------------
 
@@ -92,70 +92,49 @@ type Recent = ReturnType<typeof useRecentMoves>;
 
 // ---- The list ------------------------------------------------------------------------
 
-const icons: Record<MoveState, typeof CircleCheck> = { running: LoaderCircle, finishing: LoaderCircle, comparing: LoaderCircle, copied: CircleCheck, ready: CircleCheck, removed: CircleSlash, failed: CircleX, stopped: CircleMinus };
-const spinning = "text-primary motion-safe:animate-spin";
-const iconTone: Record<MoveState, string> = { running: spinning, finishing: spinning, comparing: spinning, copied: "text-success", ready: "text-success", removed: "text-muted-foreground", failed: "text-destructive", stopped: "text-warning" };
-// A line from the last answer while the list could not be read again: no spinner.
-const staleIcon = (state: MoveState) => state === "failed" || state === "stopped" ? icons[state] : CircleDashed;
-const badges: Record<MoveLine["tone"], "secondary" | "success" | "warning" | "destructive"> = { info: "secondary", success: "success", warning: "warning", danger: "destructive" };
+const rowLink = "inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11";
+const tones: Record<MoveLine["tone"], StatusTone> = { info: "info", success: "success", warning: "warning", danger: "danger" };
 
 // The server is making or moving a website now: a new move would be
-// refused until it ends. Said above the choice of where the website is,
-// where a person starts one, with a link to the move that holds it. Not
+// refused until it ends. One plain line by the choice of where the website
+// is, where a person starts one, with a link to the move that holds it. Not
 // said from an answer the list could not read again.
 export function MoveBusyNote({ jobs }: { jobs: RecentJob[] | undefined }) {
   const note = jobs ? slotNote(jobs) : "";
   if (!note) return null;
   const holder = slotMove(jobs ?? []);
-  return <Alert variant="info" data-testid="move-busy">
-    <Info aria-hidden="true" />
-    <AlertDescription className="flex flex-col gap-2">
-      <div>{note}</div>
-      {holder && <div><Link to="/websites/move/$jobId" params={{ jobId: holder.id }} className={buttonVariants({ size: "sm", variant: "outline" })} data-testid="move-busy-open">
-        Open the move<span className="sr-only">: {holder.title}</span><ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" />
-      </Link></div>}
-    </AlertDescription>
-  </Alert>;
-}
-
-// A failed or stopped move's problem in the panel's words: what, why, the
-// next step, and the step and ids under Technical details. Not an alert
-// role: a list read on load must not announce every old failure.
-function LineProblem({ problem, stopped }: { problem: MoveProblem; stopped: boolean }) {
-  return <div className={`flex min-w-0 flex-col gap-1 rounded-lg border p-3 ${stopped ? "border-warning/40 bg-warning-surface" : "border-destructive/40 bg-destructive-surface"}`} data-testid="move-history-problem">
-    <span className={`font-medium wrap-anywhere ${stopped ? "text-warning" : "text-destructive"}`}>{problem.what}</span>
-    {problem.why && <span className="wrap-anywhere text-foreground">{problem.why}</span>}
-    <span className="wrap-anywhere text-foreground"><span className="font-medium">Next step:</span> {problem.next}</span>
-    {problem.technical && <details className="text-xs">
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-      <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{problem.technical}</div>
-    </details>}
+  return <div className="flex items-start gap-2 text-sm text-foreground" data-testid="move-busy">
+    <Info className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" aria-hidden="true" />
+    <p className="min-w-0">{note}{holder && <>{" "}<Link to="/websites/move/$jobId" params={{ jobId: holder.id }} className="font-medium text-primary underline underline-offset-4" data-testid="move-busy-open">
+      Open the move<span className="sr-only">: {holder.title}</span>
+    </Link></>}</p>
   </div>;
 }
 
+// One move: its name, state and link, then what it is at. A move that
+// failed or stopped says what happened and what to do; why, and the
+// technical words, are on its own page.
 function HistoryLine({ line }: { line: MoveLine }) {
-  const Icon = line.stale ? staleIcon(line.state) : icons[line.state];
-  const tone = line.stale ? (line.state === "failed" || line.state === "stopped" ? iconTone[line.state] : "text-warning") : iconTone[line.state];
-  return <li className="flex min-w-0 items-start gap-3 p-3 text-sm" data-testid="move-history-line" data-job={line.id} data-state={line.state} data-stale={line.stale ? "true" : undefined}>
-    <Icon className={`mt-0.5 size-4 shrink-0 ${tone}`} aria-hidden="true" />
-    <div className="flex min-w-0 flex-1 flex-col gap-1">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+  // On a phone the link comes after the words; from the sm width up it sits
+  // at the end of the name's line.
+  return <li className="grid min-w-0 grid-cols-1 items-start gap-x-4 gap-y-1 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] md:px-6" data-testid="move-history-line" data-job={line.id} data-state={line.state} data-stale={line.stale ? "true" : undefined}>
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <span className="min-w-0 font-medium wrap-anywhere text-foreground" data-testid="move-history-name">
-          {line.domain ? <bdi translate="no">{line.domain}</bdi> : <>Hosting account <code translate="no">{line.account}</code></>}
+          {line.domain ? <bdi translate="no">{line.domain}</bdi> : <>Hosting account <span translate="no">{line.account}</span></>}
         </span>
-        <Badge variant={badges[line.tone]} data-testid="move-history-state">{line.label}</Badge>
+        <span data-testid="move-history-state"><StatusLight tone={tones[line.tone]} label={line.label} /></span>
       </div>
-      <span className="wrap-anywhere text-muted-foreground" data-testid="move-history-origin">{line.origin}</span>
-      {line.nameNote && <span className="text-muted-foreground" data-testid="move-history-name-note">{line.nameNote}</span>}
-      {line.detail && <span className="wrap-anywhere text-foreground" data-testid="move-history-detail">{line.detail}</span>}
-      {line.problem && <LineProblem problem={line.problem} stopped={line.state === "stopped"} />}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <span className="text-xs text-muted-foreground" data-testid="move-history-when">Started <time dateTime={line.started}>{dateLabel(line.started)}</time></span>
-        <Link to="/websites/move/$jobId" params={{ jobId: line.id }} className={buttonVariants({ size: "sm", variant: line.state === "copied" ? "default" : "outline" })} data-testid="move-history-open">
-          {line.open}<span className="sr-only">: {line.title}</span><ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" />
-        </Link>
-      </div>
+      {line.problem && <p className="wrap-anywhere text-foreground" data-testid="move-history-problem">{line.problem.what} {line.problem.next}</p>}
+      {line.detail && <p className="wrap-anywhere text-foreground" data-testid="move-history-detail">{line.detail}</p>}
+      <p className="text-xs wrap-anywhere text-muted-foreground">
+        <span data-testid="move-history-origin">{line.origin}</span> · <span data-testid="move-history-when"><time dateTime={line.started}>{dateLabel(line.started)}</time></span>
+        {line.nameNote && <> · <span data-testid="move-history-name-note">{line.nameNote}</span></>}
+      </p>
     </div>
+    <Link to="/websites/move/$jobId" params={{ jobId: line.id }} className={`${rowLink} justify-self-start`} data-testid="move-history-open">
+      {line.open}<span className="sr-only">: {line.title}</span><ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+    </Link>
   </li>;
 }
 
@@ -163,17 +142,12 @@ export function MoveHistory({ recent }: { recent: Recent }) {
   const { jobs, problem, loading, retry } = recent;
   const lines = jobs ? historyLines(jobs, problem) : [];
   const empty = jobs ? emptyHistory(jobs.length) : undefined;
+  const lead = historyLead(jobs?.length ?? 0);
   return <section className="flex flex-col gap-3" aria-labelledby="move-history-heading" aria-busy={loading && !jobs ? true : undefined} data-testid="move-history">
-    <div className="flex flex-col gap-1">
-      <h2 id="move-history-heading">Recent moves</h2>
-      <p className="text-sm" data-testid="move-history-lead">{historyLead()}</p>
-    </div>
+    <SectionHeader id="move-history-heading" title="Recent moves">{lines.length > 0 && lead ? <p data-testid="move-history-lead">{lead}</p> : null}</SectionHeader>
     {problem && <ProblemAlert problem={historyReadProblem(problem)} onRetry={retry} retrying={loading} testId="move-history-read-problem" />}
     {!jobs && loading && <div className="flex flex-col gap-2" data-testid="move-history-loading"><span className="sr-only">Reading the recent moves</span><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>}
-    {jobs && lines.length === 0 && empty && <div className="flex flex-col gap-1 rounded-lg border border-dashed border-border p-4 text-sm" data-testid="move-history-empty">
-      <span className="font-medium text-foreground">{empty.title}</span>
-      <span className="text-muted-foreground">{empty.text}</span>
-    </div>}
+    {jobs && lines.length === 0 && empty && <p className="text-sm text-muted-foreground" data-testid="move-history-empty">{empty.title} {empty.text}</p>}
     {lines.length > 0 && <ol role="list" aria-label="Recent moves" className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card" data-testid="move-history-lines">
       {lines.map((line) => <HistoryLine key={line.id} line={line} />)}
     </ol>}

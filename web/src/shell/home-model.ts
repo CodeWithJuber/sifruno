@@ -18,7 +18,7 @@ import { backupNote, noBackupRecord } from "../lib/website-view";
 import { contactHost, hostLabel, hostLabelStart, onlyYourHostCan, serverWordsForCustomer } from "../lib/your-host";
 import type { Problem } from "../components/problem-alert";
 import type { StatusTone } from "../components/ui/status-light";
-import type { ToolGridSite } from "./tools";
+import type { ToolListSite } from "./tools";
 import { formatBytes, formatDateTime, formatNumber } from "../lib/format";
 
 // What Home shows, from what the API reports. The admin's Home (homeModel):
@@ -113,6 +113,8 @@ export interface HomeModel {
   attention: Attention[];
   setup: { shown: boolean; steps: Step[]; done: number; total: number; complete: boolean; next?: StepId; checking: boolean };
   sites: { rows: SiteRow[]; total: number; loading: boolean; error?: string };
+  // No website yet: Get started leads the page, and the empty list is left out.
+  fresh: boolean;
   // The one filled button on Home: what to do first.
   primary: { label: string; to: string; hash?: string; source: "attention" | "setup" | "default" };
   alerts: HomeAlerts;
@@ -232,7 +234,7 @@ export function backupAge(site: Website, now: Date): { state: "old"; days: numbe
 }
 
 export function siteState(state: string): { tone: Tone; word: string } {
-  if (state === "active") return { tone: "success", word: "Running" };
+  if (state === "active") return { tone: "success", word: "Live" };
   if (state === "suspended") return { tone: "warning", word: "Suspended" };
   if (state === "recovery_required") return { tone: "danger", word: "Needs repair" };
   if (state === "partly_deleted") return { tone: "danger", word: "Partly deleted" };
@@ -311,7 +313,7 @@ export function homeModel(input: HomeInput): HomeModel {
   const broken = sites.filter((s) => siteState(s.state).tone === "danger").length;
   const websites: Figure = !data(input.websites)
     ? { id: "websites", label: "Websites", value: "–", detail: failed(input.websites) ? "Could not read" : "Reading", tone: "neutral", to: "/websites" }
-    : { id: "websites", label: "Websites up", value: `${active.length}/${sites.length}`, detail: sites.length === 0 ? "None yet" : broken ? `${broken} need repair` : active.length === sites.length ? "All running" : `${sites.length - active.length} suspended`,
+    : { id: "websites", label: "Websites up", value: `${active.length} of ${sites.length}`, detail: sites.length === 0 ? "None yet" : broken ? `${broken} need repair` : active.length === sites.length ? "All running" : `${sites.length - active.length} suspended`,
       tone: sites.length === 0 ? "neutral" : broken ? "danger" : active.length === sites.length ? "success" : "warning", to: "/websites" };
   const certs = active.map((s) => ({ site: s, ...certificateOf(s, now) }));
   const valid = certs.filter((c) => c.state === "valid" || c.state === "ending");
@@ -319,7 +321,7 @@ export function homeModel(input: HomeInput): HomeModel {
   const ending = certs.filter((c) => c.state === "ending");
   const next = valid.filter((c) => c.until).sort((a, b) => a.until!.getTime() - b.until!.getTime())[0];
   const certificates: Figure = {
-    id: "certificates", label: "Certificates", value: active.length ? `${valid.length}/${active.length}` : "–",
+    id: "certificates", label: "Certificates", value: active.length ? `${valid.length} of ${active.length}` : "–",
     detail: !active.length ? "None yet" : expired.length ? `${plural(expired.length, "expired", "expired")}` : valid.length < active.length ? `${plural(active.length - valid.length, "website has none", "websites have none")}` : next ? `Next ends ${day(next.until!.toISOString())}` : "All valid",
     tone: !active.length ? "neutral" : expired.length ? "danger" : ending.length || valid.length < active.length ? "warning" : "success", to: "/websites",
   };
@@ -483,7 +485,9 @@ export function homeModel(input: HomeInput): HomeModel {
 
   const nextId = nextStep(steps);
   const nextAction = steps.find((s) => s.id === nextId)?.action;
-  const primary = attention[0] ? { ...attention[0].action, source: "attention" as const }
+  const fresh = "data" in input.websites && sites.length === 0 && setupShown && !progress.complete;
+  const setupFirst = fresh && nextAction?.kind === "page" && attention[0]?.tone !== "danger";
+  const primary = attention[0] && !setupFirst ? { ...attention[0].action, source: "attention" as const }
     : setupShown && !progress.complete && nextAction?.kind === "page" ? { label: nextAction.label, to: nextAction.to, source: "setup" as const }
     : { label: "New website", to: "/websites/new", source: "default" as const };
 
@@ -496,6 +500,7 @@ export function homeModel(input: HomeInput): HomeModel {
     attention,
     setup: { shown: setupShown, steps, ...progress, next: nextId, checking },
     sites: { rows, total: sites.length, loading: "loading" in input.websites, error: failed(input.websites) },
+    fresh,
     primary,
     alerts,
     allClear: attention.length === 0 && !setupShown && ownRead && (alerts.state === "read" || alerts.state === "none"),
@@ -544,9 +549,9 @@ export interface CustomerSite {
   // The PHP version the list reports ("8.3"), for the website's card. Left
   // out when the list reports none.
   php?: string;
-  // The website as the Home's tool tiles open it (tools.ts customerToolGrid):
+  // The website as the Home's tools open it (tools.ts customerToolList):
   // its id, kind, own addresses and state.
-  toolSite: ToolGridSite;
+  toolSite: ToolListSite;
 }
 
 export interface CustomerAttention {
@@ -637,7 +642,7 @@ const attentionRanks = 3;
 
 // A website's state in a customer's words.
 export function customerSiteState(state: string): { tone: Tone; word: string } {
-  if (state === "active") return { tone: "success", word: "Running" };
+  if (state === "active") return { tone: "success", word: "Live" };
   if (state === "suspended") return { tone: "warning", word: "Suspended" };
   if (state === "recovery_required") return { tone: "danger", word: "Needs a check" };
   if (state === "partly_deleted") return { tone: "danger", word: "Partly deleted" };
@@ -650,7 +655,7 @@ export function customerSiteState(state: string): { tone: Tone; word: string } {
 // Technical details. A sign-in that ended keeps its own step.
 export function customerProblem(problem: Problem, hostName?: string): Problem {
   if (problem.status === 401) return problem;
-  const internal = /account service|setup service|broker|Sifruno|whoever runs this server/i.test(problem.why);
+  const internal = /panel helper|account service|setup service|broker|Sifruno|whoever runs this server/i.test(problem.why);
   const why = internal ? "The panel cannot read your websites right now." : problem.why;
   const technical = internal ? [problem.technical, problem.why].filter(Boolean).join("\n") : problem.technical;
   // No answer at all (the panel was not reached, or did not answer in time).

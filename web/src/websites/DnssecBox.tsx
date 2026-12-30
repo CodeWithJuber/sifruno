@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { CopyValue } from "@/components/dns-help";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { SettingRow } from "@/components/setting-row";
 import { StatusLight } from "@/components/ui/status-light";
 import { beforeMoving, dsRule, keyWords, moreKeys, signedIntro, signedNoKeys, signEffects, signIntro, stopEffects } from "@/lib/dnssec";
 import type { DsResult } from "@/lib/dnssec";
@@ -25,55 +26,51 @@ import { BusyButton } from "./busy-button";
 export function DnssecBox({ zone, ds, signedOn, admin, canCheck, busy, onSign, onStop }: {
   zone: WebsiteDns; ds?: DsResult; signedOn?: string; admin: boolean; canCheck: boolean; busy: boolean; onSign?: () => void; onStop?: () => void;
 }) {
-  return <div className="flex flex-col gap-3 rounded-lg border border-border p-3 text-sm" data-testid="dnssec" data-signed={String(zone.signed)}>
-    <div className="flex flex-wrap items-center gap-3">
-      <h4 className="text-foreground">DNSSEC</h4>
-      {zone.signed && <Badge variant="outline" data-testid="dnssec-signed">Signed</Badge>}
-    </div>
-    {!zone.signed && <p className="text-muted-foreground" data-testid="dnssec-intro">{signIntro(admin)}</p>}
-    {zone.signed && <>
-      <p className="text-foreground" data-testid="dnssec-intro">{zone.keys.length > 0 ? signedIntro : signedNoKeys}</p>
-      {zone.keys.length > 0 && <>
-        {ds
-          ? <StatusLight tone={ds.tone} label={ds.label} />
-          : canCheck && <p className="text-muted-foreground" data-testid="dnssec-unchecked">“Check the name servers” above says whether the registrar has it.</p>}
-        {(!ds || ds.enter) && <p className="text-foreground" data-testid="dnssec-when">{ds?.enter ?? dsRule(signedOn)}</p>}
-        {zone.keys.length > 1 && <p className="text-foreground" data-testid="dnssec-more-keys">{moreKeys}</p>}
-        <ul role="list" className="flex flex-col gap-3">{zone.keys.map((key) => <SignedKey key={key.digest} zoneKey={key} />)}</ul>
+  return <SettingRow title="DNSSEC" testId="dnssec" data-signed={String(zone.signed)}
+    state={zone.signed ? <span data-testid="dnssec-signed">On: this zone is signed.</span> : "Off (optional)."}
+    below={<div className="flex min-w-0 flex-col gap-3 text-sm">
+      {!zone.signed && <Disclosure label="What DNSSEC does"><p data-testid="dnssec-intro">{signIntro(admin)}</p></Disclosure>}
+      {zone.signed && <>
+        <p className="text-foreground" data-testid="dnssec-intro">{zone.keys.length > 0 ? signedIntro : signedNoKeys}</p>
+        {zone.keys.length > 0 && <>
+          {ds
+            ? <StatusLight tone={ds.tone} label={ds.label} />
+            : canCheck && <p className="text-muted-foreground" data-testid="dnssec-unchecked">“Check the name servers” above says whether the registrar has it.</p>}
+          {(!ds || ds.enter) && <p className="text-foreground" data-testid="dnssec-when">{ds?.enter ?? dsRule(signedOn)}</p>}
+          {zone.keys.length > 1 && <p className="text-foreground" data-testid="dnssec-more-keys">{moreKeys}</p>}
+          <ul role="list" className="flex flex-col divide-y divide-border">{zone.keys.map((key) => <SignedKey key={key.digest} zoneKey={key} />)}</ul>
+        </>}
+        <p className="text-muted-foreground" data-testid="dnssec-before-moving">{beforeMoving}</p>
       </>}
-      <p className="text-muted-foreground" data-testid="dnssec-before-moving">{beforeMoving}</p>
-    </>}
-    {!zone.signed && onSign && <div><Button variant="outline" disabled={busy} onClick={onSign} data-testid="open-sign-dns">Sign this zone (DNSSEC)</Button></div>}
-    {zone.signed && onStop && <div><Button variant="ghost" className="text-destructive" disabled={busy} onClick={onStop} data-testid="open-unsign-dns">Stop signing</Button></div>}
-  </div>;
+    </div>}>
+    {!zone.signed && onSign && <Button variant="outline" size="sm" className="pointer-coarse:min-h-11" disabled={busy} onClick={onSign} data-testid="open-sign-dns">Sign this zone (DNSSEC)</Button>}
+    {zone.signed && onStop && <Button variant="ghost" size="sm" className="text-destructive pointer-coarse:min-h-11" disabled={busy} onClick={onStop} data-testid="open-unsign-dns">Stop signing</Button>}
+  </SettingRow>;
 }
 
 function SignedKey({ zoneKey }: { zoneKey: DnsKey }) {
   const words = keyWords(zoneKey);
-  return <li className="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/50 p-3" data-testid="dnssec-key" data-key-tag={zoneKey.key_tag}>
+  return <li className="flex min-w-0 flex-col gap-2 py-3 first:pt-0 last:pb-0" data-testid="dnssec-key" data-key-tag={zoneKey.key_tag}>
     <span className="text-foreground">DS record</span>
     <Parts parts={words.ds} prefix="ds" />
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-muted-foreground">In one line</span>
       <CopyValue value={words.whole} label="DS record" testId="ds-whole" />
     </div>
-    <details data-testid="dnskey">
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">The registrar asks for a DNSKEY instead</summary>
-      <div className="mt-2 flex min-w-0 flex-col gap-2">
-        <Parts parts={words.dnskey} prefix="dnskey" />
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-muted-foreground">In one line</span>
-          <CopyValue value={words.wholeKey} label="DNSKEY" testId="dnskey-whole" />
-        </div>
+    <Disclosure label="The registrar asks for a DNSKEY instead" testId="dnskey">
+      <Parts parts={words.dnskey} prefix="dnskey" />
+      <div className="flex min-w-0 flex-col gap-1">
+        <span>In one line</span>
+        <CopyValue value={words.wholeKey} label="DNSKEY" testId="dnskey-whole" />
       </div>
-    </details>
+    </Disclosure>
   </li>;
 }
 
 function Parts({ parts, prefix }: { parts: { id: string; label: string; value: string; name?: string }[]; prefix: string }) {
   return <dl className="grid min-w-0 gap-x-4 gap-y-1 sm:grid-cols-[max-content_minmax(0,1fr)]">
     {parts.map((part) => <div key={part.id} className="contents">
-      <dt className="text-muted-foreground sm:py-0.5">{part.label[0].toUpperCase() + part.label.slice(1)}</dt>
+      <dt className="text-muted-foreground sm:py-1">{part.label[0].toUpperCase() + part.label.slice(1)}</dt>
       <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
         <CopyValue value={part.value} label={part.label} testId={`${prefix}-${part.id}`} />
         {part.name && <span className="text-muted-foreground" translate="no">{part.name}</span>}

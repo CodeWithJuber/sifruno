@@ -139,7 +139,7 @@ func (m *Manager) checkWebsites(w http.ResponseWriter, r *http.Request, ids []st
 	defer cancel()
 	missing, err := (*check)(ctx, websites)
 	if err != nil {
-		WriteError(w, 503, "operator_unavailable", "The account service did not answer, so the panel could not check the websites. Nothing changed. Try again in a minute.")
+		WriteError(w, 503, "operator_unavailable", "The Panel helper did not answer, so the panel could not check the websites. Nothing changed. Try again in a minute.")
 		return nil, nil, false
 	}
 	return websites, missing, true

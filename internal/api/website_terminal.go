@@ -94,14 +94,14 @@ type terminalCloseInput struct {
 }
 
 const (
-	terminalNotSetUp   = "Terminals are not set up on this server: this panel runs without the account service, so nothing was opened or changed. Check the Sifruno service log."
+	terminalNotSetUp   = "Terminals are not set up on this server: this panel runs without the Panel helper, so nothing was opened or changed. Check the Sifruno service log."
 	terminalAdminOnly  = "Only an admin's own sign-in can use a terminal, so nothing was done. Sign in to the panel as an admin, then try again."
 	terminalOff        = "Terminals are turned off on this server, so none was opened. Turn them on in Settings, then try again."
 	terminalSuspended  = "This website is suspended, so nothing runs as its user and no terminal was opened. Resume the website, then try again."
 	terminalBusy       = "This website cannot have a terminal right now, so none was opened: it is suspended or has no web server set up, or a change to it, such as a restore, is still running. Try again when that is done."
 	terminalLimit      = "Too many terminals are open, so this one was not opened: at most 2 for one website and 6 for the whole server. End one of them, then try again."
 	terminalMany       = "You have 4 terminals open in this sign-in, so this one was not opened: the browser needs its other connections for the rest of the panel. End one of them, then try again."
-	terminalNoAnswer   = "The account service did not open a terminal. Try again; if it stays like this, check the account service on the server (journalctl -u sifruno-broker)."
+	terminalNoAnswer   = "The Panel helper did not open a terminal. Try again; if it stays like this, check the Panel helper on the server (journalctl -u sifruno-broker)."
 	terminalEndedEarly = "The terminal was ended while it was being opened: terminals were turned off, or the panel is restarting. Reload the page, then try again."
 	terminalGone       = "This terminal is not open any more, or another sign-in opened it. Open a new one."
 	terminalShown      = "This terminal is already shown on another page. Open a new one here."

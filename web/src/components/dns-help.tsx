@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Copy, Mail, RefreshCw } from "lucide-react";
+import { Check, Copy, RefreshCw } from "lucide-react";
 import { InstallerSteps } from "@/components/command-line";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
@@ -109,10 +110,7 @@ function CheckedLine({ name, pointTo, admin, hostName, testId }: { name: Checked
     </p>}
     {result.why && <p className="text-foreground" data-testid={`${testId}-why`}>{result.why}</p>}
     {result.next && <p className="text-muted-foreground" data-testid={`${testId}-next`}>{result.next}</p>}
-    {result.technical && <details data-testid={`${testId}-technical`}>
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Technical details</summary>
-      <div translate="no" className="mt-2 rounded-lg border border-border bg-background p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{result.technical}</div>
-    </details>}
+    {result.technical && <Disclosure label="Technical details" technical testId={`${testId}-technical`}>{result.technical}</Disclosure>}
   </div>;
 }
 
@@ -124,21 +122,27 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: 
   const answered = dns.check?.names ?? [];
   const answerFor = (name: string) => answered.find((answer) => answer.name === name);
   const changed = dns.check !== undefined && view.records.some((record) => !answerFor(record.name));
-  return <div id={id} className="mt-2 flex flex-col gap-3 rounded-lg border border-border bg-muted p-4 text-sm" data-testid="dns-help" data-address={address.state} data-records={view.records.length}>
+  return <div id={id} className="mt-2 flex min-w-0 flex-col gap-3 text-sm" data-testid="dns-help" data-address={address.state} data-records={view.records.length}>
     <p className="text-foreground" data-testid="dns-help-where">{view.where}</p>
-    <ul role="list" className="flex flex-col gap-2" aria-label="DNS records">
+    <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border" aria-label="DNS records">
       {view.records.map((record, index) => {
         const answer = answerFor(record.name);
-        return <li key={record.name} className="rounded-lg border border-border bg-card p-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>
-          <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-start gap-x-4 gap-y-2">
-            <dt className="text-muted-foreground">Type</dt>
-            <dd className="text-foreground" data-testid="dns-record-type"><span className="font-medium" translate="no">{record.type}</span></dd>
-            <dt className="text-muted-foreground">Name</dt>
-            <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>
-            <dt className="text-muted-foreground">Value</dt>
-            <dd className="min-w-0">{record.value
-              ? <CopyValue value={record.value} label="address" testId={`${id}-value-${index}`} />
-              : <span className="text-foreground" data-testid={`${id}-value-${index}`}>{unknownValue}</span>}</dd>
+        return <li key={record.name} className="px-3 py-3" data-testid="dns-record" data-name={record.name} data-type={record.type}>
+          <dl className="flex flex-wrap items-start gap-x-8 gap-y-2">
+            <div className="flex flex-col gap-1">
+              <dt className="text-xs text-muted-foreground">Type</dt>
+              <dd className="font-medium text-foreground" data-testid="dns-record-type" translate="no">{record.type}</dd>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1">
+              <dt className="text-xs text-muted-foreground">Name</dt>
+              <dd className="min-w-0"><CopyValue value={record.name} label="name" testId={`${id}-name-${index}`} /></dd>
+            </div>
+            <div className="flex min-w-0 flex-col gap-1">
+              <dt className="text-xs text-muted-foreground">Value</dt>
+              <dd className="min-w-0">{record.value
+                ? <CopyValue value={record.value} label="address" testId={`${id}-value-${index}`} />
+                : <span className="text-foreground" data-testid={`${id}-value-${index}`}>{unknownValue}</span>}</dd>
+            </div>
           </dl>
           {answer && dns.check && <CheckedLine name={answer} pointTo={dns.check.point_to} admin={admin} hostName={hostName} testId={`${id}-check-${index}`} />}
         </li>;
@@ -149,7 +153,7 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: 
         <BusyButton type="button" variant="outline" size="sm" busy={dns.busy} busyLabel={checkingLabel} onClick={() => void dns.run()} aria-describedby={`${id}-check-intro`} className="pointer-coarse:min-h-11" data-testid="dns-check-now">
           <RefreshCw aria-hidden="true" />{checkLabel}
         </BusyButton>
-        <span id={`${id}-check-intro`} className="min-w-0 text-muted-foreground">{checkIntro}</span>
+        <span id={`${id}-check-intro`} className="sr-only">{checkIntro}</span>
       </div>
       {dns.check && <p className="text-muted-foreground" data-testid="dns-check-when">{checkedWhen(formatDateTime(dns.check.checked_at, "auto"))}</p>}
       {dns.check && <p className="text-foreground" data-testid="dns-check-timing">{checkTiming(dns.check.names)}</p>}
@@ -160,15 +164,14 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: 
     {view.address && <p className="text-foreground" role={address.state === "loading" ? "status" : undefined} data-testid="dns-help-address">
       {view.address.why}{view.address.next && <> <span className="text-muted-foreground">{view.address.next}</span></>}
     </p>}
-    {view.address?.install && <InstallerSteps step={view.address.install} testId={`${id}-address-install`} className="text-foreground" />}
+    {view.address?.install && <Disclosure label="How to give the panel the address" bodyClassName="max-w-none">
+      <InstallerSteps step={view.address.install} testId={`${id}-address-install`} className="text-foreground" />
+    </Disclosure>}
     <p className="text-muted-foreground" data-testid="dns-help-other-type">{view.otherType}</p>
     {/* A check's answer says the same, beside what it found. */}
     {!dns.check && <p className="text-muted-foreground" data-testid="dns-help-timing">{view.timing}</p>}
-    <div className="flex items-start gap-2 border-t border-border pt-3" data-testid="dns-help-email">
-      <Mail className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <p className="min-w-0 text-foreground">{view.email.text}{" "}
-        <Link to="/email" hash={view.email.hash} className="font-medium text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-email-link">{view.email.link}</Link>
-      </p>
-    </div>
+    <p className="text-foreground" data-testid="dns-help-email">{view.email.text}{" "}
+      <Link to="/email" hash={view.email.hash} className="font-medium text-primary underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-email-link">{view.email.link}</Link>
+    </p>
   </div>;
 }

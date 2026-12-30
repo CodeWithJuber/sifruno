@@ -133,18 +133,18 @@ export const showUnix = "cat ~/.ssh/id_ed25519.pub";
 // a key that is overwritten is gone, and every server that trusted it stops
 // letting its owner in.
 const opensshKey: Part[][] = [
-  ["First see whether you already have a key. Open PowerShell on Windows, or Terminal on macOS or Linux, and run ", code(listWindows), " on Windows or ", code(listUnix), " on macOS and Linux."],
-  ["If it lists ", code("id_ed25519"), " and ", code("id_ed25519.pub"), ", you have a key: use it, make no new one, and go on to “Add its public half to this website” below. A key with another name, such as ", code("id_rsa"), " with ", code("id_rsa.pub"), ", works too: use its names wherever these steps say id_ed25519."],
-  ["If there is no key (or no .ssh folder), run ", code(keygenCommand), ". If it ever asks whether to overwrite a file, answer ", code("n"), ": there is a key there already, and overwriting it would destroy it. Use that key instead."],
-  ["Press Enter to keep the file name it suggests. Then it asks for a passphrase, which locks the key file: whoever gets a copy of the file cannot use it without the passphrase, and your app asks you for it when you connect. Choose one; with none, the file alone is enough to sign in."],
-  ["It makes two files in the ", code(".ssh"), " folder of your home folder: ", code("id_ed25519"), ", the private key, which never leaves your computer, and ", code("id_ed25519.pub"), ", its public half. On Windows, if ", code("ssh-keygen"), " is not found, add OpenSSH Client in Windows' Optional features."],
+  ["First see whether you already have a key. Open PowerShell (Windows) or Terminal (macOS, Linux) and run ", code(listWindows), " on Windows or ", code(listUnix), " on macOS and Linux."],
+  ["If it lists ", code("id_ed25519"), " and ", code("id_ed25519.pub"), ", you have a key: use it, make no new one, and go on to “Add its public half to this website” below. A key named ", code("id_rsa"), " works too: use its names instead."],
+  ["If there is no key, run ", code(keygenCommand), ". If it asks whether to overwrite a file, answer ", code("n"), ": that would destroy a key you already have."],
+  ["Press Enter to keep the file name. Then choose a passphrase: without one, anyone who copies the key file can sign in."],
+  ["This makes ", code("id_ed25519"), " (private, never leaves your computer) and ", code("id_ed25519.pub"), " (public) in the ", code(".ssh"), " folder. If Windows cannot find ", code("ssh-keygen"), ", add OpenSSH Client in Optional features."],
 ];
 
 // The public half, shown in the terminal: Windows may hide file endings,
 // so opening the right file by its name is not certain there.
 const opensshPublic: Part[][] = [
   ["Show the public half: run ", code(showWindows), " on Windows or ", code(showUnix), " on macOS and Linux. Copy the one line it prints, which starts with ", code("ssh-ed25519"), "."],
-  ["Never paste or send the file without .pub: that is the private key, and its text says PRIVATE KEY. The panel refuses it and sends nothing."],
+  ["Never paste or send the file without .pub: that is your private key."],
 ];
 
 // The .ssh folder is hidden on macOS and Linux.
@@ -156,7 +156,7 @@ export const guideApps: readonly GuideApp[] = [
     name: "FileZilla",
     systems: "Windows, macOS and Linux",
     key: [
-      ["FileZilla cannot make a key, so find or make one with OpenSSH:"],
+      ["FileZilla cannot make keys, so use OpenSSH."],
       ...opensshKey,
     ],
     publicHalf: opensshPublic,
@@ -277,7 +277,7 @@ export function stepText(step: readonly Part[], values: ConnectionValues | undef
 // The first time an app connects to a server it shows the server's host key
 // and asks whether to trust it (ssh_config(5) StrictHostKeyChecking ask, the
 // default; WinSCP faq_hostkey; Cyberduck "Verify Host Keys").
-export const hostKeyLine = "The first time you connect, the app shows the server's host key and asks whether to trust it. That is normal: the key is how the app knows this server from then on, and it warns you if the key ever changes. How to check it is under “If it does not connect”.";
+export const hostKeyLine = "The first time you connect, the app asks whether to trust the server's host key. That is normal. It warns you if the key ever changes.";
 
 // ---- What to do with the panel ------------------------------------------------------
 

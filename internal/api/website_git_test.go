@@ -262,7 +262,7 @@ func TestWebsiteGitForm(t *testing.T) {
 		}
 	}
 	if len(broker.calls) != 0 {
-		t.Fatalf("a refused form reached the account service: %v", broker.calls)
+		t.Fatalf("a refused form reached the Panel helper: %v", broker.calls)
 	}
 }
 
@@ -328,7 +328,7 @@ func TestWebsiteGitExplainsRefusals(t *testing.T) {
 		}
 	}
 	if len(broker.calls) != calls {
-		t.Error("a change on a suspended website reached the account service")
+		t.Error("a change on a suspended website reached the Panel helper")
 	}
 }
 
@@ -361,7 +361,7 @@ func TestWebsiteGitAdmission(t *testing.T) {
 		t.Fatalf("a customer's own website: %d %s", w.Code, w.Body.String())
 	}
 	if !slices.ContainsFunc(broker.calls, func(c string) bool { return strings.HasPrefix(c, "git_connect") && strings.Contains(c, "alice") }) {
-		t.Errorf("the account service was not told who: %v", broker.calls)
+		t.Errorf("the Panel helper was not told who: %v", broker.calls)
 	}
 	missing := Website{AccountID: strings.Repeat("d", 32)}
 	calls := len(broker.calls)
@@ -387,7 +387,7 @@ func TestWebsiteGitAdmission(t *testing.T) {
 		}
 	}
 	if len(broker.calls) != calls {
-		t.Errorf("a refused request reached the account service: %v", broker.calls[calls:])
+		t.Errorf("a refused request reached the Panel helper: %v", broker.calls[calls:])
 	}
 }
 
@@ -407,6 +407,6 @@ func TestWebsiteGitWaits(t *testing.T) {
 		t.Error("another route is taken for a Git one")
 	}
 	if errors.Is(websiteGitError(hostaccounts.ErrNotFound, true), hostaccounts.ErrNotFound) {
-		t.Error("the account service's error goes out as it is")
+		t.Error("the Panel helper's error goes out as it is")
 	}
 }

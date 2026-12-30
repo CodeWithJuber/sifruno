@@ -69,3 +69,27 @@ export function serviceReading(status: ServiceItem["status"], hosting: boolean):
   if (status === "pending") return { tone: "warning", word: "Starting or stopping" };
   return { tone: "neutral", word: "Unknown" };
 }
+
+// Server health's first line, and what under it needs a look: the meters and
+// the uptime that are not fine, and the hosting services that do not run.
+// A reading that is missing is not a problem to act on, but then the line
+// does not say the server is fine either: a service whose state is unknown,
+// a list without the usual services, or one the server cut short
+// (everyService false).
+export interface Look { key: string; tone: "warning" | "danger"; text: string; to?: string }
+export interface Verdict { tone: Tone; title: string; looks: Look[] }
+
+export function verdict(figures: readonly { label: string; value: string; tone?: Tone; word: string; to?: string }[], hosting: readonly HostingService[] | undefined, everyService = true): Verdict {
+  const looks: Look[] = [];
+  for (const { item, title } of hosting ?? []) {
+    const state = serviceReading(item.status, true);
+    if (state.tone === "warning" || state.tone === "danger") looks.push({ key: item.id, tone: state.tone, text: `${title}: ${state.word.toLowerCase()}` });
+  }
+  for (const f of figures) {
+    if (f.tone === "warning" || f.tone === "danger") looks.push({ key: f.label, tone: f.tone, text: f.label === "Uptime" ? `${f.word}, ${f.value} ago` : `${f.label} ${f.value}: ${f.word}`, to: f.to });
+  }
+  looks.sort((a, b) => Number(b.tone === "danger") - Number(a.tone === "danger"));
+  if (looks.length) return { tone: looks[0].tone, title: looks.length === 1 ? "1 thing needs a look." : `${looks.length} things need a look.`, looks };
+  const unread = !hosting?.length || !everyService || hosting.some(({ item }) => serviceReading(item.status, true).tone === "neutral") || figures.some((f) => f.tone === "neutral");
+  return unread ? { tone: "neutral", title: "Nothing needs a look in what could be read.", looks } : { tone: "success", title: "This server is fine.", looks };
+}

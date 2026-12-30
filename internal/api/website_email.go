@@ -228,11 +228,11 @@ const (
 	emailStale         = "The website or its email changed, or the server was busy with another change, so nothing was changed. Reload the page, then try again."
 	emailGone          = "The server no longer has this website's hosting account, so nothing was changed. Reload the page."
 	emailDomainTyped   = "The domain typed is not this website's domain, so nothing was deleted. Type it exactly as shown, then try again."
-	emailBadEnable     = "The server refused the allowance, so email was not turned on. Choose from 50 MiB to 1 TiB."
-	emailBadAllowance  = "The server refused the allowance, so it was not changed. Choose from 50 MiB to 1 TiB."
-	emailBadMailbox    = "The server refused the mailbox as written, so nothing was made. A name holds lowercase letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit; a password has 8 to 128 characters and does not begin with $ or {; a size is 50 MiB to 50 GiB."
+	emailBadEnable     = "The server refused the allowance, so email was not turned on. Choose from 50 MB to 1 TB."
+	emailBadAllowance  = "The server refused the allowance, so it was not changed. Choose from 50 MB to 1 TB."
+	emailBadMailbox    = "The server refused the mailbox as written, so nothing was made. A name holds lowercase letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit; a password has 8 to 128 characters and does not begin with $ or {; a size is 50 MB to 50 GB."
 	emailBadPassword   = "The server refused the password, so it was not changed. A password has 8 to 128 characters that can be typed, and does not begin with $ or {."
-	emailBadSize       = "The server refused the size, so it was not changed. A mailbox's size is 50 MiB to 50 GiB."
+	emailBadSize       = "The server refused the size, so it was not changed. A mailbox's size is 50 MB to 50 GB."
 	emailBadForwarder  = "The server refused the forwarder as written, so nothing was saved. A name holds lowercase letters, digits, dots, hyphens and underscores, starting and ending with a letter or digit. It passes mail to 1 to 10 whole addresses, such as name@example.com, written without accents, and never to itself."
 	emailRefused       = "The server refused the request as it was sent, so nothing was changed. Reload the page, then try again. If it happens again, the panel and the server may be different versions."
 	emailNoAnswer      = "The mail server did not answer, so this website's email is not shown. Try again in a minute. If it keeps failing, whoever runs this server can check it."
@@ -300,7 +300,7 @@ const (
 	emailNoAnswerStep   = "if it happens again, check the stalwart and sifruno-broker services on the server"
 )
 
-var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the account service (sifruno-broker)")
+var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
 var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/file|move/mailboxes|move/copy|move/stop|move/finish)$`)
 

@@ -100,8 +100,8 @@ test("a refusal shows the server's words; a lost answer says it is not known", a
 });
 
 test("a server failure while a plan is put on a website is not called unchanged", async () => {
-  await withFetch(async () => json({ detail: "The disk limit is now 2048 MiB, as the plan Starter has it. The server did not answer after that." }, 503), async () => {
-    await assert.rejects(api.setWebsitePlan(id, "Starter", 3, "c"), (error) => error.message === "The change of the website's plan did not finish" && error.why.startsWith("The disk limit is now 2048 MiB"));
+  await withFetch(async () => json({ detail: "The disk limit is now 2048 MB, as the plan Starter has it. The server did not answer after that." }, 503), async () => {
+    await assert.rejects(api.setWebsitePlan(id, "Starter", 3, "c"), (error) => error.message === "The change of the website's plan did not finish" && error.why.startsWith("The disk limit is now 2048 MB"));
   });
 });
 

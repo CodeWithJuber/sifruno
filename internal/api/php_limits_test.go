@@ -178,7 +178,7 @@ func TestCustomerChangesPHPSettingsWithinTheLimits(t *testing.T) {
 		t.Fatalf("outside the range: %d %s", w.Code, w.Body.String())
 	}
 	if len(broker.sets) != 0 {
-		t.Fatalf("a refused change reached the account service: %q", broker.sets)
+		t.Fatalf("a refused change reached the Panel helper: %q", broker.sets)
 	}
 
 	// Within the limits.

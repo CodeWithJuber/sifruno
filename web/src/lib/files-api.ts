@@ -616,7 +616,7 @@ export async function compressFiles(accountId: string, path: string, names: read
   if (!names && to === path) throw fail("The .zip cannot have the name of the folder it compresses: that name is taken, and a compress never replaces one. Choose another name.", ".zip is the folder itself");
   if (names) {
     if (names.length === 0) throw fail("No file or folder is ticked. Tick at least one, or compress the folder itself from its menu.", "no names ticked");
-    if (names.length > maxCompressNames || names.reduce((sum, name) => sum + utf8Bytes(name), 0) > maxCompressNameBytes) throw fail(`More names are ticked than one compress takes (${maxCompressNames} names, or 32 KiB of names in all). Compress the folder that holds them instead, from its menu.`, "over the names bound");
+    if (names.length > maxCompressNames || names.reduce((sum, name) => sum + utf8Bytes(name), 0) > maxCompressNameBytes) throw fail(`More names are ticked than one compress takes (${maxCompressNames} names, or 32 KB of names in all). Compress the folder that holds them instead, from its menu.`, "over the names bound");
     const seen = new Set([zip]);
     for (const name of names) {
       if (checkName(name) !== undefined || seen.has(name)) throw fail("Each ticked name must be one file or folder in this folder, ticked once, and none may have the .zip's own name. Reload the folder, tick again, and give the .zip a name no ticked file has.", "ticked names outside the compress contract");
@@ -643,7 +643,7 @@ export async function copyFiles(accountId: string, path: string, names: readonly
   checkRequest("copy", accountId, [path], false);
   checkRequest("copy", accountId, [to], false);
   if (names.length === 0) throw fail("No file or folder is ticked. Tick at least one, or choose Copy from a file's or folder's menu.", "no names ticked");
-  if (names.length > maxCompressNames || names.reduce((sum, name) => sum + utf8Bytes(name), 0) > maxCompressNameBytes) throw fail(`More names are ticked than one copy takes (${maxCompressNames} names, or 32 KiB of names in all). Copy the folder that holds them instead, from its menu.`, "over the names bound");
+  if (names.length > maxCompressNames || names.reduce((sum, name) => sum + utf8Bytes(name), 0) > maxCompressNameBytes) throw fail(`More names are ticked than one copy takes (${maxCompressNames} names, or 32 KB of names in all). Copy the folder that holds them instead, from its menu.`, "over the names bound");
   const seen = new Set<string>();
   for (const name of names) {
     if (checkName(name) !== undefined || seen.has(name)) throw fail("Each ticked name must be one file or folder in this folder, ticked once. Reload the folder and tick again.", "ticked names outside the copy contract");

@@ -721,7 +721,7 @@ func TestMoveFailuresSayToMoveAgain(t *testing.T) {
 		next   string
 	}{
 		{hostaccounts.ErrUnavailable, "Open Hosting accounts (under More). If an account for shop.example.test is listed, remove it, then move the website again."},
-		{hostaccounts.ErrRecovery, "Open Hosting accounts (under More) to see the account it stopped on, and the account service's log (journalctl -u sifruno-broker) for why. Put it right, then move the website again."},
+		{hostaccounts.ErrRecovery, "Open Hosting accounts (under More) to see the account it stopped on, and the Panel helper's log (journalctl -u sifruno-broker) for why. Put it right, then move the website again."},
 		{hostaccounts.ErrInvalid, "Check the details you entered, then move the website again."},
 	} {
 		f := newMigrationFixture(t)

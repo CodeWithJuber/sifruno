@@ -42,7 +42,7 @@ func emailFileError(err error, domain string) error {
 	case errors.As(err, &failed), errors.Is(err, hostaccounts.ErrNotFound), errors.Is(err, hostaccounts.ErrRecovery), errors.Is(err, hostaccounts.ErrEmailOff), errors.Is(err, hostaccounts.ErrEmailNotHosted):
 		return emailMoveError(err, domain, false)
 	}
-	return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The account service on this server did not answer, so the panel cannot tell whether it took the file. One that is older than this panel can look like this too: restart it as root then (systemctl restart sifruno-broker).", "Check the sifruno-broker service on this server, then press Upload again. What it unpacked all the same is deleted after 24 hours.", err)
+	return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The Panel helper on this server did not answer, so the panel cannot tell whether it took the file. One that is older than this panel can look like this too: restart it as root then (systemctl restart sifruno-broker).", "Check the sifruno-broker service on this server, then press Upload again. What it unpacked all the same is deleted after 24 hours.", err)
 }
 
 // registerWebsiteMailFile takes what the other routes of the move use.
@@ -56,7 +56,7 @@ func registerWebsiteMailFile(mux *routeMux, a huma.API, o Options,
 			return none, newMigrationProblem(http.StatusUnsupportedMediaType, "The backup file did not arrive as a file upload.", emailFileAgain, "")
 		}
 		if r.ContentLength > maxArchiveUpload {
-			return none, newMigrationProblem(http.StatusRequestEntityTooLarge, "The backup file is larger than 32 GiB, the most one upload takes.", "Connect to the old server instead, with its WHM login or over SSH.", "")
+			return none, newMigrationProblem(http.StatusRequestEntityTooLarge, "The backup file is larger than 32 GB, the most one upload takes.", "Connect to the old server instead, with its WHM login or over SSH.", "")
 		}
 		extendDeadlines(w, archiveUploadWait)
 		// The website's revision is the one it has now: what is read of the
@@ -102,7 +102,7 @@ func registerWebsiteMailFile(mux *routeMux, a huma.API, o Options,
 	})
 	problem := map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{Type: "object"}}}
 	op := &huma.Operation{OperationID: "upload-website-mail-file", Method: http.MethodPost, Path: path, Summary: "Upload a cPanel backup file to bring its mailboxes",
-		Description: "The body is the backup file's own bytes (application/octet-stream: cpmove-USER.tar.gz or backup-..._USER.tar.gz) with a Content-Length of at most 32 GiB. The file is not kept. The account service unpacks the mail, the passwords' hashes and the forwarders of the website's domain, root's only, for 24 hours or until the connection is cancelled; the answer is a migration source with via mail_file, whose id the look, the mailboxes and the copy take as migration. Nothing is made here by this. Admin session with Origin and CSRF; not an API token.",
+		Description: "The body is the backup file's own bytes (application/octet-stream: cpmove-USER.tar.gz or backup-..._USER.tar.gz) with a Content-Length of at most 32 GiB. The file is not kept. The Panel helper unpacks the mail, the passwords' hashes and the forwarders of the website's domain, root's only, for 24 hours or until the connection is cancelled; the answer is a migration source with via mail_file, whose id the look, the mailboxes and the copy take as migration. Nothing is made here by this. Admin session with Origin and CSRF; not an API token.",
 		Parameters:  []*huma.Param{{Name: "account_id", In: "path", Required: true, Schema: &huma.Schema{Type: "string"}}},
 		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/octet-stream": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}},
 		Responses:   map[string]*huma.Response{"200": {Description: "The mail out of the backup file as a migration source.", Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Type: "object"}}}}}}

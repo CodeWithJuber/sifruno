@@ -28,7 +28,7 @@ type WebsiteMailCopy struct {
 	Waiting   string     `json:"waiting,omitempty" enum:"turn,connection,suspended,retry" doc:"Why nothing is copied now. turn: another website's mail is. connection: the connection to the old server has ended, or the backup file that it was from is deleted. suspended: the website is. retry: problem is in the way, and it is tried again at retry_at. Absent: it is at the first mailbox, or about to be."`
 	Problem   string     `json:"problem,omitempty" doc:"A mailbox's own problem codes, or busy, changing, no_answer, old_service or recovery."`
 	RetryAt   *time.Time `json:"retry_at,omitempty"`
-	Stopping  bool       `json:"stopping,omitempty" doc:"Stop was pressed, and the last messages are on their way. With problem, the account service has not confirmed it yet and is asked again."`
+	Stopping  bool       `json:"stopping,omitempty" doc:"Stop was pressed, and the last messages are on their way. With problem, the Panel helper has not confirmed it yet and is asked again."`
 }
 
 // WebsiteMailCopyBody names the mailboxes whose old mail is copied, over the
@@ -144,7 +144,7 @@ func registerWebsiteMailCopy(a huma.API, o Options,
 			if err != nil {
 				why, next := "The copy has stopped, but the page could not read how far it is.", "Reload the page in a minute. What was copied stays."
 				if _, on := o.MailCopies.State(id); on {
-					why, next = "The account service on this server does not answer, so it has not confirmed yet that the copy stopped. Sifruno asks it again until it does, and copies nothing more meanwhile.", "Check the sifruno-broker service on this server, then reload the page."
+					why, next = "The Panel helper on this server does not answer, so it has not confirmed yet that the copy stopped. Sifruno asks it again until it does, and copies nothing more meanwhile.", "Check the sifruno-broker service on this server, then reload the page."
 				}
 				return nil, emailMoveProblem(http.StatusServiceUnavailable, "", why, next, err)
 			}
@@ -190,7 +190,7 @@ func openConnection(ctx context.Context, migrations hostaccounts.MigrationServic
 	case errors.Is(err, hostaccounts.ErrInvalid), err == nil && m.Via != hostaccounts.ViaMailFile && (m.Via != "" && m.Via != hostaccounts.ViaWHM || m.Pinned == ""):
 		return emailMoveProblem(http.StatusUnprocessableEntity, "", "This is no confirmed connection to a cPanel server and no backup file uploaded for this website, and mail comes from one of these only.", again, err)
 	case err != nil:
-		return emailMoveProblem(http.StatusServiceUnavailable, "", "The account service on this server did not answer. Nothing was started.", emailMoveAnswer, fmt.Errorf("read the connection: %w", err))
+		return emailMoveProblem(http.StatusServiceUnavailable, "", "The Panel helper on this server did not answer. Nothing was started.", emailMoveAnswer, fmt.Errorf("read the connection: %w", err))
 	}
 	return nil
 }

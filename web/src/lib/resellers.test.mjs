@@ -66,7 +66,7 @@ test("the number is checked as the server checks it", () => {
 test("the number of websites is checked as the server checks it, and what it means is said", () => {
   for (const ok of ["0", "1", " 10 ", "64"]) assert.equal(words.checkWebsitesNumber(ok, 64), undefined, ok);
   for (const bad of ["", "65", "-1", "1.5", "ten", "1e1"]) assert.match(words.checkWebsitesNumber(bad, 64), /from 0 to 64/, bad);
-  assert.match(words.websitesHint(4, 64), /given or made; it has 4 now\. With 0 it makes none/);
+  assert.match(words.websitesHint(4, 64), /counting those you give it; it has 4 now\. With 0 it makes none/);
   assert.deepEqual(["", "0", " 3 ", "x", "65"].map(words.websitesTyped), [0, 0, 3, 0, 65]);
   // Lower than what it has is allowed, and said.
   assert.equal(words.atItsNumber(0, 4), "");
@@ -109,7 +109,7 @@ test("turning off a reseller's customer says who can turn it on again, and what 
 });
 
 test("the limit says what counts, and a customer without a website to get what comes first", () => {
-  assert.match(words.limitHint(undefined, 100, 500), /^From 1 to 100\. The people whom .* do not count here, but they and the customers all use this server's 500 logins\.$/);
+  assert.match(words.limitHint(undefined, 100, 500), /^From 1 to 100\. The server keeps at most 500 logins in all\.$/);
   assert.match(words.limitHint(3, 100, 500), /^From 1 to 100\. It has 3 now\. /);
   assert.equal(words.resellerFirst("bakery", "agency"), "agency has no website on this server. Give agency a website first, then bakery.");
 });
@@ -210,6 +210,6 @@ test("only a reseller's menu has Customers beside a customer's own pages", () =>
   // Plans sits under Customers for an admin; a reseller has none.
   assert.deepEqual(shell.sidebarActions(customers, "reseller"), []);
   assert.equal(shell.opensFor(shell.pageById("plans"), "reseller"), false);
-  assert.match(shell.pageSubtitle(customers, "reseller"), /your websites/);
+  assert.equal(customers.subtitle, "");
   assert.equal(shell.pagePlace(customers, "reseller"), undefined);
 });

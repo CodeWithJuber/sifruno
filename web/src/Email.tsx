@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, Info } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { SettingRows } from "@/components/setting-row";
+import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { panel } from "@/email/parts";
+import { linkedTo } from "@/email/parts";
 import { WebsiteEmailPanel } from "@/email/WebsiteEmailPanel";
 import { contactView, getHostContact, readRoute } from "@/lib/host-contact";
 import { emailPage, emailViewFor, hostFactsOf } from "@/lib/email-page";
@@ -40,7 +42,7 @@ function Block({ block, contact }: { block: EmailBlock; contact: ContactView }) 
         </ul>
       </div>;
     case "contact":
-      return <HostContactLines view={contact} testId="email-host" className="rounded-lg border border-border bg-card p-4 text-sm" />;
+      return <HostContactLines view={contact} testId="email-host" className="text-sm" />;
     case "link":
       return <Link to={block.to} hash={block.hash} className="inline-flex w-fit items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline" data-testid={block.testId}>
         {block.text}<ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
@@ -77,16 +79,19 @@ function Explaining({ only }: { only?: string }) {
   const page = emailPage(emailViewFor(viewer.restricted), hostFactsOf(read));
   const contact = read.state === "read" ? read.view : {};
   useHashScroll();
-  return <div className="flex min-w-0 flex-col gap-8" data-testid="email-explaining">
-    {!only && <Alert variant="info" data-testid="email-lead">
-      <Info aria-hidden="true" />
-      <AlertTitle>{page.lead.title}</AlertTitle>
-      <AlertDescription className="text-foreground">{page.lead.text}</AlertDescription>
-    </Alert>}
-    {page.sections.filter((section) => !only || section.id === only).map((section) => <section key={section.id} id={section.id} aria-labelledby={`${section.id}-heading`} className={only ? panel : "flex scroll-mt-20 flex-col gap-3"} data-testid={section.id}>
-      <h2 id={`${section.id}-heading`}>{section.heading}</h2>
-      {section.blocks.map((block, i) => <Block key={i} block={block} contact={contact} />)}
-    </section>)}
+  return <div className="flex min-w-0 flex-col gap-4" data-testid="email-explaining">
+    {!only && <div className="flex max-w-prose flex-col gap-1" data-testid="email-lead">
+      <h2>{page.lead.title}</h2>
+      <p className="text-sm">{page.lead.text}</p>
+    </div>}
+    <SettingRows>
+      {page.sections.filter((section) => !only || section.id === only).map((section) => <section key={section.id} id={section.id} aria-labelledby={`${section.id}-heading`} className="flex scroll-mt-20 flex-col gap-2 py-4" data-testid={section.id}>
+        <h2 id={`${section.id}-heading`} className="text-sm font-medium">{section.heading}</h2>
+        <Disclosure label={<>Show<span className="sr-only"> {section.heading}</span></>} open={linkedTo(section.id)} bodyClassName="gap-3 text-foreground">
+          {section.blocks.map((block, i) => <Block key={i} block={block} contact={contact} />)}
+        </Disclosure>
+      </section>)}
+    </SettingRows>
   </div>;
 }
 
@@ -142,10 +147,10 @@ export function Email({ site, onSite }: { site: string; onSite: (accountId: stri
     {!list && !sites.problem && loading}
     {list && !chosen && <Empty className="border" data-testid="email-no-website">
       <EmptyHeader>
-        <EmptyTitle>No website yet</EmptyTitle>
-        <EmptyDescription>Email belongs to a website's domain. {viewer.restricted ? "Once your host gives this login a website, its email is shown here." : "Make a website first, then open this page again."}</EmptyDescription>
+        <EmptyTitle level={2}>No website yet</EmptyTitle>
+        <EmptyDescription>Email needs a website's domain. {viewer.restricted ? "Your host has not given this login a website." : "Make a website first."}</EmptyDescription>
       </EmptyHeader>
-      {!viewer.restricted && <Link to="/websites/new" className="text-sm font-medium text-primary underline-offset-4 hover:underline">New website</Link>}
+      {!viewer.restricted && <Link to="/websites/new" className={buttonVariants()}>New website</Link>}
     </Empty>}
     {chosen && <ForWebsite key={chosen.account_id} accountId={chosen.account_id} chooser={list && list.length > 1 && <Field className="max-w-sm">
       <FieldLabel htmlFor="email-site">Website</FieldLabel>

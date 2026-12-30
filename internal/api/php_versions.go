@@ -45,7 +45,7 @@ type phpInstallOutput struct{ Body PHPInstalled }
 type PHPVersions struct {
 	Installed   []string `json:"installed" doc:"The PHP versions installed on this server now."`
 	Installable []string `json:"installable" doc:"The PHP versions this server can still install."`
-	Installing  string   `json:"installing" doc:"The PHP version an install is running for; empty when none is, or when the account service did not answer."`
+	Installing  string   `json:"installing" doc:"The PHP version an install is running for; empty when none is, or when the Panel helper did not answer."`
 }
 type phpVersionsOutput struct{ Body PHPVersions }
 
@@ -79,7 +79,7 @@ func registerPHPVersions(a huma.API, o Options) {
 		})
 
 	op := huma.Operation{OperationID: "install-php-version", Method: http.MethodPost, Path: phpInstallPath, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
-		Summary: "Install a PHP version", Description: "Installs one PHP version from the list this server can install (7.4 to 8.4), with its fixed packages, through the account service. It takes a few minutes; one install runs at a time."}
+		Summary: "Install a PHP version", Description: "Installs one PHP version from the list this server can install (7.4 to 8.4), with its fixed packages, through the Panel helper. It takes a few minutes; one install runs at a time."}
 	huma.Register(a, op, func(ctx context.Context, in *phpInstallInput) (*phpInstallOutput, error) {
 		version := in.Body.Version
 		php, ok := o.Accounts.(hostaccounts.PHPService)
@@ -105,9 +105,9 @@ func registerPHPVersions(a huma.API, o Options) {
 		case errors.Is(err, hostaccounts.ErrConflict):
 			return nil, huma.Error409Conflict("Another PHP version is being installed on this server, and one install runs at a time, so nothing was installed. Wait a few minutes, reload the page, then try again.", errors.New("account service: "+err.Error()))
 		case errors.Is(err, hostaccounts.ErrInvalid):
-			return nil, huma.Error422UnprocessableEntity("The account service refused to install PHP "+version+", so nothing was installed. Update and restart the account service, then try again.", errors.New("account service: "+err.Error()))
+			return nil, huma.Error422UnprocessableEntity("The Panel helper refused to install PHP "+version+", so nothing was installed. Update and restart the Panel helper, then try again.", errors.New("account service: "+err.Error()))
 		case err != nil:
-			return nil, huma.Error503ServiceUnavailable("The account service did not answer, so the panel cannot tell whether PHP "+version+" was installed. Reload the page in a few minutes to see the installed versions.", errors.New("account service: "+err.Error()))
+			return nil, huma.Error503ServiceUnavailable("The Panel helper did not answer, so the panel cannot tell whether PHP "+version+" was installed. Reload the page in a few minutes to see the installed versions.", errors.New("account service: "+err.Error()))
 		}
 		out := &phpInstallOutput{}
 		out.Body.Version, out.Body.Installed = res.Version, installedPHP()

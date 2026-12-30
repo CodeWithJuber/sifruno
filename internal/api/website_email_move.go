@@ -145,13 +145,13 @@ func emailMoveError(err error, domain string, bring bool) error {
 	case errors.Is(err, hostaccounts.ErrMailMoveChanged):
 		return emailMoveProblem(http.StatusConflict, emailMoveChanged, box+" is gone from the old server, or its old password cannot come along.", emailMoveAgain, err)
 	case errors.Is(err, hostaccounts.ErrMailMoveNotStarted):
-		return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the account service on this server did not answer.", emailMoveAnswer, err)
+		return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the Panel helper on this server did not answer.", emailMoveAnswer, err)
 	case errors.Is(err, hostaccounts.ErrMailMoveUnsaved):
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "This server could not write to its own disk while it made "+box+", so that one is not finished. The ones before it are here.", "Check that this server has free disk space (df -h), then bring the others again.", err)
 	case errors.Is(err, hostaccounts.ErrMailMoveStopped):
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The mail server stopped answering while it made "+box+", so that one is not finished. The ones before it are here.", "Wait a minute, then bring the others again. Mail people already have here is not touched.", err)
 	case errors.Is(err, hostaccounts.ErrWebmailData):
-		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "Webmail on this server could not remove what an earlier mailbox of this name left there, so "+box+" was not made. The ones before it are here.", "Wait a minute, then bring the others again. If it keeps failing, check the account service's log on the server (journalctl -u sifruno-broker).", err)
+		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "Webmail on this server could not remove what an earlier mailbox of this name left there, so "+box+" was not made. The ones before it are here.", "Wait a minute, then bring the others again. If it keeps failing, check the Panel helper's log on the server (journalctl -u sifruno-broker).", err)
 	case errors.Is(err, hostaccounts.ErrMailboxTaken), errors.Is(err, hostaccounts.ErrForwarderTaken):
 		what := " exists here already."
 		if errors.Is(err, hostaccounts.ErrForwarderTaken) {
@@ -170,9 +170,9 @@ func emailMoveError(err error, domain string, bring bool) error {
 		return emailMoveProblem(http.StatusConflict, "", "Email is not on for this website.", "Reload the page, turn email on, then try again.", err)
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		// The website was found, so the broker does not know the route.
-		return emailMoveProblem(http.StatusServiceUnavailable, "", "The account service on this server is older than this panel and cannot bring mailboxes yet.", "Restart it as root (systemctl restart sifruno-broker). If that does not help, update Sifruno.", err)
+		return emailMoveProblem(http.StatusServiceUnavailable, "", "The Panel helper on this server is older than this panel and cannot bring mailboxes yet.", "Restart it as root (systemctl restart sifruno-broker). If that does not help, update Sifruno.", err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return emailMoveProblem(http.StatusServiceUnavailable, "", websiteRecovery, "Check the account service's log on the server (journalctl -u sifruno-broker).", err)
+		return emailMoveProblem(http.StatusServiceUnavailable, "", websiteRecovery, "Check the Panel helper's log on the server (journalctl -u sifruno-broker).", err)
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return emailMoveProblem(http.StatusConflict, "", "The website changed after the page loaded it, or the server was busy with another change.", emailMoveReload, err)
 	case errors.Is(err, hostaccounts.ErrInvalid):
@@ -180,7 +180,7 @@ func emailMoveError(err error, domain string, bring bool) error {
 	case bring:
 		return emailMoveProblem(http.StatusServiceUnavailable, emailMoveStopped, "The server did not confirm the change, so the panel cannot tell which mailboxes were made.", "Look at the list of mailboxes, then bring the ones that are missing.", err)
 	}
-	return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the account service did not answer. Nothing was changed.", emailMoveAnswer, err)
+	return emailMoveProblem(http.StatusServiceUnavailable, "", "The mail server or the Panel helper did not answer. Nothing was changed.", emailMoveAnswer, err)
 }
 
 // oldMailAnswers are what WHM says of the mailboxes of domain, for a connection
@@ -282,7 +282,7 @@ func registerWebsiteEmailMove(mux *routeMux, a huma.API, o Options, emailSite fu
 
 	type lookOutput struct{ Body hostaccounts.MailMoveLook }
 	huma.Register(a, operation("look-website-email-move", http.MethodPost, "/look", "List the old server's mailboxes and forwarders",
-		"Reads, over an open connection to the old cPanel server or out of an uploaded backup file, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing, except that after a look at a server the mail of mailboxes which came from it, or from backup files alone, is copied from the account that has the domain there now. status: free, or unfinished (a move here did not finish it; problem says why) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. forwarding says of each forwarder of the domain and of its default address whether the same can be made here (status free), what stands in the way (status, why) and which parts the old server did not show (unread); it is missing when the account service is older than it. file is set for a backup file: the date of the newest message in it, and how many entries were left out: links that lead to no message of the same mailbox, special files, and files in folders that no mailbox can have. Make them with the routes for forwarders and the catch-all. 409 with code ended when the connection is over, and with code signed_out when it was made with the WHM login and the panel no longer has that, or WHM no longer takes it: what is here stays, and copies go on."),
+		"Reads, over an open connection to the old cPanel server or out of an uploaded backup file, the mailboxes of the website's domain, the size proposed for each here and whether its password can come along. Changes nothing, except that after a look at a server the mail of mailboxes which came from it, or from backup files alone, is copied from the account that has the domain there now. status: free, or unfinished (a move here did not finish it; problem says why) can be brought; moved, mailbox, forwarder and name (not a name this server takes) cannot. forwarding says of each forwarder of the domain and of its default address whether the same can be made here (status free), what stands in the way (status, why) and which parts the old server did not show (unread); it is missing when the Panel helper is older than it. file is set for a backup file: the date of the newest message in it, and how many entries were left out: links that lead to no message of the same mailbox, special files, and files in folders that no mailbox can have. Make them with the routes for forwarders and the catch-all. 409 with code ended when the connection is over, and with code signed_out when it was made with the WHM login and the panel no longer has that, or WHM no longer takes it: what is here stays, and copies go on."),
 		func(ctx context.Context, in *websiteEmailInput[WebsiteEmailLookBody]) (*lookOutput, error) {
 			account, service, err := find(ctx, in.AccountID, in.Body.ExpectedRevision, true)
 			if err != nil {

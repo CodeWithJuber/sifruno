@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleArrowUp, CircleCheck, ExternalLink, Info, LoaderCircle, RefreshCw, RotateCw, TriangleAlert } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
+import { SettingRow, SettingRows } from "@/components/setting-row";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -20,12 +22,11 @@ import { useShell } from "@/shell/context";
 
 const panel = "rounded-lg border border-border bg-card";
 
-const recoveryGuide = <p className="text-sm text-muted-foreground">
-  Once the update has stopped, you can manually restore a saved release as root on the server. Rollback keeps current panel and broker state by default. It does not restore websites or databases.{" "}
-  <a href="https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md#go-back-to-the-previous-release" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4">
-    Go back to the previous release<ExternalLink className="ms-1 inline size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span>
-  </a>
-</p>;
+const rollbackWords = "To go back, restore a saved release as root on the server, once the update has stopped. The panel's current records stay; websites and databases are not restored.";
+const rollbackLink = <a href="https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md#go-back-to-the-previous-release" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4">
+  Go back to the previous release<ExternalLink className="ms-1 inline size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span>
+</a>;
+const recoveryGuide = <div className="text-sm text-muted-foreground">{rollbackWords} {rollbackLink}</div>;
 
 // ---- Behaviour --------------------------------------------------------------
 
@@ -149,36 +150,27 @@ export function Updates() {
   // Just updated to the latest release: the success says both.
   const replacing = confirming === "replace";
   const justUpdated = run.kind === "succeeded" && !run.panelBehind && release.kind === "current";
+  // The state first; where there is none to tell, the installed version leads.
+  const headline = running || justUpdated ? ""
+    : release.kind === "available" ? `Sifruno ${release.tag} is ready`
+    : release.kind === "current" ? report.installed.version === release.tag ? `Sifruno ${release.tag} is the newest` : "Sifruno is up to date"
+    : "";
 
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="updates" data-release={release.kind} data-run={run.kind}>
     {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The page below shows the last answer.` }} {...wayOn} testId="updates-problem" />}
-    <section className={`${panel} flex flex-col gap-5 p-4 md:p-6`} aria-labelledby="updates-installed">
+    <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-label="Update status">
       <div className="flex flex-col gap-1">
-        <h2 id="updates-installed" data-testid="updates-installed">{installedSentence(report.installed)}</h2>
+        {headline ? <>
+          <h2 className="wrap-anywhere">{headline}</h2>
+          <div className="text-sm text-muted-foreground" data-testid="updates-installed">{installedSentence(report.installed)}.</div>
+        </> : <h2 data-testid="updates-installed">{installedSentence(report.installed)}</h2>}
         {!report.installed.release && <>
           <div className="text-sm text-muted-foreground" data-testid="updates-development">{report.installed.version === "unknown"
             ? "This server runs a build that does not say which version it is, so Sifruno cannot tell whether a release is newer or older than it."
             : "This server runs a development build, one made from source rather than a published release, so Sifruno cannot tell whether a release is newer or older than it."}</div>
-          <details className="text-sm" data-testid="updates-development-details">
-            <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-            <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">Build: {report.installed.version}{report.installed.commit ? `\nCommit: ${report.installed.commit}` : ""}</div>
-          </details>
+          <Disclosure label="Technical details" technical testId="updates-development-details">Build: {report.installed.version}{report.installed.commit ? `\nCommit: ${report.installed.commit}` : ""}</Disclosure>
         </>}
       </div>
-
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="updates-facts">
-        <dt className="text-muted-foreground">Latest release</dt>
-        <dd className="text-foreground" data-testid="updates-latest">
-          {latest?.state === "found"
-            ? <><span translate="no" className="font-medium">{latest.tag}</span> ({formatDateTime(latest.published_at ?? "", "date")}) — <a href={latest.notes_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline" data-testid="updates-notes">What's new<ExternalLink className="size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span></a></>
-            : latest?.state === "none" ? "None published yet"
-            : latest ? "Not known right now" : "Not checked by this panel"}
-        </dd>
-        {latest && <><dt className="text-muted-foreground">Checked</dt>
-          <dd className="text-foreground"><time dateTime={latest.checked_at} title={formatDateTime(latest.checked_at)}>{formatRelative(latest.checked_at)}</time></dd></>}
-        {lastRun && <><dt className="text-muted-foreground">Last update</dt>
-          <dd className="text-foreground" data-testid="updates-last-run">To <span translate="no">{lastRun.tag || "a release"}</span>, {lastRun.state === "succeeded" ? "finished" : lastRun.state === "failed" ? "failed" : "stopped"}{lastRun.finished_at ? ` ${formatDateTime(lastRun.finished_at, "auto")}` : ""}</dd></>}
-      </dl>
 
       {run.kind === "running" && <UpdateProgress tag={run.tag} startedAt={run.startedAt} silentSince={model.silentSince} gaveUp={model.gaveUp} panelChanged={model.panelChanged} onAskAgain={model.reload} />}
       {run.kind === "succeeded" && <Alert variant="success" role="status" data-testid="update-succeeded">
@@ -208,14 +200,24 @@ export function Updates() {
       {model.startProblem && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
     </section>
 
-    <details className={`${panel} p-4 text-sm md:px-6`} data-testid="updates-how">
-      <summary className="w-fit cursor-pointer font-medium text-foreground">How updates work</summary>
-      <div className="mt-3 flex flex-col gap-2 text-muted-foreground">
-        <div>Update now downloads the release from GitHub, checks it against the release's SHA-256 sums and runs its installer with the options this server was installed with.</div>
-        <div>The update runs as a service of its own, so it keeps going while the panel restarts. One update runs at a time, and the panel only installs a release newer than the one it runs. A development build is never told a release is an update; it can install the latest release as a separate choice.</div>
-        <div>What the update printed is kept in <code translate="no">{updateLogPath}</code> on the server. To update from the command line instead, see {updateDocs}.</div>
-      </div>
-    </details>
+    <SettingRows label="Releases and going back" testId="updates-facts">
+      <SettingRow level={2} title="Latest release" state={<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span data-testid="updates-latest">
+          {latest?.state === "found"
+            ? <><span translate="no" className="font-medium text-foreground">{latest.tag}</span>, {formatDateTime(latest.published_at ?? "", "date")}. <a href={latest.notes_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline" data-testid="updates-notes">What's new<ExternalLink className="size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span></a></>
+            : latest?.state === "none" ? "None published yet"
+            : latest ? "Not known right now" : "Not checked by this panel"}
+        </span>
+        {latest && <span>Checked <time dateTime={latest.checked_at} title={formatDateTime(latest.checked_at)}>{formatRelative(latest.checked_at)}</time>.</span>}
+      </div>} />
+      {lastRun && <SettingRow level={2} title="Last update" state={<span data-testid="updates-last-run">To <span translate="no">{lastRun.tag || "a release"}</span>, {lastRun.state === "succeeded" ? "finished" : lastRun.state === "failed" ? "failed" : "stopped"}{lastRun.finished_at ? ` ${formatDateTime(lastRun.finished_at, "auto")}` : ""}</span>} />}
+      <SettingRow level={2} title="Going back" state={<>{rollbackWords} {rollbackLink}</>} />
+    </SettingRows>
+
+    <Disclosure label="How updates work" testId="updates-how">
+      <p>Update now downloads the release from GitHub, checks it against its SHA-256 sums and runs its installer with the options this server was installed with. The update goes on while the panel restarts.</p>
+      <p>Only a release newer than the running one is called an update. What the update printed is in <code translate="no">{updateLogPath}</code> on the server. To update from the command line, see {updateDocs}.</p>
+    </Disclosure>
 
     <Dialog open={confirming !== null} onOpenChange={(open) => { if (!model.starting && !open) setConfirming(null); }}>
       <DialogContent className="sm:max-w-md" showCloseButton={false} initialFocus={cancelUpdate} data-testid="update-confirm">
@@ -228,6 +230,7 @@ export function Updates() {
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-foreground">
           <li>The panel restarts and may not answer for a minute or two.</li>
           <li>Websites keep running.</li>
+          <li>The release running now is kept, so you can go back to it.</li>
           <li>This page shows how the update went when the panel is back.</li>
         </ul>
         {recoveryGuide}
@@ -258,14 +261,14 @@ function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate 
     case "available":
       if (!report.can_update) return <Alert variant="info" data-testid="updates-cli-only">
         <Info aria-hidden="true" />
-        <AlertTitle>Sifruno {release.tag} is available</AlertTitle>
+        <AlertTitle>This panel cannot start the update</AlertTitle>
         <AlertDescription className="flex flex-col gap-1">
           <div>{report.run_problem ?? "This panel cannot start an update."}</div>
           <div><span className="font-medium">Next step:</span> Update from the command line on the server ({updateDocs}).</div>
         </AlertDescription>
       </Alert>;
-      return <div className="flex flex-col gap-3 border-t border-border pt-4" data-testid="updates-available">
-        <div className="text-sm text-foreground">Sifruno <span translate="no" className="font-medium">{release.tag}</span> is available. The panel restarts during the update; websites keep running.</div>
+      return <div className="flex flex-col gap-3" data-testid="updates-available">
+        <div className="text-sm text-foreground">The panel restarts during the update and may not answer for a minute or two. Websites keep running, and the release running now is kept to go back to.</div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={!canStart} onClick={onUpdate} data-testid="update-now"><CircleArrowUp aria-hidden="true" data-icon="inline-start" />Update now</Button>
           {checkAgain}
@@ -280,7 +283,7 @@ function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate 
           <div><span className="font-medium">Next step:</span> To install {release.tag} anyway, do it from the command line on the server ({updateDocs}).</div>
         </AlertDescription>
       </Alert>;
-      return <div className="flex flex-col gap-3 border-t border-border pt-4" data-testid="updates-replaceable">
+      return <div className="flex flex-col gap-3" data-testid="updates-replaceable">
         <div className="flex flex-col gap-1 text-sm text-foreground">
           <div className="font-medium">No update is offered for a development build</div>
           <div>The latest release is <span translate="no" className="font-medium">{release.tag}</span>. Sifruno cannot tell whether it is newer or older than this build, so it is not called an update.</div>
@@ -292,14 +295,10 @@ function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate 
         </div>
       </div>;
     case "current":
-      return <Alert variant="success" data-testid="updates-current">
-        <CircleCheck aria-hidden="true" />
-        <AlertTitle>Sifruno is up to date</AlertTitle>
-        <AlertDescription className="flex flex-col gap-3">
-          <div>{report.installed.version === release.tag ? `${release.tag} is the latest release.` : `This server runs ${report.installed.version}; the latest published release is ${release.tag}.`}</div>
-          <div>{checkAgain}</div>
-        </AlertDescription>
-      </Alert>;
+      return <div className="flex flex-col items-start gap-3" data-testid="updates-current">
+        {report.installed.version !== release.tag && <div className="text-sm text-foreground">This server runs {report.installed.version}; the latest published release is {release.tag}.</div>}
+        {checkAgain}
+      </div>;
     case "none":
       return <Alert variant="info" data-testid="updates-none">
         <Info aria-hidden="true" />

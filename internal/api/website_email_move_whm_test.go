@@ -118,7 +118,7 @@ func TestWebsiteEmailMoveWithoutTheWHMLogin(t *testing.T) {
 	quiet := func() {
 		t.Helper()
 		if len(f.b.asked) != 0 {
-			t.Errorf("the account service was asked: %q", f.b.asked)
+			t.Errorf("the Panel helper was asked: %q", f.b.asked)
 		}
 	}
 	f.logins.Forget(testMove) // the panel was restarted
@@ -265,7 +265,7 @@ func TestSignInToWHMAgain(t *testing.T) {
 		t.Errorf("%q %v", made, f.whm.Keys)
 	}
 	if len(f.b.asked) != 0 {
-		t.Errorf("the account service was asked: %q", f.b.asked)
+		t.Errorf("the Panel helper was asked: %q", f.b.asked)
 	}
 	if after := copies(); after != before || !strings.HasPrefix(after, "true ") || !strings.Contains(after, ", true ") {
 		t.Errorf("the copies: %s, and before %s", after, before)

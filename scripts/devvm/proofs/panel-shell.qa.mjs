@@ -103,7 +103,7 @@ try {
   await again.fill(password);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByTestId("setup-code").waitFor();
-  const secret = (await page.getByTestId("setup-secret").innerText()).replace(/\s+/g, "");
+  const secret = (await page.getByTestId("setup-secret").textContent()).replace(/\s+/g, "");
   check("setup shows a 32-character authenticator key", /^[A-Z2-7]{32}$/.test(secret));
   const link = await page.getByRole("link", { name: "Open in authenticator app" }).getAttribute("href");
   check("setup offers an authenticator-app link for this admin", link.startsWith("otpauth://totp/Sifruno:admin?") && link.includes(`secret=${secret}`));
@@ -116,7 +116,7 @@ try {
   await page.getByLabel("6-digit code from the app", { exact: true }).fill(totp(secret, used));
   await page.getByRole("button", { name: "Create admin account", exact: true }).click();
   await page.getByTestId("signed-in-as").waitFor();
-  check("setup signs the new admin in", (await page.getByTestId("signed-in-as").innerText()).includes("Signed in as admin"));
+  check("setup signs the new admin in", (await page.getByTestId("signed-in-as").textContent()).includes("Signed in as admin"));
   const status = await page.evaluate(async () => (await fetch("/api/v1/session/setup")).json());
   check("the server no longer asks for setup", status.admin_required === false);
 
@@ -150,16 +150,16 @@ try {
   await page.getByRole("heading", { name: "This server" }).waitFor();
   await page.getByTestId("get-started").waitFor();
   const shown = () => page.locator('nav[aria-label="Panel sections"] [data-slot="sidebar-menu-button"]').evaluateAll((items) => items.filter((i) => i.checkVisibility()).map((i) => i.textContent.trim()).join(","));
-  const jobs = "Home,Websites,Files,Customers,Backups,Health,Security,Settings,Updates";
-  const older = "Activity,Hosting accounts,Static sites (old),Static site backups (old)";
+  const jobs = "Home,Websites,Files,Customers,Backups,Health,Security,Settings,Updates,Activity";
+  const older = "Hosting accounts,Static sites (old),Static site backups (old)";
   const folded = await shown();
-  check("the sidebar names 9 jobs, with the older screens folded away", folded === jobs, folded);
+  check("the sidebar names 10 jobs, with the older screens folded away", folded === jobs, folded);
   await page.getByTestId("menu-more").click();
   const unfolded = await shown();
-  check("More opens the 4 older screens", unfolded === `${jobs},${older}` && (await page.getByTestId("menu-more").getAttribute("aria-expanded")) === "true", unfolded);
+  check("More opens the 3 older screens", unfolded === `${jobs},${older}` && (await page.getByTestId("menu-more").getAttribute("aria-expanded")) === "true", unfolded);
   await page.getByTestId("menu-more").click();
   check("More folds them away again", (await shown()) === jobs);
-  check("Account is at the sidebar's foot with who is signed in", await page.getByTestId("nav-account").isVisible() && (await page.getByTestId("nav-account").innerText()).includes("Signed in as admin"));
+  check("Account is at the sidebar's foot with who is signed in", await page.getByTestId("nav-account").isVisible() && (await page.getByTestId("nav-account").textContent()).includes("Signed in as admin"));
   check("no Compatibility or Platforms in menu", (await page.getByTestId("nav-evidence").count()) + (await page.getByTestId("nav-platform").count()) === 0);
   check("home has no horizontal overflow at 1440", await noOverflow(page));
   await page.screenshot({ path: join(outDir, "1440-light-home.png") });

@@ -78,6 +78,6 @@ export const oldZoneWords = (day: string) => `These are the records the old serv
 // What is wrong with a text before it is sent, or undefined.
 export function zoneTextProblem(input: string, maxBytes: number): string | undefined {
   if (input.trim() === "") return "Choose the zone file or paste its text.";
-  if (new TextEncoder().encode(input).length > maxBytes) return `This is larger than ${Math.round(maxBytes / 1024)} KiB. Paste only the records you need, in parts.`;
+  if (new TextEncoder().encode(input).length > maxBytes) return `This is larger than ${Math.round(maxBytes / 1024)} KB. Paste only the records you need, in parts.`;
   return undefined;
 }

@@ -102,7 +102,7 @@ test("every change has its words", () => {
   for (const unfinished of workings.slice(1)) {
     for (const set_up of [true, false]) {
       const name = /"([^"]+)"/.exec(c.unfinishedText(app({ unfinished, set_up })))[1];
-      assert.ok(buttons.includes(`/>${name}</`), name);
+      assert.ok(buttons.includes(`>${name}<`), name);
     }
   }
   assert.equal(c.unfinishedText(app()), "");

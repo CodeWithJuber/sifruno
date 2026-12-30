@@ -2,14 +2,18 @@ import { lazy, Suspense, useCallback, useEffect } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
+import { SectionHeader } from "@/components/section-header";
+import { SettingRow, SettingRows } from "@/components/setting-row";
 import { RetryButton } from "@/components/retry-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
+import { Meter } from "@/components/ui/meter";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ServerOverview } from "@/Dashboard";
-import { useResource, validBudget, validTrail } from "@/lib/api";
-import type { Resource } from "@/lib/api";
+import { usd, useResource, validBudget, validTrail } from "@/lib/api";
+import type { BudgetReport, Resource } from "@/lib/api";
 import { AlertsSettings } from "@/shell/Alerts";
 import { AIHelpSettings } from "@/shell/AIHelp";
 import { ActivityLog } from "@/shell/Activity";
@@ -17,7 +21,7 @@ import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
-import { SecondNameServer } from "@/shell/SecondNameServer";
+import { SecondNameServer, useSecondNameServer } from "@/shell/SecondNameServer";
 import { pageById, serverTabs } from "@/shell/pages";
 import { SettingsNav, useSectionJump } from "@/shell/SettingsNav";
 import { sectionsFor } from "@/lib/settings-sections";
@@ -25,7 +29,6 @@ import type { PageId } from "@/shell/pages";
 
 const HomeScreen = lazy(() => import("@/shell/Home").then((m) => ({ default: m.HomeScreen })));
 const Trail = lazy(() => import("@/Tools").then((m) => ({ default: m.Trail })));
-const Budget = lazy(() => import("@/Tools").then((m) => ({ default: m.Budget })));
 const Access = lazy(() => import("@/Access"));
 const Admins = lazy(() => import("@/Admins").then((m) => ({ default: m.Admins })));
 const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.ApiTokens })));
@@ -113,10 +116,12 @@ export function ServicesView() {
   const [query, setQuery] = useSearchParam("q");
   const [state, setState] = useSearchParam("state");
   const filter = state === "running" || state === "stopped" ? state : "all";
+  const nameServer = useSecondNameServer();
+  const second = <SecondNameServer reading={nameServer} />;
   return <><ServerTabs active="server" />
-    <SecondNameServer />
+    {!shell.services.data && !shell.server.data && second}
     <DataState resource={shell.services.data ? shell.services : shell.server} retry={shell.refresh}>
-      <ServerOverview report={shell.server.data} services={shell.services.data} range={shell.range} setRange={shell.setRange}
+      <ServerOverview report={shell.server.data} services={shell.services.data} second={second} range={shell.range} setRange={shell.setRange}
         query={query} setQuery={(q) => setQuery(q)} filter={filter} setFilter={(f) => setState(f, "all")} />
     </DataState>
   </>;
@@ -150,10 +155,35 @@ export function ActivityView() {
   </div>;
 }
 
-// Settings: Your business, Alerts, AI help, What customers may change, Panel address,
-// AI spending and Other settings, with the
-// list of them at the top (SettingsNav). Each section has the id its
-// address names (/settings#alerts) and a heading that can take focus.
+// "2026-12" as "December 2026" in the reader's language.
+function monthName(month: string): string {
+  const [year, number] = month.split("-").map(Number);
+  if (!year || !number) return month;
+  return new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, number - 1, 1)));
+}
+
+// AI spending: this month's limit and what of it is used, as one row.
+function Spending({ report }: { report: BudgetReport }) {
+  const used = report.spent_usd_micros + report.reserved_usd_micros;
+  return <>
+    {(report.over_cap || report.reconciliation_required) && <Alert variant="destructive">
+      <TriangleAlert aria-hidden="true" />
+      <AlertTitle>Paid AI work is stopped</AlertTitle>
+      <AlertDescription>{report.over_cap ? "This month's spending reached its limit. It starts again next month." : "The spending record needs its costs checked before more paid work runs."}</AlertDescription>
+    </Alert>}
+    <SettingRows labelledBy="ai-spending-heading">
+      <SettingRow title={monthName(report.month)} state={<div className="tabular-nums">
+        <span className="text-foreground">{usd(report.remaining_usd_micros)} left of {usd(report.cap_usd_micros)}.</span> {usd(report.spent_usd_micros)} spent, {usd(report.reserved_usd_micros)} reserved. {report.approval_required ? "An admin approves each paid task." : "Paid tasks run without approval."}
+      </div>} below={report.cap_usd_micros > 0 && <Meter aria-label="Spent and reserved" className="max-w-md" value={Math.min(used, report.cap_usd_micros)} max={report.cap_usd_micros}
+        getAriaValueText={() => `${usd(used)} spent or reserved of ${usd(report.cap_usd_micros)}`} />} />
+    </SettingRows>
+  </>;
+}
+
+// Settings: Your business, Alerts, AI help, What customers may change,
+// Terminals, Panel address, AI spending and Other settings, with the list of
+// them beside (SettingsNav). Each section has the id its address names
+// (/settings#alerts) and a heading that can take focus.
 export function SettingsView() {
   const shell = useShell();
   const budget = useResource("/api/v1/budget", validBudget, shell.revision);
@@ -162,25 +192,30 @@ export function SettingsView() {
   const sections = sectionsFor(shell.viewer.can);
   return <div className="flex min-w-0 flex-col gap-6 lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:items-start lg:gap-8">
     <SettingsNav sections={sections} current={current} />
-    <div className="flex min-w-0 flex-col gap-8">
+    <div className="flex w-full max-w-3xl min-w-0 flex-col gap-8">
       <YourBusiness />
       <AlertsSettings />
       <AIHelpSettings />
       <CustomersPhp />
       {sections.some((section) => section.id === "terminals") && <section id="terminals" aria-labelledby="terminals-heading" className="flex scroll-mt-20 flex-col gap-3" data-testid="terminals">
-        <div><h2 id="terminals-heading" tabIndex={-1} className="outline-none">Terminals on websites</h2><div className="mt-1 max-w-prose text-sm text-muted-foreground">A command line in the browser on a website's page, as that website's own Linux user and never as root. Only an admin's own sign-in can open one: no customer, no reseller and no API token.</div></div>
-        <Suspense fallback={<Skeleton className="h-9 w-full max-w-md" />}><TerminalsSwitch /></Suspense>
+        <SectionHeader id="terminals-heading" title="Terminals on websites" tabIndex={-1}>A command line on a website's page, as that website's own Linux user and never as root.</SectionHeader>
+        <SettingRows labelledBy="terminals-heading">
+          <div className="flex flex-col gap-3 py-4">
+            <Suspense fallback={<Skeleton className="h-9 w-full max-w-md" />}><TerminalsSwitch /></Suspense>
+            <Disclosure label="Who can open one">Only an admin's own sign-in: no customer, no reseller and no API token.</Disclosure>
+          </div>
+        </SettingRows>
       </section>}
       <PanelAddress />
       <section id="ai-spending" aria-labelledby="ai-spending-heading" className="flex scroll-mt-20 flex-col gap-3">
-        <div><h2 id="ai-spending-heading" tabIndex={-1} className="outline-none">AI spending</h2><div className="mt-1 max-w-prose text-sm text-muted-foreground">Only paid work recorded with <code>panelctl budget</code> counts here. AI help does not: set a limit for it with your AI service.</div></div>
-        <DataState resource={budget} retry={shell.refresh}>{budget.data && <Budget report={budget.data} />}</DataState>
+        <SectionHeader id="ai-spending-heading" title="AI spending" tabIndex={-1}>Only paid work recorded with <code>panelctl budget</code> counts here, not AI help.</SectionHeader>
+        <DataState resource={budget} retry={shell.refresh}>{budget.data && <Spending report={budget.data} />}</DataState>
       </section>
       {/* Where the other settings an admin looks for live. */}
-      <nav id="other-settings" aria-labelledby="other-settings-heading" className="flex scroll-mt-20 flex-col gap-2">
+      <nav id="other-settings" aria-labelledby="other-settings-heading" className="flex scroll-mt-20 flex-col gap-3">
         <h2 id="other-settings-heading" tabIndex={-1} className="outline-none">Other settings</h2>
-        <ul role="list" className="flex flex-col">
-          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, admins, API tokens"], ["backup-storage", "Backup storage and schedule"], ["email", "Where customers' email lives, and what this panel does for it"], ["servers", "Look at your other Sifruno servers from here"]] as const).map(([id, what]) => <li key={id} className="border-t border-border first:border-t-0">
+        <ul role="list" className="divide-y divide-border rounded-lg border border-border bg-card px-4 md:px-6">
+          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, admins, API tokens"], ["backup-storage", "Backup storage and schedule"], ["email", "Where customers' email lives, and what this panel does for it"], ["servers", "Look at your other Sifruno servers from here"]] as const).map(([id, what]) => <li key={id}>
             <Link to={pageById(id).path} className="flex items-center gap-3 py-3 text-sm hover:text-primary">
               <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span></span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />

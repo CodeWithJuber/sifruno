@@ -118,6 +118,7 @@ try {
   // setUp: through the form, from off.
   const setUp = async (kind, address, key) => {
     await page.goto(`${origin}/settings#ai-help`);
+    await page.getByTestId("change-ai-help").click();
     await page.getByTestId("ai-help-kind").selectOption(kind);
     if (address) await page.getByTestId("ai-help-address").fill(address);
     await page.getByTestId("ai-help-key").fill(key);

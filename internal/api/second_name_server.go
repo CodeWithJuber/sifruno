@@ -41,7 +41,7 @@ func registerSecondNameServer(api huma.API, server alerts.SecondNameServer) {
 				return nil, huma.Error503ServiceUnavailable("The second name server is still being compared. This page asks again by itself.")
 			}
 			if err != nil {
-				return nil, huma.Error503ServiceUnavailable("This server's websites or DNS could not be read, so the second name server was not compared. Check that the Sifruno broker and PowerDNS run, and that the second server answers quickly.")
+				return nil, huma.Error503ServiceUnavailable("This server's websites or DNS could not be read, so the second name server was not compared. Check that the Panel helper and PowerDNS run, and that the second server answers quickly.")
 			}
 			return &secondNameServerOutput{Body: SecondNameServerState{Enabled: true, Status: &status}}, nil
 		})

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { CircleAlert, RefreshCw } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { RetryButton } from "@/components/retry-button";
 import type { Retry } from "@/components/retry-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -35,10 +36,7 @@ export function ProblemAlert({ problem, retryLabel = "Try again", testId, childr
         <div>{problem.why}</div>
         {problem.next && <div><span className="font-medium">Next step:</span> {problem.next}</div>}
       </div>
-      {problem.technical && <details>
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-        <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">{problem.technical}</div>
-      </details>}
+      {problem.technical && <Disclosure label="Technical details" technical bodyClassName="bg-card">{problem.technical}</Disclosure>}
       {(onRetry || onReload || children) && <div className="flex flex-wrap gap-2">
         {onRetry && <RetryButton {...{ onRetry, retrying } as Retry}>{retryLabel}</RetryButton>}
         {onReload && <Button variant="outline" size="sm" onClick={onReload}><RefreshCw aria-hidden="true" />{retryLabel}</Button>}

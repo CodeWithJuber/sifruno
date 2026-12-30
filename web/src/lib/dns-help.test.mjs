@@ -20,16 +20,16 @@ const unknown = { state: "unknown" };
 const unread = { state: "unread" };
 const loading = { state: "loading" };
 
-const whereOne = "Set this record where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
-const whereTwo = "Set these records where you manage the domain's DNS, often at the company you registered it with. Where a record with the same type and name is already there, change it instead of adding another.";
+const whereOne = "Set this record where the domain's DNS is managed, often at the company you registered it with. If a record with the same type and name is already there, change it.";
+const whereTwo = "Set these records where the domain's DNS is managed, often at the company you registered it with. If a record with the same type and name is already there, change it.";
 // Websites are served over IPv4 only (the web server's listeners are IPv4:
 // internal/hostaccounts/web.go webServer, and why in
 // internal/olsweb/access.go checkFolderListeners), so an AAAA record for
 // the name can send visitors on IPv6 elsewhere, or nowhere. Browsers fall
 // back to IPv4, so the words say "may". The record to set is always an A
 // record, so the card says so whatever it knows of the address.
-const ipv4OnlyOne = "This server serves websites over IPv4 only, so the A record is all you need. If the name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.";
-const ipv4OnlyTwo = "This server serves websites over IPv4 only, so the A records are all you need. If either name also has an AAAA record (IPv6), remove it. Otherwise visitors on IPv6 may reach another server or fail to connect.";
+const ipv4OnlyOne = "Remove any AAAA (IPv6) record with this name: this server serves websites over IPv4 only.";
+const ipv4OnlyTwo = "Remove any AAAA (IPv6) record with these names: this server serves websites over IPv4 only.";
 // The words the card gave before, which told people to point an AAAA
 // record here, or offered one for an IPv6 address.
 const oldWords = /point it here too|AAAA for an IPv6 address|an A record \(IPv4\) with the same name|reach another server or cannot connect/;
@@ -43,8 +43,8 @@ const ipv6Customer = (host = "your host", start = "Your host") => ({ why: `${sta
 // server's own options, commands or installer.
 const serverWords = /install|--[a-z]|\bflags?\b|\boptions?\b|command|as root|on the server|whoever runs/i;
 const timing = "A change can take a few hours to reach everyone.";
-const customerEmail = { text: "Check your email first. If your domain's MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends your new email to this server, which takes it only if email is on for your website here.", link: "What to check first, on the Email page", hash: "email-dns" };
-const adminEmail = { text: "Check the domain's email first. If its MX record names the domain itself, or a name that is an alias (CNAME) of it, this change sends the domain's new email to this server, which takes it only if email is on for the website here.", link: "What to check first, on the Email page", hash: "email-dns-admin" };
+const customerEmail = { text: "Email on this domain? If its MX record names the domain itself (or a CNAME of it), new email comes to this server after this change, which takes it only if email is on for your website here.", link: "What to check first, on the Email page", hash: "email-dns" };
+const adminEmail = { text: "Email on this domain? If its MX record names the domain itself (or a CNAME of it), new email comes to this server after this change, which takes it only if email is on for the website here.", link: "What to check first, on the Email page", hash: "email-dns-admin" };
 
 test("www gets a record only when it is one of the website's own names", () => {
   assert.deepEqual(dns.recordNames("example.com"), ["example.com"]);

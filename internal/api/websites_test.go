@@ -841,7 +841,7 @@ func TestWebsitesListCarriesTheLastBackup(t *testing.T) {
 	statuses, lists := b.statuses, b.lists
 	b.bmu.Unlock()
 	if statuses != 0 || lists != 0 {
-		t.Fatalf("the list asked the account service for the backup status %d times and for the backups %d times", statuses, lists)
+		t.Fatalf("the list asked the Panel helper for the backup status %d times and for the backups %d times", statuses, lists)
 	}
 	// A backup that worked is the last one now.
 	b.backupErr = nil

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArchiveRestore, CircleAlert, CircleCheck, HardDrive, KeyRound, LoaderCircle, Pencil, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArchiveRestore, CircleAlert, CircleCheck, KeyRound, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
+import { SettingRow, SettingRows } from "@/components/setting-row";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -31,20 +32,18 @@ import type { Problem } from "@/BackupParts";
 import { resultTechnical } from "@/lib/site-backups-api";
 import { useShell } from "@/shell/context";
 
-// backup storage: where every website's backups go, shown as state first:
-// each website whose last backup failed, named, with when, why, the next
-// step and its Backups tab (absent when none failed); the storage, the
-// nightly time in the reader's own clock, the websites' last backups in one
-// line, whether the password is saved, and the last restore test as a
-// receipt, with "Test a restore now" beside it. Setting or changing the
-// storage is a dialog with the server's key as its first step. The password arrives in the answer to
-// a save, and can be shown again, until the admin confirms it is saved: the
-// dialog stays until the server has recorded that, and the page keeps the
-// password only while it is open. The same dialog opens storage that already
-// holds a lost server's backups, with the password saved for it; its
-// websites are then restored from the section under the storage
-// (OldWebsites.tsx). The copies of the server's own settings have a section
-// of their own (ServerCopy.tsx).
+// The server's Backups page. State first: how the websites' last backups
+// stand, and each website whose last one failed, named, with why, the next
+// step and its Backups tab. Then one row each for where backups go, when,
+// how long they are kept, the restore test and the server's own settings
+// (ServerCopy.tsx); getting a lost server back (OldWebsites.tsx) and how
+// backups work open on a press. Setting or changing the storage is a dialog
+// with the server's key as its first step. The password arrives in the
+// answer to a save, and can be shown again, until the admin confirms it is
+// saved: the dialog stays until the server has recorded that, and the page
+// keeps the password only while it is open. The same dialog opens storage
+// that already holds a lost server's backups, with the password saved for
+// it.
 
 interface Saved { initialized: boolean; opened?: boolean; path: string; password?: string; storage: Storage }
 
@@ -60,6 +59,7 @@ function useBackupStorage() {
   const [loadedAt, setLoadedAt] = useState<Date>();
   const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState("");
+  const [openedOld, setOpenedOld] = useState(false);
   const [password, setPassword] = useState<string>();
   const [revealing, setRevealing] = useState(false);
   const [revealProblem, setRevealProblem] = useState<Problem>();
@@ -88,6 +88,7 @@ function useBackupStorage() {
   };
   const saved = (result: Saved) => {
     setStorage(result.storage);
+    if (result.opened) setOpenedOld(true);
     setNotice(result.opened ? `The backups in ${result.path} are open. This server's own backups go there too from now on.` : result.initialized ? `Saved. Backups go to ${result.path}.` : `Saved. The backups already in ${result.path} open with this server's password.`);
     if (result.password) setPassword(result.password);
   };
@@ -95,7 +96,7 @@ function useBackupStorage() {
     setStorage(confirmed); setRevealProblem(undefined);
     setNotice("The backup password is marked as saved. The panel does not show it again.");
   };
-  return { storage, problem, loading, reload, notice, password, revealing, revealProblem, reveal, saved, passwordSaved, forgetPassword: () => setPassword(undefined), setStorage };
+  return { storage, problem, loading, reload, notice, openedOld, password, revealing, revealProblem, reveal, saved, passwordSaved, forgetPassword: () => setPassword(undefined), setStorage };
 }
 
 // A restore test started from this page: which website, whether one runs,
@@ -133,46 +134,40 @@ function useRestoreTest(onFinished: () => void, preferred: string | undefined) {
     try { await startDrill(chosen); setRunning(true); setSpoken("The restore test has started."); }
     catch (error) { setProblem(problemFrom(error, "The restore test did not start.")); }
   };
-  return { sites, chosen, choose: setPicked, running, problem, spoken, start };
+  return { sites, chosen, choose: setPicked, running, problem, dismiss: () => setProblem(undefined), spoken, start };
 }
 
 // ---- Pieces -----------------------------------------------------------------
 
-// The last restore test as a receipt: the result and when (the light shows
-// the date when it was not today), then which website and how many files
-// were compared; the server's words and ids under Technical details. It is
-// the page's one rich element.
-function RestoreReceipt({ drill, configured }: { drill: DrillRecord | null; configured: boolean }) {
-  if (!drill) return <div className="flex flex-col gap-1" data-testid="last-drill">
-    <StatusLight tone="neutral" label="No restore test yet" className="font-medium" />
-    <div className="text-sm text-muted-foreground">{configured ? "Test one website now, or wait for the weekly test." : "Set up backup storage first."}</div>
-  </div>;
+// The last restore test: the result and when (the light shows the date when
+// it was not today), then which website and how many files were compared;
+// the server's words and ids under Technical details.
+function RestoreReceipt({ drill }: { drill: DrillRecord | null }) {
+  if (!drill) return <div data-testid="last-drill">None yet. One runs each week.</div>;
   const technical = resultTechnical(drill);
-  return <div className="flex flex-col gap-3" data-testid="last-drill" data-passed={String(drill.passed)}>
-    <div className="flex min-w-0 flex-col gap-1">
-      <StatusLight tone={drill.passed ? "success" : "danger"} label={drill.passed ? "Passed" : "Failed"} at={drill.checked_at} className="font-medium" />
-      <div className="text-sm text-muted-foreground"><bdi translate="no" className="wrap-anywhere">{drill.domain || "A website"}</bdi> · {formatNumber(drill.files)} files compared</div>
-    </div>
-    {!drill.passed && <div className="text-sm text-foreground">{drill.message}</div>}
+  return <div className="flex flex-col gap-1" data-testid="last-drill" data-passed={String(drill.passed)}>
+    <StatusLight tone={drill.passed ? "success" : "danger"} label={drill.passed ? "Passed" : "Failed"} at={drill.checked_at} />
+    <div><bdi translate="no" className="wrap-anywhere">{drill.domain || "A website"}</bdi> · {formatNumber(drill.files)} files compared</div>
+    {!drill.passed && <div className="text-foreground">{drill.message}</div>}
     {technical && <TechnicalDetails>{drill.passed ? `${drill.message}\n` : ""}{technical}</TechnicalDetails>}
   </div>;
 }
 
-// Each website whose last backup failed, first on the page: when and what
+// Each website whose last backup failed, under the state line: when and what
 // ran it, why in plain words, the next step, Technical details, and its
 // Backups tab, where it can be backed up again. Absent when none failed.
 function FailedBackups({ items }: { items: FailedBackup[] }) {
   if (items.length === 0) return null;
-  return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="failed-backups-heading" data-testid="failed-backups">
-    <h2 id="failed-backups-heading" className="flex items-center gap-2 px-4 pt-4 pb-3 md:px-6"><CircleAlert className="size-5 shrink-0 text-destructive" aria-hidden="true" />{failedHeading(items.length)}</h2>
-    <ul role="list" className="border-t border-border">
-      {items.map((item) => <li key={item.accountId} className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-border px-4 py-4 first:border-t-0 md:px-6" data-testid="failed-backup" data-account-id={item.accountId}>
+  return <section className="min-w-0 border-t border-border" aria-labelledby="failed-backups-heading" data-testid="failed-backups">
+    <h2 id="failed-backups-heading" className="sr-only">{failedHeading(items.length)}</h2>
+    <ul role="list" className="divide-y divide-border">
+      {items.map((item) => <li key={item.accountId} className="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 py-4 md:px-6" data-testid="failed-backup" data-account-id={item.accountId}>
         <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1 text-sm">
           <h3 className="font-medium wrap-anywhere text-foreground"><span className="sr-only">Problem: </span><bdi translate="no">{item.domain}</bdi></h3>
           <div className="text-muted-foreground" data-testid="failed-backup-when">{item.when}</div>
           <div className="text-foreground" data-testid="failed-backup-why">{item.why}</div>
           <div className="text-foreground" data-testid="failed-backup-next"><span className="font-medium">Next step:</span> {item.next}</div>
-          {item.technical && <div className="pt-1"><TechnicalDetails>{item.technical}</TechnicalDetails></div>}
+          {item.technical && <TechnicalDetails>{item.technical}</TechnicalDetails>}
         </div>
         <Link to="/websites/sites/$accountId/backups" params={{ accountId: item.accountId }} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="failed-backup-open">
           Open its Backups tab<span className="sr-only">: {item.domain}</span>
@@ -201,20 +196,19 @@ function NamedWebsites({ line, className, testId }: { line: NamedLine; className
   </span>;
 }
 
-// The websites' last backups in one line of the storage's facts, and the
+// The page's state line: how the websites' last backups stand, and the
 // websites not backed up for over two days or not yet, named, each a link
 // to its Backups tab; then those waiting for a check, each a link to its
 // Settings tab. Until a nightly backup has finished with backup storage
-// set up, when the next one starts (nightlyAt, as the Schedule says it).
+// set up, when the next one starts (nightlyAt, as the When row says it).
 function LastBackupsFact({ status, nightlyAt }: { status: BackupStatus; nightlyAt: string }) {
-  return <><dt className="text-muted-foreground">Last backups</dt>
-    <dd className="flex min-w-0 flex-col gap-1" data-testid="last-backups" data-tone={status.tone}>
-      <StatusLight tone={status.tone} label={status.line} />
-      {status.noNightlyYet && status.waiting > 0 && <span className="text-muted-foreground" data-testid="last-backups-first-nightly">{firstNightlyNote(nightlyAt)}</span>}
-      {status.old.length > 0 && <NamedWebsites line={oldParts(status.old)} className="text-foreground" testId="last-backups-old" />}
-      {status.never.length > 0 && <NamedWebsites line={neverParts(status.never)} className="text-foreground" testId="last-backups-never" />}
-      {status.check.length > 0 && <NamedWebsites line={checkParts(status.check)} className="text-foreground" testId="last-backups-check" />}
-    </dd></>;
+  return <div className="flex min-w-0 flex-col gap-2 p-4 text-sm md:px-6" data-testid="last-backups" data-tone={status.tone}>
+    <StatusLight tone={status.tone} label={status.line} className="text-base font-medium" />
+    {status.noNightlyYet && status.waiting > 0 && <span className="text-muted-foreground" data-testid="last-backups-first-nightly">{firstNightlyNote(nightlyAt)}</span>}
+    {status.old.length > 0 && <NamedWebsites line={oldParts(status.old)} className="text-foreground" testId="last-backups-old" />}
+    {status.never.length > 0 && <NamedWebsites line={neverParts(status.never)} className="text-foreground" testId="last-backups-never" />}
+    {status.check.length > 0 && <NamedWebsites line={checkParts(status.check)} className="text-foreground" testId="last-backups-check" />}
+  </div>;
 }
 
 function FieldProblem({ id, message }: { id: string; message?: string }) {
@@ -298,20 +292,18 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
   return <form method="post" noValidate aria-labelledby="backup-target-heading" onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid="backup-target-form">
     <DialogHeader>
       <DialogTitle id="backup-target-heading">{opening ? "Open old backups" : storage.configured ? "Change backup storage" : "Set up backup storage"}</DialogTitle>
-      <DialogDescription className="text-start">{opening ? "The storage where a lost server kept its backups, and the backup password you saved then." : "An SSH server other than this one, so the backups outlive it."}</DialogDescription>
+      <DialogDescription className="text-start">{opening ? "The server a lost server backed up to, and the password you saved then." : "Another server you can reach over SSH, not this one."}</DialogDescription>
     </DialogHeader>
     <section className="flex flex-col gap-2" aria-labelledby="backup-key-heading">
       <h3 id="backup-key-heading" className="flex items-center gap-2 text-sm font-medium"><KeyRound className="size-4" aria-hidden="true" />1. Add this key on the storage server</h3>
       <pre dir="ltr" translate="no" className="max-w-full overflow-x-auto rounded-lg border border-border bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all text-foreground" data-testid="backup-public-key"><code id="backup-public-key">{storage.public_key}</code></pre>
       <div className="flex flex-wrap items-center gap-2"><CopyButton text={storage.public_key} label="Copy key" testId="copy-public-key" /></div>
-      <details className="text-sm">
-        <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Where the key goes</summary>
-        <div className="mt-2 text-muted-foreground">In the backup user's <code translate="no">~/.ssh/authorized_keys</code>, or in <code translate="no">/etc/sifruno/ssh/authorized_keys/USER</code> on another Sifruno server.</div>
-      </details>
+      <Disclosure label="Where the key goes">
+        <div className="wrap-anywhere">In the backup user's <code translate="no">~/.ssh/authorized_keys</code>. On another Sifruno server: <code translate="no">/etc/sifruno/ssh/authorized_keys/USER</code>.</div>
+      </Disclosure>
     </section>
     <FieldGroup className="gap-4">
-      <h3 className="text-sm font-medium">{opening ? "2. Where the old backups are" : "2. Where the backups go"}</h3>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
+      <h3 className="text-sm font-medium">{opening ? "2. Where the old backups are" : "2. Where backups go"}</h3>
         <Field data-invalid={errors.host ? true : undefined}>
           <FieldLabel htmlFor="backup-target-host">Storage server</FieldLabel>
           <Input {...bind("host")} {...identifier} type="text" inputMode="url" enterKeyHint="next" placeholder="backup.example.com…" value={values.host} onChange={(e) => set("host", e.target.value)} />
@@ -320,12 +312,10 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
         </Field>
         <Field data-invalid={errors.port ? true : undefined}>
           <FieldLabel htmlFor="backup-target-port">SSH port</FieldLabel>
-          <Input {...bind("port")} {...identifier} type="text" inputMode="numeric" enterKeyHint="next" value={values.port} onChange={(e) => set("port", e.target.value)} />
+          <Input {...bind("port")} {...identifier} type="text" inputMode="numeric" enterKeyHint="next" className="max-w-28" value={values.port} onChange={(e) => set("port", e.target.value)} />
           <FieldDescription id="backup-target-port-hint" className="sr-only">Usually 22.</FieldDescription>
           <FieldProblem id="backup-target-port-error" message={errors.port} />
         </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
         <Field data-invalid={errors.user ? true : undefined}>
           <FieldLabel htmlFor="backup-target-user">User</FieldLabel>
           <Input {...bind("user")} {...identifier} type="text" enterKeyHint="next" value={values.user} onChange={(e) => set("user", e.target.value)} />
@@ -338,35 +328,34 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
           <FieldDescription id="backup-target-path-hint" className="sr-only">{opening ? "The folder the old server kept its backups in." : "An empty folder, or the one this server's backups are in."}</FieldDescription>
           <FieldProblem id="backup-target-path-error" message={errors.path} />
         </Field>
-      </div>
       <Field data-invalid={errors.known_hosts ? true : undefined}>
         <FieldLabel htmlFor="backup-target-known_hosts">Host key</FieldLabel>
-        <FieldDescription id="backup-target-known_hosts-hint" className="text-start">Paste what <code className="text-foreground" translate="no">{keyscan}</code> prints on a trusted machine.</FieldDescription>
+        <FieldDescription id="backup-target-known_hosts-hint" className="text-start">Paste what <code className="text-foreground wrap-anywhere" translate="no">{keyscan}</code> prints on a computer you trust.</FieldDescription>
         <Textarea {...bind("known_hosts")} {...identifier} rows={3} maxLength={3500} dir="ltr" className="font-mono text-xs"
           value={values.known_hosts} onChange={(e) => set("known_hosts", e.target.value)} />
         <FieldProblem id="backup-target-known_hosts-error" message={errors.known_hosts} />
       </Field>
     </FieldGroup>
     {opening && <FieldGroup className="gap-4">
-      <h3 className="text-sm font-medium">3. The backup password</h3>
       <Field data-invalid={passwordError ? true : undefined}>
-        <FieldLabel htmlFor="backup-open-password">Saved backup password</FieldLabel>
+        <FieldLabel htmlFor="backup-open-password">3. The saved backup password</FieldLabel>
         <Input ref={passwordRef} id="backup-open-password" {...identifier} type="password" translate="no" dir="ltr" className="font-mono" required enterKeyHint="done" value={password}
           aria-invalid={passwordError ? true : undefined} aria-describedby={passwordError ? "backup-open-password-hint backup-open-password-error" : "backup-open-password-hint"}
           onChange={(e) => { onDirty(); setPassword(e.target.value); if (passwordError) setPasswordError(checkBackupPassword(e.target.value.trim())); }} data-testid="backup-open-password" />
-        <FieldDescription id="backup-open-password-hint" className="text-start">The one the old server's Backups page asked you to save. The panel checks it before it changes anything.</FieldDescription>
+        <FieldDescription id="backup-open-password-hint" className="text-start">The one the lost server's Backups page asked you to save.</FieldDescription>
         <FieldProblem id="backup-open-password-error" message={passwordError} />
       </Field>
       {replacing && <Field data-invalid={replaceError ? true : undefined}>
         <label className="flex items-start gap-2 text-sm">
           <Checkbox id="backup-open-replace" className="translate-y-0.5" checked={replace} onCheckedChange={(checked) => { onDirty(); setReplace(checked); if (checked) setReplaceError(undefined); }} aria-describedby={replaceError ? "backup-open-replace-error" : undefined} data-testid="backup-open-replace" />
-          <span className="min-w-0 wrap-anywhere">Use it in place of <code translate="no">{storage.target?.host}:{storage.target?.path}</code>. The backups there stay, and only its own saved password opens them.</span>
+          <span className="min-w-0 wrap-anywhere">Use it in place of <code translate="no">{storage.target?.host}:{storage.target?.path}</code>. The backups there stay, and only their own password opens them.</span>
         </label>
         <FieldProblem id="backup-open-replace-error" message={replaceError} />
       </Field>}
     </FieldGroup>}
+    {!opening && !storage.password_saved && <div className="text-sm text-foreground">You get a backup password to keep. Without it, no other server can open the backups.</div>}
     {problem && <ProblemAlert problem={problem} testId="backup-target-problem" />}
-    <span className="text-sm text-muted-foreground" role="status">{busy ? "Signing in to the storage server and opening the folder… This can take 3 minutes." : ""}</span>
+    <span className="text-sm text-muted-foreground empty:-mt-4" role="status">{busy ? "Checking the storage… This can take 3 minutes." : ""}</span>
     <DialogFooter>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
       <Button type="submit" disabled={busy} data-testid="save-backup-target">
@@ -395,7 +384,7 @@ function PasswordDialog({ password, onConfirmed, onClosed }: { password: string;
     <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="password-dialog" initialFocus={() => document.getElementById("backup-password-value") ?? true}>
       <DialogHeader>
         <DialogTitle className="leading-snug">Save the backup password</DialogTitle>
-        <DialogDescription className="text-start">Without it, the backups cannot be restored on another server.</DialogDescription>
+        <DialogDescription className="text-start">Without it, the backups cannot be opened on another server.</DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2">
         <Label htmlFor="backup-password-value">Backup password</Label>
@@ -404,7 +393,7 @@ function PasswordDialog({ password, onConfirmed, onClosed }: { password: string;
       </div>
       <Alert variant="warning">
         <TriangleAlert aria-hidden="true" />
-        <AlertDescription>Keep it in a password manager, away from this server. With it and the folder, anyone can read the backups.</AlertDescription>
+        <AlertDescription>Keep it in a password manager, not on this server. With it and the folder, anyone can read the backups.</AlertDescription>
       </Alert>
       <label className="flex items-start gap-2 text-sm">
         <Checkbox className="translate-y-0.5" checked={saved} onCheckedChange={(checked) => setSaved(checked)} data-testid="password-saved" />
@@ -431,11 +420,13 @@ export function BackupStorage() {
   const [opening, setOpening] = useState(false);
   const [formDirty, setFormDirty] = useState(false);
   const [formRound, setFormRound] = useState(0);
+  const [testOpen, setTestOpen] = useState(false);
+  const testShown = testOpen || test.running || Boolean(test.problem);
   useLeaveGuard(formOpen && formDirty, "Leave this page? What you typed about the backup storage is not saved.");
   const noticeRef = useRef<HTMLDivElement>(null);
   const openForm = (old: boolean) => { setOpening(old); setFormDirty(false); setFormRound((value) => value + 1); setFormOpen(true); };
 
-  if (!storage) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage">
+  if (!storage) return <div className="flex w-full flex-col gap-4" data-testid="backup-storage">
     {problem
       ? <ProblemAlert problem={problem} onRetry={model.reload} retrying={model.loading} testId="backup-storage-problem" />
       : loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the backup storage settings…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-24 w-full" /></div>}
@@ -446,14 +437,14 @@ export function BackupStorage() {
   const nightly = nightlyInstant(storage.nightly_at, storage.timezone);
   const nightlyAt = nightly ? `${formatDateTime(new Date(nightly), "time")}, your time` : `${storage.nightly_at}, ${storage.timezone || "server time"}`;
   const nightlyText = `Every night at ${nightlyAt}`;
-  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage" data-configured={String(storage.configured)}>
+  return <div className="flex w-full flex-col gap-4" data-testid="backup-storage" data-configured={String(storage.configured)}>
     {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The settings below are from the last successful read.` }} onRetry={model.reload} retrying={model.loading} testId="backup-storage-problem" />}
     {!storage.ready && <Alert variant="destructive" data-testid="restic-not-ready">
       <CircleAlert aria-hidden="true" />
       <AlertTitle>No backup can run on this server yet</AlertTitle>
       <AlertDescription className="flex flex-col gap-1">
         <div>The backup program is missing, or is not the version the panel needs.</div>
-        <div><span className="font-medium">Next step:</span> Run the installer again; it installs the version the panel needs. Then reload this page.</div>
+        <div><span className="font-medium">Next step:</span> Run the installer again, then reload this page.</div>
         <TechnicalDetails>restic is missing or is not the expected version; the installer installs restic 0.20.0</TechnicalDetails>
       </AlertDescription>
     </Alert>}
@@ -462,68 +453,64 @@ export function BackupStorage() {
       <AlertTitle className="wrap-anywhere">{notice}</AlertTitle>
     </Alert>}
     {last?.unread && <ProblemAlert problem={{ ...last.unread, status: 0 }} onRetry={model.reload} retrying={model.loading} testId="last-backups-problem" />}
-    {last && <FailedBackups items={last.failed} />}
-    <div className="grid items-start gap-4 lg:grid-cols-2">
-      <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="backup-storage-heading">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="backup-storage-heading" className="flex items-center gap-2"><HardDrive className="size-5 text-muted-foreground" aria-hidden="true" />Storage</h2>
-          {storage.configured
-            ? <Button variant="outline" onClick={() => openForm(false)} data-testid="change-storage"><Pencil aria-hidden="true" data-icon="inline-start" />Change</Button>
-            : <Button onClick={() => openForm(false)} disabled={!storage.ready} data-testid="set-up-storage">Set up backup storage</Button>}
-        </div>
-        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="backup-facts">
-          <dt className="text-muted-foreground">Goes to</dt>
-          <dd className="wrap-anywhere text-foreground" data-testid="backup-target">{target ? <code translate="no">{target.user}@{target.host}:{target.port}{target.path}</code> : <span className="text-muted-foreground">Not set up yet</span>}</dd>
-          {storage.configured && <><dt className="text-muted-foreground">Schedule</dt>
-            <dd className="text-foreground" data-testid="backup-schedule">{nightlyText}</dd>
-            <dt className="text-muted-foreground">Kept</dt>
-            <dd className="text-foreground">{retention}</dd></>}
-          {last && <LastBackupsFact status={last} nightlyAt={nightlyAt} />}
-          {storage.configured && <><dt className="text-muted-foreground">Password</dt>
-            <dd className="text-foreground">{storage.password_saved ? <Badge variant="success"><ShieldCheck aria-hidden="true" data-icon="inline-start" />Saved</Badge> : <Badge variant="warning">Not saved yet</Badge>}</dd></>}
-        </dl>
-        {storage.configured && !storage.password_saved && !password && <div className="flex flex-col items-start gap-2" data-testid="password-not-saved">
-          <div className="text-sm text-foreground">Save the password away from this server. Without it, no other server can restore the backups.</div>
-          <Button type="button" variant="outline" disabled={model.revealing} focusableWhenDisabled onClick={() => void model.reveal()} data-testid="show-password">
-            {model.revealing ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <KeyRound aria-hidden="true" data-icon="inline-start" />}{model.revealing ? "Getting the password…" : "Show the password"}
-          </Button>
-        </div>}
-        {model.revealProblem && <ProblemAlert problem={model.revealProblem} onRetry={model.reveal} retrying={model.revealing} testId="show-password-problem" />}
-        {storage.configured && <PruneSummary prune={storage.last_prune} timezone={storage.timezone} />}
-      </section>
+    {storage.configured && !storage.password_saved && !password && <Alert variant="warning" data-testid="password-not-saved">
+      <TriangleAlert aria-hidden="true" />
+      <AlertTitle>Save the backup password</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-2">
+        <div>Keep it away from this server. Without it, no other server can open the backups.</div>
+        <Button type="button" variant="outline" disabled={model.revealing} focusableWhenDisabled onClick={() => void model.reveal()} data-testid="show-password">
+          {model.revealing ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <KeyRound aria-hidden="true" data-icon="inline-start" />}{model.revealing ? "Getting the password…" : "Show the password"}
+        </Button>
+      </AlertDescription>
+    </Alert>}
+    {model.revealProblem && <ProblemAlert problem={model.revealProblem} onRetry={model.reveal} retrying={model.revealing} testId="show-password-problem" />}
 
-      <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="restore-test-heading" data-testid="restore-test">
-        <h2 id="restore-test-heading">Last restore test</h2>
-        <RestoreReceipt drill={storage.last_drill} configured={storage.configured} />
-        {storage.configured && <div className="flex flex-col gap-2 border-t border-border pt-4">
-          <Label htmlFor="restore-test-site">Test a restore of</Label>
+    <section className={`${panel} min-w-0 overflow-hidden`} aria-label="How backups stand">
+      {!storage.configured
+        ? <div className="flex flex-col items-start gap-3 p-4 md:px-6">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-base font-medium"><StatusLight tone="danger" label="Nothing is backed up" className="text-base" /></h2>
+            <div className="text-sm text-muted-foreground">You need another server that this one can reach over SSH.</div>
+          </div>
+          <Button onClick={() => openForm(false)} disabled={!storage.ready} data-testid="set-up-storage">Set up backup storage</Button>
+        </div>
+        : last ? <LastBackupsFact status={last} nightlyAt={nightlyAt} />
+          : <div className="p-4 md:px-6"><StatusLight tone="neutral" label="Backup storage is set up" className="text-base font-medium" /></div>}
+      {last && <FailedBackups items={last.failed} />}
+    </section>
+
+    {storage.configured && <SettingRows label="Backup settings" testId="backup-facts">
+      <SettingRow level={2} title="Where backups go" state={<span data-testid="backup-target">{target && <code translate="no">{target.user}@{target.host}:{target.port}{target.path}</code>}</span>}>
+        <Button variant="outline" size="sm" onClick={() => openForm(false)} data-testid="change-storage">Change<span className="sr-only"> where backups go</span></Button>
+      </SettingRow>
+      <SettingRow level={2} title="When" state={<span data-testid="backup-schedule">{nightlyText}</span>} />
+      <SettingRow level={2} title="How long they are kept" state={<><div>{retention[0].toUpperCase()}{retention.slice(1)}</div><PruneSummary prune={storage.last_prune} timezone={storage.timezone} /></>} />
+      <SettingRow level={2} title="Restore test" testId="restore-test" state={<RestoreReceipt drill={storage.last_drill} />}
+        below={testShown && <div className="flex flex-col gap-2">
+          <Label htmlFor="restore-test-site">Website to test</Label>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <NativeSelect id="restore-test-site" className="w-full min-w-0 sm:flex-1" value={test.chosen} disabled={test.running || test.sites.length === 0} onChange={(event) => test.choose(event.target.value)} data-testid="restore-test-site">
+            <NativeSelect id="restore-test-site" className="w-full min-w-0 sm:max-w-sm" value={test.chosen} disabled={test.running || test.sites.length === 0} onChange={(event) => test.choose(event.target.value)} data-testid="restore-test-site">
               {test.sites.map((site) => <NativeSelectOption key={site.account_id} value={site.account_id}>{site.domain}</NativeSelectOption>)}
             </NativeSelect>
             <Button type="button" disabled={test.running || !test.chosen} onClick={() => void test.start()} data-testid="restore-test-start">
-              {test.running ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <ShieldCheck aria-hidden="true" data-icon="inline-start" />}{test.running ? "Testing…" : "Test a restore now"}
+              {test.running ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <ShieldCheck aria-hidden="true" data-icon="inline-start" />}{test.running ? "Testing…" : "Test now"}
             </Button>
           </div>
-          <div className="text-xs text-muted-foreground">Restores the newest backup into a private folder. The live website is not touched.</div>
-          <span role="status" className="sr-only">{test.spoken}</span>
+          <div className="text-sm text-muted-foreground">The live website is not touched.</div>
           {test.problem && <ProblemAlert problem={test.problem} testId="restore-test-problem" />}
-        </div>}
-      </section>
-    </div>
+        </div>}>
+        <Button type="button" variant="outline" size="sm" aria-expanded={testShown} disabled={test.running} focusableWhenDisabled onClick={() => { if (testShown) test.dismiss(); setTestOpen(!testShown); }} data-testid="restore-test-open">Test a restore…</Button>
+        <span role="status" className="sr-only">{test.spoken}</span>
+      </SettingRow>
+      <ServerCopy storage={storage} onStorage={model.setStorage} />
+    </SettingRows>}
 
-    <ServerCopy storage={storage} onStorage={model.setStorage} />
+    <OldWebsites configured={storage.configured} round={formRound} open={model.openedOld} openButton={<Button type="button" variant="outline" disabled={!storage.ready} onClick={() => openForm(true)} data-testid="open-old-backups"><ArchiveRestore aria-hidden="true" data-icon="inline-start" />Open old backups</Button>} />
 
-    <OldWebsites configured={storage.configured} round={formRound} openButton={<Button type="button" variant="outline" disabled={!storage.ready} onClick={() => openForm(true)} data-testid="open-old-backups"><ArchiveRestore aria-hidden="true" data-icon="inline-start" />Open old backups</Button>} />
-
-    <details className={`${panel} p-4 text-sm md:px-6`} data-testid="backup-how">
-      <summary className="w-fit cursor-pointer font-medium text-foreground">How backups work</summary>
-      <div className="mt-3 flex flex-col gap-2 text-muted-foreground">
-        <div>Every night the panel copies its own settings, then each website's files and databases, to the backup storage, encrypted with a password only this server holds.</div>
-        <div>The storage must be another server you can reach over SSH, such as a storage box or a second Sifruno server, so the backups survive if this one fails.</div>
-        <div>Each week the panel restores one website's newest backup into a private folder and compares it with its file list. Older backups are then removed; what stays is {retention}.</div>
-      </div>
-    </details>
+    <Disclosure label="How backups work" testId="backup-how">
+      <div>Each night the server's own settings, then each website's files and databases, are copied to the backup storage, encrypted.</div>
+      <div>Each week one website's newest backup is restored into a private folder and checked. Old backups are then removed.</div>
+    </Disclosure>
 
     <Dialog open={formOpen} disablePointerDismissal onOpenChange={(next) => { if (!next) setFormOpen(false); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-xl" data-testid="backup-storage-dialog">

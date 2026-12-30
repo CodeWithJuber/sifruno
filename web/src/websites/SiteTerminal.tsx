@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { CircleStop, ClipboardPaste, Copy, Info, SquareTerminal, TriangleAlert } from "lucide-react";
+import { CircleStop, ClipboardPaste, Copy, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -50,43 +51,38 @@ export function SiteTerminal({ site }: { site: Website }) {
     if (!active || active === document.body || active.id === "panel-main" || boxRef.current?.contains(active)) openRef.current?.focus();
   }, [end]);
 
-  return <section className={`${panel} flex flex-col gap-4 p-4 md:p-5`} aria-labelledby="site-terminal-heading" data-testid="site-terminal" data-phase={open ? "open" : end ? "ended" : "closed"}>
+  return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="site-terminal-heading" data-testid="site-terminal" data-phase={open ? "open" : end ? "ended" : "closed"}>
     <div className="flex flex-col gap-1">
       <h2 id="site-terminal-heading" tabIndex={-1} className="outline-none">Terminal</h2>
-      <div className="max-w-prose text-sm text-muted-foreground">A command line as this website's own user, <code translate="no">{site.username}</code>, in its files. It can do what the website can do, and nothing else on this server.</div>
+      <div className="text-sm text-muted-foreground">A command line in this website's files, as its user <code translate="no">{site.username}</code>.</div>
     </div>
     {problem && !data && <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="site-terminal-problem" />}
     {!data && !problem && <div role="status" aria-label="Loading whether terminals are turned on…"><Skeleton className="h-9 w-40" /></div>}
-    {data && !data.on && visit === 0 && <Alert variant="info" data-testid="site-terminal-off">
-      <Info aria-hidden="true" />
-      <AlertTitle>Terminals are turned off</AlertTitle>
-      <AlertDescription>
-        <div className="text-foreground">They are off on every server until an admin turns them on. {viewer.can(saveRoute) && <Link to="/settings" hash={terminalsSection} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="site-terminal-settings">Turn them on in Settings</Link>}</div>
-      </AlertDescription>
-    </Alert>}
+    {data && !data.on && visit === 0 && <div className="text-sm text-foreground" data-testid="site-terminal-off">
+      Terminals are turned off on this server. {viewer.can(saveRoute) ? <Link to="/settings" hash={terminalsSection} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="site-terminal-settings">Turn them on in Settings</Link> : "An admin can turn them on."}
+    </div>}
     {data && (data.on || visit > 0) && <>
       <p className="flex max-w-prose items-start gap-2 text-sm text-foreground" data-testid="site-terminal-warning">
         <TriangleAlert className="size-4 translate-y-0.5 text-warning" aria-hidden="true" />
-        <span>The website's own programs can see what is typed here, so never type a password of this server in it.</span>
+        <span>Never type a password of this server here: the website's own programs can see what you type.</span>
       </p>
-      {!running && !open && <Alert variant="info" data-testid="site-terminal-suspended">
-        <Info aria-hidden="true" />
-        <AlertTitle>{site.state === "suspended" ? "This website is suspended" : "This website is not running"}</AlertTitle>
-        <AlertDescription><div className="text-foreground">{site.state === "suspended" ? "Nothing runs as its user until you resume it, on its Settings tab." : "Its hosting account needs a check first. The Overview tab says what is wrong."}</div></AlertDescription>
-      </Alert>}
+      {!running && !open && <div className="text-sm text-foreground" data-testid="site-terminal-suspended">{site.state === "suspended" ? "This website is suspended. Resume it on its Settings tab to open a terminal." : "This website is not running. The Overview tab says what is wrong."}</div>}
       {visit > 0 && (!end || end.shown) && <div ref={boxRef}><OpenTerminal key={visit} site={site} onEnd={ended} /></div>}
       {end && (end.problem
         ? <ProblemAlert problem={end.problem} testId="site-terminal-failed" />
-        : <Alert variant="info" role="status" data-testid="site-terminal-ended">
-          <CircleStop aria-hidden="true" />
-          <AlertTitle>This terminal has ended</AlertTitle>
-          <AlertDescription><div className="text-foreground" data-testid="site-terminal-ended-why">{end.words}</div></AlertDescription>
-        </Alert>)}
+        : <div className="flex items-start gap-2 text-sm text-foreground" role="status" data-testid="site-terminal-ended">
+          <CircleStop className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" aria-hidden="true" />
+          <span><span className="font-medium">This terminal has ended.</span> <span data-testid="site-terminal-ended-why">{end.words}</span></span>
+        </div>)}
       {!open && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button ref={openRef} onClick={start} disabled={!running} aria-describedby="site-terminal-rules" data-testid="site-terminal-open"><SquareTerminal data-icon="inline-start" aria-hidden="true" />{end?.shown ? "Open again" : "Open terminal"}</Button>
       </div>}
-      <p id="site-terminal-rules" className="max-w-prose text-sm text-muted-foreground">A terminal ends, with everything that runs in it, when you leave this page or press no key for 15 minutes. Activity shows who opened one and when, never what was typed.</p>
+      <p id="site-terminal-rules" className="max-w-prose text-sm text-muted-foreground">It ends, with everything running in it, when you leave this page or press no key for 15 minutes.</p>
     </>}
+    <Disclosure label="How this works">
+      <span>It can do what the website can do, and nothing else on this server.</span>
+      <span>Activity shows who opened a terminal and when, never what was typed.</span>
+    </Disclosure>
   </section>;
 }
 
@@ -251,7 +247,7 @@ function OpenTerminal({ site, onEnd }: { site: Website; onEnd: (end: End) => voi
         {/* The press must not take the keyboard away from the terminal. */}
         {phoneKeys.map((key) => <Button key={key.label} variant="outline" size="sm" aria-label={key.name} onPointerDown={(event) => event.preventDefault()} onClick={() => press(key.keys)}>{key.label}</Button>)}
       </div>
-      <p className="hidden text-sm text-muted-foreground pointer-coarse:block">On a phone, commands work and programs that fill the screen, such as nano, are cramped: turn the phone on its side, or use a computer.</p>
+      <p className="hidden text-sm text-muted-foreground pointer-coarse:block">Programs that fill the screen, such as nano, are cramped on a phone: turn it on its side.</p>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p id={`${ids}-leave`} className="text-sm text-muted-foreground pointer-coarse:hidden" data-testid="terminal-leave">Tab goes to the shell. To leave the terminal with the keyboard, press <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>Enter</Kbd>.</p>
         <Button ref={endRef} variant="outline" size="sm" onClick={() => void stop()} data-testid="terminal-end"><CircleStop data-icon="inline-start" aria-hidden="true" />End terminal</Button>

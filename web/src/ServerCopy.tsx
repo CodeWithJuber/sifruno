@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { LoaderCircle, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProblemAlert } from "@/components/problem-alert";
+import { SettingRow } from "@/components/setting-row";
 import { StatusLight } from "@/components/ui/status-light";
 import { getBackupStorage, pollIntervalMs, serverCopyWords, startServerCopy } from "@/lib/site-backups-api";
 import type { BackupStorage } from "@/lib/site-backups-api";
-import { panel, problemFrom, TechnicalDetails } from "@/BackupParts";
+import { problemFrom, TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/BackupParts";
 
 // The server's own settings in the backup storage: the last copy, when, how
@@ -42,26 +43,23 @@ export function ServerCopy({ storage, onStorage }: { storage: BackupStorage; onS
   };
   const words = serverCopyWords(copies, storage.configured, storage.timezone);
   const busy = starting || running;
-  return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="server-copy-heading" data-testid="server-copy" data-status={running ? "running" : copies.last?.status ?? "never"}>
-    <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-      <div className="min-w-0 flex-1 basis-64">
-        <h2 id="server-copy-heading">This server's own settings</h2>
-        <div className="mt-1 text-sm text-muted-foreground">Customers, sign-ins, settings and account records, copied to the same storage each night before the websites. A new server can be set up from the copy.</div>
+  return <SettingRow level={2} title="The server's own settings" testId="server-copy" data-status={running ? "running" : copies.last?.status ?? "never"}
+    state={<div className="flex min-w-0 flex-col gap-1">
+      <div>Customers, sign-ins and settings.</div>
+      <StatusLight tone={words.tone} label={words.label} at={words.at} lead={words.tone === "danger" ? "last try" : "last copy"} />
+      <div className={words.tone === "danger" ? "text-foreground" : undefined} data-testid="server-copy-detail">{words.detail}</div>
+    </div>}
+    below={<div className="flex min-w-0 flex-col gap-2 text-sm">
+      {words.next && <div className="text-foreground"><span className="font-medium">Next step:</span> {words.next}</div>}
+      <div className="max-w-prose text-foreground" data-testid="server-copy-password">
+        <span className="font-medium">Keep the backup password somewhere else.</span> It is not in this copy. If this server and the password are both lost, no backup can be opened.
       </div>
-      {storage.configured && <Button type="button" variant="outline" disabled={busy || !storage.ready} focusableWhenDisabled onClick={() => void start()} data-testid="server-copy-now">
-        {busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Save aria-hidden="true" data-icon="inline-start" />}{busy ? "Copying…" : "Copy now"}
-      </Button>}
-    </div>
-    <div className="flex min-w-0 flex-col gap-1">
-      <StatusLight tone={words.tone} label={words.label} at={words.at} lead={words.tone === "danger" ? "last try" : "last copy"} className="font-medium" />
-      <div className={`text-sm wrap-anywhere ${words.tone === "danger" ? "text-foreground" : "text-muted-foreground"}`} data-testid="server-copy-detail">{words.detail}</div>
-      {words.next && <div className="text-sm text-foreground"><span className="font-medium">Next step:</span> {words.next}</div>}
-      {words.technical && <div className="pt-1"><TechnicalDetails>{words.technical}</TechnicalDetails></div>}
-    </div>
-    <div className="border-t border-border pt-4 text-sm text-foreground" data-testid="server-copy-password">
-      <span className="font-medium">Keep the backup password somewhere else.</span> It opens this copy and every website's backups, and it is not in the copy. If this server is lost and the password with it, nothing here can be restored.
-    </div>
+      {words.technical && <TechnicalDetails>{words.technical}</TechnicalDetails>}
+      {problem && <ProblemAlert problem={problem} testId="server-copy-problem" />}
+    </div>}>
+    {storage.configured && <Button type="button" variant="outline" size="sm" disabled={busy || !storage.ready} focusableWhenDisabled onClick={() => void start()} data-testid="server-copy-now">
+      {busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Save aria-hidden="true" data-icon="inline-start" />}{busy ? "Copying…" : "Copy now"}
+    </Button>}
     <span role="status" className="sr-only">{spoken}</span>
-    {problem && <ProblemAlert problem={problem} testId="server-copy-problem" />}
-  </section>;
+  </SettingRow>;
 }

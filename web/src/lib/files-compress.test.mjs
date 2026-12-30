@@ -59,7 +59,7 @@ test("the dialog says what goes into the .zip and what does not", () => {
   assert.match(c.compressRules, /never followed/);
   assert.match(c.compressRules, /0600/);
   assert.match(c.compressRules, /no \.zip is made/);
-  assert.match(c.extractWarning, /empty.*1 GiB.*16 MiB.*200.*SFTP/);
+  assert.match(c.extractWarning, /empty.*1 GB.*16 MB.*200.*SFTP/);
   assert.equal(c.compressButton, "Compress");
 });
 
@@ -85,13 +85,13 @@ test("too many ticked names are said before anything is sent", () => {
 });
 
 test("the result line says what was made, from what, and what was left out", () => {
-  assert.equal(plain(c.compressSummary(result())), "Made site.zip (12 MiB) from 214 files and 31 folders. 2 links were left out.");
-  assert.equal(plain(c.compressSummary(result({ files: 1, folders: 0, links: 0, size: 2048, bytes: 4096 }))), "Made site.zip (2 KiB) from 1 file.");
+  assert.equal(plain(c.compressSummary(result())), "Made site.zip (12 MB) from 214 files and 31 folders. 2 links were left out.");
+  assert.equal(plain(c.compressSummary(result({ files: 1, folders: 0, links: 0, size: 2048, bytes: 4096 }))), "Made site.zip (2 KB) from 1 file.");
   assert.equal(plain(c.compressSummary(result({ files: 0, folders: 1, links: 1, size: 120, bytes: 0 }))), "Made site.zip (120 B) from 1 folder. 1 link was left out.");
   assert.equal(plain(c.compressSummary(result({ files: 0, folders: 0, links: 0, size: 22, bytes: 0 }))), "Made site.zip (22 B), but there was nothing in it to compress.");
   assert.equal(plain(c.compressSummary(result({ links: 0, special: 3, locked: 1, unusable: 2, path: "files.zip" }))),
-    "Made files.zip (12 MiB) from 214 files and 31 folders. 3 devices, pipes or sockets were left out. .lsns was left out: it is locked. 2 names the file manager cannot show were left out; use SFTP for them.");
+    "Made files.zip (12 MB) from 214 files and 31 folders. 3 devices, pipes or sockets were left out. .lsns was left out: it is locked. 2 names the file manager cannot show were left out; use SFTP for them.");
   assert.equal(plain(c.compressSummary(result({ special: 1, links: 0, unusable: 1 }))),
-    "Made site.zip (12 MiB) from 214 files and 31 folders. 1 device, pipe or socket was left out. 1 name the file manager cannot show was left out; use SFTP for it.");
-  assert.equal(plain(c.compressSummary(result({ files: 1234 }), (n) => n.toLocaleString("en-US"))), "Made site.zip (12 MiB) from 1,234 files and 31 folders. 2 links were left out.");
+    "Made site.zip (12 MB) from 214 files and 31 folders. 1 device, pipe or socket was left out. 1 name the file manager cannot show was left out; use SFTP for it.");
+  assert.equal(plain(c.compressSummary(result({ files: 1234 }), (n) => n.toLocaleString("en-US"))), "Made site.zip (12 MB) from 1,234 files and 31 folders. 2 links were left out.");
 });

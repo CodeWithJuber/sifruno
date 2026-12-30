@@ -6,16 +6,16 @@ export function canRemoveBackup(site: Site | undefined, backup: SiteBackup | und
 }
 
 export async function removeSiteBackup(site: Site, backup: SiteBackup, csrf: string, isLive: () => boolean): Promise<Site> {
-  if (!canRemoveBackup(site, backup) || !csrf) throw new SiteApiError(422, "invalid_removal", "Refresh backup records and review the selected native ZIP before confirming removal.");
+  if (!canRemoveBackup(site, backup) || !csrf) throw new SiteApiError(422, "invalid_removal", "Press Refresh and check the backup before you confirm the removal.");
   if (!isLive()) throw new SiteApiError(401, "session_changed", "The removal context changed. Review the backup again.");
   const result = await siteRequest(siteURL(site.id, "/remove-backup"), validSite, { method: "POST", csrf, body: { backup_id: backup.id, expected_backup_sha256: backup.sha256, expected_revision: site.revision, confirmed: true } });
-  if (!isLive()) throw new SiteApiError(401, "session_changed", "The removal result belongs to an earlier context. Refresh backup records.");
-  if (result.id !== site.id || result.revision !== site.revision + 1 || result.name !== site.name || result.domain !== site.domain || result.preview_host !== site.preview_host || result.state !== site.state || result.created_at !== site.created_at) throw new SiteApiError(0, "invalid_response", "The removal response did not confirm the expected website. Refresh backup records.");
+  if (!isLive()) throw new SiteApiError(401, "session_changed", "The removal result belongs to an earlier context. Press Refresh.");
+  if (result.id !== site.id || result.revision !== site.revision + 1 || result.name !== site.name || result.domain !== site.domain || result.preview_host !== site.preview_host || result.state !== site.state || result.created_at !== site.created_at) throw new SiteApiError(0, "invalid_response", "The removal response did not confirm the expected website. Press Refresh.");
   return result;
 }
 
 export function backupRemovalError(error: unknown): string {
-  if (error instanceof SiteApiError && error.status === 409) return "The website revision or selected ZIP hash changed. This confirmation is invalid. Close this dialog, refresh backup records and review removal again.";
-  if (error instanceof SiteApiError && error.status === 503) return "Removal could not be confirmed. Cleanup may require recovery; further website operations are blocked while cleanup is unresolved. Refresh backup records after recovery. The request is not retried.";
-  return "Removal could not be confirmed. Close this dialog and refresh backup records before reviewing again. The request is not retried.";
+  if (error instanceof SiteApiError && error.status === 409) return "The website revision or selected ZIP hash changed. This confirmation is invalid. Close this dialog, press Refresh and review the removal again.";
+  if (error instanceof SiteApiError && error.status === 503) return "Removal could not be confirmed. Cleanup may require recovery; further website operations are blocked while cleanup is unresolved. Press Refresh after recovery. The request is not retried.";
+  return "Removal could not be confirmed. Close this dialog and press Refresh before reviewing again. The request is not retried.";
 }

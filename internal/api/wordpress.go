@@ -286,9 +286,9 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 		return false
 	}
 	// A file's text takes longer to arrive than a form's few fields.
-	wait, size := 5*time.Second, strconv.FormatInt(limit>>10, 10)+" KiB"
+	wait, size := 5*time.Second, strconv.FormatInt(limit>>10, 10)+" KB"
 	if limit > 64<<10 {
-		wait, size = 30*time.Second, strconv.FormatInt(limit>>20, 10)+" MiB"
+		wait, size = 30*time.Second, strconv.FormatInt(limit>>20, 10)+" MB"
 	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(wait))
 	defer http.NewResponseController(w).SetReadDeadline(time.Time{})

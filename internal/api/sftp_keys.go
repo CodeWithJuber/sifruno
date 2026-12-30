@@ -114,7 +114,7 @@ func prepareSFTPKeysJSON(w http.ResponseWriter, r *http.Request) bool {
 		return fail(400, "The request could not be read.")
 	}
 	if len(raw) > sftpKeysBodyLimit {
-		return fail(413, "The request is larger than 32 KiB.")
+		return fail(413, "The request is larger than 32 KB.")
 	}
 	if !utf8.Valid(raw) || !json.Valid(raw) {
 		return fail(400, "The request must be one JSON object.")
@@ -210,7 +210,7 @@ func registerSFTPKeys(a huma.API, o Options) {
 		}
 		s, ok := o.Accounts.(hostaccounts.SSHKeyService)
 		if !ok {
-			return nil, Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(sftpKeysMissing, errors.New("account service: no SSH key operations; update Sifruno, then restart the account service (sifruno-broker)"))
+			return nil, Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(sftpKeysMissing, errors.New("account service: no SSH key operations; update Sifruno, then restart the Panel helper (sifruno-broker)"))
 		}
 		return s, site, account, nil
 	}

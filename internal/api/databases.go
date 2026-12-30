@@ -375,7 +375,7 @@ func siteDatabaseOwner(ctx context.Context, o Options, accountID string) (string
 // of the broker's other accounts, which a create needs.
 func siteDatabaseOwners(ctx context.Context, o Options, accountID string) (owner string, others []string, err error) {
 	if o.Databases == nil || o.Accounts == nil {
-		return "", nil, huma.Error503ServiceUnavailable(databasesNotSetUp, errors.New("the panel runs without the account service or the database service, which databases need"))
+		return "", nil, huma.Error503ServiceUnavailable(databasesNotSetUp, errors.New("the panel runs without the Panel helper or the database service, which databases need"))
 	}
 	if !websiteAccountID.MatchString(accountID) {
 		return "", nil, huma.Error404NotFound(databaseSiteNotFound)

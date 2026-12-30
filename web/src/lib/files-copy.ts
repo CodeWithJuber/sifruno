@@ -27,7 +27,7 @@ export interface CopyCheck { blocked?: { why: string; next: string }; refusals: 
 export function checkCopy(folder: string, names: readonly string[], to: string, taken?: ReadonlySet<string>, lockedFolder?: string): CopyCheck {
   if (names.length === 0) return { blocked: { why: "Nothing is ticked.", next: "Tick the files and folders to copy first." }, refusals: [] };
   if (names.length > maxCompressNames || names.reduce((sum, name) => sum + new TextEncoder().encode(name).length, 0) > maxCompressNameBytes) {
-    return { blocked: { why: `More names are ticked than one copy takes (${maxCompressNames} names, or 32 KiB of names in all).`, next: "Copy the folder that holds them instead, from its menu, or tick fewer." }, refusals: [] };
+    return { blocked: { why: `More names are ticked than one copy takes (${maxCompressNames} names, or 32 KB of names in all).`, next: "Copy the folder that holds them instead, from its menu, or tick fewer." }, refusals: [] };
   }
   if (to === folder) return { blocked: { why: `${names.length === 1 ? "It is" : "They are"} already in ${folderLabel(to)}, and a copy never replaces anything.`, next: "Choose another folder." }, refusals: [] };
   if (locked(folder)) return { blocked: { why: `${folderLabel(folder)} is locked: the web server keeps its own files there.`, next: `Your website's files are in ${siteFolder}.` }, refusals: [] };

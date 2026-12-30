@@ -144,6 +144,16 @@ func ValidateName(name string) error {
 	return nil
 }
 
+// SizeText is a size in MiB in the words the panel shows a person: "5 GB",
+// and "1844 MB" where it is not a whole number of GB (1024 MB to a GB, as
+// hosting plans count).
+func SizeText[N int | uint32 | int64](mib N) string {
+	if mib >= 1024 && mib%1024 == 0 {
+		return fmt.Sprintf("%d GB", mib/1024)
+	}
+	return fmt.Sprintf("%d MB", mib)
+}
+
 // ValidateLimits checks every limit is inside its bounds.
 func ValidateLimits(l Limits) error {
 	for _, f := range []struct {

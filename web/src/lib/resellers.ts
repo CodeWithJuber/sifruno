@@ -36,13 +36,13 @@ export function nameList(names: readonly string[]): string {
 export const resellerMenuLabel = (login: Pick<LoginLike, "reseller">) => login.reseller ? "Change reseller limit" : "Make a reseller";
 
 // What a reseller is, in the dialog that makes one: two sentences.
-export const aboutResellers = "A reseller gives logins to its own customers, each for some of its own websites, and looks after those logins. It makes websites only if you let it, never suspends or deletes one, and never sees your other customers.";
+export const aboutResellers = "A reseller gives its own customers logins for some of its websites. It never suspends or deletes a website, and never sees your other customers.";
 
 // Under the number: what counts. The customers a reseller adds, and the people
 // those add, are logins of the server like any other, and there are logins of
 // those in all. has: the customers of one that is a reseller already.
 export function limitHint(has: number | undefined, max: number, logins: number): string {
-  return `From 1 to ${max}.${has === undefined ? "" : ` It has ${has} now.`} The people whom those customers add do not count here, but they and the customers all use this server's ${logins} logins.`;
+  return `From 1 to ${max}.${has === undefined ? "" : ` It has ${has} now.`} The server keeps at most ${logins} logins in all.`;
 }
 
 // The number an admin types: a whole number from 1 to max, and not below the
@@ -57,7 +57,7 @@ export function checkCustomers(value: string, has: number, max: number): string 
 // Under the number of websites: what counts, and what 0 means. has: those of
 // one that is a customer already.
 export function websitesHint(has: number, max: number): string {
-  return `From 0 to ${max}. Every website it has counts, given or made; it has ${has} now. With 0 it makes none, and you can still give it more.`;
+  return `From 0 to ${max}, counting those you give it; it has ${has} now. With 0 it makes none.`;
 }
 
 export function checkWebsitesNumber(value: string, max: number): string | undefined {

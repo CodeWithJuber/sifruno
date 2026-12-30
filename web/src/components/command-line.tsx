@@ -25,7 +25,7 @@ export function CommandLine({ command, testId }: { command: string; testId: stri
     requestAnimationFrame(() => setMessage(ok ? "Copied" : "Copying did not work here. Select the command and copy it."));
     timer.current = window.setTimeout(() => setMessage(""), 2500);
   };
-  return <div className="flex min-w-0 flex-col items-start gap-1.5">
+  return <div className="flex min-w-0 flex-col items-start gap-2">
     <code dir="ltr" translate="no" className="block w-full rounded-lg border border-border bg-muted px-3 py-2 text-start font-mono text-xs text-foreground" data-testid={testId}>
       {commandWords(command)}
     </code>
@@ -59,7 +59,7 @@ export function InstallerFill({ fill, testId }: { fill: string; testId: string }
 // The installer's step (dns-help.ts): what to do, the command, and what to
 // put in place of its capitalised words.
 export function InstallerSteps({ step, testId, className = "" }: { step: InstallerStep; testId: string; className?: string }) {
-  return <div className={`flex min-w-0 flex-col gap-1.5 ${className}`} data-testid={testId}>
+  return <div className={`flex min-w-0 flex-col gap-2 ${className}`} data-testid={testId}>
     <p data-testid={`${testId}-after`}>{step.after}</p>
     <CommandLine command={step.command} testId={`${testId}-command`} />
     <InstallerFill fill={step.fill} testId={`${testId}-fill`} />

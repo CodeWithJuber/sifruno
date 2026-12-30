@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, History, LoaderCircle, Search } from "lucide-react";
+import { ChevronDown, LoaderCircle, Search } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -37,12 +38,12 @@ function TargetView({ target }: { target: Target }) {
   return <span className="min-w-0 wrap-anywhere" data-testid={target.kind === "named" ? "activity-named" : "activity-website-gone"}>{targetText(target)}</span>;
 }
 
-// One change. From the md width up it is one row: the time, what was done
-// with how it ended, what it was about, who (and how many times), and the
-// Technical details button; the details open below the row. On a phone it
-// is two lines (the time and what; what it was about and who) and the
-// button. A login's changes that were not listed are a quiet line of their
-// own.
+// One change. From the md width up it is one row: when, who (and how many
+// times), what was done with how it ended, what it was about, and a button
+// for the technical words, which open below the row. On a phone it is two
+// lines (the time and what; what it was about and who) with the button at
+// their end. A login's changes that were not listed are a quiet line of
+// their own.
 function Entry({ record, entry, domains, now, focusRef }: { record: RecordKind; entry: ActivityEntry; domains: ReadonlyMap<string, string> | undefined; now: Date; focusRef?: (el: HTMLLIElement | null) => void }) {
   const detailsId = useId();
   const [open, setOpen] = useState(false);
@@ -51,34 +52,34 @@ function Entry({ record, entry, domains, now, focusRef }: { record: RecordKind; 
   const about = signIn ? [] : targets(entry, domains);
   const repeat = repeatText(entry);
   const skipped = skippedText(entry.skipped, undefined, record);
-  return <li ref={focusRef} tabIndex={focusRef ? -1 : undefined} className="flex min-w-0 flex-col gap-1 border-t border-border py-3 outline-none first:border-t-0 first:pt-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring"
+  return <li ref={focusRef} tabIndex={focusRef ? -1 : undefined} className="flex min-w-0 flex-col gap-1 border-t border-border py-2 outline-none first:border-t-0 first:pt-0 last:pb-0 focus-visible:ring-2 focus-visible:ring-ring"
     data-testid="activity-entry" data-outcome={result ?? "done"}>
-    <div className="flex min-w-0 flex-col gap-1 md:grid md:grid-cols-[4.5rem_minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.25fr)_auto] md:items-baseline md:gap-x-4">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 md:grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,2fr)_minmax(0,1.5fr)_auto] md:items-baseline md:gap-x-4">
       {/* On a phone each line flows as text, so a long sentence wraps after
           the time instead of dropping below it; from md up the parts are
           the row's cells. */}
-      <div className="min-w-0 wrap-anywhere md:contents">
-        <time dateTime={entry.at} title={`${when(entry.at)} (${ago(entry.at, now)})`} className="me-2 text-sm text-muted-foreground tabular-nums md:me-0" data-testid="activity-time">{timeOf(entry.at)}</time>
-        <div className="inline md:flex md:min-w-0 md:flex-wrap md:items-center md:gap-x-2 md:gap-y-1">
-          <span className="min-w-0 font-medium wrap-anywhere" data-testid="activity-what">{signIn ? how(entry) : what(entry)}</span>
+      <div className="col-start-1 min-w-0 wrap-anywhere md:contents">
+        <time dateTime={entry.at} title={`${when(entry.at)} (${ago(entry.at, now)})`} className="me-2 text-sm text-muted-foreground tabular-nums md:order-1 md:me-0" data-testid="activity-time">{timeOf(entry.at)}</time>
+        <div className="inline md:order-3 md:flex md:min-w-0 md:flex-wrap md:items-center md:gap-x-2 md:gap-y-1">
+          <span className="min-w-0 text-sm font-medium wrap-anywhere" data-testid="activity-what">{signIn ? how(entry) : what(entry)}</span>
           {result && <Badge variant="destructive" className="ms-2 align-text-bottom md:ms-0" data-testid="activity-outcome">{result}</Badge>}
         </div>
       </div>
-      <div className="min-w-0 text-xs text-muted-foreground wrap-anywhere md:contents">
-        <div className="inline md:flex md:min-w-0 md:flex-wrap md:gap-x-3 md:gap-y-1 md:text-sm md:text-foreground">
+      <div className="col-start-1 min-w-0 text-xs text-muted-foreground wrap-anywhere md:contents">
+        <div className="inline md:order-4 md:flex md:min-w-0 md:flex-wrap md:gap-x-3 md:gap-y-1 md:text-sm md:text-foreground">
           {signIn && <><span className="min-w-0 wrap-anywhere" data-testid="activity-from">{whereFrom(entry.address)}</span><span className="md:hidden" aria-hidden="true">{" · "}</span></>}
           {about.map((t) => <Fragment key={`${t.kind}:${"accountId" in t ? t.accountId : t.kind === "domain" ? t.domain : `${t.label}:${t.value}`}`}>
             <TargetView target={t} /><span className="md:hidden" aria-hidden="true">{" · "}</span>
           </Fragment>)}
         </div>
-        <div className="inline min-w-0 wrap-anywhere md:block md:text-sm">
+        <div className="inline min-w-0 wrap-anywhere md:order-2 md:block md:text-sm">
           <span data-testid="activity-who">{who(entry)}</span>
           {repeat && <><span aria-hidden="true">{" · "}</span><span className="text-muted-foreground" data-testid="activity-repeat">{repeat}</span></>}
         </div>
       </div>
-      <Button type="button" variant="ghost" size="xs" className="w-fit text-muted-foreground max-md:-ms-2 md:justify-self-end" aria-expanded={open} aria-controls={detailsId}
+      <Button type="button" variant="ghost" size="icon-sm" className="col-start-2 row-span-2 row-start-1 self-center text-muted-foreground md:order-5 md:col-start-auto md:row-span-1 md:row-start-auto md:justify-self-end" aria-expanded={open} aria-controls={detailsId}
         onClick={() => setOpen((o) => !o)} data-testid="activity-details-toggle">
-        Technical details<ChevronDown className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+        <ChevronDown className={`transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} aria-hidden="true" /><span className="sr-only">Technical details</span>
       </Button>
     </div>
     {skipped && <div className="text-xs text-muted-foreground wrap-anywhere md:ps-[calc(4.5rem+1rem)]" data-testid="activity-skipped">{skipped}</div>}
@@ -174,9 +175,9 @@ function ActivityRecord({ record }: { record: RecordKind }) {
   return <section aria-labelledby={`${ids}-heading`} className="flex min-w-0 flex-col gap-4" data-testid={signIns ? "activity-sign-ins" : "activity-log"}>
     <div>
       <h2 id={`${ids}-heading`}>{signIns ? "Who signed in" : "Who changed what"}</h2>
-      <div className="mt-1 flex max-w-prose flex-col gap-1 text-sm text-muted-foreground" data-testid="activity-kept">
+      <Disclosure label="What this record keeps" testId="activity-kept">
         {(signIns ? signInsKeptText : keptText).map((line) => <p key={line}>{line}</p>)}
-      </div>
+      </Disclosure>
     </div>
     <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
       <div className="flex min-w-0 flex-col gap-1.5 sm:w-80">
@@ -197,7 +198,6 @@ function ActivityRecord({ record }: { record: RecordKind }) {
       <div className="text-sm text-muted-foreground" role="status" data-testid="activity-count">{loading ? "Loading…" : countLine(shown.length, items.length, searching, record)}</div>
       {items.length === 0 ? <Empty className="py-6" data-testid="activity-empty">
         <EmptyHeader>
-          <EmptyMedia variant="icon"><History aria-hidden="true" /></EmptyMedia>
           <EmptyTitle><h3>{failedOnly ? "Nothing failed" : signIns ? "No sign-ins yet" : "No changes yet"}</h3></EmptyTitle>
           <EmptyDescription>{failedOnly ? noFailuresText : signIns ? noSignInsText : emptyText}</EmptyDescription>
         </EmptyHeader>
@@ -205,7 +205,7 @@ function ActivityRecord({ record }: { record: RecordKind }) {
         : <div className="flex min-w-0 flex-col gap-4" data-testid="activity-list">
           {byDay(shown, now).map((day) => <section key={day.key} aria-labelledby={`${ids}-day-${day.key}`} className="flex min-w-0 flex-col gap-2">
             <h3 id={`${ids}-day-${day.key}`} className="text-sm font-semibold text-foreground" data-testid="activity-day">{day.heading}</h3>
-            <ul role="list" className="flex min-w-0 flex-col rounded-lg border border-border bg-card p-4" aria-label={`${signIns ? "Sign-ins" : "Changes"} on ${day.heading}, newest first`}>
+            <ul role="list" className="flex min-w-0 flex-col rounded-lg border border-border bg-card px-4 py-3 md:px-6" aria-label={`${signIns ? "Sign-ins" : "Changes"} on ${day.heading}, newest first`}>
               {day.items.map((entry) => <Entry key={entry.id} record={record} entry={entry} domains={domains} now={now}
                 focusRef={focusId.current === entry.id ? (el) => { if (el && focusId.current === entry.id) { focusId.current = undefined; el.focus(); } } : undefined} />)}
             </ul>

@@ -29,7 +29,7 @@ type BackupStorage struct {
 	LastNightlyStartedAt   *time.Time                `json:"last_nightly_started_at" doc:"When the last nightly backup that ran with backup storage set up and finished began, RFC 3339: the moment it first listed the websites, at or after nightly_at on the server's clock that night. Null until such a night has finished: a night without backup storage backs up nothing. Whether a website waits for its first nightly backup is its own waits_first_nightly."`
 	LastDrill              *sitebackups.RestoreDrill `json:"last_drill"`
 	LastPrune              *sitebackups.BackupPrune  `json:"last_prune"`
-	ServerCopies           sitebackups.ServerCopies  `json:"server_copies" doc:"The copies of the server's own settings (its customers, sign-ins and settings, and the account service's records) in the backup storage."`
+	ServerCopies           sitebackups.ServerCopies  `json:"server_copies" doc:"The copies of the server's own settings (its customers, sign-ins and settings, and the Panel helper's records) in the backup storage."`
 	Websites               []WebsiteLastBackup       `json:"websites" nullable:"false" doc:"Each website with its last backup: failed first, then never backed up, then succeeded, each by domain. Read from the panel's own record of its backup jobs, never from the backup storage. Empty when websites_error says why the websites could not be read."`
 	WebsitesError          string                    `json:"websites_error" doc:"Why the websites could not be read, or not within 5 seconds, in plain words, or empty."`
 	WebsitesErrorTechnical string                    `json:"websites_error_technical,omitempty" doc:"What websites_error leaves out, for Technical details."`
@@ -82,12 +82,12 @@ type SiteBackups struct {
 	Timezone   string `json:"timezone"`
 	// WaitsFirstNightly is this website's alone (sitebackups.Manager): its
 	// customer reads this answer too.
-	WaitsFirstNightly bool `json:"waits_first_nightly" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (its hosting account is active or suspended and the account service reports its PHP version), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come."`
+	WaitsFirstNightly bool `json:"waits_first_nightly" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (its hosting account is active or suspended and the Panel helper reports its PHP version), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come."`
 	Suspended         bool `json:"suspended" doc:"True while the website is suspended. Its customer's session then sees its backups but may not restore one."`
 	sitebackups.Site
 	Snapshots               []hostaccounts.Snapshot `json:"snapshots" doc:"The site's backups, newest first."`
 	SnapshotsError          string                  `json:"snapshots_error" doc:"Why the list could not be read, or empty."`
-	SnapshotsErrorTechnical string                  `json:"snapshots_error_technical,omitempty" doc:"What snapshots_error leaves out, for Technical details: the step, the admin's step and the account service's words."`
+	SnapshotsErrorTechnical string                  `json:"snapshots_error_technical,omitempty" doc:"What snapshots_error leaves out, for Technical details: the step, the admin's step and the Panel helper's words."`
 }
 
 // SiteBackupRestoreBody restores a site from one of its backups.
@@ -199,7 +199,7 @@ const (
 
 // What the Backup storage page's password routes answer.
 const (
-	backupPasswordRefused = "The account service refused the request as invalid, so nothing changed. Reload the page and try again."
+	backupPasswordRefused = "The Panel helper refused the request as invalid, so nothing changed. Reload the page and try again."
 	backupPasswordGone    = "The backup password was already marked as saved, so the panel no longer shows it. Use the copy you saved. Nothing changed."
 )
 
@@ -303,7 +303,7 @@ func registerSiteBackups(a huma.API, o Options) {
 	}
 	huma.Register(a, op("get-backup-storage", http.MethodGet, "/api/v1/websites/backup-storage", http.StatusOK), func(ctx context.Context, _ *struct{}) (*backupStorageOutput, error) {
 		if o.Backups == nil {
-			return nil, huma.Error503ServiceUnavailable(backupsNotSetUp, errors.New("the panel runs without the account service or the database service, which backups need"))
+			return nil, huma.Error503ServiceUnavailable(backupsNotSetUp, errors.New("the panel runs without the Panel helper or the database service, which backups need"))
 		}
 		out, err := storage(ctx)
 		if err != nil {

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -92,7 +93,7 @@ export function SizeDialog({ email, mailbox, busy, problem, onClose, onSave }: C
     setError(undefined); onSave(checked.mb);
   };
   return <Shell title={<>Size of <bdi translate="no">{address(mailbox.name, email.domain)}</bdi></>}
-    description={`It holds ${sizeOf(mailbox.used_bytes / (1024 * 1024))} now. A size below that is allowed: new mail then waits, for up to three days, until there is room. After that its sender gets a notice, but nobody does for mail that came through a forwarder.`}
+    description={`It holds ${sizeOf(mailbox.used_bytes / (1024 * 1024))} now. With a smaller size, new mail waits up to three days for room. Then the sender gets a notice, except for mail that came through a forwarder.`}
     busy={busy} problem={problem} onClose={onClose} onSubmit={submit} confirm="Change size" busyLabel="Changing…" testId="size-dialog">
     <SizeField id="mailbox-size" label="Size" value={size.value} unit={size.unit} onChange={(value, unit) => setSize({ value, unit })} error={error} />
   </Shell>;
@@ -176,10 +177,9 @@ export function ForwarderDialog({ email, forwarder, busy, problem, onClose, onSa
       <AlertTitle>Mail passed on to another provider may not arrive</AlertTitle>
       <AlertDescription className="flex min-w-0 flex-col gap-2 text-foreground">
         <div>It still shows the original sender, so a provider with strict checks, such as Gmail, may put it in spam or refuse it. Nobody is told when that happens.{keeps ? "" : " To keep a copy here, add one of this website's mailboxes too."}</div>
-        <details>
-          <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3">Technical details</summary>
-          <p className="mt-2">The envelope sender stays the original one (no SRS), so SPF fails at the other provider: the sender's domain does not name this server. DMARC then passes only by the sender's own DKIM signature. No bounce is sent when the other provider refuses the message. All websites on this server together pass on at most 1,000 messages an hour to one provider's domain; a message counts once there, however many of its addresses get a copy. The rest waits. What still waits after three days is dropped, and nobody is told.</p>
-        </details>
+        <Disclosure label="Technical details">
+          <p>The envelope sender stays the original one (no SRS), so SPF fails at the other provider: the sender's domain does not name this server. DMARC then passes only by the sender's own DKIM signature. No bounce is sent when the other provider refuses the message. All websites on this server together pass on at most 1,000 messages an hour to one provider's domain; a message counts once there, however many of its addresses get a copy. The rest waits. What still waits after three days is dropped, and nobody is told.</p>
+        </Disclosure>
       </AlertDescription>
     </Alert>}</div>
   </Shell>;

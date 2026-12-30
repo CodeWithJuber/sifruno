@@ -332,7 +332,7 @@ try {
   await tryAgain(a, "changing a website's customers", { at: logins, box: "change-customers-problem", done: p.getByTestId("pick-customer"), before: async () => { await p.goto(sitePage); await reached(p, p.getByTestId("change-customers")); }, show: () => p.getByTestId("change-customers").click() });
   await tryAgain(a, "switching to another website", { at: sites, box: "website-switcher-failed", done: p.getByTestId("website-switcher-filter"), picture: "switcher", show: async () => { await p.goto(sitePage); await reached(p, p.getByTestId("website-switcher")); await p.getByTestId("website-switcher").click(); } });
   await tryAgain(a, "a folder in Files", { at: `${siteAPI}/files`, box: "files-problem", done: p.getByRole("link", { name: "public_html" }), show: () => p.goto(`${sitePage}/files`) });
-  await tryAgain(a, "SFTP access", { at: `${siteAPI}/sftp-keys`, box: "sftp-problem", done: p.getByTestId("sftp-username"), show: () => p.goto(`${sitePage}/files`) });
+  await tryAgain(a, "SFTP access", { at: `${siteAPI}/sftp-keys`, box: "sftp-problem", done: p.getByTestId("sftp-username"), show: () => p.goto(`${sitePage}/files#sftp-access`) });
   await tryAgain(a, "cron jobs", { at: `${siteAPI}/cron`, box: "cron-problem", done: p.getByTestId("cron-empty"), show: () => p.goto(`${sitePage}/cron`) });
   await tryAgain(a, "PHP settings", { at: `${siteAPI}/php-settings`, box: "php-settings-read-problem", show: () => p.goto(`${sitePage}/settings`) });
   await tryAgain(a, "a website's plan", { at: plans, box: "site-plan-problem", show: () => p.goto(`${sitePage}/settings`) });
@@ -349,15 +349,16 @@ try {
   if (unsaved) console.log("  The password was saved in an earlier proof: made-up answers for the next step.");
   await tryAgain(a, "showing the backup password", { at: "/api/v1/websites/backup-storage/password", method: "POST", ok: unsaved && { password: randomBytes(32).toString("base64url") }, box: "show-password-problem", masks: [password], before: async () => { await go("/server/backups")(); await reached(p, p.getByTestId("show-password")); }, show: () => p.getByTestId("show-password").click() });
   await unsaved?.close();
-  await tryAgain(a, "a lost server's websites", { at: "/api/v1/websites/backup-storage/old-websites", box: "old-websites-problem", done: p.getByTestId("old-websites-status").filter({ hasText: "holds no backup" }), before: async () => { await go("/server/backups")(); await reached(p, p.getByTestId("find-old-websites")); }, show: () => p.getByTestId("find-old-websites").click() });
-  await tryAgain(a, "the files in a backup", { at: `${siteAPI}/backups/files`, box: "backup-files-problem", done: p.getByTestId("backup-files-dialog").getByRole("list").last(), picture: "backup-files", before: async () => { await p.goto(`${sitePage}/backups`); await reached(p, p.getByTestId("browse-snapshot")); }, show: () => p.getByTestId("browse-snapshot").first().click() });
+  await tryAgain(a, "a lost server's websites", { at: "/api/v1/websites/backup-storage/old-websites", box: "old-websites-problem", done: p.getByTestId("old-websites-status").filter({ hasText: "holds no backup" }), before: async () => { await go("/server/backups")(); await p.getByTestId("old-websites").locator("summary").first().click(); await reached(p, p.getByTestId("find-old-websites")); }, show: () => p.getByTestId("find-old-websites").click() });
+  const browse = async () => { await p.getByTestId("backup-menu").first().click(); await p.getByTestId("browse-snapshot").click(); };
+  await tryAgain(a, "the files in a backup", { at: `${siteAPI}/backups/files`, box: "backup-files-problem", done: p.getByTestId("backup-files-dialog").getByRole("list").last(), picture: "backup-files", before: async () => { await p.goto(`${sitePage}/backups`); await reached(p, p.getByTestId("backup-menu")); }, show: browse });
   // A folder that failed once is read again when it is opened again: what it
   // failed with then is over.
   const files = await door(p, { at: `${siteAPI}/backups/files` }), dialog = p.getByTestId("backup-files-dialog"), folder = dialog.getByRole("button", { name: "public_html", exact: true });
   files.says = "refuse";
   await p.goto(`${sitePage}/backups`);
-  await reached(p, p.getByTestId("browse-snapshot"));
-  await p.getByTestId("browse-snapshot").first().click();
+  await reached(p, p.getByTestId("backup-menu"));
+  await browse();
   await p.getByTestId("backup-files-problem").waitFor();
   files.says = "answer";
   await dialog.getByRole("button", { name: "Go to the home folder" }).click();

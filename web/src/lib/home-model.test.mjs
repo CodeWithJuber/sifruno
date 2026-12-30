@@ -80,7 +80,7 @@ const ready = {
 
 test("a healthy server: a quiet strip, nothing to attend to, New website first", () => {
   const m = home.homeModel(ready);
-  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]), [["websites", "2/2", "success"], ["certificates", "2/2", "success"], ["backups", "Nightly", "success"], ["disk", "40%", "success"]]);
+  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]), [["websites", "2 of 2", "success"], ["certificates", "2 of 2", "success"], ["backups", "Nightly", "success"], ["disk", "40%", "success"]]);
   assert.match(m.strip[1].detail, /^Next ends/);
   assert.match(m.strip[2].detail, /^At .+ · restore test passed/);
   // The server's "02:30" shows on the reader's clock, wherever the server is.
@@ -92,7 +92,7 @@ test("a healthy server: a quiet strip, nothing to attend to, New website first",
   assert.equal(m.setup.complete, true);
   assert.deepEqual(m.primary, { label: "New website", to: "/websites/new", source: "default" });
   assert.equal(m.sites.rows.length, 2);
-  assert.deepEqual(m.sites.rows[0].state, { tone: "success", word: "Running" });
+  assert.deepEqual(m.sites.rows[0].state, { tone: "success", word: "Live" });
 });
 
 test("a failed job, a full disk and an expired certificate lead: what stops visitors first", () => {
@@ -122,12 +122,40 @@ test("a failure that a later try fixed is not news", () => {
   assert.equal(m.attention[0].action.to, `/websites/move/${move.id}`);
 });
 
+test("Health's one line: what needs a look, or that nothing does", () => {
+  const figure = (label, value, tone, word, to) => ({ label, value, tone, word, to });
+  const service = (id, title, status) => ({ item: { id, status }, title });
+  const calm = [figure("CPU", "23%", undefined, "Normal"), figure("Disk in use", "40%", "success", "Plenty of room")];
+  assert.deepEqual(server.verdict(calm, [service("ssh", "SSH", "running")]), { tone: "success", title: "This server is fine.", looks: [] });
+  // Not "fine" while something could not be read.
+  for (const hosting of [undefined, [], [service("web", "Web server", "unknown")]]) assert.equal(server.verdict(calm, hosting).tone, "neutral");
+  assert.equal(server.verdict(calm, [service("ssh", "SSH", "running")], false).tone, "neutral");
+  assert.equal(server.verdict([figure("CPU", "Unavailable", "neutral", "Not measured")], []).title, "Nothing needs a look in what could be read.");
+  const found = server.verdict([figure("Disk in use", "91%", "warning", "Getting full", "/server/storage")], [service("db", "Databases", "stopped")]);
+  assert.deepEqual([found.tone, found.title, found.looks.map((l) => l.key)], ["danger", "2 things need a look.", ["db", "Disk in use"]]);
+  assert.equal(found.looks[1].to, "/server/storage");
+});
+
+test("a server without a website starts with Get started, unless something is broken", () => {
+  const none = { ...ready, websites: ok([]), jobs: ok([]), customers: ok({ items: [], capacity: 50 }), backups: ok(storage({ configured: false, last_drill: null })), server: report(disk(1, 91)) };
+  const m = home.homeModel(none);
+  assert.equal(m.fresh, true);
+  assert.deepEqual(m.attention.map((a) => a.tone), ["warning"]);
+  assert.deepEqual(m.primary, { label: "Create a website", to: "/websites/new", source: "setup" });
+  const broken = home.homeModel({ ...none, jobs: ok([job(1, { state: "failed", error: { what: "x", why: "y", next: "z", technical: "" } })]) });
+  assert.deepEqual([broken.fresh, broken.attention[0].tone, broken.primary.source], [true, "danger", "attention"]);
+  // Not while the list is being read or could not be, nor with a website.
+  assert.equal(home.homeModel({ ...none, websites: { loading: true } }).fresh, false);
+  assert.equal(home.homeModel({ ...none, websites: { error: "no" } }).fresh, false);
+  assert.equal(home.homeModel(ready).fresh, false);
+});
+
 test("every problem is in Needs attention, also when Get started covers it", () => {
   const fresh = { ...ready, backups: ok(storage({ configured: false, last_drill: null })), websites: ok([site(1, { https: { on: false, not_after: "" } })]) };
   const m = home.homeModel(fresh);
   assert.equal(m.setup.shown, true);
   assert.deepEqual(m.attention.map((a) => [a.id, a.tone]), [["backups-off", "danger"], ["no-certificate", "warning"]]);
-  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]).slice(1, 3), [["certificates", "0/1", "warning"], ["backups", "Off", "danger"]]);
+  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]).slice(1, 3), [["certificates", "0 of 1", "warning"], ["backups", "Off", "danger"]]);
   assert.deepEqual(m.primary, { label: "Set up backups", to: "/server/backups", source: "attention" });
   // With nothing wrong, the next setup step is the primary action.
   const setup = home.homeModel({ ...ready, customers: ok({ items: [], capacity: 50 }) });
@@ -285,7 +313,7 @@ test("a customer with two websites, one suspended: its websites, what needs atte
   const m = customer([own(1, "bakery.example.com", { usage: usage(4.4 * gib, 5 * gib) }), own(2, "shop.example.com", { ...php, state: "suspended", usage: usage(300 * 1024 ** 2, 2 * gib, { traffic_bytes: 12 * 1024 ** 2, traffic_complete: true }) })]);
   assert.equal(m.view, "many");
   // The website with a problem is first; each has its state in words.
-  assert.deepEqual(m.sites.map((s) => [s.domain, s.kind, s.state.word, s.state.tone]), [["shop.example.com", "PHP", "Suspended", "warning"], ["bakery.example.com", "WordPress", "Running", "success"]]);
+  assert.deepEqual(m.sites.map((s) => [s.domain, s.kind, s.state.word, s.state.tone]), [["shop.example.com", "PHP", "Suspended", "warning"], ["bakery.example.com", "WordPress", "Live", "success"]]);
   // Straight to each job's tab, for each website, and to the website's own page.
   for (const s of m.sites) {
     const n = s.domain.startsWith("bakery") ? 1 : 2;
@@ -311,7 +339,7 @@ test("a customer with two websites, one suspended: its websites, what needs atte
   // 88% of its disk space: a warning with what the customer can do, and what only the host can.
   assert.equal(disk.tone, "warning");
   assert.equal(disk.title, "bakery.example.com has used 88% of its disk space");
-  assert.match(disk.detail, /^4\.4\sGiB of 5\sGiB\. /);
+  assert.match(disk.detail, /^4\.4\sGB of 5\sGB\. /);
   assert.equal(disk.next, "Delete files you do not need. Only your host can give this website more disk space.");
   assert.deepEqual(disk.action, { label: "Open Files", to: tabs(1)[0] });
   // The one filled button is the first thing the customer can do itself.
@@ -319,10 +347,10 @@ test("a customer with two websites, one suspended: its websites, what needs atte
 
   // Usage, per website, in words.
   assert.deepEqual(m.usage.map((u) => [u.domain, u.tone, u.word]), [["shop.example.com", "success", "Plenty of room"], ["bakery.example.com", "warning", "Getting full"]]);
-  assert.match(m.usage[0].disk, /^300\sMiB of 2\sGiB \(15%\)$/);
-  assert.match(m.usage[0].traffic, /^12\sMiB in December 2026$/);
-  assert.match(m.usage[1].disk, /^4\.4\sGiB of 5\sGiB \(88%\)$/);
-  assert.match(m.usage[1].traffic, /^3\sGiB in December 2026 so far$/);
+  assert.match(m.usage[0].disk, /^300\sMB of 2\sGB \(15%\)$/);
+  assert.match(m.usage[0].traffic, /^12\sMB in December 2026$/);
+  assert.match(m.usage[1].disk, /^4\.4\sGB of 5\sGB \(88%\)$/);
+  assert.match(m.usage[1].traffic, /^3\sGB in December 2026 so far$/);
   assert.equal(m.usage[1].limits, "Up to 100 processes, 1 GB of memory and 1 CPU");
   assert.equal(m.usage[1].usage.disk_limit_bytes, 5 * gib);
 
@@ -363,12 +391,12 @@ test("the list still loading, and a list that could not be read", () => {
   assert.equal(loading.help, "Need help? Contact your host.");
   // HTTP 503 as the API client words it: its reason names the panel's
   // internals and its next step the server's services.
-  const unavailable = { what: "Your websites could not be loaded.", why: "The account service or the website setup service is not available right now.",
+  const unavailable = { what: "Your websites could not be loaded.", why: "The Panel helper or the website setup service is not available right now.",
     next: "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", technical: "GET /api/v1/websites/sites returned HTTP 503 (Service Unavailable)", status: 503 };
   const unread = home.customerHome({ problem: unavailable, can, username: "bakery", now });
   assert.equal(unread.view, "unread");
   assert.deepEqual(unread.problem, { what: "Your websites could not be loaded.", why: "The panel cannot read your websites right now.", next: "Try again in a minute. If it keeps failing, contact your host.",
-    technical: "GET /api/v1/websites/sites returned HTTP 503 (Service Unavailable)\nThe account service or the website setup service is not available right now.", status: 503 });
+    technical: "GET /api/v1/websites/sites returned HTTP 503 (Service Unavailable)\nThe Panel helper or the website setup service is not available right now.", status: 503 });
   // No answer at all, and an answer the panel cannot read: a step the customer can take, then who to ask.
   const offline = home.customerProblem({ what: "Your websites could not be loaded.", why: "The panel could not reach its server.", next: "Check that Sifruno is running and this computer is online, then try again.", technical: "GET /api/v1/websites/sites: network error", status: 0 });
   assert.deepEqual([offline.why, offline.next], ["The panel could not reach its server.", "Check that this computer is online, then try again. If it keeps failing, contact your host."]);
@@ -382,7 +410,7 @@ test("the list still loading, and a list that could not be read", () => {
   const refused = home.customerProblem({ what: "Your websites could not be loaded.", why: "Your login cannot use this part of the panel. It manages your own websites; ask whoever runs this server for anything else.", next: "Reload the page, sign in if asked, and try again.", technical: "GET /api/v1/websites/sites returned HTTP 403 (Forbidden)", status: 403 });
   assert.equal(refused.why, "The panel cannot read your websites right now.");
   assert.match(refused.technical, /whoever runs this server/);
-  for (const p of [unread.problem, offline, slow, unreadable, other, refused]) assert.doesNotMatch(`${p.why} ${p.next}`, /Sifruno|service log|this server|account service|whoever/);
+  for (const p of [unread.problem, offline, slow, unreadable, other, refused]) assert.doesNotMatch(`${p.why} ${p.next}`, /Sifruno|service log|this server|account service|[Pp]anel helper|whoever/);
   // A sign-in that ended keeps its own step.
   const ended = { what: "Your websites could not be loaded.", why: "Your sign-in has ended.", next: "Sign in again to see your websites.", technical: "GET /api/v1/websites/sites returned HTTP 401", status: 401 };
   assert.deepEqual(home.customerProblem(ended), ended);
@@ -410,7 +438,7 @@ test("disk space: a warning from 80% of the limit, almost full from 90%, full, n
   // No limit: nothing to warn against, and it says so.
   const free = at(40 * gib, 0);
   assert.deepEqual([free.attention, free.usage[0].word, free.usage[0].tone], [[], "No limit set", "neutral"]);
-  assert.match(free.usage[0].disk, /^40\sGiB, no limit set$/);
+  assert.match(free.usage[0].disk, /^40\sGB, no limit set$/);
   // The server did not measure one website in time: no number is made up for it.
   const partly = customer([own(1, "bakery.example.com", { usage: undefined }), own(2, "shop.example.com")]);
   assert.deepEqual(partly.usage.map((u) => [u.domain, u.word, u.disk, u.traffic, u.usage === undefined]), [["bakery.example.com", "Not measured", "Not measured right now", "", true], ["shop.example.com", "Plenty of room", partly.usage[1].disk, partly.usage[1].traffic, false]]);
@@ -429,7 +457,7 @@ test("a link shows only when this login may open its tab, and never leads to an 
   for (const to of addresses(m)) assert.ok(customerMayOpen(to), to);
   assert.doesNotMatch(words(m), adminScreens);
   // States in a customer's words; a partly deleted website has no tabs to open.
-  assert.deepEqual(Object.fromEntries(m.sites.map((s) => [s.domain.split(".")[0], s.state.word])), { bakery: "Running", shop: "Suspended", studio: "Needs a check", garden: "Partly deleted", cafe: "Unknown", atelier: "Running", depot: "Running", forge: "Running" });
+  assert.deepEqual(Object.fromEntries(m.sites.map((s) => [s.domain.split(".")[0], s.state.word])), { bakery: "Live", shop: "Suspended", studio: "Needs a check", garden: "Partly deleted", cafe: "Unknown", atelier: "Live", depot: "Live", forge: "Live" });
   assert.deepEqual(m.sites.find((s) => s.domain === "garden.example.com").links, []);
   // The websites' states lead, in the order of the list (the worst state first, then by name);
   // then what is broken now, then what needs a look soon.
@@ -1150,15 +1178,15 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
   assert.equal(label("/server"), "Server › Health");
   assert.equal(label("/customers"), "Websites and customers › Customers");
   assert.equal(label("/security/api-tokens"), "This panel › API tokens");
-  assert.equal(label("/activity"), "More › Activity");
+  assert.equal(label("/activity"), "This panel › Activity");
   assert.equal(label("/"), "Home");
   assert.equal(customer.find((g) => g.value === "Pages").items.find((c) => c.to === "/websites/files")?.label, "Websites › Files");
 });
 
-test("the sidebar: eight jobs under their headings, the older screens under More, Account at the foot", () => {
+test("the sidebar: every job under its heading, the older screens under More, Account at the foot", () => {
   const admin = pages.sidebarMenu("admin");
-  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Health", "Security", "Settings", "Updates"]);
-  assert.deepEqual(admin.more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
+  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Health", "Security", "Settings", "Updates", "Activity"]);
+  assert.deepEqual(admin.more.map((p) => p.label), ["Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   assert.equal(admin.account?.label, "Account");
   const customer = pages.sidebarMenu("customer");
   assert.deepEqual(customer.main.map((p) => p.label), ["Home", "Websites", "Files", "Email"]);
@@ -1249,14 +1277,14 @@ test("a website near its own disk limit: from the website page's line, not round
   const item = itemOf(warn, "website-disk");
   assert.deepEqual([item.tone, item.impact, item.source], ["warning", "soon", "home"]);
   assert.equal(item.title, "site1.example.com has used 80% of its disk space");
-  assert.match(item.detail, /^4\sGiB of 5\sGiB\. When it is full, uploads and updates of the website can fail\.$/);
+  assert.match(item.detail, /^4\sGB of 5\sGB\. When it is full, uploads and updates of the website can fail\.$/);
   assert.deepEqual(item.action, { label: "Open the website", to: `/websites/sites/${id(1)}` });
   assert.deepEqual(warn.primary, { label: "Open the website", to: `/websites/sites/${id(1)}`, source: "attention" });
   // At or over its limit: a problem that stops data being kept.
   const full = home.homeModel({ ...ready, websites: ok([filled(1, 1.02), site(2)]) });
   const fullItem = itemOf(full, "website-disk");
   assert.deepEqual([fullItem.tone, fullItem.impact, fullItem.title], ["danger", "data", "site1.example.com has used all of its disk space"]);
-  assert.match(fullItem.detail, /^5\.1\sGiB of 5\sGiB\. Uploads and updates of the website can fail until there is room\.$/);
+  assert.match(fullItem.detail, /^5\.1\sGB of 5\sGB\. Uploads and updates of the website can fail until there is room\.$/);
   assert.equal(home.homeModel({ ...ready, websites: ok([filled(1, 1)]) }).attention[0].title, "site1.example.com has used all of its disk space");
   // No limit, not measured, or partly deleted: nothing to warn against.
   const none = home.homeModel({ ...ready, websites: ok([site(1, { usage: usage(40 * gib, 0) }), site(2, { usage: undefined }), filled(3, 1.5, { state: "partly_deleted" })]) });

@@ -139,8 +139,7 @@ export function moveLine(job: ListedJob): MoveLine | undefined {
   const base = {
     id: job.id, to: `/websites/move/${job.id}`, domain, account, from,
     title: domain || (account ? `Hosting account ${account}` : "A website"),
-    // The account is the one the move makes here; a cPanel move keeps the old account's name for it.
-    origin: domain && account ? `From ${from} into hosting account ${account}` : `From ${from}`,
+    origin: `From ${from}`,
     nameNote: domain ? "" : job.state === "running" && !failing ? "Its domain shows once the website has been read." : "It stopped before the website's domain was read.",
     started: job.created_at, accountId: job.result?.account_id ?? "", step: 0, steps: job.steps.length,
     busy: holdsSlot(job) || comparingNow(job),
@@ -164,7 +163,7 @@ export function moveLine(job: ListedJob): MoveLine | undefined {
   if (comparingNow(job)) return { ...base, state: "comparing", label: "Comparing", tone: "info", open: "Open the move", detail: comparingText };
   if (holdsSlot(job)) return { ...base, state: "finishing", label: "Finishing", tone: "info", open: "Open the move",
     detail: fromBackupFile(from) ? "Copied. Its last step deletes the uploaded backup file." : "Copied. Its last step removes the move's key from the old server." };
-  if (m.gate === "ready") return { ...base, state: "ready", label: "Ready for Cutover", tone: "success", open: "Open the move", detail: moveStatus(job, m.gate) };
+  if (m.gate === "ready") return { ...base, state: "ready", label: "Ready for cutover", tone: "success", open: "Open the move", detail: moveStatus(job, m.gate) };
   return { ...base, state: "copied", label: "Copied", tone: "success", open: "Its last steps", detail: moveStatus(job, m.gate) };
 }
 
@@ -217,22 +216,20 @@ export function slotNote(jobs: readonly WebsiteJob[]): string {
   const holder = jobs.find((job) => holdsSlot(job));
   if (!holder) return "";
   return holder.kind === "migration"
-    ? "This server moves or creates one website at a time, so a new move can start once this one has ended."
-    : "A website is being created on this server right now. It makes one website at a time, so a new move can start once that has ended.";
+    ? "Another move is under way. A new one can start when it ends."
+    : "A website is being created right now. A new move can start when it is done.";
 }
 
-// The line under the list's heading: recent, not every move ever made. The
-// server's 20 are attempts of every kind, not 20 websites.
-export function historyLead(): string {
-  return `Moves under way and recent ones, among the server's ${listedJobs} newest attempts to create or move a website (failed ones included). An older move is not listed.`;
+// Under the list's heading, only when older moves may be missing: the
+// server answers its newest 20 attempts, of every kind, and no more.
+export function historyLead(jobCount: number): string {
+  return jobCount >= listedJobs ? "Older moves are not listed." : "";
 }
 
 // The list has no move. With fewer than 20 jobs answered nothing older was
 // left out; with 20, an older move may exist.
 export function emptyHistory(jobCount: number): { title: string; text: string } {
-  return { title: "No recent moves", text: jobCount >= listedJobs
-    ? `None of the server's ${listedJobs} newest attempts to create or move a website was a move, so an older move is not listed. Moves you start below are listed here.`
-    : "Moves you start below are listed here while they run and after they end." };
+  return { title: "No recent moves.", text: jobCount >= listedJobs ? "Older moves are not listed." : "Moves you start show here." };
 }
 
 export interface ReadProblem { what: string; why: string; next: string; technical: string; status: number }

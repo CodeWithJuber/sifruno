@@ -113,7 +113,7 @@ func TestSiteSettingsListAndInstallPHPVersions(t *testing.T) {
 	}{
 		&hostaccounts.PHPInstallError{Detail: "Error: Unable to find a match: lsphp80-intl"}: {422, "PHP 8.0 was not installed: the server's package manager (dnf) failed. Check that this server reaches its package repositories (LiteSpeed's, EPEL and Remi), then try again; Technical details has dnf's own words.", "dnf: Error: Unable to find a match: lsphp80-intl"},
 		hostaccounts.ErrConflict:    {409, "Another PHP version is being installed on this server, and one install runs at a time, so nothing was installed. Wait a few minutes, reload the page, then try again.", "account service: native account identity or revision conflict"},
-		hostaccounts.ErrUnavailable: {503, "The account service did not answer, so the panel cannot tell whether PHP 8.0 was installed. Reload the page in a few minutes to see the installed versions.", "account service: native account service unavailable"},
+		hostaccounts.ErrUnavailable: {503, "The Panel helper did not answer, so the panel cannot tell whether PHP 8.0 was installed. Reload the page in a few minutes to see the installed versions.", "account service: native account service unavailable"},
 	} {
 		phpErr = err
 		w := websiteRequest(f.handler, "POST", phpInstallPath, map[string]any{"version": "8.0"}, cookie, csrf)

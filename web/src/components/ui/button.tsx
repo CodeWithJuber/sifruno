@@ -22,7 +22,7 @@ const variants = cva(
         // never looks like the page's main action.
         destructive:
           "border-destructive/40 bg-destructive-surface text-destructive hover:border-destructive hover:bg-destructive hover:text-destructive-foreground",
-        link: "text-primary underline underline-offset-4 hover:decoration-2",
+        link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
         xs: "h-6 gap-1 px-2 text-xs has-data-[icon=inline-end]:pe-1 has-data-[icon=inline-start]:ps-1 [&_svg:not([class*='size-'])]:size-3",

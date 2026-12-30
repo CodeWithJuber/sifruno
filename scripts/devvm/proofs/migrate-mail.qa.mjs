@@ -135,7 +135,7 @@ try {
   await page.getByLabel("Password again", { exact: true }).fill(adminPassword);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await by("setup-code").waitFor();
-  const secret = (await by("setup-secret").innerText()).replace(/\s+/g, "");
+  const secret = (await by("setup-secret").textContent()).replace(/\s+/g, "");
   await page.getByLabel("6-digit code from the app", { exact: true }).fill(totp(secret, Math.floor(Date.now() / 30000)));
   await page.getByRole("button", { name: "Create admin account", exact: true }).click();
   await by("signed-in-as").waitFor({ timeout: 180_000 });
@@ -243,7 +243,7 @@ try {
     await network.send("Network.enable");
     await slow(1024 * 1024);
     await by("mail-move-send").click();
-    check("the page shows how much of the file is sent", await until("the upload to be on its way", 60, async () => /[1-9][0-9.]*\s[KM]iB of [0-9]+\sMiB sent/.test(await by("mail-move-upload").innerText().catch(() => ""))));
+    check("the page shows how much of the file is sent", await until("the upload to be on its way", 60, async () => /[1-9][0-9.]*\s[KM]B of [0-9]+\sMB sent/.test(await by("mail-move-upload").innerText().catch(() => ""))));
     await shoot("uploading");
     await by("mail-move-stop-upload").click();
     await by("mail-move-notice").waitFor();
@@ -516,7 +516,7 @@ try {
     await copyBox(large).getByTestId("mail-copy-details").click();
     await by("mail-copy-reason").first().waitFor();
     const report = await words("mail-copy-report");
-    check("what was not copied is named: too large, its folder, date and size", report.includes("stay on the old server") && report.includes("Larger than 50 MiB") && /\d{4}, \d+ MiB/.test(report), report);
+    check("what was not copied is named: too large, its folder, date and size", report.includes("stay on the old server") && report.includes("Larger than 50 MB") && /\d{4}, \d+ MB/.test(report), report);
     const listed = await wanted("the list", await call("GET", `/api/v1/websites/sites/${id}/email/move/report/${large}`));
     check("the panel gives no sender and no subject of it", listed.not_copied.length > 0 && listed.not_copied.every((m) => Object.keys(m).every((key) => ["folder", "date", "bytes", "reason"].includes(key))), JSON.stringify(listed.not_copied[0]));
     await shoot("not-copied");

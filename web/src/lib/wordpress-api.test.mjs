@@ -219,7 +219,7 @@ test("create stops when the session has ended", async () => {
 
 for (const [status, detail] of [
   [400, "The request body is not valid JSON."], [409, "A website for example.com is already being set up."],
-  [409, "Two website setups are already running. Wait for one to finish."], [413, "The request body is larger than 4 KiB."],
+  [409, "Two website setups are already running. Wait for one to finish."], [413, "The request body is larger than 4 KB."],
   [415, "Send the request as application/json."], [422, "unexpected property \"extra\""],
   [503, "The MariaDB service is not running."], [503, "Website creation is not set up on this server"],
 ]) {
@@ -333,8 +333,8 @@ for (const [kind, create, values] of [
   test(`${kind} creation rejects invalid disk limits before even reading the session`, async () => {
     let requests = 0;
     await withFetch(async () => { requests++; return json(session); }, async () => {
-      for (const quota_mib of ["0", "1023", "1048577", "-2048", "+2048", "1024.5", "1e4", "0x1000", "2,048", "2048 MiB", " ", " 2048", "2048 ", null, false, ["2048"]]) {
-        await assert.rejects(create({ ...values, quota_mib }), { status: 422, detail: /whole number.*1024.*1048576 MiB/, technical: /quota_mib/ });
+      for (const quota_mib of ["0", "1023", "1048577", "-2048", "+2048", "1024.5", "1e4", "0x1000", "2,048", "2048 MB", " ", " 2048", "2048 ", null, false, ["2048"]]) {
+        await assert.rejects(create({ ...values, quota_mib }), { status: 422, detail: /whole number.*1024.*1048576 MB/, technical: /quota_mib/ });
       }
     });
     assert.equal(requests, 0);
@@ -681,7 +681,7 @@ test("the app list is checked, and each app has its own disk floor, PHP versions
   const entry = { id: "nextcloud", name: "Nextcloud", maker: "Nextcloud", about: "Files.", version: "35.0.4", php_versions: ["8.3"], min_disk_mib: 2048, min_memory_mib: 512, admin_user_min: 2, admin_user_max: 30, site_name: false };
   const [app] = api.parseApps({ apps: [entry] });
   const checks = api.appChecks(app);
-  assert.match(checks.quota_mib("1024"), /at least 2048 MiB/);
+  assert.match(checks.quota_mib("1024"), /at least 2048 MB/);
   assert.equal(checks.quota_mib(""), undefined);
   assert.equal(checks.php_version("8.3"), undefined);
   assert.match(checks.php_version("8.1"), /needs PHP 8\.3/);
@@ -692,4 +692,14 @@ test("the app list is checked, and each app has its own disk floor, PHP versions
   for (const name of ["..", "-me", "a b"]) assert.ok(checks.admin_user(name), name);
   for (const bad of [{ apps: [] }, { apps: [{ ...entry, id: "../x" }] }, { apps: [{ ...entry, php_versions: [] }] }, { apps: [{ ...entry, min_disk_mib: 0 }] }])
     assert.equal(api.parseApps(bad), undefined, JSON.stringify(bad));
+});
+
+test("New website takes the disk limit in GB and asks for whole MB within the same bounds", () => {
+  assert.deepEqual(["", "1", "1.5", "1,5", "2.1", "1024"].map(api.diskMiB), ["", "1024", "1536", "1536", "2150", "1048576"]);
+  for (const value of ["", "1", "1.5", "2.25", "1024"]) assert.equal(api.checkDiskGB(value), undefined, value);
+  for (const value of ["0", "0.5", "1025", "-1", "1e3", "2,048", "abc", " 2"]) assert.match(api.checkDiskGB(value), /from 1 to 1024 GB/, value);
+  assert.equal(api.diskGB(1536), "1.5");
+  assert.equal(api.checkDiskGB("2", 4096, "Nextcloud"), "Nextcloud needs at least 4 GB.");
+  // A minimum that is not a round number of GB is shown rounded up, and the number shown is taken.
+  assert.equal(api.checkDiskGB(api.diskGB(1100), 1100, "Nextcloud"), undefined);
 });

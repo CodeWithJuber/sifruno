@@ -276,7 +276,7 @@ func TestWebsiteMailCopyIsTheAdminsOwn(t *testing.T) {
 	f.nothingLeft()
 	for _, call := range f.b.asked {
 		if !strings.HasPrefix(call, "move ") {
-			t.Errorf("reached the account service: %s", call)
+			t.Errorf("reached the Panel helper: %s", call)
 		}
 	}
 }
@@ -303,9 +303,9 @@ func TestWebsiteMailCopyRefusals(t *testing.T) {
 	f.b.connection.Pinned = ""
 	copying("This is no confirmed connection to a cPanel server", "", 422, "Connect again.")
 	f.b.connectionErr = hostaccounts.ErrUnavailable
-	copying("The account service on this server did not answer. Nothing was started.", "", 503, "press Try again")
+	copying("The Panel helper on this server did not answer. Nothing was started.", "", 503, "press Try again")
 	f.b.moveErr = hostaccounts.ErrUnavailable
-	copying("The mail server or the account service did not answer. Nothing was changed.", "", 503, "press Try again")
+	copying("The mail server or the Panel helper did not answer. Nothing was changed.", "", 503, "press Try again")
 	f.b.moveErr = hostaccounts.ErrEmailNotHosted
 	copying("Email is not on for this website.", "", 409, "turn email on")
 	for _, name := range []string{"desk", "gone"} {
@@ -329,7 +329,7 @@ func TestWebsiteMailCopyRefusals(t *testing.T) {
 	f.b.sitesBroker.listErr = hostaccounts.ErrUnavailable
 	f.b.sitesBroker.mu.Unlock()
 	f.b.stopErr = hostaccounts.ErrUnavailable
-	f.refused(f.post("move/stop", `{}`), 503, "", "The account service on this server does not answer, so it has not confirmed yet that the copy stopped.", "sifruno-broker")
+	f.refused(f.post("move/stop", `{}`), 503, "", "The Panel helper on this server does not answer, so it has not confirmed yet that the copy stopped.", "sifruno-broker")
 	if s, on := f.copies.State(f.site.AccountID); !on || !s.Stopping {
 		t.Fatalf("%+v %v", s, on)
 	}

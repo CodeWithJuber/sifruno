@@ -117,6 +117,73 @@ export function scheduleLabel(schedule: string): string | undefined {
   return cronPresets.find((preset) => preset.schedule === schedule)?.label;
 }
 
+const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+// The days every year has.
+const monthDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const listed = (items: string[]) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
+const two = (n: number) => String(n).padStart(2, "0");
+
+// The days of a weekday field written as one range or as single days.
+function dayWords(field: string): string | undefined {
+  if (field === "0-6" || field === "0-7" || field === "1-7") return "Every day";
+  if (field === "1-5") return "Monday to Friday";
+  const range = /^([0-7])-([0-7])$/.exec(field);
+  if (range) return Number(range[1]) < Number(range[2]) ? `${weekdays[Number(range[1])]} to ${weekdays[Number(range[2]) % 7]}` : undefined;
+  if (!/^[0-7](,[0-7])*$/.test(field)) return undefined;
+  const days = [...new Set(field.split(",").map((day) => Number(day) % 7))].sort((a, b) => (a || 7) - (b || 7));
+  return listed(days.map((day) => `${weekdays[day]}s`));
+}
+
+// A schedule in words, for the plain shapes only: the ones a person can check
+// at a glance. Anything else is undefined, and the panel shows the schedule
+// as it is, not a guess at it.
+export function scheduleWords(schedule: string): string | undefined {
+  const preset = scheduleLabel(schedule);
+  if (preset) return preset;
+  if (scheduleProblem(schedule)) return undefined;
+  const [minute, hour, day, month, weekday] = normalizeSchedule(schedule).split(" ") as [string, string, string, string, string];
+  const at = number(minute), every = /^\*\/([0-9]{1,2})$/.exec(minute);
+  const anyDate = day === "*" && month === "*" && weekday === "*";
+  if (anyDate && hour === "*") {
+    if (minute === "*") return "Every minute";
+    // */7 starts again each hour, so it is not "every 7 minutes".
+    if (every && Number(every[1]) === 1) return "Every minute";
+    if (every) return 60 % Number(every[1]) === 0 ? `Every ${Number(every[1])} minutes` : undefined;
+    return at === undefined ? undefined : `Every hour at minute ${at}`;
+  }
+  if (at === undefined) return undefined;
+  const hours = /^\*\/([0-9]{1,2})$/.exec(hour);
+  if (anyDate && hours) return Number(hours[1]) > 1 && 24 % Number(hours[1]) === 0 ? `Every ${Number(hours[1])} hours${at ? ` at minute ${at}` : ""}` : undefined;
+  const h = number(hour);
+  if (h === undefined) return undefined;
+  const time = `${two(h)}:${two(at)}`;
+  if (anyDate) return `Every day at ${time}`;
+  if (day === "*" && month === "*") {
+    const days = dayWords(weekday);
+    return days && `${days} at ${time}`;
+  }
+  const date = number(day);
+  // With both a date and a weekday, cron runs on either: left as it is.
+  if (date === undefined || weekday !== "*") return undefined;
+  if (month === "*") return date > 28 ? `On the ${ordinal(date)} of each month that has one, at ${time}` : `On the ${ordinal(date)} of every month at ${time}`;
+  const m = number(month);
+  // 31 April never comes and 29 February not every year: no words for those.
+  if (m === undefined || date > monthDays[m - 1]) return undefined;
+  return `Every year on ${date} ${months[m - 1]} at ${time}`;
+}
+
+// What one log is for, and how much of it the page shows.
+export function logSummary(kind: LogKind, log: WebsiteLog): string {
+  const name = kind === "access" ? "access log" : "error log";
+  const what = kind === "access" ? "Every request to the website." : "What went wrong, such as PHP errors.";
+  if (log.missing) return `${what} No ${name} yet.`;
+  if (log.lines.length === 0) return `${what} The ${name} is empty.`;
+  const shown = log.lines.length === 1 ? "The newest line" : `The newest ${log.lines.length} lines, last at the bottom`;
+  return `${what} ${shown}${log.truncated ? `, of ${formatBytes(log.size_bytes)}` : ""}.`;
+}
+
 // ---- Showing values ----------------------------------------------------------
 
 // Kept for the screens that still call it; new code calls lib/format.

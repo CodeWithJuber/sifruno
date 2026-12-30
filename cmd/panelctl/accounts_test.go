@@ -67,7 +67,7 @@ func TestAccountsCLIUnavailableAndAdmission(t *testing.T) {
 	errs.Reset()
 	err = run([]string{"--state", state, "--panel-url", base, "accounts", "create", "--username", "nativeuser", "--domain", "fixture.example", "--reason", "fixture"}, &out, &errs)
 	if err == nil || strings.Contains(err.Error(), "panel operation rejected") {
-		t.Fatalf("create did not reach the account service: %v", err)
+		t.Fatalf("create did not reach the Panel helper: %v", err)
 	}
 	// A remote destination is refused before reading or sending an access key.
 	if runAccounts([]string{"capability"}, "missing", "https://remote.example:443", &out, &errs) == nil {

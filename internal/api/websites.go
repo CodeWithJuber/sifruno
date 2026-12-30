@@ -36,7 +36,7 @@ type Website struct {
 	State            string       `json:"state" doc:"The hosting account's state: active, suspended or recovery_required; partly_deleted when a delete removed the hosting account but not yet the site's database."`
 	HTTPS            WebsiteHTTPS `json:"https"`
 	AlwaysHTTPS      bool         `json:"always_https" doc:"Always use HTTPS: true unless the site's owner turned it off. While it is on and the site is live with a certificate that has not expired, plain http for each domain the certificate covers answers 301 to the same address on https; ACME challenges stay on http. Without such a certificate it waits and changes nothing. Changed with the always-https action."`
-	PHPVersion       string       `json:"php_version" doc:"The PHP version the site runs with. Empty when the account service reports none."`
+	PHPVersion       string       `json:"php_version" doc:"The PHP version the site runs with. Empty when the Panel helper reports none."`
 	WordPressVersion string       `json:"wordpress_version"`
 	URL              string       `json:"url"`
 	AdminURL         string       `json:"admin_url"`
@@ -49,7 +49,7 @@ type Website struct {
 	Limits *WebsiteLimits `json:"limits,omitempty" doc:"What all of the hosting account's processes may use together: the site's PHP, SFTP sessions and scheduled jobs. Left out for a partly deleted site."`
 	// Usage comes from the broker's usage read (site_tools.go), in the list
 	// only.
-	Usage *WebsiteUsage `json:"usage,omitempty" doc:"Disk use and this month's traffic. In the list only, and left out when the account service could not say within a few seconds."`
+	Usage *WebsiteUsage `json:"usage,omitempty" doc:"Disk use and this month's traffic. In the list only, and left out when the Panel helper could not say within a few seconds."`
 	// AtLimit comes from the panel's own readings (resource_use.go), in the
 	// list only.
 	AtLimit *WebsiteAtLimit `json:"at_limit,omitempty" doc:"Whether the website was at its CPU or memory limit within the last hour. In the list only; left out when it was not."`
@@ -69,10 +69,10 @@ type Website struct {
 	Suspension *WebsiteSuspension `json:"suspension,omitempty" doc:"Why and since when the website is suspended, when it was suspended on its page or through the state action. Only while state is suspended; left out otherwise."`
 	// LastBackup comes from the panel's own record of its backup jobs
 	// (sitebackups.Manager), in the list only.
-	LastBackup *sitebackups.BackupResult `json:"last_backup,omitempty" doc:"The website's last backup as the panel recorded it, in the words of its Backups tab: a failed one says what happened and why in plain words for the website's customer as well as an admin, with the admin's step and the account service's words in detail. In the list only; read from the panel's record, never from the backup storage, so it says nothing of the backups kept there. Left out when no backup of the website has ended, for a partly deleted website, and when the panel runs without backups."`
+	LastBackup *sitebackups.BackupResult `json:"last_backup,omitempty" doc:"The website's last backup as the panel recorded it, in the words of its Backups tab: a failed one says what happened and why in plain words for the website's customer as well as an admin, with the admin's step and the Panel helper's words in detail. In the list only; read from the panel's record, never from the backup storage, so it says nothing of the backups kept there. Left out when no backup of the website has ended, for a partly deleted website, and when the panel runs without backups."`
 	// WaitsFirstNightly comes from the same record
 	// (sitebackups.Manager.WaitsFirstNightly), in the list only.
-	WaitsFirstNightly *bool `json:"waits_first_nightly,omitempty" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (its hosting account is active or suspended and the account service reports its PHP version), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come. In the list only; left out for a partly deleted website and when the panel runs without backups."`
+	WaitsFirstNightly *bool `json:"waits_first_nightly,omitempty" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (its hosting account is active or suspended and the Panel helper reports its PHP version), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come. In the list only; left out for a partly deleted website and when the panel runs without backups."`
 	// Move comes from the job that made the website (websiteMove), in the
 	// list only.
 	Move *WebsiteMove `json:"move,omitempty" doc:"The move that brought the website here from another server, read from the move's own record, so it is there however many websites were created or moved since. In the list only, and only for an admin: left out for a customer's session and for an admin viewing the panel as a customer, whose list never shows moves. Left out for a website made with New website and for a partly deleted website."`
@@ -124,9 +124,9 @@ type WebsiteDetail struct {
 	QuotaMiB       int               `json:"quota_mib" doc:"The hosting account's disk quota in MiB, or zero when none is reported."`
 	PHPVersions    []string          `json:"php_versions" doc:"The PHP versions installed on this server, which the site can change to."`
 	PHPInstallable []string          `json:"php_installable" doc:"The PHP versions this server can install (POST /api/v1/websites/php-versions) and does not have yet."`
-	Redirects      []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the account service did not answer for them; redirect_count still says how many there are."`
+	Redirects      []WebsiteRedirect `json:"redirects" doc:"The website's redirects: whole domains first, then paths. Empty when the Panel helper did not answer for them; redirect_count still says how many there are."`
 	// AccessRules come from the broker's access-rules read (access.go).
-	AccessRules *WebsiteAccessRules `json:"access_rules,omitempty" doc:"The access rules the website applies from the .htaccess files its plugins ship, and the files whose access rules it does not apply. Left out until the account service has checked the site's current public_html, or when it did not answer."`
+	AccessRules *WebsiteAccessRules `json:"access_rules,omitempty" doc:"The access rules the website applies from the .htaccess files its plugins ship, and the files whose access rules it does not apply. Left out until the Panel helper has checked the site's current public_html, or when it did not answer."`
 	// PointTo comes from the panel's --dns-ip (websites_domains.go).
 	PointTo *WebsitePointTo `json:"point_to,omitempty" doc:"The DNS record the website's domains need to reach this server: its public address and the record type. Left out when the panel was not given a public address (its --dns-ip is loopback, private, unspecified or not set), so the page cannot name one."`
 	// SuspensionWarning is set by the state action only.
@@ -239,7 +239,7 @@ const (
 	websiteRecovery    = "The hosting account has an unfinished change, and the server refuses every other change until someone has checked it. Nothing changed."
 	websiteNoAnswer    = "The server did not answer, so the panel cannot tell whether the change was made. Reload the page to see the website as it is now."
 	websiteRefused     = "The server refused the request as invalid, so nothing changed."
-	websiteNoQuota     = "The account service did not report this site's disk quota, so the panel cannot change PHP and keep the quota. Update and restart the account service, then try again."
+	websiteNoQuota     = "The Panel helper did not report this site's disk quota, so the panel cannot change PHP and keep the quota. Update and restart the Panel helper, then try again."
 	websiteNotActive   = "Only a live website can change its PHP version. Resume the website first."
 	websitePartly      = "This website's hosting account is already deleted, so nothing else can change. Whoever runs this server can delete the website again to remove what is left."
 	partlyDeleted      = "partly_deleted"
@@ -259,15 +259,15 @@ const (
 // What the sentences above leave out, for Technical details: the part of
 // the panel that answered, and the admin's step.
 var (
-	websitesNotSetUpNote = errors.New("the panel runs without the account service or the database service, which websites need")
+	websitesNotSetUpNote = errors.New("the panel runs without the Panel helper or the database service, which websites need")
 	websiteRecoveryNote  = errors.New("account service: recovery required; it refuses changes until it is checked (journalctl -u sifruno-broker)")
 )
 
 // What the folder action says when the account service did not use the
 // current public_html.
 const (
-	websiteFolderRefused    = "The account service did not use the folder, so nothing changed. public_html is missing, is a link or a file, or does not belong to the hosting account; or the account was busy with another change. Ask the site's owner to make public_html a normal folder in the account's home, or to put the old one back, then try again."
-	websiteFolderNeedsCheck = "The account service did not use the folder, so nothing changed. Either the hosting account itself changed outside Sifruno (its Linux user, group, home or sign-in lock), or the account service has another unfinished change. A new folder does not fix that. Check the hosting account under Hosting accounts; the service log says what stopped it (journalctl -u sifruno-broker)."
+	websiteFolderRefused    = "The Panel helper did not use the folder, so nothing changed. public_html is missing, is a link or a file, or does not belong to the hosting account; or the account was busy with another change. Ask the site's owner to make public_html a normal folder in the account's home, or to put the old one back, then try again."
+	websiteFolderNeedsCheck = "The Panel helper did not use the folder, so nothing changed. Either the hosting account itself changed outside Sifruno (its Linux user, group, home or sign-in lock), or the Panel helper has another unfinished change. A new folder does not fix that. Check the hosting account under Hosting accounts; the service log says what stopped it (journalctl -u sifruno-broker)."
 )
 
 var (
@@ -586,7 +586,7 @@ func validateDiskIncrease(account hostaccounts.Account, body WebsiteDiskBody) er
 	const minQuota, maxQuota = 64, 1 << 20
 	switch {
 	case body.QuotaMiB < minQuota || body.QuotaMiB > maxQuota:
-		return huma.Error422UnprocessableEntity("Enter a disk quota between 64 and 1048576 MiB.")
+		return huma.Error422UnprocessableEntity("Enter a disk limit from 64 MB to 1 TB.")
 	case body.ExpectedRevision == 0:
 		return huma.Error422UnprocessableEntity(websiteNoRevision)
 	case body.ExpectedRevision != account.Revision:

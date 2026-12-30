@@ -54,7 +54,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
     ["", [["Home"]]],
     ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers", "› Plans"]]],
     ["Server", [["Backups"], ["Health"]]],
-    ["This panel", [["Security", "› Admins", "› API tokens"], ["Settings"], ["Updates"]]],
+    ["This panel", [["Security", "› Admins", "› API tokens"], ["Settings"], ["Updates"], ["Activity"]]],
   ]);
   // Admins and API tokens are reached from Security in the menu, light
   // themselves there, and are found by the filter under Security.
@@ -70,7 +70,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   for (const section of adminMenu("").sections) for (const entry of section.entries) assert.notEqual(entry.page.label, section.label, entry.page.id);
   // A customer's menu has neither job.
   assert.deepEqual(pages.sidebarActions(pages.pageById("security"), "customer"), []);
-  assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
+  assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   // A customer's menu stays short, with no heading and no jobs under Websites.
   assert.deepEqual(shape(customerMenu("")), [["", [["Home"], ["Websites"], ["Files"], ["Email"]]]]);
 });
@@ -88,7 +88,7 @@ test("typing in the sidebar's field leaves only what matches, under its heading"
   // Search words, plurals and case count; the heading's own words do not.
   assert.deepEqual(shape(adminMenu("Customer logins")), [["Websites and customers", [["Customers"]]]]);
   assert.deepEqual(shape(adminMenu("disk")), [], "Storage is a tab of Server, not a menu entry");
-  assert.deepEqual(shape(adminMenu("passkeys")), [["This panel", [["Security"]]]]);
+  assert.deepEqual(shape(adminMenu("sessions")), [["This panel", [["Security"]]]]);
   const none = adminMenu("zzz");
   assert.equal(none.count, 0);
   assert.deepEqual(none.sections, []);
@@ -178,19 +178,15 @@ test("a tool is left out where it has no place or the login may not open it", ()
   assert.deepEqual(palette.toolCommands([], customerAccess).map((c) => c.id), ["tool-account"]);
 });
 
-// A customer reads its own line under a page's heading: its websites, not
-// every website on the server, and on Account where it is signed in. An
-// admin's line is unchanged; a page without a customer's line gives both the
-// same.
-test("a customer reads its own line under Websites and Account", () => {
-  const line = (id, role) => pages.pageSubtitle(pages.pageById(id), role);
-  assert.equal(line("websites", "admin"), "The websites on this server.");
-  assert.equal(line("websites", "customer"), "Your websites on this server.");
-  assert.equal(line("account", "admin"), "Your password, authenticator app and passkeys.");
-  assert.equal(line("account", "customer"), "Your password, authenticator app, passkeys and where you are signed in.");
-  assert.equal(line("files", "customer"), line("files", "admin"));
-  for (const page of pages.pages.filter(pages.customerPage)) {
-    assert.doesNotMatch(line(page.id, "customer"), /\bthe (WordPress and PHP )?websites on this server\b/i, page.id);
+// The line under a page's heading says something its name does not, or is
+// left out. One line is for every reader, so where a customer opens the page
+// it does not speak of the whole server.
+test("a page's line adds to its name, and a customer never reads of the whole server", () => {
+  for (const id of ["websites", "files", "new-website", "move-website", "customers", "account", "email", "updates", "activity", "settings"]) {
+    assert.equal(pages.pageById(id).subtitle, "", id);
+  }
+  for (const role of ["customer", "reseller"]) for (const page of pages.pages.filter((p) => pages.opensFor(p, role))) {
+    assert.doesNotMatch(page.subtitle, /\bthis server\b/i, `${page.id} for a ${role}`);
   }
 });
 

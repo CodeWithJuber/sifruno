@@ -259,8 +259,8 @@ export function oldRestoreEffect(old: OldWebsite, snapshot: Snapshot, target: Ol
 
 // What a restore changes, said before the person confirms it.
 export function restoreEffect(what: RestoreWhat): string {
-  const files = "The website's files are replaced by the backup's copies. Files added since the backup stay.";
-  const database = "The database is replaced by the backup's copy: changes made since the backup, such as new posts or orders, are lost.";
+  const files = "The website's files are replaced by the backup's. Files added since the backup stay.";
+  const database = "The database is replaced: posts, orders and other changes made since the backup are lost.";
   return what === "files" ? files : what === "database" ? database : `${files} ${database}`;
 }
 // A customer's restore has a backup of the website as it is made first.
@@ -284,6 +284,12 @@ export { formatBytes };
 // Without the schedule's zone (the Websites list carries none), the
 // reader's clock alone.
 export const formatWhen = (iso: string, timezone?: string): string => formatDateTime(iso, "datetime", timezone);
+
+// "today at 02:36" on the reader's clock; another day keeps its date.
+export function formatLatest(iso: string, timezone?: string): string {
+  const text = formatDateTime(iso, "auto", timezone);
+  return formatDateTime(iso, "auto") === formatDateTime(iso, "time") ? `today at ${text}` : text;
+}
 
 export function scheduleLine(nightlyAt: string, timezone: string): string {
   return `Every night at ${nightlyAt || "02:30"}, ${timezone || "server time"}. Kept: ${retention}.`;
@@ -317,11 +323,6 @@ export function actorLabel(actor: string): string {
 export function runningLine(job: RunningJob, timezone: string): string {
   const verb = { backup: "A backup", restore: "A restore", drill: "A restore test", update: "A WordPress update, with a backup first," }[job.kind];
   return `${verb} is running. Started by ${actorLabel(job.actor)} at ${formatWhen(job.started_at, timezone)}.`;
-}
-
-export function drillLine(drill: DrillRecord | null, timezone: string): string {
-  if (!drill) return "No restore test has run yet. The panel tests one website's newest backup each week, or test one now on a website's Backups tab.";
-  return `${drill.passed ? "Passed" : "Failed"}, ${formatWhen(drill.checked_at, timezone)}, ${drill.domain || "a website"}.`;
 }
 
 // The copies of the server's own settings as the Backups page says them:

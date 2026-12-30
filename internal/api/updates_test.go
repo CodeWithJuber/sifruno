@@ -260,7 +260,7 @@ func TestUpdatesWithAnAccountClientThatIsNotConfigured(t *testing.T) {
 	f.handler = New(Options{Operator: f.manager, Sites: f.store, Trail: f.journal, Accounts: hostaccounts.NewClient(""), Releases: updates.New(githubStandIn(t, 200, "v1.3.0"), nil), AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	cookie, csrf := websiteSignIn(t, f)
 	got := readUpdates(t, websiteRequest(f.handler, "GET", "/api/v1/updates", nil, cookie, ""))
-	if got.CanUpdate || !got.UpdateAvailable || got.Run != nil || !strings.Contains(got.RunProblem, "does not run with the account service here") {
+	if got.CanUpdate || !got.UpdateAvailable || got.Run != nil || !strings.Contains(got.RunProblem, "does not run with the Panel helper here") {
 		t.Fatalf("%+v", got)
 	}
 	w := websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.3.0"}, cookie, csrf)

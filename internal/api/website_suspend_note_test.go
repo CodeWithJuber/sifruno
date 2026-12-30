@@ -64,7 +64,7 @@ func TestSuspendWithAReasonIsKeptAndShown(t *testing.T) {
 	}
 	want := fmt.Sprintf(`state %s suspended rev=%d reason="Suspended on the website's page" actor=local-operator`, site.AccountID, site.Revision)
 	if !slices.Equal(broker.changes, []string{want}) {
-		t.Fatalf("the account service got %q", broker.changes)
+		t.Fatalf("the Panel helper got %q", broker.changes)
 	}
 	n, ok, err := store.Get(site.AccountID)
 	if err != nil || !ok || n.Reason != "Invoice 1042 is unpaid <b>now</b>" || n.By != "local-operator" || n.Revision != got.Revision {
@@ -169,7 +169,7 @@ func TestSuspendReasonRefusals(t *testing.T) {
 		}
 	}
 	if len(broker.changes) != 0 {
-		t.Fatalf("a refused request reached the account service: %q", broker.changes)
+		t.Fatalf("a refused request reached the Panel helper: %q", broker.changes)
 	}
 	if one := decodeDetail(t, websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, "")); one.State != "active" || one.Suspension != nil {
 		t.Fatalf("after refusals %+v", one)
@@ -411,7 +411,7 @@ func TestSuspendReasonAdmission(t *testing.T) {
 		t.Fatalf("other origin: %d %s", w.Code, w.Body.String())
 	}
 	if len(broker.changes) != 0 {
-		t.Fatalf("a refused request reached the account service: %q", broker.changes)
+		t.Fatalf("a refused request reached the Panel helper: %q", broker.changes)
 	}
 	noNote(t, store, site.AccountID)
 

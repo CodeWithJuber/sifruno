@@ -277,7 +277,7 @@ func TestCustomersPeopleAndResellers(t *testing.T) {
 	}
 
 	// Without the websites the logins are listed all the same.
-	p.on("GET /api/v1/websites/sites", problem(503, "The account service did not answer."))
+	p.on("GET /api/v1/websites/sites", problem(503, "The Panel helper did not answer."))
 	if out, err = stub("list"); err != nil || !strings.Contains(out, "only their number is shown") || !regexp.MustCompile(`(?m)^agency .* 2$`).MatchString(out) {
 		t.Error(out, err)
 	}

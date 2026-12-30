@@ -39,6 +39,30 @@ test("schedules follow the account service's grammar", () => {
   assert.equal(api.scheduleLabel("1 2 3 4 5"), undefined);
 });
 
+test("plain schedules are said in words, and the rest are not guessed at", () => {
+  const said = {
+    "* * * * *": "Every minute", "*/5 * * * *": "Every 5 minutes", "*/10 * * * *": "Every 10 minutes", "0 * * * *": "Every hour", "15 * * * *": "Every hour at minute 15",
+    "0 */4 * * *": "Every 4 hours", "30 */2 * * *": "Every 2 hours at minute 30", "0 3 * * *": "Every day at 03:00", "5 17 * * *": "Every day at 17:05",
+    "0 3 * * 0": "Every Sunday at 03:00", "15 3 * * 1": "Mondays at 03:15", "0 9 * * 1,4": "Mondays and Thursdays at 09:00", "0 9 * * 0,1,6": "Mondays, Saturdays and Sundays at 09:00",
+    "0 9 * * 7": "Sundays at 09:00", "30 2 * * 1-5": "Monday to Friday at 02:30", "0 6 * * 5-7": "Friday to Sunday at 06:00",
+    "0 3 1 * *": "On the 1st of every month at 03:00", "45 1 22 * *": "On the 22nd of every month at 01:45", "0 0 31 * *": "On the 31st of each month that has one, at 00:00", "0 4 2 3 *": "Every year on 2 March at 04:00",
+    "*/1 * * * *": "Every minute", "0 0 * * 0-7": "Every day at 00:00", "0 0 31 12 *": "Every year on 31 December at 00:00", "0 0 28 2 *": "Every year on 28 February at 00:00",
+  };
+  for (const [schedule, words] of Object.entries(said)) assert.equal(api.scheduleWords(schedule), words, schedule);
+  for (const schedule of ["*/7 * * * *", "0 */5 * * *", "0 9-17 * * *", "0,30 * * * *", "0 3 1 * 1", "0 3 * 1 *", "0 3 * * 1-5/2", "* 3 * * *", "0 0 31 4 *", "0 0 29 2 *", "@daily", "nonsense"]) {
+    assert.equal(api.scheduleWords(schedule), undefined, schedule);
+  }
+});
+
+test("a log's line says what it is for and how much is shown", () => {
+  const log = (change) => ({ kind: "error", lines: [], truncated: false, size_bytes: 0, missing: false, ...change });
+  assert.equal(api.logSummary("error", log({ missing: true })), "What went wrong, such as PHP errors. No error log yet.");
+  assert.equal(api.logSummary("access", log()), "Every request to the website. The access log is empty.");
+  assert.equal(api.logSummary("error", log({ lines: ["a"] })), "What went wrong, such as PHP errors. The newest line.");
+  assert.equal(api.logSummary("access", log({ lines: ["a", "b"] })), "Every request to the website. The newest 2 lines, last at the bottom.");
+  assert.match(api.logSummary("access", log({ lines: ["a", "b"], truncated: true, size_bytes: 2048 })), /last at the bottom, of 2\u00a0KB\.$/);
+});
+
 test("commands are one line without %", () => {
   assert.equal(api.commandProblem("php artisan schedule:run >> ~/cron.log 2>&1"), undefined);
   assert.equal(api.commandProblem("x".repeat(1024)), undefined);
@@ -51,15 +75,15 @@ test("values read in plain words", () => {
   // bytesLabel is lib/format's formatBytes now (format.test.mjs covers it).
   const point = (n) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(n);
   assert.equal(api.bytesLabel(0), "0\u00a0B");
-  assert.equal(api.bytesLabel(1536), `${point(1.5)}\u00a0KiB`);
-  assert.equal(api.bytesLabel(200 * 1024 * 1024), "200\u00a0MiB");
-  assert.equal(api.bytesLabel(1.25 * 1024 ** 3), `${point(1.3)}\u00a0GiB`);
+  assert.equal(api.bytesLabel(1536), `${point(1.5)}\u00a0KB`);
+  assert.equal(api.bytesLabel(200 * 1024 * 1024), "200\u00a0MB");
+  assert.equal(api.bytesLabel(1.25 * 1024 ** 3), `${point(1.3)}\u00a0GB`);
   assert.equal(api.serverZone("2026-11-24T10:07:30+04:00"), "UTC+04:00");
   assert.equal(api.serverZone("2026-11-24T10:07:30Z"), "UTC");
   // The run time is shown on the server's clock, whatever the reader's zone.
   assert.equal(api.serverClock("2026-11-24T10:10:00+04:00", "en-GB"), "24 Nov 2026, 10:10");
   assert.match(api.serverClock(""), /^Never/);
-  assert.deepEqual(api.diskUse({ disk_used_bytes: 50 * 1024 * 1024, disk_limit_bytes: 200 * 1024 * 1024, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "50\u00a0MiB", limit: "200\u00a0MiB", percent: 25, near: false, full: false });
+  assert.deepEqual(api.diskUse({ disk_used_bytes: 50 * 1024 * 1024, disk_limit_bytes: 200 * 1024 * 1024, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "50\u00a0MB", limit: "200\u00a0MB", percent: 25, near: false, full: false });
   assert.deepEqual(api.diskUse({ disk_used_bytes: 10, disk_limit_bytes: 0, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true }), { used: "10\u00a0B", near: false, full: false });
   assert.equal(api.monthLabel("2026-11", "en-GB"), "November 2026");
 });
@@ -156,7 +180,7 @@ test("a failed server: the admin's step names the server, and a customer's own s
     await assert.rejects(api.getCron(accountId), (error) => {
       assert.equal(error.message, "The cron jobs could not be loaded.");
       assert.equal(error.why, "A part of the server that this needs is not available right now.");
-      assert.doesNotMatch(error.why, /account service/);
+      assert.doesNotMatch(error.why, /account service|[Pp]anel helper/);
       assert.match(error.technical, /returned HTTP 503; .*account service/);
       assert.equal(error.next, "Try again in a minute. If it keeps failing, check the Sifruno services on this server.");
       assert.equal(error.customerNext, "Try again in a minute.");

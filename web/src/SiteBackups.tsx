@@ -1,22 +1,23 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArchiveRestore, Check, Copy, DatabaseBackup, ExternalLink, FileArchive, FolderOpen, HardDrive, LoaderCircle, Mail, MessageSquare, Phone, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArchiveRestore, Check, Copy, DatabaseBackup, ExternalLink, FileArchive, LoaderCircle, Mail, MessageSquare, Phone, TriangleAlert } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { StatusLight } from "@/components/ui/status-light";
 import { Textarea } from "@/components/ui/textarea";
 import { contactView, hasWayToReach } from "@/lib/host-contact";
 import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-request";
 import { formatBytes } from "@/lib/format";
+import { websiteBackupState } from "@/lib/backup-status";
 import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, listFailure, restoreEffect, retention, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
@@ -26,30 +27,30 @@ import type { Problem } from "@/websites/state";
 import { useShell } from "@/shell/context";
 import { useSiteBackups, useSiteExport } from "@/websites/use-site-backups";
 import { ExportDialog, ExportStatus } from "@/SiteExport";
-import { BusyButton, linkButton, Outcome, StatusLight } from "./WebsitesPage";
+import { ActionMenu, BusyButton, linkButton, Outcome } from "./WebsitesPage";
+import type { MenuAction } from "./WebsitesPage";
 
-// One website's Backups: back up now, test a restore and download as a
-// cPanel backup in one row; the last backup, restore and restore test as
-// status lights; then the backups, each with Restore behind a typed
-// confirmation. Backup ids appear only under Technical details. A
-// customer's login reads and restores the backups (the website is backed up
-// as it is first) and downloads the cPanel backup; where only an admin can
-// act (storage, a backup now), the page says that its host can, by name when
-// the admin set one. While the website is suspended its customer restores
-// nothing, and each backup offers to write the request for one to its host
-// (AskRestoreDialog).
+// One website's Backups: how things stand in one line, with "Back up now"
+// and a copy to download beside it; then the backups by date, each with
+// Restore behind a typed confirmation, and the rarer ways in its menu. Backup
+// ids appear only under Technical details. A customer's login reads and
+// restores the backups (the website is backed up as it is first) and
+// downloads a copy; where only an admin can act (storage, a backup now), the
+// page says that its host can, by name when the admin set one. While the
+// website is suspended its customer restores nothing, and each backup offers
+// to write the request for one to its host (AskRestoreDialog).
 
 const panel = "rounded-lg border border-border bg-card";
 const whats: RestoreWhat[] = ["files", "database", "both"];
 
 // first: the website is backed up as it is before the restore (a customer's).
-function RestoreDialog({ data, snapshot, first, onClose, busy, problem, onRestore }: { data: Backups; snapshot?: Snapshot; first: boolean; onClose: () => void; busy: boolean; problem?: Problem; onRestore: (snapshot: Snapshot, what: RestoreWhat, typed: string) => void }) {
+function RestoreDialog({ data, snapshot, only, first, onClose, busy, problem, onRestore }: { data: Backups; snapshot?: Snapshot; only?: RestoreWhat; first: boolean; onClose: () => void; busy: boolean; problem?: Problem; onRestore: (snapshot: Snapshot, what: RestoreWhat, typed: string) => void }) {
   const hasDatabase = Boolean(snapshot?.databases.length);
   const [what, setWhat] = useState<RestoreWhat>("both");
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (snapshot) { setWhat(snapshot.databases.length ? "both" : "files"); setTyped(""); setError(undefined); } }, [snapshot]);
+  useEffect(() => { if (snapshot) { setWhat(only ?? (snapshot.databases.length ? "both" : "files")); setTyped(""); setError(undefined); } }, [snapshot, only]);
   // The submit stays enabled: a wrong or empty domain shows its error at the
   // field, which takes focus.
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -92,7 +93,7 @@ function RestoreDialog({ data, snapshot, first, onClose, busy, problem, onRestor
             aria-invalid={error ? true : undefined} aria-describedby={error ? "restore-confirm-error" : undefined}
             value={typed} onChange={(e) => { setTyped(e.target.value); if (error) setError(checkConfirmDomain(data.domain, e.target.value)); }}
             onBlur={() => { if (typed) setError(checkConfirmDomain(data.domain, typed)); }} data-testid="restore-confirm" />
-          {error ? <FieldError id="restore-confirm-error"><span className="sr-only">Error: </span>{error}</FieldError> : <FieldDescription>Restore works once the domain matches.</FieldDescription>}
+          {error && <FieldError id="restore-confirm-error"><span className="sr-only">Error: </span>{error}</FieldError>}
         </Field>
         {problem && <ProblemAlert problem={problem} testId="restore-problem" />}
         <TechnicalDetails>{`backup id: ${snapshot.id}\nfiles: ${snapshot.files}\ndatabases: ${snapshot.databases.join(", ") || "none"}`}</TechnicalDetails>
@@ -143,7 +144,7 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
         <DialogHeader>
           <DialogTitle className="pe-8 leading-snug wrap-anywhere">Ask {who} to restore this backup</DialogTitle>
           <DialogDescription data-testid="ask-restore-intro">
-            This does not restore anything by itself. It writes a message for you to send to {label}. A restore replaces the website's current files and databases with the ones in the backup, so {name ? who : "your host"} may ask you to confirm first.
+            This writes a message for you to send to {label}. It restores nothing by itself. A restore replaces the website's files and databases, so you may be asked to confirm.
           </DialogDescription>
         </DialogHeader>
         <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm" data-testid="ask-restore-summary">
@@ -154,14 +155,13 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
           <FieldLabel htmlFor={`${ids}-note`}>What went wrong (optional)</FieldLabel>
           <Textarea id={`${ids}-note`} value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="max-h-48" dir="auto"
             aria-describedby={[`${ids}-note-hint`, notice ? `${ids}-note-cut` : ""].filter(Boolean).join(" ")} data-testid="ask-restore-note" />
-          <FieldDescription id={`${ids}-note-hint`}>For example: the shop page is blank since yesterday's update. It goes into the message.</FieldDescription>
+          <FieldDescription id={`${ids}-note-hint`}>For example: the shop page is blank since yesterday's update.</FieldDescription>
           {notice && <p id={`${ids}-note-cut`} className="text-sm text-foreground" data-testid="ask-restore-cut">{notice}</p>}
         </Field>
-        <details open={showWhole} onToggle={(e) => setShowWhole(e.currentTarget.open)} className="min-w-0 text-sm" data-testid="ask-restore-whole">
-          <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">The whole request</summary>
-          <div className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-border bg-muted p-3 text-xs whitespace-pre-wrap wrap-anywhere text-foreground" dir="auto" data-testid="ask-restore-text">{prepared.text}</div>
-        </details>
-        <TechnicalDetails>{`backup id: ${snapshot.id}\nbackup time (UTC): ${utcTime(snapshot.time)}`}</TechnicalDetails>
+        <Disclosure label="The whole request" open={showWhole} onToggle={setShowWhole} testId="ask-restore-whole" bodyClassName="ps-0">
+          <div className="max-h-56 overflow-y-auto rounded-lg border border-border bg-muted p-3 text-xs whitespace-pre-wrap wrap-anywhere text-foreground" dir="auto" data-testid="ask-restore-text">{prepared.text}</div>
+        </Disclosure>
+        <TechnicalDetails>{`backup id: ${snapshot.id}\nbackup time (UTC): ${utcTime(snapshot.time)}\ndatabases: ${snapshot.databases.join(", ") || "none"}`}</TechnicalDetails>
         <section aria-labelledby={`${ids}-send`} className="flex min-w-0 flex-col gap-2" data-testid="ask-restore-send">
           <h3 id={`${ids}-send`} className="text-sm font-medium">Send it</h3>
           {!hasWayToReach(view) && <p className="text-sm text-foreground" data-testid="ask-restore-no-contact">
@@ -195,26 +195,29 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
   </Dialog>;
 }
 
-// The outcome of the last job of a kind, as a status light with its time.
-// A finished restore says what came back and what is left to do.
-// A failure says why in the server's plain words, then the next step for
-// who is reading (restricted: a customer, or an admin viewing as one), with
-// the step, the admin's step and the server's own words under Technical
-// details.
-function JobLight({ label, result, timezone, testId, restricted, hostName }: { label: string; result: JobResult | null; timezone: string; testId: string; restricted: boolean; hostName?: string }) {
-  if (!result) return null;
+// Why a job failed, in the server's plain words, then the next step for who
+// is reading (restricted: a customer, or an admin viewing as one), with the
+// step, the admin's step and the server's own words under Technical details.
+function JobProblem({ result, testId, restricted, hostName }: { result: JobResult; testId: string; restricted: boolean; hostName?: string }) {
+  const failure = jobFailure(result, hostLabel(hostName));
+  return <div className="flex flex-col gap-2 text-sm" data-testid={`${testId}-problem`}>
+    <p className="text-muted-foreground">
+      {failure.why && <><span data-testid={`${testId}-why`}>{restricted ? serverWordsForCustomer(failure.why, hostName) : failure.why}</span>{" "}</>}
+      <span className="font-medium text-foreground">Next step:</span> <span data-testid={`${testId}-next`}>{nextStepFor(restricted, failure.adminNext, failure.customerNext)}</span>
+    </p>
+    {failure.technical && <TechnicalDetails>{failure.technical}</TechnicalDetails>}
+  </div>;
+}
+
+// The last restore: when, and what came back and is left to do, or why not.
+function LastRestore({ result, timezone, restricted, hostName }: { result: JobResult; timezone: string; restricted: boolean; hostName?: string }) {
   const ok = result.status === "succeeded";
-  const failure = ok ? undefined : jobFailure(result, hostLabel(hostName));
-  return <div className="flex flex-col gap-1" data-testid={testId} data-status={result.status}>
-    <StatusLight fact={{ tone: ok ? "ok" : "problem", text: `${label} ${ok ? "finished" : "failed"}`, when: formatWhen(result.finished_at, timezone) }} />
-    {ok && result.kind === "restore" && <p className="ps-4 text-sm text-muted-foreground" data-testid={`${testId}-message`}>{restricted ? serverWordsForCustomer(result.message, hostName) : result.message}</p>}
-    {failure && <div className="flex flex-col gap-2 ps-4 text-sm" data-testid={`${testId}-problem`}>
-      <p className="text-muted-foreground">
-        {failure.why && <><span data-testid={`${testId}-why`}>{restricted ? serverWordsForCustomer(failure.why, hostName) : failure.why}</span>{" "}</>}
-        <span className="font-medium text-foreground">Next step:</span> <span data-testid={`${testId}-next`}>{nextStepFor(restricted, failure.adminNext, failure.customerNext)}</span>
-      </p>
-      {failure.technical && <TechnicalDetails>{failure.technical}</TechnicalDetails>}
-    </div>}
+  return <div className="flex flex-col gap-1" data-testid="last-restore" data-status={result.status}>
+    <StatusLight tone={ok ? "success" : "danger"} label={`Restore (${whatLabel[result.what ?? "both"].toLowerCase()}) ${ok ? "finished" : "failed"} ${formatWhen(result.finished_at, timezone)}`} />
+    <div className="ps-4">
+      {ok ? <p className="text-sm text-muted-foreground" data-testid="last-restore-message">{restricted ? serverWordsForCustomer(result.message, hostName) : result.message}</p>
+        : <JobProblem result={result} testId="last-restore" restricted={restricted} hostName={hostName} />}
+    </div>
   </div>;
 }
 
@@ -232,7 +235,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
     export: viewer.can("POST /api/v1/websites/sites/{account_id}/backups/export"),
   };
   const exp = useSiteExport(accountId);
-  const [restoreFrom, setRestoreFrom] = useState<Snapshot>();
+  const [restoreFrom, setRestoreFrom] = useState<{ snapshot: Snapshot; only?: RestoreWhat }>();
   const [browse, setBrowse] = useState<Snapshot>();
   // Who cannot restore asks its host to: the customer of a suspended
   // website, or an admin viewing as one.
@@ -273,38 +276,40 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   // who is reading, and the admin's step and internal names under Technical
   // details.
   const listed = listFailure(data);
-  // The cPanel file comes from the live website, not off-server backup storage.
-  const exportButton = canStartExport && <Button variant="outline" className="self-start" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
-    <FileArchive aria-hidden="true" />Download as a cPanel backup
+  // The copy to download comes from the live website, not from backup storage.
+  const exportButton = canStartExport && <Button variant="outline" onClick={() => { exp.reset(); setExporting(true); }} data-testid="export-open">
+    <FileArchive aria-hidden="true" />Download a copy
   </Button>;
   const exportStatus = can.export && !exp.busy && <>
     {exp.problem && exp.failure && <ProblemAlert problem={exp.failure.problem} testId="export-action-problem" />}
     <ExportStatus exp={exp} accountId={accountId} timezone={data.timezone} restricted={viewer.restricted} hostName={hostName} />
   </>;
+  const state = websiteBackupState(data, new Date());
+  const nightly = data.ready && data.snapshots.length > 0 && data.last_backup?.status !== "failed" && data.nightly_at;
+  // A kind is worth saying only when it is not the website's usual one.
+  const someDatabase = data.snapshots.some((snapshot) => snapshot.databases.length > 0);
+  // The rarer ways back from one backup, behind its "…".
+  const more = (snapshot: Snapshot): MenuAction[] => [
+    ...(mayBrowse ? [{ label: "Get one file or folder…", testId: "browse-snapshot", onClick: () => { b.reset(); setBrowse(snapshot); } }] : []),
+    ...(snapshot.databases.length ? [{ label: "Restore only the database…", testId: "restore-database", disabled: b.running, onClick: () => { b.reset(); setRestoreFrom({ snapshot, only: "database" }); } }] : []),
+  ];
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
     <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Backups</h2>
     {b.problem && <ProblemAlert problem={{ ...b.problem, next: `${b.problem.next} What is shown is from the last successful read.` }} onRetry={b.reload} testId="backups-problem" />}
-    {!data.configured && <>{exportButton}{exportStatus}</>}
     {!data.configured
-      ? <Empty className={`${panel} border-dashed py-10`} data-testid="backups-not-configured">
-        <EmptyHeader>
-          <EmptyMedia variant="icon"><HardDrive aria-hidden="true" /></EmptyMedia>
-          <EmptyTitle>Backup storage is not set up</EmptyTitle>
-          <EmptyDescription data-testid="backups-not-configured-next">{can.setUpStorage ? "Choose where to keep nightly backups." : `Nightly backups are off. ${onlyYourHostCan("set up backup storage", hostName)}`}</EmptyDescription>
-        </EmptyHeader>
-        {can.setUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
-      </Empty>
-      : <>
-        {(can.backUp || can.drill || can.export) && <div className="flex flex-wrap gap-2">
-          {can.backUp && <Button disabled={b.running} focusableWhenDisabled onClick={() => void b.backUpNow().then(focusStatus)} data-testid="back-up-now">
-            {b.busy === "backup" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <DatabaseBackup aria-hidden="true" />}Back up now
-          </Button>}
-          {can.drill && <Button variant="outline" disabled={b.running || data.snapshots.length === 0} focusableWhenDisabled title={data.snapshots.length === 0 ? "Make a backup first" : undefined} onClick={() => void b.testRestore().then(focusStatus)} data-testid="drill-now">
-            {b.busy === "drill" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}Test a restore
-          </Button>}
+      ? <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} data-testid="backups-not-configured">
+        <div className="flex flex-col gap-1">
+          <h3 className="text-base font-medium"><StatusLight tone="danger" label="Backup storage is not set up" className="text-base" /></h3>
+          <div className="text-sm text-muted-foreground" data-testid="backups-not-configured-next">{can.setUpStorage ? "This website is not backed up." : `Nightly backups are off. ${onlyYourHostCan("set up backup storage", hostName)}`}</div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {can.setUpStorage && <Link to="/server/backups" className={linkButton("default")} data-testid="go-backup-storage">Set up backup storage</Link>}
           {exportButton}
-        </div>}
+        </div>
+        {exportStatus}
+      </section>
+      : <>
         {!data.ready && <Alert variant="destructive">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Backups cannot run on this server</AlertTitle>
@@ -314,80 +319,79 @@ export function SiteBackups({ accountId }: { accountId: string }) {
           </AlertDescription>
         </Alert>}
         {b.failure && <ProblemAlert problem={b.failure.problem} testId="backup-action-problem" />}
-        <section ref={statusRef} tabIndex={-1} className={`${panel} flex flex-col gap-3 p-4 outline-none md:p-5`} aria-labelledby="backup-status-heading" data-testid="backup-status">
-          <h3 id="backup-status-heading">Latest backup activity</h3>
+        <section ref={statusRef} tabIndex={-1} className={`${panel} flex flex-col gap-4 p-4 outline-none md:p-6`} aria-labelledby="backup-status-heading" data-testid="backup-status">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <div className="flex min-w-0 grow basis-72 flex-col gap-1">
+              <h3 id="backup-status-heading" data-testid={data.last_backup ? "last-backup" : undefined} data-status={data.last_backup?.status}>
+                <StatusLight tone={state.tone} label={state.line} className="text-base font-medium" />
+              </h3>
+              <div className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">
+                {nightly && `Backed up nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}Kept: {retention}.
+              </div>
+            </div>
+            {/* wrap-reverse: where the two do not fit a line, "Back up now" is the upper one. */}
+            {(can.backUp || canStartExport) && <div className="flex flex-wrap-reverse gap-2">
+              {exportButton}
+              {can.backUp && <Button disabled={b.running} focusableWhenDisabled onClick={() => void b.backUpNow().then(focusStatus)} data-testid="back-up-now">
+                {b.busy === "backup" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <DatabaseBackup aria-hidden="true" />}Back up now
+              </Button>}
+            </div>}
+          </div>
           {data.running
             ? <div className="flex items-center gap-2 text-sm text-foreground" data-testid="backup-running" data-kind={data.running.kind}>
               <LoaderCircle className="size-4 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" />{runningLine(data.running, data.timezone)}
             </div>
             : b.notice && <Outcome text={b.notice} testId="backup-started" />}
-          <JobLight label="Backup" result={data.last_backup} timezone={data.timezone} testId="last-backup" restricted={viewer.restricted} hostName={hostName} />
-          <JobLight label={data.last_restore ? `Restore (${whatLabel[data.last_restore.what ?? "both"].toLowerCase()})` : "Restore"} result={data.last_restore} timezone={data.timezone} testId="last-restore" restricted={viewer.restricted} hostName={hostName} />
-          {drill
-            ? <div data-testid="last-drill"><StatusLight fact={{ tone: drill.passed ? "ok" : "problem", text: drill.passed ? "Restore test passed" : "Restore test failed", when: formatWhen(drill.checked_at, data.timezone) }} /></div>
-            : <div className="text-sm text-muted-foreground" data-testid="last-drill">No restore test of this website yet</div>}
+          {data.last_backup?.status === "failed" && <JobProblem result={data.last_backup} testId="last-backup" restricted={viewer.restricted} hostName={hostName} />}
+          {data.last_restore && <LastRestore result={data.last_restore} timezone={data.timezone} restricted={viewer.restricted} hostName={hostName} />}
+          {(drill || can.drill) && <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span data-testid="last-drill">{drill
+              ? <StatusLight tone={drill.passed ? "success" : "danger"} label={`Restore test ${drill.passed ? "passed" : "failed"} ${formatWhen(drill.checked_at, data.timezone)}`} />
+              : <span className="text-sm text-muted-foreground">No restore test yet</span>}</span>
+            {can.drill && <Button variant="link" className="h-auto p-0 pointer-coarse:min-h-11" disabled={b.running || data.snapshots.length === 0} focusableWhenDisabled title={data.snapshots.length === 0 ? "Make a backup first" : undefined} onClick={() => void b.testRestore().then(focusStatus)} data-testid="drill-now">
+              {b.busy === "drill" && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}Test a restore
+            </Button>}
+          </div>}
           {exportStatus}
         </section>
 
-        <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="backups-list-heading">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 id="backups-list-heading">Backups</h3>
-            <span className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">
-              {data.ready && data.snapshots.length > 0 && data.last_backup?.status !== "failed" && data.nightly_at && `Server schedule: nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}
-              Kept: {retention}
-            </span>
-          </div>
+        <section className={`${panel} flex flex-col gap-2 p-4 md:px-6`} aria-labelledby="backups-list-heading">
+          <h3 id="backups-list-heading">Backups</h3>
           {/* A customer restores any of these unless the website is suspended, and runs no backup by itself: say what is open to it and who can do the rest. */}
-          {viewer.restricted && !can.backUp && <div className="text-sm text-foreground wrap-anywhere" data-testid="backups-host-only">
-            {mayRestore ? `You can restore any of these: all of it, or one file or folder. ${onlyYourHostCan("run a backup now", hostName)}` : `This website is suspended. ${onlyYourHostCan("restore a backup or run one now", hostName)}`}
+          {viewer.restricted && !can.backUp && <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="backups-host-only">
+            {mayRestore ? onlyYourHostCan("run a backup now", hostName) : `This website is suspended. ${onlyYourHostCan("restore a backup or run one now", hostName)}`}
           </div>}
           {data.snapshots_error
             ? <ProblemAlert problem={{ what: "The backups could not be listed", why: viewer.restricted ? serverWordsForCustomer(listed.why, hostName) : listed.why, next: nextStepFor(viewer.restricted, listed.adminNext, `Try again. If it keeps failing, contact ${hostLabel(hostName)}.`), technical: listed.technical, status: 0 }} onRetry={b.reload} testId="snapshots-error" />
             : data.snapshots.length === 0
               ? <div className="text-sm text-muted-foreground" data-testid="snapshots-empty">{emptyBackupLine(data, can.backUp, hostLabel(hostName))}</div>
-              : <Table aria-labelledby="backups-list-heading" data-testid="snapshots-table">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead scope="col">When</TableHead>
-                    <TableHead scope="col" className="hidden text-end sm:table-cell">Size</TableHead>
-                    <TableHead scope="col" className="hidden md:table-cell">Databases</TableHead>
-                    {mayRestore && <TableHead scope="col"><span className="sr-only">Restore</span></TableHead>}
-                    {ask && <TableHead scope="col"><span className="sr-only">Ask for a restore</span></TableHead>}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.snapshots.map((snapshot, index) => {
-                    const when = formatWhen(snapshot.time, data.timezone);
-                    const databases = snapshot.databases.length ? <span translate="no">{snapshot.databases.join(", ")}</span> : <span className="text-muted-foreground">None</span>;
-                    return <TableRow key={snapshot.id} data-testid="snapshot-row">
-                      <TableCell className="whitespace-normal">
-                        <div className="tabular-nums">{when}{index === 0 && <span className="ms-2 text-xs text-muted-foreground">newest</span>}
-                          {snapshot.id === data.last_restore?.before && <span className="ms-2 text-xs text-muted-foreground" data-testid="before-restore">before the last restore</span>}</div>
-                        <div className="mt-1 text-xs text-muted-foreground md:hidden"><span className="tabular-nums sm:hidden">{formatBytes(snapshot.bytes)} · </span>{databases}</div>
-                      </TableCell>
-                      <TableCell className="hidden text-end tabular-nums sm:table-cell">{formatBytes(snapshot.bytes)}</TableCell>
-                      <TableCell className="hidden whitespace-normal md:table-cell">{databases}</TableCell>
-                      {mayRestore && <TableCell className="text-end"><div className="flex flex-wrap justify-end gap-2">
-                        {mayBrowse && <Button variant="outline" size="sm" onClick={() => { b.reset(); setBrowse(snapshot); }} data-testid="browse-snapshot">
-                          <FolderOpen aria-hidden="true" />Browse files<span className="sr-only"> in the backup of {when}</span>
-                        </Button>}
-                        <Button variant="outline" size="sm" disabled={b.running} focusableWhenDisabled onClick={() => { b.reset(); setRestoreFrom(snapshot); }} data-testid="restore-snapshot">
-                          <ArchiveRestore aria-hidden="true" />Restore<span className="sr-only"> from the backup of {when}</span>
-                        </Button>
-                      </div></TableCell>}
-                      {ask && <TableCell className="text-end whitespace-normal">
-                        <Button variant="outline" size="sm" className="relative h-auto min-h-8 max-w-56 whitespace-normal text-start wrap-anywhere sm:max-w-72" onClick={() => setAskFor(snapshot)} data-testid="ask-restore">
-                          <MessageSquare aria-hidden="true" /><span>Ask {hostName ? <bdi translate="no">{hostName}</bdi> : "your host"} to restore this<span className="sr-only"> (the backup of {when})</span></span>
-                        </Button>
-                      </TableCell>}
-                    </TableRow>;
-                  })}
-                </TableBody>
-              </Table>}
+              : <ul role="list" aria-labelledby="backups-list-heading" className="divide-y divide-border" data-testid="snapshots-table">
+                {data.snapshots.map((snapshot) => {
+                  const when = formatWhen(snapshot.time, data.timezone);
+                  const actions = more(snapshot);
+                  return <li key={snapshot.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2" data-testid="snapshot-row">
+                    <div className="flex min-w-0 flex-1 flex-col gap-x-4 text-sm sm:flex-row sm:flex-wrap sm:items-baseline">
+                      <span className="text-foreground tabular-nums sm:min-w-44">{when}</span>
+                      <span className="text-muted-foreground tabular-nums">{formatBytes(snapshot.bytes)}</span>
+                      {someDatabase && !snapshot.databases.length && <span className="text-muted-foreground">No database</span>}
+                      {snapshot.id === data.last_restore?.before && <span className="text-muted-foreground" data-testid="before-restore">Made before the last restore</span>}
+                    </div>
+                    {mayRestore && <div className="ms-auto flex items-center gap-1">
+                      <Button variant="outline" size="sm" disabled={b.running} focusableWhenDisabled onClick={() => { b.reset(); setRestoreFrom({ snapshot }); }} data-testid="restore-snapshot">
+                        Restore…<span className="sr-only"> from the backup of {when}</span>
+                      </Button>
+                      {actions.length > 0 && <ActionMenu label={`More for the backup of ${when}`} testId="backup-menu" actions={actions} />}
+                    </div>}
+                    {ask && <Button variant="outline" size="sm" className="relative ms-auto h-auto min-h-8 max-w-full whitespace-normal text-start wrap-anywhere" onClick={() => setAskFor(snapshot)} data-testid="ask-restore">
+                      <MessageSquare aria-hidden="true" /><span>Ask {hostName ? <bdi translate="no">{hostName}</bdi> : "your host"} to restore this<span className="sr-only"> (the backup of {when})</span></span>
+                    </Button>}
+                  </li>;
+                })}
+              </ul>}
         </section>
       </>}
 
-    <RestoreDialog data={data} snapshot={restoreFrom} first={viewer.restricted} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
+    <RestoreDialog data={data} snapshot={restoreFrom?.snapshot} only={restoreFrom?.only} first={viewer.restricted} onClose={() => setRestoreFrom(undefined)} busy={b.busy === "restore"} problem={b.failed("restore")}
       onRestore={(snapshot, what, typed) => void b.restore(snapshot, what, typed, viewer.restricted).then((ok) => { if (ok) { setRestoreFrom(undefined); focusStatus(true); } })} />
     {mayBrowse && <BackupFilesDialog accountId={accountId} data={data} snapshot={browse} onClose={() => setBrowse(undefined)} busy={b.busy === "restoreFile"} problem={b.failed("restoreFile")}
       onRestore={(snapshot, path, copyAs) => void b.restoreFile(snapshot, path, copyAs).then((ok) => { if (ok) { setBrowse(undefined); focusStatus(true); } })} />}

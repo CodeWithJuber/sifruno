@@ -92,7 +92,7 @@ try {
   await page.getByLabel("Password again", { exact: true }).fill(adminPassword);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await by("setup-code").waitFor();
-  const secret = (await by("setup-secret").innerText()).replace(/\s+/g, "");
+  const secret = (await by("setup-secret").textContent()).replace(/\s+/g, "");
   await page.getByLabel("6-digit code from the app", { exact: true }).fill(totp(secret, Math.floor(Date.now() / 30000)));
   await page.getByRole("button", { name: "Create admin account", exact: true }).click();
   await by("signed-in-as").waitFor({ timeout: 180_000 });
@@ -109,6 +109,7 @@ try {
     [business, { disk: "4", processes: "120", memory: "2", cpu: "2", speed: "40", operations: "1000" }],
   ]) {
     await by("new-plan").click();
+    await by("plan-form").getByText("More limits").click();
     await fillPlan({ name, ...values });
     await by("save-plan").click();
     await card(name).waitFor();
@@ -144,6 +145,7 @@ try {
   const settings = `${origin}/websites/sites/${id}/settings`;
   const choose = async (name) => {
     await page.goto(settings);
+    await by("change-plan").click();
     await by("site-plan-select").selectOption({ label: name });
     await by("site-plan-save").click();
   };
@@ -154,7 +156,8 @@ try {
 
   console.log("## A changed plan, applied from the Plans page");
   await page.goto(`${origin}/customers/plans`);
-  await card(business).getByTestId("edit-plan").click();
+  await card(business).getByTestId("plan-actions").click();
+  await by("edit-plan").click();
   await fillPlan({ memory: "3" });
   await by("save-plan").click();
   await card(business).getByTestId("plan-difference").waitFor();
@@ -176,7 +179,8 @@ try {
 
   console.log("## A plan in use is kept");
   await page.goto(`${origin}/customers/plans`);
-  await card(business).getByTestId("delete-plan").click();
+  await card(business).getByTestId("plan-actions").click();
+  await by("delete-plan").click();
   await by("confirm-delete-plan").click();
   await by("delete-plan-problem").waitFor();
   check("the answer names the website", (await by("delete-plan-problem").innerText()).includes(domain));

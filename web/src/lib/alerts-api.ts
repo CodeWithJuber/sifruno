@@ -47,13 +47,23 @@ export const whatIsChecked: readonly string[] = [
   "A website's last backup failed, or the last copy of the server's own settings did.",
   "A hosting account needs a check, which holds up every change to every hosting account.",
   "The last restore test failed.",
-  "OpenLiteSpeed, MariaDB, the Sifruno broker, or the DNS or mail server, where this server has one, has stopped.",
+  "OpenLiteSpeed, MariaDB, the Panel helper, or the DNS or mail server, where this server has one, has stopped.",
   "A second name server, where this server has one, does not answer or stays behind.",
   "AI help raised a website's PHP limit by itself, where an admin turned that on, or gave up on one.",
 ];
 
+// The list above, in one line.
+export const checkedSummary = `Disk space, websites, certificates, backups and services, every ${checkMinutes} minutes.`;
+
 // What a webhook is, and where one comes from, without naming brands.
-export const webhookHelp = "A webhook is a web address that turns a message into a post somewhere you read. Chat tools give one for a channel (look for “incoming webhook” in the channel's settings), and so do automation and on-call tools. The panel sends one message when something starts needing attention and one when it is resolved.";
+export const webhookHelp = "A web address that posts a message where you read it, such as a chat channel.";
+export const webhookHow = "Chat tools give one for a channel (look for “incoming webhook” in the channel's settings), and so do automation and on-call tools. The panel sends one message when something starts needing attention and one when it is resolved.";
+
+// How the webhook is set now, in a few words.
+export function webhookState(state: Pick<AlertsState, "enabled" | "webhook_set" | "webhook_host">): string {
+  if (!state.webhook_set) return state.enabled ? "On, but no address is saved." : "Off";
+  return state.enabled ? `On, to ${state.webhook_host}` : `Off. An address at ${state.webhook_host} is saved.`;
+}
 
 // ---- Where each finding is fixed ---------------------------------------------
 

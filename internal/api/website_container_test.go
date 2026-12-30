@@ -133,7 +133,7 @@ func TestWebsiteContainer(t *testing.T) {
 		t.Fatalf("set up: %+v", got)
 	}
 	if !slices.Equal(broker.set.Command, []string{"node", "my server.mjs"}) || *broker.set.Env[0].Value != "a very secret word" || broker.actor == "" {
-		t.Fatalf("the account service got %+v from %q", broker.set, broker.actor)
+		t.Fatalf("the Panel helper got %+v from %q", broker.set, broker.actor)
 	}
 	if strings.Contains(w.Body.String(), "secret word") {
 		t.Fatal("the answer holds a variable's value")
@@ -182,7 +182,7 @@ func TestWebsiteContainerRefusals(t *testing.T) {
 			t.Errorf("%s: the answer repeats a variable's value: %s", name, w.Body.String())
 		}
 		if len(broker.asked) != asked {
-			t.Errorf("%s reached the account service: %v", name, broker.asked[asked:])
+			t.Errorf("%s reached the Panel helper: %v", name, broker.asked[asked:])
 		}
 	}
 	env := func(rows ...any) map[string]any {
@@ -383,7 +383,7 @@ func TestWebsiteContainerAdmission(t *testing.T) {
 		}
 	}
 	if len(broker.asked) != asked {
-		t.Errorf("a refused request reached the account service: %v", broker.asked[asked:])
+		t.Errorf("a refused request reached the Panel helper: %v", broker.asked[asked:])
 	}
 }
 
@@ -413,7 +413,7 @@ func TestWebsiteContainerWaits(t *testing.T) {
 	base := "/api/v1/websites/sites/" + strings.Repeat("a", 32) + "/container"
 	for _, rest := range []string{"", "/start", "/stop", "/newest", "/remove"} {
 		if got := containerRouteWait(httptest.NewRequest("POST", base+rest, nil)); got <= hostaccounts.ContainerTime {
-			t.Errorf("%q waits %v, less than the account service may take", rest, got)
+			t.Errorf("%q waits %v, less than the Panel helper may take", rest, got)
 		}
 	}
 	if containerRouteWait(httptest.NewRequest("GET", base, nil)) != 0 || containerRouteWait(httptest.NewRequest("POST", base+"/log", nil)) != 0 {

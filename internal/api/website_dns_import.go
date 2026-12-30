@@ -98,7 +98,7 @@ const (
 
 	dnsImportNoText    = "The request holds no zone file, so nothing was read. Paste its text or choose the file, then try again."
 	dnsImportEmpty     = "There is no DNS record in this text, so there is nothing to take over. Paste the zone file as your old host gave it, with one record on each line."
-	dnsImportTooLarge  = "This zone file is larger than 256 KiB, so it was not read. Paste only the records you need, in parts."
+	dnsImportTooLarge  = "This zone file is larger than 256 KB, so it was not read. Paste only the records you need, in parts."
 	dnsImportTooMany   = "This zone file holds more than 2,000 records, so it was not read. Paste only the records you need, in parts."
 	dnsImportDirective = "This zone file says $INCLUDE or $GENERATE, which read other files or make many records at once, so it was not read. Remove those lines, then try again."
 	dnsImportNoMail    = "The mail server did not answer, so the panel cannot tell which mail records belong to this server, and nothing was changed. Try again in a minute. If it keeps failing, whoever runs this server can check it."
@@ -106,7 +106,7 @@ const (
 	dnsImportMoved     = "Something these records depend on changed since you looked at them, so they would not be written as shown, and nothing was changed. Look at the records again, then try again."
 	dnsOldNone         = "No DNS records of the old server are kept for this website. Download the zone file from the domain's old DNS host and import that."
 	dnsOldUnread       = "The old server's DNS records are kept with this website's move, but could not be read. Reload the page and try again. If it keeps failing, download the zone file from the domain's old DNS host and import that."
-	dnsImportFull      = "With these records the zone would be larger than this server hosts (500 names and types, 512 KiB together), so nothing was changed. Tick fewer records, then try again."
+	dnsImportFull      = "With these records the zone would be larger than this server hosts (500 names and types, 512 KB together), so nothing was changed. Tick fewer records, then try again."
 )
 
 // dnsImportSyntax and dnsImportOtherZone say what is wrong with a text.

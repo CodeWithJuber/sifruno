@@ -1617,7 +1617,7 @@ kept_version() {
   echo "  the old site's phpinfo(): PHP $old_v"
   check "the move succeeded" test "$state" = succeeded
   echo "  php step: $(php_step state): $(php_step message)"
-  check "the php step installed PHP $v through the account service, before the account was made" bash -c "[ '$(php_step state)' = done ] && [ \"\$1\" = \"Installed PHP $v on this server through the account service (LiteSpeed's lsphp$xy packages), so the site keeps its version.\" ] && [ \"$(json "$WORK/job.json" "[s['name'] for s in d['job']['steps']][:3]")\" = \"['source', 'php', 'account']\" ]" _ "$(php_step message)"
+  check "the php step installed PHP $v through the Panel helper, before the account was made" bash -c "[ '$(php_step state)' = done ] && [ \"\$1\" = \"Installed PHP $v on this server through the Panel helper (LiteSpeed's lsphp$xy packages), so the site keeps its version.\" ] && [ \"$(json "$WORK/job.json" "[s['name'] for s in d['job']['steps']][:3]")\" = \"['source', 'php', 'account']\" ]" _ "$(php_step message)"
   # shellcheck disable=SC2046 # one package name per word
   check "lsphp$xy and its fixed package set are installed" rpm -q $(lsphp_set "$xy")
   tx="$(dnf history list "lsphp$xy" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ {print $1; exit}')"

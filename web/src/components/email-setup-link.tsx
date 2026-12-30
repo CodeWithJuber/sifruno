@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { LoaderCircle, Send } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { EmailOutcome } from "@/components/email-outcome";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button } from "@/components/ui/button";
@@ -44,7 +44,7 @@ export function EmailSetupLink({ username, link, email, off = false, onBusy }: {
   useEffect(() => { onBusy(busy); }, [busy, onBusy]);
   if (off) return <LinkOpensNothing />;
   if (!allowed || !token || !account) return null;
-  if (account === "none") return <div className="text-sm text-muted-foreground" data-testid="setup-link-email-none">The panel can also email a link itself, once you save an email account on Settings, under Alerts.</div>;
+  if (account === "none") return <div className="text-sm text-muted-foreground" data-testid="setup-link-email-none">To email links from here, save an email account on Settings, under Alerts.</div>;
   const send = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -64,10 +64,10 @@ export function EmailSetupLink({ username, link, email, off = false, onBusy }: {
         <Input ref={field} id={`${id}-to`} type="email" autoComplete="off" spellCheck={false} dir="ltr" className="min-w-0 flex-1" value={to} disabled={busy} aria-invalid={wrong ? true : undefined}
           aria-describedby={[`${id}-hint`, wrong ? `${id}-wrong` : ""].filter(Boolean).join(" ")} onChange={(event) => { setTo(event.target.value); setWrong(""); }} data-testid="setup-link-email-to" />
         <Button type="submit" variant="outline" className="min-w-24" disabled={busy} focusableWhenDisabled data-testid="setup-link-email-send">
-          {busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Send className="rtl:-scale-x-100" aria-hidden="true" data-icon="inline-start" />}{busy ? "Sending…" : "Send email"}
+          {busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? "Sending…" : "Send email"}
         </Button>
       </div>
-      <FieldDescription id={`${id}-hint`} className="text-start">The panel sends the link with what they need and where they sign in afterwards. Whoever reads that mailbox first can take the login, so check the address.</FieldDescription>
+      <FieldDescription id={`${id}-hint`} className="text-start">Check the address: whoever reads that mailbox first can take the login.</FieldDescription>
       {wrong && <FieldError id={`${id}-wrong`} data-testid="setup-link-email-wrong"><span className="sr-only">Error: </span>{wrong}</FieldError>}
     </Field>
     {failed && <ProblemAlert problem={failed} testId="setup-link-email-problem" />}

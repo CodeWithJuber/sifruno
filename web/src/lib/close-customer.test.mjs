@@ -96,11 +96,12 @@ test("words of the question", () => {
   assert.equal(c.confirmProblem("", "alice"), "Type alice to confirm.");
   assert.equal(c.confirmProblem("alic", "alice"), "That is not alice. Type the sign-in name exactly as it is shown.");
   assert.equal(c.confirmProblem("alice", "alice"), "");
-  assert.equal(c.orderLine(0, 0), "The panel removes the login only. Every website stays as it is.");
-  assert.match(c.orderLine(2, 3), /^In this order: the backups you asked for, then each website, one at a time, then the login last\. If a step is refused/);
+  assert.equal(c.orderLine(0, 0), "Every website stays as it is.");
+  assert.match(c.orderLine(2, 3), /^In this order: the backups you asked for, then each website, one at a time, then the login last\. If a step fails/);
   assert.match(c.orderLine(0, 1), /^In this order: the website, then the login last\./);
   assert.equal(c.domainsLine(0), "");
-  assert.match(c.domainsLine(2), /sends each domain for you/);
+  assert.equal(c.domainsLine(1), "");
+  assert.match(c.domainsLine(2), /One confirmation deletes all of them/);
   assert.equal(c.keptWho({ others: [] }, "alice", true), "No customer login can open it now.");
   assert.equal(c.keptWho({ others: ["bob"] }, "alice", true), "bob can still open it.");
   assert.equal(c.keptWho({ others: [] }, "alice", false), "alice can still open it.");
@@ -123,12 +124,12 @@ test("status 0: a POST that was sent is not known; a failure before it sent noth
 test("5xx: 500, 502 and 504 are not known; a delete's 503 is told by the server's own words", () => {
   for (const status of [500, 502, 504]) assert.equal(c.outcomeKind("delete", { status, why: "", technical: "" }), "unknown");
   const delete503 = (why) => c.outcomeKind("delete", { status: 503, why, technical: "" });
-  assert.equal(delete503("The account service did not answer. Nothing was removed."), "refused");
+  assert.equal(delete503("The Panel helper did not answer. Nothing was removed."), "refused");
   assert.equal(delete503("The account still had running processes after 3 attempts, so nothing was removed. Suspend the site first (that stops its processes and keeps the site off), then delete it again."), "refused");
   assert.equal(delete503("The database server did not remove the database acct_wp. Removed before that: the hosting account acct with its files and its site on the web server. Still on the server: the database acct_wp. The hosting account is gone, so Websites lists this website as partly deleted. Delete it again to remove the rest."), "partly");
-  assert.equal(delete503("The account service did not answer, so the panel cannot tell whether the hosting account was deleted. Nothing was removed before that. May still be on the server: the hosting account acct with its files and its site on the web server."), "unknown");
+  assert.equal(delete503("The Panel helper did not answer, so the panel cannot tell whether the hosting account was deleted. Nothing was removed before that. May still be on the server: the hosting account acct with its files and its site on the web server."), "unknown");
   assert.equal(delete503("The panel could not delete the website. Reload the page to see what is left of it."), "unknown");
-  assert.equal(delete503("The account service or the website setup service is not available right now."), "unknown");
+  assert.equal(delete503("The Panel helper or the website setup service is not available right now."), "unknown");
   assert.equal(c.outcomeKind("login", { status: 503, why: "The change could not be saved on the server, so nothing changed. Check the panel's disk, then try again.", technical: "" }), "refused");
   assert.equal(c.outcomeKind("login", { status: 503, why: "The server could not save or read the logins right now.", technical: "" }), "unknown");
   assert.equal(c.outcomeKind("backup", { status: 503, why: "Backups are not set up on this server.", technical: "" }), "refused");
@@ -169,7 +170,7 @@ function fake({ deleteAnswers = {}, loginAnswer, backupStart = {}, backupEnds = 
     readBackups: async (key) => {
       sent.push(`read ${key}`);
       state.reads[key] = (state.reads[key] ?? 0) + 1;
-      if (readFails[key] && state.reads[key] <= readFails[key]) throw apiError(503, "The account service did not answer.");
+      if (readFails[key] && state.reads[key] <= readFails[key]) throw apiError(503, "The Panel helper did not answer.");
       if (state.started[key] !== undefined) {
         if (state.started[key] > 0) { state.started[key] -= 1; return backups({ running: job }); }
         delete state.running[key];
@@ -383,7 +384,7 @@ const removedBefore = "The database server did not remove the database acct_wp. 
 test("a delete that removed part of the website is partly deleted, whatever its status; never 'no website was deleted'", async () => {
   for (const status of [409, 422, 503]) assert.equal(c.outcomeKind("delete", { status, why: removedBefore, technical: "" }), "partly", String(status));
   // "Nothing was removed before that" is not a partial removal.
-  assert.equal(c.outcomeKind("delete", { status: 409, why: "The hosting account changed or was busy, so the account service did not delete it. Nothing was removed before that.", technical: "" }), "refused");
+  assert.equal(c.outcomeKind("delete", { status: 409, why: "The hosting account changed or was busy, so the Panel helper did not delete it. Nothing was removed before that.", technical: "" }), "refused");
   // Something removed and the next step unsure is still partly.
   assert.equal(c.outcomeKind("delete", { status: 503, why: "X. Removed before that: the database acct_wp. May still be on the server: the hosting account.", technical: "" }), "partly");
   const deps = fake({ deleteAnswers: { [id("a")]: apiError(503, removedBefore) } });

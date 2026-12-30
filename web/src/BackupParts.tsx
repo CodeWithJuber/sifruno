@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Check, CircleAlert, CircleCheck, Copy } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { Problem } from "@/components/problem-alert";
-import { actorLabel, BackupsApiError, drillLine, resultTechnical } from "@/lib/site-backups-api";
-import type { DrillRecord, JobResult, PruneRecord } from "@/lib/site-backups-api";
+import { actorLabel, BackupsApiError, resultTechnical } from "@/lib/site-backups-api";
+import type { JobResult, PruneRecord } from "@/lib/site-backups-api";
 import { formatWhen, kindLabel, whatLabel } from "@/lib/site-backups-api";
 
 // Pieces the Backup storage page and a website's Backups and Export pages
@@ -24,12 +25,8 @@ export function problemFrom(error: unknown, what: string): Problem {
 }
 
 export function TechnicalDetails({ children }: { children: ReactNode }) {
-  return <details className="text-sm">
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
-    <div className="mt-2 rounded-lg border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
-  </details>;
+  return <Disclosure label="Technical details" technical>{children}</Disclosure>;
 }
-
 
 // A finished backup or restore: its message, and the step, the broker's
 // words and the backup's id under Technical details.
@@ -46,19 +43,6 @@ export function ResultAlert({ result, timezone, testId }: { result: JobResult; t
       {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
     </AlertDescription>
   </Alert>;
-}
-
-// "Last restore test: passed or failed, when, which site" (the API's drill).
-export function DrillSummary({ drill, timezone }: { drill: DrillRecord | null; timezone: string }) {
-  const technical = drill ? resultTechnical(drill) : "";
-  return <div className="flex flex-col gap-2" data-testid="last-drill" data-passed={drill ? String(drill.passed) : undefined}>
-    <div className="flex items-start gap-2 text-sm">
-      {drill && (drill.passed ? <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" /> : <CircleAlert className="size-4 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" />)}
-      <span><span className="font-medium text-foreground">Last restore test:</span> <span className="text-foreground">{drillLine(drill, timezone)}</span></span>
-    </div>
-    {drill && <div className="text-sm text-muted-foreground">{drill.message}</div>}
-    {technical && <TechnicalDetails>{technical}{drill?.files ? `\nfiles compared: ${drill.files}` : ""}</TechnicalDetails>}
-  </div>;
 }
 
 // Copies text with the Async Clipboard API. The status next to the button
@@ -85,9 +69,9 @@ export function CopyButton({ text, label, testId }: { text: string; label: strin
 }
 
 export function PruneSummary({ prune, timezone }: { prune: PruneRecord | null; timezone: string }) {
-  if (!prune) return <div className="text-sm text-muted-foreground" data-testid="last-prune">Old backups have not been cleaned up yet. The first clean-up runs after the first nightly backup.</div>;
+  if (!prune) return <div className="text-sm text-muted-foreground" data-testid="last-prune">No old backup has been removed yet.</div>;
   return <div className="flex flex-col gap-2" data-testid="last-prune">
-    <div className="text-sm"><span className="font-medium text-foreground">Last clean-up:</span> <span className="text-foreground">{prune.passed ? `${prune.removed === 1 ? "1 old backup" : `${prune.removed} old backups`} removed` : "failed"}, {formatWhen(prune.at, timezone)}.</span></div>
+    <div>Last clean-up: <span>{prune.passed ? `${prune.removed === 1 ? "1 old backup" : `${prune.removed} old backups`} removed` : "failed"}, {formatWhen(prune.at, timezone)}.</span></div>
     {!prune.passed && <div className="text-sm text-muted-foreground">{prune.message}</div>}
     {(prune.step || prune.detail) && <TechnicalDetails>{resultTechnical(prune)}</TechnicalDetails>}
   </div>;

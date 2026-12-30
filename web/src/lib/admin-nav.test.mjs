@@ -88,7 +88,7 @@ test("typing in the sidebar's field leaves only what matches, under its heading"
   // Search words, plurals and case count; the heading's own words do not.
   assert.deepEqual(shape(adminMenu("Customer logins")), [["Websites and customers", [["Customers"]]]]);
   assert.deepEqual(shape(adminMenu("disk")), [], "Storage is a tab of Server, not a menu entry");
-  assert.deepEqual(shape(adminMenu("passkeys")), [["This panel", [["Security"]]]]);
+  assert.deepEqual(shape(adminMenu("sessions")), [["This panel", [["Security"]]]]);
   const none = adminMenu("zzz");
   assert.equal(none.count, 0);
   assert.deepEqual(none.sections, []);

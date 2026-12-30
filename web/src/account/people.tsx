@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { CircleCheck, Link2, LoaderCircle, Plus, Power, RotateCcw, Trash2 } from "lucide-react";
+import { CircleCheck, LoaderCircle, Plus } from "lucide-react";
 import { EmailSetupLink } from "@/components/email-setup-link";
 import { ConfirmForm, Name, SetupLinkOnce, useOwnPasskey } from "@/components/confirm-identity";
 import type { Confirm, Proof } from "@/components/confirm-identity";
@@ -61,7 +61,7 @@ function AddForm({ people, onLink, ...rest }: FormProps & { people: readonly Cus
     },
     takes: (refusal) => refusal instanceof AuthError && (refusal.code === "username_taken" || refusal.code === "invalid_username" ? fail("username", refusal.message) : refusal.code === "invalid_name" && fail("name", refusal.message)),
   };
-  return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title={who.admin ? <>Add a person to <Name>{who.customer}</Name></> : "Add a person"} label="Add person" busyLabel="Adding…" icon={<Plus {...icon} />}
+  return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title={who.admin ? <>Add a person to <Name>{who.customer}</Name></> : "Add a person"} label="Add person" busyLabel="Adding…"
     description={`They get their own sign-in and can do everything ${who.admin ? "the customer" : "you"} can on these websites, except add or remove people.`}>
     <Field data-invalid={error?.field === "username" ? true : undefined}>
       <FieldLabel htmlFor="person-username">Name they sign in with</FieldLabel>
@@ -88,9 +88,9 @@ function LinkForm({ person, onLink, keepRef, ...rest }: FormProps & { person: Cu
   const u = person.username;
   const reset = person.setup === "done";
   const confirm = confirmFor(rest, reset ? "reset" : "setup-link", u, async (confirmation) => onLink(await newPersonLink(rest.who, u, confirmation)));
-  if (!reset) return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title={<>New setup link for <Name>{u}</Name></>} label="Make the link" busyLabel="Making…" icon={<Link2 {...icon} />}
+  if (!reset) return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title={<>New setup link for <Name>{u}</Name></>} label="Make the link" busyLabel="Making…"
     description={person.setup === "expired" ? "The link sent before has run out. The new one works once, for 24 hours." : "The link sent before stops working. The new one works once, for 24 hours."} />;
-  return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title={<>Reset the sign-in of <Name>{u}</Name>?</>} label="Reset sign-in" busyLabel="Resetting…" danger keepRef={keepRef} icon={<RotateCcw {...icon} />}
+  return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} title={<>Reset the sign-in of <Name>{u}</Name>?</>} label="Reset sign-in" busyLabel="Resetting…" danger keepRef={keepRef}
     description="For someone who lost their password or authenticator app.">
     <ul className="m-0 flex list-disc flex-col gap-1 ps-4 text-sm text-muted-foreground">
       <li>They are signed out everywhere now.</li>
@@ -105,7 +105,7 @@ function EndForm({ person, kind, onDone, keepRef, ...rest }: FormProps & { perso
   const remove = kind === "remove";
   const confirm = confirmFor(rest, kind, u, async (confirmation) => { await (remove ? removePerson(rest.who, u, confirmation) : setPersonDisabled(rest.who, u, true)); onDone(); });
   return <ConfirmForm confirm={confirm} onCancel={rest.onCancel} danger keepRef={keepRef} title={<>{remove ? "Remove" : "Turn off sign-in for"} <Name>{u}</Name>?</>}
-    label={remove ? "Remove person" : "Turn off sign-in"} busyLabel={remove ? "Removing…" : "Turning off…"} keep={remove ? "Keep them" : "Keep sign-in on"} icon={remove ? <Trash2 {...icon} /> : <Power {...icon} />}
+    label={remove ? "Remove person" : "Turn off sign-in"} busyLabel={remove ? "Removing…" : "Turning off…"} keep={remove ? "Keep them" : "Keep sign-in on"}
     description={remove
       ? person.setup === "done" ? "They are signed out everywhere now and cannot sign in again. The websites, and what they made there, stay as they are." : "Their setup link stops working, so they cannot sign in."
       : "They are signed out now and cannot sign in until you turn it on again. The customer cannot turn it on."}>

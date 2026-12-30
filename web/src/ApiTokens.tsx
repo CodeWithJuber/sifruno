@@ -282,7 +282,7 @@ export function ApiTokens() {
 
   // The token shows once; leaving while it is on screen loses it.
   useLeaveGuard(open && dialog?.view === "shown", "Leave this page? The new token is shown only once.");
-  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="api-tokens">
+  return <div className="flex w-full flex-col gap-4" data-testid="api-tokens">
     <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="tokens-heading">
       {/* The page is named in the shell's heading row; this heading names the
           table and takes focus after a change. */}

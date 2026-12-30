@@ -253,7 +253,7 @@ export default function Access({ revision, onStatus }: { revision: number; onSta
     setPending(undefined);
   };
 
-  return <div className="@container flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="access-page" aria-busy={Boolean(busy)}>
+  return <div className="@container flex w-full min-w-0 flex-col gap-4" data-testid="access-page" aria-busy={Boolean(busy)}>
     {problem && <ProblemAlert problem={problem} onRetry={model.refresh} retrying={Boolean(busy)} testId="access-problem" />}
     {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {!session ? <section className={`${panel} max-w-xl p-4 md:p-6`} aria-label="Your session">

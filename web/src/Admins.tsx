@@ -209,7 +209,7 @@ export function Admins() {
   const full = list ? list.items.length >= list.capacity : false;
   const ready = list?.items.filter((admin) => admin.setup === "done").length ?? 0;
   const form = me && session ? { proof: { me, passkey }, csrf: session.csrf_token, waiting: (value: boolean) => { waiting.current = value; }, onCancel: close } : undefined;
-  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="admins">
+  return <div className="flex w-full flex-col gap-4" data-testid="admins">
     <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="admins-heading">
       {/* The page is named in the shell's heading row; this heading names the
           table and takes focus after a change. */}

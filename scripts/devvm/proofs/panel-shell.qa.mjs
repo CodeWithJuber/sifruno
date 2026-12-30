@@ -103,7 +103,7 @@ try {
   await again.fill(password);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByTestId("setup-code").waitFor();
-  const secret = (await page.getByTestId("setup-secret").innerText()).replace(/\s+/g, "");
+  const secret = (await page.getByTestId("setup-secret").textContent()).replace(/\s+/g, "");
   check("setup shows a 32-character authenticator key", /^[A-Z2-7]{32}$/.test(secret));
   const link = await page.getByRole("link", { name: "Open in authenticator app" }).getAttribute("href");
   check("setup offers an authenticator-app link for this admin", link.startsWith("otpauth://totp/Sifruno:admin?") && link.includes(`secret=${secret}`));

@@ -140,7 +140,7 @@ try {
   await admin.getByLabel("Password again", { exact: true }).fill(adminPassword);
   await admin.getByRole("button", { name: "Continue", exact: true }).click();
   await admin.getByTestId("setup-code").waitFor();
-  const adminSecret = (await admin.getByTestId("setup-secret").innerText()).replace(/\s+/g, "");
+  const adminSecret = (await admin.getByTestId("setup-secret").textContent()).replace(/\s+/g, "");
   await admin.getByLabel("6-digit code from the app", { exact: true }).fill(totp(adminSecret, stepNow()));
   await admin.getByRole("button", { name: "Create admin account", exact: true }).click();
   // Argon2id is slow under the VM's software emulation.
@@ -227,7 +227,7 @@ try {
   await cust.getByTestId("customer-setup-secret").waitFor();
   check("the setup page takes the secret out of the address bar", !cust.url().includes("#"));
   check("the password field asks for a new password", (await cust.locator("#customer-password").getAttribute("autocomplete")) === "new-password");
-  const customerSecret = (await cust.getByTestId("customer-setup-secret").innerText()).replace(/\s+/g, "");
+  const customerSecret = (await cust.getByTestId("customer-setup-secret").textContent()).replace(/\s+/g, "");
   await cust.screenshot({ path: join(outDir, "1440-customer-setup.png"), mask: [cust.getByTestId("customer-setup-secret")] });
   await cust.locator("#customer-password").fill(customerPassword);
   await cust.locator("#customer-code").fill(totp(customerSecret, stepNow() + 5));

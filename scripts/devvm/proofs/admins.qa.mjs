@@ -105,6 +105,11 @@ async function signIn({ page }, admin) {
   return (await answer).status();
 }
 const row = (page, name) => page.locator(`[data-testid="admin-row"][data-name="${name}"]`);
+// One of an admin's other actions, in the "…" menu of its row.
+const choose = async (page, name, action) => {
+  await row(page, name).getByTestId("admin-actions").click();
+  await page.getByTestId(action).click();
+};
 const setupOf = async (page, name) => await row(page, name).count() ? row(page, name).getAttribute("data-setup") : "none";
 async function confirm(page, admin, password = admin.password) {
   await turn(admin.name);
@@ -192,7 +197,7 @@ try {
   await k.page.goto(`${http}/security/admins`);
   await k.page.getByTestId("admins-key-session").waitFor();
   await k.page.getByTestId("admins-list").waitFor();
-  check("its page lists the admins, says to sign in with a username, and has no button that changes one", await k.page.getByTestId("admin-add").count() + await k.page.getByTestId("admin-remove").count() + await k.page.getByTestId("admin-reset").count() === 0);
+  check("its page lists the admins, says to sign in with a username, and has no button that changes one", await k.page.getByTestId("admin-add").count() + await k.page.getByTestId("admin-actions").count() + await k.page.getByTestId("admin-reset").count() === 0);
   await k.page.screenshot({ path: join(outDir, "1280-light-ltr-access-key.png") });
   await k.context.close();
   const a = await open("asha's browser");
@@ -201,7 +206,7 @@ try {
   const about = await a.page.getByTestId("admins").innerText();
   check("the page says an admin can do everything on this server", /everything on this server: every website, customer, file, database, backup and setting/.test(about));
   check("it says what being the only admin means", /only admin who can sign in/.test(about));
-  check("asha is marked You, with no button to remove or reset itself", await row(a.page, "asha").getByTestId("admin-you").count() === 1 && await a.page.getByTestId("admin-remove").count() + await a.page.getByTestId("admin-reset").count() === 0);
+  check("asha is marked You, with no button to remove or reset itself", await row(a.page, "asha").getByTestId("admin-you").count() === 1 && await a.page.getByTestId("admin-actions").count() === 0);
   await shoot(a.page, "one-admin");
   const made = await a.page.evaluate(async () => { const s = await (await fetch("/api/v1/session")).json(); return (await fetch("/api/v1/session/tokens", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": s.csrf_token }, body: JSON.stringify({ name: "Billing", expires_in_days: 7, scope: "admin" }) })).json(); });
   keepOut(made.token);
@@ -230,7 +235,7 @@ try {
   await shoot(a.page, "link", [a.page.getByTestId("admin-link-value")]);
   const first = await takeLink(a.page);
   check("the list shows ravi waiting, and the link is nowhere on the page", await setupOf(a.page, "ravi") === "pending" && !(await a.page.content()).includes(first.split("#")[1]));
-  await row(a.page, "ravi").getByTestId("admin-new-link").click();
+  await choose(a.page, "ravi", "admin-new-link");
   await confirm(a.page, asha);
   check("a new link is made for an admin who has not set up", await send(a.page) === 200);
   const second = await takeLink(a.page);
@@ -245,7 +250,7 @@ try {
   check("the link signs ravi in as an admin, on Home and not a customer's welcome", /Signed in as\s+ravi/.test(await signedInAs(b.page)) && new URL(b.page.url()).pathname === "/");
   await b.page.goto(`${https}/security/admins`);
   await b.page.getByTestId("admins-list").waitFor();
-  check("ravi sees both, and can act on asha only", await setupOf(b.page, "asha") === "done" && await row(b.page, "ravi").getByTestId("admin-remove").count() === 0 && await row(b.page, "asha").getByTestId("admin-remove").count() === 1);
+  check("ravi sees both, and can act on asha only", await setupOf(b.page, "asha") === "done" && await row(b.page, "ravi").getByTestId("admin-actions").count() === 0 && await row(b.page, "asha").getByTestId("admin-actions").count() === 1);
   await b.page.goto(`${https}/security`);
   await b.page.getByTestId("access-other-row").first().waitFor();
   const rows = await b.page.getByTestId("access-other-row").allInnerTexts();
@@ -263,7 +268,7 @@ try {
   check("each adds an admin and keeps a setup link that works", await beginByAPI(kept.asha) === 200 && await beginByAPI(kept.ravi) === 200);
   for (const [me, other] of [[a, "ravi"], [b, "asha"]]) {
     await me.page.goto(`${https}/security/admins`);
-    await row(me.page, other).getByTestId("admin-remove").click();
+    await choose(me.page, other, "admin-remove");
     await me.page.getByTestId("admin-remove-tokens").getByText("Billing").waitFor();
   }
   const stays = await a.page.getByTestId("admin-remove-stays").innerText();
@@ -298,13 +303,13 @@ try {
   step("5. Resetting another admin's sign-in");
   let back = await setUp(loser, await add(winner.page, won, lost.name), lost.name);
   await loser.page.goto(`${https}/security/admins`);
-  await row(loser.page, "temp").getByTestId("admin-new-link").click();
+  await choose(loser.page, "temp", "admin-new-link");
   await confirm(loser.page, back);
   check("the other admin makes a new link for one whose link ended", await send(loser.page) === 200);
   const keptAgain = await takeLink(loser.page);
   check("and that one works", await setupOf(loser.page, "temp") === "pending" && await beginByAPI(keptAgain) === 200);
   await winner.page.goto(`${https}/security/admins`);
-  await row(winner.page, back.name).getByTestId("admin-reset").click();
+  await choose(winner.page, back.name, "admin-reset");
   check("the reset names the one whose setup link ends too, not one that had ended", /for each you still want: temp$/.test((await winner.page.getByTestId("admin-links-end").innerText()).trim()));
   await shoot(winner.page, "reset-dialog");
   await confirm(winner.page, won);
@@ -359,14 +364,14 @@ try {
   await winner.page.getByTestId("admin-cancel").click();
   await row(winner.page, "noor").waitFor();
   check("closing it reads the list again: noor is there, waiting", await setupOf(winner.page, "noor") === "pending");
-  await row(winner.page, "noor").getByTestId("admin-remove").click();
+  await choose(winner.page, "noor", "admin-remove");
   check("removing one who has not set up says what ends", /Their setup link stops working/.test(await winner.page.getByTestId("admin-dialog").innerText()) && /for each you still want: meera$/.test((await winner.page.getByTestId("admin-links-end").innerText()).trim()));
   await turn(won.name);
   await winner.page.getByTestId("admin-confirm-passkey").click();
   await row(winner.page, "noor").waitFor({ state: "detached" });
   check("noor is removed, confirmed with the passkey", /noor was removed/.test(await winner.page.getByTestId("admins-notice").innerText()));
 
-  await row(winner.page, "meera").getByTestId("admin-new-link").click();
+  await choose(winner.page, "meera", "admin-new-link");
   await turn(won.name);
   await winner.page.getByTestId("admin-confirm-passkey").click();
   const third = await takeLink(winner.page);

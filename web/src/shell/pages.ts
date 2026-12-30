@@ -104,7 +104,7 @@ export const pages: readonly Page[] = [
   // An admin's other Sifruno servers. The sidebar lists it once there is one
   // (sidebarMenu); before that it is reached from Settings and from search.
   { id: "servers", path: "/servers", label: "Servers", title: "Servers", subtitle: "Your other Sifruno servers, to look at. Nothing is changed on them from here.", icon: Network, testId: "nav-servers", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
-  { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
+  { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", menu: "main", group: "panel", keywords: "sessions sign out" },
   { id: "admins", path: "/security/admins", label: "Admins", title: "Admins", subtitle: "Who can do everything on this server.", icon: ShieldUser, testId: "nav-admins", parent: "security", keywords: "add another admin administrator team invite staff second reset remove" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", parent: "security", keywords: "whmcs billing api key" },
   { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", menu: "main", group: "panel", keywords: "ai spending budget limit" },
@@ -120,7 +120,7 @@ export const pages: readonly Page[] = [
   { id: "backups", path: "/websites/backups", label: "Static site backups (old)", title: "Static site backups (old)", subtitle: "ZIP backups of the websites made with the old static-file model.", icon: Archive, testId: "nav-backups", menu: "more" },
   // The signed-in person's own login: its password and authenticator app,
   // and for a customer the websites it manages. Admins and customers both.
-  { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "", icon: UserRound, testId: "nav-account", menu: "account", keywords: "password authenticator passkey profile", needs: ["GET /api/v1/session", ...websitesRead] },
+  { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "", icon: UserRound, testId: "nav-account", menu: "account", keywords: "password authenticator passkeys profile", needs: ["GET /api/v1/session", ...websitesRead] },
   // Where a customer lands from its setup link. It needs no session.
   { id: "setup", path: "/setup", label: "Set up your login", title: "Set up your login", subtitle: "Choose a password and connect an authenticator app.", icon: ShieldCheck, testId: "nav-setup", pattern: /^\/setup$/ },
   // Where the hosting control panel sends a customer; the one-time link is in the #.

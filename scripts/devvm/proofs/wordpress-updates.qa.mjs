@@ -160,7 +160,7 @@ try {
   await page.getByLabel("Password again", { exact: true }).fill(adminPassword);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await by("setup-code").waitFor();
-  const secret = (await by("setup-secret").innerText()).replace(/\s+/g, "");
+  const secret = (await by("setup-secret").textContent()).replace(/\s+/g, "");
   await page.getByLabel("6-digit code from the app", { exact: true }).fill(totp(secret, Math.floor(Date.now() / 30000)));
   await page.getByRole("button", { name: "Create admin account", exact: true }).click();
   await by("signed-in-as").waitFor({ timeout: within(180_000) });

@@ -129,7 +129,7 @@ try {
   await page.getByLabel("Password again", { exact: true }).fill(panelPassword);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByTestId("setup-code").waitFor();
-  const secret = (await page.getByTestId("setup-secret").innerText()).replace(/\s+/g, "");
+  const secret = (await page.getByTestId("setup-secret").textContent()).replace(/\s+/g, "");
   await page.getByLabel("6-digit code from the app", { exact: true }).fill(totp(secret));
   let lastStep = step();
   await page.getByRole("button", { name: "Create admin account", exact: true }).click();

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronRight, CircleCheck, Eye, EyeOff, LoaderCircle, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleCheck, LoaderCircle, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { StatusLight } from "@/components/ui/status-light";
@@ -20,6 +20,7 @@ import { NoteGroups, ProblemBox, StopConfirm, focusFirst, movePanel } from "@/Mo
 import type { useMoveQueue } from "@/move-state";
 import { Disclosure } from "@/components/disclosure";
 import { RetryButton } from "@/components/retry-button";
+import { ShowSecret } from "@/components/show-secret";
 import { BusyButton } from "@/websites/busy-button";
 
 // Several hosting accounts from one cPanel server, as one list: the
@@ -177,9 +178,7 @@ function NextLogin({ mq, domain }: { mq: Queue; domain: string }) {
         <div className="flex gap-2">
           <Input id="move-queue-secret" className="min-w-0 flex-1" type={show ? "text" : "password"} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go"
             aria-invalid={touched && Boolean(secretProblem)} aria-describedby={touched && secretProblem ? "move-queue-secret-error" : undefined} data-testid="move-queue-secret" />
-          <Button type="button" variant="outline" className="shrink-0" aria-pressed={show} aria-controls="move-queue-secret" onClick={() => setShow((v) => !v)}>
-            {show ? <EyeOff aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}Show
-          </Button>
+          <ShowSecret shown={show} onToggle={setShow} controls="move-queue-secret" what={secret === "token" ? "token" : "password"} />
         </div>
         {touched && secretProblem && <FieldError id="move-queue-secret-error">{secretProblem}</FieldError>}
       </Field>

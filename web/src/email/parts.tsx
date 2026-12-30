@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import { CopyValue } from "@/components/dns-help";
+import { ShowSecret } from "@/components/show-secret";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -23,9 +24,7 @@ export function PasswordField({ value, onChange, error }: { value: string; onCha
     <div className="flex gap-2">
       <Input id="mailbox-password" type={shown ? "text" : "password"} dir="ltr" value={value} autoComplete="new-password" spellCheck={false} autoCapitalize="none" className="font-mono"
         aria-describedby="mailbox-password-hint" aria-invalid={error ? true : undefined} onChange={(e) => onChange(e.target.value)} data-testid="mailbox-password" />
-      <Button type="button" variant="outline" size="icon" className="shrink-0 pointer-coarse:size-11" aria-pressed={shown} onClick={() => setShown(!shown)} data-testid="show-password">
-        {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}<span className="sr-only">Show the password</span>
-      </Button>
+      <ShowSecret shown={shown} onToggle={setShown} controls="mailbox-password" testId="show-password" />
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => { onChange(generatePassword()); setShown(true); }} data-testid="generate-password">

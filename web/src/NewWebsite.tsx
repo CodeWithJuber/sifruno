@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Eye, EyeOff, Info, Undo2, UserRoundPlus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Info, Undo2, UserRoundPlus } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
@@ -34,6 +34,7 @@ import { useHostName, useRead } from "@/websites/state";
 import { usePointTo } from "@/websites/use-site-domains";
 import "./new-website.css";
 import { RetryButton } from "@/components/retry-button";
+import { ShowSecret } from "@/components/show-secret";
 import { useRetry } from "@/hooks/use-retry";
 
 // The "New website" wizard: a form for a WordPress site, a PHP site or a
@@ -479,10 +480,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
               <div className="flex gap-2">
                 <Input {...bind("database_password")} className="min-w-0 flex-1 user-invalid:border-destructive" type={showDatabasePassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
                   value={values.database_password} onChange={(e) => change("database_password", e.target.value)} />
-                <Button type="button" variant="outline" className="shrink-0" aria-pressed={showDatabasePassword} aria-controls={fieldId("database_password")} aria-describedby="nw-database-toggle-note" onClick={() => setShowDatabasePassword((value) => !value)}>
-                  {showDatabasePassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}<span className="max-sm:sr-only">Show password</span>
-                </Button>
-                <span id="nw-database-toggle-note" className="sr-only">Shows the database password on the screen.</span>
+                <ShowSecret shown={showDatabasePassword} onToggle={setShowDatabasePassword} controls={fieldId("database_password")} what="database password" />
               </div>
               <FieldProblem name="database_password" message={errors.database_password} />
             </Field>}
@@ -523,10 +521,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
               <div className="flex gap-2">
                 <Input {...bind("admin_password")} className="min-w-0 flex-1 user-invalid:border-destructive" type={showPassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
                   value={values.admin_password} onChange={(e) => change("admin_password", e.target.value)} />
-                <Button type="button" variant="outline" className="shrink-0" aria-pressed={showPassword} aria-controls={fieldId("admin_password")} aria-describedby="nw-password-toggle-note" onClick={() => setShowPassword((value) => !value)}>
-                  {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}<span className="max-sm:sr-only">Show password</span>
-                </Button>
-                <span id="nw-password-toggle-note" className="sr-only">Shows the password on the screen.</span>
+                <ShowSecret shown={showPassword} onToggle={setShowPassword} controls={fieldId("admin_password")} />
               </div>
               <FieldProblem name="admin_password" message={errors.admin_password} />
             </Field>

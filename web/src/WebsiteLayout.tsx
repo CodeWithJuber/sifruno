@@ -25,7 +25,7 @@ import { standingWords } from "@/lib/plans-api";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { diskUse } from "@/lib/site-tools-api";
-import { canIncreaseDisk, deletedSummary, diskSpeedSummary, limitsSummary } from "@/lib/websites-api";
+import { deletedSummary, diskSpeedSummary, limitsSummary } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { needsAttention } from "@/lib/website-view";
 import type { Fact } from "@/lib/website-view";

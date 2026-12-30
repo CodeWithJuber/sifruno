@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { CircleCheck, Eye, EyeOff, FileWarning, ShieldCheck } from "lucide-react";
+import { CircleCheck, FileWarning, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Disclosure } from "@/components/disclosure";
+import { ShowSecret } from "@/components/show-secret";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
@@ -177,9 +178,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
             <Input id={secretId} name="root-password" type={showSecret ? "text" : "password"} className="min-w-0 flex-1" value={password} onChange={(e) => setPassword(e.target.value)}
               autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go"
               aria-invalid={touched && Boolean(secretProblem)} aria-describedby={touched && secretProblem ? "move-secret-help move-secret-error" : "move-secret-help"} data-testid="move-root-password" />
-            <Button type="button" variant="outline" className="shrink-0" aria-pressed={showSecret} aria-controls={secretId} onClick={() => setShowSecret((v) => !v)}>
-              {showSecret ? <EyeOff aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}Show
-            </Button>
+            <ShowSecret shown={showSecret} onToggle={setShowSecret} controls={secretId} />
           </div>
           {touched && secretProblem && <FieldError id="move-secret-error">{secretProblem}</FieldError>}
         </Field>}
@@ -284,9 +283,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
                 <div className="flex gap-2">
                   {/* autocomplete off: this is the old website's database login, not one for this panel to save. */}
                   <Input id="move-db-password" name="database-password" type={showDbPassword ? "text" : "password"} className="min-w-0 flex-1" {...dbField("password")} enterKeyHint="go" data-testid="move-db-password" />
-                  <Button type="button" variant="outline" className="shrink-0" aria-pressed={showDbPassword} aria-controls="move-db-password" onClick={() => setShowDbPassword((v) => !v)}>
-                    {showDbPassword ? <EyeOff aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}Show
-                  </Button>
+                  <ShowSecret shown={showDbPassword} onToggle={setShowDbPassword} controls="move-db-password" what="database password" />
                 </div>
                 {touched && dbProblems.password && <FieldError id="move-db-password-error">{dbProblems.password}</FieldError>}
               </Field>

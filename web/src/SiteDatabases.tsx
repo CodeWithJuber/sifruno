@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { cn } from "cn";
-import { ExternalLink, Eye, EyeOff, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { ExternalLink, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { InstallerSteps } from "@/components/command-line";
 import { CopyButton } from "@/BackupParts";
 import { Disclosure } from "@/components/disclosure";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { ProblemAlert } from "@/components/problem-alert";
+import { ShowSecret } from "@/components/show-secret";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -118,9 +119,7 @@ function PasswordInput({ field, value, onChange }: { field: Bound; value: string
   return <div className="flex gap-2">
     <Input {...field} className="min-w-0 flex-1 user-invalid:border-destructive" type={shown ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
       value={value} onChange={(e) => onChange(e.target.value)} />
-    <Button type="button" variant="outline" className="shrink-0" aria-pressed={shown} aria-controls={field.id} onClick={() => setShown((current) => !current)}>
-      {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}Show<span className="sr-only"> password</span>
-    </Button>
+    <ShowSecret shown={shown} onToggle={setShown} controls={field.id} />
   </div>;
 }
 

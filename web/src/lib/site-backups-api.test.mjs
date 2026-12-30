@@ -95,7 +95,6 @@ test("numbers, times and lines read plainly", () => {
   try {
     process.env.TZ = "Asia/Dubai";
     assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Asia/Dubai"), /24.*\b0?2[:.]31\b(\s?AM)?$/);
-    assert.match(api.drillLine(storage().last_drill, "Asia/Dubai"), /^Passed, .*24.*\b0?3[:.]10\b(\s?AM)?, example\.test\.$/);
     process.env.TZ = "UTC";
     assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Asia/Dubai"), /23.*\b(22[:.]31|10[:.]31\s?PM) UTC$/);
     assert.match(api.formatWhen("2026-11-23T22:31:04Z", "Local"), /23.*\b(22[:.]31|10[:.]31\s?PM) UTC$/);
@@ -104,8 +103,6 @@ test("numbers, times and lines read plainly", () => {
   }
   assert.equal(api.formatWhen("not a date", "UTC"), "Unknown time");
   assert.equal(api.scheduleLine("02:30", "Asia/Dubai"), "Every night at 02:30, Asia/Dubai. Kept: all from the last 7 days, and 4 weekly.");
-  assert.equal(api.drillLine(storage().last_drill, "Asia/Dubai"), `Passed, ${api.formatWhen(storage().last_drill.checked_at, "Asia/Dubai")}, example.test.`);
-  assert.match(api.drillLine(null, "UTC"), /^No restore test has run yet\. .*test one now on a website's Backups tab\.$/);
   assert.match(api.runningLine({ kind: "backup", started_at: "2026-11-23T22:30:00Z", actor: "scheduler" }, "UTC"), /^A backup is running\. Started by the nightly schedule/);
   // The panel's own sessions are recorded as local-operator, which names no person.
   assert.match(api.runningLine({ kind: "drill", started_at: "2026-11-23T22:30:00Z", actor: "local-operator" }, "UTC"), /^A restore test is running\. Started by an admin at /);

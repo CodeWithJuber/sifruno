@@ -12,7 +12,6 @@ import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { bytes } from "@/Dashboard";
 import { dateLabel } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
 import type { Resource } from "@/lib/api";
 import type { SiteHandoff } from "@/App";
 import { downloadSiteBackup, SiteApiError, siteRequest, siteURL, validBackup, validBackupList, validSession, validSite, validSiteList } from "@/lib/sites-api";

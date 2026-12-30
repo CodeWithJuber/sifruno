@@ -13,7 +13,7 @@ import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
 import { RowItem, RowMenu } from "@/components/row-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { formatBytes, formatNumber, formatRelative } from "@/lib/format";
+import { formatBytes, formatNumber } from "@/lib/format";
 import { addServer, changeServer, hostOf, missingFrom, needingAttention, percent, problems, readRoute, readServers, reasonLabel, removeServer, searchRows, serverName, thisName, websiteRows, whatFailed } from "@/lib/servers-api";
 import type { Field as FieldName, Other, Reading, Readings, Row, Space, Values } from "@/lib/servers-api";
 import { useShell } from "@/shell/context";

@@ -5,8 +5,8 @@ import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { Problem } from "@/components/problem-alert";
-import { actorLabel, BackupsApiError, drillLine, resultTechnical } from "@/lib/site-backups-api";
-import type { DrillRecord, JobResult, PruneRecord } from "@/lib/site-backups-api";
+import { actorLabel, BackupsApiError, resultTechnical } from "@/lib/site-backups-api";
+import type { JobResult, PruneRecord } from "@/lib/site-backups-api";
 import { formatWhen, kindLabel, whatLabel } from "@/lib/site-backups-api";
 
 // Pieces the Backup storage page and a website's Backups and Export pages
@@ -43,19 +43,6 @@ export function ResultAlert({ result, timezone, testId }: { result: JobResult; t
       {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
     </AlertDescription>
   </Alert>;
-}
-
-// "Last restore test: passed or failed, when, which site" (the API's drill).
-export function DrillSummary({ drill, timezone }: { drill: DrillRecord | null; timezone: string }) {
-  const technical = drill ? resultTechnical(drill) : "";
-  return <div className="flex flex-col gap-2" data-testid="last-drill" data-passed={drill ? String(drill.passed) : undefined}>
-    <div className="flex items-start gap-2 text-sm">
-      {drill && (drill.passed ? <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" /> : <CircleAlert className="size-4 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" />)}
-      <span><span className="font-medium text-foreground">Last restore test:</span> <span className="text-foreground">{drillLine(drill, timezone)}</span></span>
-    </div>
-    {drill && <div className="text-sm text-muted-foreground">{drill.message}</div>}
-    {technical && <TechnicalDetails>{technical}{drill?.files ? `\nfiles compared: ${drill.files}` : ""}</TechnicalDetails>}
-  </div>;
 }
 
 // Copies text with the Async Clipboard API. The status next to the button

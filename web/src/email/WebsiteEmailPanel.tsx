@@ -2,7 +2,6 @@ import { Fragment, useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ExternalLink, Plus } from "lucide-react";
 import { CopyValue } from "@/components/dns-help";
-import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Disclosure } from "@/components/disclosure";

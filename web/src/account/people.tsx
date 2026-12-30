@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
-import { CircleCheck, LoaderCircle, Plus } from "lucide-react";
+import { CircleCheck, Plus } from "lucide-react";
 import { EmailSetupLink } from "@/components/email-setup-link";
 import { ConfirmForm, Name, SetupLinkOnce, useOwnPasskey } from "@/components/confirm-identity";
 import type { Confirm, Proof } from "@/components/confirm-identity";

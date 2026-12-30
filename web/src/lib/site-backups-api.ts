@@ -325,11 +325,6 @@ export function runningLine(job: RunningJob, timezone: string): string {
   return `${verb} is running. Started by ${actorLabel(job.actor)} at ${formatWhen(job.started_at, timezone)}.`;
 }
 
-export function drillLine(drill: DrillRecord | null, timezone: string): string {
-  if (!drill) return "No restore test has run yet. The panel tests one website's newest backup each week, or test one now on a website's Backups tab.";
-  return `${drill.passed ? "Passed" : "Failed"}, ${formatWhen(drill.checked_at, timezone)}, ${drill.domain || "a website"}.`;
-}
-
 // The copies of the server's own settings as the Backups page says them:
 // the state of the last one, and the last good one's line when the last one
 // failed. A size is what was read, before the storage compresses it.

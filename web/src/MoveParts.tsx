@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode, Ref } from "react";
 import { cn } from "cn";
-import { Copy, Eye, EyeOff, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Copy, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
+import { ShowSecret } from "@/components/show-secret";
 import { dateLabel } from "@/lib/api";
 import { checkOptionalSSHPort, checkSourceHost, checkSourcePort, checkWHMAddress, checkWHMPort, checkWHMSecret } from "@/lib/migration-api";
 import type { HostKey, MigrationSource, WHMCertificate, WHMLogin } from "@/lib/migration-api";
@@ -282,9 +283,7 @@ export function WHMLoginForm({ form, server, certificate, busy, label, problem, 
           <Input id={secretId} name={secretId} className={`min-w-0 flex-1`} type={shown ? "text" : "password"} value={secret === "token" ? login.token : login.password}
             onChange={(e) => change({ [secret]: e.target.value })} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go" required
             aria-invalid={touched && Boolean(secretProblem)} aria-describedby={touched && secretProblem ? "move-whm-secret-help move-whm-secret-error" : "move-whm-secret-help"} data-testid="move-whm-secret" />
-          <Button type="button" variant="outline" className="shrink-0" aria-pressed={shown} aria-controls={secretId} onClick={() => setShown((v) => !v)}>
-            {shown ? <EyeOff aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}Show
-          </Button>
+          <ShowSecret shown={shown} onToggle={setShown} controls={secretId} what={secret === "token" ? "token" : "password"} />
         </div>
         {touched && secretProblem && <FieldError id="move-whm-secret-error">{secretProblem}</FieldError>}
       </Field>

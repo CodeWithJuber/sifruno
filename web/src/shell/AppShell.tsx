@@ -450,7 +450,7 @@ export function AppShell() {
                   <BreadcrumbList className="flex-nowrap">
                     <BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />
                     {crumb && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to={crumb.to} />} className="block truncate" translate="no" title={crumb.label} data-testid="breadcrumb-crumb">{crumb.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                    <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="block truncate">{page?.label}</BreadcrumbPage></BreadcrumbItem>
+                    <BreadcrumbItem className="shrink-0"><BreadcrumbPage>{page?.label}</BreadcrumbPage></BreadcrumbItem>
                   </BreadcrumbList>
                 </Breadcrumb>
                 {!heading && <PageRefresh resource={active} onRefresh={refresh} />}

@@ -16,7 +16,7 @@ export function SettingRow({ title, state, children, below, level = 3, headingId
   const Heading = level === 2 ? "h2" : "h3";
   return <div className={cn("flex flex-col gap-4 py-4", className)} data-testid={testId} {...rest}>
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-      <div className="flex min-w-0 grow basis-64 flex-col gap-1">
+      <div className="flex min-w-0 grow basis-40 flex-col gap-1">
         <Heading id={headingId} ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="text-sm font-medium wrap-anywhere outline-none">{title}</Heading>
         {state && <div className="max-w-prose text-sm text-muted-foreground wrap-anywhere">{state}</div>}
       </div>

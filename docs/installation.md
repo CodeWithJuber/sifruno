@@ -355,6 +355,20 @@ truncate -s 0 /etc/sifruno/mail/setup
 
 **An update with a newer Stalwart** stops the mail server, keeps its program (`/usr/local/lib/sifruno/stalwart.previous`) and a copy of the mail (`/var/lib/stalwart.before-upgrade`), and starts the newer one. If that one does not work, the installer puts both back, keeps what the newer one left in `/var/lib/stalwart.failed-DATE`, and stops with the reason. The copy stays until the next such update; remove it earlier if you need the room. Mail sent to you while the server is stopped is tried again by the sender.
 
+**Going back to the older mail server.** Going back to an older Sifruno release (`sifruno-rollback`) leaves the mail server as it is: the older release works with the newer Stalwart, but its installer refuses to run with `--email` ("The mail server here is Stalwart 1.4.0, newer than this release's 1.3.2"). To go back with the mail server too, first go back with `sifruno-rollback`, then as root:
+
+```bash
+systemctl stop stalwart
+mv /var/lib/stalwart /var/lib/stalwart.newer
+cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart
+install -o root -g root -m 0755 /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart
+restorecon -R /var/lib/stalwart /usr/local/lib/sifruno/stalwart
+truncate -s 0 /etc/sifruno/mail/setup
+systemctl start stalwart
+```
+
+The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
+
 ### Webmail
 
 With `--email` the installer also sets up webmail: Roundcube 1.7.7 at the mail host's own name, such as `https://mail.example.com/`. Anyone with a mailbox on this server signs in there with the whole email address and the mailbox's password. Nobody else can: it talks to this server's mail server only. It needs no other port than the websites' 80 and 443, and the mail host's certificate is used for it too.

@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -525,6 +525,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 unless --restore-state asks for the old ones, and a kept
                 release whose broker cannot start names the way out. It
                 leaves the VM on the newer release with both units stopped.
+  uninstall     Taking the panel off with the real units: installs the release in
+                artifacts/release (or SIFRUNO_RELEASE); sifruno-uninstall
+                changes nothing without --yes and refuses while work runs,
+                then removes the panel. The website answers without it, and
+                the same installer takes the account up again. It leaves
+                both units stopped.
   update-release [--services] OLD.tar.gz vX.Y.Z|NEW.tar.gz
                 On a new VM (vm.sh destroy, create, start), which it changes
                 for good: installs an older published release, makes an admin,
@@ -1488,6 +1494,28 @@ RESET
     transcript="$OUT/update-rollback-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/update-rollback.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  uninstall)
+    # The release to install and take off: this checkout's, or SIFRUNO_RELEASE.
+    RELEASE="${SIFRUNO_RELEASE:-$REPO/artifacts/release/sifruno-linux-amd64.tar.gz}"
+    if [ ! -f "$RELEASE" ]; then
+      echo "proof.sh: no release at $RELEASE; build it with scripts/install/build-release.sh" >&2
+      exit 1
+    fi
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    "$HERE/vm.sh" ssh 'rm -rf /opt/sifruno-proof/release; install -d -m 0755 /opt/sifruno-proof /opt/sifruno-proof/release'
+    "$HERE/vm.sh" put "$stage/brokerdrive" /opt/sifruno-proof/brokerdrive
+    "$HERE/vm.sh" put "$RELEASE" /opt/sifruno-proof/release.tar.gz
+    "$HERE/vm.sh" put "$HERE/proofs/uninstall.guest.sh" /opt/sifruno-proof/uninstall.guest.sh
+    "$HERE/vm.sh" ssh 'tar -xzf /opt/sifruno-proof/release.tar.gz -C /opt/sifruno-proof/release --no-same-owner && chmod 0755 /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/uninstall.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/uninstall-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/uninstall.guest.sh | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

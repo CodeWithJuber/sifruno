@@ -107,10 +107,18 @@ case "${1:-}" in
     cd "$dir" || exit 1
     tar -xzf dist.tgz && tar -xzf state.tgz && chown -R sifpanel:sifpanel "$dir" && chmod 0755 sifruno
     restorecon -R "$dir" 2>/dev/null
-    # Every process's arguments, sampled until the check step stops it. A run
-    # that fails before that step leaves it running, and a few of them make the
-    # emulated VM too slow for the panel, so it also ends by itself.
-    nohup timeout 45m bash -c 'while :; do ps -eo args; echo --; sleep 0.2; done' > "$dir/ps-samples.txt" 2>/dev/null &
+    # Every process's arguments, sampled until the check step stops it. The
+    # audit rule records what every program is started with meanwhile, so this only
+    # looks for arguments changed later, and every 3 seconds is enough: a
+    # sample takes 0.4 seconds of the emulated VM's CPU, and five a second left
+    # too little for the panel to answer in time. A run that fails before the
+    # check step leaves it running, so the one of an earlier run ends here, and
+    # each also ends by itself.
+    for old in /var/lib/sifpanel/phpmyadmin-*/sampler.pid; do
+      old="$(cat "$old" 2>/dev/null)"
+      grep -qs 'ps -eo args; echo --' "/proc/${old:-none}/cmdline" && kill "$old"
+    done
+    nohup timeout 45m bash -c 'while :; do ps -eo args; echo --; sleep 3; done' > "$dir/ps-samples.txt" 2>/dev/null &
     echo $! > "$dir/sampler.pid"
     auditctl -D -k sifruno-pma-proof >/dev/null 2>&1
     date '+%x %T' > "$dir/audit.since"

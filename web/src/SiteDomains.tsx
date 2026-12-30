@@ -51,12 +51,12 @@ const headPad = "flex flex-wrap items-center justify-between gap-3 p-4 md:px-6";
 const pointDomainCard = "point-domain-card";
 const offersCheck = (site: Domains, canCheck: boolean) => canCheck && Boolean(site.point_to);
 
-function PointDomain({ site, admin, hostName, canCheck }: { site: Domains; admin: boolean; hostName?: string; canCheck: boolean }) {
+function PointDomain({ site, fine, admin, hostName, canCheck }: { site: Domains; fine: boolean; admin: boolean; hostName?: string; canCheck: boolean }) {
   const names = recordNames(site.domain, site.aliases.map((alias) => alias.name));
   // Fixed once: from then on the person opens and closes it.
   const [open] = useState(() => startsOpen(site, names, new Date(), certificatesNotSetUp(site)));
   return <div id={pointDomainCard}>
-    <Disclosure open={open} testId="point-domain" bodyClassName="max-w-2xl ps-0" label={<span data-testid="show-point-domain"><DnsWords words={dnsTitle(site.domain)} /></span>}>
+    <Disclosure open={open} testId="point-domain" bodyClassName="max-w-2xl ps-0" label={<span data-testid="show-point-domain">{fine ? <>Check where <bdi translate="no">{site.domain}</bdi> points</> : <DnsWords words={dnsTitle(site.domain)} />}</span>}>
       <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} check={offersCheck(site, canCheck) ? { accountId: site.account_id } : undefined} />
     </Disclosure>
   </div>;
@@ -317,9 +317,9 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   // domain's record. A single one has its record open at once.
   const astray = site.aliases.filter((alias) => alias.https === "waiting_for_dns" && !mainNames.includes(alias.name));
   const openAstray = astray.length === 1 && !startsOpen(site, mainNames, new Date(), certificatesNotSetUp(site));
-  // The Main domain's record is offered only while something about its names
-  // is not fine: no certificate, a copied, temporary or unrenewed one, or an
-  // own name (www) that is not on HTTPS.
+  // The Main domain's card says "Point …" while something about its names is
+  // not fine: no certificate, a copied, temporary or unrenewed one, or an own
+  // name (www) that is not on HTTPS. Otherwise it is there to check the DNS.
   const mainNeedsRecord = !site.https.on || Boolean(site.https.temporary) || Boolean(renewalMissed(site.https))
     || startsOpen(site, mainNames, new Date(), certificatesNotSetUp(site))
     || site.aliases.some((alias) => mainNames.includes(alias.name) && alias.https !== "on");
@@ -385,11 +385,11 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           </Disclosure>}
         </li>)}
       </ul>
-      {(mainNeedsRecord || d.stillPending || (!adding && !removing && domainsSaid)) && <div className={`flex flex-col gap-2 border-t border-border ${rowPad}`}>
-        {mainNeedsRecord && <PointDomain site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />}
+      <div className={`flex flex-col gap-2 border-t border-border ${rowPad}`}>
+        <PointDomain site={site} fine={!mainNeedsRecord} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />
         {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">A domain still has no certificate. Reload the page later to check again.</div>}
         {!adding && !removing && domainsSaid && <div className="wrap-anywhere"><Outcome text={domainsSaid} testId="domains-notice" /></div>}
-      </div>}
+      </div>
     </section>
 
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} canFiles={canFiles} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}

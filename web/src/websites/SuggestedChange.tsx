@@ -25,8 +25,8 @@ export interface Changes {
 
 export function SuggestionCards({ suggestions, onReview }: { suggestions: Suggestion[]; onReview: (s: Suggestion) => void }) {
   if (suggestions.length === 0) return null;
-  return <ul className="flex flex-col gap-2" data-testid="explain-suggestions">
-    {suggestions.map((s) => <li key={s.setting} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3" data-testid="explain-suggestion">
+  return <ul className="flex flex-col divide-y divide-border border-t border-border" data-testid="explain-suggestions">
+    {suggestions.map((s) => <li key={s.setting} className="flex flex-wrap items-center justify-between gap-3 pt-3 not-last:pb-3" data-testid="explain-suggestion">
       <div className="flex min-w-0 flex-col gap-1">
         <p className="m-0 text-sm font-medium text-foreground wrap-anywhere">{suggestionTitle(s)}</p>
         <p className="m-0 text-xs text-muted-foreground">Suggested by AI. It can be wrong.</p>
@@ -81,7 +81,7 @@ export function ReviewChange({ suggestion: s, site, changes, onLeave, onDone }: 
   return <>
     <div className="flex min-w-0 flex-col gap-3" data-testid="explain-change">
       <h3 ref={heading} tabIndex={-1} className="text-sm font-medium outline-none">Change this setting?</h3>
-      <dl className="m-0 flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-sm wrap-anywhere">
+      <dl className="m-0 flex flex-col gap-2 text-sm wrap-anywhere">
         <div className={row}><dt className={term}>Website</dt><dd className="m-0"><bdi>{site.domain}</bdi></dd></div>
         <div className={row}><dt className={term}>Setting</dt><dd className="m-0">{s.setting === "php_version" ? "PHP version" : <>{ruleOf(s.setting).label} (<bdi translate="no">{s.setting}</bdi>)</>}</dd></div>
         <div className={row}><dt className={term}>From</dt><dd className="m-0" data-testid="change-from"><bdi translate="no">{s.from}</bdi></dd></div>

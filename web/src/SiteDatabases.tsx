@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { cn } from "cn";
-import { Database, ExternalLink, Eye, EyeOff, Plus, Trash2, TriangleAlert, UserRound } from "lucide-react";
+import { ExternalLink, Eye, EyeOff, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { InstallerSteps } from "@/components/command-line";
 import { CopyButton } from "@/BackupParts";
+import { Disclosure } from "@/components/disclosure";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -26,10 +26,11 @@ import { useSiteDatabases } from "@/websites/use-site-databases";
 import type { DeleteTarget } from "@/websites/use-site-databases";
 import { ActionMenu, BusyButton, Outcome } from "./WebsitesPage";
 
-// One website's Databases: open phpMyAdmin, the databases with the users
-// that reach each, and the users with what they reach. New database, New
-// user, a new password and Delete each open a dialog; Delete asks for the
-// name to be typed.
+// One website's Databases, in one card: the databases with the users that
+// reach each, what an app is told to connect, and the users with what they
+// reach. New database makes the user with it, as one job; New user, a new
+// password and Delete each open a dialog, and Delete asks for the name to
+// be typed.
 
 const panel = "rounded-lg border border-border bg-card";
 
@@ -123,7 +124,7 @@ function PasswordInput({ field, value, onChange }: { field: Bound; value: string
   </div>;
 }
 
-const passwordHint = "12 to 128 characters. The panel does not keep it.";
+const passwordHint = "12 to 128 characters. Save it now: the panel cannot show it again.";
 
 // A dialog's frame: title, a line, the fields, its problem and its buttons.
 function FormDialog({ open, onOpenChange, busy, title, description, problem, problemId, submit, busyLabel, onSubmit, testId, children }: {
@@ -158,28 +159,53 @@ function FormDialog({ open, onOpenChange, busy, title, description, problem, pro
 
 // ---- Dialogs ------------------------------------------------------------------
 
-function NewDatabaseDialog({ open, onOpenChange, username, busy, problem, announcer, onCreate }: { open: boolean; onOpenChange: (open: boolean) => void; username: string; busy: boolean; problem?: Problem; announcer: Announcer; onCreate: (suffix: string) => void }) {
-  const [values, setValues] = useState({ suffix: "" });
-  useEffect(() => { if (open) setValues({ suffix: "" }); }, [open]);
-  const { errors, bind, markEdited, fieldId } = useUserValidity("new-database", { suffix: { label: "Name", check: (value) => checkSuffix("database", username, value) } }, values, announcer);
+// The database, and by default a user of the same name that can use it: two
+// requests, the database first. Both are checked here before either is sent.
+function NewDatabaseDialog({ open, onOpenChange, username, busy, problem, announcer, onCreate }: { open: boolean; onOpenChange: (open: boolean) => void; username: string; busy: boolean; problem?: Problem; announcer: Announcer; onCreate: (suffix: string, password?: string) => void }) {
+  const [values, setValues] = useState({ suffix: "", password: "" });
+  const [withUser, setWithUser] = useState(true);
+  useEffect(() => { if (open) { setValues({ suffix: "", password: "" }); setWithUser(true); } }, [open]);
+  const checkName = (value: string) => checkSuffix("database", username, value) ?? (withUser ? checkSuffix("user", username, value) : undefined);
+  const checkUserPassword = (value: string) => withUser ? checkPassword(value) : undefined;
+  const { errors, bind, markEdited, fieldId } = useUserValidity("new-database", { suffix: { label: "Name", check: checkName }, password: { label: "Password", check: checkUserPassword } }, values, announcer);
+  const change = (name: keyof typeof values, value: string) => { markEdited(name); setValues((current) => ({ ...current, [name]: value })); };
   return <FormDialog open={open} onOpenChange={onOpenChange} busy={busy} title="New database" problem={problem} problemId="new-database-problem" testId="new-database-dialog"
-    submit={<><Plus aria-hidden="true" />Create database</>} busyLabel="Creating…" onSubmit={() => { if (!checkSuffix("database", username, values.suffix)) onCreate(values.suffix); }}>
+    submit={withUser ? "Create database and user" : "Create database"} busyLabel="Creating…" onSubmit={() => { if (!checkName(values.suffix) && !checkUserPassword(values.password)) onCreate(values.suffix, withUser ? values.password : undefined); }}>
     <Field data-invalid={errors.suffix ? true : undefined}>
       <FieldLabel htmlFor={fieldId("suffix")}>Name</FieldLabel>
-      <SuffixInput field={bind("suffix")} username={username} kind="database" value={values.suffix} onChange={(suffix) => { markEdited("suffix"); setValues({ suffix }); }} />
+      <SuffixInput field={bind("suffix")} username={username} kind="database" value={values.suffix} onChange={(suffix) => change("suffix", suffix)} />
       <Hint id={fieldId("suffix")}>Lowercase letters, digits or _{values.suffix && <> · <code translate="no" data-testid="new-database-full-name">{fullName(username, values.suffix)}</code></>}</Hint>
       <FieldProblem id={fieldId("suffix")} message={errors.suffix} />
     </Field>
+    <label className="flex items-start gap-2 text-sm text-foreground">
+      <Checkbox className="mt-0.5" checked={withUser} onCheckedChange={(next) => setWithUser(next === true)} data-testid="new-database-with-user" />
+      <span>Also make a user with the same name, for the app that uses it</span>
+    </label>
+    {withUser && <Field data-invalid={errors.password ? true : undefined}>
+      <FieldLabel htmlFor={fieldId("password")}>Password for the user</FieldLabel>
+      <PasswordInput field={bind("password")} value={values.password} onChange={(password) => change("password", password)} />
+      <Hint id={fieldId("password")}>{passwordHint}</Hint>
+      <FieldProblem id={fieldId("password")} message={errors.password} />
+    </Field>}
   </FormDialog>;
 }
 
-function NewUserDialog({ open, onOpenChange, username, databases, busy, problem, announcer, onCreate }: { open: boolean; onOpenChange: (open: boolean) => void; username: string; databases: SiteDatabase[]; busy: boolean; problem?: Problem; announcer: Announcer; onCreate: (form: NewDatabaseUser) => void }) {
+// What the New user form starts with. left: the database that was just made,
+// whose user was not.
+interface UserStart { database?: string; suffix?: string; password?: string; left?: boolean }
+
+function NewUserDialog({ start, onClose, username, databases: listed, busy, problem, announcer, onCreate }: { start?: UserStart; onClose: () => void; username: string; databases: SiteDatabase[]; busy: boolean; problem?: Problem; announcer: Announcer; onCreate: (form: NewDatabaseUser) => void }) {
   const { viewer } = useShell();
+  const open = start !== undefined;
+  // A database made a moment ago is offered before the list has read it.
+  const made = start?.database;
+  const databases = made && !listed.some((database) => database.name === made) ? [...listed, { name: made, users: [] }] : listed;
   // With one database it is chosen; with more, the person picks, as full
   // access to the wrong one (WordPress's, say) is worth a choice.
-  const first = databases.length === 1 ? databases[0].name : "";
+  const first = made ?? (databases.length === 1 ? databases[0].name : "");
+  const startSuffix = start?.suffix ?? "", startPassword = start?.password ?? "";
   const [values, setValues] = useState({ suffix: "", password: "", database: first, connections: "" });
-  useEffect(() => { if (open) setValues({ suffix: "", password: "", database: first, connections: "" }); }, [open, first]);
+  useEffect(() => { if (open) setValues({ suffix: startSuffix, password: startPassword, database: first, connections: "" }); }, [open, first, startSuffix, startPassword]);
   const { errors, bind, markEdited, fieldId } = useUserValidity("new-user", {
     suffix: { label: "User name", check: (value) => checkSuffix("user", username, value) },
     password: { label: "Password", check: checkPassword },
@@ -194,8 +220,9 @@ function NewUserDialog({ open, onOpenChange, username, databases, busy, problem,
     if (!viewer.restricted && values.connections) form.max_user_connections = Number(values.connections);
     onCreate(form);
   };
-  return <FormDialog open={open} onOpenChange={onOpenChange} busy={busy} title="New database user" description="It gets full access to one database." problem={problem} problemId="new-user-problem" testId="new-user-dialog"
-    submit={<><Plus aria-hidden="true" />Create user</>} busyLabel="Creating…" onSubmit={submit}>
+  return <FormDialog open={open} onOpenChange={(next) => { if (!next) onClose(); }} busy={busy} title="New database user"
+    description={start?.left ? <>The database <code translate="no">{made}</code> was made. Its user was not.</> : "It gets full access to one database."} problem={problem} problemId="new-user-problem" testId="new-user-dialog"
+    submit="Create user" busyLabel="Creating…" onSubmit={submit}>
     <Field data-invalid={errors.suffix ? true : undefined}>
       <FieldLabel htmlFor={fieldId("suffix")}>User name</FieldLabel>
       <SuffixInput field={bind("suffix")} username={username} kind="user" value={values.suffix} onChange={(value) => change("suffix", value)} />
@@ -210,11 +237,10 @@ function NewUserDialog({ open, onOpenChange, username, databases, busy, problem,
     </Field>
     <Field data-invalid={errors.database ? true : undefined}>
       <FieldLabel htmlFor={fieldId("database")}>Database</FieldLabel>
-      <NativeSelect {...bind("database")} className="w-full" autoComplete="off" required value={values.database} onChange={(e) => change("database", e.target.value)}>
+      <NativeSelect {...bind("database")} aria-describedby={errors.database ? `${fieldId("database")}-error` : undefined} className="w-full" autoComplete="off" required value={values.database} onChange={(e) => change("database", e.target.value)}>
         <NativeSelectOption value="">Choose a database</NativeSelectOption>
         {databases.map((database) => <NativeSelectOption key={database.name} value={database.name}>{database.name}</NativeSelectOption>)}
       </NativeSelect>
-      <Hint id={fieldId("database")}>Only this database</Hint>
       <FieldProblem id={fieldId("database")} message={errors.database} />
     </Field>
     {!viewer.restricted && <Field data-invalid={errors.connections ? true : undefined}>
@@ -266,9 +292,8 @@ function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: {
         </Alert>}
         <Field data-invalid={errors.confirm ? true : undefined}>
           <FieldLabel htmlFor={fieldId("confirm")}>Type <code className="wrap-anywhere" translate="no">{target?.name}</code> to confirm</FieldLabel>
-          <Input {...bind("confirm")} className="font-mono user-invalid:border-destructive" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" required
+          <Input {...bind("confirm")} aria-describedby={errors.confirm ? `${fieldId("confirm")}-error` : undefined} className="font-mono user-invalid:border-destructive" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" required
             value={values.confirm} onChange={(e) => { markEdited("confirm"); setValues({ confirm: e.target.value }); }} />
-          <Hint id={fieldId("confirm")}>Delete works once the name matches.</Hint>
           <FieldProblem id={fieldId("confirm")} message={errors.confirm} />
         </Field>
         {problem && <ProblemAlert problem={problem} testId="delete-problem" />}
@@ -283,42 +308,54 @@ function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: {
 
 // ---- The page -------------------------------------------------------------------
 
-function ConnectionDetails({ databases }: { databases: SiteDatabase[] }) {
-  const [name, setName] = useState("");
+// What an app's configuration asks for. A choice shows only where there is
+// one to make.
+function ConnectionDetails({ databases, wanted, onWanted }: { databases: SiteDatabase[]; wanted: string; onWanted: (name: string) => void }) {
   const [user, setUser] = useState("");
-  const database = databases.find(item => item.name === name) ?? databases.find(item => item.users.length) ?? databases[0];
-  const username = database.users.includes(user) ? user : database.users[0] ?? "";
-  const text = connectionDetails(database, username);
-  return <div className="mt-3 flex min-w-0 flex-col gap-3">
-    {databases.length > 1 && <Field>
-      <FieldLabel htmlFor="app-database">Database</FieldLabel>
-      <NativeSelect id="app-database" className="w-full" value={database.name} onChange={event => { setName(event.target.value); setUser(""); }}>
-        {databases.map(item => <NativeSelectOption key={item.name} value={item.name}>{item.name}</NativeSelectOption>)}
-      </NativeSelect>
-    </Field>}
-    {database.users.length > 1 && <Field>
-      <FieldLabel htmlFor="app-user">Database user</FieldLabel>
-      <NativeSelect id="app-user" className="w-full" value={username} onChange={event => setUser(event.target.value)}>
-        {database.users.map(value => <NativeSelectOption key={value} value={value}>{value}</NativeSelectOption>)}
-      </NativeSelect>
-    </Field>}
-    {text ? <>
-      <pre dir="ltr" translate="no" className="select-all rounded-md bg-muted p-3 whitespace-pre-wrap wrap-anywhere" data-testid="app-connection">{text}</pre>
-      <span className="text-muted-foreground">Use the password set for this user. The panel does not keep it.</span>
+  const reachable = databases.filter((item) => item.users.length > 0);
+  const database = reachable.find((item) => item.name === wanted) ?? reachable[0];
+  if (!database) return <div className="text-sm text-muted-foreground">No user can reach a database yet. Make a user to connect an app.</div>;
+  const username = database.users.includes(user) ? user : database.users[0];
+  const text = connectionDetails(database, username)!;
+  return <div className="flex min-w-0 flex-col gap-3">
+    {(reachable.length > 1 || database.users.length > 1) && <div className="flex flex-wrap gap-3">
+      {reachable.length > 1 && <Field className="w-full sm:w-64">
+        <FieldLabel htmlFor="app-database">Database</FieldLabel>
+        <NativeSelect id="app-database" className="w-full" value={database.name} onChange={event => { onWanted(event.target.value); setUser(""); }}>
+          {reachable.map(item => <NativeSelectOption key={item.name} value={item.name}>{item.name}</NativeSelectOption>)}
+        </NativeSelect>
+      </Field>}
+      {database.users.length > 1 && <Field className="w-full sm:w-64">
+        <FieldLabel htmlFor="app-user">Database user</FieldLabel>
+        <NativeSelect id="app-user" className="w-full" value={username} onChange={event => setUser(event.target.value)}>
+          {database.users.map(value => <NativeSelectOption key={value} value={value}>{value}</NativeSelectOption>)}
+        </NativeSelect>
+      </Field>}
+    </div>}
+    <div className="flex flex-wrap items-start gap-x-10 gap-y-3">
+      <pre dir="ltr" translate="no" className="m-0 min-w-0 text-start font-mono text-sm leading-relaxed whitespace-pre-wrap text-foreground select-all wrap-anywhere" data-testid="app-connection">{text}</pre>
       <CopyButton key={text} text={text} label="Copy details" testId="copy-connection" />
-    </> : <span>Choose New user to give an app access to this database.</span>}
+    </div>
+    <div className="text-sm text-muted-foreground">The password is the one set for this user.</div>
   </div>;
 }
+
+const part = "flex flex-col gap-3 py-4 md:py-5";
 
 export function SiteDatabases({ accountId }: { accountId: string }) {
   const { viewer } = useShell();
   const hostName = useHostName();
   const d = useSiteDatabases(accountId);
-  const [dialog, setDialog] = useState<"database" | "user">();
+  const [creating, setCreating] = useState(false);
+  const [newUser, setNewUser] = useState<UserStart>();
+  // The name of a database and its user while both are being made, then what
+  // was made, until the next action.
+  const [pairing, setPairing] = useState(false);
+  const [pair, setPair] = useState("");
+  const [wanted, setWanted] = useState("");
   const [passwordFor, setPasswordFor] = useState<string>();
   const [target, setTarget] = useState<DeleteTarget>();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const databasesHeading = useRef<HTMLHeadingElement>(null);
   const usersHeading = useRef<HTMLHeadingElement>(null);
 
   const domain = d.data?.site.domain;
@@ -343,113 +380,122 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   // A change worked: close its dialog and move to the list it changed.
   const done = (list: HTMLHeadingElement | null) => (ok: boolean) => {
     if (!ok) return;
-    setDialog(undefined); setPasswordFor(undefined); setTarget(undefined);
+    setCreating(false); setNewUser(undefined); setPasswordFor(undefined); setTarget(undefined);
     window.requestAnimationFrame(() => list?.focus());
   };
-  const open = (next: "database" | "user") => { d.reset(); setDialog(next); };
+  const reset = () => { setPair(""); d.reset(); };
+  const create = async (suffix: string, password?: string) => {
+    const name = fullName(username, suffix);
+    setPairing(password !== undefined);
+    if (await d.createDatabase(suffix)) {
+      if (password === undefined) done(headingRef.current)(true);
+      else if (await d.createUser({ name_suffix: suffix, password, database: name })) { setPair(name); setWanted(name); done(headingRef.current)(true); }
+      // The database is there: finish its user in the user's own form, which
+      // shows why it was not made.
+      else { setCreating(false); setNewUser({ database: name, suffix, password, left: true }); }
+    }
+    setPairing(false);
+  };
+  const openUser = (database?: string) => { reset(); setNewUser({ database }); };
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-databases" data-account-id={site.account_id}>
-    <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="databases-heading">Databases</h2>
     {d.problem && <ProblemAlert problem={{ ...d.problem, next: `${d.problem.next} The lists are from the last successful read.` }} onRetry={d.reload} testId="databases-problem" />}
-    <div className="flex flex-wrap items-center gap-2" data-testid="phpmyadmin">
-      <Button onClick={() => open("database")} data-testid="open-new-database"><Plus aria-hidden="true" />New database</Button>
-      <Button variant="outline" onClick={() => open("user")} disabled={!hasDatabases} title={hasDatabases ? undefined : "Create a database first"} data-testid="open-new-user"><Plus aria-hidden="true" />New user</Button>
-      <BusyButton variant="outline" busy={d.busy === "phpmyadmin"} busyLabel="Opening phpMyAdmin…" disabled={!hasDatabases} title={hasDatabases ? undefined : "Create a database first"} onClick={() => void d.openPhpMyAdmin()} data-testid="open-phpmyadmin">
-        <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />Open phpMyAdmin<span className="sr-only"> (opens in a new tab)</span>
-      </BusyButton>
+    <div className={`${panel} divide-y divide-border px-4 md:px-6`}>
+      <section className={part} aria-labelledby="databases-list-heading">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <h2 id="databases-list-heading" ref={headingRef} tabIndex={-1} className="outline-none" data-testid="databases-heading">Databases</h2>
+          <div className="flex flex-wrap items-center gap-2" data-testid="phpmyadmin">
+            <Button onClick={() => { reset(); setCreating(true); }} data-testid="open-new-database"><Plus data-icon="inline-start" aria-hidden="true" />New database</Button>
+            {hasDatabases && <BusyButton variant="outline" busy={d.busy === "phpmyadmin"} busyLabel="Opening phpMyAdmin…" onClick={() => { setPair(""); void d.openPhpMyAdmin(); }} data-testid="open-phpmyadmin">
+              <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />Open phpMyAdmin<span className="sr-only"> (opens in a new tab)</span>
+            </BusyButton>}
+          </div>
+        </div>
+        {d.blocked && <Alert variant="warning" role="status" data-testid="phpmyadmin-blocked">
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle>Your browser did not open a new tab</AlertTitle>
+          <AlertDescription className="flex flex-col gap-2 text-start text-foreground">
+            <div>This link signs in to phpMyAdmin once, within a minute.</div>
+            <a href={d.blocked.url} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: "default" }), "w-fit")} onClick={d.clearBlocked} data-testid="phpmyadmin-link">
+              <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />Open phpMyAdmin<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </AlertDescription>
+        </Alert>}
+        {failure && <ProblemAlert problem={needsSetup && viewer.restricted ? { ...failure, next: `Ask ${hostLabel(hostName)} to set up phpMyAdmin.` } : failure} testId="phpmyadmin-problem">
+          {needsSetup && !viewer.restricted && <InstallerSteps step={panelNameSetUp} testId="phpmyadmin-install" className="text-foreground" />}
+        </ProblemAlert>}
+        {!creating && !newUser && !passwordFor && !target && <Outcome text={pair && d.notice ? `Created the database ${pair} and a user of the same name. Connect your app with the details below.` : d.notice} testId="databases-notice" />}
+        {!hasDatabases
+          ? <div className="text-sm text-muted-foreground" data-testid="databases-empty">No databases yet. An app such as a shop or a blog keeps its content in one.</div>
+          : <ul role="list" aria-labelledby="databases-list-heading" className="flex flex-col divide-y divide-border" data-testid="databases-list">
+            {list.databases.map((database) => {
+              const made = madeFor(username, database.name, kind);
+              return <li key={database.name} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0" data-testid="database-row" data-name={database.name}>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <code className="text-sm font-medium wrap-anywhere text-foreground" translate="no">{database.name}</code>
+                  <span className="text-sm text-muted-foreground wrap-anywhere">
+                    {made && <>{madeForLabel[made]} · </>}
+                    <span data-testid="database-users">{database.users.length === 0 ? "No user yet" : <>{database.users.length === 1 ? "User" : "Users"}: <bdi translate="no">{database.users.join(", ")}</bdi></>}</span>
+                  </span>
+                </div>
+                <ActionMenu label={`Actions for the database ${database.name}`} testId="database-actions" actions={[
+                  { label: "New user for it", onClick: () => openUser(database.name), testId: "database-new-user" },
+                  { label: "Delete database", danger: true, onClick: () => { reset(); setTarget({ kind: "database", name: database.name, made }); }, testId: "delete-database" },
+                ]} />
+              </li>;
+            })}
+          </ul>}
+      </section>
+
+      {hasDatabases && <section className={part} aria-labelledby="connect-heading" data-testid="connection-details">
+        <h3 id="connect-heading">Connect an app</h3>
+        <ConnectionDetails key={accountId} databases={list.databases} wanted={wanted} onWanted={setWanted} />
+      </section>}
+
+      {(hasDatabases || list.users.length > 0) && <section className={part} aria-labelledby="users-list-heading">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <h3 id="users-list-heading" ref={usersHeading} tabIndex={-1} className="outline-none">Database users</h3>
+          {hasDatabases && <Button variant="outline" size="sm" onClick={() => openUser()} data-testid="open-new-user"><Plus data-icon="inline-start" aria-hidden="true" />New user</Button>}
+        </div>
+        {list.users.length === 0
+          ? <div className="text-sm text-muted-foreground" data-testid="users-empty">No users yet</div>
+          : <ul role="list" aria-labelledby="users-list-heading" className="flex flex-col divide-y divide-border" data-testid="users-list">
+            {list.users.map((user) => {
+              const access = databasesFor(list.databases, user.name);
+              const made = madeFor(username, user.name, kind);
+              return <li key={user.name} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0" data-testid="user-row" data-name={user.name}>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <code className="text-sm font-medium wrap-anywhere text-foreground" translate="no">{user.name}</code>
+                  <span className="text-sm text-muted-foreground wrap-anywhere" data-testid="user-access">{access.length === 0 ? "No database" : <>Full access to <bdi translate="no">{access.join(", ")}</bdi></>}</span>
+                </div>
+                <ActionMenu label={`Actions for ${user.name}`} testId="user-actions" actions={[
+                  { label: "Change password", onClick: () => { reset(); setPasswordFor(user.name); }, testId: "change-password" },
+                  { label: "Delete user", danger: true, onClick: () => { reset(); setTarget({ kind: "user", name: user.name, made }); }, testId: "delete-user" },
+                ]} />
+              </li>;
+            })}
+          </ul>}
+      </section>}
+
+      {hasDatabases && <div className="py-3">
+        <Disclosure label="About phpMyAdmin">
+          <div className="flex flex-col gap-2" data-testid="open-phpmyadmin-hint">
+            <span>It opens on its own address, signed in to this website's databases only, for up to an hour.</span>
+            <span data-testid="phpmyadmin-definers">Triggers, views and stored routines need this website's own database user.</span>
+            <PanelTrustNote place="phpmyadmin" admin={!viewer.restricted} testId="phpmyadmin-trust" />
+          </div>
+        </Disclosure>
+      </div>}
     </div>
-    {d.blocked && <Alert variant="warning" role="status" data-testid="phpmyadmin-blocked">
-      <TriangleAlert aria-hidden="true" />
-      <AlertTitle>Your browser did not open a new tab</AlertTitle>
-      <AlertDescription className="flex flex-col gap-2 text-start text-foreground">
-        <div>This link signs in to phpMyAdmin once, within a minute.</div>
-        <a href={d.blocked.url} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: "default" }), "w-fit")} onClick={d.clearBlocked} data-testid="phpmyadmin-link">
-          <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />Open phpMyAdmin<span className="sr-only"> (opens in a new tab)</span>
-        </a>
-      </AlertDescription>
-    </Alert>}
-    {failure && <ProblemAlert problem={needsSetup && viewer.restricted ? { ...failure, next: `Ask ${hostLabel(hostName)} to set up phpMyAdmin.` } : failure} testId="phpmyadmin-problem">
-      {needsSetup && !viewer.restricted && <InstallerSteps step={panelNameSetUp} testId="phpmyadmin-install" className="text-foreground" />}
-    </ProblemAlert>}
-    {!dialog && !passwordFor && !target && <Outcome text={d.notice} testId="databases-notice" />}
 
-    <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="databases-list-heading">
-      <div className="flex items-baseline gap-3">
-        <h3 id="databases-list-heading" ref={databasesHeading} tabIndex={-1} className="outline-none">Databases</h3>
-        <span className="text-sm text-muted-foreground tabular-nums" data-testid="databases-count">{list.databases.length}</span>
-      </div>
-      {list.databases.length === 0
-        ? <Empty className="border border-dashed border-border py-8" data-testid="databases-empty">
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><Database aria-hidden="true" /></EmptyMedia>
-            <EmptyTitle>No databases yet</EmptyTitle>
-            <EmptyDescription>Create one, then a user for the app that uses it.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-        : <ul role="list" aria-labelledby="databases-list-heading" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="databases-list">
-          {list.databases.map((database) => {
-            const made = madeFor(username, database.name, kind);
-            return <li key={database.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="database-row" data-name={database.name}>
-              <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="flex flex-wrap items-center gap-2"><code className="font-medium wrap-anywhere text-foreground" translate="no">{database.name}</code>{made && <Badge variant="secondary">{madeForLabel[made]}</Badge>}</span>
-                <span className="text-xs text-muted-foreground" data-testid="database-users">{database.users.length === 0 ? "No user yet" : <>Users: <span translate="no">{database.users.join(", ")}</span></>}</span>
-              </div>
-              <Button variant="ghost" size="icon-sm" onClick={() => { d.reset(); setTarget({ kind: "database", name: database.name, made }); }} data-testid="delete-database">
-                <Trash2 aria-hidden="true" /><span className="sr-only">Delete the database {database.name}</span>
-              </Button>
-            </li>;
-          })}
-        </ul>}
-      {hasDatabases && <details className="text-sm" data-testid="connection-details">
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Connect an app</summary>
-        <ConnectionDetails key={accountId} databases={list.databases} />
-      </details>}
-    </section>
-
-    <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby="users-list-heading">
-      <div className="flex items-baseline gap-3">
-        <h3 id="users-list-heading" ref={usersHeading} tabIndex={-1} className="outline-none">Database users</h3>
-        <span className="text-sm text-muted-foreground tabular-nums" data-testid="users-count">{list.users.length}</span>
-      </div>
-      {list.users.length === 0
-        ? <div className="text-sm text-muted-foreground" data-testid="users-empty">{hasDatabases ? "No users yet" : "Create a database first; a user gets access to one."}</div>
-        : <ul role="list" aria-labelledby="users-list-heading" className="flex flex-col divide-y divide-border rounded-lg border border-border" data-testid="users-list">
-          {list.users.map((user) => {
-            const access = databasesFor(list.databases, user.name);
-            const made = madeFor(username, user.name, kind);
-            return <li key={user.name} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="user-row" data-name={user.name}>
-              <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="flex flex-wrap items-center gap-2"><code className="font-medium wrap-anywhere text-foreground" translate="no">{user.name}</code>{made && <Badge variant="secondary">{madeForLabel[made]}</Badge>}</span>
-                <span className="text-xs text-muted-foreground" data-testid="user-access">{access.length === 0 ? "No database" : <>Full access to <span translate="no">{access.join(", ")}</span></>}</span>
-              </div>
-              <ActionMenu label={`Actions for ${user.name}`} testId="user-actions" actions={[
-                { label: "Change password", onClick: () => { d.reset(); setPasswordFor(user.name); }, testId: "change-password" },
-                { label: "Delete user", danger: true, onClick: () => { d.reset(); setTarget({ kind: "user", name: user.name, made }); }, testId: "delete-user" },
-              ]} />
-            </li>;
-          })}
-        </ul>}
-    </section>
-
-    {hasDatabases && <details className="text-sm">
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">About phpMyAdmin</summary>
-      <div className="mt-2 flex flex-col gap-2 text-muted-foreground" data-testid="open-phpmyadmin-hint">
-        <span>It opens on its own address, signed in to this website's databases only, for up to an hour.</span>
-        <span data-testid="phpmyadmin-definers">Triggers, views and stored routines need this website's own database user.</span>
-        <PanelTrustNote place="phpmyadmin" admin={!viewer.restricted} testId="phpmyadmin-trust" />
-      </div>
-    </details>}
-
-    <NewDatabaseDialog open={dialog === "database"} onOpenChange={(next) => setDialog(next ? "database" : undefined)} username={username} busy={d.busy === "database"} problem={d.failed("database")} announcer={d.announcer}
-      onCreate={(suffix) => void d.createDatabase(suffix).then(done(databasesHeading.current))} />
-    <NewUserDialog open={dialog === "user"} onOpenChange={(next) => setDialog(next ? "user" : undefined)} username={username} databases={list.databases} busy={d.busy === "user"} problem={d.failed("user")} announcer={d.announcer}
+    <NewDatabaseDialog open={creating} onOpenChange={setCreating} username={username} busy={d.busy === "database" || (pairing && d.busy === "user")} problem={d.failed("database")} announcer={d.announcer}
+      onCreate={(suffix, password) => void create(suffix, password)} />
+    <NewUserDialog start={newUser} onClose={() => setNewUser(undefined)} username={username} databases={list.databases} busy={d.busy === "user"} problem={d.failed("user")} announcer={d.announcer}
       onCreate={(form) => void d.createUser(form).then(done(usersHeading.current))} />
     <PasswordDialog user={passwordFor} made={passwordFor === undefined ? undefined : madeFor(username, passwordFor, kind)} onClose={() => setPasswordFor(undefined)} busy={d.busy === `password:${passwordFor}`}
       problem={passwordFor ? d.failed(`password:${passwordFor}`) : undefined} announcer={d.announcer} onSave={(password) => { if (passwordFor) void d.changePassword(passwordFor, password).then(done(usersHeading.current)); }} />
     <DeleteDialog target={target} onClose={() => setTarget(undefined)} busy={d.busy === "delete"} problem={d.failed("delete")} announcer={d.announcer}
-      onDelete={(typed) => { if (target) void d.remove(target, typed).then(done(target.kind === "database" ? databasesHeading.current : usersHeading.current)); }} />
+      onDelete={(typed) => { if (target) void d.remove(target, typed).then(done(target.kind === "database" ? headingRef.current : usersHeading.current)); }} />
     <div aria-live="polite" className="sr-only" data-testid="databases-announcer">{d.announcement}</div>
   </div>;
 }

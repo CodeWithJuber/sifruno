@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, LoaderCircle, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
@@ -33,7 +33,6 @@ export function ExplainErrors({ site, active, changes }: { site: Website; active
     <DialogContent className="sm:max-w-2xl" data-testid="explain-dialog">
       <DialogHeader>
         <DialogTitle>Explain these errors</DialogTitle>
-        <DialogDescription>A model reads lines of this website's error log and says what may be wrong.</DialogDescription>
       </DialogHeader>
       {open && <Explain site={site} changes={changes} />}
     </DialogContent>
@@ -86,15 +85,15 @@ function Explain({ site, changes }: { site: Website; changes: Changes }) {
     {answer && <div className="flex min-w-0 flex-col gap-2" data-testid="explain-answer">
       <h3 ref={heading} tabIndex={-1} className="text-sm font-medium outline-none">Written by AI. It can be wrong.{changed ? "" : " Nothing on the server was changed."}</h3>
       {/* Text only: React escapes it, and nothing in it is a link or markup. */}
-      <div dir="auto" className="max-h-96 overflow-auto rounded-lg border border-border bg-card p-3 text-sm wrap-anywhere whitespace-pre-wrap" data-testid="explain-answer-text">{answer.answer}</div>
+      <div dir="auto" className="max-h-96 overflow-auto text-sm wrap-anywhere whitespace-pre-wrap" data-testid="explain-answer-text">{answer.answer}</div>
       {answer.cut && <p className="text-sm text-muted-foreground" data-testid="explain-cut">The answer stops early: it reached the limit on its length.</p>}
       {changed ? <Changed said={changed} others={answer.suggestions.length > 1} /> : <SuggestionCards suggestions={answer.suggestions} onReview={setReview} />}
     </div>}
     {shown && !answer && <div className="flex min-w-0 flex-col gap-3">
       <p className="text-sm wrap-anywhere" data-testid="explain-destination">
-        Nothing has been sent yet. Send gives the text below to <bdi translate="no" className="font-medium">{shown.service}</bdi>, model <bdi translate="no" className="font-medium">{shown.model}</bdi>. {destinationLine(shown)}
+        Nothing has been sent yet. Send gives the text below to <bdi translate="no" className="font-medium">{shown.service}</bdi>, model <bdi translate="no" className="font-medium">{shown.model}</bdi>. {destinationLine(shown)}{!shown.local && " A paid service charges for each request."}
       </p>
-      <p className="text-sm text-muted-foreground">Secrets, addresses and names were taken out of the log lines, but this can miss something. Read the text before you send it.</p>
+      <p className="text-sm text-muted-foreground">Secrets, addresses and names were taken out, but this can miss something. Read it first.</p>
       <div className="max-h-[45dvh] overflow-auto rounded-lg border border-border bg-muted" role="region" aria-label="The text to send" tabIndex={0}>
         <pre dir="ltr" translate="no" className="m-0 p-3 text-start font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground" data-testid="explain-text">{shown.text}</pre>
       </div>

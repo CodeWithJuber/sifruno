@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Clock, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
+import { RowItem, RowMenu } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
 import { Meter } from "@/components/ui/meter";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -13,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatBytes } from "@/lib/format";
-import { commandProblem, cronPresets, diskUse, getLog, maxJobs, monthLabel, normalizeSchedule, scheduleLabel, scheduleProblem, serverClock, serverZone } from "@/lib/site-tools-api";
+import { commandProblem, cronPresets, diskUse, getLog, logSummary, maxJobs, monthLabel, normalizeSchedule, scheduleProblem, scheduleWords, serverClock, serverZone } from "@/lib/site-tools-api";
 import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools-api";
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
 import { onlyYourHostCan } from "@/lib/your-host";
@@ -74,7 +75,7 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-1">
         <h2 ref={headingRef} id={`${ids}-heading`} tabIndex={-1} className="outline-none">Cron jobs</h2>
-        <div className="text-sm text-muted-foreground">Run as <code>{site.username}</code>{zone ? `, on the server's clock (${zone})` : ""}</div>
+        <div className="text-sm text-muted-foreground">Run as <code translate="no">{site.username}</code>.{zone ? ` Times are on the server's clock (${zone}).` : ""}</div>
       </div>
       {cron.cron && !cron.full && <Button onClick={() => { cron.reset(); setAdding(true); }} data-testid="cron-open-add"><Plus data-icon="inline-start" aria-hidden="true" />Add cron job</Button>}
     </div>
@@ -82,25 +83,17 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
     {cron.problem && <ProblemAlert problem={cron.problem} onRetry={cron.retry} testId="cron-problem" />}
     {!cron.cron && cron.loading && <div aria-busy="true"><span className="sr-only">Loading cron jobs</span><Skeleton className="h-16 w-full" /></div>}
     {cron.cron && (cron.jobs.length === 0
-      ? <Empty className="border border-dashed border-border py-6" data-testid="cron-empty">
-        <EmptyHeader>
-          <EmptyTitle>No cron jobs yet</EmptyTitle>
-          <EmptyDescription>Run a command on a schedule, such as WordPress's own cron.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-      : <CronTable cron={cron.cron} headingId={`${ids}-heading`} busy={cron.busy} onRemove={(index) => { cron.reset(); setRemoving(index); }} />)}
+      ? <div className="border-t border-border pt-4 text-sm text-muted-foreground" data-testid="cron-empty">No cron jobs yet. A cron job runs a command on a schedule, such as WordPress's own cron.</div>
+      : <CronTable cron={cron.cron} headingId={`${ids}-heading`} zone={zone} busy={cron.busy} onRemove={(index) => { cron.reset(); setRemoving(index); }} />)}
     {cron.full && <div className="text-sm text-muted-foreground" data-testid="cron-full">{maxJobs} cron jobs is the most a website can have. Remove one to add another.</div>}
     {!adding && removing === undefined && <Outcome text={cron.notice} testId="cron-outcome" />}
     {failure && !adding && removing === undefined && <ProblemAlert problem={failure.problem} onRetry={async () => { await cron.retry(); cron.forget(failure); }} testId="cron-save-problem" />}
-    <details className="text-sm">
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How cron jobs run</summary>
-      <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
-        <span>Each command runs with /bin/sh in the home folder of <code>{site.username}</code>, within the website's resource limits. Root never runs them.</span>
-        <span>Output is not kept. To keep it, add <code>&gt;&gt; ~/cron.log 2&gt;&amp;1</code> to the command.</span>
-      </div>
-    </details>
+    <Disclosure label="How cron jobs run">
+      <span>Each command runs with /bin/sh in the home folder of <code translate="no">{site.username}</code>, within the website's resource limits. Root never runs them.</span>
+      <span>Output is not kept. To keep it, add <code translate="no">&gt;&gt; ~/cron.log 2&gt;&amp;1</code> to the command.</span>
+    </Disclosure>
 
-    <AddCronJob open={adding} onOpenChange={setAdding} busy={cron.busy === "add"} problem={cron.failed("add")}
+    <AddCronJob zone={zone} open={adding} onOpenChange={setAdding} busy={cron.busy === "add"} problem={cron.failed("add")}
       onAdd={async (job) => { if (await cron.add(job)) setAdding(false); }} />
     {/* The safe action comes first, so it has focus when the dialog opens. */}
     <Dialog open={removing !== undefined} onOpenChange={(open) => { if (!open && !cron.busy) setRemoving(undefined); }}>
@@ -128,7 +121,7 @@ const customPreset = "custom";
 
 // When and what: a preset covers most schedules; Custom shows the five
 // fields. A field's error shows once it was changed and left, or on submit.
-function AddCronJob({ open, onOpenChange, busy, problem, onAdd }: { open: boolean; onOpenChange: (open: boolean) => void; busy: boolean; problem?: Parameters<typeof ProblemAlert>[0]["problem"]; onAdd: (job: CronJob) => void }) {
+function AddCronJob({ zone, open, onOpenChange, busy, problem, onAdd }: { zone: string; open: boolean; onOpenChange: (open: boolean) => void; busy: boolean; problem?: Parameters<typeof ProblemAlert>[0]["problem"]; onAdd: (job: CronJob) => void }) {
   const ids = useId();
   const [preset, setPreset] = useState(cronPresets[0].id);
   const [schedule, setSchedule] = useState(cronPresets[0].schedule);
@@ -140,6 +133,7 @@ function AddCronJob({ open, onOpenChange, busy, problem, onAdd }: { open: boolea
   useEffect(() => { if (open) { setPreset(cronPresets[0].id); setSchedule(cronPresets[0].schedule); setCommand(""); setShown({ schedule: false, command: false }); } }, [open]);
   const problems = { schedule: scheduleProblem(schedule), command: commandProblem(command) };
   const custom = preset === customPreset;
+  const words = custom ? scheduleWords(schedule) : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
@@ -156,7 +150,7 @@ function AddCronJob({ open, onOpenChange, busy, problem, onAdd }: { open: boolea
       <form className="contents" onSubmit={submit} noValidate data-testid="cron-add-form">
         <DialogHeader>
           <DialogTitle>Add cron job</DialogTitle>
-          <DialogDescription>It runs on the server's clock.</DialogDescription>
+          <DialogDescription>Times are on the server's clock{zone ? ` (${zone})` : ""}.</DialogDescription>
         </DialogHeader>
         <Field>
           <FieldLabel htmlFor={`${ids}-command`}>Command</FieldLabel>
@@ -183,7 +177,7 @@ function AddCronJob({ open, onOpenChange, busy, problem, onAdd }: { open: boolea
           <Input ref={scheduleRef} id={`${ids}-schedule`} className="font-mono" dir="ltr" autoComplete="off" spellCheck={false} maxLength={100} value={schedule} disabled={busy}
             aria-invalid={shown.schedule && Boolean(problems.schedule)} aria-describedby={describe("schedule")} data-testid="cron-schedule"
             onChange={(event) => setSchedule(event.target.value)} onBlur={() => setShown((value) => ({ ...value, schedule: true }))} />
-          <FieldDescription id={`${ids}-schedule-hint`}>Minute, hour, day, month, weekday. <code>30 2 * * 1-5</code> is 02:30 on weekdays.</FieldDescription>
+          <FieldDescription id={`${ids}-schedule-hint`}>{words ? `Runs: ${words}.` : <>Minute, hour, day, month, weekday. <code translate="no">30 2 * * 1-5</code> is 02:30, Monday to Friday.</>}</FieldDescription>
           {error("schedule")}
         </Field>
         {problem && <ProblemAlert problem={problem} testId="cron-save-problem" />}
@@ -196,41 +190,41 @@ function AddCronJob({ open, onOpenChange, busy, problem, onAdd }: { open: boolea
   </Dialog>;
 }
 
-// A table while there is room; in a narrow container each row becomes a
-// card, its header row hidden and each cell named from data-label.
+// A table while there is room; in a narrow container each row is read from
+// top to bottom, the header row hidden and its menu at the end of the first line.
 const stacked = "@max-[40rem]:block";
-const stackedCell = `${stacked} @max-[40rem]:grid @max-[40rem]:grid-cols-[6rem_minmax(0,1fr)] @max-[40rem]:items-start @max-[40rem]:gap-x-3 @max-[40rem]:px-0 @max-[40rem]:py-1 @max-[40rem]:before:content-[attr(data-label)] @max-[40rem]:before:text-muted-foreground`;
+const stackedCell = `${stacked} @max-[40rem]:p-0`;
 
-function CronTable({ cron, headingId, busy, onRemove }: { cron: WebsiteCron; headingId: string; busy?: string; onRemove: (index: number) => void }) {
+function CronTable({ cron, headingId, zone, busy, onRemove }: { cron: WebsiteCron; headingId: string; zone: string; busy?: string; onRemove: (index: number) => void }) {
   return <div className="overflow-x-auto" role="region" aria-labelledby={headingId} tabIndex={0}>
     <table className={`w-full caption-bottom text-sm ${stacked}`} data-testid="cron-table">
       <caption className="sr-only">Cron jobs, in the order they were added</caption>
       <TableHeader className="@max-[40rem]:hidden">
         <TableRow className="hover:bg-transparent">
-          <TableHead scope="col">When</TableHead>
+          <TableHead scope="col" className="ps-0">When</TableHead>
           <TableHead scope="col">Command</TableHead>
-          <TableHead scope="col">Next run</TableHead>
-          <TableHead scope="col" className="text-end"><span className="sr-only">Actions</span></TableHead>
+          <TableHead scope="col">Next run{zone ? ` (${zone})` : ""}</TableHead>
+          <TableHead scope="col" className="pe-0 text-end"><span className="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
-      <tbody className={`${stacked} @max-[40rem]:flex @max-[40rem]:flex-col @max-[40rem]:gap-3`}>
+      <tbody className={`${stacked} @max-[40rem]:divide-y @max-[40rem]:divide-border @max-[40rem]:border-t @max-[40rem]:border-border`}>
         {cron.jobs.map((job, index) => {
-          const label = scheduleLabel(job.schedule);
-          return <TableRow key={`${index}-${job.schedule}-${job.command}`} data-testid="cron-row" className={`${stacked} @max-[40rem]:rounded-lg @max-[40rem]:border @max-[40rem]:border-border @max-[40rem]:p-3 @max-[40rem]:hover:bg-transparent`}>
-            <th scope="row" className={`px-3 py-2 text-start align-top font-normal ${stacked} @max-[40rem]:px-0 @max-[40rem]:pt-0 @max-[40rem]:pb-2`}>
+          const words = scheduleWords(job.schedule);
+          return <TableRow key={`${index}-${job.schedule}-${job.command}`} data-testid="cron-row" className={`${stacked} @max-[40rem]:relative @max-[40rem]:py-3 @max-[40rem]:hover:bg-transparent`}>
+            <th scope="row" className={`px-3 py-2 ps-0 text-start align-top font-normal ${stackedCell} @max-[40rem]:pe-12`}>
               <span className="flex flex-col gap-1">
-                <span className="text-foreground">{label ?? "Custom"}</span>
+                <span className="text-foreground">{words ?? "Custom schedule"}</span>
                 <code dir="ltr" className="w-fit text-xs whitespace-nowrap text-muted-foreground" data-testid="cron-row-schedule">{job.schedule}</code>
               </span>
             </th>
-            <TableCell data-label="Command" className={`${stackedCell} align-top whitespace-normal`}>
+            <TableCell className={`${stackedCell} align-top whitespace-normal @max-[40rem]:py-2`}>
               <code dir="ltr" className="block text-start wrap-anywhere text-foreground" data-testid="cron-row-command">{job.command}</code>
             </TableCell>
-            <TableCell data-label="Next run" className={`${stackedCell} align-top tabular-nums`} data-testid="cron-row-next">{serverClock(job.next_run)}</TableCell>
-            <TableCell className={`text-end align-top ${stacked} @max-[40rem]:px-0 @max-[40rem]:pt-2 @max-[40rem]:text-start`}>
-              <Button variant="ghost" size="icon-sm" disabled={Boolean(busy)} onClick={() => onRemove(index)} data-testid="cron-remove">
-                <Trash2 aria-hidden="true" /><span className="sr-only">Remove cron job {index + 1}, {job.schedule} {job.command}</span>
-              </Button>
+            <TableCell className={`${stackedCell} align-top tabular-nums @max-[40rem]:text-muted-foreground`} data-testid="cron-row-next"><span className="hidden @max-[40rem]:inline">Next run </span>{serverClock(job.next_run)}</TableCell>
+            <TableCell className={`${stackedCell} pe-0 text-end align-top @max-[40rem]:absolute @max-[40rem]:end-0 @max-[40rem]:top-2`}>
+              <RowMenu label={`Actions for cron job ${index + 1}, ${job.schedule} ${job.command}`} disabled={Boolean(busy)} testId="cron-actions">
+                <RowItem danger onClick={() => onRemove(index)} testId="cron-remove">Remove cron job</RowItem>
+              </RowMenu>
             </TableCell>
           </TableRow>;
         })}
@@ -246,16 +240,15 @@ const logNames: Record<LogKind, string> = { access: "Access log", error: "Error 
 export function SiteLogsSection({ site, changes }: { site: Website; changes: Changes }) {
   const ids = useId();
   const [kind, setKind] = useState<LogKind>("access");
-  return <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="site-logs">
-    <div className="flex flex-col gap-1">
-      <h2 id={`${ids}-heading`} tabIndex={-1} className="outline-none">Logs</h2>
-      <div className="text-sm text-muted-foreground">The newest lines, last at the bottom</div>
-    </div>
-    <Tabs value={kind} onValueChange={(value) => setKind(value as LogKind)}>
-      <TabsList>
-        <TabsTrigger value="access" data-testid="log-tab-access">{logNames.access}</TabsTrigger>
-        <TabsTrigger value="error" data-testid="log-tab-error">{logNames.error}</TabsTrigger>
-      </TabsList>
+  return <section className={`${panel} overflow-hidden`} aria-labelledby={`${ids}-heading`} data-testid="site-logs">
+    <Tabs value={kind} onValueChange={(value) => setKind(value as LogKind)} className="gap-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 md:px-6 md:pt-5">
+        <h2 id={`${ids}-heading`} tabIndex={-1} className="outline-none">Logs</h2>
+        <TabsList>
+          <TabsTrigger value="access" data-testid="log-tab-access">{logNames.access}</TabsTrigger>
+          <TabsTrigger value="error" data-testid="log-tab-error">{logNames.error}</TabsTrigger>
+        </TabsList>
+      </div>
       <TabsContent value="access"><LogView site={site} changes={changes} kind="access" active={kind === "access"} /></TabsContent>
       <TabsContent value="error"><LogView site={site} changes={changes} kind="error" active={kind === "error"} /></TabsContent>
     </Tabs>
@@ -267,23 +260,23 @@ function LogView({ site, changes, kind, active }: { site: Website; changes: Chan
   useEffect(() => { if (active) setOpened(true); }, [active]);
   const { data, problem, loading, retry } = useRead<WebsiteLog>(undefined, (signal) => getLog(site.account_id, kind, { signal }), "The log could not be loaded.", opened);
   const name = logNames[kind];
-  return <div className="flex flex-col gap-3 pt-2" data-testid={`log-${kind}`}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="text-sm text-muted-foreground tabular-nums" data-testid="log-summary">
-        {data ? (data.missing ? `No ${name.toLowerCase()} yet`
-          : data.lines.length === 0 ? `The ${name.toLowerCase()} is empty`
-          : `Last ${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}${data.truncated ? ` of ${formatBytes(data.size_bytes)}` : ""}`) : ""}
-      </div>
+  const scroller = useRef<HTMLDivElement>(null);
+  // The newest line is the last: the log opens at its end.
+  useEffect(() => { const box = scroller.current; if (active && box) box.scrollTop = box.scrollHeight; }, [active, data]);
+  return <div className="flex flex-col" data-testid={`log-${kind}`}>
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 md:px-6">
+      <div className="min-w-0 flex-1 basis-64 text-sm text-muted-foreground tabular-nums" data-testid="log-summary">{data ? logSummary(kind, data) : ""}</div>
       <div className="flex flex-wrap items-center gap-2">
         {kind === "error" && data && data.lines.length > 0 && <ExplainErrors site={site} active={active} changes={changes} />}
         <Button variant="ghost" size="sm" onClick={retry} disabled={loading} data-testid={`log-refresh-${kind}`}><RefreshCw data-icon="inline-start" aria-hidden="true" />Refresh<span className="sr-only"> {name.toLowerCase()}</span></Button>
       </div>
     </div>
-    {problem && <ProblemAlert problem={problem} onRetry={retry} testId="log-problem" />}
-    {!data && loading && <div aria-busy="true"><span className="sr-only">Loading the {name.toLowerCase()}</span><Skeleton className="h-40 w-full" /></div>}
-    {data && data.lines.length > 0 && <div className="max-h-[32rem] overflow-auto rounded-lg border border-border bg-muted" role="region" aria-label={`${name}, last ${data.lines.length} lines`} tabIndex={0} data-testid="log-lines">
-      {/* Text only: React escapes it, and nothing in a line is a link or markup. */}
-      <pre dir="ltr" translate="no" className="m-0 w-max min-w-full p-3 text-start font-mono text-xs leading-relaxed whitespace-pre text-foreground">{data.lines.join("\n")}</pre>
+    {problem && <div className="px-4 pb-4 md:px-6"><ProblemAlert problem={problem} onRetry={retry} testId="log-problem" /></div>}
+    {!data && loading && <div className="px-4 pb-4 md:px-6" aria-busy="true"><span className="sr-only">Loading the {name.toLowerCase()}</span><Skeleton className="h-40 w-full" /></div>}
+    {data && data.lines.length > 0 && <div ref={scroller} className="max-h-[max(20rem,65dvh)] overflow-auto border-t border-border bg-muted" role="region" aria-label={`${name}, last ${data.lines.length} lines`} tabIndex={0} data-testid="log-lines">
+      {/* Text only: React escapes it, and nothing in a line is a link or markup.
+          A long line wraps under itself, set in, so the next one stands out. */}
+      <pre dir="ltr" translate="no" className="m-0 px-4 py-3 text-start font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap text-foreground md:px-6">{data.lines.map((line, index) => <span key={index} className="block ps-6 -indent-6">{line}</span>)}</pre>
     </div>}
   </div>;
 }

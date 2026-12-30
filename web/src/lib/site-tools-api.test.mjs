@@ -39,6 +39,29 @@ test("schedules follow the account service's grammar", () => {
   assert.equal(api.scheduleLabel("1 2 3 4 5"), undefined);
 });
 
+test("plain schedules are said in words, and the rest are not guessed at", () => {
+  const said = {
+    "* * * * *": "Every minute", "*/5 * * * *": "Every 5 minutes", "*/10 * * * *": "Every 10 minutes", "0 * * * *": "Every hour", "15 * * * *": "Every hour at minute 15",
+    "0 */4 * * *": "Every 4 hours", "30 */2 * * *": "Every 2 hours at minute 30", "0 3 * * *": "Every day at 03:00", "5 17 * * *": "Every day at 17:05",
+    "0 3 * * 0": "Every Sunday at 03:00", "15 3 * * 1": "Mondays at 03:15", "0 9 * * 1,4": "Mondays and Thursdays at 09:00", "0 9 * * 0,1,6": "Mondays, Saturdays and Sundays at 09:00",
+    "0 9 * * 7": "Sundays at 09:00", "30 2 * * 1-5": "Monday to Friday at 02:30", "0 6 * * 5-7": "Friday to Sunday at 06:00",
+    "0 3 1 * *": "On the 1st of every month at 03:00", "45 1 22 * *": "On the 22nd of every month at 01:45", "0 0 31 * *": "On the 31st of each month that has one, at 00:00", "0 4 2 3 *": "Every year on 2 March at 04:00",
+  };
+  for (const [schedule, words] of Object.entries(said)) assert.equal(api.scheduleWords(schedule), words, schedule);
+  for (const schedule of ["*/7 * * * *", "0 */5 * * *", "0 9-17 * * *", "0,30 * * * *", "0 3 1 * 1", "0 3 * 1 *", "0 3 * * 1-5/2", "* 3 * * *", "@daily", "nonsense"]) {
+    assert.equal(api.scheduleWords(schedule), undefined, schedule);
+  }
+});
+
+test("a log's line says what it is for and how much is shown", () => {
+  const log = (change) => ({ kind: "error", lines: [], truncated: false, size_bytes: 0, missing: false, ...change });
+  assert.equal(api.logSummary("error", log({ missing: true })), "What went wrong, such as PHP errors. No error log yet.");
+  assert.equal(api.logSummary("access", log()), "Every request to the website. The access log is empty.");
+  assert.equal(api.logSummary("error", log({ lines: ["a"] })), "What went wrong, such as PHP errors. The newest line.");
+  assert.equal(api.logSummary("access", log({ lines: ["a", "b"] })), "Every request to the website. The newest 2 lines, last at the bottom.");
+  assert.match(api.logSummary("access", log({ lines: ["a", "b"], truncated: true, size_bytes: 2048 })), /last at the bottom, of 2\u00a0KB\.$/);
+});
+
 test("commands are one line without %", () => {
   assert.equal(api.commandProblem("php artisan schedule:run >> ~/cron.log 2>&1"), undefined);
   assert.equal(api.commandProblem("x".repeat(1024)), undefined);

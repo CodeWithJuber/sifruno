@@ -147,7 +147,7 @@ test("each change reads the session token, then posts exactly the contract's key
 
 test("connection details include only the selected grant and the local app host", () => {
   const database = { name: "example_shop", users: ["example_app", "example_reports"] };
-  assert.equal(api.connectionDetails(database, "example_reports"), "Host: 127.0.0.1\nDatabase: example_shop\nUsername: example_reports");
+  assert.equal(api.connectionDetails(database, "example_reports"), "Host: 127.0.0.1\nPort: 3306\nDatabase: example_shop\nUsername: example_reports");
   assert.equal(api.connectionDetails(database, "example_other"), undefined);
   assert.equal(api.connectionDetails({ ...database, users: [] }, "example_app"), undefined);
 });

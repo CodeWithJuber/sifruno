@@ -2844,7 +2844,13 @@ stalwart_back() {
   STALWART_NEWER="$aside"
   stalwart_written
   stalwart_back_rest || return 1
-  if ! stalwart_start; then
+  # The unit's environment carries over to the older program, so a recovery
+  # variable that made the newer version unsafe makes it unsafe too: do not
+  # leave it running, as nowhere else does with one.
+  if [ "$STALWART_UNSAFE" = yes ]; then
+    systemctl stop "$STALWART_UNIT" 2>/dev/null || true
+    state="back, but the mail server is left stopped. ${STALWART_WRONG:-Its environment opens an administrator past every check.}"
+  elif ! stalwart_start; then
     systemctl stop "$STALWART_UNIT" || true
     state="back, with the mail it had before the update, but it did not start: the mail server is stopped"
   fi

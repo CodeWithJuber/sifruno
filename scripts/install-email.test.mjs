@@ -703,6 +703,19 @@ stalwart_failed "It does not work." "Because." "the details"`);
   assert.equal(text(`${aside}/mail`), "new mail", "moved aside, not deleted");
   assert.equal(text("prefix/stalwart.upgrading"), null);
   assert.match(readFileSync(calls, "utf8"), /stop stalwart\.service\nstart stalwart\.service\n$/);
+  // A newer version that is unsafe makes the older one unsafe too (the unit's
+  // environment carries over), so the way back leaves it stopped, not running.
+  rmSync(calls);
+  writeFileSync(join(dir, "prefix/stalwart"), "old program");
+  const unsafe = run(`stalwart_keep_old "$CASE/none"; echo "new program" > "$STALWART_BIN"; printf "new mail" > "$STALWART_DATA/mail"
+STALWART_UNSAFE=yes; STALWART_WRONG="Its environment has a STALWART_RECOVERY variable."
+stalwart_failed "It does not work." "Because." "the details"`);
+  assert.equal(unsafe.status, 1);
+  assert.equal(text("data/mail"), "old mail", "the older mail is back");
+  assert.equal(text("prefix/stalwart"), "old program");
+  assert.match(unsafe.stderr, /The older version is back, but the mail server is left stopped\. Its environment has a STALWART_RECOVERY variable\./);
+  assert.doesNotMatch(readFileSync(calls, "utf8"), /start stalwart\.service/, "the unsafe older version is not started");
+  assert.match(readFileSync(calls, "utf8"), /stop stalwart\.service/);
   // Without room for the copy nothing stops.
   rmSync(calls);
   const full = run(`df() { printf 'h\\nx 1 1 7 1%% /\\n'; }; stalwart_keep_old "$CASE/none"`);

@@ -162,6 +162,35 @@ test("preflight refuses too little memory, a Stalwart that is not Sifruno's, and
   for (const v of ["1.4.0", "1.3.2"]) assert.match(version(v).stdout, /^REFUSALS=0$/m, v);
 });
 
+test("preflight refuses to set up an empty mail server beside the mail of the one that was here", () => {
+  // root reads the data folder, and this test may run as another user.
+  const beside = (before) => preflight({}, { before: `mkdir -p "$MAIL_ETC" "$PREFIX"; ${before}` });
+  const refused = /^REFUSED: The mail's folder \S+\/data is (missing|empty), but mail of this server is beside it: ([^\n]*)\.\n {2}Why: [^\n]*without any mailbox[^\n]*\n {2}What to do: Run those commands again[^\n]*docs\/installation\.md[^\n]*move these folders away first/m;
+  // Each is what a power cut can leave of the commands on the page.
+  for (const name of ["before-upgrade", "before-upgrade-20261224-102030", "newer-2026-12-24-102030", "failed-20261224-1020", "aside-2026-12-24-102030", "older"]) {
+    for (const [state, data] of [["missing", ""], ["empty", 'mkdir "$STALWART_DATA"; ']]) {
+      const out = beside(`${data}mkdir "$STALWART_DATA.${name}"; echo mail > "$STALWART_DATA.${name}/CURRENT"`);
+      assert.match(out.stdout, /^REFUSALS=1$/m, `${name}, ${state}`);
+      const [, said, folders] = refused.exec(out.stderr) ?? assert.fail(out.stderr);
+      assert.equal(said, state);
+      assert.match(folders, new RegExp(`^\\S+/data\\.${name}$`));
+    }
+  }
+  const two = beside('mkdir "$STALWART_DATA.before-upgrade" "$STALWART_DATA.newer-1"; touch "$STALWART_DATA.before-upgrade/x" "$STALWART_DATA.newer-1/x"');
+  assert.match(two.stderr, /beside it: \S+\/data\.before-upgrade and \S+\/data\.newer-1\./);
+  for (const [what, before] of Object.entries({
+    "a server that never had mail": "rmdir \"$MAIL_ETC\"",
+    "a first install that was cut off": 'mkdir "$STALWART_DATA"; touch "$MAIL_ETC/api.key"',
+    "a first install that was cut off with data": 'mkdir "$STALWART_DATA" "$STALWART_DATA.before-upgrade"; touch "$STALWART_DATA/x" "$STALWART_DATA.before-upgrade/x"',
+    "one whose copies were removed": 'touch "$MAIL_ETC/setup"; mkdir "$STALWART_BACKUPS"',
+    "an empty folder": 'mkdir "$STALWART_DATA.older"',
+    "a way back the installer itself had begun, which it finishes": 'mkdir "$STALWART_DATA.before-upgrade" "$STALWART_DATA.failed-1"; touch "$STALWART_DATA.before-upgrade/x" "$STALWART_DATA.failed-1/x" "$STALWART_UPGRADING"',
+  })) {
+    const out = beside(before);
+    assert.match(out.stdout, /^REFUSALS=0$/m, `${what}: ${out.stderr}`);
+  }
+});
+
 test("preflight only warns when DNS or the reverse name is not set yet", () => {
   const none = preflight({ getent: "exit 2" });
   assert.match(none.stdout, /^REFUSALS=0$/m);

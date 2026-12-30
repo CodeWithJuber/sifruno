@@ -1042,15 +1042,30 @@ mail_foreign() {
   fi
 }
 
+# stalwart_back_begun: whether a run was cut off while it put the older mail
+# server back: step_stalwart_files finishes that.
+stalwart_back_begun() {
+  [ -e "$STALWART_UPGRADING" ] && [ -d "$STALWART_OLD_DATA" ] && dir_fresh "$STALWART_DATA"
+}
+
+# stalwart_beside prints the folders with mail that the installer and the
+# commands in docs/installation.md leave beside the data folder.
+stalwart_beside() {
+  local folder
+  for folder in "$STALWART_DATA".{before-upgrade,before-upgrade-*,newer-*,failed-*,aside-*,older}; do
+    dir_fresh "$folder" || printf '%s\n' "$folder"
+  done
+}
+
 mem_mib() { awk -v key="$1:" '$1 == key { print int($2 / 1024) }' /proc/meminfo; }
 
 # preflight_email refuses a server that cannot host email beside what it
 # runs: another mail server on one of the ports, which is somebody's and is
 # never stopped here, a Stalwart that is not Sifruno's, one newer than this
-# release's, or too little memory. What the internet must do for mail to
+# release's, mail that is only beside its folder, or too little memory. What the internet must do for mail to
 # work is only warned about, as it is often set after the install.
 preflight_email() {
-  local holders total free installed foreign
+  local holders total free installed foreign beside state
   if [ "$EMAIL" = no ]; then
     echo "Email hosting: not installed (it needs --email)"
     if [ -d "$MAIL_ETC" ] && [ -e "$UNIT_DIR/$STALWART_UNIT" ]; then
@@ -1079,6 +1094,16 @@ preflight_email() {
     refuse "This server already has a Stalwart that Sifruno did not set up ($foreign)." \
       "It may hold somebody's mail, and the installer would change its settings." \
       "Leave out --email to keep it; or move its mail elsewhere and remove it and its folders yourself, then run this again."
+  fi
+  if dir_fresh "$STALWART_DATA" && ! stalwart_back_begun; then
+    beside="$(stalwart_beside | join_words)"
+    if [ -n "$beside" ]; then
+      state=missing
+      [ ! -e "$STALWART_DATA" ] || state=empty
+      refuse "The mail's folder $STALWART_DATA is $state, but mail of this server is beside it: $beside." \
+        "The installer would set up a new mail server, without any mailbox. A power cut in the middle of the commands that put older mail back leaves a server like this." \
+        "Run those commands again, all at once (docs/installation.md: \"Going back to the older mail server\", or \"To put the newest copy back\"); they go on from here. If that mail is really not wanted, move these folders away first, then run this again."
+    fi
   fi
   if [ -x "$STALWART_BIN" ] && [ "$(id -u)" -eq 0 ]; then
     installed="$("$STALWART_BIN" --version 2>/dev/null)" || installed=""
@@ -2622,7 +2647,7 @@ step_stalwart_files() {
   stalwart_user
   ensure_dir root "$STALWART_USER" 0750 "$STALWART_ETC"
   ensure_dir root "$STALWART_USER" 0750 "$STALWART_TLS"
-  if [ -e "$STALWART_UPGRADING" ] && [ -d "$STALWART_OLD_DATA" ] && dir_fresh "$STALWART_DATA"; then
+  if stalwart_back_begun; then
     # Or the run would set up a new mail server without any mailbox.
     stalwart_back_rest
     changed "the mail server's older version and its data are back, which an earlier run had begun"

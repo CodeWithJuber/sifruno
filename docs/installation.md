@@ -349,7 +349,7 @@ truncate -s 0 /etc/sifruno/mail/setup &&
 systemctl start stalwart
 ```
 
-Paste all of it at once: each line runs only when the one before it worked. If one fails, put the cause right and run all of it again; the mail that was there first is in the oldest `/var/lib/stalwart.aside-DATE` of that day. `--backup-name NAME` picks another copy. Then run the installer again with the options you installed with: it sets the mail server's settings again, because the copy brought back those of its own night, and makes a new API key if the copy has another.
+Paste all of it at once: each line runs only when the one before it worked. If one fails, or the power goes in the middle, put the cause right and run all of it again; the mail that was there first is in the oldest `/var/lib/stalwart.aside-DATE` of that day. `--backup-name NAME` picks another copy. Then run the installer again with the options you installed with: it sets the mail server's settings again, because the copy brought back those of its own night, and makes a new API key if the copy has another.
 
 **Changing the mail host.** Run the installer again with the new name. It makes a new self-signed certificate if the present one does not cover the name, and the hosted domains and their mail stay. Each domain's MX record must then name the new host.
 
@@ -370,7 +370,7 @@ truncate -s 0 /etc/sifruno/mail/setup &&
 systemctl start stalwart
 ```
 
-To go back to a pair with a date in its names, put those names in the second and the third line first. Paste all of it at once: each line runs only when the one before it worked, and the copies are made while the mail server still runs. If a line fails, put the cause right and run all of it again from the first line. If the mail server is stopped and you want the newer one back meanwhile, `systemctl start stalwart` starts it as long as `/var/lib/stalwart` is there.
+To go back to a pair with a date in its names, put those names in the second and the third line first. Paste all of it at once: each line runs only when the one before it worked, and the copies are made while the mail server still runs. If a line fails, or the power goes in the middle, put the cause right and run all of it again from the first line. As long as `/var/lib/stalwart` is missing or empty, the installer refuses to run with `--email`, so that it does not set up an empty mail server beside your mail. If the mail server is stopped and you want the newer one back meanwhile, `systemctl start stalwart` starts it as long as `/var/lib/stalwart` is there.
 
 The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer-DATE`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
 

@@ -97,6 +97,16 @@ export function emailLine(state: Pick<AlertEmail, "enabled" | "recipients">, acc
   return `Email alerts are on: ${n} ${n === 1 ? "address is" : "addresses are"} told when something starts or stops needing attention.`;
 }
 
+// How the account and the addresses are set now, in a few words.
+export const accountState = (a: Pick<Account, "set" | "from_address" | "server">) => a.set ? `${a.from_address}, through ${a.server}` : "Not set up";
+
+export function recipientsState(state: Pick<AlertEmail, "enabled" | "recipients">, accountSet: boolean): string {
+  const [first, ...more] = state.recipients;
+  if (!state.enabled || !first) return "Off";
+  if (!accountSet) return "Off: no email account is set up yet.";
+  return `On, to ${first}${more.length ? ` and ${more.length} more` : ""}`;
+}
+
 // What a test came to, in one line; its reason follows.
 export function testHeadline(r: Pick<TestResult, "delivered" | "unknown">): string {
   if (r.delivered) return "Test email sent.";

@@ -43,7 +43,11 @@ test("the checks are stated with their thresholds", () => {
     "A second name server, where this server has one, does not answer or stays behind.",
     "AI help raised a website's PHP limit by itself, where an admin turned that on, or gave up on one.",
   ]);
-  assert.match(al.webhookHelp, /incoming webhook/);
+  assert.match(al.webhookHow, /incoming webhook/);
+  assert.doesNotMatch(al.webhookHow, /Slack|Discord|Teams|Zapier/);
+  assert.equal(al.webhookState({ enabled: true, webhook_set: true, webhook_host: "hooks.example.net" }), "On, to hooks.example.net");
+  assert.equal(al.webhookState({ enabled: false, webhook_set: true, webhook_host: "hooks.example.net" }), "Off. An address at hooks.example.net is saved.");
+  assert.equal(al.webhookState({ enabled: false, webhook_set: false, webhook_host: "" }), "Off");
   assert.doesNotMatch(al.webhookHelp, /Slack|Discord|Teams|Zapier/);
 });
 

@@ -197,7 +197,7 @@ More screenshots, at desktop and phone widths in light and dark, are with the [s
 
 Websites and databases stay as they are. A saved upgrade run is in [docs/proofs/phase1-upgrade-install.txt](docs/proofs/phase1-upgrade-install.txt).
 
-**Uninstall.** `/usr/local/lib/sifruno/bin/sifruno-uninstall` says what it would do; with `--yes` it removes Sifruno's services, programs and pages. Websites, databases, mail and backups stay, and go on without the panel. Certificates are then no longer renewed and backups no longer made. [Uninstall Sifruno and keep the data](docs/installation.md#uninstall-sifruno-and-keep-the-data) has the steps, and [Roll back](docs/installation.md#roll-back) puts the server's own settings back as well.
+**Uninstall.** `/usr/local/lib/sifruno/bin/sifruno-uninstall` says what it would do; with `--yes` it removes Sifruno's services, programs and pages. Websites, databases, mail and backups stay, and go on without the panel. Certificates are then no longer renewed, backups no longer made and changed `.htaccess` files no longer taken up. [Uninstall Sifruno and keep the data](docs/installation.md#uninstall-sifruno-and-keep-the-data) has the steps, and [Roll back](docs/installation.md#roll-back) puts the server's own settings back as well.
 
 ## Develop from source
 

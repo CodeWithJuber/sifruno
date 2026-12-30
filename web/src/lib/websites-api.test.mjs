@@ -259,8 +259,8 @@ test("disk increases require an active website with a positive existing quota an
 });
 
 test("a disk limit is typed in GB and sent in whole MiB", () => {
-  for (const [typed, mib] of [["2", 2048], ["1.5", 1536], [" 1,5 ", 1536], ["0.001", 1], ["1024", 1048576]]) assert.equal(api.diskGBToMiB(typed), mib, typed);
-  for (const typed of ["", "a", "-1", "1.", ".5", "1.2345", "1 000", "1e3"]) assert.equal(api.diskGBToMiB(typed), undefined, typed);
+  for (const [typed, mib] of [["2", 2048], ["1.5", 1536], [" 1,5 ", 1536], ["0.01", 10], ["1024", 1048576]]) assert.equal(api.diskGBToMiB(typed), mib, typed);
+  for (const typed of ["", "a", "-1", "1.", ".5", "1.234", "2,048", "1.2345", "1 000", "1e3"]) assert.equal(api.diskGBToMiB(typed), undefined, typed);
   assert.deepEqual([512, 1024, 1536, 20480, 1048576].map(api.diskLimitText), ["512 MB", "1 GB", "1.5 GB", "20 GB", "1024 GB"]);
   const site = detail({ quota_mib: 20480 });
   assert.equal(api.diskProblem(site, "20"), "Enter more than 20 GB, up to 1024 GB.");

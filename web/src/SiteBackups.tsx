@@ -158,10 +158,10 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
           <FieldDescription id={`${ids}-note-hint`}>For example: the shop page is blank since yesterday's update.</FieldDescription>
           {notice && <p id={`${ids}-note-cut`} className="text-sm text-foreground" data-testid="ask-restore-cut">{notice}</p>}
         </Field>
-        <Disclosure label="The whole request" open={showWhole} testId="ask-restore-whole" bodyClassName="ps-0">
+        <Disclosure label="The whole request" open={showWhole} onToggle={setShowWhole} testId="ask-restore-whole" bodyClassName="ps-0">
           <div className="max-h-56 overflow-y-auto rounded-lg border border-border bg-muted p-3 text-xs whitespace-pre-wrap wrap-anywhere text-foreground" dir="auto" data-testid="ask-restore-text">{prepared.text}</div>
         </Disclosure>
-        <TechnicalDetails>{`backup id: ${snapshot.id}\nbackup time (UTC): ${utcTime(snapshot.time)}`}</TechnicalDetails>
+        <TechnicalDetails>{`backup id: ${snapshot.id}\nbackup time (UTC): ${utcTime(snapshot.time)}\ndatabases: ${snapshot.databases.join(", ") || "none"}`}</TechnicalDetails>
         <section aria-labelledby={`${ids}-send`} className="flex min-w-0 flex-col gap-2" data-testid="ask-restore-send">
           <h3 id={`${ids}-send`} className="text-sm font-medium">Send it</h3>
           {!hasWayToReach(view) && <p className="text-sm text-foreground" data-testid="ask-restore-no-contact">

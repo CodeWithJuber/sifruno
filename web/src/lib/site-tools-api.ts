@@ -119,12 +119,15 @@ export function scheduleLabel(schedule: string): string | undefined {
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+// The days every year has.
+const monthDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const listed = (items: string[]) => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 const two = (n: number) => String(n).padStart(2, "0");
 
 // The days of a weekday field written as one range or as single days.
 function dayWords(field: string): string | undefined {
+  if (field === "0-6" || field === "0-7" || field === "1-7") return "Every day";
   if (field === "1-5") return "Monday to Friday";
   const range = /^([0-7])-([0-7])$/.exec(field);
   if (range) return Number(range[1]) < Number(range[2]) ? `${weekdays[Number(range[1])]} to ${weekdays[Number(range[2]) % 7]}` : undefined;
@@ -146,6 +149,7 @@ export function scheduleWords(schedule: string): string | undefined {
   if (anyDate && hour === "*") {
     if (minute === "*") return "Every minute";
     // */7 starts again each hour, so it is not "every 7 minutes".
+    if (every && Number(every[1]) === 1) return "Every minute";
     if (every) return 60 % Number(every[1]) === 0 ? `Every ${Number(every[1])} minutes` : undefined;
     return at === undefined ? undefined : `Every hour at minute ${at}`;
   }
@@ -165,7 +169,9 @@ export function scheduleWords(schedule: string): string | undefined {
   if (date === undefined || weekday !== "*") return undefined;
   if (month === "*") return date > 28 ? `On the ${ordinal(date)} of each month that has one, at ${time}` : `On the ${ordinal(date)} of every month at ${time}`;
   const m = number(month);
-  return m === undefined ? undefined : `Every year on ${date} ${months[m - 1]} at ${time}`;
+  // 31 April never comes and 29 February not every year: no words for those.
+  if (m === undefined || date > monthDays[m - 1]) return undefined;
+  return `Every year on ${date} ${months[m - 1]} at ${time}`;
 }
 
 // What one log is for, and how much of it the page shows.

@@ -437,4 +437,5 @@ test("a website's state line: the last backup today, on another day, old, failed
   assert.deepEqual([state({ status: "failed", finished_at: at(1) }).tone, state(null, [{ time: at(0) }]).tone], ["danger", "success"]);
   assert.match(state({ status: "failed", finished_at: at(1) }).line, /^The last backup failed /);
   assert.deepEqual(state(null), { tone: "neutral", line: "Not backed up yet" });
+  assert.equal(model.websiteBackupState({ last_backup: null, snapshots: [], snapshots_error: "The storage did not answer.", timezone: "" }, new Date()).line, "Its backups could not be read");
 });

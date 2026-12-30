@@ -177,7 +177,7 @@ function AddCronJob({ zone, open, onOpenChange, busy, problem, onAdd }: { zone: 
           <Input ref={scheduleRef} id={`${ids}-schedule`} className="font-mono" dir="ltr" autoComplete="off" spellCheck={false} maxLength={100} value={schedule} disabled={busy}
             aria-invalid={shown.schedule && Boolean(problems.schedule)} aria-describedby={describe("schedule")} data-testid="cron-schedule"
             onChange={(event) => setSchedule(event.target.value)} onBlur={() => setShown((value) => ({ ...value, schedule: true }))} />
-          <FieldDescription id={`${ids}-schedule-hint`}>{words ? `Runs: ${words}.` : <>Minute, hour, day, month, weekday. <code translate="no">30 2 * * 1-5</code> is 02:30, Monday to Friday.</>}</FieldDescription>
+          <FieldDescription id={`${ids}-schedule-hint`}>Minute, hour, day, month, weekday. {words ? `This one runs: ${words}.` : <><code translate="no">30 2 * * 1-5</code> is 02:30, Monday to Friday.</>}</FieldDescription>
           {error("schedule")}
         </Field>
         {problem && <ProblemAlert problem={problem} testId="cron-save-problem" />}

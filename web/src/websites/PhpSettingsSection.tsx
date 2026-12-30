@@ -248,7 +248,10 @@ export function PhpSettingsRows({ site, onChanged, onReload, announcer }: PhpSet
       </div>
     </form>}
 
-    {view && !open && <Disclosure label={others.length > 0 ? "More about these settings" : "What about .htaccess and .user.ini?"} bodyClassName="max-w-none">
+    {view && !open && <Disclosure label="What these settings do" bodyClassName="max-w-none">
+      <dl className="m-0 flex max-w-prose flex-col gap-2" data-testid="php-settings-about">
+        {rows.map(({ rule }) => <div key={rule.name}><dt className="text-foreground">{rule.label} <code translate="no" className="font-mono text-xs text-muted-foreground"><bdi>{rule.name}</bdi></code></dt><dd className="m-0">{rule.about}</dd></div>)}
+      </dl>
       <p className="max-w-prose">{phpReadsFromHere}</p>
       {others.length > 0 && <div className="flex flex-col gap-2" data-testid="php-settings-others">
         <p>{canSave ? "The move also brought these. They stay as they are and cannot be changed here:" : "The move also brought these. They stay as they are:"}</p>
@@ -273,8 +276,8 @@ function nowText(kind: PhpSettingKind, setting: PhpSetting | undefined, draft: s
 
 // One of the six on one line: what it is and its value; at the end what is
 // allowed (or, in a customer's list, that it is the host's). PHP's own name
-// for it is the first line's title and the form's label, so the list reads
-// in plain words. A value the move brought says so.
+// for it and what it does are in the fold below and in the form, so the list
+// reads in plain words. A value the move brought says so.
 function SettingLine({ row, memoryLimitMax, limit, whose }: { row: PhpSettingRow; memoryLimitMax: string; limit?: string; whose?: string }) {
   const { rule, setting } = row;
   const note = setting ? lockNote(setting) : undefined;

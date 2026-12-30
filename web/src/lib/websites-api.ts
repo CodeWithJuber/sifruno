@@ -679,10 +679,10 @@ export function diskLimitText(mib: number): string {
 }
 
 // What a person typed in GB, in the server's whole MiB; a comma may mark the
-// decimals.
+// decimals. Two of them at most: "2,048" is not read as a little over 2 GB.
 export function diskGBToMiB(value: string): number | undefined {
   const text = value.trim().replace(",", ".");
-  return /^\d{1,6}(\.\d{1,3})?$/.test(text) ? Math.round(Number(text) * 1024) : undefined;
+  return /^\d{1,6}(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 1024) : undefined;
 }
 
 export function diskProblem(site: WebsiteDetail, value: string): string | undefined {

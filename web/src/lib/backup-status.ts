@@ -207,11 +207,12 @@ export function checkLine(items: NeverBackup[]): string {
 // The first line of a website's Backups: how things stand, from its last
 // backup, or from the newest backup when the server has no record of one.
 // Old by the same rule as the rest of the panel (backupDaysOld).
-export function websiteBackupState(data: Pick<SiteBackups, "last_backup" | "snapshots" | "timezone">, now: Date): { tone: "success" | "warning" | "danger" | "neutral"; line: string } {
+export function websiteBackupState(data: Pick<SiteBackups, "last_backup" | "snapshots" | "timezone"> & Partial<Pick<SiteBackups, "snapshots_error">>, now: Date): { tone: "success" | "warning" | "danger" | "neutral"; line: string } {
   const last = data.last_backup;
   if (last?.status === "failed") return { tone: "danger", line: `The last backup failed ${formatWhen(last.finished_at, data.timezone)}` };
   const at = last?.finished_at ?? data.snapshots[0]?.time;
-  if (!at) return { tone: "neutral", line: "Not backed up yet" };
+  // An empty list the server could not read does not say there is no backup.
+  if (!at) return { tone: "neutral", line: data.snapshots_error ? "Its backups could not be read" : "Not backed up yet" };
   const days = backupDaysOld(Date.parse(at), now);
   if (days !== undefined) return { tone: "warning", line: lastBackupAge(days, formatWhen(at, data.timezone)) };
   return { tone: "success", line: `Last backup ${formatLatest(at, data.timezone)}` };

@@ -721,7 +721,9 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
     ...(permissions ? [{ label: "Permissions", onClick: () => onDialog({ kind: "mode", entry }), testId: "mode-entry" }] : []),
     ...(remove ? [{ label: "Delete", danger: true, onClick: () => onDialog({ kind: "delete", entry }), testId: "delete-entry" }] : []),
   ];
-  // What the short form means, for the pointer and for a screen reader.
+  // What the short form means, for the pointer and for a screen reader. Where
+  // the Permissions dialog, which says it too, cannot be opened, it is written
+  // out under the name.
   const words = modeWords(entry.mode, entry.type);
   return <TableRow className="[contain-intrinsic-size:auto_3rem] [content-visibility:auto] has-[[data-slot=checkbox][data-checked]]:bg-muted/60 @max-xl:flex @max-xl:items-center" data-testid="file-row" data-name={entry.name} data-type={entry.type}>
     <TableCell className="ps-3 @max-xl:block @max-xl:min-w-0 @max-xl:flex-1">
@@ -744,7 +746,9 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
       <div className={cn("mt-1 text-xs whitespace-normal text-muted-foreground @2xl:hidden", indent)}>
         {entry.type === "file" ? sizeLabel(entry.size) : typeLabel(entry)} · {modifiedLabel(entry.modified)}
       </div>
-      <span className="sr-only @3xl:hidden" data-testid="file-mode-words-narrow">{words} ({modeLabel(entry.mode)})</span>
+      {!permissions && !main && entry.type !== "link"
+        ? <div className={cn("mt-1 text-xs whitespace-normal text-muted-foreground", indent)} data-testid="file-mode-words-narrow">{words}</div>
+        : <span className="sr-only @3xl:hidden" data-testid="file-mode-words-narrow">{words} ({modeLabel(entry.mode)})</span>}
     </TableCell>
     <TableCell className="hidden text-end whitespace-nowrap text-muted-foreground tabular-nums @xl:table-cell">{entry.type === "file" ? sizeLabel(entry.size) : "—"}</TableCell>
     <TableCell className="hidden @3xl:table-cell">

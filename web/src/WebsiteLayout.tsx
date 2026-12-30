@@ -414,7 +414,8 @@ function UsageSection({ resources, canResources }: { resources: ResourceRead; ca
   const diskSpeed = site.limits && diskSpeedSummary(site.limits);
   // Whoever may change the limits gets a link beside them.
   const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
-  const live = canResources && !resources.problem && resources.data?.available !== false;
+  // After a failed read again, the last reading stays, beside what is said about it below.
+  const live = canResources && (resources.data ? resources.data.available !== false : !resources.problem);
   return <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-usage`} data-testid="site-usage">
     <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
       <h3 id={`${ids}-usage`}>Usage</h3>

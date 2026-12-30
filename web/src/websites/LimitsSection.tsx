@@ -40,6 +40,8 @@ export function DiskRow({ site, onChanged, onReload, announcer }: LimitsSectionP
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [tried, setTried] = useState(false);
+  // The limit the last change set: once a plan changes it, "is … now" is over.
+  const [saved, setSaved] = useState<number>();
   const change = useChange<"disk">(announcer);
   const inputRef = useRef<HTMLInputElement>(null);
   const openRef = useRef<HTMLButtonElement>(null);
@@ -60,13 +62,14 @@ export function DiskRow({ site, onChanged, onReload, announcer }: LimitsSectionP
     if (error) { inputRef.current?.focus(); return; }
     const ok = await change.run("disk", "The disk limit was not increased.", () => increaseDisk(site, value), (next) => {
       onChanged(next);
+      setSaved(next.quota_mib);
       return `The disk limit of ${next.domain} is ${diskLimitText(next.quota_mib ?? 0)} now.`;
     });
     if (ok) setOpen(false);
   };
 
   return <SettingRow title="Disk limit" testId="site-disk" state={site.quota_mib ? diskLimitText(site.quota_mib) : "None set"} below={<>
-    {!open && change.said("disk") && <Done text={change.said("disk")} testId="site-disk-outcome" />}
+    {!open && saved === site.quota_mib && change.said("disk") && <Done text={change.said("disk")} testId="site-disk-outcome" />}
     {open && <form onSubmit={save} noValidate className="flex flex-col gap-4" aria-label={`Increase the disk limit of ${site.domain}`}>
       <Field className="max-w-64" data-invalid={shown ? "true" : undefined}>
         <FieldLabel htmlFor={ids}>New limit, in GB</FieldLabel>
@@ -74,7 +77,7 @@ export function DiskRow({ site, onChanged, onReload, announcer }: LimitsSectionP
           aria-invalid={shown ? true : undefined} aria-describedby={`${ids}-help`} data-testid="disk-limit"
           onChange={(event) => { setValue(event.target.value); setTried(false); change.reset(); }} />
         {shown ? <FieldError id={`${ids}-help`}>{shown}</FieldError>
-          : <FieldDescription id={`${ids}-help`}>More than the {diskLimitText(site.quota_mib ?? 0)} it has now.</FieldDescription>}
+          : <FieldDescription id={`${ids}-help`}>More than the {diskLimitText(site.quota_mib ?? 0)} it has now. It cannot be lowered here: only a plan with a smaller disk limit does that.</FieldDescription>}
       </Field>
       {failure && <ProblemAlert testId="disk-problem" problem={failure} {...(reloadable ? { retryLabel: "Reload this website", onReload: () => { change.reset(); setOpen(false); onReload(); } } : {})} />}
       <div className="flex flex-wrap gap-2">

@@ -127,8 +127,8 @@ export function OldWebsites({ configured, round, open, openButton }: { configure
   const items = listing?.old_websites ?? [];
   // open: once old backups were opened here, the next step is in this fold.
   return <section data-testid="old-websites">
-    <Disclosure label="Get a lost server back" open={open} bodyClassName="max-w-none gap-3">
-    <div className="max-w-prose">Open its backups with the password you saved, make each website again, then restore it here. Websites deleted here are found too.</div>
+    <Disclosure label="Bring back a deleted website or a lost server" open={open} bodyClassName="max-w-none gap-3">
+    <div className="max-w-prose">A website deleted here: make it again, then restore its backup into it. A lost server: first open its backups with the password you saved, then do the same for each of its websites.</div>
     <div className="flex flex-wrap gap-2">
       {openButton}
       {configured && <Button type="button" variant="outline" disabled={busy} focusableWhenDisabled onClick={() => void find()} data-testid="find-old-websites">

@@ -77,10 +77,14 @@ export function comparisonResult(v: VerifySummary | null, gate: Gate, comparing 
   return { tone: "success", title: "The copy matches the old website.", counts };
 }
 
-// What a copied move put on this server, from the move's own record.
-export function copiedLine(databases: readonly string[]): string {
-  const parts = databases.length ? `Files, cron jobs and ${plural(databases.length, "database")} (${databases.join(", ")})` : "Files and cron jobs";
-  return `${parts}. Email and DNS are not copied.`;
+// What a copied move put on this server, from the move's own record. Cron
+// jobs only when its cron step ran: it is skipped when there were none to
+// copy, or none that could be, and the notes say which.
+export function copiedLine(databases: readonly string[], steps: readonly Pick<JobStep, "name" | "state">[]): string {
+  const cron = steps.some((s) => s.name === "cron" && s.state === "done");
+  const parts = ["Files", ...(cron ? ["cron jobs"] : []), ...(databases.length ? [`${plural(databases.length, "database")} (${databases.join(", ")})`] : [])];
+  const copied = parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return `${copied}. ${cron ? "" : "No cron jobs were copied. "}Email and DNS are not copied.`;
 }
 
 // The Cutover gate as a badge: locked needs care, allowed is done, ready is

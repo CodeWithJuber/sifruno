@@ -718,11 +718,17 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
   // The PHP version's form: closed once the change is made.
   const [changingPhp, setChangingPhp] = useState(false);
   const phpSelect = useRef<HTMLSelectElement>(null);
+  const installSelect = useRef<HTMLSelectElement>(null);
+  // Opened with nothing to change to: the install form is the one to fill, and
+  // stays open with its result once there is.
+  const [installFirst, setInstallFirst] = useState(false);
   const phpButton = useRef<HTMLButtonElement>(null);
   const phpWasOpen = useRef(false);
   const phpDone = notice("php") !== "";
   useEffect(() => { if (phpDone) setChangingPhp(false); }, [phpDone]);
-  useEffect(() => { if (changingPhp) phpSelect.current?.focus(); else if (phpWasOpen.current) phpButton.current?.focus(); phpWasOpen.current = changingPhp; }, [changingPhp]);
+  const phpInstalled = notice("install") !== "";
+  useEffect(() => { if (phpInstalled) phpSelect.current?.focus(); }, [phpInstalled]);
+  useEffect(() => { if (changingPhp) (phpSelect.current ?? installSelect.current)?.focus(); else if (phpWasOpen.current) phpButton.current?.focus(); phpWasOpen.current = changingPhp; }, [changingPhp]);
   const canOpenPhp = s.php.kind === "ready" || (can.install && s.install.kind === "ready");
   const usageChanged = props.onUsageChanged ?? props.onChanged;
   const canChangeState = site.state === "active" || s.suspended;
@@ -758,24 +764,24 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
             <Button type="button" variant="outline" disabled={busy} onClick={() => { s.reset(); setChangingPhp(false); }} data-testid="cancel-php">Cancel</Button>
           </form>}
           {failed("php")}
-          {can.install && s.install.kind === "ready" && <Disclosure label="Install another PHP version on this server" open={s.php.kind !== "ready"} testId="site-action-install-php">
+          {can.install && s.install.kind === "ready" && <Disclosure label="Install another PHP version on this server" open={installFirst} testId="site-action-install-php">
             <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); s.installPhp(); }}>
               <div className="flex flex-col gap-2">
                 <FieldLabel htmlFor={`${ids}-install`}>Version</FieldLabel>
-                <NativeSelect id={`${ids}-install`} className="min-w-32" value={s.toInstall} disabled={busy} onChange={(event) => s.setInstallVersion(event.target.value)} data-testid="php-install-select">
+                <NativeSelect id={`${ids}-install`} ref={installSelect} className="min-w-32" value={s.toInstall} disabled={busy} onChange={(event) => s.setInstallVersion(event.target.value)} data-testid="php-install-select">
                   {s.install.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
                 </NativeSelect>
               </div>
               <BusyButton type="submit" variant="outline" busy={s.busy === "install"} busyLabel="Installing PHP…" disabled={busy} data-testid="install-php">Install PHP {s.toInstall}</BusyButton>
+              {s.php.kind !== "ready" && <Button type="button" variant="outline" disabled={busy} onClick={() => { s.reset(); setChangingPhp(false); }}>Cancel</Button>}
             </form>
             <p>Takes a few minutes. This website keeps its version until you change it.</p>
-            {outcome("install")}
             {failed("install")}
           </Disclosure>}
-          {s.install.kind !== "ready" && outcome("install")}
+          {outcome("install")}
         </div>}
       </>}>
-        {canOpenPhp && !changingPhp && <Button ref={phpButton} variant="outline" onClick={() => { s.reset(); setChangingPhp(true); }} data-testid="open-php">{s.php.kind === "ready" ? <>Change<span className="sr-only"> PHP version</span></> : <>Install another<span className="sr-only"> PHP version</span></>}</Button>}
+        {canOpenPhp && !changingPhp && <Button ref={phpButton} variant="outline" onClick={() => { s.reset(); setInstallFirst(s.php.kind !== "ready"); setChangingPhp(true); }} data-testid="open-php">{s.php.kind === "ready" ? <>Change<span className="sr-only"> PHP version</span></> : <>Install another<span className="sr-only"> PHP version</span></>}</Button>}
       </SettingRow>}
       {can.phpSettings && !s.partly && <PhpSettingsRows site={site} onChanged={({ revision }) => onPatch({ revision })} onReload={onReload} announcer={announcer} />}
     </SettingRows>}

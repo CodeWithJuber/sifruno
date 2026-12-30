@@ -115,7 +115,6 @@ export function MoveBusyNote({ jobs }: { jobs: RecentJob[] | undefined }) {
 // failed or stopped says what happened and what to do; why, and the
 // technical words, are on its own page.
 function HistoryLine({ line }: { line: MoveLine }) {
-  const detail = line.problem && !line.stale ? "" : line.detail;
   // On a phone the link comes after the words; from the sm width up it sits
   // at the end of the name's line.
   return <li className="grid min-w-0 grid-cols-1 items-start gap-x-4 gap-y-1 px-4 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] md:px-6" data-testid="move-history-line" data-job={line.id} data-state={line.state} data-stale={line.stale ? "true" : undefined}>
@@ -127,7 +126,7 @@ function HistoryLine({ line }: { line: MoveLine }) {
         <span data-testid="move-history-state"><StatusLight tone={tones[line.tone]} label={line.label} /></span>
       </div>
       {line.problem && <p className="wrap-anywhere text-foreground" data-testid="move-history-problem">{line.problem.what} {line.problem.next}</p>}
-      {detail && <p className="wrap-anywhere text-foreground" data-testid="move-history-detail">{detail}</p>}
+      {line.detail && <p className="wrap-anywhere text-foreground" data-testid="move-history-detail">{line.detail}</p>}
       <p className="text-xs wrap-anywhere text-muted-foreground">
         <span data-testid="move-history-origin">{line.origin}</span> · <span data-testid="move-history-when"><time dateTime={line.started}>{dateLabel(line.started)}</time></span>
         {line.nameNote && <> · <span data-testid="move-history-name-note">{line.nameNote}</span></>}

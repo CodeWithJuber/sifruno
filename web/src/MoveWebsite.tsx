@@ -216,7 +216,7 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
     <MoveStage steps={steps} current={current} headingRef={headingRef} how={emailStays} {...props} />;
 
   const moveOne = (a: SourceAccount, testId: string) => <Button size="sm" variant="ghost" className="text-primary" onClick={() => move.choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={testId}>Move{chevron}</Button>;
-  const planChoice = <PlanChoice id="move-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy)} none="The website you move gets the server’s usual limits and the disk its files need." />;
+  const planChoice = <PlanChoice id="move-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy) || (selected.length > 0 && !review)} none={selected.length > 0 && !review ? "Several at once are moved without a plan. Put them on one afterwards." : "The website you move gets the server’s usual limits and the disk its files need."} />;
 
   const several = source?.via === "whm";
   const shown = accounts ? filterAccounts(accounts, query) : [];
@@ -274,6 +274,8 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
       {problem && <ProblemBox problem={problem} onRetry={retry} />}
       {accounts && accounts.length === 0 && <p className="text-foreground">The old server has no hosting accounts. Stop the move, then connect to the server that has the website.</p>}
       {picking && accounts && <QueueReview accounts={accounts} selected={selected} busy={Boolean(busy)} onBack={() => setPicking(false)} onStart={begin} />}
+      {/* Above the list: a row's Move can start at once. The plan goes with one website; a list of several starts without one. */}
+      {accounts && accounts.length > 0 && !review && !picking && planChoice}
       {several && accounts && accounts.length > 1 && !review && !picking && <div className="flex flex-col gap-2" data-testid="move-several">
         <Field>
           <FieldLabel htmlFor="move-filter">Find a hosting account</FieldLabel>
@@ -313,8 +315,6 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
           <TableCell className="text-end">{!a.problem && moveOne(a, `move-start-${a.user}`)}</TableCell>
         </TableRow>)}</TableBody>
       </Table></div>}
-      {/* The plan goes with one website's Move; a list of several starts without one. */}
-      {accounts && accounts.length > 0 && !review && !picking && selected.length === 0 && planChoice}
       {several && accounts && !review && !picking && selected.length > 0 && <div className="flex flex-col gap-1">
         <div className="flex flex-wrap gap-2">
           <Button type="button" onClick={pickSelected} disabled={Boolean(busy)} aria-describedby={pickTouched && pickProblem ? "move-selected-error" : "move-selected-help"} data-testid="move-selected">Move {selected.length === 1 ? "1 website" : `${selected.length} websites`}</Button>
@@ -412,7 +412,7 @@ function Cutover({ job, finishing, onChanged }: { job: WebsiteJob; finishing: La
   return <section className="flex flex-col gap-6 border-t border-border pt-6" aria-labelledby="move-compare" data-testid="move-comparison" data-gate={m.gate}>
     <div className="flex flex-col gap-3" data-testid="move-verify">
       <h3 id="move-compare">What was copied</h3>
-      <p className="text-sm text-foreground wrap-anywhere">{copiedLine(m.databases)}</p>
+      <p className="text-sm text-foreground wrap-anywhere">{copiedLine(m.databases, job.steps)}</p>
       <div className="flex flex-col gap-1">
         <div role={comparing ? "status" : undefined} data-testid={comparing ? "move-verify-running" : "move-verdict"}>
           <StatusLight tone={comparing ? "info" : result.tone === "muted" ? "neutral" : result.tone} label={result.title} at={v && !comparing && v.finished_at ? v.finished_at : undefined} lead="compared" />

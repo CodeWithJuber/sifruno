@@ -484,7 +484,11 @@ test("the move key has one name under its step", () => {
 });
 
 test("a copied move says what it put on this server, and what stayed", () => {
-  assert.equal(page.copiedLine([]), "Files and cron jobs. Email and DNS are not copied.");
-  assert.equal(page.copiedLine(["shop_wp"]), "Files, cron jobs and 1 database (shop_wp). Email and DNS are not copied.");
-  assert.equal(page.copiedLine(["shop_wp", "shop_log"]), "Files, cron jobs and 2 databases (shop_wp, shop_log). Email and DNS are not copied.");
+  const cron = (state) => [{ name: "files", state: "done" }, { name: "cron", state }];
+  assert.equal(page.copiedLine([], cron("done")), "Files and cron jobs. Email and DNS are not copied.");
+  assert.equal(page.copiedLine(["shop_wp"], cron("done")), "Files, cron jobs and 1 database (shop_wp). Email and DNS are not copied.");
+  assert.equal(page.copiedLine(["shop_wp", "shop_log"], cron("done")), "Files, cron jobs and 2 databases (shop_wp, shop_log). Email and DNS are not copied.");
+  // A CyberPanel backup holds none, and an account can have none.
+  assert.equal(page.copiedLine(["shop_wp"], cron("skipped")), "Files and 1 database (shop_wp). No cron jobs were copied. Email and DNS are not copied.");
+  assert.equal(page.copiedLine([], []), "Files. No cron jobs were copied. Email and DNS are not copied.");
 });

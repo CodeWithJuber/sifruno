@@ -76,7 +76,7 @@ export function deleteLists(site: DeleteSite, known: DeleteKnown): DeleteLists {
   ];
   const stays = [
     // No line for a website the storage lists no backup of: nothing stays.
-    ...(known.backups && known.snapshots !== 0 ? [`${known.snapshots === undefined ? "Any backups of it" : "Its backups"} on your backup storage. An admin can restore them into another website, with Find old websites on the Backups page.`] : []),
+    ...(known.backups && known.snapshots !== 0 ? [`${known.snapshots === undefined ? "Any backups of it" : "Its backups"} on your backup storage. An admin can restore them into another website, from the Backups page, under Bring back a deleted website or a lost server.`] : []),
     known.logins === undefined ? "Any customer login that opens it, without this website"
       : known.logins.length === 0 ? "" : `${known.logins.length === 1 ? "The customer login" : "The customer logins"} ${nameList(known.logins)}, without this website`,
     "Its entries in Activity",
@@ -201,7 +201,7 @@ export function backupFailedProblem(result: ResultSeen): { what: string; why: st
 // any more, but Find old websites on the Backups page does (OldWebsites.tsx).
 // The page no longer knows whether the website had any, so it says "if".
 export function afterDeleteBackups(configured: boolean | undefined): string {
-  return configured ? "If this website had backups, they are still on your backup storage. To bring it back, make a website, then choose Find old websites on the Backups page and restore the backup into it." : "";
+  return configured ? "If this website had backups, they are still on your backup storage. To bring it back, make a website, then open Bring back a deleted website or a lost server on the Backups page and restore the backup into it." : "";
 }
 // Technical details for that line: the repository's own words.
 export const afterDeleteTechnical = (accountId: string) => `restic snapshots tagged acct-${accountId}, host sifruno`;

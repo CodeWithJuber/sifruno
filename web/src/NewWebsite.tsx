@@ -531,8 +531,8 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
               <FieldProblem name="admin_password" message={errors.admin_password} />
             </Field>
           </FieldSet>}
-          {/* A reseller with no PHP version to choose has to see why. */}
-          <Disclosure testId="new-website-more" open={phpChoices.length === 0 || undefined} bodyClassName="max-w-full gap-6 ps-0 pt-2 text-foreground"
+          {/* A reseller with no PHP version to choose has to see why, and anyone that the installed ones could not be checked. */}
+          <Disclosure testId="new-website-more" open={phpChoices.length === 0 || php.checkFailed || undefined} bodyClassName="max-w-full gap-6 ps-0 pt-2 text-foreground"
             label={<>More options <span className="text-muted-foreground">({rare})</span></>}>
             <Field data-invalid={errors.php_version ? true : undefined}>
               <FieldLabel htmlFor={fieldId("php_version")}>{labels.php_version}</FieldLabel>
@@ -810,7 +810,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
       </div>
       {!php && <p className="text-sm wrap-anywhere text-foreground" data-testid="job-sign-in">{signsInAs
         ? <>Sign in as <bdi translate="no" className="font-semibold">{signsInAs}</bdi> with the password you chose.</>
-        : "Sign in with the username and password you chose."}</p>}
+        : job.for && !viewer.restricted ? "Whoever made it chose the username and password." : "Sign in with the username and password you chose."}</p>}
       {/* With HTTPS working, the domain already points here. */}
       {!secure && <PointNewDomain domain={job.domain} accountId={result.account_id} />}
       {customer && result.account_id && <Alert variant="info" data-testid="continue-new-customer-note">

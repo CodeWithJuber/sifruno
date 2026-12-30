@@ -134,7 +134,7 @@ function useRestoreTest(onFinished: () => void, preferred: string | undefined) {
     try { await startDrill(chosen); setRunning(true); setSpoken("The restore test has started."); }
     catch (error) { setProblem(problemFrom(error, "The restore test did not start.")); }
   };
-  return { sites, chosen, choose: setPicked, running, problem, spoken, start };
+  return { sites, chosen, choose: setPicked, running, problem, dismiss: () => setProblem(undefined), spoken, start };
 }
 
 // ---- Pieces -----------------------------------------------------------------
@@ -353,7 +353,7 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
         <FieldProblem id="backup-open-replace-error" message={replaceError} />
       </Field>}
     </FieldGroup>}
-    {!opening && <div className="text-sm text-foreground">You get a backup password. Keep it: if it is lost, the backups cannot be opened.</div>}
+    {!opening && !storage.password_saved && <div className="text-sm text-foreground">You get a backup password to keep. Without it, no other server can open the backups.</div>}
     {problem && <ProblemAlert problem={problem} testId="backup-target-problem" />}
     <span className="text-sm text-muted-foreground empty:-mt-4" role="status">{busy ? "Checking the storage… This can take 3 minutes." : ""}</span>
     <DialogFooter>
@@ -421,6 +421,7 @@ export function BackupStorage() {
   const [formDirty, setFormDirty] = useState(false);
   const [formRound, setFormRound] = useState(0);
   const [testOpen, setTestOpen] = useState(false);
+  const testShown = testOpen || test.running || Boolean(test.problem);
   useLeaveGuard(formOpen && formDirty, "Leave this page? What you typed about the backup storage is not saved.");
   const noticeRef = useRef<HTMLDivElement>(null);
   const openForm = (old: boolean) => { setOpening(old); setFormDirty(false); setFormRound((value) => value + 1); setFormOpen(true); };
@@ -485,7 +486,7 @@ export function BackupStorage() {
       <SettingRow level={2} title="When" state={<span data-testid="backup-schedule">{nightlyText}</span>} />
       <SettingRow level={2} title="How long they are kept" state={<><div>{retention[0].toUpperCase()}{retention.slice(1)}</div><PruneSummary prune={storage.last_prune} timezone={storage.timezone} /></>} />
       <SettingRow level={2} title="Restore test" testId="restore-test" state={<RestoreReceipt drill={storage.last_drill} />}
-        below={(testOpen || test.running || test.problem) && <div className="flex flex-col gap-2">
+        below={testShown && <div className="flex flex-col gap-2">
           <Label htmlFor="restore-test-site">Website to test</Label>
           <div className="flex flex-col gap-2 sm:flex-row">
             <NativeSelect id="restore-test-site" className="w-full min-w-0 sm:max-w-sm" value={test.chosen} disabled={test.running || test.sites.length === 0} onChange={(event) => test.choose(event.target.value)} data-testid="restore-test-site">
@@ -498,7 +499,7 @@ export function BackupStorage() {
           <div className="text-sm text-muted-foreground">The live website is not touched.</div>
           {test.problem && <ProblemAlert problem={test.problem} testId="restore-test-problem" />}
         </div>}>
-        <Button type="button" variant="outline" size="sm" aria-expanded={testOpen} onClick={() => setTestOpen((value) => !value)} data-testid="restore-test-open">Test a restore…</Button>
+        <Button type="button" variant="outline" size="sm" aria-expanded={testShown} disabled={test.running} focusableWhenDisabled onClick={() => { if (testShown) test.dismiss(); setTestOpen(!testShown); }} data-testid="restore-test-open">Test a restore…</Button>
         <span role="status" className="sr-only">{test.spoken}</span>
       </SettingRow>
       <ServerCopy storage={storage} onStorage={model.setStorage} />

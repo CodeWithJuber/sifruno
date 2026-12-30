@@ -46,9 +46,10 @@ test("plain schedules are said in words, and the rest are not guessed at", () =>
     "0 3 * * 0": "Every Sunday at 03:00", "15 3 * * 1": "Mondays at 03:15", "0 9 * * 1,4": "Mondays and Thursdays at 09:00", "0 9 * * 0,1,6": "Mondays, Saturdays and Sundays at 09:00",
     "0 9 * * 7": "Sundays at 09:00", "30 2 * * 1-5": "Monday to Friday at 02:30", "0 6 * * 5-7": "Friday to Sunday at 06:00",
     "0 3 1 * *": "On the 1st of every month at 03:00", "45 1 22 * *": "On the 22nd of every month at 01:45", "0 0 31 * *": "On the 31st of each month that has one, at 00:00", "0 4 2 3 *": "Every year on 2 March at 04:00",
+    "*/1 * * * *": "Every minute", "0 0 * * 0-7": "Every day at 00:00", "0 0 31 12 *": "Every year on 31 December at 00:00", "0 0 28 2 *": "Every year on 28 February at 00:00",
   };
   for (const [schedule, words] of Object.entries(said)) assert.equal(api.scheduleWords(schedule), words, schedule);
-  for (const schedule of ["*/7 * * * *", "0 */5 * * *", "0 9-17 * * *", "0,30 * * * *", "0 3 1 * 1", "0 3 * 1 *", "0 3 * * 1-5/2", "* 3 * * *", "@daily", "nonsense"]) {
+  for (const schedule of ["*/7 * * * *", "0 */5 * * *", "0 9-17 * * *", "0,30 * * * *", "0 3 1 * 1", "0 3 * 1 *", "0 3 * * 1-5/2", "* 3 * * *", "0 0 31 4 *", "0 0 29 2 *", "@daily", "nonsense"]) {
     assert.equal(api.scheduleWords(schedule), undefined, schedule);
   }
 });

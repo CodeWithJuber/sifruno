@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { FocusEvent, FormEvent } from "react";
+import type { FocusEvent, FormEvent, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { CommandLine, InstallerFill, InstallerSteps } from "@/components/command-line";
@@ -274,6 +274,14 @@ function AddRedirectDialog({ site, open, onOpenChange, busy, problem, announcer,
 
 // ---- The page -----------------------------------------------------------------
 
+// The DNS record of an alias that does not reach this server yet. Whether it
+// starts open is settled when the row appears: a second such alias does not
+// close the record someone is reading.
+function AliasRecord({ open, name, children }: { open: boolean; name: string; children: ReactNode }) {
+  const [first] = useState(open);
+  return <Disclosure open={first} testId="domain-https-note" bodyClassName="max-w-2xl ps-0" label={<span data-testid="show-dns"><DnsWords words={dnsTitle(name)} /></span>}>{children}</Disclosure>;
+}
+
 export function SiteDomains({ accountId }: { accountId: string }) {
   const { viewer } = useShell();
   const hostName = useHostName();
@@ -380,9 +388,9 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           </div>
           {alias.https === "off" && <p className="text-sm text-muted-foreground" data-testid="domain-https-note">{aliasHttps(alias.https, !viewer.restricted, hostName).detail}</p>}
           {/* The Main domain's card below covers its www. */}
-          {astray.includes(alias) && <Disclosure open={openAstray} testId="domain-https-note" bodyClassName="max-w-2xl ps-0" label={<span data-testid="show-dns"><DnsWords words={dnsTitle(alias.name)} /></span>}>
+          {astray.includes(alias) && <AliasRecord open={openAstray} name={alias.name}>
             <DnsHelp id={`dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`} domain={alias.name} address={addressFrom(site.point_to)} admin={!viewer.restricted} hostName={hostName} />
-          </Disclosure>}
+          </AliasRecord>}
         </li>)}
       </ul>
       <div className={`flex flex-col gap-2 border-t border-border ${rowPad}`}>

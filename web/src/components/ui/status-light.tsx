@@ -3,7 +3,7 @@ import { formatDateTime } from "@/lib/format"
 
 // Sifruno: the status light, the panel's signature for a live state (a
 // service, a Website, a certificate): a small dot in the state's tone, then
-// the state in words, then " · checked 16:26" in the mono stack when `at` is
+// the state in words, then " · checked 16:26" when `at` is
 // set. `lead` is the word before the time, chosen by the caller for the
 // event the time belongs to ("checked", "since", "last backup"); "checked"
 // when left out. The time is on the reader's clock, with its date when it
@@ -32,7 +32,7 @@ function StatusLight({ tone, label, at, lead = "checked", className }: { tone: S
       <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotTone[tone])} />
       <span className="min-w-0">
         {label}
-        {known && <span className="font-mono text-xs text-muted-foreground tabular-nums"> · {lead} <time dateTime={when.toISOString()}>{formatDateTime(when, "auto")}</time></span>}
+        {known && <span className="text-xs text-muted-foreground tabular-nums"> · {lead} <time dateTime={when.toISOString()}>{formatDateTime(when, "auto")}</time></span>}
       </span>
     </span>
   )

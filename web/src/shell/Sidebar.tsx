@@ -1,8 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronDown, ExternalLink, LogOut, Moon, Search, Server, Sun, UserRound, Wrench, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { ChevronDown, ExternalLink, LogOut, Moon, Search, Sun, Wrench, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInput, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, useSidebar } from "@/components/ui/sidebar";
@@ -17,11 +16,11 @@ import { roleLabel, roleScope } from "@/shell/roles";
 import { customerSearchTools } from "@/shell/tools";
 import { cn } from "cn";
 
-// The panel's sidebar. Who is signed in comes first (a chip, "Server admin"
-// or "Customer", with what that role looks after), then a search field a
-// person can see, then the menu: an admin's under three headings as WHM
-// groups its tools, a customer's as a short list, the older screens folded
-// under More, and Account, the theme and Sign out at the foot. Typing in
+// The panel's sidebar: the logo, one search field, the menu, and at the
+// foot who is signed in (the name and its role, "Server admin" or
+// "Customer", which opens Account), the theme and Sign out. The menu is an
+// admin's under three headings as WHM groups its tools, a customer's as a
+// short list, with the older screens folded under More. Typing in
 // the field filters the menu (as WHM's sidebar filter does) and, for a
 // customer, lists its tools; Enter opens the full search with the words,
 // where an admin also finds each website's tools.
@@ -33,15 +32,6 @@ const everywhere: Record<MenuRole, string> = {
   reseller: "tools, websites and pages",
 };
 
-// "Server admin" or "Customer": which side of the panel this is. An admin
-// viewing as a customer sees "Customer", beside the viewing-as bar.
-export function RoleChip({ role, testId, className, scopeHidden }: { role: MenuRole; testId: string; className?: string; scopeHidden?: boolean }) {
-  const Icon = role === "admin" ? Server : UserRound;
-  return <Badge variant="secondary" className={className} data-testid={testId} data-role={role} title={roleScope[role]}>
-    <Icon aria-hidden="true" />{roleLabel[role]}{scopeHidden && <span className="sr-only">: {roleScope[role]}</span>}
-  </Badge>;
-}
-
 // More, folded or open; this browser remembers it. It opens by itself on
 // one of its pages.
 const moreKey = "sifruno-menu-more";
@@ -49,8 +39,9 @@ function readMore(): boolean {
   try { return localStorage.getItem(moreKey) === "1"; } catch { return false; }
 }
 
-const entryClass = "h-9 text-sidebar-foreground/90 data-active:text-sidebar-accent-foreground [&_svg]:text-sidebar-muted-foreground data-active:[&_svg]:text-sidebar-primary";
+const entryClass = "text-sidebar-foreground/90 data-active:text-sidebar-accent-foreground [&_svg]:text-sidebar-muted-foreground data-active:[&_svg]:text-sidebar-primary";
 const labelClass = "h-7 text-sidebar-muted-foreground";
+const footButton = "text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
 
 export interface PanelSidebarProps {
   direction: "ltr" | "rtl";
@@ -109,7 +100,7 @@ export function PanelSidebar({ direction, page, role, makes, theme, onToggleThem
       <SidebarMenuButton isActive={lit === p.id} render={<Link to={p.path} activeOptions={{ exact: true }} />} onClick={closeMobile} data-testid={p.testId} className={entryClass}>
         <Icon aria-hidden="true" /><span>{p.label}</span>
       </SidebarMenuButton>
-      {actions.length > 0 && <SidebarMenuSub className="me-0 ms-4 mt-1">
+      {actions.length > 0 && <SidebarMenuSub className="me-0 ms-4 gap-1 py-1">
         {actions.map((a) => {
           const ActionIcon = a.icon;
           return <SidebarMenuSubItem key={a.id}>
@@ -134,29 +125,21 @@ export function PanelSidebar({ direction, page, role, makes, theme, onToggleThem
     }
   };
   return <Sidebar side={direction === "rtl" ? "right" : "left"} dir={direction}>
-    <SidebarHeader className="gap-3 border-b border-sidebar-border px-4 pt-4 pb-3">
-      <Link to="/" activeOptions={{ exact: true }} aria-label="Sifruno home" className="w-fit"><img src="/brand/logos/sifruno-logo-on-dark.svg" alt="Sifruno" width="148" height="42" className="block h-auto w-37" /></Link>
-      {session && <div className="flex flex-col items-start gap-1">
-        <RoleChip role={role} testId="role-chip" />
-        <p className="text-xs text-sidebar-muted-foreground" data-testid="role-scope">{roleScope[role]}</p>
-      </div>}
+    <SidebarHeader className="gap-4 px-4 pt-5 pb-2">
+      <Link to="/" activeOptions={{ exact: true }} aria-label="Sifruno home" className="w-fit"><img src="/brand/logos/sifruno-logo-on-dark.svg" alt="Sifruno" width="120" height="34" className="block h-auto w-30" /></Link>
       {/* The field spans the menu's width below it, so its words fit. */}
-      <div role="search" className="-mx-2 flex flex-col gap-1.5">
-        <div className="relative">
-          <label htmlFor={searchId} className="sr-only">Search tools and websites</label>
-          <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <SidebarInput ref={searchRef} id={searchId} type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} onKeyDown={onKeyDown}
-            placeholder="Search tools and websites…" autoComplete="off" spellCheck={false} enterKeyHint="search" aria-describedby={searchHelpId}
-            className={cn("h-9 ps-8 [&::-webkit-search-cancel-button]:appearance-none", query ? "pe-9 pointer-coarse:pe-11" : "pe-3")} data-testid="menu-search" />
-          {query && <button type="button" onClick={() => { onQueryChange(""); searchRef.current?.focus(); }} aria-label="Clear search" data-testid="menu-search-clear"
-            className="absolute end-1 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:size-9">
-            <X className="size-4" aria-hidden="true" />
-          </button>}
-        </div>
-        {/* The keys, where there is a keyboard. */}
-        <p className="flex items-center gap-1 px-1 text-xs text-sidebar-muted-foreground max-md:hidden" aria-hidden="true" data-testid="menu-search-keys">
-          <Kbd>/</Kbd>to search<span className="px-0.5">·</span><Kbd>Enter</Kbd>for everything
-        </p>
+      <div role="search" className="relative -mx-2">
+        <label htmlFor={searchId} className="sr-only">Search tools and websites</label>
+        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-sidebar-muted-foreground" aria-hidden="true" />
+        <SidebarInput ref={searchRef} id={searchId} type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} onKeyDown={onKeyDown}
+          placeholder="Search" autoComplete="off" spellCheck={false} enterKeyHint="search" aria-describedby={searchHelpId}
+          className="h-9 border-sidebar-border bg-sidebar-accent ps-9 pe-9 text-sidebar-foreground placeholder:text-sidebar-muted-foreground pointer-coarse:pe-11 [&::-webkit-search-cancel-button]:appearance-none" data-testid="menu-search" />
+        {query ? <button type="button" onClick={() => { onQueryChange(""); searchRef.current?.focus(); }} aria-label="Clear search" data-testid="menu-search-clear"
+          className="absolute end-1 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground pointer-coarse:size-9">
+          <X className="size-4" aria-hidden="true" />
+        </button>
+          // The key that comes here, where there is a keyboard.
+          : <Kbd className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 border-sidebar-border bg-transparent text-sidebar-muted-foreground max-md:hidden" aria-hidden="true" data-testid="menu-search-keys">/</Kbd>}
         <span id={searchHelpId} className="sr-only">Filters the menu as you type. Enter searches {everywhere[role]}. Press / to come back to this field.</span>
       </div>
     </SidebarHeader>
@@ -180,7 +163,7 @@ export function PanelSidebar({ direction, page, role, makes, theme, onToggleThem
       {typed && <div className="flex flex-col gap-1 px-2 pt-1 pb-3">
         {found === 0 && <p className="px-2 py-1 text-xs text-sidebar-muted-foreground" data-testid="menu-search-empty">Nothing in the menu matches “<bdi>{typed}</bdi>”.</p>}
         <button type="button" onClick={onSearchEverything} data-testid="menu-search-everything"
-          className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
+          className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-2 text-start text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
           <Search className="size-4 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
           <span className="min-w-0 flex-1 wrap-anywhere">Search everything for “<bdi>{typed}</bdi>”<span className="sr-only"> ({everywhere[role]})</span></span>
         </button>
@@ -189,17 +172,18 @@ export function PanelSidebar({ direction, page, role, makes, theme, onToggleThem
     </SidebarContent>
     <SidebarFooter className="gap-1 border-t border-sidebar-border px-3 py-3">
       {session && <SidebarHostContact contact={hostContact} />}
-      {session && menu.account && <Link to={menu.account.path} onClick={closeMobile} data-testid={menu.account.testId} aria-current={page?.id === "account" ? "page" : undefined}
-        className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-xs text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent">
-        <UserRound className="size-4 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
-        <span className="min-w-0 flex-1 wrap-anywhere" data-testid="signed-in-as">{session.view_as ? <>Viewing as <strong className="font-medium" translate="no">{session.view_as}</strong></> : session.username ? <>Signed in as <strong className="font-medium" translate="no">{session.username}</strong></> : "Signed in with the access key"}</span>
-        <span className="text-sidebar-muted-foreground">Account</span>
-      </Link>}
-      <div className="flex items-center justify-between gap-2">
-        <Button variant="ghost" className="justify-start gap-2 px-2 text-xs text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" onClick={onToggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}>
-          {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}{theme === "light" ? "Dark theme" : "Light theme"}
+      <div className="flex items-center gap-1">
+        {session && menu.account && <Link to={menu.account.path} onClick={closeMobile} data-testid={menu.account.testId} aria-current={page?.id === "account" ? "page" : undefined} title="Your account"
+          className="flex min-w-0 flex-1 flex-col rounded-lg px-2 py-1 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent">
+          <span className="truncate" data-testid="signed-in-as">{session.view_as
+            ? <><span className="sr-only">Viewing as </span><strong className="font-medium" translate="no">{session.view_as}</strong></>
+            : session.username ? <><span className="sr-only">Signed in as </span><strong className="font-medium" translate="no">{session.username}</strong></> : "Access key"}</span>
+          <span className="truncate text-xs text-sidebar-muted-foreground" data-testid="role-chip" data-role={role} title={roleScope[role]}>{roleLabel[role]}<span className="sr-only">. Open your account</span></span>
+        </Link>}
+        <Button variant="ghost" size="icon" className={cn("ms-auto", footButton)} onClick={onToggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`} title={theme === "light" ? "Dark theme" : "Light theme"}>
+          {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
         </Button>
-        {session && <Button variant="ghost" size="sm" className="px-2 text-xs text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" onClick={onSignOut}><LogOut className="rtl:-scale-x-100" aria-hidden="true" />Sign out</Button>}
+        {session && <Button variant="ghost" size="icon" className={footButton} onClick={onSignOut} aria-label="Sign out" title="Sign out"><LogOut className="rtl:-scale-x-100" aria-hidden="true" /></Button>}
       </div>
     </SidebarFooter>
   </Sidebar>;

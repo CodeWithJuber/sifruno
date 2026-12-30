@@ -146,7 +146,7 @@ function forgetDraft() {
 // ---- Form -------------------------------------------------------------------
 
 const labels: Record<FormField, string> = {
-  domain: "Domain", title: "Site title", php_version: "PHP version", quota_mib: "Disk limit (MiB)",
+  domain: "Domain", title: "Site title", php_version: "PHP version", quota_mib: "Disk limit (MB)",
   admin_user: "Username", admin_email: "Email address", admin_password: "Password",
   database_password: "Database password", plan: "Plan", customer: "Customer",
 };
@@ -502,7 +502,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
             {maker?.unread && <ProblemAlert problem={maker.unread.problem} onRetry={maker.unread.retry} retrying={maker.unread.retrying} testId="for-customer-unread" />}
             {!maker && !values.plan && <Field data-invalid={errors.quota_mib ? true : undefined}>
               <FieldLabel htmlFor={fieldId("quota_mib")}>{labels.quota_mib}</FieldLabel>
-              <Hint name="quota_mib">{leastQuota} to {maxQuotaMiB} MiB. Leave blank for {leastQuota} MiB ({leastQuota / 1024} GiB).</Hint>
+              <Hint name="quota_mib">{leastQuota} to {maxQuotaMiB} MB. Leave blank for {leastQuota} MB ({leastQuota / 1024} GB).</Hint>
               <Input {...bind("quota_mib")} className="tabular-nums user-invalid:border-destructive" type="text" inputMode="numeric" autoComplete="off" placeholder={String(leastQuota)}
                 value={values.quota_mib} onChange={(e) => change("quota_mib", e.target.value)} />
               <FieldProblem name="quota_mib" message={errors.quota_mib} />

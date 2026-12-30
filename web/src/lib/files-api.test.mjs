@@ -43,8 +43,8 @@ test("sizes, modes and dates read plainly", () => {
   const point = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(1.5);
   assert.equal(api.sizeLabel(0), "0\u00a0B");
   assert.equal(api.sizeLabel(1), "1\u00a0B");
-  assert.equal(api.sizeLabel(1536), `${point}\u00a0KiB`);
-  assert.equal(api.sizeLabel(64 << 20), "64\u00a0MiB");
+  assert.equal(api.sizeLabel(1536), `${point}\u00a0KB`);
+  assert.equal(api.sizeLabel(64 << 20), "64\u00a0MB");
   assert.equal(api.modeLabel("0644"), "rw-r--r--");
   assert.equal(api.modeLabel("0750"), "rwxr-x---");
   const p = api.permissionsOf("0640");

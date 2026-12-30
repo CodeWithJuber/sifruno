@@ -49,23 +49,23 @@ export function DiskSection({ site, onChanged, onReload, announcer }: LimitsSect
     if (busy || error || reloadable) return;
     await change.run("disk", "The disk limit was not increased.", () => increaseDisk(site, value), next => {
       onChanged(next);
-      return `The disk limit for ${next.domain} increased to ${next.quota_mib} MiB.`;
+      return `The disk limit for ${next.domain} increased to ${next.quota_mib} MB.`;
     });
   };
 
   return <section className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-disk">
     <div className="flex flex-col gap-1">
       <h3 id={`${ids}-heading`}>Disk space</h3>
-      <p className="text-sm text-muted-foreground">Current limit: {site.quota_mib} MiB. You can increase this limit here. Only a plan with a smaller disk limit lowers it.</p>
+      <p className="text-sm text-muted-foreground">Current limit: {site.quota_mib} MB. You can increase this limit here. Only a plan with a smaller disk limit lowers it.</p>
     </div>
     <form onSubmit={save} className="flex flex-col gap-3">
       <Field className="max-w-sm">
-        <FieldLabel htmlFor={ids}>New total limit (MiB)</FieldLabel>
+        <FieldLabel htmlFor={ids}>New total limit (MB)</FieldLabel>
         <Input id={ids} inputMode="numeric" required value={value} disabled={busy || reloadable}
           aria-invalid={Boolean(value && error)} aria-describedby={`${ids}-help`}
           onChange={event => { setValue(event.target.value); change.reset(); }} />
         {value && error ? <FieldError id={`${ids}-help`}>{error}</FieldError>
-          : <FieldDescription id={`${ids}-help`}>1024 MiB = 1 GiB. Maximum: {maxDiskMiB} MiB.</FieldDescription>}
+          : <FieldDescription id={`${ids}-help`}>1024 MB = 1 GB. Maximum: {maxDiskMiB} MB.</FieldDescription>}
       </Field>
       <Button type="submit" className="w-fit" disabled={busy || Boolean(error) || reloadable}>{busy ? "Increasing…" : "Increase disk limit"}</Button>
     </form>

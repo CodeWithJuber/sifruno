@@ -48,8 +48,8 @@ export function SizeField({ id, label, value, unit, onChange, hint, error }: {
       <Input id={id} value={value} inputMode="decimal" autoComplete="off" className="w-28" aria-describedby={hint ? `${id}-hint` : undefined} aria-invalid={error ? true : undefined}
         onChange={(e) => onChange(e.target.value, unit)} data-testid={id} />
       <NativeSelect aria-label={`Unit of the ${label.toLowerCase()}`} value={unit} onChange={(e) => onChange(value, e.target.value as SizeUnit)} data-testid={`${id}-unit`}>
-        <NativeSelectOption value="MiB">MiB</NativeSelectOption>
-        <NativeSelectOption value="GiB">GiB</NativeSelectOption>
+        <NativeSelectOption value="MB">MB</NativeSelectOption>
+        <NativeSelectOption value="GB">GB</NativeSelectOption>
       </NativeSelect>
     </div>
     {hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}

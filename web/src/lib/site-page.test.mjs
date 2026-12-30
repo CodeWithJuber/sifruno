@@ -115,7 +115,7 @@ test("a healthy site passes every line, in a fixed order", () => {
   assert.match(line(lines, "serving").detail, /set to serve/, "worded from the state, not a fetch");
   assert.match(line(lines, "https").detail, /^Valid until /);
   assert.equal(line(lines, "php").detail, "PHP 8.3, installed on this server.");
-  assert.equal(line(lines, "disk").detail, "2\u00a0GiB of 10\u00a0GiB (20%).");
+  assert.equal(line(lines, "disk").detail, "2\u00a0GB of 10\u00a0GB (20%).");
 });
 
 test("reads still running say Checking, and failed reads say unknown", () => {
@@ -477,12 +477,12 @@ test("PHP: a version not installed on the server is a problem; unreported is unk
 
 test("disk: no limit is fine, it warns from 80%, and full is a problem with a way to Files", () => {
   const disk = (u) => line(page.healthChecklist(site(), { data: u, failed: false }, ok, now), "disk");
-  assert.deepEqual([disk(usage(5 * gib, 0)).state, disk(usage(5 * gib, 0)).detail], ["ok", "5\u00a0GiB used. No disk limit is set."]);
+  assert.deepEqual([disk(usage(5 * gib, 0)).state, disk(usage(5 * gib, 0)).detail], ["ok", "5\u00a0GB used. No disk limit is set."]);
   assert.equal(disk(usage(7.9 * gib, 10 * gib)).state, "ok", "79% does not warn yet");
   assert.equal(disk(usage(7.9 * gib, 10 * gib)).fix, undefined);
   const near = disk(usage(8 * gib, 10 * gib));
   assert.deepEqual([near.state, near.fix], ["attention", "files"], "80% warns");
-  assert.equal(near.detail, "8\u00a0GiB of 10\u00a0GiB (80%). Getting full: when it is full, new files cannot be written. Delete files you do not need in Files.");
+  assert.equal(near.detail, "8\u00a0GB of 10\u00a0GB (80%). Getting full: when it is full, new files cannot be written. Delete files you do not need in Files.");
   assert.match(disk(usage(9.2 * gib, 10 * gib)).detail, /\(92%\)\. Almost full: /);
   assert.deepEqual([disk(usage(9.2 * gib, 10 * gib)).state, disk(usage(9.2 * gib, 10 * gib)).fix], ["attention", "files"]);
   assert.deepEqual([disk(usage(10 * gib, 10 * gib)).state, disk(usage(10 * gib, 10 * gib)).fix], ["problem", "files"]);
@@ -723,7 +723,7 @@ test("recent activity says which .htaccess access rules apply, and why others do
   const notes = [
     { file: "public_html/odd/.htaccess", line: 2, directive: "Frobnicate on", reason: "a directive this panel does not know" },
     { file: "public_html/odd/.htaccess", line: 5, directive: "Frobnicate off", reason: "a directive this panel does not know" },
-    { file: "public_html/big/.htaccess", line: 0, directive: "", reason: "the file larger than 1 MiB" },
+    { file: "public_html/big/.htaccess", line: 0, directive: "", reason: "the file larger than 1 MB" },
     { file: "", line: 0, directive: "", reason: "more files or folders than the check reads" },
     { file: "public_html/c/.htaccess", line: 1, directive: "", reason: "x" },
   ];
@@ -731,6 +731,6 @@ test("recent activity says which .htaccess access rules apply, and why others do
   const problem = items.find((i) => i.id === "access-not-applied");
   assert.equal(problem.ok, false);
   assert.equal(problem.title, "Some .htaccess access rules are not applied");
-  assert.equal(problem.detail, "public_html/odd/.htaccess, line 2: a directive this panel does not know. public_html/big/.htaccess: the file larger than 1 MiB. Part of the website was not checked: more files or folders than the check reads. And 1 more. The web server ignores these rules, as it did before. Change or remove what is named; the panel checks the website again after each .htaccess change.");
+  assert.equal(problem.detail, "public_html/odd/.htaccess, line 2: a directive this panel does not know. public_html/big/.htaccess: the file larger than 1 MB. Part of the website was not checked: more files or folders than the check reads. And 1 more. The web server ignores these rules, as it did before. Change or remove what is named; the panel checks the website again after each .htaccess change.");
   assert.equal(items.find((i) => i.id === "access").title, "Applied the access rules of 1 .htaccess file");
 });

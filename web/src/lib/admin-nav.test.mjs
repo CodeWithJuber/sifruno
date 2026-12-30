@@ -54,7 +54,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
     ["", [["Home"]]],
     ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers", "› Plans"]]],
     ["Server", [["Backups"], ["Health"]]],
-    ["This panel", [["Security", "› Admins", "› API tokens"], ["Settings"], ["Updates"]]],
+    ["This panel", [["Security", "› Admins", "› API tokens"], ["Settings"], ["Updates"], ["Activity"]]],
   ]);
   // Admins and API tokens are reached from Security in the menu, light
   // themselves there, and are found by the filter under Security.
@@ -70,7 +70,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   for (const section of adminMenu("").sections) for (const entry of section.entries) assert.notEqual(entry.page.label, section.label, entry.page.id);
   // A customer's menu has neither job.
   assert.deepEqual(pages.sidebarActions(pages.pageById("security"), "customer"), []);
-  assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
+  assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   // A customer's menu stays short, with no heading and no jobs under Websites.
   assert.deepEqual(shape(customerMenu("")), [["", [["Home"], ["Websites"], ["Files"], ["Email"]]]]);
 });
@@ -178,17 +178,17 @@ test("a tool is left out where it has no place or the login may not open it", ()
   assert.deepEqual(palette.toolCommands([], customerAccess).map((c) => c.id), ["tool-account"]);
 });
 
-// A customer reads its own line under a page's heading: its websites, not
-// every website on the server, and on Account where it is signed in. An
-// admin's line is unchanged; a page without a customer's line gives both the
-// same.
-test("a customer reads its own line under Websites and Account", () => {
+// The line under a page's heading says something its name does not, or is
+// left out. A customer never reads that the page has every website on the
+// server; a page without a customer's own line gives both the same.
+test("a page's line adds to its name, and a customer's is about its own websites", () => {
   const line = (id, role) => pages.pageSubtitle(pages.pageById(id), role);
-  assert.equal(line("websites", "admin"), "The websites on this server.");
-  assert.equal(line("websites", "customer"), "Your websites on this server.");
-  assert.equal(line("account", "admin"), "Your password, authenticator app and passkeys.");
-  assert.equal(line("account", "customer"), "Your password, authenticator app, passkeys and where you are signed in.");
-  assert.equal(line("files", "customer"), line("files", "admin"));
+  for (const id of ["websites", "files", "new-website", "account", "email", "updates", "activity", "settings"]) {
+    assert.equal(line(id, "admin"), "", id);
+    assert.equal(line(id, "customer"), "", id);
+  }
+  assert.match(line("customers", "admin"), /the websites it can manage/);
+  assert.match(line("customers", "reseller"), /your websites/);
   for (const page of pages.pages.filter(pages.customerPage)) {
     assert.doesNotMatch(line(page.id, "customer"), /\bthe (WordPress and PHP )?websites on this server\b/i, page.id);
   }

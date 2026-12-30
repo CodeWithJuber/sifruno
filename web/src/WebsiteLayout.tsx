@@ -1,7 +1,7 @@
 import { createContext, Suspense, useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, ChevronDown, CircleAlert, Eye, LoaderCircle, Mail } from "lucide-react";
+import { ChevronDown, CircleAlert, Eye, LoaderCircle, Mail } from "lucide-react";
 import { CopyButton } from "@/BackupParts";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -100,7 +100,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   const deletedRef = useRef<HTMLHeadingElement>(null);
   const domain = w.site?.domain;
 
-  // The top bar's breadcrumb names the website: Websites › its Main domain ›
+  // The breadcrumb names the website: Websites › its Main domain ›
   // the section, the domain linking to the website's Overview.
   useEffect(() => {
     if (!domain || w.deleted) return;
@@ -135,12 +135,10 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
     document.title = `${w.deleted.domain} deleted · Websites · Sifruno`;
   }, [w.deleted]);
 
-  const back = <Link to="/websites" className={linkButton("ghost", "w-fit -ms-3", "sm")} data-testid="back-to-websites"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />All websites</Link>;
   // Keyed, so the same region stays in the page from one view to the next.
   const announcer = <div key="announcer" aria-live="polite" className="sr-only" data-testid="website-announcer">{w.announcement}</div>;
 
   if (w.deleted) return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="website-deleted">
-    {back}
     <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`}>
       <h1 ref={deletedRef} tabIndex={-1} className="wrap-anywhere outline-none">{w.deleted.domain} was deleted</h1>
       <div className="text-sm text-foreground" data-testid="website-deleted-summary">{deletedSummary(w.deleted)}</div>
@@ -151,7 +149,6 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   </div>;
 
   if (!w.site) return <div className="flex w-full max-w-3xl flex-col gap-4">
-    {back}
     {w.problem
       ? <><h1 className="sr-only">Website</h1><ProblemAlert problem={w.problem} onRetry={w.problem.status === 404 ? undefined : w.retry} testId="websites-problem" /></>
       : w.loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><h1 className="sr-only">Loading the website</h1><Skeleton className="h-8 w-1/2" /><Skeleton className="h-6 w-3/4" /></div>}
@@ -163,8 +160,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   const website: Website = { site, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, patch: w.patch, reload: w.retry, reloadUsage: w.retryUsage, reloadBackups: w.retryBackups, announcer: w.announcer, onDeleted: w.onDeleted };
 
   return <WebsiteContext.Provider value={website}>
-    <div className="flex w-full max-w-5xl min-w-0 flex-col gap-4" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
-      {back}
+    <div className="flex w-full max-w-5xl min-w-0 flex-col gap-6" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
       {w.problem && <ProblemAlert problem={{ ...w.problem, next: `${w.problem.next} What is shown is from the last successful read.` }} onRetry={w.retry} testId="websites-problem" />}
       <WebsiteHeader site={site} facts={w.facts} usage={w.usage} customers={w.customers} headingRef={headingRef}
         switcher={<WebsiteSwitcher accountId={site.account_id} tab={tab} siteActions={siteActionsFor(viewer.can)} />} />
@@ -177,12 +173,12 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   </WebsiteContext.Provider>;
 }
 
-// The website as an object: its name, its lights and the way to open it. The
-// one rich block on the page; each section below has its own action.
+// The website as an object: its name, its lights and the way to open it, on
+// the page itself, so the sections below are the only boxes.
 // switcher: "Switch website", beside the name, to the same tab of another.
 function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: { site: WebsiteDetail; facts: Fact[]; usage?: WebsiteUsage; customers?: WebsiteCustomers; headingRef: Ref<HTMLHeadingElement>; switcher?: ReactNode }) {
   const partly = site.state === "partly_deleted";
-  return <header className={`${panel} flex flex-col gap-4 p-4 md:p-5`} data-testid="website-header">
+  return <header className="flex flex-col gap-4" data-testid="website-header">
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <h1 ref={headingRef} tabIndex={-1} className="min-w-0 wrap-anywhere outline-none" data-testid="website-domain">{site.domain}</h1>
@@ -202,7 +198,7 @@ function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: 
       </div>)}
       {!partly && <div className="flex min-w-0 flex-col gap-1">
         <dt className="text-xs text-muted-foreground">PHP</dt>
-        <dd className="font-mono tabular-nums text-foreground" data-testid="site-header-php">{site.php_version || "—"}</dd>
+        <dd className="tabular-nums text-foreground" data-testid="site-header-php">{site.php_version || "—"}</dd>
       </div>}
       {!partly && <div className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1">
         <dt className="text-xs text-muted-foreground" id="header-disk">Disk</dt>
@@ -257,7 +253,7 @@ function CustomerLine({ customers, site }: { customers: WebsiteCustomers; site: 
 }
 
 // The sections: a row of tabs where they fit, else one "Section" button that
-// opens the list. Never sticky, so it does not stack under the shell's bar.
+// opens the list. Never sticky, so it does not stack under a phone's bar.
 // After a delete: where the website's backups are. No website
 // lists them any more, so an admin whose server has backup storage is told
 // that they stay there and how to bring one back, with the storage's own words under Technical details. Read
@@ -463,7 +459,7 @@ function DetailsSection() {
       <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
       <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
         <dt className={fact}>Resource limits</dt>
-        <dd className={`${value} tabular-nums`} data-testid="website-limits">{site.limits ? `${formatNumber(site.limits.processes)} processes, ${formatNumber(site.limits.memory_mib)} MiB of memory, ${formatNumber(site.limits.cpu_percent)}% CPU (100% is one CPU)${site.limits.io_mib_per_second !== undefined && site.limits.iops !== undefined ? `, ${formatNumber(site.limits.io_mib_per_second)} MiB and ${formatNumber(site.limits.iops)} disk operations a second for reads and again for writes` : ""}` : "Not reported"}</dd>
+        <dd className={`${value} tabular-nums`} data-testid="website-limits">{site.limits ? `${formatNumber(site.limits.processes)} processes, ${formatNumber(site.limits.memory_mib)} MB of memory, ${formatNumber(site.limits.cpu_percent)}% CPU (100% is one CPU)${site.limits.io_mib_per_second !== undefined && site.limits.iops !== undefined ? `, ${formatNumber(site.limits.io_mib_per_second)} MB and ${formatNumber(site.limits.iops)} disk operations a second for reads and again for writes` : ""}` : "Not reported"}</dd>
         {usage && <>
           <dt className={fact}>Disk</dt>
           <dd className={`${value} tabular-nums`} data-testid="website-disk-raw">{formatNumber(usage.disk_used_bytes)} bytes used{usage.disk_limit_bytes > 0 ? ` of ${formatNumber(usage.disk_limit_bytes)}` : ", no limit set"}</dd>
@@ -511,7 +507,7 @@ export function WebsiteSettingsTab() {
   const ids = useId();
   return <TabBody testId="site-settings">
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Settings</h2>
-    {increased === site && <p className="text-sm text-success">Disk limit increased to {site.quota_mib} MiB.</p>}
+    {increased === site && <p className="text-sm text-success">Disk limit increased to {site.quota_mib} MB.</p>}
     {!viewer.restricted && viewer.can("POST /api/v1/websites/sites/{account_id}/disk") && canIncreaseDisk(site) &&
       <DiskSection key={`${site.account_id}-${site.revision}`} site={site} announcer={announcer}
         onChanged={next => { if (replace(next)) { setIncreased(next); reloadUsage(); } }} onReload={() => { reload(); reloadUsage(); }} />}

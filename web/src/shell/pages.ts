@@ -65,9 +65,9 @@ export const menuGroups: readonly { id: MenuGroupId; label: string }[] = [
 // The order here is the sidebar's order.
 export const pages: readonly Page[] = [
   { id: "home", path: "/", label: "Home", title: "Home", subtitle: "", icon: Home, testId: "nav-overview", menu: "main", needs: websitesRead },
-  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "The websites on this server.", customerSubtitle: "Your websites on this server.", icon: Globe, testId: "nav-websites", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
-  { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "View and edit your website's files.", icon: Folder, testId: "nav-files", menu: "main", group: "hosting", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
-  { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "Create a WordPress, PHP or app website on this server.", customerSubtitle: "Create a WordPress, PHP or app website, for yourself or for one of your customers.", icon: Plus, testId: "nav-new-website", parent: "websites", keywords: "create add site wordpress php app joomla nextcloud" },
+  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "", icon: Globe, testId: "nav-websites", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
+  { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "", icon: Folder, testId: "nav-files", menu: "main", group: "hosting", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
+  { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "", icon: Plus, testId: "nav-new-website", parent: "websites", keywords: "create add site wordpress php app joomla nextcloud" },
   // The job's own heading says where it stands (creating, ready, failed), so
   // the page's title stays true in every state.
   { id: "website-job", path: "/websites/jobs/$jobId", label: "New website", title: "New website", subtitle: "", icon: ListChecks, testId: "nav-website-job", parent: "websites", pattern: /^\/websites\/jobs\/[^/]+$/ },
@@ -85,15 +85,15 @@ export const pages: readonly Page[] = [
   // A shell as the website's user: an admin's own (customerPage leaves it out).
   { id: "site-terminal", path: "/websites/sites/$accountId/terminal", label: "Terminal", title: "", subtitle: "", icon: SquareTerminal, testId: "nav-site-terminal", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/terminal$/ },
   { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
-  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "The customers you host, and the websites each one can manage.", customerSubtitle: "The customers you gave a login, and which of your websites each one can manage.", icon: Users, testId: "nav-customers", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
+  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "Each login, and the websites it can manage.", customerSubtitle: "Each login you gave, and which of your websites it can manage.", icon: Users, testId: "nav-customers", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
   // The host's named plans, under Customers (Plans.tsx): admins only.
-  { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "The limits you give websites under one name, such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
+  { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "Limits for websites under one name, such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
   // Email: a website's mailboxes where the server hosts email, and where it
   // does not, what the panel does and where a customer's email lives. Admins and customers both, each with its own
   // view (Email.tsx); only a customer's menu lists it (docs/ux-workflows.md
   // plans it there), and an admin reaches it from Settings, Other settings,
   // and from search. It reads the host's contact to say who to ask.
-  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "Where email lives, and what this panel does for it.", icon: Mail, testId: "nav-email", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: ["GET /api/v1/host-contact", ...websitesRead, "GET /api/v1/websites/sites/{account_id}/email"] },
+  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "", icon: Mail, testId: "nav-email", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: ["GET /api/v1/host-contact", ...websitesRead, "GET /api/v1/websites/sites/{account_id}/email"] },
   // Backup storage is the job "Backups"; its address stays under /server.
   { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
   // The server's health: its readings, services, storage and network. Its
@@ -106,14 +106,14 @@ export const pages: readonly Page[] = [
   { id: "network", path: "/server/network", label: "Network", title: "Server health", subtitle: "", icon: Network, testId: "nav-network", parent: "server", keywords: "traffic bandwidth" },
   // An admin's other Sifruno servers. The sidebar lists it once there is one
   // (sidebarMenu); before that it is reached from Settings and from search.
-  { id: "servers", path: "/servers", label: "Servers", title: "Servers", subtitle: "This server and your other Sifruno servers, to look at.", icon: Network, testId: "nav-servers", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
+  { id: "servers", path: "/servers", label: "Servers", title: "Servers", subtitle: "Your other Sifruno servers, to look at. Nothing is changed on them from here.", icon: Network, testId: "nav-servers", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
   { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", menu: "main", group: "panel", keywords: "sessions sign out passkeys" },
   { id: "admins", path: "/security/admins", label: "Admins", title: "Admins", subtitle: "Who can do everything on this server.", icon: ShieldUser, testId: "nav-admins", parent: "security", keywords: "add another admin administrator team invite staff second reset remove" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", parent: "security", keywords: "whmcs billing api key" },
   { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", menu: "main", group: "panel", keywords: "ai spending budget limit" },
   // Updating Sifruno itself: admins only (the server refuses customers).
-  { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "Which Sifruno this server runs, and the latest release.", icon: CircleArrowUp, testId: "nav-updates", menu: "main", group: "panel", keywords: "update upgrade version release new sifruno" },
-  { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "Who changed what on this panel, who signed in, and when.", icon: History, testId: "nav-trail", menu: "more", keywords: "audit log who changed signed in sign-ins logins ip address history changes recovery checkpoints" },
+  { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "", icon: CircleArrowUp, testId: "nav-updates", menu: "main", group: "panel", keywords: "update upgrade version release new sifruno" },
+  { id: "activity", path: "/activity", label: "Activity", title: "Activity", subtitle: "", icon: History, testId: "nav-trail", menu: "main", group: "panel", keywords: "audit log who changed signed in sign-ins logins ip address history changes recovery checkpoints" },
   // The older hosting-accounts screen; it keeps the nav id the QA scripts click.
   { id: "hosting-accounts", path: "/customers/accounts", label: "Hosting accounts", title: "Hosting accounts", subtitle: "Linux accounts on this server and their home folders.", icon: Users, testId: "nav-accounts", menu: "more" },
   { id: "static-sites", path: "/websites/static", label: "Static sites (old)", title: "Static sites (old)", subtitle: "Websites made with the old static-file model.", icon: Globe, testId: "nav-static-sites", menu: "more" },
@@ -123,7 +123,7 @@ export const pages: readonly Page[] = [
   { id: "backups", path: "/websites/backups", label: "Static site backups (old)", title: "Static site backups (old)", subtitle: "ZIP backups of the websites made with the old static-file model.", icon: Archive, testId: "nav-backups", menu: "more" },
   // The signed-in person's own login: its password and authenticator app,
   // and for a customer the websites it manages. Admins and customers both.
-  { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "Your password, authenticator app and passkeys.", customerSubtitle: "Your password, authenticator app, passkeys and where you are signed in.", icon: UserRound, testId: "nav-account", menu: "account", keywords: "password authenticator passkey profile", needs: ["GET /api/v1/session", ...websitesRead] },
+  { id: "account", path: "/account", label: "Account", title: "Account", subtitle: "", icon: UserRound, testId: "nav-account", menu: "account", keywords: "password authenticator passkey profile", needs: ["GET /api/v1/session", ...websitesRead] },
   // Where a customer lands from its setup link. It needs no session.
   { id: "setup", path: "/setup", label: "Set up your login", title: "Set up your login", subtitle: "Choose a password and connect an authenticator app.", icon: ShieldCheck, testId: "nav-setup", pattern: /^\/setup$/ },
   // Where the hosting control panel sends a customer; the one-time link is in the #.

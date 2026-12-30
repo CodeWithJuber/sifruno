@@ -238,7 +238,7 @@ test("a delete that suspended the website first says so before what it removed",
   }
 });
 
-test("disk increases require an active website with a positive existing quota and a larger whole MiB total", async () => {
+test("disk increases require an active website with a positive existing quota and a larger whole MB total", async () => {
   assert.equal(api.parseWebsiteDetail(detail({ quota_mib: 0 })).quota_mib, 0);
   const current = api.parseWebsiteDetail(detail({ quota_mib: 1024 }));
   assert.equal(current.quota_mib, 1024);

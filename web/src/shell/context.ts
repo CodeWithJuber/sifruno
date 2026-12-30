@@ -7,7 +7,7 @@ import type { PageId } from "@/shell/pages";
 
 export interface SiteHandoff { requestId: number; siteId: string; siteName: string; restore?: RestoreHandoff }
 
-// A page's own step in the top bar's breadcrumb, between its parent and its
+// A page's own step in the breadcrumb, between its parent and its
 // name: a website's tabs read "Websites › example.com › Domains and SSL".
 // label is a name, such as a domain, so it is never translated; to is the
 // address it links to.
@@ -23,11 +23,14 @@ export interface Shell {
   range: string;
   setRange: (value: string) => void;
   // Pages with their own data report it here for the refresh button and the
-  // top bar's "checked" light.
+  // "checked" time beside it.
   setPageResource: (id: PageId, value: Resource<unknown>) => void;
   // A page sets its breadcrumb step once it knows the name, and clears it
   // (undefined) when it goes away.
   setCrumb: (crumb: Crumb | undefined) => void;
+  // Where a page's own buttons go: the end of its heading's row
+  // (components/page-actions.tsx). Null until the row is on the page.
+  actionsSlot: HTMLElement | null;
   // Who is signed in. restricted: a customer's session, or an admin's while
   // it views the panel as a customer (viewAs). can: whether the viewer may
   // use an API route, named as the server's customer table names it; the

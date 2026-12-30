@@ -139,7 +139,7 @@ function transferMessage(status: number): string {
   if (status === 403) return message(403);
   if (status === 404) return message(404);
   if (status === 409) return message(409);
-  if (status === 413) return "The ZIP archive exceeds the 34 MiB transfer limit.";
+  if (status === 413) return "The ZIP archive exceeds the 34 MB transfer limit.";
   if (status === 422) return "This is not a valid static site ZIP made by Sifruno, or the values it holds are not valid.";
   if (status === 503) return message(503);
   return `The local transfer returned HTTP ${status}. No successful result was confirmed.`;
@@ -168,7 +168,7 @@ export async function readBoundedJson(response: Response, limit: number): Promis
     expectedLength = Number(lengthHeader);
     if (!Number.isSafeInteger(expectedLength) || expectedLength > limit) {
       await body.cancel().catch(() => undefined);
-      throw new SiteApiError(0, "invalid_response", "The import response exceeds the 16 KiB response limit.");
+      throw new SiteApiError(0, "invalid_response", "The import response exceeds the 16 KB response limit.");
     }
   }
   const reader = body.getReader();
@@ -181,7 +181,7 @@ export async function readBoundedJson(response: Response, limit: number): Promis
     size += value.byteLength;
     if (size > limit) {
       await reader.cancel().catch(() => undefined);
-      throw new SiteApiError(0, "invalid_response", "The import response exceeds the 16 KiB response limit.");
+      throw new SiteApiError(0, "invalid_response", "The import response exceeds the 16 KB response limit.");
     }
     chunks.push(value);
   }
@@ -221,7 +221,7 @@ export async function downloadSiteBackup(siteId: string, backupId: string, expec
       expectedLength = Number(lengthHeader);
       if (!Number.isSafeInteger(expectedLength) || expectedLength <= 0 || expectedLength > maxTransferArchive) {
         await body.cancel().catch(() => undefined);
-        throw new SiteApiError(0, "invalid_response", "The ZIP download exceeds the 34 MiB transfer limit.");
+        throw new SiteApiError(0, "invalid_response", "The ZIP download exceeds the 34 MB transfer limit.");
       }
     }
     const reader = body.getReader();
@@ -234,7 +234,7 @@ export async function downloadSiteBackup(siteId: string, backupId: string, expec
       size += value.byteLength;
       if (size > maxTransferArchive) {
         await reader.cancel().catch(() => undefined);
-        throw new SiteApiError(0, "invalid_response", "The ZIP download exceeds the 34 MiB transfer limit.");
+        throw new SiteApiError(0, "invalid_response", "The ZIP download exceeds the 34 MB transfer limit.");
       }
       chunks.push(value);
     }
@@ -313,7 +313,7 @@ export async function importSiteArchive(input: { name: string; domain: string; a
     throw new SiteApiError(422, "invalid_request", "Check the website name and domain, and that you are signed in, before importing.");
   }
   if (!input.archive || input.archive.size === 0 || input.archive.size > maxTransferArchive) {
-    throw new SiteApiError(413, "invalid_request", "Choose a nonempty ZIP archive up to 34 MiB.");
+    throw new SiteApiError(413, "invalid_request", "Choose a nonempty ZIP archive up to 34 MB.");
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60000);
@@ -348,7 +348,7 @@ export function replaceSiteFile(input: SiteByteInput & { expectedSHA256: string 
 }
 async function writeSiteFileBytes(input: SiteByteInput, expectedSHA256?: string): Promise<Site> {
   if (!id(input.siteId) || !path(input.path) || !count(input.expectedRevision) || input.expectedRevision < 1 || !input.csrf) throw new SiteApiError(422, "invalid_request", "Check the destination and website revision before uploading.");
-  if (input.file.size > 2 * 1024 * 1024) throw new SiteApiError(413, "invalid_request", "Choose one static file up to 2 MiB.");
+  if (input.file.size > 2 * 1024 * 1024) throw new SiteApiError(413, "invalid_request", "Choose one static file up to 2 MB.");
   const raw = new Uint8Array(await input.file.arrayBuffer());
   if (!input.isLive()) throw new SiteApiError(401, "session_changed", "Your session changed before the upload. Sign in and review the destination again.");
   if (raw.length !== input.file.size || raw.length > 2 * 1024 * 1024) throw new SiteApiError(413, "invalid_request", "The local file exceeded its expected size.");
@@ -360,7 +360,7 @@ async function writeSiteFileBytes(input: SiteByteInput, expectedSHA256?: string)
     return site;
   } catch (error) {
     if (error instanceof SiteApiError && error.status === 409) throw new SiteApiError(409, error.code, expectedSHA256 === undefined ? "The destination already exists or the website revision changed. Your selected file and path are kept; refresh file records and review them before confirming again." : "The saved file or website revision changed. Your selected replacement is kept; refresh records and explicitly review the latest target before confirming again.");
-    if (error instanceof SiteApiError && error.status === 413) throw new SiteApiError(413, error.code, "The upload exceeds the request or 2 MiB file limit.");
+    if (error instanceof SiteApiError && error.status === 413) throw new SiteApiError(413, error.code, "The upload exceeds the request or 2 MB file limit.");
     throw error;
   }
 }

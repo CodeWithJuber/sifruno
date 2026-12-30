@@ -676,7 +676,7 @@ export function canIncreaseDisk(site: WebsiteDetail): site is WebsiteDetail & { 
 export function diskProblem(site: WebsiteDetail, value: string): string | undefined {
   if (!canIncreaseDisk(site)) return "This website has no disk limit that can be increased.";
   if (!/^\d+$/.test(value) || Number(value) <= site.quota_mib || Number(value) > maxDiskMiB)
-    return `Enter a whole number greater than ${site.quota_mib} and at most ${maxDiskMiB} MiB.`;
+    return `Enter a whole number greater than ${site.quota_mib} and at most ${maxDiskMiB} MB.`;
 }
 
 export async function increaseDisk(site: WebsiteDetail, value: string): Promise<WebsiteDetail> {

@@ -143,8 +143,9 @@
   :root { color-scheme: light; }
   :root.dark { color-scheme: dark; }
   /* scroll-padding-top keeps a control reached with Tab, or a #target,
-     clear of the sticky top bar (56px) with 16px to spare. */
+     clear of a phone's sticky top bar (56px) with 16px to spare. */
   html { min-width: 320px; font-family: var(--font-sans); scroll-padding-top: 4.5rem; }
+  @media (width >= 48rem) { html { scroll-padding-top: 1.5rem; } }
   body {
     background: var(--background); color: var(--foreground);
     font-size: var(--text-sm); line-height: calc(1.25 / 0.875);

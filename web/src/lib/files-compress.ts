@@ -59,13 +59,13 @@ export function tickedList(entries: readonly FileEntry[], max: number, format: (
 export function tickedProblem(entries: readonly FileEntry[], format: (n: number) => string = String): string | undefined {
   if (entries.length > maxCompressNames) return `${format(entries.length)} are ticked, more than the ${format(maxCompressNames)} one compress takes. Compress the folder that holds them instead, from its menu, or tick fewer.`;
   const bytes = entries.reduce((sum, entry) => sum + new TextEncoder().encode(entry.name).length, 0);
-  if (bytes > maxCompressNameBytes) return "The ticked names are too long together: one compress takes 32 KiB of names. Compress the folder that holds them instead, from its menu, or tick fewer.";
+  if (bytes > maxCompressNameBytes) return "The ticked names are too long together: one compress takes 32 KB of names. Compress the folder that holds them instead, from its menu, or tick fewer.";
   return undefined;
 }
 
 // What the dialog says before anything is sent.
 export const compressRules = "Links, devices, pipes and sockets are left out. Links are never followed. Only the website’s user can read the .zip (0600). If compression fails, no .zip is made.";
-export const extractWarning = "Files cannot extract an empty ZIP, a file over 1 GiB, or a ZIP that expands to more than 16 MiB and more than 200 times its size. For large or highly compressed archives, use SFTP to download and extract them locally.";
+export const extractWarning = "Files cannot extract an empty ZIP, a file over 1 GB, or a ZIP that expands to more than 16 MB and more than 200 times its size. For large or highly compressed archives, use SFTP to download and extract them locally.";
 
 function externalExtraction(result: CompressResult) {
   return (result.files === 1 && result.bytes > 2 ** 30) ||
@@ -98,6 +98,6 @@ export function compressSummary(r: CompressResult, format: (n: number) => string
   if (r.locked > 0) parts.push(`${lsnsFolder} was left out: it is locked.`);
   if (r.unusable > 0) parts.push(`${plural(r.unusable, "name", "names", format)} the file manager cannot show ${were(r.unusable)} left out; use SFTP for ${r.unusable === 1 ? "it" : "them"}.`);
   if (externalExtraction(r)) parts.push("This ZIP exceeds the extraction limits in Files. Download it with SFTP and extract it locally.");
-  else if (r.bytes > 2 ** 30) parts.push("If any file exceeds 1 GiB, download the ZIP with SFTP and extract it locally.");
+  else if (r.bytes > 2 ** 30) parts.push("If any file exceeds 1 GB, download the ZIP with SFTP and extract it locally.");
   return parts.join(" ");
 }

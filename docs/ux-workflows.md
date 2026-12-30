@@ -73,7 +73,8 @@ This panel
   Security    Admins, API tokens
   Settings    your business, the panel's address, alerts, what customers may change, terminals, AI help
   Updates
-More          Activity, Hosting accounts, Static sites (old), Static site backups (old)
+  Activity
+More          Hosting accounts, Static sites (old), Static site backups (old)
 Account       at the foot
 ```
 
@@ -93,7 +94,7 @@ Account       at the foot
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
-| Who did that | More > Activity |
+| Who did that | Activity |
 
 ## The Customer's menu and jobs
 

@@ -175,7 +175,7 @@ export function checkPhpVersion(value: string): string | undefined {
 function checkQuotaMiB(value: string): string | undefined {
   if (value === "") return undefined;
   if (typeof value !== "string" || !/^[1-9]\d{0,6}$/.test(value) || Number(value) < defaultQuotaMiB || Number(value) > maxQuotaMiB)
-    return `Enter a whole number from ${defaultQuotaMiB} to ${maxQuotaMiB} MiB, or leave it blank for ${defaultQuotaMiB} MiB.`;
+    return `Enter a whole number from ${defaultQuotaMiB} to ${maxQuotaMiB} MB, or leave it blank for ${defaultQuotaMiB} MB.`;
 }
 
 export const fieldChecks: Record<WordPressField, (value: string) => string | undefined> = {
@@ -561,7 +561,7 @@ export function appChecks(app: ListedApp | undefined): Record<WordPressField, (v
       : value.length < app.admin_user_min || value.length > app.admin_user_max ? `${app.name} takes a username of ${app.admin_user_min} to ${app.admin_user_max} characters.`
         : value.startsWith(".") ? "Start with a letter, a digit, or one of _ @" : checkAdminUser(value),
     php_version: (value) => app.php_versions.includes(value) ? undefined : `${app.name} needs PHP ${app.php_versions.join(" or ")}.`,
-    quota_mib: (value) => checkQuotaMiB(value) ?? (value && Number(value) < least ? `${app.name} needs at least ${least} MiB.` : undefined),
+    quota_mib: (value) => checkQuotaMiB(value) ?? (value && Number(value) < least ? `${app.name} needs at least ${least} MB.` : undefined),
   };
 }
 

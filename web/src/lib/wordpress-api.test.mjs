@@ -219,7 +219,7 @@ test("create stops when the session has ended", async () => {
 
 for (const [status, detail] of [
   [400, "The request body is not valid JSON."], [409, "A website for example.com is already being set up."],
-  [409, "Two website setups are already running. Wait for one to finish."], [413, "The request body is larger than 4 KiB."],
+  [409, "Two website setups are already running. Wait for one to finish."], [413, "The request body is larger than 4 KB."],
   [415, "Send the request as application/json."], [422, "unexpected property \"extra\""],
   [503, "The MariaDB service is not running."], [503, "Website creation is not set up on this server"],
 ]) {
@@ -333,8 +333,8 @@ for (const [kind, create, values] of [
   test(`${kind} creation rejects invalid disk limits before even reading the session`, async () => {
     let requests = 0;
     await withFetch(async () => { requests++; return json(session); }, async () => {
-      for (const quota_mib of ["0", "1023", "1048577", "-2048", "+2048", "1024.5", "1e4", "0x1000", "2,048", "2048 MiB", " ", " 2048", "2048 ", null, false, ["2048"]]) {
-        await assert.rejects(create({ ...values, quota_mib }), { status: 422, detail: /whole number.*1024.*1048576 MiB/, technical: /quota_mib/ });
+      for (const quota_mib of ["0", "1023", "1048577", "-2048", "+2048", "1024.5", "1e4", "0x1000", "2,048", "2048 MB", " ", " 2048", "2048 ", null, false, ["2048"]]) {
+        await assert.rejects(create({ ...values, quota_mib }), { status: 422, detail: /whole number.*1024.*1048576 MB/, technical: /quota_mib/ });
       }
     });
     assert.equal(requests, 0);
@@ -681,7 +681,7 @@ test("the app list is checked, and each app has its own disk floor, PHP versions
   const entry = { id: "nextcloud", name: "Nextcloud", maker: "Nextcloud", about: "Files.", version: "35.0.4", php_versions: ["8.3"], min_disk_mib: 2048, min_memory_mib: 512, admin_user_min: 2, admin_user_max: 30, site_name: false };
   const [app] = api.parseApps({ apps: [entry] });
   const checks = api.appChecks(app);
-  assert.match(checks.quota_mib("1024"), /at least 2048 MiB/);
+  assert.match(checks.quota_mib("1024"), /at least 2048 MB/);
   assert.equal(checks.quota_mib(""), undefined);
   assert.equal(checks.php_version("8.3"), undefined);
   assert.match(checks.php_version("8.1"), /needs PHP 8\.3/);

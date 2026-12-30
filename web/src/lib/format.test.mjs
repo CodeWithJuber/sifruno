@@ -15,11 +15,11 @@ test("bytes: binary units after a non-breaking space; unknown for a negative or 
   assert.equal(format.formatBytes(1), `1${nbsp}B`);
   assert.equal(format.formatBytes(512), `512${nbsp}B`);
   assert.equal(format.formatBytes(1023), `${new Intl.NumberFormat().format(1023)}${nbsp}B`);
-  assert.equal(format.formatBytes(1024), `1${nbsp}KiB`);
-  assert.equal(format.formatBytes(1536), `${decimal(1.5)}${nbsp}KiB`);
-  assert.equal(format.formatBytes(64 * 1024 ** 2), `64${nbsp}MiB`);
-  assert.equal(format.formatBytes(1.5 * 1024 ** 4), `${decimal(1.5)}${nbsp}TiB`);
-  assert.equal(format.formatBytes(2048 * 1024 ** 4), `${new Intl.NumberFormat().format(2048)}${nbsp}TiB`);
+  assert.equal(format.formatBytes(1024), `1${nbsp}KB`);
+  assert.equal(format.formatBytes(1536), `${decimal(1.5)}${nbsp}KB`);
+  assert.equal(format.formatBytes(64 * 1024 ** 2), `64${nbsp}MB`);
+  assert.equal(format.formatBytes(1.5 * 1024 ** 4), `${decimal(1.5)}${nbsp}TB`);
+  assert.equal(format.formatBytes(2048 * 1024 ** 4), `${new Intl.NumberFormat().format(2048)}${nbsp}TB`);
   assert.equal(format.formatBytes(-1), "Unknown size");
   assert.equal(format.formatBytes(Number.NaN), "Unknown size");
   assert.equal(format.formatBytes(Number.POSITIVE_INFINITY), "Unknown size");

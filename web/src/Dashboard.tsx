@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { ChevronDown, Info, Search, Server } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -60,7 +61,7 @@ export function MetricTile({ label, icon, children }: { label: string; icon: Rea
   </div>;
 }
 export const metricRow = "grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border @3xl:grid-cols-4";
-export const metricValue = "block font-mono text-2xl font-semibold tracking-tight tabular-nums text-foreground wrap-anywhere @max-sm:text-lg";
+export const metricValue = "block text-xl font-semibold tracking-tight tabular-nums text-foreground wrap-anywhere";
 export const metricNote = "text-xs text-muted-foreground wrap-anywhere";
 
 // A figure that matters, large, with its status light: Home's strip and the
@@ -73,9 +74,9 @@ export function FigureRow({ figures, label, testId, sampledAt }: { figures: read
         const body = <>
           <span className="text-xs text-muted-foreground">{f.label}</span>
           <strong className={metricValue} data-testid={f.testId} data-metric-value={f.raw === undefined ? undefined : f.raw ?? "null"} translate="no">{f.value}</strong>
-          {f.tone ? <StatusLight tone={f.tone} label={f.word} className="mt-auto text-muted-foreground" /> : <span className="mt-auto text-sm text-muted-foreground">{f.word}</span>}
+          {f.tone ? <StatusLight tone={f.tone} label={f.word} className="text-muted-foreground" /> : <span className="text-sm text-muted-foreground">{f.word}</span>}
         </>;
-        const box = "flex h-full min-h-28 min-w-0 flex-col gap-2 bg-card p-4";
+        const box = "flex h-full min-w-0 flex-col gap-1 bg-card p-4";
         return <li key={f.label} className="min-w-0">
           {f.to ? <Link to={f.to} className={`${box} transition-colors hover:bg-muted focus-visible:relative focus-visible:z-10 focus-visible:-outline-offset-2`}>{body}</Link> : <div className={box}>{body}</div>}
         </li>;
@@ -90,10 +91,7 @@ export function CollectorNotice({ children }: { children: ReactNode }) {
 }
 
 export function TechnicalDetails({ children, summary = "Technical details" }: { children: ReactNode; summary?: string }) {
-  return <details className="text-sm">
-    <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">{summary}</summary>
-    <div className="mt-2 rounded-lg border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground" translate="no">{children}</div>
-  </details>;
+  return <Disclosure label={summary} technical>{children}</Disclosure>;
 }
 
 export function ChartLegend({ first, second }: { first: string; second: string }) {

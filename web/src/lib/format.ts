@@ -6,7 +6,7 @@
 // or a date that does not parse, reads "Unknown …" instead of NaN.
 
 const nbsp = " ";
-const binaryUnits = ["B", "KiB", "MiB", "GiB", "TiB"] as const;
+const byteUnits = ["B", "KB", "MB", "GB", "TB"] as const;
 
 // Building an Intl formatter costs far more than using one (about 90 µs for
 // a date format against 2 µs to format with it), so each is built once per
@@ -41,16 +41,17 @@ const dateFormat = (options: Intl.DateTimeFormatOptions) =>
     try { return new Intl.DateTimeFormat(undefined, options); } catch { return null; }
   }) as Intl.DateTimeFormat | null;
 
-// Binary units, 1024 bytes to a KiB: "0 B", "512 B", "1.5 KiB", "64 MiB",
-// "1.5 TiB". One decimal under 10 of a unit, none from 10 up; bytes are
-// whole. Above 1024 TiB the count stays in TiB.
+// The names people know, at 1024 bytes to a KB, as hosting plans, cPanel and
+// PHP count them: "0 B", "512 B", "1.5 KB", "64 MB", "1.5 TB". One decimal
+// under 10 of a unit, none from 10 up; bytes are whole. Above 1024 TB the
+// count stays in TB.
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "Unknown size";
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < binaryUnits.length - 1) { value /= 1024; unit += 1; }
+  while (value >= 1024 && unit < byteUnits.length - 1) { value /= 1024; unit += 1; }
   const digits = unit === 0 || value >= 10 ? 0 : 1;
-  return `${numberFormat({ maximumFractionDigits: digits }).format(value)}${nbsp}${binaryUnits[unit]}`;
+  return `${numberFormat({ maximumFractionDigits: digits }).format(value)}${nbsp}${byteUnits[unit]}`;
 }
 
 // "12,345" in the browser's locale.

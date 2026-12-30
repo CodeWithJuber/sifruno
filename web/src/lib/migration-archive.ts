@@ -64,7 +64,7 @@ export function checkArchiveFile(file: { name: string; size: number } | undefine
   if (!file) return "Choose the backup file first.";
   if (!kind.names.test(file.name)) return kind.no;
   if (file.size <= 0) return "This file is empty.";
-  if (file.size > maxArchiveBytes) return `This file is larger than 32 GiB, the most one move takes. ${instead}`;
+  if (file.size > maxArchiveBytes) return `This file is larger than 32 GB, the most one move takes. ${instead}`;
   return undefined;
 }
 

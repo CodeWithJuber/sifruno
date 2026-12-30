@@ -22,10 +22,10 @@ function moduleURL(name) {
 const m = await import(moduleURL("mail-move"));
 
 const id = "0123456789abcdef0123456789abcdef", migration = "f".repeat(32);
-const MiB = 1024 * 1024;
-const size = (mb) => `${mb / 1024} GiB`;
+const MB = 1024 * 1024;
+const size = (mb) => `${mb / 1024} GB`;
 const record = (mailboxes = [], change = {}) => ({ $schema: "x", account_id: id, revision: 7, domain: "shop.test", offered: true, source_host: "old.example.net", mailboxes, ...change });
-const box = (name, change = {}) => ({ name, status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", ...change });
+const box = (name, change = {}) => ({ name, status: "free", used_bytes: 100 * MB, quota_bytes: 0, size_mb: 1024, password: "old", ...change });
 const answer = (mailboxes, change = {}) => ({ domain: "shop.test", source_host: "old.example.net", source_user: "shop", mailboxes, others: [], account_bytes: 0, passwords_unread: false, ...change });
 const look = (mailboxes, change) => m.parseMailMoveLook(answer(mailboxes, change));
 const email = (change = {}) => ({ allowance_mb: 20 * 1024, mailboxes: [], forwarders: [], ...change });
@@ -59,7 +59,7 @@ test("the record is read strictly", async () => {
 
 test("a look is read strictly", () => {
   const got = look([box("info"), box("alt", { password: "new", suspended: true, format: "mdbox" })], { others: [{ domain: "shop2.test", mailboxes: 4 }], account_bytes: 9 });
-  assert.deepEqual(got.mailboxes[0], { name: "info", status: "free", used_bytes: 100 * MiB, quota_bytes: 0, size_mb: 1024, password: "old", problem: "", suspended: false, format: "", missing: 0 });
+  assert.deepEqual(got.mailboxes[0], { name: "info", status: "free", used_bytes: 100 * MB, quota_bytes: 0, size_mb: 1024, password: "old", problem: "", suspended: false, format: "", missing: 0 });
   assert.deepEqual(look([box("info", { status: "unfinished", password: "new", problem: "hash_refused" })]).mailboxes[0].problem, "hash_refused");
   assert.deepEqual([got.mailboxes[1].suspended, got.mailboxes[1].format, got.others, got.account_bytes], [true, "mdbox", [{ domain: "shop2.test", mailboxes: 4 }], 9]);
   for (const wrong of [box("info", { status: "maybe" }), box("info", { password: "hash" }), box("info", { used_bytes: -1 }), box(""), box("info", { format: "mbox" }), box("info", { problem: "cut off" }), box("info", { missing: -1 })]) assert.equal(m.parseMailMoveLook(answer([wrong])), undefined, JSON.stringify(wrong));
@@ -144,9 +144,9 @@ test("a newer look wins over the record until that is read again", () => {
 test("what does not fit is said before anything is sent", () => {
   const two = look([box("a", { size_mb: 12 * 1024 }), box("b", { size_mb: 12 * 1024 })]);
   const check = (e, l, own = {}) => m.checkChoices(e, l, m.choicesOf(l, own), size);
-  assert.deepEqual(check(email(), two), { no_password: [], problem: "The mailboxes need 24 GiB and this website may use 20 GiB. Raise the email allowance, or make some smaller.", allowance: true });
+  assert.deepEqual(check(email(), two), { no_password: [], problem: "The mailboxes need 24 GB and this website may use 20 GB. Raise the email allowance, or make some smaller.", allowance: true });
   assert.equal(check(email({ allowance_mb: 24 * 1024 }), two).problem, "", "exactly all of it fits");
-  assert.match(check(email({ allowance_mb: 24 * 1024, mailboxes: [{ name: "old", quota_mb: 1024 }] }), two).problem, /^With these, the mailboxes need 25 GiB/);
+  assert.match(check(email({ allowance_mb: 24 * 1024, mailboxes: [{ name: "old", quota_mb: 1024 }] }), two).problem, /^With these, the mailboxes need 25 GB/);
   // One that is brought again is in the count already.
   const again = look([box("a", { status: "unfinished", size_mb: 1024 })]);
   assert.equal(check(email({ allowance_mb: 1024, mailboxes: [{ name: "a", quota_mb: 1024 }] }), again).problem, "");

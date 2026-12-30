@@ -80,7 +80,7 @@ const ready = {
 
 test("a healthy server: a quiet strip, nothing to attend to, New website first", () => {
   const m = home.homeModel(ready);
-  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]), [["websites", "2/2", "success"], ["certificates", "2/2", "success"], ["backups", "Nightly", "success"], ["disk", "40%", "success"]]);
+  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]), [["websites", "2 of 2", "success"], ["certificates", "2 of 2", "success"], ["backups", "Nightly", "success"], ["disk", "40%", "success"]]);
   assert.match(m.strip[1].detail, /^Next ends/);
   assert.match(m.strip[2].detail, /^At .+ · restore test passed/);
   // The server's "02:30" shows on the reader's clock, wherever the server is.
@@ -127,7 +127,7 @@ test("every problem is in Needs attention, also when Get started covers it", () 
   const m = home.homeModel(fresh);
   assert.equal(m.setup.shown, true);
   assert.deepEqual(m.attention.map((a) => [a.id, a.tone]), [["backups-off", "danger"], ["no-certificate", "warning"]]);
-  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]).slice(1, 3), [["certificates", "0/1", "warning"], ["backups", "Off", "danger"]]);
+  assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]).slice(1, 3), [["certificates", "0 of 1", "warning"], ["backups", "Off", "danger"]]);
   assert.deepEqual(m.primary, { label: "Set up backups", to: "/server/backups", source: "attention" });
   // With nothing wrong, the next setup step is the primary action.
   const setup = home.homeModel({ ...ready, customers: ok({ items: [], capacity: 50 }) });
@@ -311,7 +311,7 @@ test("a customer with two websites, one suspended: its websites, what needs atte
   // 88% of its disk space: a warning with what the customer can do, and what only the host can.
   assert.equal(disk.tone, "warning");
   assert.equal(disk.title, "bakery.example.com has used 88% of its disk space");
-  assert.match(disk.detail, /^4\.4\sGiB of 5\sGiB\. /);
+  assert.match(disk.detail, /^4\.4\sGB of 5\sGB\. /);
   assert.equal(disk.next, "Delete files you do not need. Only your host can give this website more disk space.");
   assert.deepEqual(disk.action, { label: "Open Files", to: tabs(1)[0] });
   // The one filled button is the first thing the customer can do itself.
@@ -319,10 +319,10 @@ test("a customer with two websites, one suspended: its websites, what needs atte
 
   // Usage, per website, in words.
   assert.deepEqual(m.usage.map((u) => [u.domain, u.tone, u.word]), [["shop.example.com", "success", "Plenty of room"], ["bakery.example.com", "warning", "Getting full"]]);
-  assert.match(m.usage[0].disk, /^300\sMiB of 2\sGiB \(15%\)$/);
-  assert.match(m.usage[0].traffic, /^12\sMiB in December 2026$/);
-  assert.match(m.usage[1].disk, /^4\.4\sGiB of 5\sGiB \(88%\)$/);
-  assert.match(m.usage[1].traffic, /^3\sGiB in December 2026 so far$/);
+  assert.match(m.usage[0].disk, /^300\sMB of 2\sGB \(15%\)$/);
+  assert.match(m.usage[0].traffic, /^12\sMB in December 2026$/);
+  assert.match(m.usage[1].disk, /^4\.4\sGB of 5\sGB \(88%\)$/);
+  assert.match(m.usage[1].traffic, /^3\sGB in December 2026 so far$/);
   assert.equal(m.usage[1].limits, "Up to 100 processes, 1 GB of memory and 1 CPU");
   assert.equal(m.usage[1].usage.disk_limit_bytes, 5 * gib);
 
@@ -410,7 +410,7 @@ test("disk space: a warning from 80% of the limit, almost full from 90%, full, n
   // No limit: nothing to warn against, and it says so.
   const free = at(40 * gib, 0);
   assert.deepEqual([free.attention, free.usage[0].word, free.usage[0].tone], [[], "No limit set", "neutral"]);
-  assert.match(free.usage[0].disk, /^40\sGiB, no limit set$/);
+  assert.match(free.usage[0].disk, /^40\sGB, no limit set$/);
   // The server did not measure one website in time: no number is made up for it.
   const partly = customer([own(1, "bakery.example.com", { usage: undefined }), own(2, "shop.example.com")]);
   assert.deepEqual(partly.usage.map((u) => [u.domain, u.word, u.disk, u.traffic, u.usage === undefined]), [["bakery.example.com", "Not measured", "Not measured right now", "", true], ["shop.example.com", "Plenty of room", partly.usage[1].disk, partly.usage[1].traffic, false]]);
@@ -1150,15 +1150,15 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
   assert.equal(label("/server"), "Server › Health");
   assert.equal(label("/customers"), "Websites and customers › Customers");
   assert.equal(label("/security/api-tokens"), "This panel › API tokens");
-  assert.equal(label("/activity"), "More › Activity");
+  assert.equal(label("/activity"), "This panel › Activity");
   assert.equal(label("/"), "Home");
   assert.equal(customer.find((g) => g.value === "Pages").items.find((c) => c.to === "/websites/files")?.label, "Websites › Files");
 });
 
-test("the sidebar: eight jobs under their headings, the older screens under More, Account at the foot", () => {
+test("the sidebar: every job under its heading, the older screens under More, Account at the foot", () => {
   const admin = pages.sidebarMenu("admin");
-  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Health", "Security", "Settings", "Updates"]);
-  assert.deepEqual(admin.more.map((p) => p.label), ["Activity", "Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
+  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Files", "Customers", "Backups", "Health", "Security", "Settings", "Updates", "Activity"]);
+  assert.deepEqual(admin.more.map((p) => p.label), ["Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   assert.equal(admin.account?.label, "Account");
   const customer = pages.sidebarMenu("customer");
   assert.deepEqual(customer.main.map((p) => p.label), ["Home", "Websites", "Files", "Email"]);
@@ -1249,14 +1249,14 @@ test("a website near its own disk limit: from the website page's line, not round
   const item = itemOf(warn, "website-disk");
   assert.deepEqual([item.tone, item.impact, item.source], ["warning", "soon", "home"]);
   assert.equal(item.title, "site1.example.com has used 80% of its disk space");
-  assert.match(item.detail, /^4\sGiB of 5\sGiB\. When it is full, uploads and updates of the website can fail\.$/);
+  assert.match(item.detail, /^4\sGB of 5\sGB\. When it is full, uploads and updates of the website can fail\.$/);
   assert.deepEqual(item.action, { label: "Open the website", to: `/websites/sites/${id(1)}` });
   assert.deepEqual(warn.primary, { label: "Open the website", to: `/websites/sites/${id(1)}`, source: "attention" });
   // At or over its limit: a problem that stops data being kept.
   const full = home.homeModel({ ...ready, websites: ok([filled(1, 1.02), site(2)]) });
   const fullItem = itemOf(full, "website-disk");
   assert.deepEqual([fullItem.tone, fullItem.impact, fullItem.title], ["danger", "data", "site1.example.com has used all of its disk space"]);
-  assert.match(fullItem.detail, /^5\.1\sGiB of 5\sGiB\. Uploads and updates of the website can fail until there is room\.$/);
+  assert.match(fullItem.detail, /^5\.1\sGB of 5\sGB\. Uploads and updates of the website can fail until there is room\.$/);
   assert.equal(home.homeModel({ ...ready, websites: ok([filled(1, 1)]) }).attention[0].title, "site1.example.com has used all of its disk space");
   // No limit, not measured, or partly deleted: nothing to warn against.
   const none = home.homeModel({ ...ready, websites: ok([site(1, { usage: usage(40 * gib, 0) }), site(2, { usage: undefined }), filled(3, 1.5, { state: "partly_deleted" })]) });

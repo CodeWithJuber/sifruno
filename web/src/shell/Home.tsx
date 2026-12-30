@@ -23,6 +23,9 @@ import { useHome } from "@/shell/use-home";
 const CustomerHome = lazy(() => import("@/shell/CustomerHome").then((m) => ({ default: m.CustomerHome })));
 
 const quietLink = "font-medium text-primary underline-offset-4 hover:underline";
+// The way to fix a row's problem. Only the first row's is a button, so the
+// page has one thing to press first and not one per row.
+const rowLink = `inline-flex items-center gap-1 text-sm pointer-coarse:min-h-11 ${quietLink}`;
 
 // The server's checks could not be read: one quiet line, with Try again.
 function AlertsUnread({ retry, trying, className = "" }: { retry: () => void; trying: boolean; className?: string }) {
@@ -49,7 +52,7 @@ function AttentionList({ items, primary, alerts, unread, retryAlerts }: { items:
           {item.detail && <div className="text-sm text-muted-foreground wrap-anywhere">{item.detail}</div>}
           {item.install && <InstallerSteps step={item.install} testId={`attention-${item.id}-install`} className="mt-2 text-sm text-foreground wrap-anywhere" />}
         </div>
-        <Link to={item.action.to} hash={item.action.hash} className={buttonVariants({ variant: primary && index === 0 ? "default" : "secondary", size: "sm" })} data-testid="attention-action">{item.action.label}</Link>
+        <Link to={item.action.to} hash={item.action.hash} className={primary && index === 0 ? buttonVariants({ size: "sm" }) : rowLink} data-testid="attention-action">{item.action.label}{!(primary && index === 0) && <ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />}</Link>
       </li>)}
     </ul>
     {alerts.offerMessages && <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border px-4 py-3 text-sm text-muted-foreground md:px-6" data-testid="home-alerts-offer">
@@ -72,12 +75,12 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
       : sites.rows.length === 0 ? <div className="flex items-center gap-3 border-t border-border px-4 py-4 text-sm text-muted-foreground md:px-6"><Globe className="size-5 shrink-0" aria-hidden="true" />No websites yet.</div>
       : <ul role="list" className="border-t border-border">
         {sites.rows.map((site) => <li key={site.id} className="border-t border-border first:border-t-0">
-          <Link to={site.to} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 md:grid md:grid-cols-[minmax(0,1fr)_8rem_auto] md:px-6" data-testid="home-website">
+          <Link to={site.to} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 md:grid md:grid-cols-[minmax(0,1fr)_6rem_minmax(0,13rem)] md:px-6" data-testid="home-website">
             <span className="min-w-0 flex-1 basis-48">
               <span className="block font-medium wrap-anywhere text-foreground" translate="no">{site.domain}</span>
               <span className="block text-xs text-muted-foreground md:hidden">{site.kind}</span>
             </span>
-            <span className="hidden text-xs text-muted-foreground md:block">{site.kind}</span>
+            <span className="hidden text-muted-foreground md:block">{site.kind}</span>
             {site.state.tone === "success" ? <StatusLight tone={site.https.tone} label={site.https.word} /> : <StatusLight tone={site.state.tone} label={site.state.word} />}
           </Link>
         </li>)}
@@ -104,10 +107,12 @@ function AdminHome() {
   }, [unreadLine, home.attention.length]);
   return <div className="flex min-w-0 flex-col gap-6">
     <section aria-labelledby="this-server-heading" className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h2 id="this-server-heading" tabIndex={-1} className="outline-none">This server</h2>
+      {/* The heading is for a screen reader and the focus above: the figures
+          under the page's name already say whose they are. */}
+      <h2 id="this-server-heading" tabIndex={-1} className="sr-only">This server</h2>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 empty:hidden">
         {home.allClear && <span className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="all-clear"><CircleCheck className="size-4 text-success" aria-hidden="true" />Nothing needs attention</span>}
-        {shell.server.loadedAt && <StatusLight tone={shell.server.error ? "danger" : "success"} label={shell.server.error ? "Not updating" : "Live"} at={shell.server.loadedAt} className="text-xs md:hidden" />}
+        {shell.server.error && shell.server.loadedAt && <StatusLight tone="danger" label="Not updating" at={shell.server.loadedAt} className="text-xs md:hidden" />}
       </div>
       <FigureRow label="This server" testId="server-overview" sampledAt={shell.server.data?.sampled_at}
         figures={home.strip.map((f) => ({ label: f.label, value: f.value, tone: f.tone, word: f.detail, to: f.to, testId: `strip-${f.id}` }))} />

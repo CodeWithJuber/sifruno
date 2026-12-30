@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Check, CircleAlert, CircleCheck, Copy } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { Problem } from "@/components/problem-alert";
@@ -24,12 +25,8 @@ export function problemFrom(error: unknown, what: string): Problem {
 }
 
 export function TechnicalDetails({ children }: { children: ReactNode }) {
-  return <details className="text-sm">
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Technical details</summary>
-    <div className="mt-2 rounded-lg border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
-  </details>;
+  return <Disclosure label="Technical details" technical>{children}</Disclosure>;
 }
-
 
 // A finished backup or restore: its message, and the step, the broker's
 // words and the backup's id under Technical details.

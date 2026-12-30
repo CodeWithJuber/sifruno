@@ -85,8 +85,8 @@ test("numbers, times and lines read plainly", () => {
   const point = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(1.5);
   assert.equal(api.formatBytes(0), "0\u00a0B");
   assert.equal(api.formatBytes(1), "1\u00a0B");
-  assert.equal(api.formatBytes(1536), `${point}\u00a0KiB`);
-  assert.equal(api.formatBytes(52428800), "50\u00a0MiB");
+  assert.equal(api.formatBytes(1536), `${point}\u00a0KB`);
+  assert.equal(api.formatBytes(52428800), "50\u00a0MB");
   assert.equal(api.formatBytes(-1), "Unknown size");
   // A server time on the browser's clock (lib/format's rule): 22:31 UTC is
   // 02:31 the next day in Dubai (UTC+4), in either clock. The browser's
@@ -391,14 +391,14 @@ test("the cPanel backup file's state is read strictly", () => {
   assert.deepEqual(api.parseSiteExport(siteExport()), siteExport());
   const ready = siteExport({ state: "ready", bytes: 52428800, name: "cpmove-examplecom.tar.gz", databases: ["examplecom_wp"], certificate: true, started_at: "2026-12-01T10:00:00Z", expires_at: "2026-12-02T10:00:00Z" });
   assert.deepEqual(api.parseSiteExport(ready), ready);
-  const failed = siteExport({ state: "failed", problem: { message: "The server has less than 2.0 GiB of disk free.", step: "space" } });
-  assert.deepEqual(api.parseSiteExport(failed).problem, { message: "The server has less than 2.0 GiB of disk free.", step: "space" });
+  const failed = siteExport({ state: "failed", problem: { message: "The server has less than 2.0 GB of disk free.", step: "space" } });
+  assert.deepEqual(api.parseSiteExport(failed).problem, { message: "The server has less than 2.0 GB of disk free.", step: "space" });
   for (const bad of [
     siteExport({ state: "done" }), siteExport({ step: "other" }), siteExport({ bytes: -1 }),
     siteExport({ state: "ready", name: "../etc/passwd", expires_at: "2026-12-02T10:00:00Z" }), siteExport({ state: "ready", name: "cpmove-examplecom.tar.gz" }),
     siteExport({ state: "failed" }), siteExport({ problem: { message: "x" } }), siteExport({ databases: ["a b"] }),
   ]) assert.equal(api.parseSiteExport(bad), undefined, JSON.stringify(bad));
-  assert.equal(api.exportProgressLine({ step: "files", bytes: 3 << 20 }), "Packing the files: 3\u00a0MiB written so far.");
+  assert.equal(api.exportProgressLine({ step: "files", bytes: 3 << 20 }), "Packing the files: 3\u00a0MB written so far.");
   assert.equal(api.exportProgressLine({ step: "starting", bytes: 0 }), "Starting.");
   assert.match(api.exportHolds({ has_certificate: true }, true)[3], /private key/);
   assert.match(api.exportHolds({ has_certificate: true }, false)[3], /No HTTPS certificate/);
@@ -590,7 +590,7 @@ test("a cPanel backup file that could not be made: the server's reason and its n
     message: "There is not enough free disk space on this server to make the file, so the cPanel backup file was not made.",
     next: "Try again later. If it keeps failing, ask whoever runs this server to free up disk space.",
     step: "space",
-    detail: "The server has less than 2.0 GiB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.",
+    detail: "The server has less than 2.0 GB of disk free, which must stay free for the server itself, so the website was not exported. Free up disk space on the server, then try again.",
   };
   const read = api.parseSiteExport(siteExport({ state: "failed", problem }));
   assert.deepEqual(read.problem, problem);
@@ -652,11 +652,11 @@ test("the server's own settings: the last copy, the last good one, and an older 
   assert.deepEqual([api.serverCopyWords(none, false, "UTC").detail, api.serverCopyWords(none, true, "UTC").detail], ["Set up backup storage first.", "The next nightly backup makes the first one, or choose Copy now."]);
   assert.equal(api.serverCopyWords({ ...copies, running_since: "2026-11-25T08:00:00Z" }, true, "UTC").label, "Copying now");
   const good = api.serverCopyWords({ ...copies, last: goodCopy }, true, "UTC");
-  assert.deepEqual([good.tone, good.at, good.detail.replaceAll("\u00a0", " "), good.technical], ["success", goodCopy.finished_at, "5 MiB. Started by the nightly schedule.", `backup id: ${snapshotId}`]);
+  assert.deepEqual([good.tone, good.at, good.detail.replaceAll("\u00a0", " "), good.technical], ["success", goodCopy.finished_at, "5 MB. Started by the nightly schedule.", `backup id: ${snapshotId}`]);
   // A failure says why, what is still there, and what to do.
   const failed = api.serverCopyWords(copies, true, "UTC");
   assert.equal(failed.tone, "danger");
-  assert.match(failed.detail, /so nothing was copied\. The last good copy is from .*2026.*, 5\u00a0MiB\.$/);
+  assert.match(failed.detail, /so nothing was copied\. The last good copy is from .*2026.*, 5\u00a0MB\.$/);
   assert.match(failed.next, /Copy now/);
   assert.equal(failed.technical, "step: connect\nno route to host");
   assert.match(api.serverCopyWords({ ...copies, last_good: null }, true, "UTC").detail, /There is no good copy yet\.$/);

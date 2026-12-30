@@ -262,7 +262,7 @@ export function MailMoveCard({ email, replace, reload, announcer, onAllowance, o
   const fileForm = <form noValidate onSubmit={sendFile} className="flex flex-col gap-6" data-testid="mail-move-file-form">
     <Field data-invalid={touched && Boolean(fileProblem)}>
       <FieldLabel htmlFor="mail-move-file">Backup file (.tar.gz)</FieldLabel>
-      <FieldDescription id="mail-move-file-help">cpmove-USER.tar.gz or backup-..._USER.tar.gz, up to 32 GiB</FieldDescription>
+      <FieldDescription id="mail-move-file-help">cpmove-USER.tar.gz or backup-..._USER.tar.gz, up to 32 GB</FieldDescription>
       <Input id="mail-move-file" type="file" accept=".tar.gz,.tgz,.tar,application/gzip,application/x-tar" disabled={Boolean(busy)} onChange={(e) => { setFile(e.target.files?.[0]); move.switchWay(); }}
         aria-invalid={touched && Boolean(fileProblem)} aria-describedby={touched && fileProblem ? "mail-move-file-help mail-move-file-error" : "mail-move-file-help"} data-testid="mail-move-file" />
       {touched && fileProblem && <FieldError id="mail-move-file-error">{fileProblem}</FieldError>}

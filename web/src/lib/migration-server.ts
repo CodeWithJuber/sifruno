@@ -81,7 +81,7 @@ export function checkPrivateKey(value: string): string | undefined {
   const key = value.trim();
   if (!key) return "Paste the private key root accepts on the old server.";
   if (!/^-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(key) || !/-----END [A-Z0-9 ]*PRIVATE KEY-----$/.test(key)) return "Paste the whole private key, from its -----BEGIN line to its -----END line. A public key (ssh-ed25519 AAAA…) does not sign in.";
-  if (new TextEncoder().encode(key).length > 16384) return "This key is larger than 16 KiB, more than a private key is.";
+  if (new TextEncoder().encode(key).length > 16384) return "This key is larger than 16 KB, more than a private key is.";
   return undefined;
 }
 

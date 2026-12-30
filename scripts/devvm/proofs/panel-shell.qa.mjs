@@ -150,13 +150,13 @@ try {
   await page.getByRole("heading", { name: "This server" }).waitFor();
   await page.getByTestId("get-started").waitFor();
   const shown = () => page.locator('nav[aria-label="Panel sections"] [data-slot="sidebar-menu-button"]').evaluateAll((items) => items.filter((i) => i.checkVisibility()).map((i) => i.textContent.trim()).join(","));
-  const jobs = "Home,Websites,Files,Customers,Backups,Health,Security,Settings,Updates";
-  const older = "Activity,Hosting accounts,Static sites (old),Static site backups (old)";
+  const jobs = "Home,Websites,Files,Customers,Backups,Health,Security,Settings,Updates,Activity";
+  const older = "Hosting accounts,Static sites (old),Static site backups (old)";
   const folded = await shown();
-  check("the sidebar names 9 jobs, with the older screens folded away", folded === jobs, folded);
+  check("the sidebar names 10 jobs, with the older screens folded away", folded === jobs, folded);
   await page.getByTestId("menu-more").click();
   const unfolded = await shown();
-  check("More opens the 4 older screens", unfolded === `${jobs},${older}` && (await page.getByTestId("menu-more").getAttribute("aria-expanded")) === "true", unfolded);
+  check("More opens the 3 older screens", unfolded === `${jobs},${older}` && (await page.getByTestId("menu-more").getAttribute("aria-expanded")) === "true", unfolded);
   await page.getByTestId("menu-more").click();
   check("More folds them away again", (await shown()) === jobs);
   check("Account is at the sidebar's foot with who is signed in", await page.getByTestId("nav-account").isVisible() && (await page.getByTestId("nav-account").innerText()).includes("Signed in as admin"));

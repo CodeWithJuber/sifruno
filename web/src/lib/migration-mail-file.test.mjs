@@ -69,6 +69,6 @@ test("a refusal keeps the server's words, and a lost connection says that nothin
 test("a file that cannot be one is not sent", async () => {
   const sent = browser(() => {});
   await assert.rejects(api.uploadMailFile(account, { name: "site.zip", size: 5 }, () => {}), (error) => /not a cPanel backup file/.test(error.detail));
-  await assert.rejects(api.uploadMailFile(account, { name: "a.tar.gz", size: 33 * 1024 ** 3 }, () => {}), (error) => /larger than 32 GiB.*Connect to the old server instead\.$/.test(error.detail));
+  await assert.rejects(api.uploadMailFile(account, { name: "a.tar.gz", size: 33 * 1024 ** 3 }, () => {}), (error) => /larger than 32 GB.*Connect to the old server instead\.$/.test(error.detail));
   assert.equal(sent.url, undefined);
 });

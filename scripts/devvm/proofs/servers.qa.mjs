@@ -152,7 +152,7 @@ try {
   await card(off).getByTestId("server-problem").waitFor();
   check("the one that is off says it could not be reached", /could not be reached/.test(await card(off).textContent()));
   const shown = await card(otherHTTPS).textContent();
-  check("the other one is still shown, with disk, memory and one website", /Answering/.test(shown) && /GiB of/.test(shown) && await card(otherHTTPS).getByTestId("server-websites").textContent().then((t) => t.startsWith("1")));
+  check("the other one is still shown, with disk, memory and one website", /Answering/.test(shown) && /GB of/.test(shown) && await card(otherHTTPS).getByTestId("server-websites").textContent().then((t) => t.startsWith("1")));
   check("the menu has Servers now", await page.getByTestId("nav-servers").count() === 1);
   const row = (domain) => page.locator(`[data-testid="website-row"][data-domain="${domain}"]`);
   check("one list holds both websites, each leading to its own server", await row(theirs).locator("a").getAttribute("href") === `${otherHTTPS}/websites/sites/${theirSite}` && (await row(mine).locator("a").getAttribute("href")).startsWith("/websites/sites/"));

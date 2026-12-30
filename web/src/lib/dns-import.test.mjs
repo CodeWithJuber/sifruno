@@ -147,7 +147,7 @@ test("a zone that would have no MX record says what happens to mail", () => {
 test("a text is checked before it is sent, by the server's bound in bytes", () => {
   assert.match(di.zoneTextProblem(" \n", 10), /Choose the zone file/);
   assert.equal(di.zoneTextProblem("é".repeat(5), 10), undefined);
-  assert.match(di.zoneTextProblem("é".repeat(131073), api.maxZoneFileBytes), /larger than 256 KiB/);
+  assert.match(di.zoneTextProblem("é".repeat(131073), api.maxZoneFileBytes), /larger than 256 KB/);
   const go = read("../../../internal/zonefile/zonefile.go");
   assert.match(go, /MaxBytes = 256 << 10/);
   assert.equal(api.maxZoneFileBytes, 256 << 10);

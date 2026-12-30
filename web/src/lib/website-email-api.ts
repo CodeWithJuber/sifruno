@@ -247,18 +247,18 @@ export function checkPassword(password: string): string | undefined {
   return undefined;
 }
 
-export type SizeUnit = "MiB" | "GiB";
+export type SizeUnit = "MB" | "GB";
 // A size as typed, in whole MiB, or what is wrong with it.
 export function checkSize(input: string, unit: SizeUnit, max = maxMailboxMb): { mb: number } | { problem: string } {
   const typed = input.trim();
-  const mb = /^[0-9]{1,7}(\.[0-9]{1,3})?$/.test(typed) ? Math.round(Number(typed) * (unit === "GiB" ? 1024 : 1)) : NaN;
+  const mb = /^[0-9]{1,7}(\.[0-9]{1,3})?$/.test(typed) ? Math.round(Number(typed) * (unit === "GB" ? 1024 : 1)) : NaN;
   if (Number.isNaN(mb)) return { problem: "Enter a number, such as 2 or 1.5." };
-  if (mb < minMailboxMb || mb > max) return { problem: `Choose from ${minMailboxMb} MiB to ${max >= maxAllowanceMb ? "1 TiB" : `${max / 1024} GiB`}.` };
+  if (mb < minMailboxMb || mb > max) return { problem: `Choose from ${minMailboxMb} MB to ${max >= maxAllowanceMb ? "1 TB" : `${max / 1024} GB`}.` };
   return { mb };
 }
 // A size back into the two fields.
 export function sizeFields(mb: number): { value: string; unit: SizeUnit } {
-  return mb % 1024 === 0 ? { value: String(mb / 1024), unit: "GiB" } : { value: String(mb), unit: "MiB" };
+  return mb % 1024 === 0 ? { value: String(mb / 1024), unit: "GB" } : { value: String(mb), unit: "MB" };
 }
 
 export const givenMb = (mailboxes: readonly Pick<Mailbox, "quota_mb">[]) => mailboxes.reduce((sum, m) => sum + m.quota_mb, 0);

@@ -22,7 +22,7 @@ import { acts, useBackupMove } from "@/move-state";
 // What is sent and kept lives in useBackupMove (move-state.ts).
 
 const steps = moveSteps.archive;
-const how = <p>In cPanel, open Backup, then Download a Full Account Backup. In DirectAdmin, make a user backup (user.ADMIN.NAME.tar.zst or .tar.gz). In CyberPanel, make a website backup (backup-DOMAIN-DATE.tar.gz). One hosting account or website per file, up to 32 GiB. Email and DNS stay where they are.</p>;
+const how = <p>In cPanel, open Backup, then Download a Full Account Backup. In DirectAdmin, make a user backup (user.ADMIN.NAME.tar.zst or .tar.gz). In CyberPanel, make a website backup (backup-DOMAIN-DATE.tar.gz). One hosting account or website per file, up to 32 GB. Email and DNS stay where they are.</p>;
 
 export function MoveFromBackup({ onBack }: { onBack: () => void }) {
   const move = useBackupMove();
@@ -49,7 +49,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
     {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle>{ended}</AlertTitle></Alert>}
 
     {!source && <MoveStage steps={steps} current={0} headingRef={headingRef} testId="move-backup-upload" how={how}
-      title="Upload the backup file" lead="A cPanel full backup or a DirectAdmin user backup of one hosting account, or a CyberPanel backup of one website, up to 32 GiB.">
+      title="Upload the backup file" lead="A cPanel full backup or a DirectAdmin user backup of one hosting account, or a CyberPanel backup of one website, up to 32 GB.">
       <form noValidate onSubmit={upload} className="flex flex-col gap-6">
         <Field data-invalid={touched && Boolean(fileProblem)}>
           <FieldLabel htmlFor="move-backup-file">Backup file (.tar.gz or .tar.zst)</FieldLabel>

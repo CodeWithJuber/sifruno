@@ -86,12 +86,12 @@ test("names, passwords and sizes are checked as the broker checks them", () => {
   assert.match(api.checkMailboxName("info", "example.com", on.mailboxes), /info@example\.com exists already/);
   assert.equal(api.checkPassword("correct horse"), undefined);
   for (const bad of ["short", "x".repeat(129), "tab\there now", "non\u00a0breaking", "$ecret horses", "{SHA}W6ph5Mm5Pz8GgiULbPgzG37mj9g="]) assert.ok(api.checkPassword(bad), bad);
-  assert.deepEqual(api.checkSize("1.5", "GiB"), { mb: 1536 });
-  assert.deepEqual(api.checkSize("50", "MiB"), { mb: 50 });
-  for (const [value, unit] of [["49", "MiB"], ["51", "GiB"], ["", "GiB"], ["1e3", "MiB"], ["-1", "GiB"]]) assert.ok(api.checkSize(value, unit).problem, `${value} ${unit}`);
-  assert.match(api.checkSize("2000", "GiB", api.maxAllowanceMb).problem, /to 1 TiB/);
-  assert.deepEqual(api.sizeFields(2048), { value: "2", unit: "GiB" });
-  assert.deepEqual(api.sizeFields(500), { value: "500", unit: "MiB" });
+  assert.deepEqual(api.checkSize("1.5", "GB"), { mb: 1536 });
+  assert.deepEqual(api.checkSize("50", "MB"), { mb: 50 });
+  for (const [value, unit] of [["49", "MB"], ["51", "GB"], ["", "GB"], ["1e3", "MB"], ["-1", "GB"]]) assert.ok(api.checkSize(value, unit).problem, `${value} ${unit}`);
+  assert.match(api.checkSize("2000", "GB", api.maxAllowanceMb).problem, /to 1 TB/);
+  assert.deepEqual(api.sizeFields(2048), { value: "2", unit: "GB" });
+  assert.deepEqual(api.sizeFields(500), { value: "500", unit: "MB" });
   assert.equal(api.startingMb({ allowance_mb: 1500, mailboxes: [{ quota_mb: 1024 }] }), 476);
   assert.equal(api.startingMb({ allowance_mb: 1024, mailboxes: [{ quota_mb: 1024 }] }), 50);
   // The bounds are the broker's.
@@ -184,12 +184,12 @@ test("a refusal says what happened and why; a lost answer is not called a failur
 });
 
 test("words for events and for who did them", () => {
-  const size = (mb) => `${mb} MiB`;
+  const size = (mb) => `${mb} MB`;
   const row = (sequence, action, mailbox = "", size_mb = 0) => ({ sequence, action, mailbox, size_mb, actor: "you", recorded_at: "2026-12-25T10:00:00Z" });
   const words = (...rows) => api.recentChanges(rows, "example.com", size).map((c) => c.words);
   assert.deepEqual(words(row(1, "enabled", "", 1024), row(2, "mailbox_created", "info", 50), row(3, "mailbox_password", "info"), row(4, "mailbox_quota", "info", 60), row(5, "allowance", "", 200), row(6, "mailbox_deleted", "info"), row(7, "disabled")), [
-    "Turned off email and deleted its mail", "Deleted info@example.com", "Changed the allowance to 200 MiB", "Changed the size of info@example.com to 60 MiB",
-    "Gave info@example.com a new password", "Made info@example.com (50 MiB)", "Turned on email with 1024 MiB",
+    "Turned off email and deleted its mail", "Deleted info@example.com", "Changed the allowance to 200 MB", "Changed the size of info@example.com to 60 MB",
+    "Gave info@example.com a new password", "Made info@example.com (50 MB)", "Turned on email with 1024 MB",
   ]);
   assert.deepEqual(words(row(1, "forwarder_created", "sales"), row(2, "forwarder_changed", "sales"), row(3, "catch_all_set", "info"), row(4, "catch_all_off"), row(5, "forwarder_deleted", "sales"), row(6, "refused", "sales")), [
     "Tried to delete the forwarder sales@example.com; the mail server refused it", "Turned off the catch-all", "Made info@example.com the catch-all",
@@ -197,14 +197,14 @@ test("words for events and for who did them", () => {
   ]);
   // What the mail server refused, or did not confirm, is one line that does not say it was done.
   assert.deepEqual(words(row(1, "mailbox_created", "info", 50), row(2, "refused", "info"), row(3, "mailbox_deleted", "info"), row(4, "failed", "info"), row(5, "enabled", "", 1024), row(6, "refused")), [
-    "Tried to turn on email with 1024 MiB; the mail server refused it", "Tried to delete info@example.com; the mail server did not confirm it", "Tried to make info@example.com (50 MiB); the mail server refused it",
+    "Tried to turn on email with 1024 MB; the mail server refused it", "Tried to delete info@example.com; the mail server did not confirm it", "Tried to make info@example.com (50 MB); the mail server refused it",
   ]);
   // Turning email off, the allowance and the catch-all have no mailbox to name.
   assert.deepEqual(words(row(1, "allowance", "", 200), row(2, "failed"), row(3, "disabled"), row(4, "failed"), row(5, "catch_all_off"), row(6, "refused")), [
-    "Tried to turn off the catch-all; the mail server refused it", "Tried to turn off email and delete its mail; the mail server did not confirm it", "Tried to change the allowance to 200 MiB; the mail server did not confirm it",
+    "Tried to turn off the catch-all; the mail server refused it", "Tried to turn off email and delete its mail; the mail server did not confirm it", "Tried to change the allowance to 200 MB; the mail server did not confirm it",
   ]);
   // A suspend whose mailboxes did not follow says nothing about the change before it, nor does another person's row.
-  assert.deepEqual(words(row(1, "enabled", "", 1024), { ...row(2, "failed"), recorded_at: "2026-12-25T10:03:00Z" }), ["The mail server did not confirm a change", "Turned on email with 1024 MiB"]);
+  assert.deepEqual(words(row(1, "enabled", "", 1024), { ...row(2, "failed"), recorded_at: "2026-12-25T10:03:00Z" }), ["The mail server did not confirm a change", "Turned on email with 1024 MB"]);
   assert.deepEqual(words(row(1, "disabled"), { ...row(2, "failed"), actor: "host" }), ["The mail server did not confirm a change", "Turned off email and deleted its mail"]);
   // The change of the oldest row shown is not shown itself.
   assert.deepEqual(words(row(9, "refused", "info")), ["The mail server refused a change to info@example.com"]);

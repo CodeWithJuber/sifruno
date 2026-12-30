@@ -311,7 +311,7 @@ export function homeModel(input: HomeInput): HomeModel {
   const broken = sites.filter((s) => siteState(s.state).tone === "danger").length;
   const websites: Figure = !data(input.websites)
     ? { id: "websites", label: "Websites", value: "–", detail: failed(input.websites) ? "Could not read" : "Reading", tone: "neutral", to: "/websites" }
-    : { id: "websites", label: "Websites up", value: `${active.length}/${sites.length}`, detail: sites.length === 0 ? "None yet" : broken ? `${broken} need repair` : active.length === sites.length ? "All running" : `${sites.length - active.length} suspended`,
+    : { id: "websites", label: "Websites up", value: `${active.length} of ${sites.length}`, detail: sites.length === 0 ? "None yet" : broken ? `${broken} need repair` : active.length === sites.length ? "All running" : `${sites.length - active.length} suspended`,
       tone: sites.length === 0 ? "neutral" : broken ? "danger" : active.length === sites.length ? "success" : "warning", to: "/websites" };
   const certs = active.map((s) => ({ site: s, ...certificateOf(s, now) }));
   const valid = certs.filter((c) => c.state === "valid" || c.state === "ending");
@@ -319,7 +319,7 @@ export function homeModel(input: HomeInput): HomeModel {
   const ending = certs.filter((c) => c.state === "ending");
   const next = valid.filter((c) => c.until).sort((a, b) => a.until!.getTime() - b.until!.getTime())[0];
   const certificates: Figure = {
-    id: "certificates", label: "Certificates", value: active.length ? `${valid.length}/${active.length}` : "–",
+    id: "certificates", label: "Certificates", value: active.length ? `${valid.length} of ${active.length}` : "–",
     detail: !active.length ? "None yet" : expired.length ? `${plural(expired.length, "expired", "expired")}` : valid.length < active.length ? `${plural(active.length - valid.length, "website has none", "websites have none")}` : next ? `Next ends ${day(next.until!.toISOString())}` : "All valid",
     tone: !active.length ? "neutral" : expired.length ? "danger" : ending.length || valid.length < active.length ? "warning" : "success", to: "/websites",
   };

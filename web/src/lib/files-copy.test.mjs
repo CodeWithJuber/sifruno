@@ -70,11 +70,11 @@ test("the dialog says what a copy does before anything is sent", () => {
 });
 
 test("the line after a copy says what was copied and what was left out", () => {
-  assert.equal(plain(c.copyResultSummary(result())), "Copied 214 files and 31 folders (40 MiB) into /backup.");
+  assert.equal(plain(c.copyResultSummary(result())), "Copied 214 files and 31 folders (40 MB) into /backup.");
   assert.equal(plain(c.copyResultSummary(result({ to: "", files: 1, folders: 0, bytes: 12 }))), "Copied 1 file (12 B) into the home folder.");
   assert.equal(c.copyResultSummary(result({ files: 0, folders: 2, bytes: 0 })), "Copied 2 folders into /backup.");
   assert.equal(plain(c.copyResultSummary(result({ links: 1, special: 2, unusable: 1 }))),
-    "Copied 214 files and 31 folders (40 MiB) into /backup. 1 link was left out. 2 devices, pipes or sockets were left out. 1 name the file manager cannot show was left out; use SFTP for it.");
+    "Copied 214 files and 31 folders (40 MB) into /backup. 1 link was left out. 2 devices, pipes or sockets were left out. 1 name the file manager cannot show was left out; use SFTP for it.");
   assert.equal(c.copyResultSummary(result({ files: 0, folders: 0, bytes: 0, links: 1 })), "Nothing was copied into /backup: there was only what a copy leaves out. 1 link was left out.");
   assert.equal(c.copyNeedsAttention(result()), false);
   assert.equal(c.copyNeedsAttention(result({ links: 1 })), true);

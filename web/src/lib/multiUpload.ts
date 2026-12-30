@@ -24,11 +24,11 @@ export function reviewMultiUpload(entries: readonly UploadEntry[], catalog: read
   let problem: string | undefined;
   if (catalog.length > maxFiles || catalogBytes > maxSiteBytes || catalog.some((file, index) => !validPath(file.path) || !Number.isSafeInteger(file.bytes) || file.bytes < 0 || file.bytes > maxFileBytes || catalog.slice(0, index).some((other) => collides(file.path, other.path)))) problem = "Refresh file records; the current catalog does not meet the static-site limits.";
   else if (!entries.length) problem = "Choose local static files to review.";
-  else if (!Number.isSafeInteger(addedBytes) || catalogBytes + addedBytes > maxSiteBytes) problem = "The selection would exceed the 32 MiB site limit.";
+  else if (!Number.isSafeInteger(addedBytes) || catalogBytes + addedBytes > maxSiteBytes) problem = "The selection would exceed the 32 MB site limit.";
   for (let index = 0; index < reviewed.length; index++) {
     const entry = reviewed[index];
     if (!entry.file.name || /[/\\]/.test(entry.file.name) || !validPath(entry.path)) entry.problem = "Use a supported static filename and a valid relative destination.";
-    else if (!Number.isSafeInteger(entry.file.size) || entry.file.size < 0 || entry.file.size > maxFileBytes) entry.problem = "This file exceeds the 2 MiB limit.";
+    else if (!Number.isSafeInteger(entry.file.size) || entry.file.size < 0 || entry.file.size > maxFileBytes) entry.problem = "This file exceeds the 2 MB limit.";
     else if (catalog.some((file) => collides(entry.path, file.path))) entry.problem = "Destination exists or conflicts with a file, folder or its casing. Upload never overwrites.";
     else if (reviewed.some((other, otherIndex) => otherIndex !== index && collides(entry.path, other.path))) entry.problem = "Selected destinations conflict with one another, including casing or file/folder aliases.";
   }

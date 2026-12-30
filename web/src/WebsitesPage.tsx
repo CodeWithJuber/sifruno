@@ -81,13 +81,13 @@ export function Outcome({ text, testId }: { text: string; testId: string }) {
 const tones: Record<Tone, StatusTone> = { ok: "success", attention: "warning", problem: "danger", neutral: "neutral" };
 
 // A Fact as the panel's status light (components/ui/status-light), with
-// the time of the event it reports in mono after it, isolated so a
+// the time of the event it reports after it, isolated so a
 // right-to-left page does not reorder it. The light's own `at` means
 // "checked at", which is not what a backup's time is.
 export function StatusLight({ fact, testId, className = "" }: { fact: Pick<Fact, "tone" | "text" | "when">; testId?: string; className?: string }) {
-  return <span className={cn("inline-flex min-w-0 flex-wrap items-baseline gap-x-2", className)} data-testid={testId} data-tone={fact.tone}>
+  return <span className={cn("inline-flex min-w-0 flex-wrap items-baseline gap-x-1", className)} data-testid={testId} data-tone={fact.tone}>
     <SharedStatusLight tone={tones[fact.tone]} label={fact.text} />
-    {fact.when && <bdi className="font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">{fact.when}</bdi>}
+    {fact.when && <bdi className="whitespace-nowrap text-muted-foreground tabular-nums">{fact.when}</bdi>}
   </span>;
 }
 

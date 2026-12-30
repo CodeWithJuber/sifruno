@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The panel is calmer and says less.** The sidebar starts with the search
+  and shows the whole menu without scrolling on a usual screen; who is signed
+  in, the theme and Sign out are at its foot. The empty bar over every page is
+  gone on wide screens: a page's name, when it was last read, Refresh and its
+  buttons are one row. Lines that only said a heading again are gone, sizes
+  read GB and MB everywhere, and Home lists the setup steps that are left
+  before the ones that are done. Activity is in the menu, no longer under More.
+
 ## [0.9.4] - 2026-12-29
 
 Two security fixes, and what a full test of 0.9.3 on real servers found. Update

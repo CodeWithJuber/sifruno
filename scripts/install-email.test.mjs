@@ -678,6 +678,42 @@ test("an update to a newer Stalwart keeps the old program and the mail, and a fa
   assert.equal(existsSync(calls), false, "the mail server ran on");
 }));
 
+test("a run after an update that was cut off does not put the mail aside that the newer version took in since", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const calls = join(dir, "calls");
+  // The power went after the newer program took its place. The server came
+  // back with it, and it has taken mail in since.
+  const cutOff = () => {
+    for (const [name, text] of Object.entries({
+      "data/mail": "the mail since", "data.before-upgrade/mail": "old mail", "prefix/stalwart": "new program", "prefix/stalwart.previous": "old program",
+      "prefix/stalwart.upgrading": "", "mail/setup": "", "units/stalwart.service": "",
+    })) {
+      mkdirSync(join(dir, name, ".."), { recursive: true });
+      writeFileSync(join(dir, name), text);
+    }
+  };
+  // Then a run whose setup Stalwart refuses.
+  const run = (listens) => sh(`${standIns}systemctl() { echo "$*" >> "$CASE/calls"; }; stalwart_user() { :; }; stalwart_program() { :; }; stalwart_fetch() { :; }; put_file() { return 1; }; ensure_dir() { :; }
+stalwart_ports_missing() { ${listens ? ":" : "echo 0.0.0.0:25"}; }
+unshare() { echo "Stalwart refused a setting"; return 1; }
+parse_args "$@"; step_stalwart_files; stalwart_setup`, { args: email, dir, script: copy });
+  const text = (name) => readFileSync(join(dir, name), "utf8");
+  cutOff();
+  const served = run(true);
+  assert.equal(served.status, 1);
+  assert.match(served.stderr, /The mail server runs with the settings it has\./);
+  assert.equal(text("data/mail"), "the mail since");
+  assert.equal(text("prefix/stalwart"), "new program");
+  assert.equal(text("data.before-upgrade/mail"), "old mail", "the way back stays");
+  assert.match(readFileSync(calls, "utf8"), /start stalwart\.service\n$/);
+  // One that never worked took nothing in: the older version comes back.
+  cutOff();
+  const dead = run(false);
+  assert.match(dead.stderr, /The older version is back and running/);
+  assert.equal(text("data/mail"), "old mail");
+  assert.equal(text("prefix/stalwart"), "old program");
+}));
+
 test("the nightly helper keeps one finished copy before the next, and closes the folder when the disk is short", () => inTemp((dir) => {
   const data = join(dir, "data");
   const backups = join(dir, "backups");

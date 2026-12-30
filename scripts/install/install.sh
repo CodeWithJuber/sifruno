@@ -2620,6 +2620,9 @@ step_stalwart_files() {
   rm -rf -- "$PREFIX"/.stalwart.*
   ensure_dir root root 0700 "$MAIL_ETC"
   stalwart_user
+  if [ -e "$STALWART_UPGRADING" ] && [ -z "$(stalwart_ports_missing)" ]; then
+    STALWART_SERVED=yes
+  fi
   ensure_dir root "$STALWART_USER" 0750 "$STALWART_ETC"
   ensure_dir root "$STALWART_USER" 0750 "$STALWART_TLS"
   ensure_dir "$STALWART_USER" "$STALWART_USER" 0700 "$STALWART_DATA"
@@ -2718,6 +2721,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
   sync -f "$STALWART_OLD_DATA.partial"
   mv -- "$STALWART_OLD_DATA.partial" "$STALWART_OLD_DATA"
   : > "$STALWART_UPGRADING"
+  STALWART_SERVED=no
   stalwart_setup_due
   STALWART_CHANGE=updated
   changed "the mail server stopped for an update; its data kept in $STALWART_OLD_DATA and its program in $STALWART_OLD_BIN"
@@ -2725,9 +2729,13 @@ stalwart_keep_old() { # stalwart_keep_old WORK
 
 # stalwart_back puts an unfinished update back: the older program with its
 # own data. What the newer version left is moved aside, never deleted.
-# Answers false when there is no unfinished update.
+# Answers false when there is no unfinished update, or when it was an
+# earlier run that was cut off and the newer version has served mail since,
+# as after a power cut: the older data is without that mail.
+STALWART_SERVED=no
 stalwart_back() {
   local aside="$STALWART_DATA.failed-$STAMP"
+  [ "$STALWART_SERVED" = no ] || return 1
   [ -e "$STALWART_UPGRADING" ] && [ -d "$STALWART_OLD_DATA" ] && [ -f "$STALWART_OLD_BIN" ] || return 1
   systemctl stop "$STALWART_UNIT" || true
   [ ! -e "$aside" ] || aside="$aside-$$"
@@ -2751,7 +2759,7 @@ stalwart_failed() {
   local now
   if stalwart_back; then
     now="$STALWART_PUT_BACK"
-  elif [ -e "$STALWART_UPGRADING" ]; then
+  elif [ -e "$STALWART_UPGRADING" ] && [ "$STALWART_SERVED" = no ]; then
     now="Putting the older version back failed too (the messages are above). The mail is safe in $STALWART_OLD_DATA and the older program in $STALWART_OLD_BIN; do not remove them."
   elif [ "$STALWART_UNSAFE" = no ] && [ -e "$MAIL_ETC/setup" ] && [ -e "$UNIT_DIR/$STALWART_UNIT" ] &&
     systemctl start "$STALWART_UNIT"; then

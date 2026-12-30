@@ -341,15 +341,15 @@ Good to know:
 To put the newest copy back, as root (the mail that is there now is moved aside, not deleted; mail that came after the copy is only there):
 
 ```bash
-systemctl stop stalwart
-mv /var/lib/stalwart "/var/lib/stalwart.aside-$(date +%F-%H%M%S)"
-install -d -o stalwart -g stalwart -m 0700 /var/lib/stalwart
-runuser -u stalwart -- /usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json --restore-backup /var/lib/stalwart-backups
+systemctl stop stalwart &&
+{ test ! -e /var/lib/stalwart || mv -T /var/lib/stalwart "/var/lib/stalwart.aside-$(date +%F-%H%M%S)"; } &&
+install -d -o stalwart -g stalwart -m 0700 /var/lib/stalwart &&
+runuser -u stalwart -- /usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json --restore-backup /var/lib/stalwart-backups &&
+truncate -s 0 /etc/sifruno/mail/setup &&
 systemctl start stalwart
-truncate -s 0 /etc/sifruno/mail/setup
 ```
 
-`--backup-name NAME` picks another copy. Then run the installer again with the options you installed with: it sets the mail server's settings again, because the copy brought back those of its own night, and makes a new API key if the copy has another.
+Paste all of it at once: each line runs only when the one before it worked. If one fails, put the cause right and run all of it again; the mail that was there first is in the oldest `/var/lib/stalwart.aside-DATE` of that day. `--backup-name NAME` picks another copy. Then run the installer again with the options you installed with: it sets the mail server's settings again, because the copy brought back those of its own night, and makes a new API key if the copy has another.
 
 **Changing the mail host.** Run the installer again with the new name. It makes a new self-signed certificate if the present one does not cover the name, and the hosted domains and their mail stay. Each domain's MX record must then name the new host.
 

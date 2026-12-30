@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode, RefObject } from "react";
-import { Check, Copy, FingerprintPattern, LoaderCircle } from "lucide-react";
+import { FingerprintPattern, LoaderCircle } from "lucide-react";
 import { CodeField, codeError, PasswordField } from "@/CustomerLogin";
 import { PanelTrustNote } from "@/components/panel-trust-note";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -66,7 +66,7 @@ export type Confirm = {
 // and code, or its passkey. The submit button stays enabled; the checks run
 // on submit and focus goes to the first field with a problem.
 export function ConfirmForm({ confirm, title, description, children, label, busyLabel, icon, danger = false, keep = "Cancel", keepRef, onCancel }: {
-  confirm: Confirm; title: ReactNode; description: ReactNode; children?: ReactNode; label: string; busyLabel: string; icon: ReactNode; danger?: boolean; keep?: string;
+  confirm: Confirm; title: ReactNode; description: ReactNode; children?: ReactNode; label: string; busyLabel: string; icon?: ReactNode; danger?: boolean; keep?: string;
   keepRef?: RefObject<HTMLButtonElement | null>; onCancel: () => void;
 }) {
   const [password, setPassword] = useState("");
@@ -164,7 +164,6 @@ export function SetupLinkOnce({ id, link, admin, onDone, send, busy = false }: {
     setMessage("");
     requestAnimationFrame(() => setMessage(next));
   };
-  const copied = message.startsWith("Copied");
   return <div className="grid gap-4" data-testid={`${id}-link`}>
     <DialogHeader>
       <DialogTitle className="leading-snug wrap-anywhere">Send this link to <Name>{link.username}</Name></DialogTitle>
@@ -174,10 +173,10 @@ export function SetupLinkOnce({ id, link, admin, onDone, send, busy = false }: {
       <FieldLabel htmlFor={`${id}-link-value`}>Setup link</FieldLabel>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Input id={`${id}-link-value`} ref={field} readOnly value={url} className="min-w-0 flex-1 font-mono" translate="no" spellCheck={false} autoComplete="off" onFocus={(event) => event.currentTarget.select()} aria-describedby={`${id}-link-lifetime`} data-testid={`${id}-link-value`} />
-        <Button type="button" variant="outline" className="min-w-24" onClick={() => void copy()} data-testid={`${id}-link-copy`}>{copied ? <Check aria-hidden="true" data-icon="inline-start" /> : <Copy aria-hidden="true" data-icon="inline-start" />}Copy link</Button>
+        <Button type="button" variant="outline" className="min-w-24" onClick={() => void copy()} data-testid={`${id}-link-copy`}>Copy link</Button>
       </div>
-      <FieldDescription id={`${id}-link-lifetime`} className="text-start">The panel shows it only now. It works once, for {setupLinkHours} hours{link.setup_expires_at && `, until ${formatDateTime(link.setup_expires_at)}`}. If it runs out, make a new one from their row.</FieldDescription>
-      <span role="status" className={`min-h-5 text-sm ${message && !copied ? "text-destructive" : "text-muted-foreground"}`} data-testid={`${id}-link-status`}>{message}</span>
+      <FieldDescription id={`${id}-link-lifetime`} className="text-start">Shown only now. It works once, {link.setup_expires_at ? `until ${formatDateTime(link.setup_expires_at)}` : `for ${setupLinkHours} hours`}.</FieldDescription>
+      <span role="status" className={`min-h-5 text-sm ${message && !message.startsWith("Copied") ? "text-destructive" : "text-muted-foreground"}`} data-testid={`${id}-link-status`}>{message}</span>
     </Field>
     {send}
     <div className="flex flex-col gap-1 text-sm">

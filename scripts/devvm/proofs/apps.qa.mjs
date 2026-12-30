@@ -65,7 +65,9 @@ async function make(kind, domain, password) {
   await shot(`${domain}-form`);
   await page.getByTestId("create-website").click();
   const ok = page.getByTestId("job-succeeded"), bad = page.getByTestId("job-failed");
-  await ok.or(bad).waitFor({ timeout: 25 * 60_000 });
+  // As long as the panel itself gives an app (AppTimeout), and a little more, so
+  // that an install that takes too long ends with the panel's own words.
+  await ok.or(bad).waitFor({ timeout: 35 * 60_000 });
   await shot(`${domain}-end`);
   return (await ok.count()) ? "succeeded" : "failed";
 }

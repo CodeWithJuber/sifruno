@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Archive, ArrowDownToLine, CircleCheck, Globe, Info, LoaderCircle, LockKeyhole, RefreshCw, TriangleAlert, Upload } from "lucide-react";
+import { Archive, ArrowDownToLine, CircleCheck, Globe, Info, LoaderCircle, RefreshCw, TriangleAlert, Upload } from "lucide-react";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -400,12 +400,8 @@ export default function Backups({ revision, active, onStatus, siteHandoff, onHan
     {error && <ProblemAlert problem={problemFor(error)} testId="backup-handoff-error" />}
     {notice && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{notice}</AlertTitle></Alert>}
     {!session ? <section className={`${panel} max-w-xl p-5`} aria-label="Your session"><div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : "Your session could not be checked."}</div>{error && <RetryButton size="default" className="mt-3" onRetry={refreshRecords} retrying={Boolean(busy)} />}</section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="backups-sign-in-heading">
-      <div className="flex items-start gap-4">
-        <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0"><h2 id="backups-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>
-      </div>
+      <h2 id="backups-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div>
       <form onSubmit={login} data-testid="operator-login" className="mt-6 flex flex-col items-start gap-3"><label htmlFor="backup-access-key" className="text-sm font-medium text-foreground">Access key</label><Input id="backup-access-key" name="access-key" type="password" translate="no" autoComplete="current-password" spellCheck={false} value={accessKey} onChange={(event) => setAccessKey(event.target.value)} disabled={Boolean(busy)} required className="max-w-sm" /><Button type="submit" disabled={Boolean(busy)}><Busy when={busy === "Signing in"} />Sign in</Button></form>
-      <div className="mt-5 text-xs text-muted-foreground">Cleared when you sign in; never kept in this browser.</div>
     </section> : <>
       <section className={`${panel} flex min-w-0 flex-wrap items-end gap-3 p-4`} aria-label="Website and ZIP import">
         <div className="flex min-w-0 flex-1 basis-64 flex-col gap-2 @3xl:max-w-xl"><label htmlFor="backups-site-picker" className="text-sm font-medium text-foreground">Website</label><NativeSelect id="backups-site-picker" data-testid="backups-site-picker" aria-label="Website for backups" className="w-full" value={selected?.id ?? ""} disabled={Boolean(busy) || Boolean(restore) || Boolean(uploadTarget) || Boolean(removal) || scheduleDirty || !sites.length} onChange={(event) => { if (actionPending.current || busy || restore || uploadTarget || removal || scheduleDraft.current) return; const id = event.target.value; if (!id) return; clearRestore(); setFresh(false); void run("Loading website backups", async (isLive) => { await loadInventory(id, isLive); }); }}>

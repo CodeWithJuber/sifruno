@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { Archive, ArrowDownToLine, ArrowUpRight, Check, CircleAlert, File, FilePlus, Folder, Globe, Info, LoaderCircle, LockKeyhole, Plus, RefreshCw, Save, Search, Upload } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowUpRight, Check, CircleAlert, File, FilePlus, Folder, Globe, Info, LoaderCircle, Plus, RefreshCw, Save, Search, Upload } from "lucide-react";
 import { bytes, panel, Segments, TechnicalDetails } from "@/Dashboard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -511,16 +511,12 @@ export default function Websites({ revision, active, onStatus, onOpenSiteTool, i
       <div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : error ? "Your session could not be checked." : "Checking your session…"}</div>
       {error && <RetryButton size="default" className="mt-3" onRetry={() => setSessionAttempt((attempt) => attempt + 1)} retrying={Boolean(busy)} />}
     </section> : !authenticated ? <section className={cn(panel, "max-w-xl p-5")} aria-labelledby="websites-sign-in-heading">
-      <div className="flex items-start gap-4">
-        <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0"><h2 id="websites-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>
-      </div>
+      <h2 id="websites-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div>
       <form onSubmit={login} data-testid="operator-login" className="mt-6 flex flex-col items-start gap-3">
         <label htmlFor="operator-access-key" className={fieldLabel}>Access key</label>
         <Input id="operator-access-key" name="access-key" type="password" translate="no" value={accessKey} onChange={(e) => setAccessKey(e.target.value)} required autoComplete="current-password" spellCheck={false} disabled={Boolean(busy)} className="max-w-sm" />
         <Button type="submit" className="mt-1" disabled={Boolean(busy)}>{busy === "Signing in" && spinner}Sign in</Button>
       </form>
-      <div className="mt-5 text-xs text-muted-foreground">Cleared when you sign in; never kept in this browser.</div>
     </section> : <>
       <section className={cn(panel, "flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-4 py-4")} aria-labelledby="websites-inventory-heading">
         <div className="min-w-0">

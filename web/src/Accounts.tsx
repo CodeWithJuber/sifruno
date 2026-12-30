@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CircleCheck, Info, LoaderCircle, LockKeyhole, Plus, RefreshCw, Search, UserRound, Users } from "lucide-react";
+import { CircleCheck, Info, LoaderCircle, Plus, RefreshCw, Search, UserRound, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -328,16 +328,12 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
       <div role="status" className="text-sm text-foreground">{busy ? `${busy}…` : error ? "Your session could not be checked." : "Checking your session…"}</div>
       {error && <RetryButton size="default" className="mt-3" onRetry={() => setSessionAttempt((attempt) => attempt + 1)} retrying={Boolean(busy)} />}
     </section> : !authenticated ? <section className={`${panel} max-w-xl p-5`} aria-labelledby="accounts-sign-in-heading">
-      <div className="flex items-start gap-4">
-        <LockKeyhole className="size-6 shrink-0 text-primary" aria-hidden="true" />
-        <div className="min-w-0"><h2 id="accounts-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div></div>
-      </div>
+      <h2 id="accounts-sign-in-heading">Sign in with the access key</h2><div className="mt-2 text-sm text-muted-foreground wrap-anywhere">On the server: <code translate="no" className="wrap-anywhere">sudo cat /var/lib/sifpanel/state/operator/access.key</code></div>
       <form onSubmit={login} data-testid="operator-login" className="mt-6 flex flex-col items-start gap-3">
         <label htmlFor="accounts-access-key" className="text-sm font-medium text-foreground">Access key</label>
         <Input id="accounts-access-key" name="access-key" type="password" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} required autoComplete="current-password" spellCheck={false} translate="no" disabled={Boolean(busy)} className="max-w-sm" />
         <Button type="submit" disabled={Boolean(busy)}><Busy when={busy === "Signing in"} />Sign in</Button>
       </form>
-      <div className="mt-5 text-xs text-muted-foreground">Cleared when you sign in; never kept in this browser.</div>
     </section> : <>
       {/* Only a service that is not ready is worth a line here. */}
       {capability && (!capability.available || !hasFreshCapability) && <Alert variant="info" role={capability.available ? "status" : "alert"} data-testid="accounts-capability">

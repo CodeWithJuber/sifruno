@@ -332,7 +332,9 @@ try {
   await tryAgain(a, "changing a website's customers", { at: logins, box: "change-customers-problem", done: p.getByTestId("pick-customer"), before: async () => { await p.goto(sitePage); await reached(p, p.getByTestId("change-customers")); }, show: () => p.getByTestId("change-customers").click() });
   await tryAgain(a, "switching to another website", { at: sites, box: "website-switcher-failed", done: p.getByTestId("website-switcher-filter"), picture: "switcher", show: async () => { await p.goto(sitePage); await reached(p, p.getByTestId("website-switcher")); await p.getByTestId("website-switcher").click(); } });
   await tryAgain(a, "a folder in Files", { at: `${siteAPI}/files`, box: "files-problem", done: p.getByRole("link", { name: "public_html" }), show: () => p.goto(`${sitePage}/files`) });
-  await tryAgain(a, "SFTP access", { at: `${siteAPI}/sftp-keys`, box: "sftp-problem", done: p.getByTestId("sftp-username"), show: () => p.goto(`${sitePage}/files#sftp-access`) });
+  // By way of another page: from Files itself a link with only another # does
+  // not load the page again.
+  await tryAgain(a, "SFTP access", { at: `${siteAPI}/sftp-keys`, box: "sftp-problem", done: p.getByTestId("sftp-username"), show: async () => { await p.goto(sitePage); await p.goto(`${sitePage}/files#sftp-access`); } });
   await tryAgain(a, "cron jobs", { at: `${siteAPI}/cron`, box: "cron-problem", done: p.getByTestId("cron-empty"), show: () => p.goto(`${sitePage}/cron`) });
   await tryAgain(a, "PHP settings", { at: `${siteAPI}/php-settings`, box: "php-settings-read-problem", show: () => p.goto(`${sitePage}/settings`) });
   await tryAgain(a, "a website's plan", { at: plans, box: "site-plan-problem", show: () => p.goto(`${sitePage}/settings`) });

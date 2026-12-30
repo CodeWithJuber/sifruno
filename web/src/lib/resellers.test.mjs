@@ -210,6 +210,6 @@ test("only a reseller's menu has Customers beside a customer's own pages", () =>
   // Plans sits under Customers for an admin; a reseller has none.
   assert.deepEqual(shell.sidebarActions(customers, "reseller"), []);
   assert.equal(shell.opensFor(shell.pageById("plans"), "reseller"), false);
-  assert.match(shell.pageSubtitle(customers, "reseller"), /your websites/);
+  assert.equal(customers.subtitle, "");
   assert.equal(shell.pagePlace(customers, "reseller"), undefined);
 });

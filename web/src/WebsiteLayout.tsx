@@ -165,7 +165,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   return <WebsiteContext.Provider value={website}>
     <div className="flex w-full max-w-5xl min-w-0 flex-col gap-6" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
       {w.problem && <ProblemAlert problem={{ ...w.problem, next: `${w.problem.next} What is shown is from the last successful read.` }} onRetry={w.retry} testId="websites-problem" />}
-      <WebsiteHeader site={site} facts={w.facts} usage={w.usage} customers={w.customers} headingRef={headingRef}
+      <WebsiteHeader site={site} facts={w.facts} usage={w.usage} customers={w.customers} headingRef={headingRef} brief={tab !== "overview" && site.state === "active"}
         switcher={<WebsiteSwitcher accountId={site.account_id} tab={tab} siteActions={siteActionsFor(viewer.can)} />} />
       <SectionNav accountId={site.account_id} tabs={w.sections} current={shown ? tab : undefined} />
       <Suspense fallback={<LoadingState label="Loading this section" />}>
@@ -180,8 +180,10 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 // the page itself, so the sections below are the only boxes. The lights say
 // what they are ("HTTPS until…", "Backed up…"), so their names are for a
 // screen reader only.
+// brief: on a phone only the name and its buttons, so that a tab's own content
+// is on the first screen. The rest is on Overview.
 // switcher: "Switch website", beside the name, to the same tab of another.
-function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: { site: WebsiteDetail; facts: Fact[]; usage?: WebsiteUsage; customers?: WebsiteCustomers; headingRef: Ref<HTMLHeadingElement>; switcher?: ReactNode }) {
+function WebsiteHeader({ site, facts, usage, customers, headingRef, brief, switcher }: { site: WebsiteDetail; facts: Fact[]; usage?: WebsiteUsage; customers?: WebsiteCustomers; headingRef: Ref<HTMLHeadingElement>; brief: boolean; switcher?: ReactNode }) {
   const partly = site.state === "partly_deleted";
   return <header className="flex flex-col gap-3" data-testid="website-header">
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
@@ -195,7 +197,7 @@ function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: 
         {site.kind !== "php" && <SiteLink href={site.admin_url} label={site.app ? "Open admin" : "WordPress admin"} domain={site.domain} variant="outline" size="sm" testId="open-admin" />}
       </div>}
     </div>
-    <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-testid="website-facts">
+    <dl className={cn("flex flex-wrap items-center gap-x-6 gap-y-2 text-sm", brief && "max-md:hidden")} data-testid="website-facts">
       {facts.map((fact) => <div key={fact.id} className="min-w-0">
         <dt className="sr-only">{fact.id === "state" ? "Status" : fact.id === "https" ? "Certificate" : "Backup"}</dt>
         <dd data-testid={fact.id === "state" ? "website-status" : fact.id === "https" ? "website-https" : "website-backup"} data-state={fact.id === "state" ? site.state : undefined}><StatusLight fact={fact} /></dd>
@@ -209,7 +211,7 @@ function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: 
         <dd className="text-foreground tabular-nums" data-testid="site-header-disk">{usage ? <DiskMeter usage={usage} labelledBy="header-disk" /> : <span className="text-muted-foreground">—</span>}</dd>
       </div>}
     </dl>
-    {customers && <CustomerLine key={site.account_id} customers={customers} site={site} />}
+    {customers && <div className={brief ? "max-md:hidden" : undefined}><CustomerLine key={site.account_id} customers={customers} site={site} /></div>}
   </header>;
 }
 

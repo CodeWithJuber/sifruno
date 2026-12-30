@@ -179,18 +179,14 @@ test("a tool is left out where it has no place or the login may not open it", ()
 });
 
 // The line under a page's heading says something its name does not, or is
-// left out. A customer never reads that the page has every website on the
-// server; a page without a customer's own line gives both the same.
-test("a page's line adds to its name, and a customer's is about its own websites", () => {
-  const line = (id, role) => pages.pageSubtitle(pages.pageById(id), role);
-  for (const id of ["websites", "files", "new-website", "account", "email", "updates", "activity", "settings"]) {
-    assert.equal(line(id, "admin"), "", id);
-    assert.equal(line(id, "customer"), "", id);
+// left out. One line is for every reader, so where a customer opens the page
+// it does not speak of the whole server.
+test("a page's line adds to its name, and a customer never reads of the whole server", () => {
+  for (const id of ["websites", "files", "new-website", "move-website", "customers", "account", "email", "updates", "activity", "settings"]) {
+    assert.equal(pages.pageById(id).subtitle, "", id);
   }
-  assert.match(line("customers", "admin"), /the websites it can manage/);
-  assert.match(line("customers", "reseller"), /your websites/);
-  for (const page of pages.pages.filter(pages.customerPage)) {
-    assert.doesNotMatch(line(page.id, "customer"), /\bthe (WordPress and PHP )?websites on this server\b/i, page.id);
+  for (const role of ["customer", "reseller"]) for (const page of pages.pages.filter((p) => pages.opensFor(p, role))) {
+    assert.doesNotMatch(page.subtitle, /\bthis server\b/i, `${page.id} for a ${role}`);
   }
 });
 

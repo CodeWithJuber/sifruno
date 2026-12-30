@@ -27,10 +27,6 @@ import { problemFrom } from "@/websites/state";
 // check): the server looks up the card's names and each record line says
 // what DNS gave. Nothing is looked up until the button is pressed.
 
-// Inside another Disclosure, a closed one would draw its arrow as open: the
-// shared arrow turns for any open fold around it.
-const insideFold = "[&:not([open])>summary>svg]:rotate-0 rtl:[&:not([open])>summary>svg]:rotate-180";
-
 // Words with the names the panel did not write in <bdi>.
 export function DnsWords({ words }: { words: Words }) {
   return <>{words.map((part, index) => typeof part === "string" ? part : <bdi key={index} translate="no">{part.name}</bdi>)}</>;
@@ -114,7 +110,7 @@ function CheckedLine({ name, pointTo, admin, hostName, testId }: { name: Checked
     </p>}
     {result.why && <p className="text-foreground" data-testid={`${testId}-why`}>{result.why}</p>}
     {result.next && <p className="text-muted-foreground" data-testid={`${testId}-next`}>{result.next}</p>}
-    {result.technical && <Disclosure label="Technical details" technical className={insideFold} testId={`${testId}-technical`}>{result.technical}</Disclosure>}
+    {result.technical && <Disclosure label="Technical details" technical testId={`${testId}-technical`}>{result.technical}</Disclosure>}
   </div>;
 }
 
@@ -168,7 +164,7 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: 
     {view.address && <p className="text-foreground" role={address.state === "loading" ? "status" : undefined} data-testid="dns-help-address">
       {view.address.why}{view.address.next && <> <span className="text-muted-foreground">{view.address.next}</span></>}
     </p>}
-    {view.address?.install && <Disclosure label="How to give the panel the address" className={insideFold} bodyClassName="max-w-none">
+    {view.address?.install && <Disclosure label="How to give the panel the address" bodyClassName="max-w-none">
       <InstallerSteps step={view.address.install} testId={`${id}-address-install`} className="text-foreground" />
     </Disclosure>}
     <p className="text-muted-foreground" data-testid="dns-help-other-type">{view.otherType}</p>

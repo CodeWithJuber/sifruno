@@ -19,9 +19,6 @@ export interface Page {
   title: string;
   // One short line under the heading, or empty when the heading says it.
   subtitle: string;
-  // The line a customer (or an admin viewing as one) reads instead, where
-  // subtitle speaks of the whole server or of what only an admin has.
-  customerSubtitle?: string;
   icon: LucideIcon;
   testId: string;
   // Where the sidebar shows the page: main, the jobs list; more, folded
@@ -71,7 +68,7 @@ export const pages: readonly Page[] = [
   // The job's own heading says where it stands (creating, ready, failed), so
   // the page's title stays true in every state.
   { id: "website-job", path: "/websites/jobs/$jobId", label: "New website", title: "New website", subtitle: "", icon: ListChecks, testId: "nav-website-job", parent: "websites", pattern: /^\/websites\/jobs\/[^/]+$/ },
-  { id: "move-website", path: "/websites/move", label: "Move a website here", title: "Move a website here", subtitle: "From a cPanel server, a cPanel, DirectAdmin or CyberPanel backup file, or another Linux server.", icon: ArrowRightLeft, testId: "nav-move-website", parent: "websites", keywords: "cpanel directadmin cyberpanel copy bring old server" },
+  { id: "move-website", path: "/websites/move", label: "Move a website here", title: "Move a website here", subtitle: "", icon: ArrowRightLeft, testId: "nav-move-website", parent: "websites", keywords: "cpanel directadmin cyberpanel copy bring old server" },
   // Its own heading says where the move stands; the glossary's word names it.
   { id: "move-job", path: "/websites/move/$jobId", label: "Move", title: "Move", subtitle: "", icon: ArrowRightLeft, testId: "nav-move-job", parent: "websites", pattern: /^\/websites\/move\/[^/]+$/ },
   // One website's page: one entry for each of its tabs.
@@ -85,7 +82,7 @@ export const pages: readonly Page[] = [
   // A shell as the website's user: an admin's own (customerPage leaves it out).
   { id: "site-terminal", path: "/websites/sites/$accountId/terminal", label: "Terminal", title: "", subtitle: "", icon: SquareTerminal, testId: "nav-site-terminal", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/terminal$/ },
   { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
-  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "Each login, and the websites it can manage.", customerSubtitle: "Each login you gave, and which of your websites it can manage.", icon: Users, testId: "nav-customers", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
+  { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "", icon: Users, testId: "nav-customers", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
   // The host's named plans, under Customers (Plans.tsx): admins only.
   { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "Limits for websites under one name, such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
   // Email: a website's mailboxes where the server hosts email, and where it
@@ -212,12 +209,6 @@ export function sidebarActions(under: Page, role: MenuRole = "admin", makes = ro
 export function litEntry(page: Page | undefined): PageId | undefined {
   if (page && Object.values(menuActions).some((ids) => ids?.includes(page.id))) return page.id;
   return menuEntry(page);
-}
-
-// The line under a page's heading for this reader: a customer's own where
-// the page has one, the page's line otherwise.
-export function pageSubtitle(page: Page, role: MenuRole = "admin"): string {
-  return role !== "admin" && page.customerSubtitle !== undefined ? page.customerSubtitle : page.subtitle;
 }
 
 // Where a page sits in the sidebar, as search shows it ("Server › Backups",

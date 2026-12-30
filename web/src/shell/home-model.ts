@@ -113,6 +113,8 @@ export interface HomeModel {
   attention: Attention[];
   setup: { shown: boolean; steps: Step[]; done: number; total: number; complete: boolean; next?: StepId; checking: boolean };
   sites: { rows: SiteRow[]; total: number; loading: boolean; error?: string };
+  // No website yet: Get started leads the page, and the empty list is left out.
+  fresh: boolean;
   // The one filled button on Home: what to do first.
   primary: { label: string; to: string; hash?: string; source: "attention" | "setup" | "default" };
   alerts: HomeAlerts;
@@ -483,7 +485,9 @@ export function homeModel(input: HomeInput): HomeModel {
 
   const nextId = nextStep(steps);
   const nextAction = steps.find((s) => s.id === nextId)?.action;
-  const primary = attention[0] ? { ...attention[0].action, source: "attention" as const }
+  const fresh = "data" in input.websites && sites.length === 0 && setupShown && !progress.complete;
+  const setupFirst = fresh && nextAction?.kind === "page" && attention[0]?.tone !== "danger";
+  const primary = attention[0] && !setupFirst ? { ...attention[0].action, source: "attention" as const }
     : setupShown && !progress.complete && nextAction?.kind === "page" ? { label: nextAction.label, to: nextAction.to, source: "setup" as const }
     : { label: "New website", to: "/websites/new", source: "default" as const };
 
@@ -496,6 +500,7 @@ export function homeModel(input: HomeInput): HomeModel {
     attention,
     setup: { shown: setupShown, steps, ...progress, next: nextId, checking },
     sites: { rows, total: sites.length, loading: "loading" in input.websites, error: failed(input.websites) },
+    fresh,
     primary,
     alerts,
     allClear: attention.length === 0 && !setupShown && ownRead && (alerts.state === "read" || alerts.state === "none"),

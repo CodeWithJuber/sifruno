@@ -122,6 +122,20 @@ test("a failure that a later try fixed is not news", () => {
   assert.equal(m.attention[0].action.to, `/websites/move/${move.id}`);
 });
 
+test("a server without a website starts with Get started, unless something is broken", () => {
+  const none = { ...ready, websites: ok([]), jobs: ok([]), customers: ok({ items: [], capacity: 50 }), backups: ok(storage({ configured: false, last_drill: null })), server: report(disk(1, 91)) };
+  const m = home.homeModel(none);
+  assert.equal(m.fresh, true);
+  assert.deepEqual(m.attention.map((a) => a.tone), ["warning"]);
+  assert.deepEqual(m.primary, { label: "Create a website", to: "/websites/new", source: "setup" });
+  const broken = home.homeModel({ ...none, jobs: ok([job(1, { state: "failed", error: { what: "x", why: "y", next: "z", technical: "" } })]) });
+  assert.deepEqual([broken.fresh, broken.attention[0].tone, broken.primary.source], [true, "danger", "attention"]);
+  // Not while the list is being read or could not be, nor with a website.
+  assert.equal(home.homeModel({ ...none, websites: { loading: true } }).fresh, false);
+  assert.equal(home.homeModel({ ...none, websites: { error: "no" } }).fresh, false);
+  assert.equal(home.homeModel(ready).fresh, false);
+});
+
 test("every problem is in Needs attention, also when Get started covers it", () => {
   const fresh = { ...ready, backups: ok(storage({ configured: false, last_drill: null })), websites: ok([site(1, { https: { on: false, not_after: "" } })]) };
   const m = home.homeModel(fresh);

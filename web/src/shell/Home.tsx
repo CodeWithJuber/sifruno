@@ -105,7 +105,9 @@ function AdminHome() {
     }
     hadLine.current = unreadLine;
   }, [unreadLine, home.attention.length]);
+  const getStarted = <GetStarted setup={home.setup} primaryFromSetup={home.primary.source === "setup"} onHide={home.hideSetup} />;
   return <div className="flex min-w-0 flex-col gap-6">
+    {home.fresh && getStarted}
     <section aria-labelledby="this-server-heading" className="flex min-w-0 flex-col gap-3">
       {/* The heading is for a screen reader and the focus above: the figures
           under the page's name already say whose they are. */}
@@ -119,10 +121,10 @@ function AdminHome() {
     </section>
     {!quiet && <AttentionList items={home.attention} primary={home.primary.source === "attention"} alerts={home.alerts} unread={unreadLine} retryAlerts={home.retryAlerts} />}
     {quiet && unreadLine && <AlertsUnread retry={home.retryAlerts} trying={home.alerts.state === "loading"} className={`${panel} px-4 py-3 md:px-6`} />}
-    <div className={`grid min-w-0 items-start gap-6 ${home.setup.shown ? "xl:grid-cols-2" : ""}`}>
+    {!home.fresh && <div className={`grid min-w-0 items-start gap-6 ${home.setup.shown ? "xl:grid-cols-2" : ""}`}>
       <Websites sites={home.sites} primary={home.primary.source === "default"} retry={() => { shell.refresh(); return home.retrySites(); }} />
-      <GetStarted setup={home.setup} primaryFromSetup={home.primary.source === "setup"} onHide={home.hideSetup} />
-    </div>
+      {getStarted}
+    </div>}
   </div>;
 }
 

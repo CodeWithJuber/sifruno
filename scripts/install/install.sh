@@ -2717,6 +2717,14 @@ stalwart_stop() {
 # blocks with the original and takes little room at first.
 stalwart_keep_old() { # stalwart_keep_old WORK
   local need free when now="The mail is as it was."
+  # The way back gives the data folder another name, and the kernel does not
+  # rename a mount point.
+  if mountpoint -q -- "$STALWART_DATA"; then
+    rm -rf -- "$1"
+    die "The mail's folder $STALWART_DATA is a mount point, so an update to Stalwart $STALWART_VERSION would have no way back." \
+      "When a newer version does not work, the installer puts the older one's mail back by renaming this folder, and a folder that a disk is mounted on cannot be renamed. Nothing of the mail was changed. The mail server runs on as it was.$(stalwart_older)" \
+      "Bring the mail into an ordinary folder, as root: systemctl stop $STALWART_UNIT && cp -a $STALWART_DATA $STALWART_DATA.aside-copy && umount $STALWART_DATA && mv -T $STALWART_DATA.aside-copy $STALWART_DATA && systemctl start $STALWART_UNIT. Take the disk out of /etc/fstab as well, then run this again."
+  fi
   # The mail server runs on here, and du ends with an error, its total all
   # the same, when a file goes while it counts.
   need="$(du -sm -- "$STALWART_DATA" 2>/dev/null | cut -f1)" || true
@@ -2729,7 +2737,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
     rm -f -- "$STALWART_UPGRADING"
     rm -rf --one-file-system -- "$STALWART_OLD_DATA"
   fi
-  # Beside the data, which may be on a disk of its own.
+  # The copy is made beside the data, in this folder.
   free="$(df -Pm -- "${STALWART_OLD_DATA%/*}" | awk 'NR == 2 { print $4 }')"
   if [ "$free" -lt "$need" ]; then
     rm -rf -- "$1"

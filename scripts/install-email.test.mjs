@@ -856,7 +856,7 @@ step_stalwart_files; kill -KILL $$`, { args: email, dir, script: copy });
 
 test("the room for the copy is looked for on the disk the copy goes to", () => inTemp((dir) => {
   const copy = copyIn(dir);
-  // The mail has a disk of its own.
+  // Two disks, so that the answer says which one was asked for.
   const run = (own, beside) => {
     olderServer(dir);
     return sh(`${anUpdate}df() { case "$3" in "$STALWART_DATA") set -- ${own} ;; *) set -- ${beside} ;; esac; printf 'h\\nx 1 1 %s 1%% /\\n' "$1"; }
@@ -865,6 +865,20 @@ step_stalwart_files; cat "$STALWART_BIN"; kill -KILL $$`, { args: email, dir, sc
   assert.match(run(900000, 7).stderr, /There is no room for a copy of the mail[^]*has 7 MiB free/);
   assert.equal(existsSync(join(dir, "calls")), false, "the mail server ran on");
   assert.match(run(7, 900000).stdout, /new program\n$/);
+}));
+
+test("an update does not begin when the mail's folder is a mount point, which nothing can move back", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  olderServer(dir);
+  for (const name of ["data.before-upgrade", "data.before-upgrade.partial"]) mkdirSync(join(dir, name));
+  const run = sh(`${anUpdate}mountpoint() { [ "$*" = "-q -- $STALWART_DATA" ]; }; step_stalwart_files`, { args: email, dir, script: copy });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /The mail's folder \S+\/data is a mount point, so an update to Stalwart [\d.]+ would have no way back\.\n {2}Why: [^\n]*The mail server runs on as it was\.\n {2}What to do: [^\n]*systemctl stop stalwart/);
+  assert.equal(existsSync(join(dir, "calls")), false, "the mail server ran on");
+  assert.deepEqual(readdirSync(dir).filter((name) => name.startsWith("data")), ["data", "data.before-upgrade", "data.before-upgrade.partial"], "nothing is deleted");
+  assert.deepEqual(readdirSync(join(dir, "prefix")), ["stalwart"]);
+  assert.equal(readFileSync(join(dir, "prefix/stalwart"), "utf8"), "old program");
+  assert.match(readFileSync(at("../docs/installation.md"), "utf8"), /`\/var\/lib\/stalwart`[^\n]* must not be a mount point/);
 }));
 
 test("a copy of the mail that was cut off does not take the room of the next one", () => inTemp((dir) => {

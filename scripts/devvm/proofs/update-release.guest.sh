@@ -614,12 +614,12 @@ if [ -n "$SERVICES" ] && [ "$(mail_version)" != "$mail_was" ]; then
     cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart.older &&
     install -o root -g root -m 0755 "$INSTALLED/stalwart.previous" "$INSTALLED/stalwart.older" &&
     systemctl stop stalwart &&
-    { test ! -e /var/lib/stalwart || mv -fT /var/lib/stalwart "/var/lib/stalwart.newer-$(date +%F-%H%M%S)"; } &&
-    mv -fT "$INSTALLED/stalwart.older" "$INSTALLED/stalwart" &&
+    { test ! -e /var/lib/stalwart || mv -fT /var/lib/stalwart "/var/lib/stalwart.newer-$(date +%F-%H%M%S)"; } && sync &&
+    mv -fT "$INSTALLED/stalwart.older" "$INSTALLED/stalwart" && sync &&
     mv -fT /var/lib/stalwart.older /var/lib/stalwart &&
     restorecon -R /var/lib/stalwart "$INSTALLED/stalwart" &&
     truncate -s 0 /etc/sifruno/mail/setup &&
-    systemctl start stalwart; then
+    { systemctl reset-failed stalwart; systemctl start stalwart; }; then
     pass "the older program and its data are put back"
   else
     fail "the older program and its data are put back"

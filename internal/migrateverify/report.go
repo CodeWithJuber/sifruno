@@ -6,6 +6,9 @@ import (
 	"time"
 )
 
+// RequestTimeout is how long verify waits for one answer.
+const RequestTimeout = 20 * time.Second
+
 // SchemaVersion changes when a report field changes meaning or is removed.
 const SchemaVersion = 1
 
@@ -47,6 +50,9 @@ type Response struct {
 	Bytes       int64  `json:"bytes"`
 	Truncated   bool   `json:"truncated,omitempty"`
 	Error       string `json:"error,omitempty"`
+	// TimedOut: Error is there because no whole answer came within
+	// RequestTimeout. The site may only be slow.
+	TimedOut bool `json:"timed_out,omitempty"`
 }
 
 // PageResult compares one page on both sites. Source says how the page was
@@ -83,10 +89,14 @@ type ProbeResult struct {
 	NewStatus         int       `json:"new_status,omitempty"`
 	OldAuthScheme     string    `json:"old_auth_scheme,omitempty"`
 	NewAuthScheme     string    `json:"new_auth_scheme,omitempty"`
+	TimedOut          bool      `json:"timed_out,omitempty"`
 }
 
 // Counts summarises the results. Warnings includes report-level warnings,
 // because every warning keeps the gate closed until a person accepts it.
+// PagesTimedOut and ProbesTimedOut say how many of the failed ones failed only
+// because a site did not answer in time: nothing is known of those, so they
+// keep the gate closed like the others.
 type Counts struct {
 	PagesCompared int `json:"pages_compared"`
 	PagesPass     int `json:"pages_pass"`
@@ -96,6 +106,9 @@ type Counts struct {
 	ProbesFail    int `json:"probes_fail"`
 	Critical      int `json:"critical"`
 	Warnings      int `json:"warnings"`
+	// Part of PagesFail and ProbesFail.
+	PagesTimedOut  int `json:"pages_timed_out"`
+	ProbesTimedOut int `json:"probes_timed_out"`
 }
 
 // Report is the verify result. Origins are stored without credentials because
@@ -141,6 +154,9 @@ func (r *Report) finalize() {
 			c.PagesWarn++
 		default:
 			c.PagesFail++
+			if p.Old.TimedOut || p.New.TimedOut {
+				c.PagesTimedOut++
+			}
 		}
 		if p.Critical {
 			c.Critical++
@@ -151,6 +167,9 @@ func (r *Report) finalize() {
 			c.ProbesPass++
 		} else {
 			c.ProbesFail++
+			if p.TimedOut {
+				c.ProbesTimedOut++
+			}
 		}
 		if p.Critical {
 			c.Critical++

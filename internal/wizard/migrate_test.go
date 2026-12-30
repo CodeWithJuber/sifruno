@@ -553,6 +553,24 @@ func TestRedLinesKeepTheGateClosedUntilAccepted(t *testing.T) {
 	}
 }
 
+func TestASlowPageIsNotCalledDifferent(t *testing.T) {
+	f := newMigrationFixture(t)
+	slow := migrateverify.PageResult{Path: "/", Result: migrateverify.Fail, Reason: "new site request failed: net/http: timeout awaiting response headers", New: migrateverify.Response{TimedOut: true}}
+	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 2 failed check(s)", Pages: []migrateverify.PageResult{slow, slow},
+		Counts: migrateverify.Counts{PagesCompared: 3, PagesPass: 3, PagesFail: 2, PagesTimedOut: 2}}
+	v := f.migrate(t).Migration.Verify
+	if v.CutoverAllowed || v.PagesTimedOut != 2 || strings.Contains(v.Why, "not the same") || !strings.Contains(v.Why, "2 page(s) or closed URL(s) did not answer within 20 seconds") || !strings.HasPrefix(v.Next, "Press Compare again") {
+		t.Fatalf("only slow pages: %+v", v)
+	}
+	f = newMigrationFixture(t)
+	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 2 failed check(s)", Pages: []migrateverify.PageResult{slow, {Path: "/shop/", Result: migrateverify.Fail, Reason: "status 200 → 500"}},
+		Counts: migrateverify.Counts{PagesCompared: 3, PagesPass: 2, PagesFail: 2, PagesTimedOut: 1}}
+	v = f.migrate(t).Migration.Verify
+	if !strings.Contains(v.Why, "not the same as the old site yet: 1 page(s) differ") || !strings.HasSuffix(v.Why, "so they were not compared.") || !strings.HasPrefix(v.Next, "Check each line") {
+		t.Fatalf("a slow page beside a different one: %+v", v)
+	}
+}
+
 func TestStartMigrationNeedsAConfirmedSource(t *testing.T) {
 	f := newMigrationFixture(t)
 	f.broker.pinned = false

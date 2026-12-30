@@ -126,7 +126,7 @@ func expectedStatus(kind ProbeKind) int {
 // status is judged: a URL that is closed on the old site and open on the new
 // one is the critical case even when the probe expected the other closed status.
 func judgeProbe(p Probe, was, now Response) ProbeResult {
-	r := ProbeResult{Path: p.Path, Kind: p.Kind, Result: Fail, ExpectedStatus: expectedStatus(p.Kind), OldStatus: was.Status, NewStatus: now.Status, OldAuthScheme: was.AuthScheme, NewAuthScheme: now.AuthScheme}
+	r := ProbeResult{Path: p.Path, Kind: p.Kind, Result: Fail, TimedOut: was.TimedOut || now.TimedOut, ExpectedStatus: expectedStatus(p.Kind), OldStatus: was.Status, NewStatus: now.Status, OldAuthScheme: was.AuthScheme, NewAuthScheme: now.AuthScheme}
 	switch {
 	case was.Error != "":
 		r.Code, r.Reason = CodeRequestFailed, "old site request failed: "+was.Error

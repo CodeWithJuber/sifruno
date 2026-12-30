@@ -948,6 +948,35 @@ func TestSlowResponseIsAFailureNotAHang(t *testing.T) {
 	if about := pageByPath(t, r, "/about/"); !strings.HasPrefix(about.Reason, "new site request failed: reading body: ") || about.New.Status != http.StatusOK {
 		t.Fatalf("a body that stops is not a failure: %+v", about)
 	}
+	// Too slow is not different: the counts say so, whatever Go calls it.
+	if r.Counts.PagesTimedOut != 3 {
+		t.Fatalf("slow pages are not named as slow: %+v %+v", r.Counts, r.Pages)
+	}
+}
+
+// A site that does not work, or that answers something else, is not a slow one.
+func TestOnlyALateAnswerCountsAsTimedOut(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	url := gone.URL
+	gone.Close()
+	r, err := run(context.Background(), Options{Old: serve(t, baseSite(), nil).URL, New: url, Probes: []Probe{{Path: "/backup.sql", Kind: ProbeDeny}}}, fastTuning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Counts.PagesFail == 0 || r.Counts.ProbesFail != 1 || r.Counts.PagesTimedOut != 0 || r.Counts.ProbesTimedOut != 0 {
+		t.Fatalf("a refused connection: %s %+v", r.Verdict, r.Counts)
+	}
+	late := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	t.Cleanup(late.Close)
+	tune := fastTuning
+	tune.requestTimeout = 200 * time.Millisecond
+	r, err = run(context.Background(), Options{Old: serve(t, baseSite(), nil).URL, New: late.URL, Probes: []Probe{{Path: "/backup.sql", Kind: ProbeDeny}}}, tune)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Counts.ProbesFail != 1 || r.Counts.ProbesTimedOut != 1 || r.CutoverAllowed {
+		t.Fatalf("a closed URL that did not answer: %s %+v %+v", r.Verdict, r.Counts, r.Probes)
+	}
 }
 
 // A probe needs only the status and headers, so a copy that wrongly serves a

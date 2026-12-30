@@ -29,7 +29,7 @@ type tuning struct {
 	hosts map[string]string
 }
 
-var defaultTuning = tuning{concurrency: 2, delay: 100 * time.Millisecond, requestTimeout: 20 * time.Second, maxBody: 2 << 20}
+var defaultTuning = tuning{concurrency: 2, delay: 100 * time.Millisecond, requestTimeout: RequestTimeout, maxBody: 2 << 20}
 
 const insecureNewTLSWarning = "new site TLS certificate was not verified (--insecure-new-tls); the identity of the new server is unproven"
 
@@ -250,7 +250,7 @@ func (v *verifier) fetch(ctx context.Context, s *side, target string, mode bodyM
 	f.url = req.URL
 	resp, err := s.client.Do(req)
 	if err != nil {
-		f.resp.Error = err.Error()
+		f.resp.Error, f.resp.TimedOut = err.Error(), timedOut(err)
 		return f
 	}
 	defer resp.Body.Close()
@@ -282,7 +282,7 @@ func (v *verifier) fetch(ctx context.Context, s *side, target string, mode bodyM
 		n, err = io.Copy(io.Discard, limited)
 	}
 	if err != nil {
-		f.resp.Error = "reading body: " + err.Error()
+		f.resp.Error, f.resp.TimedOut = "reading body: "+err.Error(), timedOut(err)
 		return f
 	}
 	if n > v.tune.maxBody {
@@ -294,6 +294,14 @@ func (v *verifier) fetch(ctx context.Context, s *side, target string, mode bodyM
 	}
 	f.resp.Bytes = n
 	return f
+}
+
+// timedOut tells a site that is too slow from one that does not work. Go
+// has several texts for the same limit, depending on which of its timers
+// rings first, and all of them answer Timeout.
+func timedOut(err error) bool {
+	var t interface{ Timeout() bool }
+	return errors.As(err, &t) && t.Timeout()
 }
 
 func mediaType(header string) string {

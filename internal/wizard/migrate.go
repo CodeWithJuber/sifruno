@@ -171,16 +171,20 @@ type TableDifference struct {
 
 // VerifySummary is the last verify run, reduced for the job record.
 type VerifySummary struct {
-	Running        bool     `json:"running"`
-	Ran            bool     `json:"ran"`
-	CutoverAllowed bool     `json:"cutover_allowed"`
-	Verdict        string   `json:"verdict"`
-	PagesCompared  int      `json:"pages_compared"`
-	PagesPass      int      `json:"pages_pass"`
-	PagesWarn      int      `json:"pages_warn"`
-	PagesFail      int      `json:"pages_fail"`
-	ProbesPass     int      `json:"probes_pass"`
-	ProbesFail     int      `json:"probes_fail"`
+	Running        bool   `json:"running"`
+	Ran            bool   `json:"ran"`
+	CutoverAllowed bool   `json:"cutover_allowed"`
+	Verdict        string `json:"verdict"`
+	PagesCompared  int    `json:"pages_compared"`
+	PagesPass      int    `json:"pages_pass"`
+	PagesWarn      int    `json:"pages_warn"`
+	PagesFail      int    `json:"pages_fail"`
+	ProbesPass     int    `json:"probes_pass"`
+	ProbesFail     int    `json:"probes_fail"`
+	// Of the failed ones, those that did not answer in time: they were not
+	// compared, so nothing says that they differ.
+	PagesTimedOut  int      `json:"pages_timed_out,omitempty"`
+	ProbesTimedOut int      `json:"probes_timed_out,omitempty"`
 	Lines          []string `json:"lines"`
 	FinishedAt     string   `json:"finished_at"`
 	// Problems says in plain words, for each failed check that has such a
@@ -1275,7 +1279,8 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 			Next: "Check that " + job.Domain + " still points at the old server and that the web server runs on this server, then press Compare again."}
 	}
 	s := VerifySummary{Ran: true, CutoverAllowed: report.CutoverAllowed, Verdict: report.Verdict, PagesCompared: report.Counts.PagesCompared, PagesPass: report.Counts.PagesPass,
-		PagesWarn: report.Counts.PagesWarn, PagesFail: report.Counts.PagesFail, ProbesPass: report.Counts.ProbesPass, ProbesFail: report.Counts.ProbesFail, Problems: []string{}, Lines: []string{}, FinishedAt: now}
+		PagesWarn: report.Counts.PagesWarn, PagesFail: report.Counts.PagesFail, ProbesPass: report.Counts.ProbesPass, ProbesFail: report.Counts.ProbesFail,
+		PagesTimedOut: report.Counts.PagesTimedOut, ProbesTimedOut: report.Counts.ProbesTimedOut, Problems: []string{}, Lines: []string{}, FinishedAt: now}
 	// Critical ones first, as in the lines.
 	for _, critical := range []bool{true, false} {
 		for _, p := range report.Probes {
@@ -1287,8 +1292,19 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 	if !report.CutoverAllowed {
 		// Counts.Warnings holds the page warnings and the report's own (a
 		// home page verify does not follow, a page limit reached).
-		s.Why = fmt.Sprintf("The copy is not the same as the old site yet: %d page(s) differ, %d to check, %d closed URL(s) answer differently. The old site may have changed during the copy, or part of it did not move.", report.Counts.PagesFail, report.Counts.Warnings, report.Counts.ProbesFail)
+		late := s.PagesTimedOut + s.ProbesTimedOut
+		slow := fmt.Sprintf("%d page(s) or closed URL(s) did not answer within %d seconds, on the old site or here, so they were not compared.", late, int(migrateverify.RequestTimeout.Seconds()))
+		s.Why = fmt.Sprintf("The copy is not the same as the old site yet: %d page(s) differ, %d to check, %d closed URL(s) answer differently. The old site may have changed during the copy, or part of it did not move.", s.PagesFail-s.PagesTimedOut, report.Counts.Warnings, s.ProbesFail-s.ProbesTimedOut)
 		s.Next = "Check each line below and fix it on this server or on the old site, then press Compare again. If a difference is expected, accept the red lines with a reason."
+		switch {
+		case late > 0 && late == s.PagesFail+s.ProbesFail && report.Counts.Warnings == 0:
+			// Nothing is known to differ: a page is often slow the first time
+			// after a move, when PHP starts for it.
+			s.Why = slow + " No difference was found in the others."
+			s.Next = "Press Compare again: the first answers after a move are often the slowest. If the same lines stay, open those pages on both sites to see why they are slow."
+		case late > 0:
+			s.Why += " " + slow
+		}
 		// The comparison followed the old home page to https, where a copy on
 		// temporary https fails the certificate check, as it should: say that
 		// this is why, since comparing again would not change it.

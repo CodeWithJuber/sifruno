@@ -546,7 +546,7 @@ func filesFor(ctx context.Context, o Options, id string, write bool) (hostaccoun
 	files, ok := o.Accounts.(hostaccounts.FilesService)
 	switch {
 	case !ok:
-		return nil, hostaccounts.Account{}, huma.Error503ServiceUnavailable(filesNotSetUp, errors.New("the panel runs without the account service's file operations"))
+		return nil, hostaccounts.Account{}, huma.Error503ServiceUnavailable(filesNotSetUp, errors.New("the panel runs without the Panel helper's file operations"))
 	case site.State == partlyDeleted:
 		return nil, hostaccounts.Account{}, huma.Error409Conflict(websitePartly)
 	case account.State == "recovery_required":
@@ -1107,7 +1107,7 @@ func documentFileTransfers(a huma.API) {
 	errorsFor := func(codes ...string) map[string]*huma.Response {
 		out := map[string]*huma.Response{}
 		for _, c := range codes {
-			out[c] = &huma.Response{Description: "A problem: what happened, why and what to do; the account service's own word is in errors[0].message.", Content: problem}
+			out[c] = &huma.Response{Description: "A problem: what happened, why and what to do; the Panel helper's own word is in errors[0].message.", Content: problem}
 		}
 		return out
 	}

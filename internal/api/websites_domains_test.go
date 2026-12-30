@@ -441,7 +441,7 @@ func TestWebsiteDomainsNeedTheOperation(t *testing.T) {
 	w := websiteRequest(f.handler, "POST", sitePath(site, "domain-add"), map[string]any{"domain": "www.example.com", "expected_revision": site.Revision}, cookie, csrf)
 	// The reason in plain words; the admin's step, to update and restart
 	// the account service, under Technical details.
-	if w.Code != 503 || problemDetail(t, w) != domainsNotSetUp || !strings.Contains(problemTechnical(t, w), "restart the account service") || len(broker.changes) != 0 {
+	if w.Code != 503 || problemDetail(t, w) != domainsNotSetUp || !strings.Contains(problemTechnical(t, w), "restart the Panel helper") || len(broker.changes) != 0 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 	// Without a session nothing is read.
@@ -603,7 +603,7 @@ func TestWebsiteAlwaysHTTPSNeedsTheOperation(t *testing.T) {
 	f, _, broker, _, site := actionsFixture(t)
 	cookie, csrf := websiteSignIn(t, f)
 	w := websiteRequest(f.handler, "POST", sitePath(site, "always-https"), map[string]any{"always_https": false, "expected_revision": site.Revision}, cookie, csrf)
-	if w.Code != 503 || problemDetail(t, w) != alwaysHTTPSNotSetUp || !strings.Contains(problemTechnical(t, w), "restart the account service") || len(broker.changes) != 0 {
+	if w.Code != 503 || problemDetail(t, w) != alwaysHTTPSNotSetUp || !strings.Contains(problemTechnical(t, w), "restart the Panel helper") || len(broker.changes) != 0 {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 	// Without a session nothing is read.

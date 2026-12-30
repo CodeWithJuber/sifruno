@@ -197,7 +197,7 @@ func (r *Runner) start(ctx context.Context, in Input, actor string, asked *Asked
 	}()
 	accounts, err := r.accounts.List(ctx)
 	if err != nil {
-		return Job{}, refuse(ErrUnavailable, "The account service is not answering, so no website was started. Check that it is running, then try again.")
+		return Job{}, refuse(ErrUnavailable, "The Panel helper is not answering, so no website was started. Check that it is running, then try again.")
 	}
 	if asked != nil {
 		// In words of its own: a reseller is not told whose a domain is.
@@ -217,7 +217,7 @@ func (r *Runner) start(ctx context.Context, in Input, actor string, asked *Asked
 		}
 	}
 	if _, ok := r.accounts.(appInstaller); in.Kind == KindApp && !ok {
-		return Job{}, refuse(ErrUnavailable, "The account service cannot install apps, so no website was started. Update sifruno-broker to the panel's version, then try again.")
+		return Job{}, refuse(ErrUnavailable, "The Panel helper cannot install apps, so no website was started. Update sifruno-broker to the panel's version, then try again.")
 	}
 	if in.wantsDatabase() {
 		if _, err = r.databases.Probe(ctx); err != nil {
@@ -501,9 +501,9 @@ func (j *run) account(ctx context.Context) (string, *stepError) {
 	case errors.Is(last, hostaccounts.ErrConflict) || errors.Is(last, errNameInUse):
 		return "", &stepError{why: fmt.Sprintf("The %d account names tried (starting with %s) are already in use on this server.", usernameTries, base), next: "Try again; the panel picks new names each time.", technical: j.technical(last)}
 	case errors.Is(last, hostaccounts.ErrRecovery):
-		return "", &stepError{why: "The account service stopped part-way and needs a check before anything else changes.", next: recoveryNext(j.again()), technical: j.technical(last)}
+		return "", &stepError{why: "The Panel helper stopped part-way and needs a check before anything else changes.", next: recoveryNext(j.again()), technical: j.technical(last)}
 	case errors.Is(last, hostaccounts.ErrUnavailable):
-		return "", &stepError{why: "The account service did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.in.Domain, j.again()), technical: j.technical(last)}
+		return "", &stepError{why: "The Panel helper did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.in.Domain, j.again()), technical: j.technical(last)}
 	default:
 		return "", j.brokerFailure(last)
 	}
@@ -522,7 +522,7 @@ func (j *run) putOnPlan(ctx context.Context, a hostaccounts.Account, plan *Plan)
 	if plan == nil {
 		return "", nil
 	}
-	failed := &stepError{why: "The hosting account was made, but the plan " + plan.Name + " could not be put on it.", next: "Try again. If it happens again, check the account service's log (journalctl -u sifruno-broker), or leave the plan out."}
+	failed := &stepError{why: "The hosting account was made, but the plan " + plan.Name + " could not be put on it.", next: "Try again. If it happens again, check the Panel helper's log (journalctl -u sifruno-broker), or leave the plan out."}
 	broker, ok := j.runner.accounts.(planSetter)
 	if !ok {
 		failed.technical = "no plan operation"
@@ -557,7 +557,7 @@ func checkAccounts(domain, again string) string {
 // change: it refuses every other change until that is put right, and its
 // log says what it stopped on.
 func recoveryNext(again string) string {
-	return "Open Hosting accounts (under More) to see the account it stopped on, and the account service's log (journalctl -u sifruno-broker) for why. Put it right, then " + again + "."
+	return "Open Hosting accounts (under More) to see the account it stopped on, and the Panel helper's log (journalctl -u sifruno-broker) for why. Put it right, then " + again + "."
 }
 
 // checkWebServer is the advice when the web server's configuration test
@@ -698,7 +698,7 @@ func phpInstallFailure(version string, err error, technical string) *stepError {
 	case errors.As(err, &failed):
 		return &stepError{why: "PHP " + version + " could not be installed on this server: its package manager (dnf) failed, so the site was not put live.", next: "Open Technical details for dnf's own words and put the cause right (often the server cannot reach its package repositories). Then press Back to the form and create the website again, or choose a version marked as installed.", technical: clip("dnf: " + failed.Detail)}
 	default:
-		return &stepError{why: "The account service did not install PHP " + version + ", so the site was not put live.", next: "Check that the account service (sifruno-broker) is running, then create the website again.", technical: technical}
+		return &stepError{why: "The Panel helper did not install PHP " + version + ", so the site was not put live.", next: "Check that the Panel helper (sifruno-broker) is running, then create the website again.", technical: technical}
 	}
 }
 
@@ -738,7 +738,7 @@ func sslWhy(reason acme.Reason, domain string) string {
 	case acme.ReasonRefused:
 		return "Let's Encrypt refused to issue a certificate for " + domain + ", so the site uses http. Its reason is under Technical details. The panel tries again within 6 hours; if the same reason comes back, check https://letsencrypt.status.io/."
 	case acme.ReasonInstall:
-		return "A certificate was issued, but the web server did not take it, so the site uses http. The account service's reason is under Technical details. Fix what it names on the server; the panel tries again in a week."
+		return "A certificate was issued, but the web server did not take it, so the site uses http. The Panel helper's reason is under Technical details. Fix what it names on the server; the panel tries again in a week."
 	}
 	return "The panel could not get a certificate for " + domain + ", so the site uses http. The reason is under Technical details. The panel tries again within 6 hours."
 }
@@ -901,11 +901,11 @@ func (j *run) brokerFailure(err error) *stepError {
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return &stepError{why: "The hosting account was removed while the website was being set up.", next: strings.ToUpper(j.again()[:1]) + j.again()[1:] + ".", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return &stepError{why: "The account service refused the request as invalid.", next: "Check the details you entered, then " + j.again() + ".", technical: j.technical(err)}
+		return &stepError{why: "The Panel helper refused the request as invalid.", next: "Check the details you entered, then " + j.again() + ".", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return &stepError{why: "The account service stopped part-way and needs a check before anything else changes.", next: recoveryNext(j.again()), technical: j.technical(err)}
+		return &stepError{why: "The Panel helper stopped part-way and needs a check before anything else changes.", next: recoveryNext(j.again()), technical: j.technical(err)}
 	default:
-		return &stepError{why: "The account service did not answer.", next: "Check that the account service (sifruno-broker) is running, then " + j.again() + ".", technical: j.technical(err)}
+		return &stepError{why: "The Panel helper did not answer.", next: "Check that the Panel helper (sifruno-broker) is running, then " + j.again() + ".", technical: j.technical(err)}
 	}
 }
 

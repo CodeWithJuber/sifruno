@@ -655,7 +655,7 @@ export function customerSiteState(state: string): { tone: Tone; word: string } {
 // Technical details. A sign-in that ended keeps its own step.
 export function customerProblem(problem: Problem, hostName?: string): Problem {
   if (problem.status === 401) return problem;
-  const internal = /account service|setup service|broker|Sifruno|whoever runs this server/i.test(problem.why);
+  const internal = /panel helper|account service|setup service|broker|Sifruno|whoever runs this server/i.test(problem.why);
   const why = internal ? "The panel cannot read your websites right now." : problem.why;
   const technical = internal ? [problem.technical, problem.why].filter(Boolean).join("\n") : problem.technical;
   // No answer at all (the panel was not reached, or did not answer in time).

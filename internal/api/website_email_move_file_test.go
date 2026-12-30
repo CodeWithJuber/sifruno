@@ -91,7 +91,7 @@ func TestWebsiteMailFile(t *testing.T) {
 		t.Fatalf("JSON: %d %s", w.Code, w.Body)
 	}
 	if len(f.b.asked) != 0 {
-		t.Fatalf("the account service was asked: %q", f.b.asked)
+		t.Fatalf("the Panel helper was asked: %q", f.b.asked)
 	}
 	w, _ := f.upload("the file", fileBytes, f.cookie, f.csrf)
 	var opened struct {
@@ -134,9 +134,9 @@ func TestWebsiteMailFileRefused(t *testing.T) {
 		"no room":         {&hostaccounts.MigrationError{Step: "space", Detail: "It needs more than the 2.0 GiB that is free."}, 422, "", "This server does not have room for the mail in the backup file. It needs more than the 2.0 GiB", "Free space on this server, then press Upload again."},
 		"a conflict":      {hostaccounts.ErrConflict, 409, "", "The website was changed during the upload, or 16 connections", "press Disconnect where a connection is not needed any more. One whose page is gone ends by itself after 24 hours."},
 		"email is off":    {hostaccounts.ErrEmailNotHosted, 409, "", "Email is not on for this website.", "turn email on"},
-		"an old service":  {hostaccounts.ErrNotFound, 503, "", "The account service on this server is older than this panel", "Restart it as root"},
-		"no answer":       {hostaccounts.ErrUnavailable, 503, "stopped", "The account service on this server did not answer, so the panel cannot tell whether it took the file. One that is older than this panel can look like this too: restart it as root then (systemctl restart sifruno-broker).", "press Upload again. What it unpacked all the same is deleted after 24 hours."},
-		"another error":   {errors.New("x"), 503, "stopped", "The account service on this server did not answer", "Upload again."},
+		"an old service":  {hostaccounts.ErrNotFound, 503, "", "The Panel helper on this server is older than this panel", "Restart it as root"},
+		"no answer":       {hostaccounts.ErrUnavailable, 503, "stopped", "The Panel helper on this server did not answer, so the panel cannot tell whether it took the file. One that is older than this panel can look like this too: restart it as root then (systemctl restart sifruno-broker).", "press Upload again. What it unpacked all the same is deleted after 24 hours."},
+		"another error":   {errors.New("x"), 503, "stopped", "The Panel helper on this server did not answer", "Upload again."},
 	} {
 		f.b.fileErr = c.err
 		w, unread := f.upload(strings.Repeat("x", 1<<20), fileBytes, f.cookie, f.csrf)
@@ -151,5 +151,5 @@ func TestWebsiteMailFileRefused(t *testing.T) {
 	// An account service of before, which has no such call.
 	f.handler = New(f.options(f.b.emailCopyBroker))
 	w, _ := f.upload("the file", fileBytes, f.cookie, f.csrf)
-	f.refused(w, 503, "", "The account service on this server is older than this panel", "Restart it as root")
+	f.refused(w, 503, "", "The Panel helper on this server is older than this panel", "Restart it as root")
 }

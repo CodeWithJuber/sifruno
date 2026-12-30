@@ -98,7 +98,7 @@ const (
 )
 
 // What the sentences above leave out, for Technical details.
-var phpSettingsNotSetUpNote = errors.New("account service: no PHP settings operation; update Sifruno, then restart the account service (sifruno-broker)")
+var phpSettingsNotSetUpNote = errors.New("account service: no PHP settings operation; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
 // phpSettingsWrong is the first sentence of a set refused for its values:
 // each entry that is wrong has its own line in errors.

@@ -116,7 +116,7 @@ test("the extractor finds sentences, and leaves out codes, paths and technical d
   assert.ok(all.some((t) => t.text === "The backup program is missing, or is not the version the panel needs."));
   assert.ok(!all.some((t) => /restic/.test(t.text)), "the Technical details text is not counted");
   assert.ok(texts("lib/websites-api.ts").some((t) => t.text === "A part of the server that this needs is not available right now."));
-  assert.ok(!texts("lib/files-api.ts").some((t) => /account service/.test(t.text)), "an internal: note is technical");
+  assert.ok(!texts("lib/files-api.ts").some((t) => /account service|[Pp]anel helper/.test(t.text)), "an internal: note is technical");
   assert.equal(words("GET /api/v1/websites/sites/{account_id} and the site"), "GET and the site");
 });
 

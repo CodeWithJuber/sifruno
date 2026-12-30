@@ -300,7 +300,7 @@ const (
 	emailNoAnswerStep   = "if it happens again, check the stalwart and sifruno-broker services on the server"
 )
 
-var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the account service (sifruno-broker)")
+var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
 var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/file|move/mailboxes|move/copy|move/stop|move/finish)$`)
 

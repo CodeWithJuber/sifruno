@@ -426,7 +426,7 @@ test("making the file sends include_key alone, with the CSRF token", async () =>
 // next is the admin's step and may name the server; customerNext is the part
 // a customer's own login can do, and a website's screens add who to ask.
 test("a server failure carries the admin's step and the customer's own step", async () => {
-  const serverWords = /Sifruno|service log|server's load|account service/;
+  const serverWords = /Sifruno|service log|server's load|account service|[Pp]anel helper/;
   const unavailable = server(() => new Response("<html>unavailable</html>", { status: 503 }));
   await withFetch(unavailable.mock, async () => {
     // A read: reloading is the step for both.
@@ -494,7 +494,7 @@ test("why the backups could not be listed: the reason for both readers, the rest
   // Read strictly, as the other fields are.
   for (const bad of [42, null, ["step: connect"], "x".repeat(2001)]) assert.equal(api.parseSiteBackups(site({ snapshots_error: reason, snapshots_error_technical: bad })), undefined, JSON.stringify(bad).slice(0, 40));
   // The reason a person reads first names no internal part; those are in the technical part.
-  assert.doesNotMatch(api.listFailure(read).why, /restic|broker|account service|journalctl|installer/i);
+  assert.doesNotMatch(api.listFailure(read).why, /restic|broker|account service|panel helper|journalctl|installer/i);
 });
 
 // A failed backup or restore as the server now answers it (internal/api's
@@ -531,7 +531,7 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   // What a person reads first names no internal part and no step only an
   // admin can take; the admin's step and the server's words are technical.
   for (const f of [failed, restored]) {
-    assert.doesNotMatch(`${f.why} ${f.customerNext}`, /restic|broker|account service|journalctl|installer|MariaDB|under Backups|Sifruno/i);
+    assert.doesNotMatch(`${f.why} ${f.customerNext}`, /restic|broker|account service|panel helper|journalctl|installer|MariaDB|under Backups|Sifruno/i);
   }
   assert.match(failed.technical, /under Backups/);
   // An older record with no step or detail: nothing to open, so the admin's

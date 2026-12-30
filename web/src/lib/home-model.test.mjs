@@ -391,12 +391,12 @@ test("the list still loading, and a list that could not be read", () => {
   assert.equal(loading.help, "Need help? Contact your host.");
   // HTTP 503 as the API client words it: its reason names the panel's
   // internals and its next step the server's services.
-  const unavailable = { what: "Your websites could not be loaded.", why: "The account service or the website setup service is not available right now.",
+  const unavailable = { what: "Your websites could not be loaded.", why: "The Panel helper or the website setup service is not available right now.",
     next: "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", technical: "GET /api/v1/websites/sites returned HTTP 503 (Service Unavailable)", status: 503 };
   const unread = home.customerHome({ problem: unavailable, can, username: "bakery", now });
   assert.equal(unread.view, "unread");
   assert.deepEqual(unread.problem, { what: "Your websites could not be loaded.", why: "The panel cannot read your websites right now.", next: "Try again in a minute. If it keeps failing, contact your host.",
-    technical: "GET /api/v1/websites/sites returned HTTP 503 (Service Unavailable)\nThe account service or the website setup service is not available right now.", status: 503 });
+    technical: "GET /api/v1/websites/sites returned HTTP 503 (Service Unavailable)\nThe Panel helper or the website setup service is not available right now.", status: 503 });
   // No answer at all, and an answer the panel cannot read: a step the customer can take, then who to ask.
   const offline = home.customerProblem({ what: "Your websites could not be loaded.", why: "The panel could not reach its server.", next: "Check that Sifruno is running and this computer is online, then try again.", technical: "GET /api/v1/websites/sites: network error", status: 0 });
   assert.deepEqual([offline.why, offline.next], ["The panel could not reach its server.", "Check that this computer is online, then try again. If it keeps failing, contact your host."]);
@@ -410,7 +410,7 @@ test("the list still loading, and a list that could not be read", () => {
   const refused = home.customerProblem({ what: "Your websites could not be loaded.", why: "Your login cannot use this part of the panel. It manages your own websites; ask whoever runs this server for anything else.", next: "Reload the page, sign in if asked, and try again.", technical: "GET /api/v1/websites/sites returned HTTP 403 (Forbidden)", status: 403 });
   assert.equal(refused.why, "The panel cannot read your websites right now.");
   assert.match(refused.technical, /whoever runs this server/);
-  for (const p of [unread.problem, offline, slow, unreadable, other, refused]) assert.doesNotMatch(`${p.why} ${p.next}`, /Sifruno|service log|this server|account service|whoever/);
+  for (const p of [unread.problem, offline, slow, unreadable, other, refused]) assert.doesNotMatch(`${p.why} ${p.next}`, /Sifruno|service log|this server|account service|[Pp]anel helper|whoever/);
   // A sign-in that ended keeps its own step.
   const ended = { what: "Your websites could not be loaded.", why: "Your sign-in has ended.", next: "Sign in again to see your websites.", technical: "GET /api/v1/websites/sites returned HTTP 401", status: 401 };
   assert.deepEqual(home.customerProblem(ended), ended);

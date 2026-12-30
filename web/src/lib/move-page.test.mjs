@@ -386,7 +386,7 @@ test("a move whose website is gone says what happened, why its last steps are go
   assert.match(partly.next, /^Delete it again on the website's page to remove the rest\./);
   assert.match(partly.next, /start a new move/);
   assert.equal(partly.technical, `Job: ${"3".repeat(32)}\nHosting account ${"a".repeat(32)}: partly_deleted, delete asked at revision 9`);
-  for (const n of [removed, partly]) for (const words of [n.status, n.what, n.why, n.next]) assert.doesNotMatch(words, /\bmigration\b|\bjob\b|\bsite\b|\bbroker\b|\baccount service\b/i, words);
+  for (const n of [removed, partly]) for (const words of [n.status, n.what, n.why, n.next]) assert.doesNotMatch(words, /\bmigration\b|\bjob\b|\bsite\b|\bbroker\b|\baccount service\b|\bpanel helper\b/i, words);
 });
 
 test("the route of a move whose website is gone says Cutover no longer applies", () => {

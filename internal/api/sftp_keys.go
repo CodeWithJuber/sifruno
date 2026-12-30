@@ -210,7 +210,7 @@ func registerSFTPKeys(a huma.API, o Options) {
 		}
 		s, ok := o.Accounts.(hostaccounts.SSHKeyService)
 		if !ok {
-			return nil, Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(sftpKeysMissing, errors.New("account service: no SSH key operations; update Sifruno, then restart the account service (sifruno-broker)"))
+			return nil, Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(sftpKeysMissing, errors.New("account service: no SSH key operations; update Sifruno, then restart the Panel helper (sifruno-broker)"))
 		}
 		return s, site, account, nil
 	}

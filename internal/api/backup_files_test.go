@@ -55,7 +55,7 @@ func TestCustomerRestoresOneFile(t *testing.T) {
 		}
 	}
 	if len(b.fileLists) != 1 {
-		t.Fatalf("a refused path reached the account service: %+v", b.fileLists)
+		t.Fatalf("a refused path reached the Panel helper: %+v", b.fileLists)
 	}
 	b.filesErr = &hostaccounts.BackupError{Step: "snapshot", Detail: "That folder is not in this backup."}
 	if w := websiteRequest(f.handler, "GET", list(snap, "gone"), nil, cookie, ""); w.Code != 404 || problemDetail(t, w) != "That folder is not in this backup." {
@@ -108,7 +108,7 @@ func TestCustomerRestoresOneFile(t *testing.T) {
 	}
 	b.sitesBroker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "active" })
 	if len(b.fileRestores) != 0 || len(b.backups) != 0 {
-		t.Fatalf("a refused restore reached the account service: %+v", b.fileRestores)
+		t.Fatalf("a refused restore reached the Panel helper: %+v", b.fileRestores)
 	}
 
 	if w := websiteRequest(f.handler, "POST", path, body, cookie, csrf); w.Code != 202 {

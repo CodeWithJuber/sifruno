@@ -494,7 +494,7 @@ test("disk: no limit is fine, it warns from 80%, and full is a problem with a wa
 // The tabs a customer's login can act on. Settings holds only what an admin
 // may do (PHP, the folder, suspend, delete), so no line sends a customer there.
 const customerLines = (change, usageRead = ok, backupsRead = ok) => page.healthChecklist(site(change), usageRead, backupsRead, now, true);
-const adminWords = /Settings|Hosting accounts|installer|install\.sh|journalctl|whoever|restic|broker|account service/i;
+const adminWords = /Settings|Hosting accounts|installer|install\.sh|journalctl|whoever|restic|broker|account service|panel helper/i;
 
 test("the admin's checklist is the default: leaving the role out is the same as false", () => {
   for (const change of [{}, { state: "suspended" }, { state: "recovery_required" }, { site_folder_changed: true }, { php_version: "8.1" }]) {
@@ -650,7 +650,7 @@ test("a step that suits both readers is left alone, and an empty own step still 
 test("a client that does not know customers yet: a customer is not sent to the server", () => {
   // websites-api.ts carries next only. Its steps for a server that failed
   // name the server; its steps for the person's own mistakes do not.
-  const failed = new websites.WebsitesApiError(503, "This website could not be loaded.", "The account service is not available right now.", "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", "GET … returned HTTP 503");
+  const failed = new websites.WebsitesApiError(503, "This website could not be loaded.", "The Panel helper is not available right now.", "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", "GET … returned HTTP 503");
   const noAnswer = new websites.WebsitesApiError(0, "This website could not be loaded.", "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", "GET …: network error");
   for (const failure of [failed, noAnswer]) {
     assert.equal(state.problemFrom(failure, "unused").next, failure.next, "the admin's step is unchanged");

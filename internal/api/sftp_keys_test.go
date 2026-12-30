@@ -246,7 +246,7 @@ func TestWebsiteSFTPKeysRefusals(t *testing.T) {
 		}
 	}
 	if n := broker.setCount(); n != 0 {
-		t.Fatalf("a refused request reached the account service %d times", n)
+		t.Fatalf("a refused request reached the Panel helper %d times", n)
 	}
 	// The broker's own refusals and silences, explained.
 	for name, c := range map[string]struct {
@@ -335,7 +335,7 @@ func TestWebsiteSFTPKeysAdmission(t *testing.T) {
 		}
 	}
 	if broker.setCount() != 1 {
-		t.Fatal("a token's request reached the account service")
+		t.Fatal("a token's request reached the Panel helper")
 	}
 }
 
@@ -349,7 +349,7 @@ func TestWebsiteSFTPKeysNeedTheAccountService(t *testing.T) {
 		w := websiteRequest(f.handler, method, path, fmt.Sprintf(`{"keys":[],"expected_revision":%d}`, 1), cookie, csrf)
 		// The reason in plain words for both readers; the admin's step, to
 		// update and restart the account service, under Technical details.
-		if w.Code != 503 || problemDetail(t, w) != sftpKeysMissing || !strings.Contains(problemTechnical(t, w), "restart the account service") {
+		if w.Code != 503 || problemDetail(t, w) != sftpKeysMissing || !strings.Contains(problemTechnical(t, w), "restart the Panel helper") {
 			t.Errorf("%s: %d %s", method, w.Code, w.Body.String())
 		}
 	}

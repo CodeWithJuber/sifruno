@@ -507,7 +507,7 @@ func TestWebsiteFilesRefuseBadRequests(t *testing.T) {
 		}
 	}
 	if len(broker.calls) != before {
-		t.Fatalf("a refused request reached the account service: %q", broker.calls[before:])
+		t.Fatalf("a refused request reached the Panel helper: %q", broker.calls[before:])
 	}
 	// An upload whose body is shorter than its Content-Length makes nothing.
 	short := rawRequest(f.handler, "POST", filesURL(site, "/upload?path=short.bin&overwrite=false"), "application/octet-stream", strings.NewReader("abc"), 10, cookie, csrf, "")
@@ -561,7 +561,7 @@ func TestWebsiteFilesAdmission(t *testing.T) {
 		t.Fatalf("token upload: %d", w.Code)
 	}
 	if len(broker.calls) != calls {
-		t.Fatal("a token's change reached the account service")
+		t.Fatal("a token's change reached the Panel helper")
 	}
 }
 
@@ -612,7 +612,7 @@ func TestWebsiteFilesExplainTheAccountService(t *testing.T) {
 		t.Fatalf("suspended upload: %d", w.Code)
 	}
 	if len(broker.calls) != calls {
-		t.Fatal("a change to a suspended site reached the account service")
+		t.Fatal("a change to a suspended site reached the Panel helper")
 	}
 }
 
@@ -798,7 +798,7 @@ func TestWebsiteFilesExtractArchives(t *testing.T) {
 		}
 	}
 	if len(broker.calls) != before {
-		t.Fatalf("a refused extract reached the account service: %q", broker.calls[before:])
+		t.Fatalf("a refused extract reached the Panel helper: %q", broker.calls[before:])
 	}
 
 	// A suspended website's files are not changed.
@@ -1105,7 +1105,7 @@ func TestWebsiteFilesCompressFolders(t *testing.T) {
 		}
 	}
 	if len(broker.calls) != before {
-		t.Fatalf("a refused compress reached the account service: %q", broker.calls[before:])
+		t.Fatalf("a refused compress reached the Panel helper: %q", broker.calls[before:])
 	}
 
 	// The most names a compress takes pass the panel's bound on the body.
@@ -1299,7 +1299,7 @@ func TestWebsiteFilesCopyNames(t *testing.T) {
 		}
 	}
 	if len(broker.calls) != before {
-		t.Fatalf("a refused copy reached the account service: %q", broker.calls[before:])
+		t.Fatalf("a refused copy reached the Panel helper: %q", broker.calls[before:])
 	}
 
 	// The most names a copy takes pass the panel's bound on the body.

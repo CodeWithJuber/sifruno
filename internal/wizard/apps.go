@@ -115,7 +115,7 @@ func (j *run) app(ctx context.Context) (string, *stepError) {
 	app, _ := hostaccounts.AppByID(j.in.App)
 	broker, ok := j.runner.accounts.(appInstaller)
 	if !ok {
-		return "", &stepError{why: "The account service cannot install apps.", next: "Update sifruno-broker to the panel's version, then create the website again."}
+		return "", &stepError{why: "The Panel helper cannot install apps.", next: "Update sifruno-broker to the panel's version, then create the website again."}
 	}
 	account, err := broker.SetPHPSettings(ctx, j.accountID, hostaccounts.PHPSettingsInput{Settings: app.Settings, ExpectedRevision: j.revision, Reason: appReason}, j.actor)
 	if err != nil {

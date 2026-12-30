@@ -41,7 +41,7 @@ func TestOpenTargetKeepsNoPassword(t *testing.T) {
 		b.openErr = refusal
 		status, err := m.OpenTarget(ctx, hostaccounts.BackupOpenInput{Host: "one.example.test", Port: 22, User: "backup", Path: "/srv/backups", Password: secret, Replace: true}, "admin")
 		if (err != nil) != (refusal != nil) || b.openIn.Password != secret {
-			t.Fatalf("the account service did not get the password, or its answer was lost: %v", err)
+			t.Fatalf("the Panel helper did not get the password, or its answer was lost: %v", err)
 		}
 		file, readErr := os.ReadFile(m.path)
 		if readErr != nil && !(refusal != nil && errors.Is(readErr, os.ErrNotExist)) {

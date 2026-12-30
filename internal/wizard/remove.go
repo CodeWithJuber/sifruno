@@ -129,7 +129,7 @@ func (r *Runner) RemoveSite(ctx context.Context, accountID, confirmDomain string
 	job := sites[k]
 	accounts, err := r.accounts.List(ctx)
 	if err != nil {
-		return nothing(ErrUnavailable, "The account service did not answer.", err)
+		return nothing(ErrUnavailable, "The Panel helper did not answer.", err)
 	}
 	i := slices.IndexFunc(accounts, func(a hostaccounts.Account) bool { return a.ID == accountID })
 	owner, domain := job.Username, job.Domain
@@ -148,7 +148,7 @@ func (r *Runner) RemoveSite(ctx context.Context, accountID, confirmDomain string
 		// The broker refuses every change while any account has an
 		// unfinished one, and the list shows that account as needing recovery.
 		if stuck := slices.IndexFunc(accounts, func(a hostaccounts.Account) bool { return a.State == "recovery_required" }); stuck >= 0 {
-			return nothing(ErrUnavailable, "The account service has an unfinished change on the hosting account "+accounts[stuck].Username+" and refuses every other change until someone has checked it.", nil)
+			return nothing(ErrUnavailable, "The Panel helper has an unfinished change on the hosting account "+accounts[stuck].Username+" and refuses every other change until someone has checked it.", nil)
 		}
 	} else {
 		// Only a delete from this page that got as far as asking the broker
@@ -200,7 +200,7 @@ func (r *Runner) RemoveSite(ctx context.Context, accountID, confirmDomain string
 			// again with.
 			next, suspendErr := r.suspendForDelete(ctx, accountID, revision, actor)
 			if suspendErr != nil {
-				return &busyRefusal{why: busyNothingRemoved + " The panel tried to suspend the site first, but the account service did not confirm that it was suspended. " + busySuspendFirst, err: fmt.Errorf("%w; suspend: %v", err, suspendErr)}
+				return &busyRefusal{why: busyNothingRemoved + " The panel tried to suspend the site first, but the Panel helper did not confirm that it was suspended. " + busySuspendFirst, err: fmt.Errorf("%w; suspend: %v", err, suspendErr)}
 			}
 			suspendedFirst = true
 			err = r.deleteAccount(ctx, accountID, next, actor)
@@ -352,16 +352,16 @@ func accountNotDeleted(err error) (why string, unsure bool, reason error) {
 	case errors.Is(err, hostaccounts.ErrEmailUnchecked):
 		return "The mail server did not answer, so the panel could not check whether it still hosts the website's email, and the hosting account was not deleted. Try the delete again in a minute.", false, ErrUnavailable
 	case errors.Is(err, hostaccounts.ErrConflict):
-		return "The hosting account changed or was busy, so the account service did not delete it.", false, ErrConflict
+		return "The hosting account changed or was busy, so the Panel helper did not delete it.", false, ErrConflict
 	case errors.Is(err, hostaccounts.ErrWebRejected):
 		return "The web server's configuration test failed without this site, so the server kept its old configuration and the hosting account was not deleted. " + checkWebServer + ", then delete the website again.", false, ErrUnavailable
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return "The account service refused the delete as invalid.", false, ErrInvalid
+		return "The Panel helper refused the delete as invalid.", false, ErrInvalid
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return "The account service stopped part-way through deleting the hosting account and needs a check before anything else changes.", true, ErrUnavailable
+		return "The Panel helper stopped part-way through deleting the hosting account and needs a check before anything else changes.", true, ErrUnavailable
 	case errors.Is(err, hostaccounts.ErrDeleteStopped):
-		return "The account service stopped the delete before anything was removed, because ending the account's running processes failed or took too long. The hosting account and its website are as they were. Try the delete again.", false, ErrUnavailable
+		return "The Panel helper stopped the delete before anything was removed, because ending the account's running processes failed or took too long. The hosting account and its website are as they were. Try the delete again.", false, ErrUnavailable
 	default:
-		return "The account service did not answer, so the panel cannot tell whether the hosting account was deleted.", true, ErrUnavailable
+		return "The Panel helper did not answer, so the panel cannot tell whether the hosting account was deleted.", true, ErrUnavailable
 	}
 }

@@ -310,7 +310,7 @@ func migrationBrokerErrorAgain(err error, again string) error {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return newMigrationProblem(http.StatusConflict, "Too many connections to old servers are open (16 at most), or this one changed meanwhile.", "Finish a move or press Stop and remove the key on another one, then "+again+". One whose page is gone ends by itself after 24 hours.", "")
 	}
-	return newMigrationProblem(http.StatusServiceUnavailable, "The account service, which holds the migration key, is not answering.", "Check that the sifruno-broker service is running on this server, then "+again+".", "")
+	return newMigrationProblem(http.StatusServiceUnavailable, "The Panel helper, which holds the migration key, is not answering.", "Check that the sifruno-broker service is running on this server, then "+again+".", "")
 }
 
 // migrationAccountsError is migrationBrokerError for the list of hosting

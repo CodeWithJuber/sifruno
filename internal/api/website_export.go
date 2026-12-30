@@ -48,8 +48,8 @@ type SiteExport struct {
 type Problem struct {
 	Message string `json:"message" doc:"What happened and why, in plain words."`
 	Next    string `json:"next,omitempty" doc:"What to do next, in plain words. A step only an admin can take is handed to whoever runs this server."`
-	Step    string `json:"step,omitempty" doc:"The account service's step that failed, for Technical details."`
-	Detail  string `json:"detail,omitempty" doc:"The account service's own words, for Technical details."`
+	Step    string `json:"step,omitempty" doc:"The Panel helper's step that failed, for Technical details."`
+	Detail  string `json:"detail,omitempty" doc:"The Panel helper's own words, for Technical details."`
 
 	adminNext string // Next for an admin, where Next hands the step to another
 }
@@ -90,7 +90,7 @@ const (
 	exportDoneDelay = time.Minute
 )
 
-var exportNotSetUpNote = errors.New("the panel runs without the account service's export operations or the database service, which a cPanel backup file needs")
+var exportNotSetUpNote = errors.New("the panel runs without the Panel helper's export operations or the database service, which a cPanel backup file needs")
 
 // siteExports keeps, in the panel's memory, which websites' exports this
 // panel started and how the last one ended; the broker keeps the file and

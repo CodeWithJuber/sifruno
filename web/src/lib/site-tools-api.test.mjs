@@ -180,7 +180,7 @@ test("a failed server: the admin's step names the server, and a customer's own s
     await assert.rejects(api.getCron(accountId), (error) => {
       assert.equal(error.message, "The cron jobs could not be loaded.");
       assert.equal(error.why, "A part of the server that this needs is not available right now.");
-      assert.doesNotMatch(error.why, /account service/);
+      assert.doesNotMatch(error.why, /account service|[Pp]anel helper/);
       assert.match(error.technical, /returned HTTP 503; .*account service/);
       assert.equal(error.next, "Try again in a minute. If it keeps failing, check the Sifruno services on this server.");
       assert.equal(error.customerNext, "Try again in a minute.");

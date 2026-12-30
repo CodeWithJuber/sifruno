@@ -65,7 +65,7 @@ func TestOpenBackupStorageWithASavedPassword(t *testing.T) {
 		t.Fatalf("open %d: %s", w.Code, w.Body)
 	}
 	if in := b.opened[len(b.opened)-1]; in.Password != secret || !in.Replace || in.Host != "backup.example.test" || in.Port != 22 || in.Reason == "" {
-		t.Fatalf("the account service got another request")
+		t.Fatalf("the Panel helper got another request")
 	}
 	// The storage is open even when the account service then stops answering.
 	b.statusErr = hostaccounts.ErrUnavailable
@@ -91,7 +91,7 @@ func TestOldWebsitesListAndRestore(t *testing.T) {
 	for method, path := range map[string]string{"GET": list, "POST": restore} {
 		b.oldErr, b.configured = hostaccounts.ErrNotFound, true
 		in := map[string]any{"old_account_id": strings.Repeat("9", 32), "snapshot": strings.Repeat("d", 64), "account_id": site.AccountID, "confirm_domain": site.Domain, "expected_revision": site.Revision}
-		if w := websiteRequest(f.handler, method, path, in, cookie, csrf); w.Code != 503 || !strings.HasPrefix(problemDetail(t, w), "The account service cannot list old websites") || !strings.Contains(problemDetail(t, w), "run the installer again") {
+		if w := websiteRequest(f.handler, method, path, in, cookie, csrf); w.Code != 503 || !strings.HasPrefix(problemDetail(t, w), "The Panel helper cannot list old websites") || !strings.Contains(problemDetail(t, w), "run the installer again") {
 			t.Fatalf("%s from an older account service %d: %s", method, w.Code, w.Body)
 		}
 	}
@@ -135,7 +135,7 @@ func TestOldWebsitesListAndRestore(t *testing.T) {
 		t.Fatalf("without CSRF %d", w.Code)
 	}
 	if len(b.oldRestores) != 0 {
-		t.Fatalf("a refused restore reached the account service: %+v", b.oldRestores)
+		t.Fatalf("a refused restore reached the Panel helper: %+v", b.oldRestores)
 	}
 	w = websiteRequest(f.handler, "POST", restore, body(nil), cookie, csrf)
 	if w.Code != 202 {
@@ -143,7 +143,7 @@ func TestOldWebsitesListAndRestore(t *testing.T) {
 	}
 	m.Wait()
 	if in := b.oldRestores[0]; in.AccountID != old || in.Snapshot != snap || in.ExpectedRevision != site.Revision || !slices.Equal(in.Databases, []hostaccounts.OldDatabase{{From: "olduser_shop", To: "example_wp"}}) {
-		t.Fatalf("the account service got %+v", in)
+		t.Fatalf("the Panel helper got %+v", in)
 	}
 	// Two databases in the backup and one here: the website needs the other
 	// first, and the answer names it.

@@ -111,7 +111,7 @@ func TestRemoveSiteChecksBeforeItRemovesAnything(t *testing.T) {
 	f.dbs.listErr = nil
 
 	f.acc.listErr = hostaccounts.ErrUnavailable
-	refused("broker down", ErrUnavailable, "The account service did not answer.", a.ID, "example.com", a.Revision, "local-operator")
+	refused("broker down", ErrUnavailable, "The Panel helper did not answer.", a.ID, "example.com", a.Revision, "local-operator")
 	f.acc.listErr = nil
 
 	if sites := f.runner.Succeeded(); len(sites) != 1 {
@@ -236,7 +236,7 @@ func TestRemoveSiteAfterTheSuspendSaysWhatHappened(t *testing.T) {
 	f.acc.busyDeletes, f.acc.stateErr = 1, hostaccounts.ErrUnavailable
 	_, err = f.runner.RemoveSite(ctx, a.ID, "example.com", a.Revision, "local-operator")
 	failure = removeFailure(t, err, ErrConflict)
-	want = busy + "The panel tried to suspend the site first, but the account service did not confirm that it was suspended. Suspend the site first (that stops its processes and keeps the site off), then delete it again."
+	want = busy + "The panel tried to suspend the site first, but the Panel helper did not confirm that it was suspended. Suspend the site first (that stops its processes and keeps the site off), then delete it again."
 	if failure.Why != want || !strings.Contains(failure.Technical, "suspend: "+hostaccounts.ErrUnavailable.Error()) || f.acc.accounts[0].State != "active" {
 		t.Fatalf("suspend not taken: %+v %+v", failure, f.acc.accounts[0])
 	}
@@ -248,7 +248,7 @@ func TestRemoveSiteAfterTheSuspendSaysWhatHappened(t *testing.T) {
 	f.acc.busyDeletes, f.acc.delErr = 1, hostaccounts.ErrUnavailable
 	_, err = f.runner.RemoveSite(ctx, a.ID, "example.com", a.Revision, "local-operator")
 	failure = removeFailure(t, err, ErrUnavailable)
-	if !strings.HasPrefix(failure.Why, "The account's processes kept running, so the panel suspended the site and asked for the delete again. The account service did not answer, so the panel cannot tell whether the hosting account was deleted.") {
+	if !strings.HasPrefix(failure.Why, "The account's processes kept running, so the panel suspended the site and asked for the delete again. The Panel helper did not answer, so the panel cannot tell whether the hosting account was deleted.") {
 		t.Fatalf("retry not answered: %+v", failure)
 	}
 }
@@ -268,7 +268,7 @@ func TestRemoveSiteSaysWhatIsLeftAndCarriesOn(t *testing.T) {
 		reason error
 		why    string
 	}{
-		{hostaccounts.ErrConflict, ErrConflict, "The hosting account changed or was busy, so the account service did not delete it. Nothing was removed before that. Still on the server: " + siteAccount + ", " + siteUser + ", " + siteDB + "."},
+		{hostaccounts.ErrConflict, ErrConflict, "The hosting account changed or was busy, so the Panel helper did not delete it. Nothing was removed before that. Still on the server: " + siteAccount + ", " + siteUser + ", " + siteDB + "."},
 		{hostaccounts.ErrWebRejected, ErrUnavailable, "configuration test failed without this site, so the server kept its old configuration and the hosting account was not deleted. As root on this server, run /usr/local/lsws/bin/openlitespeed -t: it names what the web server refuses. Put that right, then delete the website again. Nothing was removed before that. Still on the server: " + siteAccount + ", " + siteUser + ", " + siteDB + "."},
 		{hostaccounts.ErrUnavailable, ErrUnavailable, "cannot tell whether the hosting account was deleted. Nothing was removed before that. May still be on the server: " + siteAccount + ". Still on the server: " + siteUser + ", " + siteDB + "."},
 		{hostaccounts.ErrRecovery, ErrUnavailable, "stopped part-way through deleting the hosting account and needs a check before anything else changes. Nothing was removed before that. May still be on the server: " + siteAccount + ". Still on the server: " + siteUser + ", " + siteDB + "."},

@@ -34,7 +34,7 @@ func Explain(err error, kind string) (message, step, detail string) {
 		if kind == "old" {
 			what = "list old websites, so none can be restored yet"
 		}
-		return "The account service cannot " + what + ". It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
+		return "The Panel helper cannot " + what + ". It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
 	}
 	var failed *hostaccounts.BackupError
 	var registry *registryError
@@ -42,21 +42,21 @@ func Explain(err error, kind string) (message, step, detail string) {
 	case errors.As(err, &failed):
 		return stepMessage(failed.Step, failed.Detail, kind), failed.Step, failed.Detail
 	case kind == "server" && (errors.Is(err, hostaccounts.ErrConflict) || errors.Is(err, hostaccounts.ErrInvalid) || errors.Is(err, hostaccounts.ErrNotFound)):
-		return "The account service refused to copy the server's own settings, so nothing was copied. It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
+		return "The Panel helper refused to copy the server's own settings, so nothing was copied. It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
 	case errors.As(err, &registry):
 		return "The panel could not read this site's databases from its registry, so nothing was backed up. Check that MariaDB is running, then try again.", "registry", technical(registry.err.Error())
 	case errors.Is(err, hostaccounts.ErrConflict):
-		return "The site was busy with another change, or its folders were changed, so the account service refused and nothing changed. Try again in a few minutes.", "", "account service: " + err.Error()
+		return "The site was busy with another change, or its folders were changed, so the Panel helper refused and nothing changed. Try again in a few minutes.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return "The account service refused the request as invalid, so nothing changed. Reload the page and try again.", "", "account service: " + err.Error()
+		return "The Panel helper refused the request as invalid, so nothing changed. Reload the page and try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return "The site's hosting account was not found, so nothing changed. It may have been deleted: reload the page to see the websites as they are now.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrRecovery):
-		return "The account service has an unfinished change and refuses every other change until someone has checked it. Nothing changed. Check its log (journalctl -u sifruno-broker), put it right, then try again.", "", "account service: " + err.Error()
+		return "The Panel helper has an unfinished change and refuses every other change until someone has checked it. Nothing changed. Check its log (journalctl -u sifruno-broker), put it right, then try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrUnavailable):
-		return "The account service could not run the backup tools, so nothing changed. restic, ssh or the MariaDB tools may be missing, or restic is not the version the panel was built for. Run the installer again, then try again.", "", "account service: " + err.Error()
+		return "The Panel helper could not run the backup tools, so nothing changed. restic, ssh or the MariaDB tools may be missing, or restic is not the version the panel was built for. Run the installer again, then try again.", "", "account service: " + err.Error()
 	default:
-		return "The account service did not answer, so the panel cannot tell how this ended. Reload the page to see the backups as they are now.", "", technical(err.Error())
+		return "The Panel helper did not answer, so the panel cannot tell how this ended. Reload the page to see the backups as they are now.", "", technical(err.Error())
 	}
 }
 
@@ -83,9 +83,9 @@ const (
 	adminRepository   = "restic could not open the repository in the storage folder; restic's message:"
 	adminFreeSpace    = "free up disk space on the server, then try again"
 	adminSnapshots    = "try again; if it keeps failing, check the storage server"
-	adminStepFailed   = "the account service's backup step failed"
+	adminStepFailed   = "the Panel helper's backup step failed"
 	adminMariaDB      = "check that MariaDB is running"
-	adminInvalid      = "the panel and the account service may be different versions"
+	adminInvalid      = "the panel and the Panel helper may be different versions"
 	adminRecovery     = "it refuses changes until it is checked: check its log (journalctl -u sifruno-broker), put it right, then try again"
 	adminUnavailable  = "restic, ssh or the MariaDB tools may be missing, or restic is not the version the panel was built for: run the installer again, then try again"
 )
@@ -418,7 +418,7 @@ func stepMessage(step, detail, kind string) string {
 	case "prune":
 		return "restic could not remove old backups. New backups still run. Open Technical details for restic's message."
 	}
-	return "A backup step failed, so " + done + ". Open Technical details for what the account service said."
+	return "A backup step failed, so " + done + ". Open Technical details for what the Panel helper said."
 }
 
 // technical keeps an error's text short and printable for "Technical

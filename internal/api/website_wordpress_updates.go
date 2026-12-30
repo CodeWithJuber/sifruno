@@ -81,7 +81,7 @@ const (
 )
 
 // What the first sentence leaves out, for Technical details.
-var wordPressUpdatesNotSetUpNote = errors.New("account service: no WordPress update check; update Sifruno, then restart the account service (sifruno-broker)")
+var wordPressUpdatesNotSetUpNote = errors.New("account service: no WordPress update check; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
 var wordPressUpdatesPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/wordpress-updates$`)
 

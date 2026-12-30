@@ -18,6 +18,9 @@
 - **One next step.** Home on a new server starts with Get started. Moving a
   website, a new customer, backup storage and a finished website each show one
   main button, and an error names the page and the button that fix it.
+- **The service that changes websites has one name, "Panel helper".** Messages
+  and alerts called it the account service or the Sifruno broker. On the server
+  it is still `sifruno-broker`.
 - **On a phone** nothing runs off the side of a page any more: tables become
   short rows, a website's tabs are one menu, and charts keep readable text.
 

@@ -192,7 +192,7 @@ test("modifiedLabel builds one date formatter per locale, not one per name", () 
 // next is the admin's step and may name the server; customerNext is the part
 // a customer's own login can do, and the screen adds who to ask.
 test("a failure the server did not explain carries the admin's step and the customer's own step", async () => {
-  const serverWords = /Sifruno|service log|server's load|account service/;
+  const serverWords = /Sifruno|service log|server's load|account service|[Pp]anel helper/;
   const unexplained = (status) => async (url) => url === "/api/v1/session" ? json(session) : new Response("<html>error</html>", { status });
   await withFetch(unexplained(503), async () => {
     await assert.rejects(api.listFolder(accountId, ""), (e) => {

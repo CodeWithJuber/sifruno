@@ -40,7 +40,7 @@ test("what was done comes from the table, else the method and path", () => {
   // Every sentence reads as a sentence: a capital, no full stop, no internal name.
   for (const [op, sentence] of Object.entries(aw.sentences)) {
     assert.match(sentence, /^[A-Z]/, op);
-    assert.doesNotMatch(sentence, /\.$|broker|restic|account service/i, op);
+    assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
   assert.equal(Object.keys(aw.sentences).length, 221);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });

@@ -339,7 +339,7 @@ test("a phpMyAdmin that does not open says what happened, why and what to do", a
 // next is the admin's step and may name the server; customerNext is the part
 // a customer's own login can do, and the screen adds who to ask.
 test("a server failure carries the admin's step and the customer's own step", async () => {
-  const serverWords = /Sifruno|service log|server's log|server's load|installer|install\.sh|account service|check the database server/;
+  const serverWords = /Sifruno|service log|server's log|server's load|installer|install\.sh|account service|[Pp]anel helper|check the database server/;
   const cases = [
     [new Response("<html>unavailable</html>", { status: 503 }), /check the database server and the Sifruno services/, "Try again in a minute."],
     [problem(503, "The database server is not answering. Check that it is running, then try again."), /check the database server/, "Try again in a minute."],
@@ -362,7 +362,7 @@ test("a server failure carries the admin's step and the customer's own step", as
   await withFetch(server(() => new Response("", { status: 503 })).mock, async () => {
     await assert.rejects(api.listSiteDatabases(accountId), (error) => {
       assert.equal(error.why, "The database server, or another part of the server that this needs, is not available right now.");
-      assert.doesNotMatch(`${error.message} ${error.why}`, /account service/);
+      assert.doesNotMatch(`${error.message} ${error.why}`, /account service|[Pp]anel helper/);
       assert.match(error.technical, /HTTP 503; no detail from the server; HTTP 503 here usually means the database server or the account service is not running$/);
       return true;
     });

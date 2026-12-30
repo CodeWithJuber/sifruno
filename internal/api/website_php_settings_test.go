@@ -219,7 +219,7 @@ func TestWebsitePHPSettingsSayWhatIsWrong(t *testing.T) {
 		t.Fatalf("post below upload: %d %+v", w.Code, p)
 	}
 	if len(broker.sets) != 0 {
-		t.Fatalf("a wrong set reached the account service: %q", broker.sets)
+		t.Fatalf("a wrong set reached the Panel helper: %q", broker.sets)
 	}
 }
 
@@ -293,7 +293,7 @@ func TestWebsitePHPSettingsRefusals(t *testing.T) {
 		t.Errorf("recovery required: %d %s", w.Code, w.Body.String())
 	}
 	if len(broker.sets) != 2 {
-		t.Fatalf("only the two answered changes reach the account service: %q", broker.sets)
+		t.Fatalf("only the two answered changes reach the Panel helper: %q", broker.sets)
 	}
 	// A missing website.
 	if w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+strings.Repeat("d", 32)+"/php-settings", nil, cookie, ""); w.Code != 404 {

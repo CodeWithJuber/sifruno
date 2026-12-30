@@ -195,7 +195,7 @@ func TestSSLFailureIsSkippedAndTheSiteUsesHTTP(t *testing.T) {
 			name:      "web server refused the certificate",
 			issuer:    fakeIssuer{},
 			installer: func(a *fakeAccounts) acme.Installer { return fakeInstaller{acc: a, err: hostaccounts.ErrWebRejected} },
-			message:   "A certificate was issued, but the web server did not take it, so the site uses http. The account service's reason is under Technical details. Fix what it names on the server; the panel tries again in a week.",
+			message:   "A certificate was issued, but the web server did not take it, so the site uses http. The Panel helper's reason is under Technical details. Fix what it names on the server; the panel tries again in a week.",
 			technical: installed,
 			calls:     []string{"certificate 0001 rev=2", "list", "install 0001 rev=2"},
 		},
@@ -208,7 +208,7 @@ func TestSSLFailureIsSkippedAndTheSiteUsesHTTP(t *testing.T) {
 			installer: func(a *fakeAccounts) acme.Installer {
 				return fakeInstaller{acc: a, err: hostaccounts.ErrUnavailable, bumps: true}
 			},
-			message:   "A certificate was issued, but the web server did not take it, so the site uses http. The account service's reason is under Technical details. Fix what it names on the server; the panel tries again in a week.",
+			message:   "A certificate was issued, but the web server did not take it, so the site uses http. The Panel helper's reason is under Technical details. Fix what it names on the server; the panel tries again in a week.",
 			technical: installed,
 			calls:     []string{"certificate 0001 rev=2", "list", "install 0001 rev=3"},
 		},

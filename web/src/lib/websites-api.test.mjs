@@ -111,7 +111,7 @@ test("listWebsites reads GET /api/v1/websites/sites with the session cookie and 
 });
 
 test("errors say what happened, why and what next, with the request under technical details", async () => {
-  const notSetUp = "WordPress websites are not set up on this server. The panel needs the account service and the database service for them.";
+  const notSetUp = "WordPress websites are not set up on this server. The panel needs the Panel helper and the database service for them.";
   await withFetch(async () => json({ title: "Service Unavailable", status: 503, detail: notSetUp }, 503), async () => {
     await assert.rejects(api.listWebsites(), (error) => {
       assert.ok(error instanceof api.WebsitesApiError);
@@ -136,7 +136,7 @@ test("errors say what happened, why and what next, with the request under techni
   // internal service; the service's name goes under technical details.
   await withFetch(async () => json({ title: "Service Unavailable" }, 503), async () => {
     await assert.rejects(api.listWebsites(), (error) => error.why === "A part of the server that this needs is not available right now."
-      && !/account service/.test(`${error.why} ${error.next}`) && /HTTP 503 \(Service Unavailable\); no detail from the server; .*account service/.test(error.technical));
+      && !/account service|[Pp]anel helper/.test(`${error.why} ${error.next}`) && /HTTP 503 \(Service Unavailable\); no detail from the server; .*account service/.test(error.technical));
   });
   // A control character in the server's detail is not shown as is.
   await withFetch(async () => json({ title: "Service Unavailable", detail: "line one\nline two" }, 503), async () => {
@@ -216,7 +216,7 @@ test("using the current folder and applying a suspension again post their own bo
   ]);
   for (const post of posts) assert.equal(post.init.headers["X-CSRF-Token"], session.csrf_token);
 
-  const refused = "The account service did not use the folder, so nothing changed. public_html is missing, is a link or a file, or does not belong to the hosting account; or the account was busy with another change.";
+  const refused = "The Panel helper did not use the folder, so nothing changed. public_html is missing, is a link or a file, or does not belong to the hosting account; or the account was busy with another change.";
   await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail: refused, errors: [{ message: "account service: native account identity or revision conflict" }] }, 409), async () => {
     await assert.rejects(api.adoptCurrentFolder(detail({ site_folder_changed: true })), (error) => error.status === 409 && error.message === "The current public_html was not used."
       && error.why === refused && /Reload the page/.test(error.next) && /folder returned HTTP 409 \(Conflict\); account service: .*; expected revision 7$/.test(error.technical));

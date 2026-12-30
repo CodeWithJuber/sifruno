@@ -232,7 +232,7 @@ func TestWebsiteExportIsNotForTokens(t *testing.T) {
 		}
 	}
 	if len(broker.inputs) != 0 {
-		t.Fatal("a token's export reached the account service")
+		t.Fatal("a token's export reached the Panel helper")
 	}
 }
 
@@ -285,15 +285,15 @@ func TestWebsiteExportRefusalsUsePlainWords(t *testing.T) {
 	broker.fileErr = nil
 	broker.emu.Unlock()
 	if len(broker.inputs) != 0 {
-		t.Fatalf("a refusal reached the account service: %+v", broker.inputs)
+		t.Fatalf("a refusal reached the Panel helper: %+v", broker.inputs)
 	}
 
 	// Without the export operation the routes say so; what the panel runs
 	// without is under Technical details.
 	o.Accounts = broker.sitesBroker
 	f.handler = New(o)
-	check("not set up", websiteRequest(f.handler, "GET", exportURL(site, ""), nil, cookie, ""), 503, exportNotSetUp, "account service")
-	check("not set up, start", start(), 503, exportNotSetUp, "account service")
+	check("not set up", websiteRequest(f.handler, "GET", exportURL(site, ""), nil, cookie, ""), 503, exportNotSetUp, "Panel helper")
+	check("not set up, start", start(), 503, exportNotSetUp, "Panel helper")
 
 	// A failure the background job records: the reason in plain words, the
 	// account service's own words under Technical details.
@@ -383,10 +383,10 @@ func TestWebsiteExportFailuresFitEachProblem(t *testing.T) {
 			plainForBoth(t, name+" message", p.Message)
 			plainForBoth(t, name+" next", p.Next)
 			if p.Step != step || p.Detail != detail {
-				t.Errorf("%s: the account service's words are not kept for Technical details: %+v", name, p)
+				t.Errorf("%s: the Panel helper's words are not kept for Technical details: %+v", name, p)
 			}
 			if strings.Contains(p.Message+p.Next, detail) {
-				t.Errorf("%s: the account service's own sentence is shown to every reader: %+v", name, p)
+				t.Errorf("%s: the Panel helper's own sentence is shown to every reader: %+v", name, p)
 			}
 			if readerHost.MatchString(readerSentence.Split(p.Message, -1)[0]) {
 				t.Errorf("%s hands over to the host in its first sentence: %q", name, p.Message)

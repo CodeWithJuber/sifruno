@@ -143,8 +143,8 @@ const (
 // the part of the panel that answered and the admin's step, goes under
 // Technical details (errors[0] of the problem).
 var (
-	domainsNotSetUpNote     = errors.New("account service: no domain and redirect operations; update Sifruno, then restart the account service (sifruno-broker)")
-	alwaysHTTPSNotSetUpNote = errors.New("account service: no Always use HTTPS operation; update Sifruno, then restart the account service (sifruno-broker)")
+	domainsNotSetUpNote     = errors.New("account service: no domain and redirect operations; update Sifruno, then restart the Panel helper (sifruno-broker)")
+	alwaysHTTPSNotSetUpNote = errors.New("account service: no Always use HTTPS operation; update Sifruno, then restart the Panel helper (sifruno-broker)")
 	websiteSuspendedNote    = errors.New("the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again")
 )
 

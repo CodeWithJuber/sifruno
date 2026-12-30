@@ -165,7 +165,7 @@ const (
 	// a failed one, may come after the change was made.
 	dnsNotConfirmed = "The DNS server did not confirm the change, so the panel cannot tell whether it was made. Reload the page to see the zone as it is now before you try again."
 	// An admin's: signing, stopping it and the zone's name servers.
-	dnsOlderService = "The account service on this server is older than this panel and does not know this change, so nothing was changed. Update Sifruno on the server, then restart the account service."
+	dnsOlderService = "The Panel helper on this server is older than this panel and does not know this change, so nothing was changed. Update Sifruno on the server, then restart the Panel helper."
 	dnsNoNameserver = "The panel does not know two different name servers of this server's own, so DNS hosting cannot be turned on. Run the installer again with --dns, --dns-ns1 and --dns-ns2, giving this server's two name server host names."
 	dnsNoAddress    = "The panel's server address is not a public IPv4 address, so a zone would point visitors nowhere. Set --dns-ip for the panel service to this server's public IPv4 address, then restart it."
 )
@@ -179,9 +179,9 @@ const (
 
 func dnsNote(err error, step string) error { return errors.New(err.Error() + "; " + step) }
 
-var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the account service (sifruno-broker)")
+var dnsNotSetUpNote = errors.New("account service: no DNS operations; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
-var dnsOlderServiceNote = errors.New("account service: not_found for this operation, and the zone is still here; update Sifruno, then restart the account service (sifruno-broker)")
+var dnsOlderServiceNote = errors.New("account service: not_found for this operation, and the zone is still here; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
 var dnsMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/dns/(enable|records|import/preview|import|nameservers|sign|unsign|disable)$`)
 

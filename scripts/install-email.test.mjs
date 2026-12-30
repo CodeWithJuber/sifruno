@@ -774,6 +774,34 @@ test("a first install that was cut off before the unit was there goes on with a 
   assert.equal(readFileSync(join(dir, "data.before-upgrade/mail"), "utf8"), "old mail");
 }));
 
+test("a copy of the mail that was cut off does not take the room of the next one", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  // A disk with room for the mail and one copy: 3100 MiB are free beside the
+  // mail, which has 1000, and none of its copies shares a block with it.
+  const disk = `du() { printf '1000\\t%s\\n' "$3"; }
+df() { local free=3100 at; for at in "$STALWART_DATA".*; do [ ! -d "$at" ] || free=$((free - 1000)); done; printf 'h\\nx 1 1 %s 1%% /\\n' "$free"; }`;
+  const run = (left, marker) => {
+    olderServer(dir);
+    for (const name of left) mkdirSync(join(dir, name), { recursive: true });
+    if (marker) for (const [name, text] of Object.entries({ "prefix/stalwart.upgrading": "", "prefix/stalwart.previous": marker })) writeFileSync(join(dir, name), text);
+    return sh(`${anUpdate}${disk}
+step_stalwart_files; cat "$STALWART_OLD_DATA/mail" "$STALWART_BIN"; kill -KILL $$`, { args: email, dir, script: copy });
+  };
+  const end = () => { for (const name of ["data.before-upgrade", "data.before-upgrade.partial", "prefix/stalwart.upgrading"]) rmSync(join(dir, name), { recursive: true, force: true }); };
+  for (const [what, left, marker] of [
+    ["during the copy", ["data.before-upgrade.partial", "data.failed-1"]],
+    ["after the copy, before the newer program", ["data.before-upgrade", "data.failed-1"], "old program"],
+  ]) {
+    const next = run(left, marker);
+    assert.match(next.stdout, /old mailnew program\n$/, `cut off ${what}: ${next.stderr}`);
+    end();
+  }
+  // The one copy of a version before the one that runs now stays without room.
+  const kept = run(["data.before-upgrade", "data.failed-1"], "still older program");
+  assert.match(kept.stderr, /There is no room for a copy of the mail/);
+  assert.ok(existsSync(join(dir, "data.before-upgrade")));
+}));
+
 test("mail that an older Stalwart left without its program is copied too before a newer one opens it", () => inTemp((dir) => {
   const copy = copyIn(dir);
   const old = join(dir, "data.before-upgrade");

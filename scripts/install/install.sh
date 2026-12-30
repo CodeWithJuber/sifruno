@@ -2718,8 +2718,12 @@ stalwart_stop() {
 stalwart_keep_old() { # stalwart_keep_old WORK
   local need free now="The mail is as it was."
   need=$(($(du -sm -- "$STALWART_DATA" | cut -f1) + 1024))
-  # The copies of an earlier update go first; its own update is done.
-  if [ ! -e "$STALWART_UPGRADING" ]; then
+  # What takes the room of the new copy goes first: a copy that was cut off,
+  # and the whole one of an earlier update. Where that update was cut off
+  # itself, its copy goes only if the older program still runs.
+  rm -rf --one-file-system -- "$STALWART_OLD_DATA.partial"
+  if [ ! -e "$STALWART_UPGRADING" ] || cmp -s -- "$STALWART_BIN" "$STALWART_OLD_BIN"; then
+    rm -f -- "$STALWART_UPGRADING"
     rm -rf --one-file-system -- "$STALWART_OLD_DATA"
   fi
   free="$(df -Pm -- "$STALWART_DATA" | awk 'NR == 2 { print $4 }')"

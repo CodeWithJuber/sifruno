@@ -40,7 +40,7 @@ Status tones. Each is a text and icon colour plus a tinted surface; the pair pas
 | destructive (danger) | `text-destructive` #B33838 / #FFACA9 | `bg-destructive-surface` #F9EFEF / #38494D | Failed, or an action that removes something |
 | info | `text-foreground` | `bg-muted` | Guidance and context; neutral on purpose |
 
-Charts use `--chart-primary` (teal lifted with mint) and `--chart-memory` (ink or paper); see the comment in `index.css`.
+Charts use `--chart-primary` (teal lifted with mint) and `--chart-memory` (ink or paper); see the comment in `index.css`. A chart is drawn at the width it has (`hooks/use-chart-width.ts`), so its lines and text keep their size on a phone.
 
 ### Radius: three levels
 
@@ -171,6 +171,7 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 - `DnsHelp`: how to point a domain at this server: the records to add with this server's address and a Copy button on each value, and "Check now" where the panel can look the domain up.
 - `CommandLine`: a command to run on the server, in a block of its own with a Copy button. It reads left to right in any page direction and never breaks inside an option.
 - `confirm-identity`: the form that asks for the signed-in person's own password and code, or a passkey, before a change to who can sign in, and the one-time setup link such a change makes.
+- `ShowSecret`: the Show and Hide button beside a password field, the same in every form.
 - `EmailSetupLink` and `EmailOutcome`: sending a new setup link by email, and what came of a message the panel sent.
 
 ### Status light (`ui/status-light.tsx`)

@@ -691,7 +691,7 @@ A website's code can also come from a Git repository ([Deploy from Git](../inter
 
 Do this when the old server is lost. On the dev VM one server played both parts, and a website and the panel's records came back this way ([the run](proofs/README.md#a-lost-servers-website-on-a-new-one-on-the-dev-vm)); a second machine has not been tried. It needs backup storage that the old server was set up with (**Server > Backups**) and three things you keep somewhere else: the storage's address and folder, a way to add an SSH key there, and **the backup password**. Without the password nothing in the storage can be read, by you or by anyone else. The panel shows it once, when storage is set up, and asks you to save it; it is in no copy.
 
-Each night, before the websites, the panel copies the server's own settings to the same storage. **Server > Backups > This server's own settings** shows the last copy, its size and why one failed, and **Copy now** makes one. A failed copy is also among the alerts. Old copies are removed by the same rule as website backups: every copy from the last 7 days is kept, and 4 weekly ones, for each server by itself.
+Each night, before the websites, the panel copies the server's own settings to the same storage. **Server > Backups > The server's own settings** shows the last copy, its size and why one failed, and **Copy now** makes one. A failed copy is also among the alerts. Old copies are removed by the same rule as website backups: every copy from the last 7 days is kept, and 4 weekly ones, for each server by itself.
 
 | What | How it comes back |
 |---|---|

@@ -1,6 +1,6 @@
 # Workflows for the two roles: Admin and Customer
 
-Proposed on 2026-12-08 and mostly built since; checked against the code on 2026-12-28. This is about what each role can do, in what order, and in which words. It is not a visual redesign: the design system stays as [DESIGN.md](../DESIGN.md) and [design-system.md](design-system.md) describe it.
+Proposed on 2026-12-08 and mostly built since; checked against the code on 2026-12-30. This is about what each role can do, in what order, and in which words. It is not a visual redesign: the design system stays as [DESIGN.md](../DESIGN.md) and [design-system.md](design-system.md) describe it.
 
 Sifruno has two roles. The **Admin** runs the server, as a WHM user does. The **Customer** has websites on it, as a cPanel user does. A **Reseller** is a Customer with customers of its own, and a **Person** signs in beside the Customer that added them ([GLOSSARY.md](../GLOSSARY.md)). Three audits read every job each role does today, compared it with cPanel/WHM's public documentation and with Plesk, DirectAdmin, HestiaCP, CloudPanel, CyberPanel and Enhance, and proposed changes:
 
@@ -83,7 +83,7 @@ Account       at the foot
 | New customer | Customers > New customer: who, their websites, or **New website** and then the login, then the setup link with **Copy message**, or sent by email |
 | Whose website is this | The Customer column and filter on Websites, and the website's page |
 | Suspend for non-payment | Customers > the row's menu: suspend the websites, with a reason. The customer still signs in and reads it |
-| Give more disk or memory | The website's Settings, Limits and Disk space; or another plan |
+| Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |
 | Help a customer | View as customer, from Customers or the website's page |
 | Close a customer | Customers > the row's menu > Close customer: keep or delete each website, a last backup, one typed confirmation, the login last |
 | Install Joomla or Nextcloud | New website > **Another app** |

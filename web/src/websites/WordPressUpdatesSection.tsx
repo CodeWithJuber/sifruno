@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { LoaderCircle, RefreshCw } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { ResultAlert } from "@/BackupParts";
 import { ProblemAlert } from "@/components/problem-alert";
+import { SectionHeader } from "@/components/section-header";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusLight } from "@/components/ui/status-light";
@@ -66,16 +67,12 @@ export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: We
   const due = answer !== undefined && updatesSummary(answer) !== "Up to date";
   const updating = update.phase !== "idle";
   return <section className={sectionClass} aria-labelledby={`${ids}-heading`} aria-busy={busy} data-testid="wordpress-updates">
-    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-      <div className="flex min-w-0 grow basis-64 flex-col gap-1">
-        <h3 id={`${ids}-heading`}>WordPress updates</h3>
-        <p className="text-sm text-muted-foreground">Asks wordpress.org whether a newer WordPress, plugin or theme is out. The check runs as this website's user and changes nothing.</p>
-      </div>
-      <Button variant="outline" size="sm" onClick={run} disabled={busy || updating} data-testid="wordpress-updates-check">
-        {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
-        {busy ? "Checking…" : answer ? "Check again" : "Check for updates"}
-      </Button>
-    </div>
+    <SectionHeader id={`${ids}-heading`} title="WordPress updates" level={3} actions={<Button variant="outline" size="sm" onClick={run} disabled={busy || updating} data-testid="wordpress-updates-check">
+      {busy && <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+      {busy ? "Checking…" : answer ? "Check again" : "Check for updates"}
+    </Button>}>
+      {!answer && "See which newer versions of WordPress, its plugins and its themes are out. Checking changes nothing."}
+    </SectionHeader>
     <p role="status" className={busy ? "text-sm text-foreground" : "sr-only"} data-testid="wordpress-updates-status">{said}</p>
     {/* The header's button checks again; the alert needs no second one. */}
     {problem && <ProblemAlert problem={problem} testId="wordpress-updates-problem" />}
@@ -185,9 +182,9 @@ function useUpdate(site: WebsiteDetail, hostName: string | undefined, onEnded: (
 function UpdateList({ title, items, testId }: { title: string; items: WordPressUpdate[]; testId: string }) {
   const ids = useId();
   return <div className="flex flex-col gap-1">
-    <h4 id={`${ids}-title`} className="text-sm font-medium text-foreground">{title}</h4>
+    <h4 id={`${ids}-title`} className="text-sm font-medium text-muted-foreground">{title}</h4>
     <ul aria-labelledby={`${ids}-title`} className="m-0 flex list-none flex-col divide-y divide-border p-0 text-sm" data-testid={testId}>
-      {items.map((item) => <li key={item.name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-1.5" data-name={item.name}>
+      {items.map((item) => <li key={item.name} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2" data-name={item.name}>
         <span className="min-w-0 wrap-anywhere text-foreground" translate="no">{item.name}</span>
         <span className="text-muted-foreground tabular-nums" dir="ltr">
           <bdi>{item.version}</bdi> <span aria-hidden="true">→</span><span className="sr-only"> to </span> <bdi className="font-medium text-foreground">{item.update_version}</bdi>

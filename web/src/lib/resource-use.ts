@@ -225,7 +225,17 @@ export function summary(series: ResourceSeries) {
   return { cpuAverage: cpuCount ? cpuSum / cpuCount : undefined, cpuHighest, memoryAverage: series.points.length ? memorySum / series.points.length : 0, memoryHighest };
 }
 
-// The chart in a sentence, for a screen reader and for anyone.
+// The two figures beside a chart's name.
+export function chartFigures(kind: "cpu" | "memory", series: ResourceSeries): string {
+  const s = summary(series);
+  const highest = kind === "cpu" ? s.cpuHighest : series.points.length ? s.memoryHighest : undefined;
+  const average = kind === "cpu" ? s.cpuAverage : series.points.length ? s.memoryAverage : undefined;
+  if (highest === undefined || average === undefined) return "Nothing measured yet";
+  const word = kind === "cpu" ? (v: number) => cpuText(v) : memoryText;
+  return `Average ${word(average)}, highest ${word(highest)}`;
+}
+
+// The chart in a sentence, for a screen reader.
 export function chartSentence(kind: "cpu" | "memory", series: ResourceSeries, range: Range, limit?: number): string {
   const name = kind === "cpu" ? "CPU" : "Memory";
   const s = summary(series);

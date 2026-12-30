@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { CircleCheck, LoaderCircle, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
+import { SettingRow } from "@/components/setting-row";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -92,7 +92,7 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
 
   if (!allowed) return null;
   const a = read.data;
-  if (!a) return read.problem ? <div className="border-t border-border pt-4"><ProblemAlert problem={read.problem} testId="ai-automatic-read-problem" onRetry={retry} /></div> : null;
+  if (!a) return read.problem ? <div className="py-4"><ProblemAlert problem={read.problem} testId="ai-automatic-read-problem" onRetry={retry} /></div> : null;
   // Off, never on here, and no service to send to: nothing to offer.
   if (!a.ai_help_on && !a.on && !a.stopped) return null;
 
@@ -133,23 +133,14 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
   };
   const code = (name: string) => <code translate="no" className="font-mono text-xs font-normal text-muted-foreground"><bdi>{name}</bdi></code>;
 
-  return <div className="flex flex-col gap-4 border-t border-border pt-4" data-testid="ai-automatic" data-on={String(a.on)} data-stopped={String(Boolean(a.stopped))}>
-    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-      <div className="flex min-w-0 grow basis-64 flex-col gap-1">
-        <h4 ref={heading} tabIndex={-1} className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground outline-none">{automaticTitle}<Badge variant={a.on ? "secondary" : "outline"} data-testid="ai-automatic-state">{a.on ? "On" : "Off"}</Badge></h4>
-        {a.on
-          ? <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="ai-automatic-since">Since {when(a.since)}, turned on by {turnedOnBy(a)}. New log lines that say PHP hit a limit go to <bdi translate="no">{a.service}</bdi> without anyone reading them first. The panel looks at the log every {a.every_minutes} minutes; {a.asked_today} of {a.asks_a_day} requests were used in the last 24 hours.</div>
-          : <div className="text-sm text-muted-foreground">When a page runs out of memory or time, the panel can ask your AI service and raise that one limit, up to a ceiling you set.</div>}
-        {!a.on && !active && <div className="text-sm text-muted-foreground">This website is not active, so it cannot be turned on now.</div>}
-        {rising.length === 0 && (a.on || (a.ai_help_on && active)) && <div className="text-sm text-muted-foreground" data-testid="ai-automatic-none">No PHP limit can go higher on this website now, so there is no ceiling to set.</div>}
-      </div>
-      {!open && <div className="flex flex-wrap gap-2">
-        {a.on && rising.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={begin} data-testid="ai-automatic-change">Change the ceilings</Button>}
-        {a.on && <Button type="button" variant="outline" disabled={busy} focusableWhenDisabled onClick={off} data-testid="ai-automatic-off">{c.busy === "off" ? spinner : null}Turn off</Button>}
-        {!a.on && a.ai_help_on && active && rising.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={begin} data-testid="ai-automatic-begin">{a.stopped ? "Turn it on again…" : "Turn on…"}</Button>}
-      </div>}
-    </div>
-
+  return <SettingRow title={automaticTitle} headingRef={heading} testId="ai-automatic" data-on={String(a.on)} data-stopped={String(Boolean(a.stopped))} state={<>
+    <span data-testid="ai-automatic-state">{a.on ? "On" : "Off"}</span>
+    {a.on
+      ? <span data-testid="ai-automatic-since"> since {when(a.since)}, turned on by {turnedOnBy(a)}. New log lines that say PHP hit a limit go to <bdi translate="no">{a.service}</bdi> without anyone reading them first.</span>
+      : ". When a page runs out of memory or time, AI help can raise that one limit, up to a ceiling you set."}
+    {!a.on && !active && " This website is not active, so it cannot be turned on now."}
+    {rising.length === 0 && (a.on || (a.ai_help_on && active)) && <span data-testid="ai-automatic-none"> No PHP limit can go higher on this website now, so there is no ceiling to set.</span>}
+  </>} below={<>
     {a.stopped && !open && <Alert variant="warning" data-testid="ai-automatic-stopped">
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>AI help stopped raising limits here on <time dateTime={a.stopped.at}>{when(a.stopped.at)}</time></AlertTitle>
@@ -166,14 +157,15 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
       </div>)}
     </dl>}
     {a.last && !open && <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="ai-automatic-last">{when(a.last.at)}: {a.last.said}</div>}
+    {a.on && !open && <div className="text-sm text-muted-foreground">It looks at the log every {a.every_minutes} minutes. {a.asked_today} of {a.asks_a_day} requests were used in the last 24 hours.</div>}
 
-    {open && <form ref={form} tabIndex={-1} className="flex flex-col gap-4 rounded-lg border border-border p-4 outline-none" onSubmit={submit} noValidate aria-labelledby={`${ids}-agree`} data-testid="ai-automatic-form">
+    {open && <form ref={form} tabIndex={-1} className="flex flex-col gap-4 outline-none" onSubmit={submit} noValidate aria-labelledby={`${ids}-agree`} data-testid="ai-automatic-form">
       <div className="flex max-w-prose flex-col gap-3 text-sm">
-        <h5 id={`${ids}-agree`} className="m-0 text-sm font-medium text-foreground">What you agree to</h5>
+        <h4 id={`${ids}-agree`} className="m-0 text-sm font-medium text-foreground">What you agree to</h4>
         <p className="m-0 font-medium text-foreground wrap-anywhere" data-testid="ai-automatic-agree">{words.lead(a.service)}</p>
         <ul className="m-0 flex list-disc flex-col gap-1 ps-5 text-muted-foreground">{words.points.map((point) => <li key={point}>{point}</li>)}</ul>
       </div>
-      <h5 className="m-0 text-sm font-medium text-foreground">Ceilings</h5>
+      <h4 className="m-0 text-sm font-medium text-foreground">Ceilings</h4>
       <div className="grid gap-4 sm:grid-cols-2">
         {rising.map((l) => {
           const rule = ruleOf(l.name), error = wrong[l.name];
@@ -201,6 +193,12 @@ export function AIHelpAutomatic({ site, revision, announcer }: { site: WebsiteDe
     {!open && failure("off")}
     {read.problem && <ProblemAlert problem={read.problem} testId="ai-automatic-read-problem" onRetry={retry} />}
     <p role="status" className="m-0 text-sm text-foreground wrap-anywhere empty:hidden" data-testid="ai-automatic-status">{!open && c.notice}</p>
-  </div>;
+  </>}>
+    {!open && <>
+      {a.on && rising.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={begin} data-testid="ai-automatic-change">Change the ceilings</Button>}
+      {a.on && <Button type="button" variant="outline" disabled={busy} focusableWhenDisabled onClick={off} data-testid="ai-automatic-off">{c.busy === "off" ? spinner : null}Turn off</Button>}
+      {!a.on && a.ai_help_on && active && rising.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={begin} data-testid="ai-automatic-begin">{a.stopped ? "Turn it on again" : "Turn on"}</Button>}
+    </>}
+  </SettingRow>;
 }
 

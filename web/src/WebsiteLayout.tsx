@@ -1,9 +1,12 @@
 import { createContext, Suspense, useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { ChevronDown, CircleAlert, Eye, LoaderCircle, Mail } from "lucide-react";
+import { ChevronDown, CircleAlert, LoaderCircle } from "lucide-react";
+import { cn } from "cn";
 import { CopyButton } from "@/BackupParts";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
+import { SettingRows } from "@/components/setting-row";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -31,10 +34,10 @@ import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reas
 import { useShell } from "@/shell/context";
 import { LoadingState } from "@/shell/views";
 import { ContainerSection } from "@/websites/ContainerSection";
-import { PhpSettingsSection } from "@/websites/PhpSettingsSection";
+import { PhpSettingsRows } from "@/websites/PhpSettingsSection";
 import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
-import { DiskSection } from "@/websites/LimitsSection";
-import { ResourceUseSection } from "@/websites/ResourceUseSection";
+import { LiveUse, ResourceHistorySection, UseRow, useResourceUse } from "@/websites/ResourceUseSection";
+import type { ResourceRead } from "@/websites/ResourceUseSection";
 import { ChangeCustomersDialog } from "@/websites/ChangeCustomersDialog";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
@@ -174,11 +177,13 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 }
 
 // The website as an object: its name, its lights and the way to open it, on
-// the page itself, so the sections below are the only boxes.
+// the page itself, so the sections below are the only boxes. The lights say
+// what they are ("HTTPS until…", "Backed up…"), so their names are for a
+// screen reader only.
 // switcher: "Switch website", beside the name, to the same tab of another.
 function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: { site: WebsiteDetail; facts: Fact[]; usage?: WebsiteUsage; customers?: WebsiteCustomers; headingRef: Ref<HTMLHeadingElement>; switcher?: ReactNode }) {
   const partly = site.state === "partly_deleted";
-  return <header className="flex flex-col gap-4" data-testid="website-header">
+  return <header className="flex flex-col gap-3" data-testid="website-header">
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <h1 ref={headingRef} tabIndex={-1} className="min-w-0 wrap-anywhere outline-none" data-testid="website-domain">{site.domain}</h1>
@@ -190,27 +195,27 @@ function WebsiteHeader({ site, facts, usage, customers, headingRef, switcher }: 
         {site.kind !== "php" && <SiteLink href={site.admin_url} label={site.app ? "Open admin" : "WordPress admin"} domain={site.domain} variant="outline" size="sm" testId="open-admin" />}
       </div>}
     </div>
-    {customers && <CustomerLine key={site.account_id} customers={customers} site={site} />}
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:flex sm:flex-wrap sm:gap-x-8" data-testid="website-facts">
-      {facts.map((fact) => <div key={fact.id} className="flex min-w-0 flex-col gap-1">
-        <dt className="text-xs text-muted-foreground">{fact.id === "state" ? "Status" : fact.id === "https" ? "Certificate" : "Backup"}</dt>
+    <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-testid="website-facts">
+      {facts.map((fact) => <div key={fact.id} className="min-w-0">
+        <dt className="sr-only">{fact.id === "state" ? "Status" : fact.id === "https" ? "Certificate" : "Backup"}</dt>
         <dd data-testid={fact.id === "state" ? "website-status" : fact.id === "https" ? "website-https" : "website-backup"} data-state={fact.id === "state" ? site.state : undefined}><StatusLight fact={fact} /></dd>
       </div>)}
-      {!partly && <div className="flex min-w-0 flex-col gap-1">
-        <dt className="text-xs text-muted-foreground">PHP</dt>
-        <dd className="tabular-nums text-foreground" data-testid="site-header-php">{site.php_version || "—"}</dd>
+      {!partly && <div className="flex min-w-0 gap-1">
+        <dt className="text-muted-foreground">PHP</dt>
+        <dd className="text-foreground tabular-nums" data-testid="site-header-php">{site.php_version || "—"}</dd>
       </div>}
-      {!partly && <div className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1">
-        <dt className="text-xs text-muted-foreground" id="header-disk">Disk</dt>
+      {!partly && <div className="flex min-w-0 items-center gap-2">
+        <dt className="text-muted-foreground" id="header-disk">Disk</dt>
         <dd className="text-foreground tabular-nums" data-testid="site-header-disk">{usage ? <DiskMeter usage={usage} labelledBy="header-disk" /> : <span className="text-muted-foreground">—</span>}</dd>
       </div>}
     </dl>
+    {customers && <CustomerLine key={site.account_id} customers={customers} site={site} />}
   </header>;
 }
 
 // Whose website it is, for an admin: the customer logins that can open it,
-// each with "View as customer", or "No customer" with the way to Customers,
-// and "Change…" to choose which logins can open it.
+// each with "View as customer", or "No customer", and "Change" to choose
+// which logins can open it.
 // If the logins could not be read the line says so and the page works as
 // before. A customer never sees this line.
 function CustomerLine({ customers, site }: { customers: WebsiteCustomers; site: WebsiteDetail }) {
@@ -222,8 +227,11 @@ function CustomerLine({ customers, site }: { customers: WebsiteCustomers; site: 
   const [saved, setSaved] = useState(false);
   const logins = customers.logins;
   const state = logins ? (logins.length === 0 ? "none" : "listed") : customers.failed ? "failed" : "reading";
+  const one = logins?.length === 1;
+  // Quiet links: the page's buttons are the website's own.
+  const act = "h-auto px-0 font-normal pointer-coarse:min-h-11";
   return <div className="flex flex-col gap-2" data-testid="website-customers" data-state={state}>
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
       <span className="text-muted-foreground">{logins && logins.length > 1 ? "Customers" : "Customer"}</span>
       {!logins && (customers.failed
         ? <>
@@ -231,20 +239,17 @@ function CustomerLine({ customers, site }: { customers: WebsiteCustomers; site: 
           <RetryButton onRetry={customers.retry} data-testid="website-customers-retry" />
         </>
         : <span className="text-muted-foreground" aria-busy="true">Reading…</span>)}
-      {logins && logins.length === 0 && <>
-        <span className="text-foreground" data-testid="website-customers-none">No customer</span>
-        <Link to="/customers" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="website-customers-open">Open Customers</Link>
-      </>}
-      {logins && logins.length > 0 && <ul className="m-0 flex list-none flex-wrap items-center gap-x-6 gap-y-2 p-0">
-        {logins.map((login) => <li key={login.username} className="flex min-w-0 flex-wrap items-center gap-2" data-testid="website-customer" data-username={login.username}>
-          <bdi translate="no" className="min-w-0 font-medium wrap-anywhere text-foreground">{login.username}</bdi>
-          {login.off && <span className="text-muted-foreground">(login turned off)</span>}
-          {canView && <Button variant="outline" size="sm" disabled={Boolean(view.busy)} focusableWhenDisabled onClick={() => void view.open(login.username)} data-testid="view-as-customer">
-            {view.busy === login.username ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <Eye aria-hidden="true" data-icon="inline-start" />}View as customer<span className="sr-only"> {login.username}</span>
+      {logins && logins.length === 0 && <span className="text-foreground" data-testid="website-customers-none">None yet</span>}
+      {logins && logins.length > 0 && <ul className={cn("m-0 list-none p-0", one ? "contents" : "flex min-w-0 flex-wrap items-center gap-x-6 gap-y-1")}>
+        {logins.map((login) => <li key={login.username} className={one ? "contents" : "flex min-w-0 flex-wrap items-center gap-x-4"} data-testid="website-customer" data-username={login.username}>
+          <span className="min-w-0"><bdi translate="no" className="font-medium wrap-anywhere text-foreground">{login.username}</bdi>
+            {login.off && <span className="text-muted-foreground"> (login turned off)</span>}</span>
+          {canView && <Button variant="link" className={act} disabled={Boolean(view.busy)} focusableWhenDisabled onClick={() => void view.open(login.username)} data-testid="view-as-customer">
+            {view.busy === login.username && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}View as customer<span className="sr-only"> {login.username}</span>
           </Button>}
         </li>)}
       </ul>}
-      {canChange && logins && <Button variant="outline" size="sm" onClick={() => { setSaved(false); setChanging(true); }} data-testid="change-customers">Change…<span className="sr-only"> customers of {site.domain}</span></Button>}
+      {canChange && logins && <Button variant="link" className={act} onClick={() => { setSaved(false); setChanging(true); }} data-testid="change-customers">{logins.length === 0 ? "Choose a customer" : "Change"}<span className="sr-only">{logins.length === 0 ? " for" : " customers of"} {site.domain}</span></Button>}
     </div>
     <div role="status" className="text-sm text-success empty:hidden" data-testid="change-customers-saved">{saved ? "Saved." : ""}</div>
     <ChangeCustomersDialog open={changing} onOpenChange={setChanging} websiteId={site.account_id} domain={site.domain} onSaved={(all) => { setSaved(all); void customers.retry(); }} />
@@ -252,12 +257,11 @@ function CustomerLine({ customers, site }: { customers: WebsiteCustomers; site: 
   </div>;
 }
 
-// The sections: a row of tabs where they fit, else one "Section" button that
-// opens the list. Never sticky, so it does not stack under a phone's bar.
-// After a delete: where the website's backups are. No website
-// lists them any more, so an admin whose server has backup storage is told
-// that they stay there and how to bring one back, with the storage's own words under Technical details. Read
-// only by an admin's own session; nothing shows while it is not known.
+// After a delete: where the website's backups are. No website lists them
+// any more, so an admin whose server has backup storage is told that they
+// stay there and how to bring one back, with the storage's own words under
+// Technical details. Read only by an admin's own session; nothing shows
+// while it is not known.
 function DeletedBackups({ accountId }: { accountId: string }) {
   const { viewer } = useShell();
   const allowed = !viewer.restricted && viewer.can("GET /api/v1/websites/backup-storage");
@@ -266,13 +270,12 @@ function DeletedBackups({ accountId }: { accountId: string }) {
   if (!line) return null;
   return <div className="flex flex-col gap-2 text-sm text-foreground" data-testid="website-deleted-backups">
     <div className="wrap-anywhere">{line} <Link to="/server/backups" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="website-deleted-backups-link">Open Backups</Link></div>
-    <details>
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-      <div translate="no" className="mt-2 rounded-lg border border-border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground" data-testid="website-deleted-backups-technical">{afterDeleteTechnical(accountId)}</div>
-    </details>
+    <Disclosure label="Technical details" technical><span data-testid="website-deleted-backups-technical">{afterDeleteTechnical(accountId)}</span></Disclosure>
   </div>;
 }
 
+// The sections: a row of tabs where they fit, else one "Section" button that
+// opens the list. Never sticky, so it does not stack under a phone's bar.
 function SectionNav({ accountId, tabs, current }: { accountId: string; tabs: SiteTab[]; current?: SiteTabId }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -355,10 +358,8 @@ export function WebsiteOverviewTab() {
   const partly = site.state === "partly_deleted";
   const canFiles = siteTab("files").needs.every(viewer.can);
   const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles));
-  const disk = usage ? diskUse(usage) : undefined;
-  const diskSpeed = site.limits && diskSpeedSummary(site.limits);
-  // Whoever may change the limits gets a link from the line that states them.
-  const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
+  const canResources = !partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use");
+  const resources = useResourceUse(site.account_id, canResources);
   // The update check runs WP-CLI as the website's user: an admin's, on a live WordPress website.
   const canCheckUpdates = site.kind === "wordpress" && site.state === "active" && !viewer.restricted && viewer.can(wordPressUpdatesRoute);
   return <TabBody testId="website-overview">
@@ -366,18 +367,15 @@ export function WebsiteOverviewTab() {
     {attention.length > 0 && <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-attention`} data-testid="site-health">
       <h3 id={`${ids}-attention`}>{attention.length === 1 ? "1 thing needs a look" : `${attention.length} things need a look`}</h3>
       <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
-        {attention.map((line) => <li key={line.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 first:pt-0 last:pb-0" data-testid="health-line" data-check={line.id} data-state={line.state}>
-          <div className="flex min-w-0 grow basis-64 flex-col gap-1">
+        {attention.map((line) => <li key={line.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-3 first:pt-0 last:pb-0" data-testid="health-line" data-check={line.id} data-state={line.state}>
+          <div className="flex min-w-0 max-w-prose grow basis-64 flex-col gap-1">
             <StatusLight fact={{ tone: line.state === "problem" ? "problem" : "attention", text: line.label }} className="font-medium" />
             {/* A suspended website's line: who suspended it (the host by its name for a customer), the
                 admin's reason in quotes as the host's own words, then who can act. */}
             <span className="ps-4 text-sm text-muted-foreground" data-testid="health-detail">{line.byHost ? customerSuspendedLine(hostName) : line.detail}{line.host && !line.reason && <> <span className="text-foreground" data-testid="health-host">{onlyYourHostCan(line.host, hostName)}</span></>}</span>
             {line.reason && <SuspensionReason reason={line.reason} className="ps-4 text-sm text-foreground" testId="health-reason" />}
             {line.host && line.reason && <span className="ps-4 text-sm text-foreground" data-testid="health-host">{customerSuspendedNext(hostName)}</span>}
-            {line.technical && <details className="ps-4 text-sm" data-testid="health-technical">
-              <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-              <div translate="no" className="mt-2 font-mono text-xs break-words text-foreground">{line.technical}</div>
-            </details>}
+            {line.technical && <Disclosure label="Technical details" technical className="ps-4" testId="health-technical">{line.technical}</Disclosure>}
           </div>
           {line.fix && <Link to={tabRoute(line.fix)} params={{ accountId: site.account_id }} className={linkButton("outline", "shrink-0", "sm")} data-testid="health-fix">
             Open {siteTab(line.fix).label}<span className="sr-only"> for {line.label}</span>
@@ -386,31 +384,7 @@ export function WebsiteOverviewTab() {
       </ul>
     </section>}
     <div className="grid gap-4 md:grid-cols-2">
-      {!partly && <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-usage`} data-testid="site-usage">
-        <h3 id={`${ids}-usage`}>Usage and limits</h3>
-        {usage && disk ? <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm">
-          <dt className="text-muted-foreground" id={`${ids}-disk`}>Disk space</dt>
-          <dd className="flex min-w-0 flex-col gap-1 text-foreground" data-testid="usage-disk" data-level={disk.full ? "full" : disk.near ? "near" : "ok"}>
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <DiskMeter usage={usage} labelledBy={`${ids}-disk`} wrap />
-              {disk.percent !== undefined && <span className="text-muted-foreground tabular-nums" data-testid="usage-disk-share">{disk.percent}% used</span>}
-            </span>
-            {/* From 80% of the limit the words say so; the checklist above says what to do. */}
-            {disk.near && !disk.full && <StatusLight fact={{ tone: "attention", text: `${disk.percent !== undefined && disk.percent >= 90 ? "Almost full" : "Getting full"}: when the disk is full, new files cannot be written` }} testId="usage-disk-warning" />}
-            {disk.full && <StatusLight fact={{ tone: "problem", text: "Full: new files cannot be written" }} testId="usage-disk-warning" />}
-          </dd>
-          <dt className="text-muted-foreground">Traffic</dt>
-          <dd className="text-foreground tabular-nums" data-testid="usage-traffic">{trafficText(usage)}</dd>
-          {site.limits && <>
-            <dt className="text-muted-foreground">Limits</dt>
-            <dd className="text-foreground">
-              <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</span>
-              {diskSpeed && <>. <span data-testid="usage-disk-speed">{diskSpeed}</span></>}
-              {canLimits && <>{diskSpeed ? " " : ". "}<Link to={tabRoute("settings")} params={{ accountId: site.account_id }} hash={limitsAnchor} className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="usage-change-limits">Change limits</Link></>}
-            </dd>
-          </>}
-        </dl> : <div className="text-sm text-muted-foreground" aria-busy={!usageFailed}>{usageFailed ? "The usage could not be read." : "Reading the usage…"}</div>}
-      </section>}
+      {!partly && <UsageSection resources={resources} canResources={canResources} />}
       <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-activity`} data-testid="site-activity">
         <h3 id={`${ids}-activity`}>Recent activity</h3>
         <ol className="m-0 flex list-none flex-col gap-2 p-0">
@@ -422,17 +396,51 @@ export function WebsiteOverviewTab() {
         {backupsReading && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="activity-reading">Reading the backup history…</div>}
       </section>
     </div>
-    {!partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use") && <ResourceUseSection key={site.account_id} accountId={site.account_id} />}
+    {canResources && <ResourceHistorySection key={site.account_id} accountId={site.account_id} read={resources} />}
     {canCheckUpdates && <WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} onEnded={() => { reloadUsage(); reloadBackups(); }} />}
     <DetailsSection />
   </TabBody>;
 }
 
-// The website's facts. The limits in plain words are in Usage and limits;
-// the values as the server reports them, the hosting account's name (for a
-// customer, who reads it as its SFTP username) and the creation date are
-// folded away under Technical details. A WordPress website's facts end with
-// its own email, which may not arrive (WordPressEmail).
+// What the website uses of what it may use, a line each. Where the server
+// does not say what runs now, its limits are said in a line of their own.
+function UsageSection({ resources, canResources }: { resources: ResourceRead; canResources: boolean }) {
+  const { site, usage, usageFailed } = useWebsiteContext();
+  const { viewer } = useShell();
+  const ids = useId();
+  const disk = usage ? diskUse(usage) : undefined;
+  const diskSpeed = site.limits && diskSpeedSummary(site.limits);
+  // Whoever may change the limits gets a link beside them.
+  const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
+  const live = canResources && !resources.problem && resources.data?.available !== false;
+  return <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-usage`} data-testid="site-usage">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+      <h3 id={`${ids}-usage`}>Usage</h3>
+      {site.limits && canLimits && <Link to={tabRoute("settings")} params={{ accountId: site.account_id }} hash={limitsAnchor} className="text-sm text-primary underline-offset-4 hover:underline" data-testid="usage-change-limits">Change limits</Link>}
+    </div>
+    <dl className="flex flex-col divide-y divide-border text-sm">
+      {usage && disk
+        ? <UseRow label="Disk" testId="usage-disk" data-level={disk.full ? "full" : disk.near ? "near" : "ok"} words={disk.limit ? `${disk.used} of ${disk.limit}` : `${disk.used} (no limit)`} value={usage.disk_used_bytes} limit={usage.disk_limit_bytes}>
+          {/* From 80% of the limit the words say so; the list above says what to do. */}
+          {disk.near && !disk.full && <StatusLight fact={{ tone: "attention", text: `${disk.percent !== undefined && disk.percent >= 90 ? "Almost full" : "Getting full"}: a full disk takes no new files` }} className="sm:ps-[5.75rem]" testId="usage-disk-warning" />}
+          {disk.full && <StatusLight fact={{ tone: "problem", text: "Full: new files cannot be written" }} className="sm:ps-[5.75rem]" testId="usage-disk-warning" />}
+        </UseRow>
+        : <UseRow label="Disk" testId="usage-disk" words={<span className="text-muted-foreground" aria-busy={!usageFailed}>{usageFailed ? "Could not be read" : "Reading…"}</span>} />}
+      {live && <LiveUse read={resources} />}
+      {usage && <UseRow label="Traffic" testId="usage-traffic" words={trafficText(usage)} />}
+    </dl>
+    {!live && site.limits && <div className="border-t border-border pt-3 text-sm text-muted-foreground">
+      <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</span>
+      {diskSpeed && <>. <span data-testid="usage-disk-speed">{diskSpeed}</span></>}
+    </div>}
+  </section>;
+}
+
+// The website's facts. The values of its limits as the server reports them,
+// the hosting account's name (for a customer, who reads it as its SFTP
+// username) and the creation date are folded away under Technical details.
+// A WordPress website's facts end with its own email, which may not arrive
+// (WordPressEmail).
 function DetailsSection() {
   const { site, siteStale, usage } = useWebsiteContext();
   const { viewer } = useShell();
@@ -440,11 +448,12 @@ function DetailsSection() {
   // the old ID, as can the last successful read during or after a failed refresh.
   const showAccountId = viewer.session?.role === "admin" && !viewer.restricted && !siteStale && site.state !== "partly_deleted";
   const ids = useId();
-  const fact = "text-muted-foreground", value = "text-foreground";
+  const fact = "text-muted-foreground", value = "min-w-0 text-foreground";
+  const list = "grid gap-x-6 gap-y-1 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-y-2 max-sm:[&>dt:not(:first-child)]:mt-2";
   return <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-heading`}>
     <h3 id={`${ids}-heading`}>Details</h3>
-    <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="website-facts-details">
-      <dt className={fact}>Type</dt><dd className={value} data-testid="website-type">{site.kind === "php" ? "PHP website" : site.app ? `${site.app.name} (updated from its own admin pages)` : <>WordPress <span className="text-muted-foreground tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</dd>
+    <dl className={cn(list, "text-sm")} data-testid="website-facts-details">
+      <dt className={fact}>Type</dt><dd className={value} data-testid="website-type">{site.kind === "php" ? "PHP website" : site.app ? `${site.app.name} (updated from its own admin pages)` : <>WordPress <span className="tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</dd>
       {(site.plan || !viewer.restricted) && <><dt className={fact}>Plan</dt><dd className={`wrap-anywhere ${value}`} data-testid="website-plan">{site.plan ? <bdi>{site.plan.name}</bdi> : site.plan_unknown ? "Not known: the plans could not be read" : "Custom"}{site.plan?.standing && site.plan.standing !== "same" ? ` (${standingWords[site.plan.standing].toLowerCase()})` : ""}</dd></>}
       <dt className={fact}>Aliases</dt>
       <dd className={`wrap-anywhere ${value}`} data-testid="website-aliases">{site.aliases.length === 0 ? "None" : site.aliases.map((alias) => `${alias.name}${alias.https === "on" ? "" : " (http for now)"}`).join(", ")}</dd>
@@ -452,12 +461,11 @@ function DetailsSection() {
       <dd className={`${value} tabular-nums`} data-testid="website-redirects">{site.redirect_count === 0 ? "None" : site.redirect_count}</dd>
       <dt className={fact}>{viewer.restricted ? "SFTP username" : "Hosting account"}</dt><dd className={value} data-testid="website-username"><code>{site.username}</code></dd>
       {site.kind === "php" && <><dt className={fact}>SFTP</dt><dd className={value} data-testid="website-files">As <code>{site.username}</code>, with an SSH key, into <code>public_html</code></dd></>}
+      {/* A partly deleted website no longer runs, so it sends nothing. */}
+      {site.kind === "wordpress" && site.state !== "partly_deleted" && <WordPressEmail restricted={viewer.restricted} />}
     </dl>
-    {/* A partly deleted website no longer runs, so it sends nothing. */}
-    {site.kind === "wordpress" && site.state !== "partly_deleted" && <WordPressEmail restricted={viewer.restricted} />}
-    <details className="text-sm">
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-      <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2">
+    <Disclosure label="Technical details" bodyClassName="max-w-none">
+      <dl className={list}>
         <dt className={fact}>Resource limits</dt>
         <dd className={`${value} tabular-nums`} data-testid="website-limits">{site.limits ? `${formatNumber(site.limits.processes)} processes, ${formatNumber(site.limits.memory_mib)} MB of memory, ${formatNumber(site.limits.cpu_percent)}% CPU (100% is one CPU)${site.limits.io_mib_per_second !== undefined && site.limits.iops !== undefined ? `, ${formatNumber(site.limits.io_mib_per_second)} MB and ${formatNumber(site.limits.iops)} disk operations a second for reads and again for writes` : ""}` : "Not reported"}</dd>
         {usage && <>
@@ -469,14 +477,14 @@ function DetailsSection() {
         {viewer.restricted && <><dt className={fact}>Hosting account</dt><dd className={value}><code>{site.username}</code></dd></>}
         <dt className={fact}>Created</dt><dd className={value} data-testid="website-created">{dateLabel(site.created_at)}</dd>
         {showAccountId && <>
-          <dt className={`${fact} max-sm:col-span-2 sm:self-center`}>Account ID</dt>
-          <dd className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 max-sm:col-span-2 ${value}`}>
+          <dt className={`${fact} sm:self-center`}>Account ID</dt>
+          <dd className={`flex flex-wrap items-center gap-x-3 gap-y-2 ${value}`}>
             <code dir="ltr" translate="no" className="select-all wrap-anywhere max-sm:text-xs" data-testid="website-account-id">{site.account_id}</code>
             <CopyButton key={site.account_id} text={site.account_id} label="Copy account ID" testId="copy-account-id" />
           </dd>
         </>}
       </dl>
-    </details>
+    </Disclosure>
   </section>;
 }
 
@@ -486,39 +494,34 @@ function DetailsSection() {
 // customers), with a link to the section that says it in full.
 function WordPressEmail({ restricted }: { restricted: boolean }) {
   const note = wordpressEmailNote(emailViewFor(restricted));
-  return <div className="flex items-start gap-2 border-t border-border pt-3 text-sm" data-testid="website-email-note" data-view={emailViewFor(restricted)}>
-    <Mail className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className="font-medium text-foreground" data-testid="website-email-note-title">{note.title}</div>
-      <div className="text-foreground" data-testid="website-email-note-text">{note.text}{" "}
-        <Link to={note.link.to} hash={note.link.hash} className="font-medium text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="website-email-note-link">{note.link.text}</Link>
+  return <>
+    <dt className="text-muted-foreground">Email</dt>
+    <dd className="flex min-w-0 max-w-prose flex-col gap-1" data-testid="website-email-note" data-view={emailViewFor(restricted)}>
+      <div className="text-foreground" data-testid="website-email-note-title">{note.title}</div>
+      <div className="text-muted-foreground" data-testid="website-email-note-text">{note.text}{" "}
+        <Link to={note.link.to} hash={note.link.hash} className="text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="website-email-note-link">{note.link.text}</Link>
       </div>
-    </div>
-  </div>;
+    </dd>
+  </>;
 }
 
 // ---- Settings, Cron jobs and Logs ---------------------------------------------
 
 export function WebsiteSettingsTab() {
   const { site, replace, patch, reload, reloadUsage, announcer, onDeleted } = useWebsiteContext();
-  const [increased, setIncreased] = useState<WebsiteDetail>();
   const { viewer } = useShell();
   const hostName = useHostName();
   const ids = useId();
   return <TabBody testId="site-settings">
     <h2 id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">Settings</h2>
-    {increased === site && <p className="text-sm text-success">Disk limit increased to {site.quota_mib} MB.</p>}
-    {!viewer.restricted && viewer.can("POST /api/v1/websites/sites/{account_id}/disk") && canIncreaseDisk(site) &&
-      <DiskSection key={`${site.account_id}-${site.revision}`} site={site} announcer={announcer}
-        onChanged={next => { if (replace(next)) { setIncreased(next); reloadUsage(); } }} onReload={() => { reload(); reloadUsage(); }} />}
     {siteActionsFor(viewer.can)
       ? <SiteActions site={site} onChanged={replace}
-        // A plan can change the disk limit, which the header's meter reads apart.
-        onPlanChanged={(next) => { const kept = replace(next); if (kept) reloadUsage(); return kept; }} onPatch={patch} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
+        // The disk limit may be another one, which the header's meter reads apart.
+        onUsageChanged={(next) => { const kept = replace(next); if (kept) reloadUsage(); return kept; }} onPatch={patch} onDeleted={onDeleted} onReload={reload} announcer={announcer} />
       // A customer's login, or an admin viewing as one: the PHP settings to
       // read, and who can change what this tab changes.
       : <>
-        {viewer.can(phpSettingsRoutes.read) && site.state !== "partly_deleted" && <PhpSettingsSection site={site} onChanged={({ revision }) => patch({ revision })} onReload={reload} announcer={announcer} />}
+        {viewer.can(phpSettingsRoutes.read) && site.state !== "partly_deleted" && <SettingRows label="PHP"><PhpSettingsRows site={site} onChanged={({ revision }) => patch({ revision })} onReload={reload} announcer={announcer} /></SettingRows>}
         {site.kind === "php" && viewer.can(containerRoutes.read) && site.state !== "partly_deleted" && <ContainerSection site={site} announcer={announcer} />}
         <div className="text-sm text-foreground wrap-anywhere" data-testid="site-settings-none">{onlyYourHostCan("change the PHP version, suspend or delete this website", hostName)}</div>
       </>}

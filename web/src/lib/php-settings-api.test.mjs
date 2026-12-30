@@ -365,3 +365,10 @@ test("a limit AI help raised says from what, to what and why, and what puts it b
     assert.equal(api.parsePhpSettings(answer({ raised_by_ai: bad })), undefined, JSON.stringify(bad));
   }
 });
+
+test("the list says PHP's sizes as a person writes them", () => {
+  assert.equal(api.plainSizes("32M to 1024M (this website's memory)"), "32 MB to 1 GB (this website's memory)");
+  assert.equal(api.plainSizes("1M to 2G"), "1 MB to 2 GB");
+  assert.equal(api.plainSizes("512K"), "512 KB");
+  for (const same of ["60 seconds", "-1 (no limit)", "1 to 3600 seconds", "1000"]) assert.equal(api.plainSizes(same), same);
+});

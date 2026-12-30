@@ -102,6 +102,12 @@ export function sizeText(kib: number): string {
   return `${kib}K`;
 }
 
+// PHP's sizes in a sentence as a person writes them: "1M to 1024M" is "1 MB
+// to 1 GB". Only for reading; a form shows and takes PHP's own.
+export function plainSizes(text: string): string {
+  return text.replace(/\b([0-9]{1,7})([KMG])\b/g, (size) => sizeText(sizeKiB(size, storedSize) as number).replace(/([KMG])$/, " $1B"));
+}
+
 const wholeNumber = /^[1-9][0-9]{0,5}$/;
 
 // The highest value a customer may set for a name, or undefined for an admin.

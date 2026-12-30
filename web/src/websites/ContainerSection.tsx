@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Container, FileText, Info, Play, Plus, RefreshCw, Settings2, Square, TriangleAlert, Undo2, X } from "lucide-react";
+import { FileText, Info, Play, Plus, RefreshCw, Square, TriangleAlert, Undo2, X } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
+import { SettingRow, SettingRows } from "@/components/setting-row";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,7 +33,6 @@ import { useChange, useHostName, useRead } from "./state";
 // What is sent and said is in lib/website-container.ts.
 
 export const containerAnchor = "container";
-const sectionClass = "rounded-lg border border-border bg-card flex scroll-mt-20 flex-col gap-4 p-4 md:p-6";
 type Change = "set" | ContainerAction;
 // How often the page reads again: soon while the app is about to be
 // something else, and now and then to see one that ended.
@@ -108,41 +108,25 @@ export function ContainerSection({ site, announcer }: { site: WebsiteDetail; ann
   const working = busy ? workingText(busy, app?.image ?? "") : app?.working ? workingText(app.working, app.working_image) : "";
   const failed = (["start", "stop", "newest", "remove"] as const).map((name) => change.failed(name)).find(Boolean);
 
-  return <section ref={sectionRef} id={containerAnchor} className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-container"
+  const off = app && !app.set_up && !form && !working;
+  return <SettingRows ref={sectionRef} id={containerAnchor} label="App in a container" className="scroll-mt-20" testId="site-container"
     data-state={app ? (app.set_up ? app.status.state : "none") : ""} data-revision={app?.revision ?? ""} data-busy={busy ?? app?.working ?? ""}>
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-      <div className="flex min-w-0 grow basis-64 flex-col gap-1">
-        <h2 id={`${ids}-heading`} ref={headingRef} tabIndex={-1} className="scroll-mt-24 text-base outline-none">App in a container</h2>
-        {status && !working && <span data-testid="container-status" data-tone={status.tone}><StatusLight tone={status.tone} label={status.label} lead="since" {...(app?.status.since ? { at: app.status.since } : {})} /></span>}
-        {status?.hint && !working && <div className="text-sm text-foreground" data-testid="container-hint">{status.hint}</div>}
-      </div>
-      {app?.set_up && !form && <div className="flex flex-wrap gap-2">
-        {(may?.stop || busy === "stop") && <BusyButton variant="outline" busy={busy === "stop"} busyLabel="Stopping…" disabled={Boolean(busy)} onClick={() => void act("stop")} data-testid="container-stop"><Square data-icon="inline-start" aria-hidden="true" />Stop</BusyButton>}
-        {(may?.start || busy === "start") && <BusyButton busy={busy === "start"} busyLabel="Starting…" disabled={Boolean(busy)} onClick={() => void act("start")} data-testid="container-start"><Play data-icon="inline-start" aria-hidden="true" />Start</BusyButton>}
-        {may?.set && <Button variant="outline" disabled={Boolean(busy)} onClick={openForm} data-testid="container-change"><Settings2 data-icon="inline-start" aria-hidden="true" />Change</Button>}
-      </div>}
-    </div>
-
+    <SettingRow title="App in a container" headingRef={headingRef} state={<>
+      {status && !working && <span className="text-foreground" data-testid="container-status" data-tone={status.tone}><StatusLight tone={status.tone} label={status.label} lead="since" {...(app?.status.since ? { at: app.status.since } : {})} /></span>}
+      {status?.hint && !working && <span className="mt-1 block text-foreground" data-testid="container-hint">{status.hint}</span>}
+      {off && app.offered && <span data-testid="container-empty">
+        Off: this website shows the files in public_html. It can show an app in Node, Python, Go or another language instead, from a container image.
+        {!may?.set && (site.state === "suspended" ? " This website is suspended. Resume it first." : " The hosting account is not active, so nothing can be set up now.")}
+      </span>}
+      {off && !app.offered && <span data-testid="container-off">
+        Off: this server does not take apps in containers yet. To allow them, run the installer again on the server with the options you installed with and <code translate="no" className="font-mono text-xs whitespace-nowrap">--containers</code>, then reload this page.
+      </span>}
+    </>} below={<>
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} testId="container-problem" />}
-    {!app && read.loading && <div aria-busy="true"><span className="sr-only">Loading this website's app</span><Skeleton className="h-12 w-full" /></div>}
+    {!app && read.loading && <div aria-busy="true"><span className="sr-only">Loading this website's app</span><Skeleton className="h-6 w-full max-w-sm" /></div>}
     <div role="status" className="flex items-start gap-2 text-sm text-foreground empty:hidden" data-testid="container-working">{working && <><progress className="wizard-spinner mt-0.5" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{working}</span></>}</div>
 
     {app?.editable && app.unfinished && !working && <Alert variant="warning" data-testid="container-unfinished"><TriangleAlert aria-hidden="true" /><AlertDescription>{unfinishedText(app)}</AlertDescription></Alert>}
-
-    {app && !app.set_up && !form && !working && (app.offered
-      ? <Empty className="border border-dashed border-border py-6" data-testid="container-empty">
-        <EmptyHeader>
-          <EmptyMedia variant="icon"><Container aria-hidden="true" /></EmptyMedia>
-          <EmptyTitle>This website shows public_html</EmptyTitle>
-          <EmptyDescription>It can show a program from a container image instead, such as an app in Node, Python or Go, on the same domain and certificate.</EmptyDescription>
-        </EmptyHeader>
-        {may?.set
-          ? <EmptyContent><Button variant="outline" onClick={openForm} data-testid="container-open"><Container data-icon="inline-start" aria-hidden="true" />Set up an app</Button></EmptyContent>
-          : <EmptyContent className="text-sm text-muted-foreground">{site.state === "suspended" ? "This website is suspended. Resume it first." : "The hosting account is not active, so nothing can be set up now."}</EmptyContent>}
-      </Empty>
-      : <div className="text-sm text-muted-foreground" data-testid="container-off">
-        This website could show a program from a container image, such as an app in Node, Python or Go. This server does not take such apps yet: run the installer again on the server with the options you installed with and <code translate="no" className="font-mono text-xs whitespace-nowrap">--containers</code>, then reload this page.
-      </div>)}
 
     {app && form && <ContainerForm app={app} busy={busy === "set"} refused={refused} onSubmit={start} onCancel={closeForm}
       problem={change.failed("set") && <ProblemAlert problem={change.failed("set")!} testId="container-form-problem" />} />}
@@ -151,31 +135,35 @@ export function ContainerSection({ site, announcer }: { site: WebsiteDetail; ann
     {failed && <ProblemAlert problem={failed} testId="container-change-problem"><Button variant="outline" size="sm" onClick={() => { change.reset(); headingRef.current?.focus(); }}>Dismiss</Button></ProblemAlert>}
 
     {app?.set_up && !form && <>
-      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+      <dl className="m-0 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
         <Fact label="Image" value={app.image} testId="container-image" />
-        <Fact label="The app's port" value={String(app.port)} testId="container-port" />
+        <Fact label="Port" value={String(app.port)} testId="container-port" />
         {app.editable && app.command && <Fact label="Command" value={app.command} testId="container-command" />}
         {app.editable && app.env_names.length > 0 && <Fact label="Variables" value={app.env_names.join(", ")} testId="container-env" />}
       </dl>
       <LogLines lines={log.data} problem={log.problem && <ProblemAlert problem={log.problem} onRetry={log.retry} testId="container-log-problem" />} />
-      {app.editable
-        ? <div className="text-sm text-muted-foreground">Visitors do not see <code translate="no" className="font-mono text-xs">public_html</code> while the app is here, and its files stay. What the app writes to <code translate="no" className="font-mono text-xs">/data</code> is the folder <code translate="no" className="font-mono text-xs">app-data</code> in the website's files, and is in its backups.</div>
-        : <div className="text-sm text-foreground wrap-anywhere" data-testid="container-host">{onlyYourHostCan("stop, start or change the app", hostName)}</div>}
+      {!app.editable && <div className="text-sm text-foreground wrap-anywhere" data-testid="container-host">{onlyYourHostCan("stop, start or change the app", hostName)}</div>}
       {app.editable && !app.offered && <Alert variant="info" data-testid="container-off"><Info aria-hidden="true" /><AlertDescription>This server takes no new apps in containers now, so this one can be stopped, started and removed, but not changed. To change it, run the installer again on the server with the options you installed with and --containers.</AlertDescription></Alert>}
       {app.editable && site.state === "suspended" && <div className="text-sm text-muted-foreground">Resume the website to start the app again or change it.</div>}
       {(may?.newest || may?.remove) && <div className="flex flex-wrap gap-2">
         {may.newest && <BusyButton variant="outline" size="sm" busy={busy === "newest"} busyLabel="Getting the newest…" disabled={Boolean(busy)} onClick={() => void act("newest")} data-testid="container-newest"><RefreshCw data-icon="inline-start" aria-hidden="true" />Get the newest</BusyButton>}
         {may.remove && <Button variant="ghost" size="sm" disabled={Boolean(busy)} onClick={() => { change.reset(); setAsking(true); }} data-testid="container-remove"><Undo2 data-icon="inline-start" aria-hidden="true" />Back to PHP</Button>}
       </div>}
-      {app.editable && <details className="text-sm">
-        <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-        <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
-          <div>Image ID: <code dir="ltr" translate="no" className="font-mono text-xs wrap-anywhere text-foreground" data-testid="container-image-id">{app.image_id}</code></div>
-          <div>A restart runs this same image. "Get the newest" asks for a newer one under the same name.</div>
-          <div>Times it ended by itself since it was started: {formatNumber(app.status.restarts)}. All it wrote is in the server's journal, for as long as that keeps it.</div>
-        </div>
-      </details>}
+      {app.editable && <Disclosure label="Files, restarts and technical details">
+        <p>Visitors do not see <code translate="no" className="font-mono text-xs">public_html</code> while the app is here; its files stay. What the app writes to <code translate="no" className="font-mono text-xs">/data</code> is the folder <code translate="no" className="font-mono text-xs">app-data</code> in the website's files, and is in its backups.</p>
+        <p>A restart runs this same image. "Get the newest" asks for a newer one under the same name.</p>
+        <p>Times it ended by itself since it was started: {formatNumber(app.status.restarts)}. All it wrote is in the server's journal, for as long as that keeps it.</p>
+        <p>Image ID: <code dir="ltr" translate="no" className="font-mono text-xs wrap-anywhere text-foreground" data-testid="container-image-id">{app.image_id}</code></p>
+      </Disclosure>}
     </>}
+    </>}>
+      {app?.set_up && !form && <>
+        {(may?.stop || busy === "stop") && <BusyButton variant="outline" busy={busy === "stop"} busyLabel="Stopping…" disabled={Boolean(busy)} onClick={() => void act("stop")} data-testid="container-stop"><Square data-icon="inline-start" aria-hidden="true" />Stop</BusyButton>}
+        {(may?.start || busy === "start") && <BusyButton busy={busy === "start"} busyLabel="Starting…" disabled={Boolean(busy)} onClick={() => void act("start")} data-testid="container-start"><Play data-icon="inline-start" aria-hidden="true" />Start</BusyButton>}
+        {may?.set && <Button variant="outline" disabled={Boolean(busy)} onClick={openForm} data-testid="container-change">Change<span className="sr-only"> the app</span></Button>}
+      </>}
+      {off && app.offered && may?.set && <Button variant="outline" onClick={openForm} data-testid="container-open">Set up an app</Button>}
+    </SettingRow>
 
     <Dialog open={asking} onOpenChange={(next) => { if (!busy) setAsking(next); }}>
       <DialogContent className="sm:max-w-md" finalFocus={() => headingRef.current ?? true} data-testid="container-remove-dialog">
@@ -189,14 +177,14 @@ export function ContainerSection({ site, announcer }: { site: WebsiteDetail; ann
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  </section>;
+  </SettingRows>;
 }
 
 function Fact({ label, value, testId }: { label: string; value: string; testId: string }) {
-  return <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3">
-    <dt className="text-xs text-muted-foreground">{label}</dt>
-    <dd><code className="font-mono text-sm wrap-anywhere text-foreground" translate="no" dir="ltr" data-testid={testId}>{value}</code></dd>
-  </div>;
+  return <>
+    <dt className="text-muted-foreground max-sm:not-first:mt-1">{label}</dt>
+    <dd className="m-0 min-w-0"><code className="font-mono text-xs wrap-anywhere text-foreground" translate="no" dir="ltr" data-testid={testId}>{value}</code></dd>
+  </>;
 }
 
 // What the app wrote last, the newest at the end and in view.
@@ -206,7 +194,7 @@ function LogLines({ lines, problem }: { lines?: ContainerLine[]; problem?: React
   const atEnd = useRef(true);
   useEffect(() => { const el = box.current; if (el && atEnd.current) el.scrollTop = el.scrollHeight; }, [lines]);
   return <div className="flex min-w-0 flex-col gap-2">
-    <h3 id={`${ids}-log`} className="text-sm font-medium">The app's last lines</h3>
+    <h4 id={`${ids}-log`} className="text-sm font-medium">The app's last lines</h4>
     {problem}
     {lines && (lines.length === 0
       ? <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="container-log-empty"><FileText className="size-4 shrink-0" aria-hidden="true" />It has written nothing yet.</div>

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { CircleCheck, LoaderCircle, RotateCcw } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
+import { SettingRow } from "@/components/setting-row";
 import { useSectionLanding } from "@/hooks/use-section-landing";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -12,11 +13,11 @@ import {
 } from "@/lib/site-limits";
 import type { LimitField, LimitsDraft } from "@/lib/site-limits";
 import type { WebsiteDetail } from "@/lib/websites-api";
-import { diskProblem, increaseDisk, maxDiskMiB } from "@/lib/websites-api";
+import { canIncreaseDisk, diskLimitText, diskProblem, increaseDisk } from "@/lib/websites-api";
 import type { Announcer } from "./state";
 import { useChange, useRead } from "./state";
 
-// The Settings tab's Limits: how many processes, how much memory and how
+// The Settings tab's rows for the disk limit and for Limits: how many processes, how much memory and how
 // much CPU a website may use at one time and how fast it may read and write
 // the disk, with the form that changes them.
 // The website page shows it to a viewer who may change an account's plan
@@ -32,45 +33,65 @@ export interface LimitsSectionProps {
   announcer: Announcer;
 }
 
-// The same panel as the other Settings sections (WebsitesPage.tsx, panel).
-const sectionClass = "rounded-lg border border-border bg-card flex scroll-mt-20 flex-col gap-4 p-4 md:p-6";
-
-export function DiskSection({ site, onChanged, onReload, announcer }: LimitsSectionProps) {
+// The website's disk limit, and a larger one. Only a plan with a smaller
+// limit lowers it.
+export function DiskRow({ site, onChanged, onReload, announcer }: LimitsSectionProps) {
   const ids = useId();
+  const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
+  const [tried, setTried] = useState(false);
   const change = useChange<"disk">(announcer);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const openRef = useRef<HTMLButtonElement>(null);
   const failure = change.failed("disk");
-  const reloadable = failure && (failure.status === 409 || failure.status === 0 || failure.status >= 500);
+  const reloadable = Boolean(failure && (failure.status === 409 || failure.status === 0 || failure.status >= 500));
   const error = diskProblem(site, value);
+  const shown = tried ? error : undefined;
   const busy = change.busy === "disk";
+  // The form takes the focus when it opens and gives it back when it closes.
+  const was = useRef(false);
+  useEffect(() => { if (open) inputRef.current?.focus(); else if (was.current) openRef.current?.focus(); was.current = open; }, [open]);
 
+  const begin = () => { change.reset(); setValue(""); setTried(false); setOpen(true); };
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || error || reloadable) return;
-    await change.run("disk", "The disk limit was not increased.", () => increaseDisk(site, value), next => {
+    if (busy || reloadable) return;
+    setTried(true);
+    if (error) { inputRef.current?.focus(); return; }
+    const ok = await change.run("disk", "The disk limit was not increased.", () => increaseDisk(site, value), (next) => {
       onChanged(next);
-      return `The disk limit for ${next.domain} increased to ${next.quota_mib} MB.`;
+      return `The disk limit of ${next.domain} is ${diskLimitText(next.quota_mib ?? 0)} now.`;
     });
+    if (ok) setOpen(false);
   };
 
-  return <section className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-disk">
-    <div className="flex flex-col gap-1">
-      <h3 id={`${ids}-heading`}>Disk space</h3>
-      <p className="text-sm text-muted-foreground">Current limit: {site.quota_mib} MB. You can increase this limit here. Only a plan with a smaller disk limit lowers it.</p>
-    </div>
-    <form onSubmit={save} className="flex flex-col gap-3">
-      <Field className="max-w-sm">
-        <FieldLabel htmlFor={ids}>New total limit (MB)</FieldLabel>
-        <Input id={ids} inputMode="numeric" required value={value} disabled={busy || reloadable}
-          aria-invalid={Boolean(value && error)} aria-describedby={`${ids}-help`}
-          onChange={event => { setValue(event.target.value); change.reset(); }} />
-        {value && error ? <FieldError id={`${ids}-help`}>{error}</FieldError>
-          : <FieldDescription id={`${ids}-help`}>1024 MB = 1 GB. Maximum: {maxDiskMiB} MB.</FieldDescription>}
+  return <SettingRow title="Disk limit" testId="site-disk" state={site.quota_mib ? diskLimitText(site.quota_mib) : "None set"} below={<>
+    {!open && change.said("disk") && <Done text={change.said("disk")} testId="site-disk-outcome" />}
+    {open && <form onSubmit={save} noValidate className="flex flex-col gap-4" aria-label={`Increase the disk limit of ${site.domain}`}>
+      <Field className="max-w-64" data-invalid={shown ? "true" : undefined}>
+        <FieldLabel htmlFor={ids}>New limit, in GB</FieldLabel>
+        <Input id={ids} ref={inputRef} inputMode="decimal" autoComplete="off" maxLength={10} value={value} readOnly={busy} disabled={reloadable}
+          aria-invalid={shown ? true : undefined} aria-describedby={`${ids}-help`} data-testid="disk-limit"
+          onChange={(event) => { setValue(event.target.value); setTried(false); change.reset(); }} />
+        {shown ? <FieldError id={`${ids}-help`}>{shown}</FieldError>
+          : <FieldDescription id={`${ids}-help`}>More than the {diskLimitText(site.quota_mib ?? 0)} it has now.</FieldDescription>}
       </Field>
-      <Button type="submit" className="w-fit" disabled={busy || Boolean(error) || reloadable}>{busy ? "Increasing…" : "Increase disk limit"}</Button>
-    </form>
-    {failure && <ProblemAlert testId="disk-problem" problem={failure} {...(reloadable ? { retryLabel: "Reload this website", onReload: () => { change.reset(); setValue(""); onReload(); } } : {})} />}
-  </section>;
+      {failure && <ProblemAlert testId="disk-problem" problem={failure} {...(reloadable ? { retryLabel: "Reload this website", onReload: () => { change.reset(); setOpen(false); onReload(); } } : {})} />}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy || reloadable} focusableWhenDisabled={busy} data-testid="save-disk">{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{busy ? "Increasing…" : "Increase disk limit"}</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => { change.reset(); setOpen(false); }} data-testid="cancel-disk">Cancel</Button>
+      </div>
+    </form>}
+  </>}>
+    {!open && canIncreaseDisk(site) && <Button ref={openRef} variant="outline" onClick={begin} data-testid="change-disk">Increase</Button>}
+  </SettingRow>;
+}
+
+// What a change did, under its row.
+function Done({ text, testId }: { text: string; testId: string }) {
+  return <div className="flex items-start gap-2 text-sm text-foreground" data-testid={testId}>
+    <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />{text}
+  </div>;
 }
 
 const fields: { name: LimitField; label: string; hint?: string; mode: "numeric" | "decimal" }[] = [
@@ -83,7 +104,7 @@ const fields: { name: LimitField; label: string; hint?: string; mode: "numeric" 
 const order: LimitField[] = ["processes", "memory", "cpu", "speed", "operations"];
 const diskFields: readonly LimitField[] = ["speed", "operations"];
 
-export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSectionProps) {
+export function LimitsRow({ site, onChanged, onReload, announcer }: LimitsSectionProps) {
   const ids = useId();
   const change = limitsChange(site);
   const start = site.limits ?? defaultsFor(undefined);
@@ -109,7 +130,7 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
 
   // Arriving from a link to this section: bring it into view, and keep it
   // there while the sections above it load.
-  const sectionRef = useRef<HTMLElement>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
   useSectionLanding(limitsAnchor, sectionRef, headingRef);
 
   useEffect(() => {
@@ -161,24 +182,14 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
   const reloadable = Boolean(failed && (failed.status === 409 || failed.status === 0 || failed.status >= 500));
   const notice = c.said("limits");
 
-  return <section ref={sectionRef} id={limitsAnchor} className={sectionClass} aria-labelledby={`${ids}-heading`} data-testid="site-limits" data-open={String(open)} data-busy={busy ? "limits" : ""}>
-    <h2 id={`${ids}-heading`} ref={headingRef} tabIndex={-1} className="sr-only scroll-mt-24 outline-none">Limits</h2>
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-      <div className="flex min-w-0 grow basis-64 flex-col gap-1">
-        <h3>Limits</h3>
-        <div className="text-sm text-muted-foreground" data-testid="site-limits-state">
-          {limitsInForce(site.limits)}{site.limits ? " Shared by its PHP, SFTP sessions and cron jobs." : ""}
-          {change.kind === "blocked" && <> <span data-testid="site-limits-blocked">{change.why}</span></>}
-        </div>
-      </div>
-      {change.kind === "ready" && !open && <Button ref={openRef} variant="outline" onClick={begin} data-testid="change-limits">Change limits</Button>}
-    </div>
+  return <SettingRow ref={sectionRef} id={limitsAnchor} className="scroll-mt-20" title="Limits" headingRef={headingRef} testId="site-limits" data-open={String(open)} data-busy={busy ? "limits" : ""}
+    state={<span data-testid="site-limits-state">
+      {limitsInForce(site.limits)}{site.limits ? " Shared by its PHP, SFTP sessions and cron jobs." : ""}
+      {change.kind === "blocked" && <> <span data-testid="site-limits-blocked">{change.why}</span></>}
+    </span>} below={<>
+    {notice && !open && <Done text={notice} testId="site-limits-outcome" />}
 
-    {notice && !open && <div className="flex items-start gap-2 text-sm text-foreground" data-testid="site-limits-outcome">
-      <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />{notice}
-    </div>}
-
-    {open && <form className="flex flex-col gap-4 border-t border-border pt-4" onSubmit={save} noValidate
+    {open && <form className="flex flex-col gap-4" onSubmit={save} noValidate
       onPointerDownCapture={(event) => { pressing.current = event.target instanceof Element && event.target.closest("button") !== null; }}
       onClickCapture={() => { pressing.current = false; }} aria-label={`Change the limits of ${site.domain}`} data-testid="site-limits-form">
       <div className="grid gap-4 sm:grid-cols-3">
@@ -206,7 +217,7 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
           <RotateCcw aria-hidden="true" />Use the defaults
         </Button>
       </div>
-      <div className="-mt-2 text-sm text-muted-foreground">{defaultsSentence(start)}</div>
+      <div className="text-sm text-muted-foreground">{defaultsSentence(start)}</div>
 
       <Field data-invalid={noteError ? "true" : undefined}>
         <FieldLabel htmlFor={`${ids}-note`}>Why, for the server's history (optional)</FieldLabel>
@@ -232,5 +243,7 @@ export function LimitsSection({ site, onChanged, onReload, announcer }: LimitsSe
         <Button type="button" variant="outline" disabled={busy} onClick={cancel} data-testid="cancel-limits">Cancel</Button>
       </div>
     </form>}
-  </section>;
+  </>}>
+    {change.kind === "ready" && !open && <Button ref={openRef} variant="outline" onClick={begin} data-testid="change-limits">Change<span className="sr-only"> limits</span></Button>}
+  </SettingRow>;
 }

@@ -139,6 +139,9 @@ test("a chart in a sentence", () => {
   assert.equal(lib.chartSentence("cpu", two, "day", 100), "CPU in the last day: 0.4 CPU on average, 1 CPU at most. The limit is 1 CPU.");
   assert.equal(lib.chartSentence("memory", two, "day"), "Memory in the last day: 100 MB on average, 200 MB at most. No limit is set.");
   assert.equal(lib.chartSentence("cpu", series(), "week", 100), "CPU: nothing was measured in the last 7 days yet.");
+  assert.equal(lib.chartFigures("cpu", two), "Average 0.4 CPU, highest 1 CPU");
+  assert.equal(lib.chartFigures("memory", two), "Average 100 MB, highest 200 MB");
+  assert.equal(lib.chartFigures("memory", series()), "Nothing measured yet");
   const first = series([point(5, { cpu_percent_average: undefined, cpu_percent_highest: undefined })]);
   assert.equal(lib.chartSentence("cpu", first, "day"), "CPU: nothing was measured in the last day yet.");
 });

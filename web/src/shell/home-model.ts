@@ -18,7 +18,7 @@ import { backupNote, noBackupRecord } from "../lib/website-view";
 import { contactHost, hostLabel, hostLabelStart, onlyYourHostCan, serverWordsForCustomer } from "../lib/your-host";
 import type { Problem } from "../components/problem-alert";
 import type { StatusTone } from "../components/ui/status-light";
-import type { ToolGridSite } from "./tools";
+import type { ToolListSite } from "./tools";
 import { formatBytes, formatDateTime, formatNumber } from "../lib/format";
 
 // What Home shows, from what the API reports. The admin's Home (homeModel):
@@ -232,7 +232,7 @@ export function backupAge(site: Website, now: Date): { state: "old"; days: numbe
 }
 
 export function siteState(state: string): { tone: Tone; word: string } {
-  if (state === "active") return { tone: "success", word: "Running" };
+  if (state === "active") return { tone: "success", word: "Live" };
   if (state === "suspended") return { tone: "warning", word: "Suspended" };
   if (state === "recovery_required") return { tone: "danger", word: "Needs repair" };
   if (state === "partly_deleted") return { tone: "danger", word: "Partly deleted" };
@@ -544,9 +544,9 @@ export interface CustomerSite {
   // The PHP version the list reports ("8.3"), for the website's card. Left
   // out when the list reports none.
   php?: string;
-  // The website as the Home's tool tiles open it (tools.ts customerToolGrid):
+  // The website as the Home's tools open it (tools.ts customerToolList):
   // its id, kind, own addresses and state.
-  toolSite: ToolGridSite;
+  toolSite: ToolListSite;
 }
 
 export interface CustomerAttention {
@@ -637,7 +637,7 @@ const attentionRanks = 3;
 
 // A website's state in a customer's words.
 export function customerSiteState(state: string): { tone: Tone; word: string } {
-  if (state === "active") return { tone: "success", word: "Running" };
+  if (state === "active") return { tone: "success", word: "Live" };
   if (state === "suspended") return { tone: "warning", word: "Suspended" };
   if (state === "recovery_required") return { tone: "danger", word: "Needs a check" };
   if (state === "partly_deleted") return { tone: "danger", word: "Partly deleted" };

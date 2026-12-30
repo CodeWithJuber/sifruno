@@ -92,7 +92,7 @@ test("a healthy server: a quiet strip, nothing to attend to, New website first",
   assert.equal(m.setup.complete, true);
   assert.deepEqual(m.primary, { label: "New website", to: "/websites/new", source: "default" });
   assert.equal(m.sites.rows.length, 2);
-  assert.deepEqual(m.sites.rows[0].state, { tone: "success", word: "Running" });
+  assert.deepEqual(m.sites.rows[0].state, { tone: "success", word: "Live" });
 });
 
 test("a failed job, a full disk and an expired certificate lead: what stops visitors first", () => {
@@ -285,7 +285,7 @@ test("a customer with two websites, one suspended: its websites, what needs atte
   const m = customer([own(1, "bakery.example.com", { usage: usage(4.4 * gib, 5 * gib) }), own(2, "shop.example.com", { ...php, state: "suspended", usage: usage(300 * 1024 ** 2, 2 * gib, { traffic_bytes: 12 * 1024 ** 2, traffic_complete: true }) })]);
   assert.equal(m.view, "many");
   // The website with a problem is first; each has its state in words.
-  assert.deepEqual(m.sites.map((s) => [s.domain, s.kind, s.state.word, s.state.tone]), [["shop.example.com", "PHP", "Suspended", "warning"], ["bakery.example.com", "WordPress", "Running", "success"]]);
+  assert.deepEqual(m.sites.map((s) => [s.domain, s.kind, s.state.word, s.state.tone]), [["shop.example.com", "PHP", "Suspended", "warning"], ["bakery.example.com", "WordPress", "Live", "success"]]);
   // Straight to each job's tab, for each website, and to the website's own page.
   for (const s of m.sites) {
     const n = s.domain.startsWith("bakery") ? 1 : 2;
@@ -429,7 +429,7 @@ test("a link shows only when this login may open its tab, and never leads to an 
   for (const to of addresses(m)) assert.ok(customerMayOpen(to), to);
   assert.doesNotMatch(words(m), adminScreens);
   // States in a customer's words; a partly deleted website has no tabs to open.
-  assert.deepEqual(Object.fromEntries(m.sites.map((s) => [s.domain.split(".")[0], s.state.word])), { bakery: "Running", shop: "Suspended", studio: "Needs a check", garden: "Partly deleted", cafe: "Unknown", atelier: "Running", depot: "Running", forge: "Running" });
+  assert.deepEqual(Object.fromEntries(m.sites.map((s) => [s.domain.split(".")[0], s.state.word])), { bakery: "Live", shop: "Suspended", studio: "Needs a check", garden: "Partly deleted", cafe: "Unknown", atelier: "Live", depot: "Live", forge: "Live" });
   assert.deepEqual(m.sites.find((s) => s.domain === "garden.example.com").links, []);
   // The websites' states lead, in the order of the list (the worst state first, then by name);
   // then what is broken now, then what needs a look soon.

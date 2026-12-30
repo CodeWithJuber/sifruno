@@ -2,8 +2,7 @@ import { Archive, Clock, Code, Container, Cpu, Database, ExternalLink, Folder, G
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
-// A customer's tools, in groups, as cPanel's Home lists its own: one list
-// drives the customer Home's grid and the search that finds a tool by its
+// A customer's tools: one list drives the customer Home's and the search that finds a tool by its
 // name or by the words people use for it ("ftp" finds File manager, "ssl"
 // finds Domains and SSL). Each tool opens one place for one website: a tab
 // of its page, the website itself, WordPress's own admin, or the login's
@@ -15,7 +14,7 @@ import type { SiteTabId } from "../lib/site-page";
 
 export type ToolGroupId = "website" | "files" | "databases" | "domains" | "backups" | "advanced" | "account";
 
-// The groups in the order the Home shows them.
+// A tool is also found by its group's name.
 export const toolGroups: readonly { id: ToolGroupId; label: string }[] = [
   { id: "website", label: "Website" },
   { id: "files", label: "Files" },
@@ -52,13 +51,13 @@ export interface Tool {
 export const customerTools: readonly Tool[] = [
   { id: "visit", label: "Visit website", description: "Open the website as its visitors see it.", group: "website", icon: ExternalLink, keywords: "open view site browse", target: { kind: "visit" } },
   { id: "wordpress-admin", label: "WordPress admin", description: "Sign in to WordPress's own dashboard.", group: "website", icon: Gauge, keywords: "wp-admin wp admin dashboard plugins themes posts", target: { kind: "wordpress-admin" } },
-  { id: "overview", label: "Overview", description: "The website's state, disk space, traffic and limits.", group: "website", icon: LayoutDashboard, keywords: "status usage disk space quota traffic bandwidth limits", target: { kind: "tab", tab: "overview" } },
-  { id: "files", label: "File manager", description: "Upload, edit and remove the website's files.", group: "files", icon: Folder, keywords: "files upload edit download public_html ftp sftp", target: { kind: "tab", tab: "files" } },
-  { id: "databases", label: "Databases", description: "The website's databases, their users, and phpMyAdmin.", group: "databases", icon: Database, keywords: "mysql mariadb phpmyadmin sql database user", target: { kind: "tab", tab: "databases" } },
-  { id: "domains", label: "Domains and SSL", description: "The website's domains, redirects and HTTPS certificate.", group: "domains", icon: Globe, keywords: "domain alias addon parked redirect ssl https certificate tls dns", target: { kind: "tab", tab: "domains" } },
-  { id: "backups", label: "Backups", description: "The website's backups, and restoring one.", group: "backups", icon: Archive, keywords: "backup restore download snapshot", target: { kind: "tab", tab: "backups" } },
+  { id: "overview", label: "Overview", description: "State, disk space, traffic and recent activity.", group: "website", icon: LayoutDashboard, keywords: "status usage disk space quota traffic bandwidth limits", target: { kind: "tab", tab: "overview" } },
+  { id: "files", label: "File manager", description: "Upload, edit and delete files.", group: "files", icon: Folder, keywords: "files upload edit download public_html ftp sftp", target: { kind: "tab", tab: "files" } },
+  { id: "databases", label: "Databases", description: "Databases, their users and phpMyAdmin.", group: "databases", icon: Database, keywords: "mysql mariadb phpmyadmin sql database user", target: { kind: "tab", tab: "databases" } },
+  { id: "domains", label: "Domains and SSL", description: "Domains, redirects and the HTTPS certificate.", group: "domains", icon: Globe, keywords: "domain alias addon parked redirect ssl https certificate tls dns", target: { kind: "tab", tab: "domains" } },
+  { id: "backups", label: "Backups", description: "Get an earlier version back, or download a copy.", group: "backups", icon: Archive, keywords: "backup restore download snapshot", target: { kind: "tab", tab: "backups" } },
   { id: "cron", label: "Cron jobs", description: "Commands the server runs on a schedule.", group: "advanced", icon: Clock, keywords: "cron schedule scheduled task job crontab", target: { kind: "tab", tab: "cron" } },
-  { id: "logs", label: "Logs", description: "The website's visitor and error logs.", group: "advanced", icon: ScrollText, keywords: "error log access log visitors 500 errors", target: { kind: "tab", tab: "logs" } },
+  { id: "logs", label: "Logs", description: "Who visited, and what went wrong.", group: "advanced", icon: ScrollText, keywords: "error log access log visitors 500 errors", target: { kind: "tab", tab: "logs" } },
   { id: "account", label: "Password and security", description: "Your password, authenticator app and passkeys.", group: "account", icon: UserRound, keywords: "password two-factor 2fa authenticator passkey login sign in", target: { kind: "account" } },
 ];
 
@@ -153,30 +152,21 @@ export function toolSearchText(tool: Tool): string {
   return `${tool.label} ${group} ${tool.description} ${tool.keywords}`;
 }
 
-// ---- The customer Home's tool grid ----------------------------------------------
+// ---- The customer Home's tools --------------------------------------------------
 //
-// The grid of a customer's Home: its tools in their groups for one website,
-// each with where it goes, filtered by what is typed in "Search your tools".
-// Pure, so the rules are tested without a browser (customer-tools.test.mjs).
+// A customer's Home lists its tools for one website, each with where it
+// goes. The website itself and WordPress's admin are buttons on the
+// website's own row there, so they are not in the list. Pure, so the rules
+// are tested without a browser (customer-tools.test.mjs).
 
-// Whether a tool matches what is typed: every typed word appears in its
-// search text, a plural also as its singular ("backups" finds "backup"), in
-// any order. The same rule as the command palette's (palette.ts paletteMatch).
-export function toolMatch(tool: Tool, query: string): boolean {
-  const text = toolSearchText(tool).toLowerCase();
-  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word) || (word.length > 3 && word.endsWith("s") && text.includes(word.slice(0, -1))));
-}
+// The website the tools open, with its state: a partly deleted website (no
+// hosting account left) only has its Overview.
+export interface ToolListSite extends ToolSite { state: string }
 
-// The website the tiles open, with its state: the website itself and
-// WordPress's admin are offered only while it runs, and a partly deleted
-// website (no hosting account left) only has its Overview.
-export interface ToolGridSite extends ToolSite { state: string }
+export interface ToolTile { tool: Tool; href: string }
 
-export interface ToolTile { tool: Tool; href: string; external: boolean }
-export interface ToolGroupTiles { id: ToolGroupId; label: string; tiles: ToolTile[] }
-
-export interface ToolGridInput {
-  site: ToolGridSite;
+export interface ToolListInput {
+  site: ToolListSite;
   // viewer.can: whether this login may use a route of the server's customer table.
   can: (route: string) => boolean;
   // The routes each place reads to show itself: a tab's (site-page.ts
@@ -186,45 +176,25 @@ export interface ToolGridInput {
   accountNeeds: readonly string[];
   // A tab's address segment (site-page.ts siteTab(tab).segment).
   segment: (tab: SiteTabId) => string;
-  // What is typed in the search box; empty shows every tool.
-  query?: string;
 }
 
-// The groups in toolGroups' order, each with the tools this login can open
-// for this website that match the search. Groups left empty are left out.
-export function customerToolGrid(input: ToolGridInput): ToolGroupTiles[] {
-  const running = input.site.state === "active";
-  const gone = input.site.state === "partly_deleted";
+// The tools this login can open for this website, in customerTools' order.
+export function customerToolList(input: ToolListInput): ToolTile[] {
   const opens = (tool: Tool): boolean => {
-    switch (tool.target.kind) {
-      case "visit":
-      case "wordpress-admin":
-        return running;
-      case "account":
-        return input.accountNeeds.every(input.can);
-      case "tab":
-        return (!gone || tool.target.tab === "overview") && input.tabNeeds(tool.target.tab).every(input.can);
-    }
+    if (tool.target.kind === "account") return input.accountNeeds.every(input.can);
+    if (tool.target.kind !== "tab") return false;
+    return (input.site.state !== "partly_deleted" || tool.target.tab === "overview") && input.tabNeeds(tool.target.tab).every(input.can);
   };
-  const query = input.query ?? "";
-  return toolGroups.map((group) => ({
-    id: group.id,
-    label: group.label,
-    tiles: customerTools.flatMap((tool): ToolTile[] => {
-      if (tool.group !== group.id || !opens(tool) || !toolMatch(tool, query)) return [];
-      const href = toolHref(tool, input.site, input.segment);
-      return href ? [{ tool, href, external: toolExternal(tool) }] : [];
-    }),
-  })).filter((group) => group.tiles.length > 0);
+  return customerTools.flatMap((tool): ToolTile[] => {
+    const href = opens(tool) ? toolHref(tool, input.site, input.segment) : undefined;
+    return href ? [{ tool, href }] : [];
+  });
 }
 
 // ---- The website the tools open ---------------------------------------------------
 //
-// With several websites, the customer picks the one the tiles open by its
-// card; this browser remembers the pick for each login.
-
-// Home shows at most this many website cards, then "All websites (N)".
-export const cardLimit = 3;
+// With several websites, the customer picks the one the tools open; this
+// browser remembers the pick for each login.
 
 // The browser storage key of a login's pick.
 export function workingSiteKey(username: string): string {
@@ -235,16 +205,6 @@ export function workingSiteKey(username: string): string {
 // it, otherwise the first in the list.
 export function pickWorkingSite(ids: readonly string[], stored: string | null | undefined): string | undefined {
   return stored && ids.includes(stored) ? stored : ids[0];
-}
-
-// The cards Home shows: the first cardLimit websites in the list's order,
-// with the picked one in the last place when it would fall outside them, so
-// the website the tools open always has its card.
-export function shownCards<T extends { id: string }>(sites: readonly T[], picked: string | undefined, limit: number = cardLimit): T[] {
-  const first = sites.slice(0, limit);
-  if (sites.length <= limit || !picked || first.some((s) => s.id === picked)) return first;
-  const pick = sites.find((s) => s.id === picked);
-  return pick ? [...sites.slice(0, limit - 1), pick] : first;
 }
 
 // ---- The admin's Settings, by its parts -------------------------------------------

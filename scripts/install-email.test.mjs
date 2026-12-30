@@ -787,6 +787,51 @@ step_stalwart_files; cat "$STALWART_BIN"; kill -KILL $$`, { args: email, dir, sc
   assert.match(measure(1524).stdout, /new program\n$/);
 }));
 
+test("the documented way back to the older mail server stops at a line that fails, and can be run again", () => inTemp((dir) => {
+  const doc = readFileSync(at("../docs/installation.md"), "utf8");
+  const block = /\n\*\*Going back to the older mail server\.\*\*[^]*?\n```bash\n([^]*?)```\n/.exec(doc)?.[1];
+  assert.ok(block, "docs/installation.md has the commands");
+  const lib = join(dir, "var/lib");
+  const programs = join(dir, "usr/local/lib/sifruno");
+  const commands = block.replaceAll("/var/lib", lib).replaceAll("/usr/local/lib/sifruno", programs).replaceAll("/etc/sifruno", join(dir, "etc/sifruno")).replaceAll("-o root -g root ", "");
+  const text = (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+  // What runs: a program on the mail it found when it started. FAIL names the
+  // command that fails the first time: half a copy, half a program, a stop
+  // that does not work, a folder that cannot move.
+  const shell = `restorecon() { :; }
+systemctl() { case "$1" in
+  stop) fails stop && return 1; echo stopped > "$CASE/state" ;;
+  start) [ -e "${lib}/stalwart/mail" ] || return 1; echo "$(cat "${programs}/stalwart") on $(cat "${lib}/stalwart/mail")" > "$CASE/state" ;;
+esac; }
+fails() { [ "$FAIL" = "$1" ] && [ ! -e "$CASE/failed" ] && : > "$CASE/failed"; }
+cp() { local to="\${*: -1}"; if fails cp; then mkdir -p "$to"; echo half > "$to/mail"; return 1; fi; command cp "$@"; }
+install() { local to="\${*: -1}"; if fails install; then echo half > "$to"; return 1; fi; command install "$@"; }
+mv() { case "$*" in *stalwart.newer-*) fails mv && return 1 ;; esac; command mv "$@"; }
+`;
+  for (const fail of ["", "cp", "install", "stop", "mv"]) {
+    for (const [path, body] of [[join(lib, "stalwart/mail"), "newer mail"], [join(lib, "stalwart.before-upgrade/mail"), "older mail"], [join(programs, "stalwart"), "newer"],
+      [join(programs, "stalwart.previous"), "older"], [join(dir, "etc/sifruno/mail/setup"), "x"], [join(dir, "state"), "newer on newer mail\n"]]) {
+      mkdirSync(join(path, ".."), { recursive: true });
+      writeFileSync(path, body);
+    }
+    // Pasted: no set -e.
+    const paste = () => cleanBash(["-c", shell + commands], { env: { CASE: dir, FAIL: fail } });
+    const first = paste();
+    if (fail) {
+      assert.match(text(join(dir, "state")), fail === "mv" ? /^stopped$/m : /^newer on newer mail$/m, `after ${fail} failed`);
+      assert.equal(text(join(lib, "stalwart/mail")), "newer mail", fail);
+      assert.equal(paste().status, 0, fail);
+    }
+    assert.equal(text(join(dir, "state")), "older on older mail\n", `${fail}: ${first.stderr}`);
+    assert.equal(text(join(lib, "stalwart.before-upgrade/mail")), "older mail");
+    assert.equal(text(join(dir, "etc/sifruno/mail/setup")), "");
+    const newer = readdirSync(lib).filter((name) => name.startsWith("stalwart.newer-"));
+    assert.deepEqual(newer.map((name) => text(join(lib, name, "mail"))), ["newer mail"], "the newer mail is kept");
+    rmSync(join(dir, "var"), { recursive: true });
+    rmSync(join(dir, "failed"), { force: true });
+  }
+}));
+
 test("the new program and the way back are on the disk before the new one takes its place", () => inTemp((dir) => {
   const copy = copyIn(dir);
   olderServer(dir);

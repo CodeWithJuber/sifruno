@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { CircleAlert, CircleCheck, FingerprintPattern, LoaderCircle, UserRound } from "lucide-react";
+import { CircleAlert, CircleCheck, LoaderCircle, UserRound } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { AddToApp } from "@/components/qr-code";
 import { SettingRow, SettingRows } from "@/components/setting-row";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
+import { ShowSecret } from "@/components/show-secret";
 import { AuthError, currentSession, beginAuthenticatorChange, beginCustomerSetup, beginPasskey, changeOwnPassword, finishAuthenticatorChange, finishCustomerSetup, finishPasskey, finishSignInLink, listPasskeys, removePasskey } from "@/lib/auth-api";
 import type { AuthSession, CustomerSetupSecret, Passkey, PasskeyList, SetupSecret } from "@/lib/auth-api";
 import { formatDateTime, formatRelative } from "@/lib/format";
@@ -58,9 +59,7 @@ export function PasswordField({ id, label, value, onChange, error, hint, testId,
     <div className="flex gap-2">
       <Input id={id} name={autoComplete} type={shown ? "text" : "password"} autoComplete={autoComplete} enterKeyHint="next" required className="min-w-0 flex-1"
         value={value} onChange={(event) => onChange(event.target.value)} aria-invalid={error ? true : undefined} aria-describedby={describedBy} data-testid={testId} />
-      <Button type="button" variant="outline" onClick={() => setShown((v) => !v)} aria-pressed={shown}>
-        {shown ? "Hide" : "Show"}<span className="sr-only"> {label.toLowerCase()}</span>
-      </Button>
+      <ShowSecret shown={shown} onToggle={setShown} controls={id} what={label.toLowerCase()} />
     </div>
     {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
   </Field>;

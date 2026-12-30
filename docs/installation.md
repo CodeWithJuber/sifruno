@@ -775,7 +775,7 @@ Run the commands as root, on the new server:
 ```
 
 1. Back up the server, and verify that you can sign in over SSH without the panel. An app in a container runs on, as a systemd unit of its own; press **Back to PHP** first if it should not.
-2. Read what the command says. Once the panel is gone, certificates are no longer renewed and backups no longer made, so arrange replacements before the date it names. The web server also keeps the rules it has: a changed `.htaccess` has no effect any more, so a folder closed later stays open.
+2. Read what the command says. Once the panel is gone, certificates are no longer renewed and backups no longer made, so arrange replacements before the date it names. Changed `.htaccess` files are no longer taken up either: a folder closed later stays open, and changed rewrite rules wait for the web server's next restart.
 3. As root, run it with `--yes`:
 
    ```bash
@@ -784,7 +784,7 @@ Run the commands as root, on the new server:
 
 It removes the two units, the programs, the panel's pages and the database users of open phpMyAdmin windows. Websites, databases, homes, mail, DNS zones, backup repositories and kept releases stay, and so do `/etc/sifruno` and Sifruno's folders in `/var/lib`, with private keys and account records in them. A suspended website stays suspended.
 
-It refuses, with nothing changed, while an update, a backup, a restore, a mail copy or an open terminal runs. It also refuses while a move of a website or its mail is not finished (`/var/lib/sifruno-broker/migrate`), or an uploaded backup file is still there (`/var/lib/sifruno-mailfile`): only the panel takes its key off the old server, and only the panel deletes that file and the password hashes in it. Finish or stop each move, and press **Finish** or **Disconnect** on the Email page of a website that is connected with an old server or a backup file.
+It refuses, with nothing changed, while an update, a backup, a restore, a mail copy or an open terminal runs. It also refuses while a move of a website or its mail is not finished (`/var/lib/sifruno-broker/migrate`), an uploaded backup file is still there (`/var/lib/sifruno-mailfile`), or a website's **Download a copy** is being made or waits (`/var/lib/sifruno-broker/export`): only the panel takes its key off the old server, and only the panel deletes those files and the password hashes in them. Finish or stop each move, press **Finish** or **Disconnect** on the Email page of a website that is connected with an old server or a backup file, and download and delete each copy.
 
 If it is cut off halfway, run it again, or install Sifruno again.
 

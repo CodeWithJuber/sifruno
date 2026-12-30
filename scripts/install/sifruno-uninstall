@@ -9,7 +9,8 @@ readonly UN_PANEL=sifruno.service UN_BROKER=sifruno-broker.service
 readonly UN_UNITS=/etc/systemd/system
 readonly UN_STORE=/var/lib/sifruno-rollback
 readonly UN_MAILFILE=/var/lib/sifruno-mailfile
-readonly UN_MOVES=/var/lib/sifruno-broker/migrate UN_RESTORES=/var/lib/sifruno-restore
+readonly UN_MOVES=/var/lib/sifruno-broker/migrate UN_EXPORTS=/var/lib/sifruno-broker/export
+readonly UN_RESTORES=/var/lib/sifruno-restore
 readonly UN_WEBMAIL="$UN_LIB/webmail"
 readonly UN_OPTIONS=/etc/sifruno/install-options
 readonly UN_CERTS=/etc/sifruno/tls UN_MAIL_CERT=/etc/stalwart/tls/mail.pem
@@ -49,10 +50,10 @@ un_working() {
     /usr/bin/awk '{print $1}' <<<"$units"
     return
   fi
+  un_active "$UN_BROKER" || return 0
   # A restore or a copy keeps what it reads there until it ends, also between
   # two programs.
   if un_holds "$UN_RESTORES"; then echo "a restore or a copy of a website ($UN_RESTORES)"; return; fi
-  un_active "$UN_BROKER" || return 0
   group="$(/usr/bin/systemctl show --property=ControlGroup --value -- "$UN_BROKER")" || group=
   [[ -n $group && -r $UN_CGROUPS$group/cgroup.procs ]] || { echo "systemd did not say what $UN_BROKER runs"; return; }
   mapfile -t procs < "$UN_CGROUPS$group/cgroup.procs"
@@ -74,23 +75,37 @@ un_idle() {
 }
 
 un_refuse_work() {
-  un_fail "Nothing was changed: Sifruno is still working." "This runs: ${1//$'\n'/, }." "Wait for it to finish on the panel's pages, then try again."
+  un_fail "Nothing was changed: Sifruno is still working." "This runs: ${1//$'\n'/, }." "Wait for it to finish on the panel's pages, then try again. If they show nothing that runs, something was cut off: run systemctl restart $UN_BROKER and try again. What a folder named here still holds after that is nobody's; delete it."
+}
+
+# Only the panel helper clears these folders, so it must run to do it.
+un_helper_down() {
+  un_active "$UN_BROKER" || un_fail "Nothing was changed: unfinished work is still in $1." \
+    "$UN_BROKER does not run, and only it can end that work." \
+    "Start it with systemctl start $UN_BROKER, wait a minute and try again. If it does not start, delete what is in that folder yourself.${2:+ $2}"
 }
 
 un_check() {
   local found
   found="$(un_idle)" || un_refuse_work "$found"
-  # Only the panel helper ends these two: it takes its key off the old server,
-  # and deletes the uploaded file with the mail and password hashes in it.
+  if un_holds "$UN_RESTORES"; then un_helper_down "$UN_RESTORES"; fi
   if un_holds "$UN_MOVES"; then
+    un_helper_down "$UN_MOVES" "First take the line that ends in sifruno-migration-NAME, NAME being the folder's name there, out of /root/.ssh/authorized_keys on the old server."
     un_fail "Nothing was changed: a move of a website or its mail is not finished." \
       "The old server may still let this one in with a key, and only the panel helper takes that key off it ($UN_MOVES)." \
       "Finish or stop each move: under Move a website, and with Finish or Disconnect on a website's Email page. One that nobody ends is ended by itself 24 hours after it began. Then try again."
   fi
   if un_holds "$UN_MAILFILE"; then
+    un_helper_down "$UN_MAILFILE"
     un_fail "Nothing was changed: an uploaded backup file is still here." \
       "$UN_MAILFILE holds a website's files, mail or password hashes out of it, and nothing deletes them once the panel is gone." \
-      "Finish or stop the move that uses it, or press Finish or Disconnect on that website's Email page. If the panel does not open any more, delete what is in that folder yourself. Then try again."
+      "Finish or stop the move that uses it, or press Finish or Disconnect on that website's Email page. Then try again."
+  fi
+  if un_holds "$UN_EXPORTS"; then
+    un_helper_down "$UN_EXPORTS"
+    un_fail "Nothing was changed: a copy of a website is being made, or waits to be downloaded." \
+      "$UN_EXPORTS holds the website's files, databases and password hashes, and nothing deletes them once the panel is gone." \
+      "On that website's Backups page, download the copy and delete it there. One that nobody deletes goes by itself 24 hours after it was made. Then try again."
   fi
 }
 
@@ -131,7 +146,7 @@ un_plan() {
     echo "  renewing certificates"
   fi
   echo "    A website set to always use https still sends its visitors there after that day, and their browsers warn them"
-  echo "  taking up changed .htaccess files: the web server keeps the rules it has now, so a folder closed later stays open"
+  echo "  taking up changed .htaccess files: a folder closed later stays open, and changed rewrite rules wait for the web server's next restart"
   echo "Stays, for when Sifruno is installed again:"
   echo "  /etc/sifruno and Sifruno's folders in /var/lib: accounts, settings, certificates and kept releases, with private keys"
   echo "  the settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB"
@@ -182,14 +197,15 @@ un_interrupted() {
 }
 
 un_remove() {
-  local found unit
+  local unit
   # The panel finishes a new website first, and gives no new work after it.
   # Until something is removed, an end here starts it again.
   if un_active "$UN_PANEL"; then
     trap '/usr/bin/systemctl start "$UN_PANEL"' EXIT
     /usr/bin/systemctl stop "$UN_PANEL"
   fi
-  found="$(un_idle)" || un_refuse_work "$found"
+  # Again, for what began meanwhile.
+  un_check
   trap un_interrupted EXIT
   # First, because the installer takes a server with this program and without
   # the units for one it must not touch.

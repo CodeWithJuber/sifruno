@@ -153,6 +153,37 @@ linux("a move that only the panel helper can end stops it", t => {
   assert.doesNotMatch(calls(), /^(stop|disable)/m);
 });
 
+linux("a copy to download, being made or waiting, stops it", t => {
+  const { root, write, run, whole } = fixture(t);
+  assert.match(readFileSync(new URL("../internal/hostaccounts/export_linux.go", import.meta.url), "utf8"), /stateDir \+ "\/export"/);
+  write(`/var/lib/sifruno-broker/export/${"d".repeat(32)}/site.tar.gz.part`, "synthetic");
+  assert.match(run(["--yes"], false), /being made, or waits to be downloaded/);
+  assert.ok(whole());
+  rmSync(`${root}/var/lib/sifruno-broker/export/${"d".repeat(32)}`, { recursive: true });
+  run(["--yes"]);
+});
+
+linux("with a panel helper that does not run it says how to clear what is left", t => {
+  for (const [folder, more] of [["sifruno-restore", /delete what is in that folder yourself\.$/m], ["sifruno-broker/migrate", /authorized_keys on the old server/], ["sifruno-mailfile", /systemctl start/], ["sifruno-broker/export", /systemctl start/]]) {
+    const { write, run, whole } = fixture(t);
+    write("/off-sifruno-broker.service", "");
+    write(`/var/lib/${folder}/left/file`, "synthetic");
+    const text = run(["--yes"], false);
+    assert.match(text, /does not run, and only it can end that work/, folder);
+    assert.match(text, more, folder);
+    assert.ok(whole());
+  }
+});
+
+linux("a move that began while the panel stopped: the panel runs again", t => {
+  const { root, tool, run, calls, whole } = fixture(t);
+  const real = readFileSync(`${root}/systemctl`, "utf8").replace(/^#!.*\n/, "");
+  tool("systemctl", `if [[ $1 == stop ]]; then mkdir -p "${root}/var/lib/sifruno-broker/migrate/new"; fi\n${real}`);
+  assert.match(run(["--yes"], false), /not finished/);
+  assert.ok(whole());
+  assert.match(calls(), /^start sifruno\.service$/m);
+});
+
 // The broker says where that is (mailFileRoot in internal/hostaccounts/mailfile.go).
 linux("mail out of a backup file that only the panel deletes stops it", t => {
   const { write, run, calls, whole } = fixture(t);

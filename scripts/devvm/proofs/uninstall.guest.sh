@@ -15,6 +15,7 @@ UNINSTALL="$INSTALLED/bin/sifruno-uninstall"
 SOCKET=/run/sifruno-broker/control.sock
 MAILFILE=/var/lib/sifruno-mailfile
 MOVES=/var/lib/sifruno-broker/migrate
+EXPORTS=/var/lib/sifruno-broker/export
 RESTORES=/var/lib/sifruno-restore
 RUNID="$(date +%s)"
 RUNID="${RUNID: -5}"
@@ -112,6 +113,7 @@ kill %1
 wait 2>/dev/null
 holds "$RESTORES" "a restore between two of its programs (its folder, with a stand-in)" 'a restore or a copy'
 holds "$MOVES" "a move that waits for a person" 'Finish or stop each move'
+holds "$EXPORTS" "a copy of a website waits to be downloaded" 'waits to be downloaded'
 holds "$MAILFILE" "an uploaded backup file is still there" Disconnect
 
 echo

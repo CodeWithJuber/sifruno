@@ -273,7 +273,7 @@ Every zone, new, changed, signed or turned off, reaches the second server by its
 
 ### Email hosting
 
-With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.3.2 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name, but then there is no [webmail](#webmail). Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
+With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.4.0 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name, but then there is no [webmail](#webmail). Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
 
 **Before you start:**
 
@@ -341,19 +341,38 @@ Good to know:
 To put the newest copy back, as root (the mail that is there now is moved aside, not deleted; mail that came after the copy is only there):
 
 ```bash
-systemctl stop stalwart
-mv /var/lib/stalwart /var/lib/stalwart.aside
-install -d -o stalwart -g stalwart -m 0700 /var/lib/stalwart
-runuser -u stalwart -- /usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json --restore-backup /var/lib/stalwart-backups
+systemctl stop stalwart &&
+{ test ! -e /var/lib/stalwart || mv -T /var/lib/stalwart "/var/lib/stalwart.aside-$(date +%F-%H%M%S)"; } &&
+install -d -o stalwart -g stalwart -m 0700 /var/lib/stalwart &&
+runuser -u stalwart -- /usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json --restore-backup /var/lib/stalwart-backups &&
+truncate -s 0 /etc/sifruno/mail/setup &&
 systemctl start stalwart
-truncate -s 0 /etc/sifruno/mail/setup
 ```
 
-`--backup-name NAME` picks another copy. Then run the installer again with the options you installed with: it sets the mail server's settings again, because the copy brought back those of its own night, and makes a new API key if the copy has another.
+Paste all of it at once: each line runs only when the one before it worked. If one fails, put the cause right and run all of it again; the mail that was there first is in the oldest `/var/lib/stalwart.aside-DATE` of that day. `--backup-name NAME` picks another copy. Then run the installer again with the options you installed with: it sets the mail server's settings again, because the copy brought back those of its own night, and makes a new API key if the copy has another.
 
 **Changing the mail host.** Run the installer again with the new name. It makes a new self-signed certificate if the present one does not cover the name, and the hosted domains and their mail stay. Each domain's MX record must then name the new host.
 
-**An update with a newer Stalwart** stops the mail server, keeps its program (`/usr/local/lib/sifruno/stalwart.previous`) and a copy of the mail (`/var/lib/stalwart.before-upgrade`), and starts the newer one. If that one does not work, the installer puts both back, keeps what the newer one left in `/var/lib/stalwart.failed-DATE`, and stops with the reason. The copy stays until the next such update; remove it earlier if you need the room. Mail sent to you while the server is stopped is tried again by the sender.
+**An update with a newer Stalwart** stops the mail server, keeps its program (`/usr/local/lib/sifruno/stalwart.previous`) and a copy of the mail (`/var/lib/stalwart.before-upgrade`), and starts the newer one. If that one does not work, the installer puts both back, keeps what the newer one left in `/var/lib/stalwart.failed-DATE`, and stops with the reason. It does the same when the run ends half way, such as when the SSH connection is lost. After a power cut, run the update again. The copy stays until the next such update; remove it earlier if you need the room. Mail sent to you while the server is stopped is tried again by the sender.
+
+**Going back to the older mail server.** Going back to an older Sifruno release (`sifruno-rollback`) leaves the mail server as it is: the older release works with the newer Stalwart, but its installer refuses to run with `--email` ("The mail server here is Stalwart 1.4.0, newer than this release's 1.3.2"). To go back with the mail server too, first go back with `sifruno-rollback`, then as root:
+
+```bash
+rm -rf /var/lib/stalwart.older &&
+cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart.older &&
+install -o root -g root -m 0755 /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart.older &&
+systemctl stop stalwart &&
+{ test ! -e /var/lib/stalwart || mv -fT /var/lib/stalwart "/var/lib/stalwart.newer-$(date +%F-%H%M%S)"; } &&
+mv -fT /usr/local/lib/sifruno/stalwart.older /usr/local/lib/sifruno/stalwart &&
+mv -fT /var/lib/stalwart.older /var/lib/stalwart &&
+restorecon -R /var/lib/stalwart /usr/local/lib/sifruno/stalwart &&
+truncate -s 0 /etc/sifruno/mail/setup &&
+systemctl start stalwart
+```
+
+Paste all of it at once: each line runs only when the one before it worked, and the copies are made while the mail server still runs. If a line fails, put the cause right and run all of it again from the first line. If the mail server is stopped and you want the newer one back meanwhile, `systemctl start stalwart` starts it as long as `/var/lib/stalwart` is there.
+
+The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer-DATE`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
 
 ### Webmail
 

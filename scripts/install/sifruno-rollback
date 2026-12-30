@@ -53,9 +53,12 @@ rb_prune() {
 
 rb_space() {
   local needed free
-  needed="$(/usr/bin/du -scB1 -- "$@" | /usr/bin/tail -1)"
+  # The panel and the broker still run, and du ends with an error, its total
+  # all the same, when a file goes while it counts.
+  needed="$(/usr/bin/du -scB1 -- "$@" 2>/dev/null | /usr/bin/tail -1)" || true
   free="$(/usr/bin/df -B1 --output=avail "$RB_STORE" | /usr/bin/tail -1)"
-  (( free >= ${needed%%[[:space:]]*} + 1048576 )) ||
+  needed="${needed%%[[:space:]]*}"
+  (( free >= ${needed:-0} + 1048576 )) ||
     rb_fail "Cannot keep a release." "Not enough free space for the copy." "Free space or remove older kept releases in $RB_STORE."
 }
 

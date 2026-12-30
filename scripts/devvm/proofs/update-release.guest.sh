@@ -37,6 +37,9 @@ wait_panel() { for _ in $(seq 120); do answers 2>/dev/null && running && return 
 serving() { check "both services run and the panel answers" wait_panel; }
 phase() { python3 -I "$DIR/panel.py" "$DIR/kept.json" "$STATE" "$@"; fails=$((fails + $?)); }
 pids() { systemctl show -P MainPID pdns stalwart | paste -sd " " -; }
+mail_version() { "$INSTALLED/stalwart" --version 2>/dev/null | head -n 1; }
+mail_greets() { [ "$(timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; head -c 3 <&3; echo QUIT >&3' 2>/dev/null)" = 220 ]; }
+wait_mail() { for _ in $(seq 60); do mail_greets && return 0; sleep 2; done; return 1; }
 export SERVICES HERE
 
 exec 2>&1
@@ -488,7 +491,7 @@ check "install.sh ends well" test "$status" -eq 0
 OLD="$(version)"
 echo "  installed: $OLD, $(rpm -q openlitespeed)"
 serving
-[ -z "$SERVICES" ] || echo "  with: $(rpm -q pdns podman | paste -sd ' ' -), $(/usr/local/bin/stalwart --version 2>/dev/null | head -1)"
+[ -z "$SERVICES" ] || echo "  with: $(rpm -q pdns podman | paste -sd ' ' -), Stalwart $(mail_version)"
 
 echo
 echo "## 2. A small host's panel"
@@ -508,11 +511,12 @@ watch=$!
 if [ -n "$SERVICES" ]; then
   options="$(cat /etc/sifruno/install-options)"
   before="$(pids)"
+  mail_was="$(mail_version)"
   # So do somebody who looks the domain up, another mail server (its greeting
   # is enough) and a visitor of the app.
   (while :; do
     if [ "$(dig +short +norecurse +time=5 +tries=2 @127.0.0.1 shop.example.test A)" = 203.0.113.10 ]; then echo "DNS yes"; else echo "DNS no $(date -u +%T)"; fi
-    if [ "$(timeout 20 bash -c 'exec 3<>/dev/tcp/127.0.0.1/25; head -c 3 <&3; echo QUIT >&3' 2>/dev/null)" = 220 ]; then echo "mail yes"; else echo "mail no $(date -u +%T)"; fi
+    if mail_greets; then echo "mail yes $(date -u +%T)"; else echo "mail no $(date -u +%T)"; fi
     if curl -q --noproxy '*' -s -m 30 -H 'Host: app.example.test' http://127.0.0.1/ | grep -q '"app":"node'; then echo "app yes"; else echo "app no $(date -u +%T)"; fi
     sleep 2
   done >>"$DIR/answers") &
@@ -555,7 +559,15 @@ if grep -q '^5' "$DIR/visits"; then fail "and never with an error of the server"
 if [ -n "$SERVICES" ]; then
   for name in DNS mail app; do
     yes="$(grep -c "^$name yes" "$DIR/answers")" no="$(grep "^$name no" "$DIR/answers" | cut -d' ' -f3 | paste -sd ' ' -)"
-    check "$name answered each time meanwhile ($yes times${no:+; not at $no})" test "$yes" -gt 0 -a -z "$no"
+    if [ "$name" = mail ] && [ "$(mail_version)" != "$mail_was" ]; then
+      # A newer mail server: it is stopped while its data is copied and its
+      # settings are set, once, and the sender tries again.
+      echo "  the mail server went from Stalwart $mail_was to $(mail_version); it did not answer at: ${no:-never}"
+      check "mail was away in one stretch only, and answered before and after it ($yes times)" test "$(grep '^mail' "$DIR/answers" | cut -d' ' -f2 | uniq | paste -sd ' ' -)" = "yes no yes"
+      check "the older mail server's program and data are kept, and the update is finished" test -x "$INSTALLED/stalwart.previous" -a -d /var/lib/stalwart.before-upgrade -a ! -e "$INSTALLED/stalwart.upgrading"
+    else
+      check "$name answered each time meanwhile ($yes times${no:+; not at $no})" test "$yes" -gt 0 -a -z "$no"
+    fi
   done
   if [ "$(pids)" = "$before" ]; then echo "  PowerDNS and Stalwart ran on, not restarted"; else echo "  PowerDNS or Stalwart was restarted"; fi
   check "the server is still set up with DNS, email and containers" test "$(cat /etc/sifruno/install-options)" = "$options"
@@ -575,6 +587,7 @@ check "sifruno-rollback ends well" test $? -eq 0
 tail -3 "$DIR/back.log" | sed 's/^/  /'
 check "the installed release is the old one: $OLD" test "$(version)" = "$OLD"
 serving
+[ -z "$SERVICES" ] || echo "  the old release now runs with Stalwart $(mail_version)"
 phase back
 newer="$(find "$STORE" -mindepth 1 -maxdepth 1 -name '2*' -printf '%f\n' | sort | tail -1)"
 "$INSTALLED/bin/sifruno-rollback" "$newer" >"$DIR/forward.log" 2>&1
@@ -583,8 +596,51 @@ check "the installed release is the new one again" test "$(version)" = "$want"
 serving
 phase forward
 
+# The mail server stays as it is when Sifruno goes back. What follows is
+# "Going back to the older mail server" in docs/installation.md, line by line.
+if [ -n "$SERVICES" ] && [ "$(mail_version)" != "$mail_was" ]; then
+  echo
+  echo "## 6. Back to the older mail server too, and the update once more"
+  "$INSTALLED/bin/sifruno-rollback" "$kept" >"$DIR/back2.log" 2>&1
+  check "sifruno-rollback ends well" test $? -eq 0
+  if [ -d "$OLD_DIR" ]; then
+    bash "$OLD_DIR/install.sh" "${OPTIONS[@]}" >"$DIR/refused.log" 2>&1
+    refused=$?
+    grep -m 1 -A 2 '^REFUSED: The mail server here is Stalwart' "$DIR/refused.log" | sed 's/^/  /'
+    check "the old release's installer refuses the newer mail server" bash -c "test $refused -ne 0 && grep -q '^REFUSED: The mail server here is Stalwart' $DIR/refused.log"
+    check "and leaves it running" wait_mail
+  fi
+  if rm -rf /var/lib/stalwart.older &&
+    cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart.older &&
+    install -o root -g root -m 0755 "$INSTALLED/stalwart.previous" "$INSTALLED/stalwart.older" &&
+    systemctl stop stalwart &&
+    { test ! -e /var/lib/stalwart || mv -fT /var/lib/stalwart "/var/lib/stalwart.newer-$(date +%F-%H%M%S)"; } &&
+    mv -fT "$INSTALLED/stalwart.older" "$INSTALLED/stalwart" &&
+    mv -fT /var/lib/stalwart.older /var/lib/stalwart &&
+    restorecon -R /var/lib/stalwart "$INSTALLED/stalwart" &&
+    truncate -s 0 /etc/sifruno/mail/setup &&
+    systemctl start stalwart; then
+    pass "the older program and its data are put back"
+  else
+    fail "the older program and its data are put back"
+  fi
+  check "the mail server runs Stalwart $mail_was again and answers" test "$(mail_version)" = "$mail_was"
+  check "on its mail port" wait_mail
+  serving
+  phase mailback
+  if [ -d "$TO" ]; then
+    bash "$TO/install.sh" "${OPTIONS[@]}" >"$DIR/again.log" 2>&1
+  else
+    systemd-run --quiet --wait --unit=sifruno-update.service --collect -- "$INSTALLED/bin/sifruno-update" "$TO" >"$DIR/again.log" 2>&1
+  fi
+  check "the update ends well once more" test $? -eq 0
+  check "with the newer mail server: Stalwart $(mail_version)" test "$(mail_version)" != "$mail_was"
+  serving
+  phase again
+fi
+
 echo
-echo "## 6. What the logs say"
+echo "## 7. What the logs say"
 check "nothing was left for the broker to repair" bash -c '! journalctl -u sifruno-broker --no-pager | grep -E "sifruno broker: recovery: operation=(conflict|create|delete|web|state)"'
 # shellcheck disable=SC2086 # a date and a time
 denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $STARTED 2>/dev/null </dev/null | grep denied | grep -E "sifruno|hostbroker${SERVICES:+|pdns|stalwart|container_t}" || true)"

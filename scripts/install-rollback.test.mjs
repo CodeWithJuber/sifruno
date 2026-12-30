@@ -48,7 +48,7 @@ if [[ $1 == --rebind-state ]]; then : > "$2/rebound"; fi
   const scratch = name => read(new URL(`install/${name}`, import.meta.url))
     .replaceAll("/run/sifruno-broker/control.sock", root + "/control.sock")
     .replaceAll(/\/(var\/lib|usr\/local\/lib)\/sif|\/etc\/(systemd\/system|sifruno)/g, path => root + path)
-    .replaceAll(/\/usr\/(bin|sbin)\/(systemctl|curl|restorecon|selinuxenabled|df|cp|sleep)\b/g, (_, dir, tool) => `${root}/${tool}`)
+    .replaceAll(/\/usr\/(bin|sbin)\/(systemctl|curl|restorecon|selinuxenabled|df|du|cp|sleep)\b/g, (_, dir, tool) => `${root}/${tool}`)
     .replaceAll("$EUID", "0").replaceAll("0:0:700", `${process.getuid()}:${process.getgid()}:700`);
   write("/install.sh", scratch("install.sh"));
   write("/bin/sifruno-rollback", scratch("sifruno-rollback"), 0o755);
@@ -75,6 +75,7 @@ esac`);
   tool("selinuxenabled", "exit 0");
   tool("restorecon", `echo "restorecon $*" >> "${root}/calls"`);
   tool("df", 'exec /usr/bin/df "$@"');
+  tool("du", 'exec /usr/bin/du "$@"');
   tool("cp", 'exec /usr/bin/cp "$@"');
   function run(args, success = true) {
     const result = cleanBash(args, { bash: "/bin/bash", cwd: root, encoding: "utf8", timeout: 15000 });
@@ -194,6 +195,17 @@ linux("space refusal precedes stop; failed copy resumes services without publish
   assert.deepEqual(names(), []);
   assert.match(read(root + "/calls"), /stop .*start /s);
   assert.equal(read(root + ui), "v1.0.0");
+});
+
+linux("a file of the running panel that goes while the room is measured does not end the update", t => {
+  const { root, install, keep, tool, names } = fixture(t);
+  install("v1.0.0");
+  // As du answers then: its total all the same, and an error.
+  tool("du", `/usr/bin/du "$@"\necho "du: cannot access '/var/lib/sifpanel/state/.jobs.json.tmp': No such file or directory" >&2\nexit 1`);
+  keep();
+  assert.equal(names().length, 1);
+  tool("df", "echo Avail; echo 1048577");
+  assert.match(keep("no", false), /Not enough free space/, "its total counts");
 });
 
 linux("refuse unknown names, an active update and a non-root caller", t => {

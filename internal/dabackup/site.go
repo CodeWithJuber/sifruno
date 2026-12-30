@@ -143,11 +143,11 @@ func (rd *reader) domainNotes(s *sitemodel.Site) {
 	}
 	for line := range strings.SplitSeq(string(rd.meta[s.Domain+"/subdomain.list"]), "\n") {
 		if sub := strings.TrimSpace(line); sub != "" {
-			s.Skip("domain", "The subdomain "+clip(sub)+" of "+s.Domain+" is not set up here. Its files come along where they lie in public_html; add it on the website's Domains tab.", "backup/"+s.Domain+"/subdomain.list")
+			s.Skip("domain", "The subdomain "+clip(sub)+" of "+s.Domain+" is not set up here. Its files come along where they lie in public_html; add it on the website's Domains and SSL tab.", "backup/"+s.Domain+"/subdomain.list")
 		}
 	}
 	if rd.pointers {
-		s.Skip("domain", "The domain pointers (other names for this website) are not carried. Add them on the website's Domains tab.", "backup/"+s.Domain+"/domain.pointers")
+		s.Skip("domain", "The domain pointers (other names for this website) are not carried. Add them on the website's Domains and SSL tab.", "backup/"+s.Domain+"/domain.pointers")
 	}
 	s.Skip("php", "A DirectAdmin backup does not say which PHP version the website ran, so the copy runs PHP "+s.PHP.Version+". Check its pages, and change the version on the website's page if it needs another.", "")
 }
@@ -159,7 +159,7 @@ func (rd *reader) cron(s *sitemodel.Site) {
 	const where = "backup/crontab.conf"
 	data, ok := rd.meta["crontab.conf"]
 	if !ok {
-		s.Skip("cron", "The backup holds no list of scheduled jobs, so none are carried. If the old account had jobs, add them on the website's Jobs tab.", "")
+		s.Skip("cron", "The backup holds no list of scheduled jobs, so none are carried. If the old account had jobs, add them on the website's Cron jobs tab.", "")
 		return
 	}
 	lines := strings.Split(string(data), "\n")

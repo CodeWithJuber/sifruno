@@ -1,5 +1,5 @@
 // Package sitemodel is one website as Sifruno will host it, read from any
-// source: a cPanel server, a cPanel, DirectAdmin or CyberPanel
+// source: a cPanel server, a cPanel, DirectAdmin, CyberPanel or Plesk
 // backup file, another Linux server over SSH (docs/migration-design.md). Source adapters fill a Site; the panel
 // shows what it holds and what cannot move before anything is created, and
 // the broker's typed copy steps move what it names.
@@ -30,7 +30,10 @@ const (
 	// SourceCyberPanel is a CyberPanel website backup file
 	// (internal/cyberbackup).
 	SourceCyberPanel = "cyberpanel-archive"
-	SourceSSH        = "ssh"
+	// SourcePlesk is a Plesk subscription backup file
+	// (internal/pleskbackup).
+	SourcePlesk = "plesk-archive"
+	SourceSSH   = "ssh"
 )
 
 // Bounds on what one Site may hold, so a hostile source cannot make the
@@ -87,11 +90,13 @@ type Database struct {
 
 // User is one database user and its grants. HasHash says the source keeps
 // a mysql_native_password hash for it, which the copy can reuse; the hash
-// itself is never in the model.
+// itself is never in the model. SourceName is its name on the source when
+// the source says it and it differs.
 type User struct {
-	Name    string           `json:"name"`
-	HasHash bool             `json:"has_hash"`
-	Grants  []cpsource.Grant `json:"grants"`
+	Name       string           `json:"name"`
+	SourceName string           `json:"source_name,omitempty"`
+	HasHash    bool             `json:"has_hash"`
+	Grants     []cpsource.Grant `json:"grants"`
 }
 
 // PHP is the source's PHP: its own version string, the version this server
@@ -178,7 +183,7 @@ func invalid(format string, a ...any) error {
 // than the bounds allow.
 func (s *Site) Check() error {
 	switch {
-	case s.Source != SourceCPanel && s.Source != SourceArchive && s.Source != SourceSSH && s.Source != SourceDirectAdmin && s.Source != SourceCyberPanel:
+	case s.Source != SourceCPanel && s.Source != SourceArchive && s.Source != SourceSSH && s.Source != SourceDirectAdmin && s.Source != SourceCyberPanel && s.Source != SourcePlesk:
 		return invalid("unknown source")
 	case !cpsource.UserPattern.MatchString(s.Account):
 		return invalid("the account name must be 3 to 32 lowercase letters, digits or _, starting with a letter")

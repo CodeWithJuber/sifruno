@@ -165,10 +165,15 @@ func refusingFlags(rule string) bool {
 	})
 }
 
+// counted is a counted repetition, as in [0-9]{4}. everyPath reads it as any
+// number of times, which takes no less: a few nested ones would make each
+// pattern cost thousands of times what its length says.
+var counted = regexp.MustCompile(`\{[0-9]*,?[0-9]*\}`)
+
 // everyPath says whether a pattern takes a page of any name, with or without
 // its first slash. One that cannot be read here counts as if it did.
 func everyPath(pattern string) bool {
-	re, err := regexp.Compile(strings.Trim(pattern, `"'`))
+	re, err := regexp.Compile(counted.ReplaceAllString(strings.Trim(pattern, `"'`), "*"))
 	return err != nil || re.MatchString("/sifruno/any") || re.MatchString("sifruno/any")
 }
 
@@ -265,4 +270,13 @@ func documentRoots(conf []byte) (roots []string, main bool) {
 		}
 	}
 	return roots, main
+}
+
+// Closes judges Apache directives of another panel (internal/pleskbackup)
+// by the same rules: restricted says that they limit who may see the
+// website, or may do so; elsewhere that they serve it from a folder of their
+// own choice or give it to a program.
+func Closes(conf []byte) (restricted, elsewhere bool) {
+	_, main := documentRoots(conf)
+	return restricts(conf), main || passedOn(conf)
 }

@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -75,6 +75,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 gives it, made by a stand-in (not CyberPanel): a WordPress
                 site with a random database name and a second domain is
                 moved and served; a protected website is refused.
+  migrate-plesk
+                A subscription backup in Plesk's layout, as its public pages
+                and schemas give it, made by a stand-in (not Plesk): a
+                WordPress site in httpdocs, whose database has a name of its
+                own, is moved and served with a protected folder and a
+                scheduled job; a protected website, an incremental backup and
+                a part of a backup are refused.
   migrate-mail  Run email and dns first: they set the mail server and
                 PowerDNS up. The mailboxes of a website moved here from a
                 cPanel stand-in (not cPanel), with their old passwords: a
@@ -612,7 +619,7 @@ case "${1:-}" in
     echo "Transcript: $transcript"
     exit "$status"
     ;;
-  migrate-cpanel|migrate-directadmin|migrate-cyberpanel)
+  migrate-cpanel|migrate-directadmin|migrate-cyberpanel|migrate-plesk)
     mode="${2:-}"
     if [ "$1" != migrate-cpanel ]; then
       test -z "$mode" || { usage >&2; exit 2; }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Migration v1 proof, guest side (proof.sh migrate-cpanel copies it in).
 # Runs as root in the dev VM:  migrate-cpanel.guest.sh DIR PORT [whm|cert|archive|php]
-# (and directadmin and cyberpanel, which proof.sh passes itself).
+# (and directadmin, cyberpanel and plesk, which proof.sh passes itself).
 # DIR holds the panel (sifruno, dist.tgz, state.tgz); the panel listens on
 # 127.0.0.1:PORT as sifpanel with the broker and the MariaDB option file.
 # With whm, the SSH path's sections are left out and the WHM login path
@@ -12,7 +12,8 @@
 # (php_proof below). With directadmin (proof.sh migrate-directadmin), a
 # DirectAdmin-layout backup file is moved (directadmin_proof below). With
 # cyberpanel (proof.sh migrate-cyberpanel), a CyberPanel-layout one is
-# (cyberpanel_proof below).
+# (cyberpanel_proof below). With plesk (proof.sh migrate-plesk), a
+# Plesk-layout one is (plesk_proof below).
 # KEEP_STANDIN=1 keeps the stand-in
 # container running afterwards, for screenshots; remove it with
 # podman rm -f NAME.
@@ -1335,6 +1336,202 @@ PY
 }
 if [ "$MODE" = cyberpanel ]; then
   cyberpanel_proof
+  echo
+  if [ "$fails" -eq 0 ]; then echo "RESULT: every check passed"; else echo "RESULT: $fails check(s) failed"; fi
+  exit "$fails"
+fi
+
+# ---- A Plesk backup file (plesk mode) -------------------------------------------
+# With "plesk" (proof.sh migrate-plesk), the stand-in plays the old server and
+# mkplesk.sh makes a subscription backup of the shop site in the layout
+# internal/pleskbackup takes from Plesk's public pages and schemas. The site's
+# database and user get names without the account's first, as Plesk's have.
+# The stand-in is not Plesk, and no backup from a real Plesk server has been
+# read.
+cat > "$WORK/mkplesk.sh" <<'MK'
+#!/bin/bash
+# STAND-IN for Plesk's subscription backup in the migration proof: not Plesk.
+# Makes /root/backup_DOMAIN_DATE.tar: backup_info_DATE.xml, the subscription's
+# folder in two archives (the person's files and Apache's), the dumps, the web
+# server's settings and the mail, each in zstd, and data behind the end of the
+# TAR as Plesk writes it. /root/db.pw is the new database user's password.
+set -euo pipefail
+u="$1" d="$2" db="$3" user="$4" app="$5" alias="$6" blog="$7" php="$8" date=2612291730
+T=/root/pkg H=/root/vhost
+rm -rf "$T" "$H"
+mkdir -p "$T/databases/$db" "$T/databases/${app}_stats" "$T/.discovered/backup_info_$date" "$H/$blog" "$H/private" "$H/logs" "$H/etc" /root/one
+pw="$(cat /root/db.pw)"
+# The website's folder has the path it has on a Plesk server, and a folder
+# whose password file is named by that path.
+mkdir -p "/var/www/vhosts/$d"
+ln -sfn "/home/$u/public_html" "/var/www/vhosts/$d/httpdocs"
+install -d -o "$u" -g "$u" "/home/$u/public_html/staff"
+echo "staff only" > "/home/$u/public_html/staff/index.html"
+printf 'staff:%s\n' "$(openssl passwd -apr1 -stdin < /root/ht.pw)" > "/home/$u/public_html/staff/.htpasswd"
+printf 'AuthType Basic\nAuthName "Staff area"\nAuthUserFile /var/www/vhosts/%s/httpdocs/staff/.htpasswd\nRequire valid-user\n' "$d" > "/home/$u/public_html/staff/.htaccess"
+chown -R "$u:$u" "/home/$u/public_html/staff"
+mysqldump --single-transaction "${u}_wp" > /root/one/wp.sql
+mysql -e "CREATE DATABASE \`$db\`; CREATE DATABASE \`${app}_stats\`; CREATE TABLE \`${app}_stats\`.seen (n int); INSERT INTO \`${app}_stats\`.seen VALUES (7)"
+mysql "$db" < /root/one/wp.sql
+printf "CREATE USER '%s'@'localhost' IDENTIFIED BY '%s';\nGRANT ALL PRIVILEGES ON \`%s\`.* TO '%s'@'localhost';\n" "$user" "$pw" "$db" "$user" | mysql
+# The password goes to sed from a file, never an argument.
+printf "s/\\(define( *'DB_NAME', *'\\)[^']*'/\\\\1%s'/\ns/\\(define( *'DB_USER', *'\\)[^']*'/\\\\1%s'/\ns/\\(define( *'DB_PASSWORD', *'\\)[^']*'/\\\\1%s'/\n" "$db" "$user" "$pw" > /root/names.sed
+sed -i -f /root/names.sed "/home/$u/public_html/wp-config.php"
+rm -f /root/names.sed /root/db.pw /root/ht.pw
+cp -a "/home/$u/public_html" "$H/httpdocs"
+mkdir -p "$H/httpdocs/wp-content/uploads"
+echo "uploaded through the website" > "$H/httpdocs/wp-content/uploads/by-apache.txt"
+chown apache:apache "$H/httpdocs/wp-content/uploads/by-apache.txt"
+echo "the second website's page" > "$H/$blog/index.html"
+echo "kept beside the website" > "$H/private/marker.txt"
+echo "not the website's" > "$H/logs/access_log"; echo "a chroot's" > "$H/etc/passwd"
+(cd "$H" && tar --zstd -cf "$T/backup_user-data_$date.tzst" --exclude=by-apache.txt -- *)
+(cd "$H" && tar --zstd -cf "$T/backup_apache-files_$date.tzst" httpdocs/wp-content/uploads/by-apache.txt)
+for name in "$db" "${app}_stats"; do
+  mysqldump --single-transaction "$name" > "/root/one/backup_sqldump_$date"
+  tar --zstd -cf "$T/databases/$name/backup_sqldump_$date.tzst" -C /root/one "backup_sqldump_$date"
+done
+rm -rf /root/one; mkdir -p /root/one/conf /root/one/info/Maildir/cur
+echo 'ExpiresActive On' > /root/one/conf/vhost.conf
+echo 'mail stays with the old host' > /root/one/info/Maildir/cur/1
+tar --zstd -cf "$T/backup_conf_$date.tzst" -C /root/one/conf .
+tar --zstd -cf "$T/backup_domainmail_$date.tzst" -C /root/one info
+b64() { printf %s "$1" | base64 -w0; }
+cat > "$T/backup_info_$date.xml" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<migration-dump agent-name="stand-in, not Plesk" dump-version="18.0.70" content-included="true" encryption-type="panel-key">
+ <dump-info><description/><os-description type="unix"/><cp-description><directories vhosts="/var/www/vhosts"/></cp-description></dump-info>
+ <domain name="$d" www="true">
+  <preferences><domain-alias name="$alias" web="true"><status><enabled/></status></domain-alias></preferences>
+  <properties><status><enabled/></status><dns-zone/></properties>
+  <mailsystem><mailusers><mailuser name="info"/></mailusers></mailsystem>
+  <databases>
+   <database name="$db" type="mysql"><dbuser name="$user"><password type="sym">unreadable-here</password></dbuser></database>
+   <database name="${app}_stats" type="mysql"><dbuser name="${app}_s"><password type="sym">unreadable-here</password></dbuser></database>
+  </databases>
+  <phosting https="true" www-root="httpdocs">
+   <preferences><sysuser name="$app" home="/var/www/vhosts/$d"><scheduled-tasks>
+     <scheduled-task sys-user-login="$app" is-active="true" type="exec" command="/usr/bin/php /var/www/vhosts/$d/httpdocs/wp-cron.php" arguments="" minute="17" hour="*" day-of-month="*" month="*" day-of-week="*"/>
+     <scheduled-task sys-user-login="$app" is-active="true" type="http" command="https://$d/secret-address" arguments="" minute="5" hour="*" day-of-month="*" month="*" day-of-week="*"/>
+    </scheduled-tasks></sysuser><pdir name="plesk-stat"/></preferences>
+   <limits-and-permissions><scripting php="true" php_handler_id="plesk-php$php-fpm"/></limits-and-permissions>
+   <php-settings><setting><name>memory_limit</name><value>256M</value></setting></php-settings>
+   <web-settings vhost-name="$d"><setting><name>additionalSettings</name><value encoding="base64">$(b64 'Header set X-Old one')</value></setting></web-settings>
+   <sites><site name="$blog"><phosting www-root="$blog"/></site></sites>
+  </phosting>
+ </domain>
+</migration-dump>
+XML
+echo x > "$T/.discovered/backup_info_$date/props"
+(cd "$T" && tar -cf "/root/backup_${d}_$date.tar" .discovered backup_* databases)
+printf 'what Plesk keeps behind the end of its files\n%.0s' $(seq 40) >> "/root/backup_${d}_$date.tar"
+rm -rf "$T" "$H" /root/one
+MK
+plesk_proof() {
+  archive_tools
+  local file="backup_${SHOP_DOMAIN}_2612291730.tar" app="plk$RUNID" db user alias="also$RUNID.proof.test" blog="blog$RUNID.proof.test" ht
+  db="wp_$(secret | cut -c1-6)"; user="wpu_$(secret | cut -c1-6)"
+  local new_db="${app}_$db" new_user="${app}_$user"
+  echo
+  echo "## 3. A Plesk-layout backup file of $SHOP_DOMAIN (made by the stand-in, not by Plesk)"
+  secret > "$WORK/db.pw"; secret > "$WORK/ht.pw"; ht="$(cat "$WORK/ht.pw")"
+  podman cp "$WORK/db.pw" "$CTR:/root/db.pw"
+  podman cp "$WORK/ht.pw" "$CTR:/root/ht.pw"
+  podman cp "$WORK/mkplesk.sh" "$CTR:/root/mkplesk.sh"
+  rpm -q zstd >/dev/null 2>&1 || dnf -y -q install zstd >/dev/null 2>&1
+  in_ctr "rpm -q zstd >/dev/null 2>&1 || dnf -y -q install zstd >/dev/null 2>&1; bash /root/mkplesk.sh $SHOP $SHOP_DOMAIN $db $user $app $alias $blog $PHPXY" && podman cp "$CTR:/root/$file" "$WORK/$file"
+  check "the file holds the settings, both archives of the folder, the dumps and the mail, with data behind its end" bash -c "tar -tf $WORK/$file > $WORK/list 2>/dev/null; for f in backup_info_2612291730.xml backup_user-data_2612291730.tzst backup_apache-files_2612291730.tzst backup_domainmail_2612291730.tzst databases/$db/backup_sqldump_2612291730.tzst; do grep -qx \"\$f\" $WORK/list || exit 1; done; tail -c 45 $WORK/$file | grep -q 'behind the end'"
+  check "the old site's wp-config.php names the database without the account's name" in_ctr "grep -q \"'DB_NAME', *'$db'\" /home/$SHOP/public_html/wp-config.php"
+  check "the old site asks for a password in /staff/" test "$(in_ctr "curl -s -o /dev/null -w '%{http_code}' -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/staff/")" = 401
+  echo "  $file: $(stat -c %s "$WORK/$file") bytes"
+
+  echo
+  echo "## 4. Move $SHOP_DOMAIN from it"
+  upload "$WORK/$file"
+  python3 -c "import json,sys; [print('  not carried, %s: %s' % (i['part'], i['text'])) for i in json.load(open(sys.argv[1]))['source']['archive']['not_carried']]" "$WORK/answer.json"
+  check "the upload is read as Plesk's: account $app, $SHOP_DOMAIN, the databases $new_db and ${app}_stats" test "$code" = 200 -a "$(json "$WORK/answer.json" "' '.join([d['source']['archive'].get('panel',''), d['source']['archive']['user'], d['source']['archive']['domain'], ','.join(d['source']['archive']['databases'])])")" = "plesk $app $SHOP_DOMAIN $new_db,${app}_stats"
+  check "it says the database takes a new name, whose users stay behind, and which other website is not set up" test "$(json "$WORK/answer.json" "(lambda n: str(any('becomes $new_db' in t for t in n) and any('${app}_stats moves, but not its users' in t for t in n) and any('$blog' in t and 'not set up' in t for t in n)))([i['text'] for i in d['source']['archive']['not_carried']])")" = True
+  check "it names the task that fetched an address, and not the address" test "$(json "$WORK/answer.json" "(lambda t: str('fetch an address' in t and 'secret-address' not in t and 'unreadable-here' not in t))(str(d))")" = True
+  local users_before
+  users_before="$(all_users)"
+  sample_start
+  archive_move "$app"
+  sample_stop
+  check "the move succeeded" test "$state" = succeeded
+  check "the job names the Plesk backup file" test "$(jm "['source_host']")" = "a Plesk backup file"
+  check "the tier is Native" test "$(jm "['tier']")" = native
+  check "the job says the website's other domain $alias was not added" grep -qF "other domains ($alias) were not added" "$WORK/job.json"
+  local config="/home/$app/public_html/wp-config.php"
+  check "wp-config.php is the site user's and names the new database and user" bash -c "test \"\$(stat -c %U $config)\" = $app && grep -q \"'DB_NAME', *'$new_db'\" $config && grep -q \"'DB_USER', *'$new_user'\" $config"
+  check "httpdocs leads to public_html, and the folder beside it is there" test "$(readlink -f "/home/$app/httpdocs")" = "/home/$app/public_html" -a "$(cat "/home/$app/private/marker.txt")" = "kept beside the website"
+  check "the file that Apache owned on the old server is the site user's here" test "$(stat -c %U "/home/$app/public_html/wp-content/uploads/by-apache.txt")" = "$app"
+  check "the second website's files are in the home, and logs, the chroot and the mail are not" test -f "/home/$app/$blog/index.html" -a ! -e "/home/$app/logs" -a ! -e "/home/$app/etc" -a ! -e "/home/$app/info"
+  local src_hash dst_hash src_posts dst_posts
+  src_hash="$(in_ctr "mysql -N -e \"SELECT authentication_string FROM mysql.user WHERE User='$user' AND Host='localhost'\"")"
+  dst_hash="$(mysql --protocol=socket -uroot -N -e "SELECT authentication_string FROM mysql.user WHERE User='$new_user' AND Host='localhost'" 2>/dev/null)"
+  check "the database user $new_user has the password wp-config.php gives" test -n "$src_hash" -a "$src_hash" = "$dst_hash"
+  src_posts="$(in_ctr "mysql -N -e 'SELECT COUNT(*) FROM $db.wp_posts'")"
+  dst_posts="$(mysql --protocol=socket -uroot -N -e "SELECT COUNT(*) FROM $new_db.wp_posts" 2>/dev/null)"
+  check "the database has the same rows (wp_posts $src_posts = $dst_posts)" test -n "$src_posts" -a "$src_posts" != 0 -a "$src_posts" = "$dst_posts"
+  check "the second database's data moved" test "$(mysql --protocol=socket -uroot -N -e "SELECT n FROM ${app}_stats.seen" 2>/dev/null)" = 7
+  check "the only database account that was added is $new_user: the move's own is gone" test "$(comm -13 <(echo "$users_before") <(all_users))" = "$new_user@localhost"
+  check "the scheduled job names the file by its new path, which leads to it" bash -c "grep -qF '17 * * * *' /var/spool/cron/$app && grep -qF '/home/$app/httpdocs/wp-cron.php' /var/spool/cron/$app && test -f /home/$app/httpdocs/wp-cron.php && ! grep -q secret-address /var/spool/cron/$app"
+  check "the preview serves the site's title and its post" bash -c "curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/ | grep -q '$TITLE' && curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/moved-with-sifruno/ | grep -q 'Moved with Sifruno'"
+  # The password goes to curl in a file, never an argument.
+  (umask 077; printf 'user = "staff:%s"\n' "$ht" > "$WORK/staff.curl")
+  check "/staff/ asks for the password here too, and takes the old one" test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $SHOP_DOMAIN" http://127.0.0.1/staff/) $(curl -s -K "$WORK/staff.curl" -H "Host: $SHOP_DOMAIN" http://127.0.0.1/staff/)" = "401 staff only"
+  echo "  verify: $(jm "['verify']['verdict']"); notes: $(jm "['notes']")"
+  check "verify compared the copy with the old site and found no difference" test "$(jm "['verify']['cutover_allowed']")" = True
+  gate="$(jm "['gate']")"
+  if [ "$gate" = closed ]; then
+    call POST "/api/v1/websites/migrations/$JOB/accept" "$(body accept '{"reason":"Proof run: the notes were read and accepted"}')"
+    cp "$WORK/answer.json" "$WORK/job.json"; gate="$(jm "['gate']")"
+  fi
+  call POST "/api/v1/websites/migrations/$JOB/ready" "$(body ready '{}')"
+  cp "$WORK/answer.json" "$WORK/job.json"
+  check "marked ready" test "$(jm "['gate']")" = ready
+  check "the uploaded file is deleted from this server, its folder too" uploaded_gone
+  check "no password or hash was in any process's arguments" bash -c "test -s $WORK/ps-samples.txt && ! grep -qF -e \"$(cat "$WORK/db.pw")\" -e '$src_hash' $WORK/ps-samples.txt"
+
+  echo
+  echo "## 5. What is refused, before anything is made"
+  local before accounts_before kind want
+  before="$(kept_folders)"
+  users_before="$(all_users)"
+  accounts_before="$(getent passwd | wc -l)"
+  python3 - "$WORK" <<'PY'
+import io, sys, tarfile
+work = sys.argv[1]
+info = ('<migration-dump content-included="true"><domain name="private.proof.test"><phosting www-root="%s"><preferences>'
+        '<sysuser name="privacct"/>%s</preferences></phosting></domain></migration-dump>')
+def inner(files):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as t:
+        for name, body in files.items():
+            i = tarfile.TarInfo(name); i.size = len(body); t.addfile(i, io.BytesIO(body))
+    return out.getvalue()
+site = inner({"httpdocs/index.html": b"members only\n"})
+def write(name, files):
+    with tarfile.open(work + "/" + name, "w") as t:
+        for n, body in files.items():
+            i = tarfile.TarInfo(n); i.size = len(body); t.addfile(i, io.BytesIO(body))
+whole = {"backup_info_2612291730.xml": (info % ("httpdocs", "")).encode(), "backup_user-data_2612291730.tgz": site}
+write("plesk-protected.tar", {**whole, "backup_info_2612291730.xml": (info % ("httpdocs", '<pdir name="/"/>')).encode()})
+write("plesk-folder.tar", {**whole, "backup_info_2612291730.xml": (info % ("httpdocs/public", "")).encode()})
+write("plesk-incremental.tar", {"backup_info_2612291730_2612281730.xml": whole["backup_info_2612291730.xml"], "backup_user-data_2612291730_2612281730.tgz": site})
+write("plesk-climbs.tar", {**whole, "backup_user-data_2612291730.tgz": inner({"httpdocs/../../../tmp/sifruno-plesk-evil": b"escaped\n"})})
+write("plesk-part.tar", {"httpdocs/index.html": b"members only\n"})
+PY
+  for kind in "protected:password-protected folder" "folder:from the folder httpdocs/public" "incremental:incremental backup" "part:one part of a Plesk backup" "climbs:damaged"; do
+    want="${kind#*:}"; kind="${kind%%:*}"
+    upload "$WORK/plesk-$kind.tar"
+    echo "  $kind: $(json "$WORK/answer.json" "d['detail']")"
+    check "$kind: refused (422), saying \"$want\"" test "$code" = 422 -a "$(json "$WORK/answer.json" "'$want' in d['detail']")" = True
+  done
+  check "nothing of them was kept or made: no upload, no account, no database account, no file outside" test "$(kept_folders)" = "$before" -a "$(getent passwd | wc -l)" = "$accounts_before" -a "$(all_users)" = "$users_before" -a ! -e /tmp/sifruno-plesk-evil
+}
+if [ "$MODE" = plesk ]; then
+  plesk_proof
   echo
   if [ "$fails" -eq 0 ]; then echo "RESULT: every check passed"; else echo "RESULT: $fails check(s) failed"; fi
   exit "$fails"

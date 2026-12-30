@@ -121,7 +121,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 **Backups and moves**
 
 - **Backups:** off-server, every night, with restic, and a restore test of one website each week. A whole website comes back, or one file or folder of it. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file.
-- **Moving websites in:** from a cPanel server with its WHM login or over SSH, from a cPanel, DirectAdmin or CyberPanel backup file (no backup from a real DirectAdmin or CyberPanel server has been read yet), or from another Linux server over SSH. From a cPanel server the email can follow: the mailboxes with their passwords, their old mail, the forwarders, and then the domain's new mail.
+- **Moving websites in:** from a cPanel server with its WHM login or over SSH, from a cPanel, DirectAdmin, CyberPanel or Plesk backup file (no backup from a real DirectAdmin, CyberPanel or Plesk server has been read yet), or from another Linux server over SSH. From a cPanel server the email can follow: the mailboxes with their passwords, their old mail, the forwarders, and then the domain's new mail.
 
 **Customers and billing**
 

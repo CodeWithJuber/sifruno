@@ -19,6 +19,7 @@ customers.
 | cPanel backup file | Yes | [Dev VM](proofs/README.md#a-websites-own-backup-file-lies-beside-the-brokers-state-on-the-dev-vm) and rented servers, with files cPanel did not make |
 | DirectAdmin user backup file | Yes | [Dev VM](proofs/README.md#a-website-from-a-directadmin-backup-file-on-the-dev-vm), with a file made from the documented layout. No backup from a real DirectAdmin server has been read |
 | CyberPanel website backup file | Yes | [Dev VM](proofs/README.md#a-website-from-a-cyberpanel-backup-file-on-the-dev-vm), with a file a stand-in made in the layout of CyberPanel's public source. No backup from a real CyberPanel server has been read |
+| Plesk backup file of one subscription | Yes | [Dev VM](proofs/README.md#a-website-from-a-plesk-backup-file-on-the-dev-vm), with a file a stand-in made in the layout of Plesk's public pages and schemas. No backup from a real Plesk server has been read |
 | Another Linux server over SSH | Yes | [Rented servers](proofs/README.md#phase-1-on-a-real-server-2026-11-25): Apache and nginx with PHP-FPM, whole websites. The configurations of Plesk, HestiaCP, DirectAdmin and CyberPanel were read in containers, without a copy. Not on the dev VM |
 | PHP settings and versions, `.htaccess` | Yes | Rented servers and containers |
 | The old server's certificate and DNS zone | Yes | Dev VM: [certificate](proofs/README.md#a-moved-website-keeps-its-certificate-from-a-slow-server-on-the-dev-vm), [zone](proofs/README.md#moves-from-cpanel-that-keep-the-old-dns-zone-on-the-dev-vm) |
@@ -197,6 +198,32 @@ fixed, typed operations; adapters that run in the panel only read.
      among them), databases without the prefix that no `wp-config.php`
      names, and the change of path from `/home/DOMAIN` to
      `/home/ACCOUNT`.
+   **The same upload takes a Plesk backup of one subscription**
+   (`backup_DOMAIN_DATE.tar`), read by `internal/pleskbackup`, which
+   `pleskbackup.Open` tells apart by what is in the file. Its package comment
+   lists each fact with the public page or schema of Plesk's it comes from,
+   and what no source says and is assumed. **No backup from a real Plesk
+   server has been read yet.**
+   - The subscription's folder `/var/www/vhosts/DOMAIN` becomes the account's
+     home and `httpdocs` its `public_html`, with a link by the old name.
+     Folders beside it stay beside it. The files Apache owned, which Plesk
+     keeps in an archive of their own, are the website's here.
+   - Carried: files, databases, `.htaccess`, scheduled jobs that run a
+     command, the PHP version and the certificate if its file is in the
+     backup. The passwords in a Plesk backup are encrypted with a key of the
+     old server's, so a database's users cannot come along. The database a
+     plain `wp-config.php` names takes the account's prefix, with the
+     password that file gives; the file is changed to the new names. Another
+     database whose name has the account's prefix moves without its users.
+   - Refused, for the folders the website serves: password protection and
+     denied addresses that Plesk keeps outside `.htaccess`, and directives
+     of the person's own that restrict access, include a file or hand the
+     website to a program; a document root other than `httpdocs`; an
+     incremental or split backup, settings without files, a backup of more
+     than one subscription, and one from Plesk on Windows.
+   - Not carried, and named: email, DNS, the subscription's other websites
+     (their files come along), FTP and web users, tasks that fetch an address
+     or run a PHP script, and other web server settings.
 3. **Another Linux server over SSH.** For Plesk, DirectAdmin, CyberPanel,
    HestiaCP and bare servers. The broker signs in with the migration key
    exactly as for cPanel, but reads the web server's own files instead of
@@ -861,7 +888,7 @@ once it is connected), so a reload resumes the same step:
   (address and port, then one line to run as root there). Steps: Connect,
   Confirm the key (WHM) or Add the key (SSH), Choose, Copy and compare,
   Cutover.
-- **Backup file** ("Upload a backup file from cPanel, DirectAdmin or CyberPanel"):
+- **Backup file** ("Upload a backup file from cPanel, DirectAdmin, CyberPanel or Plesk"):
   Upload (up to 32 GiB, with progress and Stop the upload), then Check
   what the backup file holds (website, www. alias, hosting account,
   databases, PHP, how long the file is kept, and what will not move).

@@ -14,6 +14,7 @@ import { formatDateTime } from "@/lib/format"
 // colour. Neutral (off or unknown) is a ring, not a filled dot: in dark the
 // muted tone sits too close to mint for colour alone to tell "Status
 // unknown" from "Live", and an unlit light reads as off in any theme.
+// The dot stays with the first line when the words take several.
 type StatusTone = "success" | "warning" | "danger" | "info" | "neutral"
 
 const dotTone: Record<StatusTone, string> = {
@@ -28,8 +29,8 @@ function StatusLight({ tone, label, at, lead = "checked", className }: { tone: S
   const when = at === undefined ? undefined : at instanceof Date ? at : new Date(at)
   const known = when !== undefined && !Number.isNaN(when.getTime())
   return (
-    <span data-slot="status-light" data-tone={tone} className={cn("inline-flex min-w-0 items-center gap-2 text-sm text-foreground", className)}>
-      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dotTone[tone])} />
+    <span data-slot="status-light" data-tone={tone} className={cn("inline-flex min-w-0 items-start gap-2 text-sm text-foreground", className)}>
+      <span aria-hidden="true" className={cn("mt-[calc((1lh-0.5rem)/2)] size-2 shrink-0 rounded-full", dotTone[tone])} />
       <span className="min-w-0">
         {label}
         {known && <span className="text-xs text-muted-foreground tabular-nums"> · {lead} <time dateTime={when.toISOString()}>{formatDateTime(when, "auto")}</time></span>}

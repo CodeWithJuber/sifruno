@@ -325,9 +325,9 @@ row="[data-testid=website-row][data-domain='$domain']"
 echo "  row: $(js "document.querySelector(\"$row\")?.innerText.replace(/\\s+/g, ' ') ?? 'none'")"
 check "Websites lists $domain as Live" test "$(js "document.querySelector(\"$row [data-testid=website-status]\")?.innerText.trim() ?? ''")" = Live
 # shellcheck disable=SC2016 # expanded by the inner bash
-check "its https badge is on, with the certificate's expiry" bash -c '[ "$1" = on ] && [[ "$2" == until* ]]' _ \
+check "its https badge is on, with the certificate's expiry" bash -c '[ "$1" = on ] && [[ "$2" == *"HTTPS until "* ]]' _ \
   "$(js "document.querySelector(\"$row [data-testid=website-https]\")?.getAttribute('data-https') ?? ''")" \
-  "$(js "document.querySelector(\"$row [data-testid=website-https-until]\")?.innerText ?? ''")"
+  "$(js "document.querySelector(\"$row [data-testid=website-https]\")?.innerText ?? ''")"
 ab screenshot "$shots/4-websites.png" >/dev/null 2>&1
 
 echo

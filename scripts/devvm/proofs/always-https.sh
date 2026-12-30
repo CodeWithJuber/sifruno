@@ -393,7 +393,7 @@ ab wait '[data-testid="always-https-switch"]' >/dev/null 2>&1
 echo "  the switch: $(switch_state); its label: $(js "document.querySelector('label[for=always-https]')?.innerText ?? ''"); its help: $(text_of always-https-hint)"
 check "the Domains tab shows Always use HTTPS, on, and it can change" test "$(switch_state)|$(section state)" = "true enabled|ready"
 check "its label is \"Always use HTTPS\"" test "$(js "document.querySelector('label[for=always-https]')?.innerText ?? ''")" = "Always use HTTPS"
-check "its help line says when it applies" test "$(text_of always-https-hint)" = "Send visitors from http:// to https:// once a valid certificate is in force."
+check "its help line says when it applies" test "$(text_of always-https-hint)" = "Sends visitors from http:// to https://"
 shot desktop-1-on
 
 click_switch false

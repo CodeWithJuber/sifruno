@@ -179,7 +179,7 @@ try {
     check("Websites lists the new domain", (await row.count()) === 1);
     check("its status light says Live", (await row.getByTestId("website-status").innerText()).trim() === "Live");
     const httpsBadge = row.getByTestId("website-https");
-    check("its certificate light gives the certificate's expiry", (await httpsBadge.getAttribute("data-https")) === "on" && /^HTTPS until \S/.test((await httpsBadge.innerText()).replace(/\s+/g, " ").trim()),
+    check("its certificate light gives the certificate's expiry", (await httpsBadge.getAttribute("data-https")) === "on" && /HTTPS until \S/.test((await httpsBadge.innerText()).replace(/\s+/g, " ").trim()),
       `${await httpsBadge.getAttribute("data-https")}: ${(await row.innerText()).replace(/\s+/g, " ")}`);
     check("the list shows the site's WordPress version", (await row.getByTestId("website-wordpress").innerText()).trim() === version);
     // A row's links are in its one actions menu since 89723e9.

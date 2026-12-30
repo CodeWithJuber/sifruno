@@ -86,7 +86,7 @@ async function controlsOn(page, base, accountId) {
   const count = async (...ids) => { for (const id of ids) counts[id] = await page.getByTestId(id).count(); };
   await page.goto(base + "/websites");
   await shows(page, page.getByTestId("websites-count").filter({ hasText: "website" }));
-  await count("new-website-link", "move-website-link", "static-sites-link");
+  await count("new-website-link", "move-website-link", "menu-more");
   await page.goto(base + `/websites/sites/${accountId}/settings`);
   await shows(page, "site-settings");
   await count("site-action-php", "use-current-folder", "change-state", "delete-website");
@@ -653,7 +653,7 @@ try {
 
   console.log("## Admin: the controls the customer is not offered");
   const adminOffered = await controlsOn(admin, origin, siteA.account_id);
-  for (const name of ["new-website-link", "move-website-link", "static-sites-link", "site-action-php", "change-state", "delete-website"]) check(`the admin is offered ${name}`, adminOffered[name] > 0, String(adminOffered[name]));
+  for (const name of ["new-website-link", "move-website-link", "menu-more", "site-action-php", "change-state", "delete-website"]) check(`the admin is offered ${name}`, adminOffered[name] > 0, String(adminOffered[name]));
   check("the admin is offered Back up now, or Set up backup storage before any", adminOffered["back-up-now"] + adminOffered["go-backup-storage"] > 0, JSON.stringify(adminOffered));
   await admin.screenshot({ path: join(outDir, "1440-admin-backups.png"), fullPage: true });
   await admin.goto(origin + "/account");

@@ -2850,9 +2850,11 @@ stalwart_cut_off() {
 
 # stalwart_older says for a message where the mail from before such an
 # update is, or nothing: beside the data, or under a name with a date once a
-# later update began (stalwart_keep_old).
+# later update began (stalwart_keep_old). Then it names the mail that is set
+# aside, but for this run's own, which its message has: what set it aside may
+# have been cut off before it could say so.
 stalwart_older() {
-  local data program
+  local data program aside
   if [ "$STALWART_BEGUN" = no ] && stalwart_cut_off && [ -d "$STALWART_OLD_DATA" ]; then
     printf ' %s' "An earlier run was cut off in its update. The newer version may have taken in mail since, so the mail that is in use stays: $STALWART_DATA. The mail as it was before that update is in $STALWART_OLD_DATA"
     [ ! -e "$STALWART_OLD_BIN" ] ||
@@ -2867,6 +2869,11 @@ stalwart_older() {
       printf ', and its program in %s: "Going back to the older mail server" in docs/installation.md says how to put them back' "$program"
     printf '. Remove what you do not need of it.'
   done
+  aside="$(for data in "$STALWART_DATA".{failed-*,newer-*,aside-*}; do
+    [ "$data" = "$STALWART_NEWER" ] || dir_fresh "$data" || printf '%s\n' "$data"
+  done | join_words)"
+  [ -z "$aside" ] ||
+    printf ' %s' "Mail that was set aside before is in $aside. The mail server does not use it; remove it once you do not need it."
 }
 
 # stalwart_settle ends a change that did not work, and STALWART_NOW says how:

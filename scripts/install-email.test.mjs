@@ -1074,6 +1074,32 @@ stalwart_failed "It does not work." "Because." "the details"`, { args: email, di
   }
 }));
 
+test("each run names the folders with mail that was set aside and is not in use", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const run = (script) => sh(`${anUpdate}${script}`, { args: email, dir, script: copy });
+  const works = 'write_unit() { :; }; mail_port_squatters() { :; }; stalwart_run() { :; }; stalwart_check() { :; }; step_stalwart_start';
+  olderServer(dir);
+  assert.doesNotMatch(run(`step_stalwart_files; ${works}`).stdout, /set aside/, "none");
+  // The power goes after the newer mail is aside. That run can say nothing,
+  // so the next one does, and the ones after it.
+  olderServer(dir);
+  const cut = run(`step_stalwart_files; printf "newer mail" > "$STALWART_DATA/mail"
+mv() { command mv "$@"; kill -KILL $$; }; stalwart_failed "It does not work." "Because." "the details"`);
+  assert.equal(cut.status, null);
+  const aside = readdirSync(dir).find((name) => name.startsWith("data.failed-"));
+  for (const again of [1, 2]) {
+    const next = run(`step_stalwart_files; ${works}`);
+    assert.match(next.stdout, new RegExp(`^Mail that was set aside before is in \\S+/${aside}\\. The mail server does not use it; remove it once you do not need it\\.$`, "m"), `run ${again}: ${next.stderr}`);
+  }
+  // The same for what the commands on the page leave, in a failed run too.
+  for (const name of ["data.newer-1", "data.aside-1"]) {
+    mkdirSync(join(dir, name));
+    writeFileSync(join(dir, name, "mail"), "x");
+  }
+  const failed = run('STALWART_BEGUN=no; stalwart_failed "It does not work." "Because." "the details"');
+  assert.match(failed.stderr, new RegExp(`Why: [^\\n]*Mail that was set aside before is in \\S+/${aside}, \\S+/data\\.newer-1 and \\S+/data\\.aside-1\\.`));
+}));
+
 test("the nightly helper keeps one finished copy before the next, and closes the folder when the disk is short", () => inTemp((dir) => {
   const data = join(dir, "data");
   const backups = join(dir, "backups");

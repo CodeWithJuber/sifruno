@@ -1,4 +1,4 @@
-// A cPanel, DirectAdmin or CyberPanel backup file for "Move a website here": the shape of what the
+// A cPanel, DirectAdmin, CyberPanel or Plesk backup file for "Move a website here": the shape of what the
 // server read from an uploaded file, and the checks on a chosen file before
 // it is sent.
 import { formatBytes } from "./format";
@@ -19,6 +19,7 @@ export const archiveSources = {
   cpanel: { name: "cPanel", file: "a cPanel full backup", make: "Open Backup, then Download a Full Account Backup." },
   directadmin: { name: "DirectAdmin", file: "a DirectAdmin user backup", make: "Make a user backup (user.ADMIN.NAME.tar.zst or .tar.gz)." },
   cyberpanel: { name: "CyberPanel", file: "a CyberPanel website backup", make: "Make a website backup (backup-DOMAIN-DATE.tar.gz)." },
+  plesk: { name: "Plesk", file: "a Plesk subscription backup", make: "Open the subscription, then Backup & Restore. Make a full backup with files and databases, and download it (backup_DOMAIN_DATE.tar)." },
 } as const;
 export type ArchivePanel = keyof typeof archiveSources;
 export const archivePanels = Object.fromEntries(Object.entries(archiveSources).map(([key, p]) => [key, p.name])) as Record<ArchivePanel, string>;
@@ -61,10 +62,10 @@ export const archiveElsewhere = { website: "Move the website from its server ins
 
 // checkArchiveFile says why a chosen file cannot be a backup file this
 // server takes, or undefined. instead says what the file is uploaded for: a
-// website's move reads all three panels' files, its mail only cPanel's. DirectAdmin
+// website's move reads every panel's files, its mail only cPanel's. DirectAdmin
 // writes .tar.zst unless it is told otherwise; cPanel does not.
 const archiveKinds = {
-  website: { names: /\.(tar\.gz|tgz|tar|tar\.zst)$/i, no: `This is not a backup file Sifruno reads. Choose ${either(Object.values(archiveSources).map((p) => p.file))}; its name ends in .tar.gz or .tar.zst.` },
+  website: { names: /\.(tar\.gz|tgz|tar|tar\.zst)$/i, no: `This is not a backup file Sifruno reads. Choose ${either(Object.values(archiveSources).map((p) => p.file))}; its name ends in .tar.gz, .tar.zst or .tar.` },
   mail: { names: /\.(tar\.gz|tgz|tar)$/i, no: "This is not a cPanel backup file. Choose the file cPanel's Backup page downloaded; its name ends in .tar.gz." },
 } as const;
 

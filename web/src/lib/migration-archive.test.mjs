@@ -49,7 +49,7 @@ test("which panel made the file is read, and no other is taken", () => {
   const base = answer().source;
   assert.equal(archive.parseArchiveSource(answer()).archive.panel, "cpanel");
   assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, panel: "directadmin" } } }).archive.panel, "directadmin");
-  assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, panel: "plesk" } } }), undefined);
+  assert.equal(archive.parseArchiveSource({ source: { ...base, archive: { ...base.archive, panel: "hestiacp" } } }), undefined);
 });
 
 test("an answer that is not a backup file's source is refused", () => {
@@ -63,10 +63,11 @@ test("an answer that is not a backup file's source is refused", () => {
 
 test("the panel that made the file is read, cPanel when the server names none", () => {
   const file = { user: "shopone", domain: "shop.example.com", databases: [], bytes: 1, home_bytes: 1, not_carried: [] };
-  for (const [sent, panel] of [[undefined, "cpanel"], ["directadmin", "directadmin"], ["cyberpanel", "cyberpanel"]]) {
+  for (const [sent, panel] of [[undefined, "cpanel"], ["directadmin", "directadmin"], ["cyberpanel", "cyberpanel"], ["plesk", "plesk"]]) {
     assert.equal(archive.parseArchiveSource(answer({ archive: { ...file, ...(sent && { panel: sent }) } }))?.archive.panel, panel);
   }
-  assert.equal(archive.parseArchiveSource(answer({ archive: { ...file, panel: "plesk" } })), undefined);
+  assert.equal(archive.parseArchiveSource(answer({ archive: { ...file, panel: "cpanel" } })), undefined);
+  assert.equal(archive.parseArchiveSource(answer({ archive: { ...file, panel: "toString" } })), undefined);
 });
 
 test("a chosen file is checked before it is sent", () => {
@@ -74,7 +75,9 @@ test("a chosen file is checked before it is sent", () => {
   assert.equal(archive.checkArchiveFile({ name: "backup-11.26.2026_10-00-00_shopone.tar.gz", size: 10 }), undefined);
   assert.equal(archive.checkArchiveFile({ name: "shopone.TGZ", size: 10 }), undefined);
   assert.match(archive.checkArchiveFile(undefined), /Choose the backup file/);
-  assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /^This is not a backup file Sifruno reads\. .*cPanel.*DirectAdmin.*CyberPanel.*\.tar\.gz or \.tar\.zst\.$/);
+  assert.match(archive.checkArchiveFile({ name: "site.zip", size: 10 }), /^This is not a backup file Sifruno reads\. .*cPanel.*DirectAdmin.*CyberPanel.*Plesk.*\.tar\.gz, \.tar\.zst or \.tar\.$/);
+  // Plesk's is a bare TAR.
+  assert.equal(archive.checkArchiveFile({ name: "backup_example.com_2612291730.tar", size: 10 }), undefined);
   // What DirectAdmin writes unless it is told otherwise.
   assert.equal(archive.checkArchiveFile({ name: "user.admin.shopone.tar.zst", size: 10 }), undefined);
   // A website's mail is read from a cPanel file only.

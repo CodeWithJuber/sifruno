@@ -53,6 +53,31 @@ func TestRenamedDatabase(t *testing.T) {
 	}
 }
 
+// Only the user takes a new name, as a Plesk backup's may.
+func TestRenamedDatabaseUser(t *testing.T) {
+	for taken, want := range map[string]string{"": "", "user shopone_wpu": "The user of the database shopone_wp would be named shopone_wpu here", "database shopone_wp": "The database shopone_wp would keep its name here"} {
+		f := newMigrationFixture(t)
+		f.broker.via, f.broker.pinned = hostaccounts.ViaArchive, false
+		f.broker.plan.Databases[0].Name, f.broker.plan.Users[0].Grants[0].Database = "shopone_wp", "shopone_wp"
+		f.broker.archive = &hostaccounts.MigrationArchive{Panel: hostaccounts.PanelPlesk, WordPress: &hostaccounts.ArchiveWordPress{Source: "shopone_wp", Database: "shopone_wp", User: "shopone_wpu"}}
+		if taken != "" {
+			f.dbs.server = map[string]bool{taken: true}
+		}
+		job := f.migrate(t)
+		if taken != "" {
+			if job.State != StateFailed || job.Error == nil || !strings.Contains(job.Error.Why, want) || len(f.acc.accounts) != 0 {
+				t.Errorf("%s: %+v %+v", taken, job.State, job.Error)
+			}
+			continue
+		}
+		if job.State != StateSucceeded || !slices.ContainsFunc(job.Steps, func(s Step) bool {
+			return s.Name == StepDatabase && strings.Contains(s.Message, "shopone_wp keeps its name; its user is shopone_wpu here") && !strings.Contains(s.Message, "same passwords")
+		}) {
+			t.Errorf("job: %+v %+v", job, job.Error)
+		}
+	}
+}
+
 // A CyberPanel backup names the version as "PHP 8.1", which is not said twice.
 func TestPHPOfMoveFromCyberPanel(t *testing.T) {
 	for _, c := range []struct{ source, want, use, said string }{

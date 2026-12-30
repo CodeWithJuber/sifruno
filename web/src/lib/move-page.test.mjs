@@ -224,7 +224,7 @@ test("a move's notes are grouped by part, databases first and open, the rest fol
       "The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied.",
     ],
     domain: [
-      "The site's other domains (shop-old.example.com, shop.example.net) were not added; this version moves the main domain. Add them on the website's Domains tab.",
+      "The site's other domains (shop-old.example.com, shop.example.net) were not added; this version moves the main domain. Add them on the website's Domains and SSL tab.",
       "www.shop.example.com was not added to the website's Domains, so the certificate this server gets for the website will not name it.",
     ],
     rule: [
@@ -239,7 +239,7 @@ test("a move's notes are grouped by part, databases first and open, the rest fol
     ],
     cron: [
       "A scheduled-job line was not copied: MAILTO=\"ops@example.com\".",
-      "A scheduled job calls a program path from cPanel (such as /usr/local/bin/php or /opt/cpanel). It was copied as it is; change the path on the website's Jobs tab.",
+      "A scheduled job calls a program path from cPanel (such as /usr/local/bin/php or /opt/cpanel). It was copied as it is; change the path on the website's Cron jobs tab.",
     ],
     link: ["The move leaves out 2 link(s) outside public_html: nodevenv/app/20 (to /opt/alt/alt-nodejs20/root). Set that app up again on this server once the website is here."],
     other: ["Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs.", "More things do not move than this list shows."],

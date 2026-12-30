@@ -17,8 +17,8 @@ import { MoveStage, NoteGroups, PhpChoiceField, ProblemBox, StopConfirm, focusFi
 import { acts, useBackupMove } from "@/move-state";
 
 // "Move a website here" from a backup file: the person uploads the file the
-// old host's cPanel, DirectAdmin or CyberPanel made, sees what it holds and
-// what will not move, and starts the same move a cPanel server's hosting
+// old host's cPanel, DirectAdmin, CyberPanel or Plesk made, sees what it holds
+// and what will not move, and starts the same move a cPanel server's hosting
 // account gets.
 // What is sent and kept lives in useBackupMove (move-state.ts).
 
@@ -53,7 +53,7 @@ export function MoveFromBackup({ onBack }: { onBack: () => void }) {
       title="Upload the backup file" lead={`From ${archivePanelNames}: one hosting account or website, up to 32 GB.`}>
       <form noValidate onSubmit={upload} className="flex flex-col gap-6">
         <Field data-invalid={touched && Boolean(fileProblem)}>
-          <FieldLabel htmlFor="move-backup-file">Backup file (.tar.gz or .tar.zst)</FieldLabel>
+          <FieldLabel htmlFor="move-backup-file">Backup file (.tar.gz, .tar.zst or .tar)</FieldLabel>
           <Input id="move-backup-file" type="file" accept=".tar.gz,.tgz,.tar,.tar.zst,application/gzip,application/x-tar" disabled={Boolean(busy)}
             onChange={(e) => { setFile(e.target.files?.[0]); move.clearProblem(); }}
             aria-invalid={touched && Boolean(fileProblem)} aria-describedby={touched && fileProblem ? "move-backup-file-error" : undefined} data-testid="move-backup-file" />

@@ -1656,9 +1656,10 @@ func TestCompareAgainStartsOneComparisonAtATime(t *testing.T) {
 	}
 }
 
-// CyberPanel has no account name of the old server's to keep.
-func TestCyberPanelMoveClaimsNoOldAccountName(t *testing.T) {
-	for panel, same := range map[string]bool{"": true, hostaccounts.PanelDirectAdmin: true, hostaccounts.PanelCyberPanel: false} {
+// CyberPanel has no account name of the old server's to keep, and Plesk's may
+// not be one this server takes.
+func TestMoveClaimsNoOldAccountName(t *testing.T) {
+	for panel, same := range map[string]bool{"": true, hostaccounts.PanelDirectAdmin: true, hostaccounts.PanelCyberPanel: false, hostaccounts.PanelPlesk: false} {
 		f := newMigrationFixture(t)
 		f.broker.via, f.broker.pinned = hostaccounts.ViaArchive, false
 		f.broker.archive = &hostaccounts.MigrationArchive{User: "shopone", Domain: "shop.example.test", Panel: panel}

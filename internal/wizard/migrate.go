@@ -580,7 +580,7 @@ var migrationCases = map[string]migrationCase{
 	"import":           {why: "A database could not be copied: this server could not load the old server's dump.", next: "Open Technical details for MariaDB's message and check that MariaDB runs on this server", detail: true},
 	"compare":          {why: "A database could not be copied: its rows could not be counted afterwards.", next: "Check that MariaDB runs on both servers", detail: true},
 	"remove_key":       {why: "The move key could not be removed from the old server.", next: "Remove the line ending in sifruno-migration- from /root/.ssh/authorized_keys on the old server", detail: true},
-	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file of one account: a cPanel full backup (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz), a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz) or a CyberPanel website backup (backup-DOMAIN-DATE.tar.gz)", detail: true},
+	"archive":          {why: "The backup file could not be used.", next: "Check that it is the whole file of one account: a cPanel full backup (cpmove-USER.tar.gz, USER.tar.gz or backup-..._USER.tar.gz), a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz), a CyberPanel website backup (backup-DOMAIN-DATE.tar.gz) or a Plesk backup of one subscription (backup_DOMAIN_DATE.tar)", detail: true},
 	// The file was read, and names why it is not moved.
 	"archive_refused": {why: "The backup file could not be used.", next: "Nothing was changed here. Do what the message says, then upload the new backup file.", detail: true, whole: true},
 	// Bringing a moved website's mailboxes (internal/hostaccounts/mailmove.go).
@@ -736,7 +736,8 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 		}
 	}
 	php, exact := cpsource.PHPVersion(plan.PHPSource)
-	// A DirectAdmin backup names no version at all, which its plan says.
+	// A DirectAdmin backup names no version at all, and a Plesk one not
+	// always, which their plans say.
 	if !exact && !(m.Via == hostaccounts.ViaArchive && plan.PHPSource == "") {
 		j.note(fmt.Sprintf("The old server runs PHP %q; this server offers 7.4 to 8.4, so the copy runs PHP %s. Check the preview for errors.", clip(strings.TrimPrefix(plan.PHPSource, "PHP ")), php))
 	}
@@ -753,11 +754,11 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	for _, line := range plan.Cron {
 		job := hostaccounts.CronJob{Schedule: line.Schedule, Command: line.Command}
 		if hostaccounts.CronJobProblem(job) != "" {
-			j.note("A scheduled job was not copied because this server's job rules refuse it (for example a % in the command). Add it again on the website's Jobs tab.")
+			j.note("A scheduled job was not copied because this server's job rules refuse it (for example a % in the command). Add it again on the website's Cron jobs tab.")
 			continue
 		}
-		if strings.Contains(line.Command, "/opt/cpanel/") || strings.Contains(line.Command, "/usr/local/cpanel/") || strings.Contains(line.Command, "/usr/local/bin/php") || oldPHPPath.MatchString(line.Command) {
-			j.note("A scheduled job calls a program path of the old server (such as /usr/local/bin/php, /usr/local/php82 or /opt/cpanel). It was copied as it is; change the path on the website's Jobs tab.")
+		if strings.Contains(line.Command, "/opt/cpanel/") || strings.Contains(line.Command, "/usr/local/cpanel/") || strings.Contains(line.Command, "/usr/local/bin/php") || strings.Contains(line.Command, "/opt/plesk/") || oldPHPPath.MatchString(line.Command) {
+			j.note("A scheduled job calls a program path of the old server (such as /usr/local/bin/php, /usr/local/php82, /opt/plesk or /opt/cpanel). It was copied as it is; change the path on the website's Cron jobs tab.")
 		}
 		mr.cronJobs = append(mr.cronJobs, job)
 	}
@@ -777,7 +778,7 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 // installed one, or the list's for a version off it) never reads as the
 // old site's.
 func phpOfMove(source, want string, exact bool, use string) string {
-	// A CyberPanel backup's source already reads "PHP 8.1".
+	// A CyberPanel or Plesk backup's source already reads "PHP 8.1".
 	named := "PHP " + want
 	if source != named {
 		named += " (" + source + ")"
@@ -843,8 +844,9 @@ func (j *run) migrateAccount(ctx context.Context) (string, *stepError) {
 	if j.job.Migration.Via == hostaccounts.ViaServer {
 		return "Created the hosting account " + a.Username + " for " + j.job.Domain + on + ".", nil
 	}
-	// CyberPanel has no account name: the reader made this one.
-	if j.migration.panel == hostaccounts.PanelCyberPanel {
+	// CyberPanel has no account name, and Plesk's may hold what a name here
+	// may not: the reader made this one.
+	if j.migration.panel == hostaccounts.PanelCyberPanel || j.migration.panel == hostaccounts.PanelPlesk {
 		return "Created the hosting account " + a.Username + on + ".", nil
 	}
 	return "Created the hosting account " + a.Username + on + ", the same name as on the old server.", nil
@@ -1084,11 +1086,21 @@ func (j *run) migrateDatabases(ctx context.Context) (string, *stepError) {
 		}
 	}
 	if m.Via == hostaccounts.ViaArchive {
-		// A backup file has no live database to count against.
-		if w := j.migration.renamed; w != nil {
-			return clip(fmt.Sprintf("Loaded %d database(s) from the backup file with the same passwords: %d tables, %d rows. %s is %s here, with its user %s, and wp-config.php names them.", len(plan.Databases), j.migration.dbTables, j.migration.dbRows, w.Source, w.Database, w.User)), nil
+		// A backup file has no live database to count against. Plesk's
+		// holds no password that can be read: only the user its
+		// wp-config.php names comes along.
+		passwords, users := " with the same passwords", " with the same names and users (same passwords)"
+		if j.migration.panel == hostaccounts.PanelPlesk {
+			passwords, users = "", " with the same names"
 		}
-		return fmt.Sprintf("Loaded %d database(s) from the backup file with the same names and users (same passwords): %d tables, %d rows.", len(plan.Databases), j.migration.dbTables, j.migration.dbRows), nil
+		if w := j.migration.renamed; w != nil {
+			named := w.Source + " is " + w.Database + " here, with its user " + w.User + ", and wp-config.php names them."
+			if w.Source == w.Database {
+				named = w.Database + " keeps its name; its user is " + w.User + " here, and wp-config.php names them."
+			}
+			return clip(fmt.Sprintf("Loaded %d database(s) from the backup file%s: %d tables, %d rows. %s", len(plan.Databases), passwords, j.migration.dbTables, j.migration.dbRows, named)), nil
+		}
+		return fmt.Sprintf("Loaded %d database(s) from the backup file%s: %d tables, %d rows.", len(plan.Databases), users, j.migration.dbTables, j.migration.dbRows), nil
 	}
 	if j.migration.dbDiffers > 0 {
 		j.note(fmt.Sprintf("%d table(s) have a different number of rows on the old server than in the copy. The old site may have changed during the copy; check them.", j.migration.dbDiffers))

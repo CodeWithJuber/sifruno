@@ -38,6 +38,6 @@ export async function previewFileRestore(site: Site, backup: SiteBackup, path: s
 export async function confirmFileRestore(input: { site: Site; backup: SiteBackup; path: string; preview: FileRestorePreview; confirmed: boolean; csrf: string; isLive: () => boolean }): Promise<Site> {
   if (!input.confirmed || !input.csrf || !fileRestoreMatches(input.preview, input.site, input.backup, input.path) || input.site.revision >= Number.MAX_SAFE_INTEGER || !input.isLive()) throw new SiteApiError(409, "invalid_context", "Review and confirm the selected file again.");
   const site = await siteRequest(siteURL(input.site.id, "/restore-file"), validSite, { method: "POST", csrf: input.csrf, body: { ...body(input.site, input.backup, input.path), confirmed: true } });
-  if (!input.isLive() || site.id !== input.site.id || site.revision !== input.site.revision + 1) throw new SiteApiError(0, "invalid_response", "The single-file restore result could not be confirmed. Refresh records before another attempt.");
+  if (!input.isLive() || site.id !== input.site.id || site.revision !== input.site.revision + 1) throw new SiteApiError(0, "invalid_response", "The single-file restore result could not be confirmed. Press Refresh before another attempt.");
   return site;
 }

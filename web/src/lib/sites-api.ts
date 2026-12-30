@@ -62,7 +62,7 @@ const domainTaken = "Another website already uses this domain. Choose a differen
 function message(status: number, code = ""): string {
   if (status === 409 && code === "domain_taken") return domainTaken;
   if (status === 401) return "Your sign-in has ended. Sign in again; your editor draft is kept.";
-  if (status === 403) return "The session or request origin was rejected. Refresh your session and try again.";
+  if (status === 403) return "The session or request origin was rejected. Reload the page, sign in again, then try again.";
   if (status === 404) return "This website, file or backup could not be found. Your editor draft is kept.";
   if (status === 409) return "The website changed on the server. Your editor draft is kept; compare the latest version before saving.";
   if (status === 422) return "Check the values and static-file limits. No successful result was confirmed.";
@@ -96,7 +96,7 @@ export async function siteRequest<T>(
     return value;
   } catch (error) {
     if (error instanceof SiteApiError) throw error;
-    throw new SiteApiError(0, "connection_failed", "The request did not confirm its result. Your draft is kept. Refresh records before trying again.");
+    throw new SiteApiError(0, "connection_failed", "The request did not confirm its result. Your draft is kept. Press Refresh before trying again.");
   } finally { clearTimeout(timer); }
 }
 
@@ -106,11 +106,11 @@ export async function renameSiteFile(input: { siteId: string; path: string; dest
   if (!input.isLive()) throw new SiteApiError(401, "session_changed", "The rename context changed. Sign in and review the file again.");
   try {
     const site = await siteRequest(siteURL(input.siteId, "/rename"), validSite, { method: "POST", csrf: input.csrf, body: { path: input.path, destination: input.destination, expected_sha256: input.expectedSHA256, expected_revision: input.expectedRevision } });
-    if (!input.isLive()) throw new SiteApiError(401, "session_changed", "The rename context changed. Refresh the file records before continuing.");
-    if (site.id !== input.siteId || site.revision !== input.expectedRevision + 1) throw new SiteApiError(0, "invalid_response", "Rename did not confirm the expected website revision. Refresh file records before retrying.");
+    if (!input.isLive()) throw new SiteApiError(401, "session_changed", "The rename context changed. Press Refresh before continuing.");
+    if (site.id !== input.siteId || site.revision !== input.expectedRevision + 1) throw new SiteApiError(0, "invalid_response", "Rename did not confirm the expected website revision. Press Refresh before retrying.");
     return site;
   } catch (error) {
-    if (error instanceof SiteApiError && error.status === 409) throw new SiteApiError(409, error.code, "The saved source, destination or website revision changed. Your destination path is kept; refresh the rename target and review it before confirming again.");
+    if (error instanceof SiteApiError && error.status === 409) throw new SiteApiError(409, error.code, "The saved source, destination or website revision changed. Your destination path is kept; refresh the file list and check it before confirming again.");
     throw error;
   }
 }
@@ -250,7 +250,7 @@ export async function downloadSiteBackup(siteId: string, backupId: string, expec
     return new Blob([archive], { type: "application/zip" });
   } catch (error) {
     if (error instanceof SiteApiError) throw error;
-    throw new SiteApiError(0, "connection_failed", "The ZIP download could not be confirmed. Refresh the backup list before trying again.");
+    throw new SiteApiError(0, "connection_failed", "The ZIP download could not be confirmed. Press Refresh before trying again.");
   } finally { clearTimeout(timer); }
 }
 
@@ -302,7 +302,7 @@ export async function downloadSiteFile(input: { siteId: string; file: SiteFile; 
     return new Blob([raw], { type: "application/octet-stream" });
   } catch (error) {
     if (error instanceof SiteApiError) throw error;
-    throw new SiteApiError(0, "connection_failed", "The file download could not be confirmed. Your draft is kept; refresh file records before trying again.");
+    throw new SiteApiError(0, "connection_failed", "The file download could not be confirmed. Your draft is kept; press Refresh before trying again.");
   } finally { clearTimeout(timer); }
 }
 
@@ -335,7 +335,7 @@ export async function importSiteArchive(input: { name: string; domain: string; a
     return value;
   } catch (error) {
     if (error instanceof SiteApiError) throw error;
-    throw new SiteApiError(0, "connection_failed", "The import result could not be confirmed. Refresh websites before trying again.");
+    throw new SiteApiError(0, "connection_failed", "The import result could not be confirmed. Press Refresh before trying again.");
   } finally { clearTimeout(timer); }
 }
 
@@ -356,10 +356,10 @@ async function writeSiteFileBytes(input: SiteByteInput, expectedSHA256?: string)
   for (let offset = 0; offset < raw.length; offset += 8192) binary += String.fromCharCode(...raw.subarray(offset, offset + 8192));
   try {
     const site = await siteRequest(siteURL(input.siteId, "/upload"), validSite, { method: expectedSHA256 === undefined ? "POST" : "PUT", csrf: input.csrf, body: { path: input.path, content: btoa(binary), expected_revision: input.expectedRevision, ...(expectedSHA256 === undefined ? {} : { expected_sha256: expectedSHA256 }) } });
-    if (site.id !== input.siteId || site.revision !== input.expectedRevision + 1) throw new SiteApiError(0, "invalid_response", "The upload did not confirm the expected website revision. Refresh file records before retrying.");
+    if (site.id !== input.siteId || site.revision !== input.expectedRevision + 1) throw new SiteApiError(0, "invalid_response", "The upload did not confirm the expected website revision. Press Refresh before retrying.");
     return site;
   } catch (error) {
-    if (error instanceof SiteApiError && error.status === 409) throw new SiteApiError(409, error.code, expectedSHA256 === undefined ? "The destination already exists or the website revision changed. Your selected file and path are kept; refresh file records and review them before confirming again." : "The saved file or website revision changed. Your selected replacement is kept; refresh records and explicitly review the latest target before confirming again.");
+    if (error instanceof SiteApiError && error.status === 409) throw new SiteApiError(409, error.code, expectedSHA256 === undefined ? "The destination already exists or the website revision changed. Your selected file and path are kept; press Refresh and check them before confirming again." : "The saved file or website revision changed. Your selected replacement is kept; press Refresh and check the file before confirming again.");
     if (error instanceof SiteApiError && error.status === 413) throw new SiteApiError(413, error.code, "The upload exceeds the request or 2 MB file limit.");
     throw error;
   }

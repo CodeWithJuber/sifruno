@@ -47,6 +47,6 @@ export async function previewArchiveRestore(input: Input): Promise<ArchiveRestor
 }
 export async function confirmArchiveRestore(input: Input & { preview: ArchiveRestorePreview }): Promise<Site> {
   const value = await transfer(input, input.preview), before = input.site;
-  if (!validSite(value) || value.id !== before.id || value.revision !== before.revision + 1 || value.name !== before.name || value.domain !== before.domain || value.state !== before.state || value.preview_host !== before.preview_host || value.created_at !== before.created_at) throw new SiteApiError(0, "invalid_response", "The restore did not confirm preserved website identity and the next revision. Refresh records before trying again.");
+  if (!validSite(value) || value.id !== before.id || value.revision !== before.revision + 1 || value.name !== before.name || value.domain !== before.domain || value.state !== before.state || value.preview_host !== before.preview_host || value.created_at !== before.created_at) throw new SiteApiError(0, "invalid_response", "The restore did not confirm preserved website identity and the next revision. Press Refresh before trying again.");
   return value;
 }

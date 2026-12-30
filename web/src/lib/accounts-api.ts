@@ -81,9 +81,9 @@ export class AccountsApiError extends Error {
 
 function message(status: number): string {
   if (status === 401) return "Your sign-in has ended. Sign in again; your form values are kept.";
-  if (status === 403) return "The panel refused the request because the session or page origin did not match. Refresh the session and try again.";
-  if (status === 404) return "The hosting account was not found. Refresh the list before trying again.";
-  if (status === 409) return "The hosting account changed or already exists. Your form values are kept; refresh and review before retrying.";
+  if (status === 403) return "The panel refused the request because the session or page origin did not match. Reload the page, sign in again, then try again.";
+  if (status === 404) return "The hosting account was not found. Press Refresh before trying again.";
+  if (status === 409) return "The hosting account changed or already exists. Your form values are kept; press Refresh and check before you try again.";
   if (status === 422) return "Check the username, domain and action reason. No change was confirmed.";
   if (status === 429) return "Too many sign-in attempts. Wait before trying again.";
   if (status === 503) return "The Panel helper is not available. No hosting account change was confirmed.";
@@ -120,7 +120,7 @@ async function request<T>(
     return value;
   } catch (error) {
     if (error instanceof AccountsApiError) throw error;
-    throw new AccountsApiError(0, "connection_failed", "The local operation could not be confirmed. Your form values are kept; refresh before retrying.");
+    throw new AccountsApiError(0, "connection_failed", "The local operation could not be confirmed. Your form values are kept; press Refresh before you try again.");
   } finally {
     clearTimeout(timer);
   }

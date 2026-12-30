@@ -22,7 +22,7 @@ export function reviewMultiUpload(entries: readonly UploadEntry[], catalog: read
   const catalogBytes = catalog.reduce((sum, file) => sum + file.bytes, 0);
   const addedBytes = entries.reduce((sum, entry) => sum + entry.file.size, 0);
   let problem: string | undefined;
-  if (catalog.length > maxFiles || catalogBytes > maxSiteBytes || catalog.some((file, index) => !validPath(file.path) || !Number.isSafeInteger(file.bytes) || file.bytes < 0 || file.bytes > maxFileBytes || catalog.slice(0, index).some((other) => collides(file.path, other.path)))) problem = "Refresh file records; the current catalog does not meet the static-site limits.";
+  if (catalog.length > maxFiles || catalogBytes > maxSiteBytes || catalog.some((file, index) => !validPath(file.path) || !Number.isSafeInteger(file.bytes) || file.bytes < 0 || file.bytes > maxFileBytes || catalog.slice(0, index).some((other) => collides(file.path, other.path)))) problem = "The file list does not fit the limits of a static site. Press Refresh.";
   else if (!entries.length) problem = "Choose local static files to review.";
   else if (!Number.isSafeInteger(addedBytes) || catalogBytes + addedBytes > maxSiteBytes) problem = "The selection would exceed the 32 MB site limit.";
   for (let index = 0; index < reviewed.length; index++) {
@@ -46,7 +46,7 @@ export async function uploadMultipleFiles(input: {
   let lastSite = input.site;
   const review = reviewMultiUpload(entries, input.catalog, input.validPath);
   if (review.problem || !input.csrf || !/^[a-f0-9]{32}$/.test(input.site.id) || !["active", "suspended"].includes(input.site.state) || !Number.isSafeInteger(input.site.revision) || input.site.revision < 1 || input.site.revision + entries.length > Number.MAX_SAFE_INTEGER) {
-    return { outcomes, lastSite, failure: new SiteApiError(422, "invalid_selection", review.problem ?? "Refresh the website revision and review the selected files.") };
+    return { outcomes, lastSite, failure: new SiteApiError(422, "invalid_selection", review.problem ?? "Press Refresh and check the chosen files.") };
   }
   for (let index = 0; index < entries.length; index++) {
     if (!input.isLive() || input.shouldStop()) break;
@@ -55,8 +55,8 @@ export async function uploadMultipleFiles(input: {
     input.onProgress(outcomes.map((outcome) => ({ ...outcome })));
     try {
       const site = await uploadSiteFile({ siteId: lastSite.id, path: entry.path, file: entry.file, expectedRevision: lastSite.revision, csrf: input.csrf, isLive: input.isLive });
-      if (!input.isLive()) throw new SiteApiError(0, "context_changed", "The pending upload result belongs to an earlier context. Refresh records to learn whether it was saved.");
-      if (site.name !== lastSite.name || site.domain !== lastSite.domain || site.preview_host !== lastSite.preview_host || site.state !== lastSite.state || site.created_at !== lastSite.created_at) throw new SiteApiError(0, "invalid_response", "The upload response changed unrelated website metadata. Refresh records before choosing files again.");
+      if (!input.isLive()) throw new SiteApiError(0, "context_changed", "The pending upload result belongs to an earlier context. Press Refresh to learn whether it was saved.");
+      if (site.name !== lastSite.name || site.domain !== lastSite.domain || site.preview_host !== lastSite.preview_host || site.state !== lastSite.state || site.created_at !== lastSite.created_at) throw new SiteApiError(0, "invalid_response", "The upload response changed unrelated website metadata. Press Refresh before choosing files again.");
       lastSite = site;
       outcomes[index] = { ...outcomes[index], status: "saved", revision: site.revision };
       if (input.isLive()) input.onProgress(outcomes.map((outcome) => ({ ...outcome })));

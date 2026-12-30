@@ -42,20 +42,20 @@ export function validBackupScheduleInput(value: unknown): value is BackupSchedul
 }
 const boundEnvelope = (siteId: string) => (value: unknown): value is BackupScheduleEnvelope => validBackupScheduleEnvelope(value) && (value.schedule === null || value.schedule.site_id === siteId);
 export function getBackupSchedule(siteId: string) {
-  if (!id(siteId)) throw new SiteApiError(400, "invalid_site", "Refresh the website records before reading its schedule.");
+  if (!id(siteId)) throw new SiteApiError(400, "invalid_site", "Press Refresh before reading this website's schedule.");
   return siteRequest(siteURL(siteId, "/backup-schedule"), boundEnvelope(siteId));
 }
 export function putBackupSchedule(siteId: string, input: BackupScheduleInput, csrf: string) {
-  if (!id(siteId) || !validBackupScheduleInput(input) || !csrf) throw new SiteApiError(400, "invalid_schedule", "Refresh the website and review the schedule values before saving.");
+  if (!id(siteId) || !validBackupScheduleInput(input) || !csrf) throw new SiteApiError(400, "invalid_schedule", "Press Refresh and check the schedule before saving.");
   return siteRequest(siteURL(siteId, "/backup-schedule"), (value): value is BackupScheduleEnvelope => boundEnvelope(siteId)(value) && value.schedule !== null && value.schedule.pending === false && value.schedule.revision === input.expected_schedule_revision + 1 && value.schedule.interval === input.interval && value.schedule.enabled === input.enabled, { method: "PUT", csrf, body: input });
 }
 export function backupScheduleError(failure: unknown): string {
   if (failure instanceof SiteApiError) {
     if (failure.status === 401) return "Your sign-in has ended. Sign in again to manage backup schedules.";
     if (failure.status === 403) return "Your session or request origin was rejected. Refresh your session before saving.";
-    if (failure.status === 409) return "The website or schedule changed. Your interval and enabled draft is kept. Refresh both records, review the latest schedule, then confirm again.";
-    if (failure.status === 503) return "Scheduling is unavailable, the runner is disabled, or interrupted recovery needs review. No save was confirmed; your draft is kept. This page does not automatically retry or delete recovery evidence. Refresh both website and schedule records before reviewing another save.";
+    if (failure.status === 409) return "The website or schedule changed. Your interval and enabled draft is kept. Press Refresh, check the schedule, then confirm again.";
+    if (failure.status === 503) return "Scheduling is unavailable, the runner is disabled, or interrupted recovery needs review. No save was confirmed; your draft is kept. This page does not automatically retry or delete recovery evidence. Press Refresh before you save again.";
     if (failure.status === 422) return "The schedule values or website state were rejected. Review the latest records before saving.";
   }
-  return "The schedule result could not be confirmed. Your draft is kept. Refresh backup records before trying again.";
+  return "The schedule result could not be confirmed. Your draft is kept. Press Refresh before trying again.";
 }

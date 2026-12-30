@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-30
+
+A calmer panel in which each page has one next step, and moving a website here
+from a Plesk backup file. Nothing to do before you update.
+
 ### Added
 
 - **Move a website here from a Plesk backup file.** Upload the backup of one

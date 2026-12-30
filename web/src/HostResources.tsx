@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { ChevronDown, HardDrive } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Progress } from "@/components/ui/progress";
 import { bytes, chartGrid, ChartLegend, chartText, CollectorNotice, DetailRow, panel, ReadingRows, percent, rangeSegments, samples, Segments } from "@/Dashboard";
 import type { FigureTileProps } from "@/Dashboard";
@@ -65,7 +65,6 @@ export function Storage({ report }: { report: ServerReport }) {
         {disks.map(({ disk, index }) => <DiskRow key={disk.id} disk={disk} index={index} sampledAt={report.sampled_at} open={open === disk.id} onToggle={() => setOpen((current) => current === disk.id ? undefined : disk.id)} />)}
       </ul> : <Empty className="border-t border-border py-8" role="status">
         <EmptyHeader>
-          <EmptyMedia variant="icon"><HardDrive aria-hidden="true" /></EmptyMedia>
           <EmptyTitle><h3>No disks reported</h3></EmptyTitle>
           <EmptyDescription>{storage.reason || "The server reported no disks."}</EmptyDescription>
         </EmptyHeader>

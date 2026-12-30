@@ -7,7 +7,7 @@ import type { Problem } from "@/components/problem-alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -198,7 +198,6 @@ function ActivityRecord({ record }: { record: RecordKind }) {
       <div className="text-sm text-muted-foreground" role="status" data-testid="activity-count">{loading ? "Loading…" : countLine(shown.length, items.length, searching, record)}</div>
       {items.length === 0 ? <Empty className="py-6" data-testid="activity-empty">
         <EmptyHeader>
-          <EmptyMedia variant="icon"><History aria-hidden="true" /></EmptyMedia>
           <EmptyTitle><h3>{failedOnly ? "Nothing failed" : signIns ? "No sign-ins yet" : "No changes yet"}</h3></EmptyTitle>
           <EmptyDescription>{failedOnly ? noFailuresText : signIns ? noSignInsText : emptyText}</EmptyDescription>
         </EmptyHeader>

@@ -7,7 +7,7 @@ import { ChevronDown, Info, Search, Server } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import type { ServerReport, ServerSample, ServiceItem, ServicesReport } from "@/lib/api";
 import { dateLabel } from "@/lib/api";
@@ -285,7 +285,6 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
       </ul>}
       {!filtered.length && <Empty className="border-t border-border py-8">
         <EmptyHeader>
-          <EmptyMedia variant="icon"><Search aria-hidden="true" /></EmptyMedia>
           <EmptyTitle><h3>{other.length ? "No matching services" : "No other services"}</h3></EmptyTitle>
           {other.length > 0 && <EmptyDescription>Try another name, or choose All.</EmptyDescription>}
         </EmptyHeader>

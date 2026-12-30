@@ -131,7 +131,7 @@ function Browse({ accountId, data, snapshot, path, opened, onPath, onPick }: { a
             <span id={`${ids}-count`} className="text-sm text-muted-foreground tabular-nums">{query.trim() ? `${formatNumber(found.length)} of ${formatNumber(entries.length)}` : `${formatNumber(entries.length)} names`}</span>
           </div>}
           {entries.length === 0
-            ? <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground" data-testid="backup-files-empty">This folder was empty in the backup.</p>
+            ? <div className="rounded-lg border border-border p-4 text-sm text-muted-foreground" data-testid="backup-files-empty">This folder was empty in the backup.</div>
             : <ul role="list" tabIndex={0} aria-label={`In ${folderLabel(path)}`} className="max-h-[50vh] divide-y divide-border overflow-y-auto rounded-lg border border-border" data-testid="backup-files-list">
               {shown.length === 0 && <li className="p-4 text-sm text-muted-foreground">No name in this folder matches.</li>}
               {shown.map((entry) => <Row key={entry.name} entry={entry} path={joinPath(path, entry.name)} timezone={data.timezone} onOpen={go} onPick={onPick} />)}

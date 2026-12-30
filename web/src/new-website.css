@@ -1,13 +1,5 @@
-/* New website wizard: the overall progress bar and the running-step spinner.
-   Both are native <progress> elements so assistive technology gets the
-   progressbar role for free. */
-
-/* Determinate bar: only accent-color and inline-size, which keep the
-   browser's own bar (more styling would silently disable it). */
-.wizard-progress {
-  inline-size: 100%;
-  accent-color: var(--primary);
-}
+/* The spinner of a running step or a busy button, a native <progress> element
+   so assistive technology gets the progressbar role for free. */
 
 /* Spinner: an indeterminate <progress> drawn as a ring with a moving arc. */
 @property --wizard-arc-start {

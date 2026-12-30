@@ -4,20 +4,20 @@ import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Eye, EyeOff, Info, Undo2, UserRoundPlus } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
-import { Badge } from "@/components/ui/badge";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { makesWebsites } from "@/lib/auth-api";
-import { appChecks, checkDatabasePassword, createAppSite, createPhpSite, createWordPressSite, defaultPhpVersion, defaultQuotaMiB, fieldChecks, getWebsiteApps, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, maxQuotaMiB, phpVersions, refusedField, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
+import { appChecks, checkDatabasePassword, checkDiskGB, createAppSite, createPhpSite, createWordPressSite, defaultPhpVersion, defaultQuotaMiB, diskGB, diskMiB, fieldChecks, getWebsiteApps, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, phpVersions, refusedField, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
 import type { ListedApp, JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { installedHint, installedOnly, phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
@@ -48,6 +48,8 @@ import { useRetry } from "@/hooks/use-retry";
 // for, and words for somebody who has a host.
 
 const panel = "rounded-lg border border-border bg-card p-4 md:p-6";
+// Both the form and the setup page are one calm column.
+const column = "flex w-full max-w-2xl flex-col gap-4";
 // Links drawn as buttons. cn() merges the variant's classes the way the Button
 // component does (otherwise border-transparent can win over the outline
 // border). lg is the size of a page's call to action.
@@ -65,10 +67,7 @@ export function problemFrom(error: unknown, what: string): Problem {
 // muted by default (docs/design-system.md).
 
 export function TechnicalDetails({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <details className={`text-sm ${className}`}>
-    <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Technical details</summary>
-    <div className="mt-2 rounded-lg border border-border bg-muted p-3 font-mono text-xs break-words whitespace-pre-wrap text-foreground">{children}</div>
-  </details>;
+  return <Disclosure label="Technical details" technical className={className}>{children}</Disclosure>;
 }
 
 export function Explanation({ problem }: { problem: Pick<Problem, "why" | "next"> }) {
@@ -95,7 +94,8 @@ const createLoginRoute = "POST /api/v1/session/customers";
 // ---- What the form keeps between the form and the job page -------------------
 
 // What the form holds: the WordPress fields, the website type, and for a PHP
-// site whether it gets a database and that database user's password.
+// site whether it gets a database and that database user's password. quota_mib
+// is the disk limit as typed, in GB: diskMiB() makes the number that is sent.
 // plan: "" for none, which a reseller cannot choose. customer: the reseller's
 // customer it is for, or "".
 type FormField = WordPressField | "database_password" | "plan" | "customer";
@@ -110,12 +110,14 @@ let retryDraft: Draft | undefined;
 
 // Older drafts may predate the website type, the disk limit or the customer.
 type Later = "kind" | "app" | "database" | "quota_mib" | "plan" | "customer";
-type StoredDraft = Omit<Draft, Later> & Partial<Pick<Draft, Later>>;
+// The disk limit is kept as disk_gb, so that a number an earlier panel kept
+// in MB is not read as GB.
+type StoredDraft = Omit<Draft, Later> & Partial<Pick<Draft, Later>> & { disk_gb?: string };
 function validDraft(value: unknown): value is StoredDraft {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
   return (["domain", "title", "admin_user", "admin_email", "php_version"] as const).every((key) => typeof record[key] === "string" && (record[key] as string).length <= 1000)
-    && (record.quota_mib === undefined || (typeof record.quota_mib === "string" && !fieldChecks.quota_mib(record.quota_mib)))
+    && (record.disk_gb === undefined || (typeof record.disk_gb === "string" && !checkDiskGB(record.disk_gb)))
     && (record.app === undefined || (typeof record.app === "string" && /^[a-z]{0,32}$/.test(record.app)))
     && (record.kind === undefined || (websiteKinds as readonly unknown[]).includes(record.kind))
     && (record.plan === undefined || (typeof record.plan === "string" && /^([0-9a-f]{32})?$/.test(record.plan)))
@@ -127,14 +129,14 @@ function validDraft(value: unknown): value is StoredDraft {
 // still works after a reload of the progress page.
 function saveDraft(jobId: string, draft: Draft) {
   const { kind, app, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer } = draft;
-  try { sessionStorage.setItem(draftKey, JSON.stringify({ jobId, kind, app, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer })); }
+  try { sessionStorage.setItem(draftKey, JSON.stringify({ jobId, kind, app, domain, title, admin_user, admin_email, php_version, disk_gb: quota_mib, database, plan, customer })); }
   catch { /* Optional: private windows can refuse storage; the form then keeps only the domain. */ }
 }
 function loadDraft(jobId: string): Draft | undefined {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(draftKey) ?? "null");
     if (!validDraft(value) || (value as { jobId?: unknown }).jobId !== jobId) return undefined;
-    const { kind = "wordpress", app = "", domain, title, admin_user, admin_email, php_version, quota_mib = "", database = "none", plan = "", customer = "" } = value;
+    const { kind = "wordpress", app = "", domain, title, admin_user, admin_email, php_version, disk_gb: quota_mib = "", database = "none", plan = "", customer = "" } = value;
     return { kind, app, domain, title, admin_user, admin_email, php_version, quota_mib, database, plan, customer };
   } catch { return undefined; /* Unreadable or refused storage: start from the job's domain. */ }
 }
@@ -146,56 +148,39 @@ function forgetDraft() {
 // ---- Form -------------------------------------------------------------------
 
 const labels: Record<FormField, string> = {
-  domain: "Domain", title: "Site title", php_version: "PHP version", quota_mib: "Disk limit (MB)",
+  domain: "Domain", title: "Site title", php_version: "PHP version", quota_mib: "Disk limit (GB)",
   admin_user: "Username", admin_email: "Email address", admin_password: "Password",
   database_password: "Database password", plan: "Plan", customer: "Customer",
 };
 // Only the fields on the form are checked, so a plan is asked for only where
 // the reseller's field is.
 const formChecks: Record<FormField, (value: string) => string | undefined> = {
-  ...fieldChecks, database_password: checkDatabasePassword, plan: (value) => value ? undefined : "Choose a plan.", customer: () => undefined,
+  ...fieldChecks, quota_mib: (value) => checkDiskGB(value), database_password: checkDatabasePassword, plan: (value) => value ? undefined : "Choose a plan.", customer: () => undefined,
 };
 const fieldId = (name: FormField) => `nw-${name.replace("_", "-")}`;
 type Control = HTMLInputElement | HTMLSelectElement;
 
 const kindChoices: { value: WebsiteKind; title: string; description: string }[] = [
-  { value: "wordpress", title: "WordPress", description: "Installed and ready to sign in to" },
-  { value: "php", title: "PHP website", description: "Empty, for your own code" },
-  { value: "app", title: "Another app", description: "Joomla or Nextcloud" },
-];
-const databaseChoices: { value: FormValues["database"]; title: string; description: string }[] = [
-  { value: "none", title: "No database", description: "You can add one later" },
-  { value: "create", title: "Create a database", description: "Named after the hosting account, such as example_wp" },
+  { value: "wordpress", title: "WordPress", description: "Installed and ready to sign in to." },
+  { value: "php", title: "PHP website", description: "Empty, for your own code." },
+  { value: "app", title: "Another app", description: "" },
 ];
 
-// One choice of a radio group, drawn as a card: the radio first, then its
-// name and what it means. The whole card is the radio's label.
-function Choice({ id, value, title, description }: { id: string; value: string; title: string; description: string }) {
-  return <FieldLabel htmlFor={id}>
-    <Field orientation="horizontal">
-      <RadioGroupItem value={value} id={id} />
-      <FieldContent>
-        <FieldTitle>{title}</FieldTitle>
-        <FieldDescription className="text-start">{description}</FieldDescription>
-      </FieldContent>
-    </Field>
-  </FieldLabel>;
-}
-
-// An app's card: a plain letter in place of its logo (the marks are not ours
-// to use), what it is for, and who publishes it.
+// One app of the list: what it is for and who publishes it.
 function AppChoice({ app }: { app: ListedApp }) {
-  return <FieldLabel htmlFor={`nw-app-${app.id}`}>
-    <Field orientation="horizontal">
-      <RadioGroupItem value={app.id} id={`nw-app-${app.id}`} />
-      <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-lg font-semibold text-secondary-foreground">{app.name.slice(0, 1)}</span>
-      <FieldContent>
-        <FieldTitle><span translate="no">{app.name}</span></FieldTitle>
-        <FieldDescription className="text-start">{app.about} Published by {app.maker}, not by your host.</FieldDescription>
-      </FieldContent>
-    </Field>
-  </FieldLabel>;
+  return <Field orientation="horizontal" className="py-3">
+    <RadioGroupItem value={app.id} id={`nw-app-${app.id}`} />
+    <FieldContent>
+      <FieldLabel htmlFor={`nw-app-${app.id}`}><span translate="no">{app.name}</span></FieldLabel>
+      <FieldDescription className="text-start">{app.about} By {app.maker}.</FieldDescription>
+    </FieldContent>
+  </Field>;
 }
+
+// A field inside a closed fold-out is opened before the person is sent to it.
+const openAround = (el: Control) => { const fold = el.closest("details"); if (fold) fold.open = true; };
+// The fields that need no line under their label.
+const noHint: readonly FormField[] = ["title", "admin_user"];
 
 // Field feedback follows the browser's :user-invalid: nothing is marked until
 // the person has changed a field and left it, or tried to submit. aria-invalid
@@ -273,9 +258,9 @@ function useUserValidity(values: FormValues, checks: typeof formChecks) {
     name,
     ref: (el: Control | null) => { controls.current[name] = el; },
     onBlur: () => { if (edited.current.has(name)) interacted.current.add(name); sync(name, "leave"); },
-    onInvalid: () => sync(name, "submit"),
+    onInvalid: () => { const el = controls.current[name]; if (el) openAround(el); sync(name, "submit"); },
     "aria-invalid": errors[name] ? ("true" as const) : ("false" as const),
-    "aria-describedby": [`${fieldId(name)}-hint`, errors[name] ? `${fieldId(name)}-error` : ""].filter(Boolean).join(" "),
+    "aria-describedby": [noHint.includes(name) ? "" : `${fieldId(name)}-hint`, errors[name] ? `${fieldId(name)}-error` : ""].filter(Boolean).join(" ") || undefined,
   });
   const clearRefusal = (name?: FormField) => setRefused((current) => name === undefined ? {} : current[name] ? { ...current, [name]: undefined } : current);
   const markEdited = (name: FormField) => { edited.current.add(name); clearRefusal(name); };
@@ -285,6 +270,7 @@ function useUserValidity(values: FormValues, checks: typeof formChecks) {
     const el = name === undefined ? null : controls.current[name as FormField];
     if (!el || !message) return false;
     flushSync(() => setRefused({ [name as FormField]: message }));
+    openAround(el);
     el.focus();
     return true;
   };
@@ -342,20 +328,16 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
   const loadApps = useCallback((signal: AbortSignal) => getWebsiteApps({ signal }), []);
   const apps = useRead<ListedApp[]>(undefined, loadApps, "The list of apps could not be loaded.", isApp);
   const app = isApp ? apps.data?.find((a) => a.id === values.app) ?? apps.data?.[0] : undefined;
-  const checks = app ? { ...formChecks, ...appChecks(app) } : formChecks;
+  const leastQuota = Math.max(defaultQuotaMiB, app?.min_disk_mib ?? 0);
+  const checks: typeof formChecks = app ? { ...formChecks, ...appChecks(app), quota_mib: (value) => checkDiskGB(value, leastQuota, app.name) } : formChecks;
   const { errors, announcement, bind, markEdited, clearRefusal, refuse } = useUserValidity(values, checks);
   const wordpress = values.kind === "wordpress";
   const php_site = values.kind === "php";
   const withDatabase = php_site && values.database === "create";
   // What signs in at the end, for the field's words; a PHP site has none.
   const signsIn = wordpress ? "WordPress" : app?.name;
-  const leastQuota = Math.max(defaultQuotaMiB, app?.min_disk_mib ?? 0);
 
   useEffect(() => { retryDraft = undefined; }, []);
-  // The action row covers the foot of a long form, where the reason a start
-  // was refused appears: it is brought above it.
-  const problemRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (problem) problemRef.current?.scrollIntoView({ block: "nearest" }); }, [problem]);
 
   // The Site title follows the Domain until the person types their own.
   const [ownTitle, setOwnTitle] = useState(() => Boolean(retryDraft?.title));
@@ -404,20 +386,24 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
     if (busy || (isApp && !app)) return;
     // checkValidity marks each wrong field (its error shows under it) with no
     // browser bubble. Skip fieldsets, which also match :invalid.
-    if (!event.currentTarget.checkValidity()) { event.currentTarget.querySelector<Control>("input:invalid, select:invalid")?.focus(); return; }
+    if (!event.currentTarget.checkValidity()) {
+      const first = event.currentTarget.querySelector<Control>("input:invalid, select:invalid");
+      if (first) { openAround(first); first.focus(); }
+      return;
+    }
     setBusy(true);
     setProblem(undefined);
     clearRefusal();
     // A plan gives the disk limit, so a typed one is left out.
     const plan = values.plan || undefined;
     const options = { plan, customer: values.customer || undefined };
-    const input = { ...values, ...(plan ? { quota_mib: "" } : {}) };
+    const input = { ...values, quota_mib: plan ? "" : diskMiB(values.quota_mib) };
     try {
       const job = input.kind === "php"
         ? await createPhpSite({ domain: input.domain, php_version: input.php_version, quota_mib: input.quota_mib, database: input.database, database_password: input.database === "create" ? input.database_password : "" }, options)
         : app ? await createAppSite({ ...input, app: app.id }, app, options) : await createWordPressSite(input, options);
       // saveDraft copies the non-secret fields only.
-      saveDraft(job.id, { ...input, app: app?.id ?? "" });
+      saveDraft(job.id, { ...input, quota_mib: plan ? "" : values.quota_mib, app: app?.id ?? "" });
       flushSync(() => setCreated(true));
       setValues((current) => ({ ...current, admin_password: "", database_password: "" }));
       await navigate({ to: "/websites/jobs/$jobId", params: { jobId: job.id }, search: forCustomerSearch(customer) });
@@ -430,89 +416,63 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
     }
   };
 
-  return <div className="flex w-full max-w-4xl flex-col gap-4" data-testid="new-website">
+  const diskHere = !maker && !values.plan;
+  // What More options holds now, so that it need not be opened to be read.
+  const rare = [phpChoice?.label ?? `PHP ${values.php_version}`, diskHere ? `${(!errors.quota_mib && values.quota_mib) || diskGB(leastQuota)} GB of disk` : ""].filter(Boolean).join(", ");
+  const about = kindChoices.find((choice) => choice.value === values.kind)?.description;
+
+  return <div className={column} data-testid="new-website">
     {customer && <Alert variant="info" data-testid="new-website-for-customer">
       <UserRoundPlus aria-hidden="true" />
       <AlertTitle className="wrap-anywhere">This website is for the new customer <bdi translate="no">{customer}</bdi></AlertTitle>
-      <AlertDescription>When it is ready, Continue takes you back to New customer with this website picked and the username kept.</AlertDescription>
+      <AlertDescription>When it is ready, you go back to New customer to finish.</AlertDescription>
     </Alert>}
     {maker && <p className="text-sm text-muted-foreground tabular-nums" data-testid="maker-allowance">{maker.line}</p>}
     {restored && <Alert variant="info">
       <Info aria-hidden="true" />
       <AlertTitle>Your entries are back, except the passwords</AlertTitle>
     </Alert>}
-    <section className={`${panel} @container pb-0 md:pb-0`}>
+    <section className={panel}>
       <h2 id="nw-form-heading" className="sr-only">Website details</h2>
       <form method="post" onSubmit={(event) => void submit(event)} noValidate data-testid="new-website-form">
         <FieldGroup className="gap-6">
-          <div className={`grid gap-6 ${!php_site ? "@3xl:grid-cols-2 @3xl:gap-10" : ""}`}>
-          <FieldSet>
-            <FieldLegend>Website</FieldLegend>
-            <FieldSet data-testid="website-type">
-              <FieldLegend id="nw-kind-legend" variant="label">Website type</FieldLegend>
-              <RadioGroup name="kind" aria-labelledby="nw-kind-legend" value={values.kind} onValueChange={(value) => choose("kind", value)} className="@md/field-group:grid-cols-2">
-                {kindChoices.map((choice) => <Choice key={choice.value} id={`nw-kind-${choice.value}`} {...choice} />)}
-              </RadioGroup>
-            </FieldSet>
-            {isApp && <FieldSet data-testid="app-choice">
-              <FieldLegend id="nw-app-legend" variant="label">App</FieldLegend>
-              {apps.problem && !apps.data && <ProblemAlert problem={apps.problem} onRetry={apps.retry} testId="apps-unread" />}
-              {!apps.data && !apps.problem && <Skeleton className="h-40 w-full" />}
-              {apps.data && <RadioGroup name="app" aria-labelledby="nw-app-legend" value={app?.id ?? ""} onValueChange={(value) => choose("app", value)}>
-                {apps.data.map((choice) => <AppChoice key={choice.id} app={choice} />)}
-              </RadioGroup>}
-              {app && <FieldDescription className="text-start" data-testid="app-updates">It installs {app.name} {app.version}. Update it later from {app.name}’s own admin pages; the panel does not update it.</FieldDescription>}
-            </FieldSet>}
-            <Field data-invalid={errors.domain ? true : undefined}>
-              <FieldLabel htmlFor={fieldId("domain")}>{labels.domain}</FieldLabel>
-              <Hint name="domain">Without http://, such as example.com</Hint>
-              <Input {...bind("domain")} className="user-invalid:border-destructive" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253} required
-                value={values.domain} onChange={(e) => change("domain", e.target.value.trim().toLowerCase())} />
-              <FieldProblem name="domain" message={errors.domain} />
-            </Field>
-            {(wordpress || app?.site_name) && <Field data-invalid={errors.title ? true : undefined}>
-              <FieldLabel htmlFor={fieldId("title")}>{wordpress ? labels.title : "Site name"}</FieldLabel>
-              <Hint name="title">Shown at the top of the website; change it later in {signsIn}</Hint>
-              <Input {...bind("title")} className="user-invalid:border-destructive" type="text" autoComplete="off" required
-                value={values.title} onChange={(e) => change("title", e.target.value)} />
-              <FieldProblem name="title" message={errors.title} />
-            </Field>}
-            <Field data-invalid={errors.php_version ? true : undefined}>
-              <FieldLabel htmlFor={fieldId("php_version")}>{labels.php_version}</FieldLabel>
-              <Hint name="php_version"><span data-testid="php-version-hint">{app && phpChoice?.state === "installed" && !php.checkFailed ? `${app.name} runs on this version; keep it to one it supports.` : maker ? installedHint(phpChoices, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php", contactHost(hostName)) : phpHint(phpChoice, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php")}</span></Hint>
-              {/* Each option names its state, so the choice reads out complete. */}
-              <NativeSelect {...bind("php_version")} className="max-w-full" autoComplete="off" required
-                value={values.php_version} onChange={(e) => change("php_version", e.target.value)} data-testid="php-version-select">
-                {phpChoices.map((choice) => <NativeSelectOption key={choice.version} value={choice.version} disabled={choice.disabled} data-state={choice.state}>{choice.label}</NativeSelectOption>)}
-              </NativeSelect>
-              <FieldProblem name="php_version" message={errors.php_version} />
-            </Field>
-            {maker
-              ? <OwnPlanChoice control={bind("plan")} plans={maker.plans} value={values.plan} onChange={(value) => change("plan", value)}><FieldProblem name="plan" message={errors.plan} /></OwnPlanChoice>
-              : <PlanChoice id="nw-plan" value={values.plan} onChange={(plan) => setValues((current) => ({ ...current, plan }))} none="The website gets the server’s usual limits and the disk limit below." disabled={busy} />}
-            {maker?.customers && maker.customers.length > 0 && <Field data-invalid={errors.customer ? true : undefined}>
-              <FieldLabel htmlFor={fieldId("customer")}>{labels.customer}</FieldLabel>
-              <Hint name="customer">They can open the website when it is ready. You can also give it to one later.</Hint>
-              <NativeSelect {...bind("customer")} className="max-w-full" autoComplete="off" value={values.customer} onChange={(e) => change("customer", e.target.value)} data-testid="for-customer">
-                <NativeSelectOption value="">No customer yet</NativeSelectOption>
-                {maker.customers.map((c) => <NativeSelectOption key={c.username} value={c.username}>{c.name ? `${c.username} (${c.name})` : c.username}</NativeSelectOption>)}
-              </NativeSelect>
-              <FieldProblem name="customer" message={errors.customer} />
-            </Field>}
-            {maker?.unread && <ProblemAlert problem={maker.unread.problem} onRetry={maker.unread.retry} retrying={maker.unread.retrying} testId="for-customer-unread" />}
-            {!maker && !values.plan && <Field data-invalid={errors.quota_mib ? true : undefined}>
-              <FieldLabel htmlFor={fieldId("quota_mib")}>{labels.quota_mib}</FieldLabel>
-              <Hint name="quota_mib">{leastQuota} to {maxQuotaMiB} MB. Leave blank for {leastQuota} MB ({leastQuota / 1024} GB).</Hint>
-              <Input {...bind("quota_mib")} className="tabular-nums user-invalid:border-destructive" type="text" inputMode="numeric" autoComplete="off" placeholder={String(leastQuota)}
-                value={values.quota_mib} onChange={(e) => change("quota_mib", e.target.value)} />
-              <FieldProblem name="quota_mib" message={errors.quota_mib} />
-            </Field>}
-          </FieldSet>
-          {php_site && <FieldSet data-testid="database-choice">
-            <FieldLegend id="nw-database-legend">Database</FieldLegend>
-            <RadioGroup name="database" aria-labelledby="nw-database-legend" value={values.database} onValueChange={(value) => choose("database", value)}>
-              {databaseChoices.map((choice) => <Choice key={choice.value} id={`nw-database-${choice.value}`} {...choice} />)}
+          <div className="flex flex-col gap-2" data-testid="website-type">
+            <span id="nw-kind-legend" className="text-sm font-semibold text-foreground">Website type</span>
+            <RadioGroup variant="segmented" name="kind" aria-labelledby="nw-kind-legend" aria-describedby="nw-kind-about" value={values.kind} onValueChange={(value) => choose("kind", value)} className="w-full">
+              {/* The label keeps each choice findable by its field id; it takes no room of its own. */}
+              {kindChoices.map((choice) => <label key={choice.value} htmlFor={`nw-kind-${choice.value}`} className="contents">
+                <RadioGroupItem id={`nw-kind-${choice.value}`} value={choice.value} className="min-w-0 flex-1 px-2">{choice.title}</RadioGroupItem>
+              </label>)}
             </RadioGroup>
+            <div id="nw-kind-about" className="text-sm text-muted-foreground empty:hidden">{about}</div>
+          </div>
+          {isApp && <FieldSet data-testid="app-choice">
+            <FieldLegend id="nw-app-legend" variant="label">App</FieldLegend>
+            {apps.problem && !apps.data && <ProblemAlert problem={apps.problem} onRetry={apps.retry} testId="apps-unread" />}
+            {!apps.data && !apps.problem && <Skeleton className="h-40 w-full" />}
+            {apps.data && <RadioGroup name="app" aria-labelledby="nw-app-legend" value={app?.id ?? ""} onValueChange={(value) => choose("app", value)} className="gap-0 divide-y divide-border">
+              {apps.data.map((choice) => <AppChoice key={choice.id} app={choice} />)}
+            </RadioGroup>}
+            {app && <FieldDescription className="text-start" data-testid="app-updates">Installs {app.name} {app.version}. The panel does not update it: use {app.name}’s own admin pages.</FieldDescription>}
+          </FieldSet>}
+          <Field data-invalid={errors.domain ? true : undefined}>
+            <FieldLabel htmlFor={fieldId("domain")}>{labels.domain}</FieldLabel>
+            <Hint name="domain">Without http://, such as example.com</Hint>
+            <Input {...bind("domain")} className="user-invalid:border-destructive" type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253} required
+              value={values.domain} onChange={(e) => change("domain", e.target.value.trim().toLowerCase())} />
+            <FieldProblem name="domain" message={errors.domain} />
+          </Field>
+          {(wordpress || app?.site_name) && <Field data-invalid={errors.title ? true : undefined}>
+            <FieldLabel htmlFor={fieldId("title")}>{wordpress ? labels.title : "Site name"}</FieldLabel>
+            <Input {...bind("title")} className="user-invalid:border-destructive" type="text" autoComplete="off" required
+              value={values.title} onChange={(e) => change("title", e.target.value)} />
+            <FieldProblem name="title" message={errors.title} />
+          </Field>}
+          {php_site && <div className="flex flex-col gap-4" data-testid="database-choice">
+            <label className="flex w-fit items-start gap-3 text-sm font-medium text-foreground pointer-coarse:min-h-11">
+              <Checkbox className="translate-y-0.5" checked={withDatabase} onCheckedChange={(checked) => choose("database", checked ? "create" : "none")} />
+              <span>Create a database</span>
+            </label>
             {withDatabase && <Field data-invalid={errors.database_password ? true : undefined}>
               <FieldLabel htmlFor={fieldId("database_password")}>{labels.database_password}</FieldLabel>
               <Hint name="database_password">12 to 128 characters. Keep it: the panel does not.</Hint>
@@ -520,18 +480,30 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
                 <Input {...bind("database_password")} className="min-w-0 flex-1 user-invalid:border-destructive" type={showDatabasePassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
                   value={values.database_password} onChange={(e) => change("database_password", e.target.value)} />
                 <Button type="button" variant="outline" className="shrink-0" aria-pressed={showDatabasePassword} aria-controls={fieldId("database_password")} aria-describedby="nw-database-toggle-note" onClick={() => setShowDatabasePassword((value) => !value)}>
-                  {showDatabasePassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}Show password
+                  {showDatabasePassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}<span className="max-sm:sr-only">Show password</span>
                 </Button>
+                <span id="nw-database-toggle-note" className="sr-only">Shows the database password on the screen.</span>
               </div>
-              <span id="nw-database-toggle-note" className="sr-only">Shows the database password on the screen.</span>
               <FieldProblem name="database_password" message={errors.database_password} />
             </Field>}
-          </FieldSet>}
-          {signsIn && <FieldSet>
-            <FieldLegend>{signsIn} sign-in</FieldLegend>
+          </div>}
+          {maker
+            ? <OwnPlanChoice control={bind("plan")} plans={maker.plans} value={values.plan} onChange={(value) => change("plan", value)}><FieldProblem name="plan" message={errors.plan} /></OwnPlanChoice>
+            : <PlanChoice id="nw-plan" value={values.plan} onChange={(plan) => setValues((current) => ({ ...current, plan }))} none="The server’s usual limits. The disk limit is under More options." disabled={busy} />}
+          {maker?.customers && maker.customers.length > 0 && <Field data-invalid={errors.customer ? true : undefined}>
+            <FieldLabel htmlFor={fieldId("customer")}>{labels.customer} (optional)</FieldLabel>
+            <Hint name="customer">They can open the website when it is ready.</Hint>
+            <NativeSelect {...bind("customer")} className="max-w-full" autoComplete="off" value={values.customer} onChange={(e) => change("customer", e.target.value)} data-testid="for-customer">
+              <NativeSelectOption value="">No customer yet</NativeSelectOption>
+              {maker.customers.map((c) => <NativeSelectOption key={c.username} value={c.username}>{c.name ? `${c.username} (${c.name})` : c.username}</NativeSelectOption>)}
+            </NativeSelect>
+            <FieldProblem name="customer" message={errors.customer} />
+          </Field>}
+          {maker?.unread && <ProblemAlert problem={maker.unread.problem} onRetry={maker.unread.retry} retrying={maker.unread.retrying} testId="for-customer-unread" />}
+          {signsIn && <FieldSet className="gap-6 border-t border-border pt-4">
+            <FieldLegend className="float-start mb-0 w-full">{signsIn} sign-in</FieldLegend>
             <Field data-invalid={errors.admin_user ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_user")}>{labels.admin_user}</FieldLabel>
-              <Hint name="admin_user">Letters, digits and . _ @ -</Hint>
               <Input {...bind("admin_user")} className="user-invalid:border-destructive" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} required
                 value={values.admin_user} onChange={(e) => change("admin_user", e.target.value)} />
               <FieldProblem name="admin_user" message={errors.admin_user} />
@@ -540,7 +512,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
               <FieldLabel htmlFor={fieldId("admin_email")}>{labels.admin_email}</FieldLabel>
               {wordpress
                 ? <Hint name="admin_email"><span data-testid="admin-email-hint">{emailHint(maker ? "customer" : "admin")}</span></Hint>
-                : <Hint name="admin_email">{signsIn} keeps this for the admin. {websiteEmail[maker ? "customer" : "admin"].notSent}</Hint>}
+                : <Hint name="admin_email">{websiteEmail[maker ? "customer" : "admin"].notSent}</Hint>}
               <Input {...bind("admin_email")} className="user-invalid:border-destructive" type="email" autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={100} required
                 value={values.admin_email} onChange={(e) => change("admin_email", e.target.value)} />
               <FieldProblem name="admin_email" message={errors.admin_email} />
@@ -552,24 +524,36 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
                 <Input {...bind("admin_password")} className="min-w-0 flex-1 user-invalid:border-destructive" type={showPassword ? "text" : "password"} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required
                   value={values.admin_password} onChange={(e) => change("admin_password", e.target.value)} />
                 <Button type="button" variant="outline" className="shrink-0" aria-pressed={showPassword} aria-controls={fieldId("admin_password")} aria-describedby="nw-password-toggle-note" onClick={() => setShowPassword((value) => !value)}>
-                  {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}Show password
+                  {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}<span className="max-sm:sr-only">Show password</span>
                 </Button>
+                <span id="nw-password-toggle-note" className="sr-only">Shows the password on the screen.</span>
               </div>
-              <span id="nw-password-toggle-note" className="sr-only">Shows the password on the screen.</span>
               <FieldProblem name="admin_password" message={errors.admin_password} />
             </Field>
           </FieldSet>}
-          </div>
-          {problem && <Alert ref={problemRef} variant="destructive" className="scroll-mb-32 text-start" data-testid="new-website-problem">
-            <CircleAlert aria-hidden="true" />
-            <AlertTitle>{problem.what}</AlertTitle>
-            <AlertDescription className="text-start text-foreground">
-              <Explanation problem={problem} />
-              <TechnicalDetails className="mt-3">{problem.technical}</TechnicalDetails>
-            </AlertDescription>
-          </Alert>}
-          {/* The action row stays in view at the foot of the screen while the form scrolls. */}
-          <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-3 rounded-b-lg border-t border-border bg-card px-4 py-3 md:-mx-6 md:px-6">
+          {/* A reseller with no PHP version to choose has to see why. */}
+          <Disclosure testId="new-website-more" open={phpChoices.length === 0 || undefined} bodyClassName="max-w-full gap-6 ps-0 pt-2 text-foreground"
+            label={<>More options <span className="text-muted-foreground">({rare})</span></>}>
+            <Field data-invalid={errors.php_version ? true : undefined}>
+              <FieldLabel htmlFor={fieldId("php_version")}>{labels.php_version}</FieldLabel>
+              <Hint name="php_version"><span data-testid="php-version-hint">{app && phpChoice?.state === "installed" && !php.checkFailed ? `${app.name} runs on this version.` : maker ? installedHint(phpChoices, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php", contactHost(hostName)) : phpHint(phpChoice, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php")}</span></Hint>
+              {/* Each option names its state, so the choice reads out complete. */}
+              <NativeSelect {...bind("php_version")} className="max-w-full" autoComplete="off" required
+                value={values.php_version} onChange={(e) => change("php_version", e.target.value)} data-testid="php-version-select">
+                {phpChoices.map((choice) => <NativeSelectOption key={choice.version} value={choice.version} disabled={choice.disabled} data-state={choice.state}>{choice.label}</NativeSelectOption>)}
+              </NativeSelect>
+              <FieldProblem name="php_version" message={errors.php_version} />
+            </Field>
+            {diskHere && <Field data-invalid={errors.quota_mib ? true : undefined}>
+              <FieldLabel htmlFor={fieldId("quota_mib")}>{labels.quota_mib}</FieldLabel>
+              <Hint name="quota_mib">Leave empty for {diskGB(leastQuota)} GB.</Hint>
+              <Input {...bind("quota_mib")} className="max-w-32 tabular-nums user-invalid:border-destructive" type="text" inputMode="decimal" autoComplete="off" placeholder={diskGB(leastQuota)}
+                value={values.quota_mib} onChange={(e) => change("quota_mib", e.target.value.trim())} />
+              <FieldProblem name="quota_mib" message={errors.quota_mib} />
+            </Field>}
+          </Disclosure>
+          {problem && <ProblemAlert problem={problem} testId="new-website-problem" />}
+          <div className="flex flex-wrap items-center gap-3">
             {/* Stays focusable while busy, so focus is not lost and a second press does nothing. */}
             <Button type="submit" size="lg" disabled={busy} focusableWhenDisabled data-testid="create-website">
               {busy && <progress className="wizard-spinner" aria-hidden="true" />}
@@ -592,40 +576,33 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
 // one interrupted by a panel restart.
 type ShownState = StepState | "stopped";
 const stepLabels: Record<ShownState, string> = { pending: "Waiting", running: "In progress", done: "Done", failed: "Failed", undone: "Undone", skipped: "Skipped", stopped: "Stopped" };
-// Status tones: the running step is the one thing to notice (solid), a done
-// step is success, a failed one danger, the rest a neutral state.
-const stepBadge: Record<ShownState, "default" | "success" | "destructive" | "outline"> = { pending: "outline", running: "default", done: "success", failed: "destructive", undone: "outline", skipped: "outline", stopped: "outline" };
-
 function StepIcon({ state }: { state: ShownState }) {
-  // The state is always written out next to the icon, so icons are decorative.
+  // The state is written for every step, so icons are decorative.
   if (state === "running") return <progress className="wizard-spinner translate-y-0.5 text-primary" aria-hidden="true" />;
   const Icon = { pending: Circle, done: CircleCheck, failed: CircleX, undone: Undo2, skipped: CircleMinus, stopped: CircleMinus }[state];
   const tone = state === "done" ? "text-success" : state === "failed" ? "text-destructive" : "text-muted-foreground";
   return <Icon className={`size-4 shrink-0 translate-y-0.5 ${tone}`} aria-hidden="true" />;
 }
 
-export function StepList({ steps, ended }: { steps: JobStep[]; ended: boolean }) {
-  return <div className="flex flex-col gap-2">
-    <h3 id="job-steps-heading">Steps</h3>
-    {/* role="list" keeps list semantics in Safari once list markers are removed. */}
-    <ol role="list" aria-labelledby="job-steps-heading" className="flex flex-col gap-2" data-testid="job-steps">
-      {steps.map((step) => {
-        const state: ShownState = ended && step.state === "running" ? "stopped" : step.state;
-        return <li key={step.name} aria-current={state === "running" ? "step" : undefined} data-state={state}
-        className={`flex items-start gap-3 rounded-lg border px-3 py-3 ${state === "running" ? "border-primary bg-secondary" : state === "failed" ? "border-destructive/40" : "border-border"}`}>
+// One list, one line a step. The icon says done, running and waiting; the
+// other states are also written out.
+const plain: readonly ShownState[] = ["pending", "running", "done"];
+function StepList({ steps, ended }: { steps: JobStep[]; ended: boolean }) {
+  // role="list" keeps list semantics in Safari once list markers are removed.
+  return <ol role="list" aria-label="Steps" className="flex flex-col gap-3" data-testid="job-steps">
+    {steps.map((step) => {
+      const state: ShownState = ended && step.state === "running" ? "stopped" : step.state;
+      return <li key={step.name} aria-current={state === "running" ? "step" : undefined} data-state={state} className="flex items-start gap-3 text-sm">
         <StepIcon state={state} />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <span className="text-sm font-medium text-foreground">{step.title}</span>
-            <Badge variant={stepBadge[state]}>{stepLabels[state]}</Badge>
-          </div>
-          {step.message && <div className="mt-1 text-xs break-words text-muted-foreground">{step.message}</div>}
-          {step.technical && <TechnicalDetails className="mt-2 text-xs">{step.technical}</TechnicalDetails>}
+          <span className={state === "running" ? "font-semibold text-foreground" : state === "pending" || state === "skipped" ? "text-muted-foreground" : "text-foreground"}>{step.title}</span>
+          <span className={plain.includes(state) ? "sr-only" : state === "failed" ? "text-destructive" : "text-muted-foreground"}> · {stepLabels[state]}</span>
+          {step.message && <div className="break-words text-muted-foreground">{step.message}</div>}
+          {step.technical && <TechnicalDetails className="mt-1">{step.technical}</TechnicalDetails>}
         </div>
       </li>;
-      })}
-    </ol>
-  </div>;
+    })}
+  </ol>;
 }
 
 // The job's facts; with result, what the finished site has.
@@ -633,7 +610,8 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
   const { viewer } = useShell();
   const fact = "text-muted-foreground", value = "text-foreground";
   return <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="job-facts">
-    <dt className={fact}>Domain</dt><dd className={`break-words ${value}`}>{job.domain}</dd>
+    {/* The heading names the domain, except where it says what failed. */}
+    {job.state === "failed" && <><dt className={fact}>Domain</dt><dd className={`break-words ${value}`}><bdi translate="no">{job.domain}</bdi></dd></>}
     <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.app?.name ?? (job.kind === "php" ? "PHP website" : "WordPress")}</dd>
     {job.for && viewer.restricted && job.for.customer && <><dt className={fact}>For your customer</dt><dd className={`wrap-anywhere ${value}`} data-testid="job-for-customer"><bdi translate="no">{job.for.customer}</bdi></dd></>}
     {job.for && !viewer.restricted && <><dt className={fact}>Asked for by</dt><dd className={`wrap-anywhere ${value}`} data-testid="job-made-for">{madeFor(job.for)}</dd></>}
@@ -659,11 +637,10 @@ function PointNewDomain({ domain, accountId }: { domain: string; accountId?: str
   const { viewer } = useShell();
   const hostName = useHostName();
   const { address, names } = usePointTo(accountId);
-  return <details className="text-sm" data-testid="point-new-domain">
-    <summary className="w-fit max-w-full cursor-pointer wrap-anywhere text-muted-foreground underline-offset-4 hover:text-foreground hover:underline pointer-coarse:py-3" data-testid="set-up-dns"><DnsWords words={dnsTitle(domain)} /></summary>
+  return <Disclosure testId="point-new-domain" bodyClassName="max-w-full ps-0 text-foreground" label={<span data-testid="set-up-dns"><DnsWords words={dnsTitle(domain)} /></span>}>
     <DnsHelp id="dns-help" domain={domain} names={names} address={address} admin={!viewer.restricted} hostName={hostName} />
     {address.state === "unread" && accountId && <Link to="/websites/sites/$accountId/domains" params={{ accountId }} className="mt-2 inline-flex text-primary underline underline-offset-4 hover:decoration-2 pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-domains-tab">Domains and SSL</Link>}
-  </details>;
+  </Disclosure>;
 }
 
 function UploadFiles({ job }: { job: WebsiteJob }) {
@@ -671,10 +648,9 @@ function UploadFiles({ job }: { job: WebsiteJob }) {
   return <div className="flex flex-col gap-2 text-sm" data-testid="upload-files">
     <div className="text-foreground">Put your files in <code translate="no">public_html</code>; <code translate="no">index.php</code> or <code translate="no">index.html</code> is the start page.</div>
     {placeholder?.message && <p className="text-sm" data-testid="placeholder-message">{placeholder.message}</p>}
-    <details>
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Upload with SFTP</summary>
-      <div className="mt-2 text-muted-foreground">To this server as <code translate="no" data-testid="sftp-username">{job.username}</code>, with an SSH key you add under {job.result?.account_id ? <Link to="/websites/sites/$accountId/files" params={{ accountId: job.result.account_id }} hash="sftp-access" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="sftp-access-link">SFTP access on the Files tab</Link> : "SFTP access on the website's Files tab"}.</div>
-    </details>
+    <Disclosure label="Upload with SFTP">
+      <div>To this server as <code translate="no" data-testid="sftp-username">{job.username}</code>, with an SSH key you add under {job.result?.account_id ? <Link to="/websites/sites/$accountId/files" params={{ accountId: job.result.account_id }} hash="sftp-access" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="sftp-access-link">SFTP access on the Files tab</Link> : "SFTP access on the website's Files tab"}.</div>
+    </Disclosure>
   </div>;
 }
 
@@ -696,6 +672,9 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   const [problem, setProblem] = useState<Problem>();
   const [loading, setLoading] = useState(!badId);
   const [loadedAt, setLoadedAt] = useState<Date>();
+  // The admin's username the form sent, to say it once the website is ready.
+  // Only this tab's kept entries have it, and they are forgotten then.
+  const [signIn, setSignIn] = useState<{ jobId: string; user: string }>();
   const { attempt, retry, settle } = useRetry();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -714,7 +693,11 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         if (!live) return;
         setJob(next); setProblem(undefined); setLoadedAt(new Date()); setLoading(false); settle();
         if (next.state === "running") timer = window.setTimeout(() => void poll(), 2000);
-        else if (next.state === "succeeded") forgetDraft();
+        else if (next.state === "succeeded") {
+          const user = loadDraft(jobId)?.admin_user;
+          if (user) setSignIn({ jobId, user });
+          forgetDraft();
+        }
       } catch (error) {
         if (!live) return;
         const what = "The setup progress could not be loaded.";
@@ -746,25 +729,25 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   };
   const heading = (children: ReactNode) => <h2 id="job-heading" ref={headingRef} tabIndex={-1} className="break-words outline-none">{children}</h2>;
 
-  if (view === "loading") return <div className="flex w-full max-w-2xl flex-col gap-4" role="status" aria-label="Loading the setup progress">
+  if (view === "loading") return <div className={column} role="status" aria-label="Loading the setup progress">
     <Skeleton className="h-36 w-full" /><Skeleton className="h-52 w-full" /><span className="sr-only">Loading the setup progress</span>
   </div>;
 
   if (!job) {
     const shown = badId ? notFound : problem ?? notFound;
-    return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6`} data-testid="job-problem">
-      <div className="flex items-start gap-3">
-        <CircleAlert className="mt-1 size-5 shrink-0 text-destructive" aria-hidden="true" />
-        <div className="flex min-w-0 flex-col gap-2">
-          {heading(shown.what)}
+    return <section className={column} data-testid="job-problem">
+      <Alert variant="destructive">
+        <CircleAlert aria-hidden="true" />
+        <AlertTitle className="text-base">{heading(shown.what)}</AlertTitle>
+        <AlertDescription className="flex flex-col gap-3">
           <Explanation problem={shown} />
           <TechnicalDetails>{shown.technical}</TechnicalDetails>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {!badId && <RetryButton size="lg" onRetry={retry} />}
-        {makes ? <Link to="/websites/new" className={linkButton("default", "lg")}>New website</Link> : <Link to="/websites" className={linkButton("default", "lg")}>Go to Websites</Link>}
-      </div>
+          <div className="flex flex-wrap gap-2">
+            {!badId && <RetryButton size="default" onRetry={retry} />}
+            {makes ? <Link to="/websites/new" className={linkButton("default")}>New website</Link> : <Link to="/websites" className={linkButton("default")}>Go to Websites</Link>}
+          </div>
+        </AlertDescription>
+      </Alert>
     </section>;
   }
 
@@ -785,19 +768,16 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   // A reseller's website is ready once it is on its list, a moment after the
   // last step.
   const handingOver = reseller && done === total ? "Putting the website on your list…" : "";
-  if (job.state === "running") return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6`} data-testid="job-running">
+  if (job.state === "running") return <section className={`${panel} ${column} gap-6`} data-testid="job-running">
     <div className="flex flex-col gap-1">
-      {heading(<>Creating {job.domain}</>)}
-      <p className="text-sm">This takes a few minutes. You can leave; it keeps running.</p>
+      {heading(<>Creating <bdi translate="no">{job.domain}</bdi></>)}
+      <p className="text-sm">This takes a few minutes. You can leave this page; the setup goes on.</p>
+      <p className="text-sm text-foreground tabular-nums" data-testid="job-progress">{done} of {total} steps done</p>
     </div>
-    <Progress value={done} max={total} getAriaValueText={() => `${done} of ${total} steps done`} data-testid="job-progress">
-      <ProgressLabel>Setup progress</ProgressLabel>
-      <ProgressValue>{() => `${done} of ${total} steps done`}</ProgressValue>
-    </Progress>
     {handingOver && <p className="text-sm text-foreground" data-testid="job-handing-over">{handingOver}</p>}
     {readProblem}
     <StepList steps={job.steps} ended={false} />
-    <JobFacts job={job} />
+    <div className="border-t border-border pt-4"><JobFacts job={job} /></div>
     {/* Announces each new step once; the visible list carries the same text. */}
     <div role="status" className="sr-only">{running >= 0 ? `Step ${running + 1} of ${total}: ${job.steps[running].title}.` : handingOver}</div>
   </section>;
@@ -814,7 +794,11 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     // admin only when nobody got it.
     const whose = reseller && job.for ? whoseNow(job.for) : undefined;
     const mayGive = Boolean(whose?.give && result.account_id) && !viewer.session?.view_as;
-    return <section className={`${panel} flex w-full max-w-2xl flex-col gap-5`} data-testid="job-succeeded" data-kind={job.kind}>
+    // The one main button: the next thing to do. Without HTTPS the domain does
+    // not point here yet, so the new website's own links do not open.
+    const lead = customer || mayGive ? "" : !secure || !result.account_id ? "manage" : php ? "files" : "admin";
+    const signsInAs = !php && signIn?.jobId === job.id ? signIn.user : "";
+    return <section className={`${panel} ${column}`} data-testid="job-succeeded" data-kind={job.kind}>
       <div className="flex items-start gap-3">
         <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />
         <div className="flex min-w-0 flex-col gap-1">
@@ -824,6 +808,11 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           {reasonDetail && <TechnicalDetails className="mt-1">{reasonDetail}</TechnicalDetails>}
         </div>
       </div>
+      {!php && <p className="text-sm wrap-anywhere text-foreground" data-testid="job-sign-in">{signsInAs
+        ? <>Sign in as <bdi translate="no" className="font-semibold">{signsInAs}</bdi> with the password you chose.</>
+        : "Sign in with the username and password you chose."}</p>}
+      {/* With HTTPS working, the domain already points here. */}
+      {!secure && <PointNewDomain domain={job.domain} accountId={result.account_id} />}
       {customer && result.account_id && <Alert variant="info" data-testid="continue-new-customer-note">
         <UserRoundPlus aria-hidden="true" />
         <AlertTitle className="wrap-anywhere">Next: <bdi translate="no">{customer}</bdi>'s login</AlertTitle>
@@ -846,26 +835,26 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         <AlertDescription className="wrap-anywhere">{job.for.why}</AlertDescription>
       </Alert>}
       <div className="flex flex-wrap gap-2">
-        {result.account_id
-          ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton(customer || mayGive ? "outline" : "default")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
-          : <Link to="/websites" className={linkButton("default")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
+        {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton(lead === "admin" ? "default" : "outline")} data-testid="open-admin">
+          {app ? "Open admin" : "WordPress admin"}<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
+        </a>}
+        {php && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} search={{ path: "public_html" }} className={linkButton(lead === "files" ? "default" : "outline")} data-testid="open-files">Upload files</Link>}
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
           {app ? "Open" : "Open website"}<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>
-        {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-admin">
-          {app ? "Open admin" : "WordPress admin"}<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
-        </a>}
-        {php && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} search={{ path: "public_html" }} className={linkButton("outline")} data-testid="open-files">Upload files</Link>}
+        {result.account_id
+          ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton(lead === "manage" ? "default" : "outline")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
+          : <Link to="/websites" className={linkButton(lead === "manage" ? "default" : "outline")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
         {/* The other end of New customer: a login for the website just made. */}
-        {canGiveLogin && !customer && result.account_id && <Link to="/customers" search={newCustomerSearch({ website: result.account_id })} className={linkButton("outline")} data-testid="give-customer-login">
+        {canGiveLogin && !customer && result.account_id && <Link to="/customers" search={newCustomerSearch({ website: result.account_id })} className={linkButton("ghost")} data-testid="give-customer-login">
           <UserRoundPlus data-icon="inline-start" aria-hidden="true" />Give a customer a login to it
         </Link>}
       </div>
-      <JobFacts job={job} result={result} />
-      {php && <UploadFiles job={job} />}
-      {app && <p className="text-sm" data-testid="app-after">{app.name} is updated from its own admin pages; the panel does not update it.{app.id === "nextcloud" && <> People’s files are kept in <code translate="no">nextcloud-data</code> in this website’s home folder, and the website’s backups include them.</>}</p>}
-      {/* With HTTPS working, the domain already points here. */}
-      {!secure && <PointNewDomain domain={job.domain} accountId={result.account_id} />}
+      <div className="flex flex-col gap-4 border-t border-border pt-4">
+        <JobFacts job={job} result={result} />
+        {php && <UploadFiles job={job} />}
+        {app && <p className="text-sm" data-testid="app-after">The panel does not update {app.name}: use its own admin pages.{app.id === "nextcloud" && <> People’s files are in <code translate="no">nextcloud-data</code> in the website’s home folder; backups include them.</>}</p>}
+      </div>
     </section>;
   }
 
@@ -875,29 +864,31 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   // A website that was made and is on nobody's list is not made again: its
   // domain is in use now.
   const again = makes && job.for?.given !== "nobody";
-  return <section className={`${panel} flex w-full max-w-2xl flex-col gap-6 border-destructive/40`} data-testid="job-failed">
-    <div className="flex items-start gap-3">
-      <CircleX className="size-6 shrink-0 translate-y-0.5 text-destructive" aria-hidden="true" />
-      <div className="flex min-w-0 flex-col gap-2">
-        {heading(error.what || "The website was not created.")}
+  return <section className={column} data-testid="job-failed">
+    <Alert variant="destructive">
+      <CircleX aria-hidden="true" />
+      <AlertTitle className="text-base">{heading(error.what || "The website was not created.")}</AlertTitle>
+      <AlertDescription className="flex min-w-0 flex-col gap-3">
         <Explanation problem={error} />
-      </div>
-    </div>
-    {undone && <p className="text-sm">Steps marked Undone were removed again.</p>}
+        {undone && <div>Steps marked Undone were removed again.</div>}
+        <TechnicalDetails>
+          <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+            {error.step && <><dt>Step</dt><dd>{error.step}</dd></>}
+            <dt>Job</dt><dd>{job.id}</dd>
+            {error.technical && <><dt>Detail</dt><dd className="whitespace-pre-wrap">{error.technical}</dd></>}
+          </dl>
+        </TechnicalDetails>
+        {!again && <Link to="/websites" className={`${linkButton("outline")} w-fit`} data-testid="go-to-websites">Go to Websites</Link>}
+        {again && <div className="flex flex-wrap items-center gap-3">
+          <Link to="/websites/new" search={forCustomerSearch(customer)} onClick={keepEntries} className={linkButton("default")} data-testid="back-to-form"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />Back to the form</Link>
+          <span>Your entries are kept, except the password.</span>
+        </div>}
+      </AlertDescription>
+    </Alert>
     {readProblem}
-    <StepList steps={job.steps} ended />
-    <JobFacts job={job} />
-    <TechnicalDetails>
-      <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
-        {error.step && <><dt>Step</dt><dd>{error.step}</dd></>}
-        <dt>Job</dt><dd>{job.id}</dd>
-        {error.technical && <><dt>Detail</dt><dd className="whitespace-pre-wrap">{error.technical}</dd></>}
-      </dl>
-    </TechnicalDetails>
-    {!again && <Link to="/websites" className={`${linkButton("outline", "lg")} w-fit`} data-testid="go-to-websites">Go to Websites</Link>}
-    {again && <div className="flex flex-wrap items-center gap-3">
-      <Link to="/websites/new" search={forCustomerSearch(customer)} onClick={keepEntries} className={linkButton("default", "lg")} data-testid="back-to-form"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />Back to the form</Link>
-      <p className="text-sm">Your entries are kept, except the password.</p>
-    </div>}
+    <div className={`${panel} flex flex-col gap-4`}>
+      <StepList steps={job.steps} ended />
+      <div className="border-t border-border pt-4"><JobFacts job={job} /></div>
+    </div>
   </section>;
 }

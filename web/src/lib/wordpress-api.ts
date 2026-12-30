@@ -178,6 +178,24 @@ function checkQuotaMiB(value: string): string | undefined {
     return `Enter a whole number from ${defaultQuotaMiB} to ${maxQuotaMiB} MB, or leave it blank for ${defaultQuotaMiB} MB.`;
 }
 
+// New website takes the disk limit in GB, as people say it; the request keeps
+// its whole MiB and its bounds. "1,5" is one and a half, as much of the world
+// writes it; three digits after the mark would be a thousands mark, so two at most.
+const diskGBPattern = /^\d{1,7}(?:[.,]\d{1,2})?$/;
+const miBOfGB = (value: string) => Math.round(Number(value.replace(",", ".")) * 1024);
+// The MiB to ask for, or the text as it was when it is not a number, so that
+// quota_mib's check still refuses it.
+export const diskMiB = (value: string): string => (diskGBPattern.test(value) ? String(miBOfGB(value)) : value);
+// Rounded up, so that the number shown is one the check takes.
+export const diskGB = (mib: number): string => String(Math.ceil((mib * 100) / 1024) / 100);
+export function checkDiskGB(value: string, leastMiB = defaultQuotaMiB, app?: string): string | undefined {
+  if (value === "") return undefined;
+  const mib = diskGBPattern.test(value) ? miBOfGB(value) : 0;
+  if (app && mib > 0 && mib < leastMiB) return `${app} needs at least ${diskGB(leastMiB)} GB.`;
+  if (mib < leastMiB || mib > maxQuotaMiB) return `Enter a size from ${diskGB(leastMiB)} to ${diskGB(maxQuotaMiB)} GB, or leave it empty.`;
+  return undefined;
+}
+
 export const fieldChecks: Record<WordPressField, (value: string) => string | undefined> = {
   domain: checkDomain,
   title: checkTitle,

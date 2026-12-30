@@ -693,3 +693,13 @@ test("the app list is checked, and each app has its own disk floor, PHP versions
   for (const bad of [{ apps: [] }, { apps: [{ ...entry, id: "../x" }] }, { apps: [{ ...entry, php_versions: [] }] }, { apps: [{ ...entry, min_disk_mib: 0 }] }])
     assert.equal(api.parseApps(bad), undefined, JSON.stringify(bad));
 });
+
+test("New website takes the disk limit in GB and asks for whole MB within the same bounds", () => {
+  assert.deepEqual(["", "1", "1.5", "1,5", "2.1", "1024"].map(api.diskMiB), ["", "1024", "1536", "1536", "2150", "1048576"]);
+  for (const value of ["", "1", "1.5", "2.25", "1024"]) assert.equal(api.checkDiskGB(value), undefined, value);
+  for (const value of ["0", "0.5", "1025", "-1", "1e3", "2,048", "abc", " 2"]) assert.match(api.checkDiskGB(value), /from 1 to 1024 GB/, value);
+  assert.equal(api.diskGB(1536), "1.5");
+  assert.equal(api.checkDiskGB("2", 4096, "Nextcloud"), "Nextcloud needs at least 4 GB.");
+  // A minimum that is not a round number of GB is shown rounded up, and the number shown is taken.
+  assert.equal(api.checkDiskGB(api.diskGB(1100), 1100, "Nextcloud"), undefined);
+});

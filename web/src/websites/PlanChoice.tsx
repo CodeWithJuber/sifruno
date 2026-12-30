@@ -51,7 +51,7 @@ export function OwnPlanChoice({ control, plans, value, onChange, children }: { c
   const picked = plans.find((p) => p.id === value);
   return <Field data-invalid={control["aria-invalid"] === "true" ? true : undefined}>
     <FieldLabel htmlFor={control.id}>Plan</FieldLabel>
-    <FieldDescription className="text-start" id={`${control.id}-hint`}>{picked ? planSummary(picked.limits) : "The website gets the limits of the plan you choose."}</FieldDescription>
+    {picked && <FieldDescription className="text-start" id={`${control.id}-hint`}>{planSummary(picked.limits)}</FieldDescription>}
     <NativeSelect {...control} className="max-w-full" required value={picked ? value : ""} onChange={(event) => onChange(event.target.value)} data-testid="own-plan-choice">
       {(plans.length !== 1 || !picked) && <NativeSelectOption value="">Choose a plan</NativeSelectOption>}
       {plans.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>)}

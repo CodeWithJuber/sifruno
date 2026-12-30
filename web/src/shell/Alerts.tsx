@@ -58,7 +58,7 @@ function NeedsAttention({ state }: { state: AlertsState }) {
   const now = new Date();
   const fine = state.findings.length === 0;
   return <SettingRow title="Right now" testId="alerts-now" state={<span className="flex min-w-0 items-start gap-2 text-foreground" data-testid={fine ? "alerts-fine" : "alerts-summary"}>
-    {fine ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />}
+    {fine ? <CircleCheck className={`mt-0.5 size-4 shrink-0 ${state.checked_at ? "text-success" : "text-muted-foreground"}`} aria-hidden="true" /> : <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />}
     <span className="min-w-0">{statusLine(state, now)}</span>
   </span>} below={!fine && <ul role="list" className="flex flex-col divide-y divide-border border-t border-border" data-testid="alerts-findings">
     {state.findings.map((f) => <li key={f.key} className="flex min-w-0 flex-col gap-1 py-3 last:pb-0" data-testid="alerts-finding" data-kind={f.kind} data-tone={findingTone(f)}>
@@ -211,7 +211,7 @@ export function AlertsSettings() {
             <Input ref={input} id={`${ids}-webhook`} type="url" inputMode="url" autoComplete="off" spellCheck={false} dir="ltr" value={typed} disabled={Boolean(change.busy)}
               placeholder="https://" aria-invalid={fieldWhy ? true : undefined}
               aria-describedby={[`${ids}-webhook-hint`, fieldWhy ? `${ids}-webhook-error` : ""].filter(Boolean).join(" ")}
-              onChange={(event) => setTyped(event.target.value)} onBlur={() => { if (typed) setShown(true); }} data-testid="alerts-webhook-input" />
+              onChange={(event) => { if (!data.webhook_set && !typed.trim() && event.target.value.trim()) setEnabled(true); setTyped(event.target.value); }} onBlur={() => { if (typed) setShown(true); }} data-testid="alerts-webhook-input" />
             <FieldDescription id={`${ids}-webhook-hint`}>Starts with https://. It is not shown again once saved.</FieldDescription>
             {fieldWhy && <FieldError id={`${ids}-webhook-error`} data-testid="alerts-webhook-error"><span className="sr-only">Error: </span>{fieldWhy}</FieldError>}
             {mode === "replace" && <Button type="button" variant="ghost" size="sm" className="w-fit" disabled={Boolean(change.busy)} onClick={() => { setMode("keep"); setTyped(""); setServerWhy(undefined); }} data-testid="alerts-cancel-replace">Keep the saved address</Button>}
@@ -244,7 +244,7 @@ export function AlertsSettings() {
         {canTest && data.webhook_set && <Button type="button" variant="ghost" disabled={Boolean(change.busy)} focusableWhenDisabled onClick={test} data-testid="alerts-test">
           {change.busy === "test" ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <Send className="rtl:-scale-x-100" aria-hidden="true" />}{change.busy === "test" ? "Sending…" : "Send a test"}
         </Button>}
-        {canSave && open !== "webhook" && <Button ref={focus.button} type="button" variant="outline" onClick={begin} data-testid="change-alerts-webhook">{data.webhook_set ? "Change" : "Turn on"}<span className="sr-only"> webhook alerts</span></Button>}
+        {canSave && open !== "webhook" && <Button ref={focus.button} type="button" variant="outline" onClick={begin} data-testid="change-alerts-webhook">{data.webhook_set ? "Change" : "Set up"}<span className="sr-only"> webhook alerts</span></Button>}
       </SettingRow>
       {canSave && <EmailAlerts onSaved={retry} open={open === "webhook" ? undefined : open} onOpen={setOpen} />}
     </SettingRows>}

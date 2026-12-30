@@ -38,7 +38,7 @@ function Record({ record: r, domain }: { record: EmailRecord; domain: string }) 
       <dt className="text-muted-foreground">Name</dt>
       <dd className="min-w-0"><CopyValue value={host} label={`name of the ${r.type} record`} testId="record-host" /></dd>
       <dt className="text-muted-foreground">Value</dt>
-      <dd className="min-w-0"><CopyValue value={r.value} label={`value of the ${r.type} record`} testId="record-value" /></dd>
+      <dd className="min-w-0"><CopyValue value={r.value} label={`value of the ${r.type} record`} testId="record-value" />{r.type === "MX" && <span className="block text-xs text-muted-foreground">The priority, then the mail server. Some DNS hosts have a field for each.</span>}</dd>
       {r.current.length > 0 && r.state !== "ok" && <div className="contents" data-testid="record-current">
         <dt className="text-muted-foreground">Now</dt>
         <dd className="min-w-0">{r.current.map((v) => <code key={v} dir="ltr" translate="no" className="block font-mono wrap-anywhere">{v}</code>)}</dd>

@@ -111,7 +111,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                {signIn && <a href={signIn} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "ghost", size: "sm", className: "max-sm:hidden" })} data-testid="open-webmail-mailbox">Webmail<span className="sr-only"> for {full} (opens in a new tab)</span></a>}
+                {signIn && <a href={signIn} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "ghost", size: "sm" })} data-testid="open-webmail-mailbox">Webmail<span className="sr-only"> for {full} (opens in a new tab)</span></a>}
                 {canChange && <RowMenu label={`Actions for ${full}`} disabled={busy} testId="mailbox-actions">
                   {allows("mailboxes/password") && <RowItem testId="open-password" onClick={() => show({ kind: "password", mailbox: m })}>New password</RowItem>}
                   {allows("mailboxes/quota") && <RowItem testId="open-size" onClick={() => show({ kind: "quota", mailbox: m })}>Change size</RowItem>}

@@ -73,11 +73,13 @@ export function serviceReading(status: ServiceItem["status"], hosting: boolean):
 // Server health's first line, and what under it needs a look: the meters and
 // the uptime that are not fine, and the hosting services that do not run.
 // A reading that is missing is not a problem to act on, but then the line
-// does not say the server is fine either.
+// does not say the server is fine either: a service whose state is unknown,
+// a list without the usual services, or one the server cut short
+// (everyService false).
 export interface Look { key: string; tone: "warning" | "danger"; text: string; to?: string }
 export interface Verdict { tone: Tone; title: string; looks: Look[] }
 
-export function verdict(figures: readonly { label: string; value: string; tone?: Tone; word: string; to?: string }[], hosting: readonly HostingService[] | undefined): Verdict {
+export function verdict(figures: readonly { label: string; value: string; tone?: Tone; word: string; to?: string }[], hosting: readonly HostingService[] | undefined, everyService = true): Verdict {
   const looks: Look[] = [];
   for (const { item, title } of hosting ?? []) {
     const state = serviceReading(item.status, true);
@@ -88,6 +90,6 @@ export function verdict(figures: readonly { label: string; value: string; tone?:
   }
   looks.sort((a, b) => Number(b.tone === "danger") - Number(a.tone === "danger"));
   if (looks.length) return { tone: looks[0].tone, title: looks.length === 1 ? "1 thing needs a look." : `${looks.length} things need a look.`, looks };
-  const unread = !hosting || figures.some((f) => f.tone === "neutral");
+  const unread = !hosting?.length || !everyService || hosting.some(({ item }) => serviceReading(item.status, true).tone === "neutral") || figures.some((f) => f.tone === "neutral");
   return unread ? { tone: "neutral", title: "Nothing needs a look in what could be read.", looks } : { tone: "success", title: "This server is fine.", looks };
 }

@@ -257,13 +257,14 @@ function serverText(v: unknown, limit: number): string {
   return typeof v === "string" ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
 }
 
-export function explain(status: number, code: string, detail: string): { why: string; next: string } {
+export function explain(status: number, code: string, detail: string, operation?: Operation): { why: string; next: string } {
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return code === "customer_not_allowed" || code === "token_not_allowed"
       ? { why: "Only an admin of this server can see and change outgoing email.", next: "Sign in as an admin." }
       : { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
-    case 404: return { why: detail || "The link does not work any more.", next: "Close this, then make a new link from their row." };
+    case 404: if (operation && operation !== "link") return { why: "This panel has no such setting.", next: "Reload the page. If it stays, the panel's page and its program are of different versions: restart Sifruno on the server." };
+      return { why: detail || "The link does not work any more.", next: "Close this, then make a new link from their row." };
     case 409: return { why: "Someone saved these settings after this page loaded them, so nothing was changed.", next: "Load what is saved now, check it, then make your change again." };
     case 413: case 422: return { why: detail || "The server did not accept the request.", next: "Correct it, then try again." };
     case 429: return { why: "Too many requests in a short time.", next: "Wait a minute, then try again." };
@@ -305,7 +306,7 @@ async function request<T>(operation: Operation, parse: (v: unknown) => T | undef
       const problem = object(value) ? value : {};
       const code = typeof problem.error === "string" && /^[a-z_]+$/.test(problem.error) ? problem.error : "";
       const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? problem.errors[0] : {};
-      const { why, next } = explain(response.status, code, serverText(problem.detail, 900));
+      const { why, next } = explain(response.status, code, serverText(problem.detail, 900), operation);
       const location = serverText(first.location, 40);
       const technical = serverText(first.message, 600);
       throw new OutmailError(response.status, whatFailed[operation], why, next,

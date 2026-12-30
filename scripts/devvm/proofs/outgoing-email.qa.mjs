@@ -274,7 +274,7 @@ try {
   await shot("1440-test-refused", 1440);
   await openForm("recipients");
   await page.getByTestId("email-recipients").fill(recipient);
-  await page.getByTestId("email-enabled").click();
+  await page.getByTestId("email-enabled").setChecked(true);
   await page.getByTestId("email-recipients-save").click();
   await page.getByTestId("email-sending").filter({ hasText: "On, to" }).waitFor();
   check("who gets alerts is saved", true);

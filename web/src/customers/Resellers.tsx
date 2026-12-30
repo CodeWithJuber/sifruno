@@ -11,7 +11,7 @@ import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@/components/ui/input";
 import { maxResellerCustomers, maxWebsites, resellerFieldFor } from "@/lib/customers-api";
 import type { CustomerLogin, ResellerGrant } from "@/lib/customers-api";
-import { getPlans, planDraft, planFailed } from "@/lib/plans-api";
+import { getPlans, planFailed, planSummary } from "@/lib/plans-api";
 import type { Plan, PlanList } from "@/lib/plans-api";
 import { aboutResellers, atItsNumber, checkCustomers, checkWebsitesNumber, choosePlan, endWords, limitHint, resellerStays, websitesHint, websitesTyped } from "@/lib/resellers";
 import { useRead } from "@/websites/state";
@@ -106,12 +106,6 @@ export function ResellerForm({ login, under, capacity, save, onDone, onCancel }:
   </form>;
 }
 
-// A plan in one line, in the units its own page uses.
-function shortLimits(plan: Plan): string {
-  const limits = planDraft(plan.name, plan.limits);
-  return `${limits.disk} GB disk · ${limits.memory} GB memory · ${limits.cpu} CPU`;
-}
-
 // The plans a reseller may put a website it makes on. Without one on the
 // server there is nothing to choose, and one is made first.
 function PlansPicker({ ref, plans, problem, retry, picked, error, onChange }: {
@@ -136,7 +130,7 @@ function PlansPicker({ ref, plans, problem, retry, picked, error, onChange }: {
           onCheckedChange={(checked) => onChange(checked ? [...picked, plan.id] : picked.filter((id) => id !== plan.id))} />
         <span className="flex min-w-0 flex-col">
           <bdi className="wrap-anywhere" translate="no">{plan.name}</bdi>
-          <span className="text-xs text-muted-foreground tabular-nums">{shortLimits(plan)}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{planSummary(plan.limits)}</span>
         </span>
       </label>)}
     </div>}

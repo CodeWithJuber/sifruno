@@ -87,7 +87,7 @@ function Explaining({ only }: { only?: string }) {
     <SettingRows>
       {page.sections.filter((section) => !only || section.id === only).map((section) => <section key={section.id} id={section.id} aria-labelledby={`${section.id}-heading`} className="flex scroll-mt-20 flex-col gap-2 py-4" data-testid={section.id}>
         <h2 id={`${section.id}-heading`} className="text-sm font-medium">{section.heading}</h2>
-        <Disclosure label="Show" open={linkedTo(section.id)} bodyClassName="gap-3 text-foreground">
+        <Disclosure label={<>Show<span className="sr-only"> {section.heading}</span></>} open={linkedTo(section.id)} bodyClassName="gap-3 text-foreground">
           {section.blocks.map((block, i) => <Block key={i} block={block} contact={contact} />)}
         </Disclosure>
       </section>)}

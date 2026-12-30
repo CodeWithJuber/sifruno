@@ -304,10 +304,13 @@ export const hasDkim = (email: Pick<WebsiteEmail, "records">) => email.records.s
 export function dnsSummary(email: Pick<WebsiteEmail, "records" | "dns">): { tone: "success" | "warning" | "neutral"; words: string; action?: string } {
   if (email.dns.state === "elsewhere") return { tone: "neutral", words: "Its DNS is hosted elsewhere, so the records are not checked", action: "Show the records" };
   if (email.dns.state === "unread") return { tone: "neutral", words: "The DNS records could not be checked just now", action: "Show the records" };
-  const total = email.records.length, wrong = email.records.filter((r) => r.state !== "ok");
+  const total = email.records.length, wrong = email.records.filter((r) => r.state === "missing" || r.state === "different");
   if (wrong.length > 0) return { tone: "warning", words: `${wrong.length} of ${total} DNS records ${wrong.length === 1 ? "is" : "are"} ${wrong.every((r) => r.state === "missing") ? "missing" : "not right"}`, action: "Show what to fix" };
   // The signing key, and so its record, comes a little after email is on.
   if (!hasDkim(email)) return { tone: "neutral", words: "One DNS record is still being made", action: "Show the records" };
+  // A record that is kept at another service stays as it is.
+  const elsewhere = email.records.filter((r) => r.state === "unknown").length;
+  if (elsewhere > 0) return { tone: "neutral", words: `${total - elsewhere} of ${total} DNS records are right, and ${elsewhere} ${elsewhere === 1 ? "is" : "are"} kept elsewhere`, action: "Show the records" };
   return { tone: "success", words: `All ${total} DNS records are right in this server's zone` };
 }
 

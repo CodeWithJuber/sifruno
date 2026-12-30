@@ -102,10 +102,10 @@ function WebsiteRow({ site, usage }: { site: CustomerSite; usage?: CustomerUsage
 }
 
 // Home shows at most this many websites, the ones with a problem first, then
-// the way to all of them.
+// the way to all of them. The one its tools are shown for is always among them.
 const listLimit = 5;
-function Websites({ sites, usage }: { sites: CustomerSite[]; usage: CustomerUsage[] }) {
-  const listed = sites.slice(0, listLimit);
+function Websites({ sites, usage, picked }: { sites: CustomerSite[]; usage: CustomerUsage[]; picked?: string }) {
+  const listed = sites.filter((site, index) => index < listLimit || site.id === picked);
   return <section className="flex min-w-0 flex-col gap-3" aria-labelledby="customer-websites-heading" data-testid="customer-websites">
     <h2 id="customer-websites-heading">{sites.length > 1 ? "Your websites" : "Your website"}</h2>
     <ul role="list" className={`${panel} min-w-0 divide-y divide-border`}>
@@ -182,7 +182,7 @@ export function CustomerHome() {
       {makes && <EmptyContent><Link to="/websites/new" className={buttonVariants({ variant: "default" })} data-testid="customer-new-website">New website</Link></EmptyContent>}
     </Empty>}
     {home.attention.length > 0 && <AttentionList items={home.attention} lead={lead} />}
-    {home.sites.length > 0 && <Websites sites={home.sites} usage={home.usage} />}
+    {home.sites.length > 0 && <Websites sites={home.sites} usage={home.usage} picked={picked} />}
     {working && <Tools sites={home.sites} site={working} onPick={pick} />}
     <Help text={home.help} />
   </div>;

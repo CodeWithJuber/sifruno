@@ -47,8 +47,7 @@ export function GetStarted({ setup, primaryFromSetup, onHide }: { setup: HomeMod
     // A done step is one short line; the ones left say where they stand.
     if (step.state === "done") return <li key={step.id} className="flex items-center gap-3 px-4 py-1 text-sm text-muted-foreground md:px-6" data-testid={`get-started-${step.id}`} data-state={step.state}>
       <StateIcon state={step.state} />
-      <span className="min-w-0 wrap-anywhere"><span className="sr-only">{stateWords.done}: </span>{step.title}</span>
-      <span className="sr-only" data-testid={`get-started-${step.id}-status`}>{step.status}</span>
+      <span className="min-w-0 wrap-anywhere"><span className="sr-only">{stateWords.done}: </span>{step.title}<span className="text-xs" data-testid={`get-started-${step.id}-status`}> · {step.status}</span></span>
     </li>;
     const howId = `${baseId}-${step.id}-how`;
     const howOpen = openHow === step.id;

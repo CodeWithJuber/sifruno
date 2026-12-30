@@ -132,6 +132,7 @@ function PeopleList({ people, admin, busy, onOpen, onTurnOn }: { people: readonl
               ? <span className="sr-only" data-testid="person-state">{state.label}</span>
               : <Badge variant={tones[state.tone]} data-testid="person-state">{state.label}</Badge>}
           </div>
+          {busy === u && <div role="status" className="text-xs text-muted-foreground">Turning on sign-in…</div>}
           {person.disabled ? !admin && <div className="text-xs text-muted-foreground">Your host turned this off. Ask them to turn it on again.</div>
             : person.setup === "pending" && person.setup_expires_at && <div className="text-xs text-muted-foreground tabular-nums">Their link works until <time dateTime={person.setup_expires_at}>{formatDateTime(person.setup_expires_at)}</time></div>}
         </div>

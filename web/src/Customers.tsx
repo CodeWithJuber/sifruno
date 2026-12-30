@@ -277,10 +277,11 @@ const leftForSubmit = (event: FocusEvent<HTMLInputElement>) => {
 
 // The name and contact email the admin keeps for a login: both optional and
 // for the admin's records. The customer never sees them, and the panel writes
-// to the address only when the admin emails a setup link. Each is checked when it is left and on submit. New customer and
-// Edit name and email share them.
-function ProfileFields({ id, profile, errors, onChange, onErrors, nameRef, emailRef }: {
-  id: string; profile: Profile; errors: ProfileErrors;
+// to the address only when the admin emails a setup link. Each is checked
+// when it is left and on submit. New customer and Edit name and email share
+// them. mine: a reseller's own customer, whom the host sees too.
+function ProfileFields({ id, mine, profile, errors, onChange, onErrors, nameRef, emailRef }: {
+  id: string; mine: boolean; profile: Profile; errors: ProfileErrors;
   onChange: (next: Profile) => void; onErrors: (next: ProfileErrors) => void;
   nameRef: RefObject<HTMLInputElement | null>; emailRef: RefObject<HTMLInputElement | null>;
 }) {
@@ -296,9 +297,10 @@ function ProfileFields({ id, profile, errors, onChange, onErrors, nameRef, email
     </Field>
     <Field data-invalid={errors.email ? true : undefined}>
       <FieldLabel htmlFor={`${id}-email`}>Contact email (optional)</FieldLabel>
+      <FieldDescription id={`${id}-email-hint`} className="text-start">{mine ? "For your records. Your host can see it; your customer cannot." : "For your records. The panel writes to it only when you email a setup link."}</FieldDescription>
       {/* type="text": an email field would change an address with a non-Latin domain before it is saved. */}
       <Input id={`${id}-email`} name="email" type="text" inputMode="email" ref={emailRef} value={profile.email} autoComplete="off" autoCapitalize="none" spellCheck={false} translate="no"
-        aria-invalid={errors.email ? true : undefined} aria-describedby={errors.email ? `${id}-email-error` : undefined}
+        aria-invalid={errors.email ? true : undefined} aria-describedby={errors.email ? `${id}-email-hint ${id}-email-error` : `${id}-email-hint`}
         onBlur={(event) => { if (!leftForSubmit(event)) onErrors({ ...errors, email: checkEmail(profile.email) }); }}
         onChange={(event) => { const email = event.target.value; onChange({ ...profile, email }); if (errors.email) onErrors({ ...errors, email: checkEmail(email) }); }} data-testid="customer-email" />
       {errors.email && <FieldError id={`${id}-email-error`} data-testid="customer-email-error">{errors.email}</FieldError>}
@@ -528,10 +530,10 @@ function NewLoginForm({ route, sites, sitesRead, logins, capacity, preset, creat
         aria-invalid={userError ? true : undefined} aria-describedby={userError ? "login-username-hint login-username-error" : "login-username-hint"}
         onBlur={(event) => { if (username && !leftForSubmit(event)) setUserError(checkUser(username)); }}
         onChange={(event) => { const value = event.target.value.toLowerCase(); setUsername(value); if (userError) setUserError(checkUser(value)); }} data-testid="login-username" />
-      <FieldDescription id="login-username-hint" className="text-start">What they type to sign in. 3 to 32 lowercase letters or digits, starting with a letter{mine && ", without a dot"}.</FieldDescription>
+      <FieldDescription id="login-username-hint" className="text-start">What they type to sign in. 3 to 32 lowercase letters, digits, {mine ? "dashes or underscores" : "dots, dashes or underscores"}, starting with a letter.</FieldDescription>
       {userError && <FieldError id="login-username-error" data-testid="login-username-error">{userError}</FieldError>}
     </Field>
-    <ProfileFields id="new-customer" profile={profile} errors={profileErrors} onChange={setProfile} onErrors={setProfileErrors} nameRef={profileName} emailRef={profileEmail} />
+    <ProfileFields id="new-customer" mine={mine} profile={profile} errors={profileErrors} onChange={setProfile} onErrors={setProfileErrors} nameRef={profileName} emailRef={profileEmail} />
     {nothingFree && <Alert variant="info" data-testid="no-free-website">
       <Info aria-hidden="true" />
       <AlertTitle>{sites.length === 0 ? "There is no website to give yet" : "Every website already has a customer"}</AlertTitle>
@@ -696,9 +698,9 @@ function ProfileForm({ login, save, onDone, onCancel }: {
   return <form method="post" noValidate onSubmit={(event) => void submit(event)} className="grid gap-4" data-testid="profile-form">
     <DialogHeader>
       <DialogTitle className="leading-snug wrap-anywhere">Name and email for <bdi translate="no">{login.username}</bdi></DialogTitle>
-      <DialogDescription className="text-start">{mine ? "Your host can see them; the customer cannot." : "The customer does not see them."} An empty field clears it.</DialogDescription>
+      <DialogDescription className="text-start">The customer does not see them. An empty field clears it.</DialogDescription>
     </DialogHeader>
-    <ProfileFields id="edit-customer" profile={profile} errors={errors} onChange={setProfile} onErrors={setErrors} nameRef={nameRef} emailRef={emailRef} />
+    <ProfileFields id="edit-customer" mine={mine} profile={profile} errors={errors} onChange={setProfile} onErrors={setErrors} nameRef={nameRef} emailRef={emailRef} />
     {problem && <ProblemAlert problem={problem} testId="profile-problem" />}
     <DialogFooter>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
@@ -793,9 +795,8 @@ function LoginTable({ rows, sitesRead, busy, readOnly, onViewAs, onTurnOn, onCha
             <th scope="row" className="px-3 py-3 text-start align-top font-medium @max-3xl:min-w-0 @max-3xl:p-0 @max-3xl:pe-12">
               <span className="flex max-w-72 min-w-0 flex-col items-start gap-1 @max-3xl:max-w-none">
                 <bdi className="max-w-full min-w-0 break-words text-foreground" translate="no" data-testid="login-name">{login.username}</bdi>
-                {login.name
-                  ? <bdi className="max-w-full min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground" translate="no" data-testid="login-person">{login.name}</bdi>
-                  : login.email && <bdi className="max-w-full min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground" translate="no" data-testid="login-email">{login.email}</bdi>}
+                {login.name && <bdi className="max-w-full min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground" translate="no" data-testid="login-person">{login.name}</bdi>}
+                {login.email && <bdi className="max-w-full min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground" translate="no" data-testid="login-email">{login.email}</bdi>}
                 {reseller && <span className="text-xs font-normal wrap-anywhere text-muted-foreground" data-testid="login-reseller">{reseller}</span>}
                 {login.people.length > 0 && <span className="text-xs font-normal text-muted-foreground" data-testid="login-people-count">{peopleCount(login.people.length)}</span>}
                 {state.tone !== "ready" && <span className="flex flex-wrap items-center gap-2 font-normal">

@@ -48,7 +48,7 @@ export function useSiteDatabases(accountId: string) {
   return {
     data: read.data, problem: read.problem, loading: read.loading, reload: read.retry, announcement, announcer, ...change, blocked, clearBlocked: () => setBlocked(undefined),
     createDatabase: (suffix: string) => apply("database", "The database was not created.", () => createSiteDatabase(accountId, username, suffix), (name) => `Created the database ${name}.`),
-    createUser: (form: NewDatabaseUser) => apply("user", "The database user was not created.", () => createDatabaseUser(accountId, username, form), (name) => `Created ${name} with full access to ${form.database}.`),
+    createUser: (form: NewDatabaseUser) => apply("user", "The database user was not created.", () => createDatabaseUser(accountId, username, form), (name) => `Created the user ${name}. It can use everything in the database ${form.database}.`),
     changePassword: (user: string, password: string) => apply(`password:${user}`, "The password was not changed.", () => setDatabaseUserPassword(accountId, user, password), () => `Changed the password for ${user}.`),
     remove: (target: DeleteTarget, typed: string) => apply("delete", target.kind === "database" ? "The database was not deleted." : "The database user was not deleted.",
       () => (target.kind === "database" ? deleteSiteDatabase : deleteDatabaseUser)(accountId, target.name, typed),

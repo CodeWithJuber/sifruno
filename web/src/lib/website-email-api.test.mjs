@@ -235,5 +235,8 @@ test("the first line of the page says how the DNS records stand", () => {
   assert.equal(at([record("@", "ok"), record("sifruno._domainkey", "missing")]).words, "1 of 2 DNS records is missing");
   assert.equal(at([record("@", "different"), record("_dmarc", "missing"), signed]).words, "2 of 3 DNS records are not right");
   assert.equal(at([record("@", "ok")]).words, "One DNS record is still being made");
+  // A DMARC record that points at another service is not one to fix.
+  assert.deepEqual(at([record("@", "ok"), record("_dmarc", "unknown"), signed]), { tone: "neutral", words: "2 of 3 DNS records are right, and 1 is kept elsewhere", action: "Show the records" });
+  assert.equal(at([record("@", "missing"), record("_dmarc", "unknown"), signed]).words, "1 of 3 DNS records is missing");
   for (const state of ["elsewhere", "unread"]) assert.equal(at([record("@", "unknown")], state).tone, "neutral", state);
 });

@@ -122,6 +122,20 @@ test("a failure that a later try fixed is not news", () => {
   assert.equal(m.attention[0].action.to, `/websites/move/${move.id}`);
 });
 
+test("Health's one line: what needs a look, or that nothing does", () => {
+  const figure = (label, value, tone, word, to) => ({ label, value, tone, word, to });
+  const service = (id, title, status) => ({ item: { id, status }, title });
+  const calm = [figure("CPU", "23%", undefined, "Normal"), figure("Disk in use", "40%", "success", "Plenty of room")];
+  assert.deepEqual(server.verdict(calm, [service("ssh", "SSH", "running")]), { tone: "success", title: "This server is fine.", looks: [] });
+  // Not "fine" while something could not be read.
+  for (const hosting of [undefined, [], [service("web", "Web server", "unknown")]]) assert.equal(server.verdict(calm, hosting).tone, "neutral");
+  assert.equal(server.verdict(calm, [service("ssh", "SSH", "running")], false).tone, "neutral");
+  assert.equal(server.verdict([figure("CPU", "Unavailable", "neutral", "Not measured")], []).title, "Nothing needs a look in what could be read.");
+  const found = server.verdict([figure("Disk in use", "91%", "warning", "Getting full", "/server/storage")], [service("db", "Databases", "stopped")]);
+  assert.deepEqual([found.tone, found.title, found.looks.map((l) => l.key)], ["danger", "2 things need a look.", ["db", "Disk in use"]]);
+  assert.equal(found.looks[1].to, "/server/storage");
+});
+
 test("a server without a website starts with Get started, unless something is broken", () => {
   const none = { ...ready, websites: ok([]), jobs: ok([]), customers: ok({ items: [], capacity: 50 }), backups: ok(storage({ configured: false, last_drill: null })), server: report(disk(1, 91)) };
   const m = home.homeModel(none);

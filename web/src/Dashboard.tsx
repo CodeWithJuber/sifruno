@@ -300,7 +300,7 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
 // memory chart. second is the second name server, where there is one.
 export function ServerOverview({ report, services, second, range, setRange, query, setQuery, filter, setFilter }: { report?: ServerReport; services?: ServicesReport; second?: ReactNode; range: string; setRange: (v: string) => void; query: string; setQuery: (q: string) => void; filter: string; setFilter: (f: string) => void }) {
   const figures = report ? serverFigures(report) : [];
-  const said = report && verdict(figures, services?.available ? splitServices(services.items).hosting : undefined);
+  const said = report && verdict(figures, services?.available ? splitServices(services.items).hosting : undefined, !services?.truncated);
   return <div className="flex min-w-0 flex-col gap-6">
     {said && <div className="flex min-w-0 flex-col gap-2" data-testid="server-verdict" data-tone={said.tone}>
       <h2 className="flex items-center gap-2"><StatusLight tone={said.tone} label={said.title} /></h2>

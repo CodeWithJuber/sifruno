@@ -29,7 +29,7 @@ import type { Problem } from "@/websites/state";
 const panel = "rounded-lg border border-border bg-card p-4 md:px-6";
 // The columns once the list has room for them; narrower, a row stacks and
 // each limit is named beside its figure.
-const columns = "@3xl:grid @3xl:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_minmax(0,2fr)_2rem] @3xl:items-start @3xl:gap-3";
+const columns = "@3xl:grid @3xl:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_minmax(0,1.5fr)_minmax(0,1.5fr)_2rem] @3xl:items-start @3xl:gap-3";
 
 export function Plans() {
   const { viewer } = useShell();
@@ -65,7 +65,7 @@ export function Plans() {
       </Empty></div>}
       {!none && <div className={`${panel} @container`}>
         <div className={`hidden border-b border-border pb-2 text-xs font-medium text-muted-foreground ${columns}`} aria-hidden="true">
-          <span>Plan</span><span>Disk</span><span>Memory</span><span>CPU</span><span>Processes</span><span>Websites</span>
+          <span>Plan</span><span>Disk</span><span>Memory</span><span>CPU</span><span>Processes</span><span>Disk speed</span><span>Websites</span>
         </div>
         <ul role="list" aria-label="Plans" className="divide-y divide-border">
           {data.plans.map((plan) => <li key={plan.id} className="py-3 first:pt-0 last:pb-0 @3xl:first:pt-3">
@@ -94,7 +94,7 @@ function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: P
   });
   // The same figures, in the same units, as the form takes them.
   const limits = planDraft(plan.name, plan.limits);
-  const figures = [["Disk", `${limits.disk} GB`], ["Memory", `${limits.memory} GB`], ["CPU", limits.cpu], ["Processes", limits.processes]];
+  const figures = [["Disk", `${limits.disk} GB`], ["Memory", `${limits.memory} GB`], ["CPU", limits.cpu], ["Processes", limits.processes], ["Disk speed", `${limits.speed} MB/s, ${Number(limits.operations).toLocaleString()} operations/s`]];
 
   return <section className="flex flex-col gap-3 text-sm" aria-labelledby={`${ids}-name`} data-testid="plan" data-plan={plan.name}>
     <div className={`relative flex flex-col gap-1 ${columns}`}>
@@ -180,6 +180,7 @@ function ApplyPanel({ plan, revision, websites, onRunning, onDone, onClose }: { 
   return <div className="flex flex-col gap-3 border-t border-border pt-3 text-sm" data-testid="apply-plan">
     <h3 id={`${ids}-heading`} className="text-sm font-medium">Apply <bdi>{plan.name}</bdi> to websites</h3>
     <p className="text-muted-foreground">Each website restarts its PHP as it gets the new limits. A disk limit is never set below what a website uses.</p>
+    <p data-testid="apply-limits"><span className="font-medium">The plan:</span> {planSummary(plan.limits)}</p>
     <ul role="list" aria-labelledby={`${ids}-heading`} className="divide-y divide-border">
       {websites.map((w) => {
         const outcome = outcomes[w.account_id];

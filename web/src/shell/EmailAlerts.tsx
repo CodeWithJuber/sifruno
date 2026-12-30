@@ -225,7 +225,8 @@ export function EmailAlerts({ onSaved, open, onOpen }: { onSaved: () => void; op
       {open === "test" && saved?.set && <form ref={testFocus.form} className="flex min-w-0 max-w-xl flex-col gap-3" onSubmit={test} noValidate data-testid="email-test">
         <Field>
           <FieldLabel htmlFor={`${ids}-to`}>Send a test email to</FieldLabel>
-          <Input id={`${ids}-to`} type="email" autoComplete="off" spellCheck={false} dir="ltr" value={testTo} disabled={busy} onChange={(event) => setTo(event.target.value)} data-testid="email-test-to" />
+          <Input id={`${ids}-to`} type="email" autoComplete="off" spellCheck={false} dir="ltr" value={testTo} disabled={busy} aria-describedby={accountChanged ? `${ids}-to-hint` : undefined} onChange={(event) => setTo(event.target.value)} data-testid="email-test-to" />
+          {accountChanged && <FieldDescription id={`${ids}-to-hint`}>Sent with the account that is saved, not with your changes. Save those first to test them.</FieldDescription>}
         </Field>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" disabled={busy || !testTo.trim()} focusableWhenDisabled data-testid="email-test-send">
@@ -247,7 +248,7 @@ export function EmailAlerts({ onSaved, open, onOpen }: { onSaved: () => void; op
           <FieldLabel htmlFor={`${ids}-recipients`}>Email addresses</FieldLabel>
           <Textarea id={`${ids}-recipients`} rows={3} dir="ltr" spellCheck={false} value={typed} disabled={busy} aria-invalid={why ? true : undefined}
             aria-describedby={why ? `${ids}-recipients-hint ${ids}-recipients-error` : `${ids}-recipients-hint`}
-            onChange={(event) => { setTyped(event.target.value); setWhy(""); }} data-testid="email-recipients" />
+            onChange={(event) => { if (list?.recipients.length === 0 && !typed.trim() && event.target.value.trim()) setEnabled(true); setTyped(event.target.value); setWhy(""); }} data-testid="email-recipients" />
           <FieldDescription id={`${ids}-recipients-hint`}>One a line, at most {maxRecipients}.</FieldDescription>
           {why && <FieldError id={`${ids}-recipients-error`} data-testid="email-recipients-error"><span className="sr-only">Error: </span>{why}</FieldError>}
         </Field>
@@ -269,7 +270,7 @@ export function EmailAlerts({ onSaved, open, onOpen }: { onSaved: () => void; op
         ? <div key={entry.headline} role="status" className="text-sm text-muted-foreground wrap-anywhere" data-testid="email-last-delivery" data-delivered="true">{entry.headline}</div>
         : <EmailOutcome key={entry.headline} result={entry} headline={entry.headline} testId="email-last-delivery" />)}
     </>}>
-      {open !== "recipients" && <Button ref={recipientsFocus.button} type="button" variant="outline" onClick={() => { if (!listChanged) { change.reset(); setStale(false); } onOpen("recipients"); }} data-testid="change-alerts-recipients">{email.data.enabled ? "Change" : "Turn on"}<span className="sr-only"> alerts by email</span></Button>}
+      {open !== "recipients" && <Button ref={recipientsFocus.button} type="button" variant="outline" onClick={() => { if (!listChanged) { change.reset(); setStale(false); } onOpen("recipients"); }} data-testid="change-alerts-recipients">{email.data.enabled || email.data.recipients.length > 0 ? "Change" : "Set up"}<span className="sr-only"> alerts by email</span></Button>}
     </SettingRow>}
   </div>;
 }

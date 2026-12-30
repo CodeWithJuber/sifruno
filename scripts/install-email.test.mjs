@@ -787,6 +787,19 @@ step_stalwart_files; cat "$STALWART_BIN"; kill -KILL $$`, { args: email, dir, sc
   assert.match(measure(1524).stdout, /new program\n$/);
 }));
 
+test("the new program and the way back are on the disk before the new one takes its place", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  olderServer(dir);
+  const run = sh(`${anUpdate}sync() { echo "sync $*" >> "$CASE/calls"; }; mv() { echo "mv $*" >> "$CASE/calls"; command mv "$@"; }
+step_stalwart_files; kill -KILL $$`, { args: email, dir, script: copy });
+  const calls = readFileSync(join(dir, "calls"), "utf8").replaceAll(`${dir}/`, "").split("\n");
+  const place = calls.indexOf("mv -f -- prefix/stalwart.new prefix/stalwart");
+  assert.ok(place > 0, run.stderr);
+  for (const name of ["sync -f data.before-upgrade.partial", "sync -- prefix/stalwart.previous", "sync -- prefix/stalwart.new"]) {
+    assert.ok(calls.slice(0, place).includes(name), `${name} in ${calls.join("; ")}`);
+  }
+}));
+
 test("the room for the copy is looked for on the disk the copy goes to", () => inTemp((dir) => {
   const copy = copyIn(dir);
   // The mail has a disk of its own.

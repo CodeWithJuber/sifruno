@@ -2693,6 +2693,9 @@ stalwart_program() {
     stalwart_keep_old "$work"
   fi
   install -o root -g root -m 0755 "$work/stalwart" "$STALWART_BIN.new"
+  # On the disk before it takes the name: after a power cut within the next
+  # half minute or so, XFS can have the name on an empty file otherwise.
+  sync -- "$STALWART_BIN.new"
   mv -f -- "$STALWART_BIN.new" "$STALWART_BIN"
   rm -rf -- "$work"
   STALWART_RESTART=yes
@@ -2752,6 +2755,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
       "Read the message above, put the cause right (df -h ${STALWART_OLD_DATA%/*}), then run this again."
   fi
   sync -f "$STALWART_OLD_DATA.partial"
+  [ ! -e "$STALWART_OLD_BIN" ] || sync -- "$STALWART_OLD_BIN"
   mv -- "$STALWART_OLD_DATA.partial" "$STALWART_OLD_DATA"
   : > "$STALWART_UPGRADING"
   STALWART_SERVED=no

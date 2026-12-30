@@ -693,7 +693,7 @@ func (s *store) migrationSites(ctx context.Context, id string) ([]MigrationSite,
 func serverNotCarried(x sitesource.ServerSite) []sitemodel.Item {
 	items := []sitemodel.Item{{Part: "mail", Text: "Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs."}}
 	if len(x.Aliases) > 0 {
-		items = append(items, sitemodel.Item{Part: "domain", Text: "The site's other domains (" + strings.Join(x.Aliases, ", ") + ") are not added; this version moves the main domain. Add them on the website's Domains tab.", Where: x.Where})
+		items = append(items, sitemodel.Item{Part: "domain", Text: "The site's other domains (" + strings.Join(x.Aliases, ", ") + ") are not added; this version moves the main domain. Add them on the website's Domains and SSL tab.", Where: x.Where})
 	}
 	switch x.Server {
 	case "nginx":

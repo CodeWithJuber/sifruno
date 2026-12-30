@@ -3293,22 +3293,26 @@ reads `apache_tls/DOMAIN` and checks it as an SSH move's certificate. No
 command runs on any other server.
 
 The same route takes a DirectAdmin user backup
-(`user.ADMIN.NAME.tar.zst` or `.tar.gz`) and a CyberPanel website backup
-(`backup-DOMAIN-DATE.tar.gz`): the three are told apart by what is in the
-file, never by its name. `internal/dabackup` and `internal/cyberbackup` read
-those two into the same model. The record's `archive.panel` is `directadmin`
-or `cyberpanel`, empty for cPanel, and a file that no longer reads as that
-panel's is refused. The operations and their fields are the same. A backup
+(`user.ADMIN.NAME.tar.zst` or `.tar.gz`), a CyberPanel website backup
+(`backup-DOMAIN-DATE.tar.gz`) and a Plesk backup of one subscription
+(`backup_DOMAIN_DATE.tar`): the four are told apart by what is in the file,
+never by its name. `internal/dabackup`, `internal/cyberbackup` and
+`internal/pleskbackup` read those three into the same model. The record's
+`archive.panel` is `directadmin`, `cyberpanel` or `plesk`, empty for cPanel,
+and a file that no longer reads as that panel's is refused. The operations and their fields are the same. A backup
 that reads and is not moved fails at `archive_refused`, with the reader's
 words. In a DirectAdmin backup `domains/DOMAIN/public_html` is the home's
 `public_html`: an `.htaccess` in `domains/` or the domain's folder is treated
 as one in the home (`home_htaccess`), and an `AuthUserFile` under
-`domains/DOMAIN/public_html` is read from `public_html`. A release from
+`domains/DOMAIN/public_html` is read from `public_html`. In a Plesk backup
+`httpdocs` is the home's `public_html`, and a link by the old name leads to
+it; the old home is `/var/www/vhosts/DOMAIN`. A release from
 before this field cannot read such a record (docs/installation.md, going
 back). A file in zstd is read as one in gzip is, with the same bounds on
 what it may unpack to; one that needs more than 128 MiB of memory to unpack
-(`zstd --long`, which neither panel uses) is refused. No backup from a real
-DirectAdmin server has been read yet.
+(`zstd --long`, which none of these panels is known to use) is refused. No
+backup from a real DirectAdmin, CyberPanel or Plesk server has been read
+yet.
 
 ### From another Linux server
 

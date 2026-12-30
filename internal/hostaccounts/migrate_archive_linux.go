@@ -17,6 +17,7 @@ import (
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
 	"sifruno/internal/cyberbackup"
+	"sifruno/internal/pleskbackup"
 )
 
 // archiveName is the backup file in its migration's folder.
@@ -26,7 +27,7 @@ const archiveName = "archive"
 // root's and 0700, as the file root's 0600, then reads it once. That folder is
 // in mailFileRoot, beside the broker's state, so no update or rollback keeps a
 // copy of the file. The bytes come from the panel; nothing in them runs, and
-// the read is cpmove's, dabackup's or cyberbackup's.
+// the read is cpmove's, dabackup's, cyberbackup's or pleskbackup's.
 func (m *migrator) SaveArchive(ctx context.Context, id string, size int64, body io.Reader, taken func(string) bool) (*cpmove.Archive, error) {
 	if size <= 0 || size > maxArchiveBytes || m.e.prepare() != nil {
 		return nil, ErrUnavailable
@@ -121,7 +122,7 @@ func (m *migrator) readArchive(ctx context.Context, id string, sink cpmove.Sink,
 	if sink == nil {
 		sink = discardSink{}
 	}
-	a, err := cyberbackup.Open(ctx, f, limits, sink, names)
+	a, err := pleskbackup.Open(ctx, f, limits, sink, names)
 	if err != nil {
 		var failed *MigrationError
 		if errors.As(err, &failed) {
@@ -172,8 +173,8 @@ type stageSink struct {
 }
 
 // webGroups are the old web server's groups: cPanel's and a plain Apache's,
-// the same names fetchArgs maps.
-var webGroups = map[string]bool{"nobody": true, "apache": true}
+// the same names fetchArgs maps, and Plesk's for its web servers.
+var webGroups = map[string]bool{"nobody": true, "apache": true, "psaserv": true}
 
 func (s *stageSink) Group(name, group string) error {
 	to, ok := s.keep(name, true)

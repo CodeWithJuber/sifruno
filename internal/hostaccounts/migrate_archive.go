@@ -15,17 +15,19 @@ import (
 	"sifruno/internal/cpsource"
 	"sifruno/internal/cyberbackup"
 	"sifruno/internal/dabackup"
+	"sifruno/internal/pleskbackup"
 	"sifruno/internal/sitemodel"
 )
 
 // A migration from a backup file (docs/migration-design.md): the admin
 // uploads a cPanel account backup (cpmove-USER.tar.gz), a DirectAdmin user
-// backup (user.ADMIN.NAME.tar.zst or .tar.gz, internal/dabackup) or a CyberPanel website
-// backup (backup-DOMAIN-DATE.tar.gz, internal/cyberbackup) through the panel, which streams it to
-// POST /v1/migrations/archive. The broker keeps it root's, 0600, in the
+// backup (user.ADMIN.NAME.tar.zst or .tar.gz, internal/dabackup), a CyberPanel
+// website backup (backup-DOMAIN-DATE.tar.gz, internal/cyberbackup) or a Plesk
+// subscription backup (backup_DOMAIN_DATE.tar, internal/pleskbackup) through
+// the panel, which streams it to POST /v1/migrations/archive. The broker keeps it root's, 0600, in the
 // migration's own folder below mailFileRoot, which no update and no rollback
 // copies, for the 24 hours any migration lives, and reads
-// it with cyberbackup.Open, which tells the three apart by their contents, bounds
+// it with pleskbackup.Open, which tells the four apart by their contents, bounds
 // every size and refuses names outside the archive. Every later step reads the file again and takes only what
 // it needs: the plan the metadata and the .htaccess files, the copy the
 // home, each database step its own dump, the certificate step the
@@ -43,6 +45,8 @@ const (
 	PanelDirectAdmin = "directadmin"
 	// PanelCyberPanel is MigrationArchive.Panel for a CyberPanel backup.
 	PanelCyberPanel = "cyberpanel"
+	// PanelPlesk is MigrationArchive.Panel for a Plesk backup.
+	PanelPlesk = "plesk"
 )
 
 // ArchivePanels names the backup file of each panel, by
@@ -51,28 +55,37 @@ var ArchivePanels = map[string]string{
 	"":               "a cPanel backup file",
 	PanelDirectAdmin: "a DirectAdmin backup file",
 	PanelCyberPanel:  "a CyberPanel backup file",
+	PanelPlesk:       "a Plesk backup file",
 }
 
 // archiveSources is the panel of each backup reader's model.
-var archiveSources = map[string]string{sitemodel.SourceDirectAdmin: PanelDirectAdmin, sitemodel.SourceCyberPanel: PanelCyberPanel}
+var archiveSources = map[string]string{sitemodel.SourceDirectAdmin: PanelDirectAdmin, sitemodel.SourceCyberPanel: PanelCyberPanel, sitemodel.SourcePlesk: PanelPlesk}
 
-// directAdminDomain is the domain of a move from a DirectAdmin backup, whose
-// website was in domains/DOMAIN/public_html, or "" for any other move.
-func directAdminDomain(rec migrationRecord) string {
-	if rec.Archive == nil || rec.Archive.Panel != PanelDirectAdmin {
-		return ""
+// websiteWas is the folder of the old home that is public_html here, for a
+// move from a backup of a panel that keeps the website in another place, or
+// "" for any other move. The copy has a link of that name to public_html.
+func websiteWas(rec migrationRecord) string {
+	switch {
+	case rec.Archive == nil:
+	case rec.Archive.Panel == PanelDirectAdmin:
+		return "domains/" + rec.Archive.Domain + "/public_html"
+	case rec.Archive.Panel == PanelPlesk:
+		return "httpdocs"
 	}
-	return rec.Archive.Domain
+	return ""
 }
 
 // aboveWebsite are the .htaccess files, by their place in the home, of the
-// folders the old web server read before the website's own. It applied them
-// to the website, and this server does not.
-func aboveWebsite(domain string) []string {
-	if domain == "" {
-		return []string{".htaccess"}
+// folders the old web server read before the website's own, which was in was
+// (websiteWas). It applied them to the website, and this server does not.
+func aboveWebsite(was string) []string {
+	files := []string{".htaccess"}
+	for i, c := range was {
+		if c == '/' {
+			files = append(files, was[:i]+"/.htaccess")
+		}
 	}
-	return []string{".htaccess", "domains/.htaccess", "domains/" + domain + "/.htaccess"}
+	return files
 }
 
 // validArchive checks what a record says a backup file holds.
@@ -97,41 +110,45 @@ func validArchive(a *MigrationArchive) bool {
 
 // validArchiveHome is the home the backup's old server gave the website:
 // an absolute clean path that ends in the account's name, as cPanel's and
-// DirectAdmin's do, or for CyberPanel in the domain, in the spelling the old
-// server used.
+// DirectAdmin's do, or for CyberPanel and Plesk in the domain, in the
+// spelling the old server used.
 func validArchiveHome(panel, home, user, domain string) bool {
 	last := path.Base(home) == user
-	if panel == PanelCyberPanel {
+	if panel == PanelCyberPanel || panel == PanelPlesk {
 		last = strings.ToLower(path.Base(home)) == domain
 	}
 	return last && strings.HasPrefix(home, "/") && path.Clean(home) == home && strings.Count(home, "/") >= 2 &&
 		resticSafeArgumentSet.MatchString(home) && !strings.Contains(home, ":")
 }
 
-// validRename checks the one database a CyberPanel backup's WordPress site
-// takes under a new name: both new names are the account's own.
+// validRename checks the one database a CyberPanel or Plesk backup's
+// WordPress site takes under a new name: both new names are the account's own.
 func validRename(a *MigrationArchive) bool {
 	r := a.WordPress
 	if r == nil {
 		return true
 	}
-	return a.Panel == PanelCyberPanel && validDatabaseName(r.Source) && slices.Contains(a.Databases, r.Database) &&
+	return (a.Panel == PanelCyberPanel || a.Panel == PanelPlesk) && validDatabaseName(r.Source) && slices.Contains(a.Databases, r.Database) &&
 		validDatabaseName(r.User) && len(r.User) <= 47 && strings.HasPrefix(r.User, a.User+"_")
 }
 
-// archiveRename is the rename the file's model asks for, nil for none.
+// archiveRename is the rename the file's model asks for, nil for none. The
+// database may keep its name while its user takes another.
 func archiveRename(a *cpmove.Archive) *ArchiveWordPress {
 	for _, d := range a.Site.Databases {
-		if d.SourceName == "" || d.SourceName == d.Name {
+		if d.SourceName == "" {
 			continue
 		}
-		out := &ArchiveWordPress{Source: d.SourceName, Database: d.Name}
-		for _, u := range a.Users {
+		out, changed := &ArchiveWordPress{Source: d.SourceName, Database: d.Name}, d.SourceName != d.Name
+		for _, u := range a.Site.Users {
 			if slices.ContainsFunc(u.Grants, func(g cpsource.Grant) bool { return g.Database == d.Name }) {
 				out.User = u.Name
+				changed = changed || u.SourceName != "" && u.SourceName != u.Name
 			}
 		}
-		return out
+		if changed {
+			return out
+		}
 	}
 	return nil
 }
@@ -175,9 +192,13 @@ func (s *store) openArchiveMigration(ctx context.Context, in MigrationArchiveInp
 	// point; one this does not take is the panel's usual.
 	panel, home := archiveSources[a.Site.Source], a.Site.Home
 	if !validArchiveHome(panel, home, a.Site.Account, a.Site.Domain) {
-		home = "/home/" + a.Site.Account
-		if panel == PanelCyberPanel {
+		switch panel {
+		case PanelCyberPanel:
 			home = "/home/" + a.Site.Domain
+		case PanelPlesk:
+			home = "/var/www/vhosts/" + a.Site.Domain
+		default:
+			home = "/home/" + a.Site.Account
 		}
 	}
 	archive := &MigrationArchive{User: a.Site.Account, Domain: a.Site.Domain, Databases: []string{}, Bytes: in.Size, HomeBytes: a.HomeBytes, Home: home, NotCarried: slices.Clone(a.Site.NotCarried),
@@ -217,7 +238,7 @@ func (s *store) accountTaken(name string) bool {
 	return err == nil && slices.ContainsFunc(items, func(r record) bool { return r.Account.Username == name })
 }
 
-// accountNames are the names a CyberPanel backup may give its account: ones
+// accountNames are the names a CyberPanel or Plesk backup may give its account: ones
 // a new account takes here.
 func accountNames(taken func(string) bool) cyberbackup.Names {
 	return cyberbackup.Names{Valid: func(n string) bool { return validUsername(n) && !webServerNames[n] }, Taken: taken}
@@ -341,13 +362,13 @@ func (s *store) archiveCertificate(ctx context.Context, m migrationRecord) (cpso
 // linkSource is where a move read a home's links, for a refusal's words:
 // what holds the copy, what to do once a link is put right there, what an
 // old server listed (homeFailure), and what a link must stay inside, as
-// "outside ..." and then "inside ..." name it. directAdmin is
-// directAdminDomain's answer, for the folders above the website.
-type linkSource struct{ holds, again, listed, outside, inside, directAdmin string }
+// "outside ..." and then "inside ..." name it. was is websiteWas's answer,
+// for the folders above the website.
+type linkSource struct{ holds, again, listed, outside, inside, was string }
 
 // of is the source with what the record says of its home's layout.
 func (from linkSource) of(rec migrationRecord) linkSource {
-	from.directAdmin = directAdminDomain(rec)
+	from.was = websiteWas(rec)
 	return from
 }
 
@@ -382,7 +403,7 @@ var (
 // shows a detail (its last 512 bytes, in ASCII). It reads and changes
 // nothing else. leftOut and linkRefusal hold the rule itself.
 func archiveLinks(links []cpmove.Link, oldHome string, from linkSource) (movedLinks, error) {
-	moved, above := movedLinks{carried: map[string]bool{}}, aboveWebsite(from.directAdmin)
+	moved, above := movedLinks{carried: map[string]bool{}}, aboveWebsite(from.was)
 	var detail string
 	var refused []string
 	for _, l := range links {
@@ -487,7 +508,7 @@ func linkRefusal(l cpmove.Link, oldHome string, from linkSource) string {
 	switch {
 	case l.Name == "public_html":
 		return "public_html is itself a link (to " + target + "); this version moves a website whose public_html is a real folder. On the old server, put the site's files in public_html itself, then " + from.again + "."
-	case l.Problem == cpmove.LinkOutside && slices.Contains(aboveWebsite(from.directAdmin), l.Name):
+	case l.Problem == cpmove.LinkOutside && slices.Contains(aboveWebsite(from.was), l.Name):
 		return "The link " + name + " leads to " + target + ", outside " + from.outside + ", so its rules cannot be read. The old web server applied them to the website. On the old server, put the rules the website needs in public_html/.htaccess and remove the link, then " + from.again + "."
 	case l.Problem == cpmove.LinkOutside:
 		why := "The link " + name + " leads to " + target + ", outside " + from.outside + "; a link moves only when it stays inside " + from.inside + "."
@@ -532,7 +553,10 @@ func archiveFailure(err error) error {
 	var hard *cpmove.HardLinkError
 	var refused *dabackup.Refusal
 	var cyber *cyberbackup.Refusal
+	var plesk *pleskbackup.Refusal
 	switch {
+	case errors.As(err, &plesk):
+		return &MigrationError{Step: "archive_refused", Detail: plesk.Text}
 	case errors.As(err, &cyber):
 		return &MigrationError{Step: "archive_refused", Detail: cyber.Text}
 	case errors.As(err, &below) && below.Entry == "":
@@ -544,7 +568,7 @@ func archiveFailure(err error) error {
 	case errors.As(err, &hard):
 		return &MigrationError{Step: "archive_refused", Detail: "The backup file holds " + linkWords(hard.Name) + " as a second name (hard link) of another file, which Sifruno does not copy, so its rules would be lost. On the old server, replace it with a copy of the file, then make the backup again."}
 	case errors.Is(err, cpmove.ErrNotCPMove), errors.Is(err, dabackup.ErrNotDirectAdmin), errors.Is(err, cyberbackup.ErrNotCyberPanel):
-		return &MigrationError{Step: "archive", Detail: "Sifruno reads three kinds of backup file: a cPanel full account backup (with a cp/USER file and a readable main domain), a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz, with backup/user.conf) and a CyberPanel website backup (backup-DOMAIN-DATE.tar.gz, with meta.xml). This file is none of these."}
+		return &MigrationError{Step: "archive", Detail: "Sifruno reads four kinds of backup file: a cPanel full account backup (with a cp/USER file and a readable main domain), a DirectAdmin user backup (user.ADMIN.NAME.tar.zst or .tar.gz, with backup/user.conf), a CyberPanel website backup (backup-DOMAIN-DATE.tar.gz, with meta.xml) and a Plesk backup of one subscription (backup_DOMAIN_DATE.tar, with backup_info_DATE.xml). This file is none of these."}
 	case errors.Is(err, cpmove.ErrLimit):
 		return &MigrationError{Step: "archive", Detail: "The backup file holds more than this server takes in one move: a file over 32 GiB, more than 100,000 files and folders (or 200,000 folders, counting those it does not list) besides the account's mail, logs and other parts that do not move, more than 2,000,000 of those, a name longer than 4096 bytes, names or links that take too long to read and follow, more data than this server has free, or more than 64 times its own size once unpacked."}
 	case errors.Is(err, sitemodel.ErrInvalid):
@@ -552,7 +576,7 @@ func archiveFailure(err error) error {
 	case errors.Is(err, cpmove.ErrCanceled):
 		return &MigrationError{Step: "archive", Detail: "Reading the backup file took longer than this server waits, so it stopped."}
 	case errors.Is(err, cpmove.ErrArchive), errors.Is(err, cpmove.ErrUnsupported):
-		return &MigrationError{Step: "archive", Detail: "The backup file is damaged or in a form Sifruno does not read. It must be the whole .tar.gz, .tar.zst or .tar that cPanel's, DirectAdmin's or CyberPanel's backup made, as it was made."}
+		return &MigrationError{Step: "archive", Detail: "The backup file is damaged or in a form Sifruno does not read. It must be the whole .tar.gz, .tar.zst or .tar that cPanel's, DirectAdmin's, CyberPanel's or Plesk's backup made, as it was made."}
 	}
 	return ErrUnavailable
 }

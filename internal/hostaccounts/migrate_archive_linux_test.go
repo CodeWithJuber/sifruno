@@ -388,3 +388,95 @@ func TestArchiveFilesStageACyberPanelBackup(t *testing.T) {
 		t.Fatalf("dump: %q %v", b, err)
 	}
 }
+
+// A Plesk backup's website is staged as the home's public_html with the old
+// name a link to it, the folders beside it where they were; its
+// wp-config.php names the new database, and a password file is found by the
+// path the old server gave it.
+func TestArchiveFilesStageAPleskBackup(t *testing.T) {
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, pleskArchive(t, map[string]string{
+		"private/": "", "private/x": "x", "logs/": "", "logs/access_log": "x",
+		"httpdocs/staff/": "", "httpdocs/staff/.htaccess": "AuthType Basic\nAuthName \"Staff\"\nAuthUserFile /var/www/vhosts/fixture.test/httpdocs/staff/.htpasswd\nRequire valid-user\n",
+		"httpdocs/staff/.htpasswd": "u:$apr1$abcdefgh$0123456789012345678901\n",
+	}))
+	name := "fixtureacct_wp_x7"
+	rec.Archive.Panel, rec.Archive.Home, rec.Archive.Databases = PanelPlesk, "/var/www/vhosts/fixture.test", []string{name}
+	rec.Archive.WordPress = &ArchiveWordPress{Source: "wp_x7", Database: name, User: "fixtureacct_wpuser"}
+	l := backupLeftover{Op: strings.Repeat("c", 32)}
+	var got SiteProtection
+	if _, err := m.Files(context.Background(), rec, rec.Archive.Home, engineRecord(filepath.Dir(m.e.dir)), 1, l, func(p SiteProtection) error { got = p; return nil }); err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	if len(got.Users) != 1 {
+		t.Fatalf("protection: %+v", got)
+	}
+	staged := filepath.Join(m.e.stage, l.Op, "files")
+	if b, err := os.ReadFile(filepath.Join(staged, "public_html", "index.php")); err != nil || string(b) != "<?php echo 1;\n" {
+		t.Fatalf("index.php: %q %v", b, err)
+	}
+	if target, err := os.Readlink(filepath.Join(staged, "httpdocs")); err != nil || target != "public_html" {
+		t.Fatalf("the old path: %q %v", target, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(staged, "private", "x")); err != nil || string(b) != "x" {
+		t.Fatalf("a folder beside the website: %q %v", b, err)
+	}
+	if _, err := os.Lstat(filepath.Join(staged, "logs")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("logs: %v", err)
+	}
+	config, err := os.ReadFile(filepath.Join(staged, "public_html", "wp-config.php"))
+	if err != nil || !strings.Contains(string(config), "'DB_NAME', '"+name+"'") || !strings.Contains(string(config), "'DB_USER', 'fixtureacct_wpuser'") {
+		t.Fatalf("wp-config.php: %q %v", config, err)
+	}
+	stage := t.TempDir()
+	if err := os.Mkdir(filepath.Join(stage, "db"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.archiveDump(context.Background(), rec, stage, name); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(stage, "db", name+".sql")); err != nil || string(b) != "CREATE TABLE t (id int);\n" {
+		t.Fatalf("dump: %q %v", b, err)
+	}
+}
+
+// Rules in the subscription's folder, above httpdocs, are not lost without a
+// word.
+func TestPleskHtaccessAboveTheWebsiteIsSeen(t *testing.T) {
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, pleskArchive(t, map[string]string{".htaccess": "Require ip 192.0.2.1\n"}))
+	rec.Archive.Panel, rec.Archive.Home = PanelPlesk, "/var/www/vhosts/fixture.test"
+	if _, above, err := m.Preflight(context.Background(), rec, rec.Archive.Home, backupLeftover{Op: strings.Repeat("d", 32)}); err != nil || !above {
+		t.Fatalf("the plan's check: %v %v", above, err)
+	}
+}
+
+// The database has the account's prefix already and its user has not: the
+// record says that the user is renamed, and the staged wp-config.php names it.
+func TestArchiveFilesNameAUserRenamedAlone(t *testing.T) {
+	s, _, _ := migrateStore(t)
+	data := pleskArchive(t, map[string]string{"httpdocs/wp-config.php": "<?php\ndefine('DB_NAME', 'fixtureacct_wp');\ndefine('DB_USER', 'wpuser');\ndefine('DB_PASSWORD', 'fixture-only');\ndefine('DB_HOST', 'localhost');\n"},
+		`<database name="wp_x7" type="mysql"/>`, `<database name="fixtureacct_wp" type="mysql"><content><cid path="databases/wp_x7"><content-file>backup_sqldump_2612291730.tzst</content-file></cid></content></database>`)
+	up, err := openArchive(t, s, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ArchiveWordPress{Source: "fixtureacct_wp", Database: "fixtureacct_wp", User: "fixtureacct_wpuser"}
+	if up.Archive.WordPress == nil || *up.Archive.WordPress != want {
+		t.Fatalf("rename: %+v", up.Archive.WordPress)
+	}
+	if _, err := s.planMigration(context.Background(), up.ID, MigrationPlanInput{Username: "fixtureacct", Reason: "x"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	m, _, _ := testMigrator(t)
+	rec := archiveRecord(t, m, data)
+	rec.Archive = up.Archive
+	l := backupLeftover{Op: strings.Repeat("d", 32)}
+	if _, err := m.Files(context.Background(), rec, rec.Archive.Home, engineRecord(filepath.Dir(m.e.dir)), 1, l, noProtection(t)); err != nil {
+		t.Fatalf("files: %v", err)
+	}
+	config, err := os.ReadFile(filepath.Join(m.e.stage, l.Op, "files", "public_html", "wp-config.php"))
+	if err != nil || !strings.Contains(string(config), "'DB_NAME', 'fixtureacct_wp'") || !strings.Contains(string(config), "'DB_USER', 'fixtureacct_wpuser'") {
+		t.Fatalf("wp-config.php: %q %v", config, err)
+	}
+}

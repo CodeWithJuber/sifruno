@@ -115,7 +115,7 @@ type migrateEngine interface {
 	Database(ctx context.Context, m migrationRecord, source, db string, r record, l backupLeftover) (MigrateDatabaseResult, error)
 	// SaveArchive makes the migration's folder for an uploaded backup file
 	// and writes exactly size bytes of body into it, root's and 0600, within
-	// the disk margin; then it reads the file once (cyberbackup.Open) without
+	// the disk margin; then it reads the file once (pleskbackup.Open) without
 	// extracting anything, taken saying which account names are in use. For a backup file's migration, Preflight, Files
 	// and Database take their part from the file instead of the old server.
 	SaveArchive(ctx context.Context, id string, size int64, body io.Reader, taken func(string) bool) (*cpmove.Archive, error)
@@ -975,8 +975,11 @@ const directAdminFolderPHP = "Whether such lines applied depends on how the old 
 // cyberPanelFolderPHP is the same for a CyberPanel backup.
 const cyberPanelFolderPHP = "Whether such lines applied depends on which web server the old server ran, which a CyberPanel backup does not say. On the copy the folder runs with the website's PHP settings: check its pages before cutover"
 
+// pleskFolderPHP is the same for a Plesk backup.
+const pleskFolderPHP = "Whether such lines applied depends on how Plesk ran the website's PHP: Apache's PHP module applies them to the folder, and PHP-FPM, CGI and FastCGI do not. Sifruno does not judge which it was. On the copy the folder runs with the website's PHP settings: check its pages before cutover"
+
 // archiveFolderPHP is the reason for a backup of another panel than cPanel.
-var archiveFolderPHP = map[string]string{PanelDirectAdmin: directAdminFolderPHP, PanelCyberPanel: cyberPanelFolderPHP}
+var archiveFolderPHP = map[string]string{PanelDirectAdmin: directAdminFolderPHP, PanelCyberPanel: cyberPanelFolderPHP, PanelPlesk: pleskFolderPHP}
 
 // folderPHPNotes names a site's folder .htaccess PHP lines in the plan,
 // one note for each file (htaccess.FolderPHPFileNotes).

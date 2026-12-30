@@ -256,7 +256,7 @@ func (f *fakeStalwart) named(name string) *fakeMailObject {
 	return nil
 }
 
-// zoneText is a zone as Stalwart 1.3.2 writes it, with keys DKIM keys.
+// zoneText is a zone as Stalwart 1.3.2 and 1.4.0 write it, with keys DKIM keys.
 func zoneText(domain string, keys int) string {
 	zone := ""
 	if keys > 0 {

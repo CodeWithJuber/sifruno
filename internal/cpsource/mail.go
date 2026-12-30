@@ -25,7 +25,8 @@ const (
 	// Rounds of a SHA-crypt hash and the cost of a bcrypt one that are taken
 	// over. Stalwart computes whatever a hash asks for, on one of its threads:
 	// 1,000,000 rounds took 0.4 seconds at each sign-in, and 999,999,999 held
-	// the thread until the server was stopped (measured with 1.3.2).
+	// the thread until the server was stopped (measured with 1.3.2; 1.3.2 and
+	// 1.4.0 take the same time side by side).
 	minHashRounds, maxHashRounds = 1000, 1000000
 )
 
@@ -236,11 +237,11 @@ func (h PasswordHash) Text() string { return h.text }
 // Format keeps the text out of every fmt verb.
 func (h PasswordHash) Format(f fmt.State, _ rune) { io.WriteString(f, "(a password hash)") }
 
-// The forms of a hash that Stalwart 1.3.2 was seen to check as the hash it is:
-// the real password signs in, a wrong one and the hash's own text do not.
-// Anything else it takes as the password itself, so that the text of the old
-// server's file would open the mailbox. That holds for the forms cPanel gives
-// a locked mailbox ("!" or "*" in front) and for a hash that is cut short.
+// The forms of a hash that Stalwart 1.3.2 and 1.4.0 were seen to check as the
+// hash it is: the real password signs in, a wrong one and the hash's own text
+// do not. Anything else they take as the password itself, so that the text of
+// the old server's file would open the mailbox. That holds for the forms cPanel
+// gives a locked mailbox ("!" or "*" in front) and for a hash that is cut short.
 var (
 	shaCrypt = regexp.MustCompile(`^\$(?:6\$(?:rounds=([1-9][0-9]{3,6})\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}|5\$(?:rounds=([1-9][0-9]{3,6})\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{43})$`)
 	md5Crypt = regexp.MustCompile(`^\$1\$[./0-9A-Za-z]{1,8}\$[./0-9A-Za-z]{22}$`)

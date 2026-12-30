@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, Circle, CircleCheck, CircleMinus, CircleSlash, CircleX, FileArchive, KeyRound, LoaderCircle, Lock, Minus, RefreshCw, Server, Terminal, X } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleSlash, KeyRound, Lock, RefreshCw, X } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Disclosure } from "@/components/disclosure";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,17 +20,19 @@ import type { MovePhp } from "@/lib/migration-php";
 import { PlanChoice } from "@/websites/PlanChoice";
 import { certificateNote, hostsLine } from "@/lib/migration-record";
 import type { MigrationRecord, TableDifference } from "@/lib/migration-record";
-import { comparisonResult, failureTechnical, finishingNote, finishingStep, gateBadge, goneNotice, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, readsWebsite, rereadSoon, signInProblem, stepsEnded, stepsInView, undoing, websiteGone } from "@/lib/move-page";
+import { comparisonResult, copiedLine, failureTechnical, finishingNote, finishingStep, gateBadge, goneNotice, groupNotes, moveRoute, moveStatus, moveSteps, notePart, plainSteps, readsWebsite, rereadSoon, signInProblem, stepsEnded, stepsInView, undoing, websiteGone } from "@/lib/move-page";
 import { fromBackupFile } from "@/lib/move-history";
 import type { LastStep, RoutePoint } from "@/lib/move-page";
 import { getWebsite } from "@/lib/websites-api";
 import { jobProgress, validJobId } from "@/lib/wordpress-api";
 import type { JobStep, WebsiteJob } from "@/lib/wordpress-api";
+import { archivePanelNames } from "@/lib/migration-archive";
 import { MoveFromBackup } from "@/MoveFromBackup";
 import { AddKeyLine, ConfirmHostKey, CopyBlock, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, SSHAddressFields, StopConfirm, WHMLoginForm, focusFirst, movePanel, useWHMForm } from "@/MoveParts";
 import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { formatBytes } from "@/lib/format";
+import { cn } from "cn";
 import { MoveFromServer } from "@/MoveFromServer";
 import { acts, cutoverActs, storedQueue, useCPanelMove, useCutover, useMoveAddress, useMoveJob, useMoveQueue, useStaleKeys } from "@/move-state";
 import { filterAccounts, listCount, maxQueue, selectionProblem, shownState, toggleShown } from "@/lib/move-queue";
@@ -38,12 +41,16 @@ import { MoveBusyNote, MoveHistory, useRecentMoves } from "@/move/MoveHistory";
 import { QueueReview, QueueRun } from "@/move/MoveQueue";
 import { useShell } from "@/shell/context";
 import type { MoveFrom } from "@/move-state";
-import { Explanation, TechnicalDetails } from "@/NewWebsite";
+import { Explanation } from "@/NewWebsite";
 import { BusyButton } from "@/websites/busy-button";
 
 // "Move a website here": where the website is now, then that kind of
 // move's steps (MoveFromCPanel below, MoveFromBackup, MoveFromServer), then
 // the move's own page (MoveJob): the copy, the comparison and Cutover.
+
+// A way out of a row, or on to another page: a text link with a chevron.
+const rowLink = "inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline pointer-coarse:min-h-11";
+const chevron = <ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />;
 // What each screen loads and sends lives in move-state.ts; the words built
 // from the server's answers in lib/move-page.ts.
 
@@ -59,7 +66,7 @@ function StaleKeys() {
     <AlertDescription className="flex flex-col gap-3">
       <div>On each server, delete the line from <code>/root/.ssh/authorized_keys</code>, then mark it done.</div>
       {problem && <ProblemBox problem={problem} />}
-      <ul role="list" className="flex flex-col gap-2">{keys.map((k) => <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3" data-testid={`stale-${k.id}`}>
+      <ul role="list" className="divide-y divide-border border-t border-border">{keys.map((k) => <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 py-2" data-testid={`stale-${k.id}`}>
         <span className="min-w-0 text-sm break-words"><bdi className="font-medium break-all" translate="no">{k.host}</bdi> (SSH port {k.port}): the line ending in <code translate="no" className="break-all">{k.line}</code>
           <span className="block text-xs text-muted-foreground">Since {dateLabel(k.since)}. {k.detail}</span></span>
         <Button size="sm" variant="outline" disabled={busy === k.id} onClick={() => cleared(k.id)}>Done<span className="sr-only">: the line is gone from {k.host}</span></Button>
@@ -72,10 +79,10 @@ function StaleKeys() {
 
 // The first question, answered with one press: each choice opens its steps,
 // and the address keeps the choice and the open Source (useMoveAddress).
-const sources: { value: MoveFrom; title: string; what: string; icon: typeof Server }[] = [
-  { value: "cpanel", title: "cPanel server", what: "Sign in with WHM, or run one line as root.", icon: Server },
-  { value: "archive", title: "Backup file", what: "Upload a backup file from cPanel, DirectAdmin or CyberPanel.", icon: FileArchive },
-  { value: "server", title: "Another Linux server", what: "Apache or nginx with PHP-FPM, or OpenLiteSpeed (CyberPanel or DirectAdmin), over SSH as root.", icon: Terminal },
+const sources: { value: MoveFrom; title: string; what: string }[] = [
+  { value: "cpanel", title: "cPanel server", what: "With its WHM login, or root SSH access." },
+  { value: "archive", title: "Backup file", what: `From ${archivePanelNames}.` },
+  { value: "server", title: "Another Linux server", what: "Apache, nginx or OpenLiteSpeed, with root SSH access." },
 ];
 
 export function MoveWebsite() {
@@ -95,23 +102,25 @@ export function MoveWebsite() {
   if (from === "archive") return <div className="flex w-full max-w-3xl flex-col gap-4"><MoveFromBackup onBack={back} /></div>;
   if (from === "cpanel") return <MoveFromCPanel onBack={back} resumeId={source} onSource={keep("cpanel")} />;
   if (from === "server") return <div className="flex w-full max-w-3xl flex-col gap-4"><StaleKeys /><MoveFromServer onBack={back} resumeId={source} onSource={keep("server")} /></div>;
-  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="move-website" data-stage="from">
+  return <div className="flex w-full max-w-3xl flex-col gap-8" data-testid="move-website" data-stage="from">
     <StaleKeys />
     <PendingQueue onOpen={() => go({ from: "cpanel" })} />
-    {readsMoves && !recent.problem && <MoveBusyNote jobs={recent.jobs} />}
-    <section className="flex flex-col gap-4" aria-labelledby="move-from-heading" data-testid="move-from">
+    <section className="flex flex-col gap-3" aria-labelledby="move-from-heading" data-testid="move-from">
       <div className="flex flex-col gap-1">
         <h2 id="move-from-heading" ref={headingRef} tabIndex={-1} className="outline-none">Where is the website now?</h2>
-        <p>The old website keeps running until you change DNS. Files and databases are copied once: an order, a comment or an upload made there after the copy does not come along.</p>
+        <p>The old website keeps running until you change DNS. What is written there after the copy does not come along.</p>
       </div>
-      <ul role="list" className="grid gap-3 md:grid-cols-3">
+      {readsMoves && !recent.problem && <MoveBusyNote jobs={recent.jobs} />}
+      <ul role="list" className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
         {sources.map((s) => <li key={s.value}>
           <button type="button" onClick={() => go({ from: s.value })} data-testid={`move-from-${s.value}`}
-            className="flex h-full w-full flex-col items-start gap-2 rounded-lg border border-border bg-card p-4 text-start transition-colors hover:border-primary hover:bg-muted">
-            <s.icon aria-hidden="true" className="size-6 text-primary" />
-            {/* The space keeps the title and its line apart in the button's name. */}
-            <span className="text-base font-semibold text-foreground">{s.title}</span>{" "}
-            <span className="text-sm text-muted-foreground">{s.what}</span>
+            className="flex w-full items-center gap-4 px-4 py-3 text-start transition-colors hover:bg-muted focus-visible:-outline-offset-2 md:px-6">
+            <span className="min-w-0 flex-1">
+              {/* The space keeps the title and its line apart in the button's name. */}
+              <span className="block text-sm font-medium text-foreground">{s.title}</span>{" "}
+              <span className="block text-sm text-muted-foreground">{s.what}</span>
+            </span>
+            {chevron}
           </button>
         </li>)}
       </ul>
@@ -128,7 +137,7 @@ function PendingQueue({ onOpen }: { onOpen: () => void }) {
   return <Alert variant="info" data-testid="move-queue-pending">
     <AlertTitle>A list of {queue.items.length} websites from <bdi translate="no">{queue.host}</bdi> is open</AlertTitle>
     <AlertDescription className="flex flex-col gap-2">
-      <div>Its moves go on on the server; this browser kept the accounts still waiting.</div>
+      <div>The accounts still waiting are kept in this browser.</div>
       <div><Button size="sm" onClick={onOpen} data-testid="move-queue-pending-open">Open the list</Button></div>
     </AlertDescription>
   </Alert>;
@@ -206,6 +215,9 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
   const stage_ = (props: { title: ReactNode; lead?: ReactNode; testId: string; children: ReactNode }) =>
     <MoveStage steps={steps} current={current} headingRef={headingRef} how={emailStays} {...props} />;
 
+  const moveOne = (a: SourceAccount, testId: string) => <Button size="sm" variant="ghost" className="text-primary" onClick={() => move.choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={testId}>Move{chevron}</Button>;
+  const planChoice = <PlanChoice id="move-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy)} none="The website you move gets the server’s usual limits and the disk its files need." />;
+
   const several = source?.via === "whm";
   const shown = accounts ? filterAccounts(accounts, query) : [];
   const allShown = shownState(selected, shown);
@@ -245,58 +257,49 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
       </form>
     </> })}
 
-    {stage === "confirm" && source && source.via === "whm" && preferred && stage_({ title: <>Confirm the SSH key of <bdi translate="no">{source.host}</bdi></>, lead: `Read just now from SSH port ${source.port}. Every copy step checks it.`, testId: "move-confirm", children: <>
+    {stage === "confirm" && source && source.via === "whm" && preferred && stage_({ title: <>Confirm the SSH key of <bdi translate="no">{source.host}</bdi></>, lead: `Read just now from SSH port ${source.port}.`, testId: "move-confirm", children: <>
       <ConfirmHostKey hostKey={preferred} expires={source.expires_at} busy={Boolean(busy)} disabled={!fingerprint} problem={problem && <ProblemBox problem={problem} onRetry={retry} />} stop={stop} onConfirm={() => move.confirm()} />
     </> })}
 
-    {stage === "confirm" && source && source.via !== "whm" && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, lead: "Run this line as root there, then confirm its SSH key.", testId: "move-confirm", children:
+    {stage === "confirm" && source && source.via !== "whm" && stage_({ title: <>Add the key on <bdi translate="no">{source.host}</bdi></>, testId: "move-confirm", children:
       <AddKeyLine source={source} fingerprint={fingerprint} onFingerprint={move.setFingerprint} busy={Boolean(busy)} problem={problem && <ProblemBox problem={problem} onRetry={retry} />} stop={stop} onConfirm={() => move.confirm()} /> })}
 
-    {stage === "signin" && source && stage_({ title: <>Sign in to WHM on <bdi translate="no">{source.host}</bdi> again</>, lead: "The connection and its key are still there. Only the login is missing.", testId: "move-signin", children: <>
+    {stage === "signin" && source && stage_({ title: <>Sign in to WHM on <bdi translate="no">{source.host}</bdi> again</>, lead: "The connection is still there. Only the login is missing.", testId: "move-signin", children: <>
       {signedOut && problem && <ProblemBox problem={signInProblem(problem)} />}
       <WHMLoginForm form={whm} server={source.host} certificate={certificate} busy={Boolean(busy)} label={busy === acts.signIn.doing ? "Signing in…" : !signedOut && problem ? "Try again" : "Sign in"} problem={!signedOut && problem && <ProblemBox problem={problem} />} onConnect={signIn} onDismiss={move.dismissCertificate}>{stop}</WHMLoginForm>
       <p className="text-sm">No WHM login any more? Press Stop and remove the key, then connect over SSH.</p>
     </> })}
 
-    {stage === "choose" && source && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, lead: "Each hosting account keeps its name, files and databases.", testId: "move-choose", children: <>
+    {stage === "choose" && source && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, testId: "move-choose", children: <>
       {problem && <ProblemBox problem={problem} onRetry={retry} />}
       {accounts && accounts.length === 0 && <p className="text-foreground">The old server has no hosting accounts. Stop the move, then connect to the server that has the website.</p>}
       {picking && accounts && <QueueReview accounts={accounts} selected={selected} busy={Boolean(busy)} onBack={() => setPicking(false)} onStart={begin} />}
-      {several && accounts && accounts.length > 1 && !review && !picking && <div className="flex flex-col gap-3 rounded-lg border border-border p-3" data-testid="move-several">
+      {several && accounts && accounts.length > 1 && !review && !picking && <div className="flex flex-col gap-2" data-testid="move-several">
         <Field>
           <FieldLabel htmlFor="move-filter">Find a hosting account</FieldLabel>
           <Input id="move-filter" type="search" value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Name or domain" aria-describedby="move-list-count" data-testid="move-filter" />
         </Field>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 sm:px-2">
           <label className="flex min-h-9 items-center gap-2 text-sm text-foreground pointer-coarse:min-h-11">
             <Checkbox checked={allShown === "all"} indeterminate={allShown === "some"} disabled={shown.length === 0} onCheckedChange={() => setSelected(toggleShown(accounts, selected, shown))} data-testid="move-select-shown" />
             Select all shown ({shown.length})
           </label>
           <span id="move-list-count" className="text-sm text-muted-foreground tabular-nums" role="status" data-testid="move-list-count">{listCount(accounts.length, shown.length, selected.length)}</span>
         </div>
-        <div className="flex flex-col gap-1">
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={pickSelected} disabled={Boolean(busy)} aria-describedby={pickTouched && pickProblem ? "move-selected-error" : "move-selected-help"} data-testid="move-selected">Move the selected ({selected.length})</Button>
-            {selected.length > 0 && <Button type="button" variant="ghost" onClick={() => { setSelected([]); setPickTouched(false); }} data-testid="move-selected-clear">Clear the selection</Button>}
-          </div>
-          {pickTouched && pickProblem ? <FieldError id="move-selected-error">{pickProblem}</FieldError>
-            : <p id="move-selected-help" className="text-xs">You review them together first. One is copied at a time, at most {maxQueue} in a list.</p>}
-        </div>
         {shown.length === 0 && <p className="text-sm text-foreground" data-testid="move-filter-none">No hosting account matches “<bdi>{query.trim()}</bdi>”.</p>}
       </div>}
       {/* On a phone each hosting account is a stacked row with its Move
           button in reach; from the sm width up it is a table. */}
-      {accounts && accounts.length > 0 && !picking && selected.length === 0 && <PlanChoice id="move-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy)} none="The website you move gets the server’s usual limits and the disk its files need." />}
-      {accounts && accounts.length > 0 && !review && !picking && <ul role="list" aria-label="Hosting accounts on the old server" className="flex flex-col gap-2 sm:hidden" data-testid="move-accounts-stacked">
-        {shown.map((a) => <li key={a.user} className="flex flex-col gap-2 rounded-lg border border-border p-3" data-user={a.user}>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
+      {accounts && accounts.length > 0 && !review && !picking && <ul role="list" aria-label="Hosting accounts on the old server" className="divide-y divide-border border-y border-border sm:hidden" data-testid="move-accounts-stacked">
+        {shown.map((a) => <li key={a.user} className="flex items-center gap-2 py-3" data-user={a.user}>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
             {several ? <label className="flex min-w-0 items-start gap-2 text-sm font-medium break-all text-foreground">
               <Checkbox className="mt-0.5" checked={selected.includes(a.user)} onCheckedChange={(on) => tick(a.user, on)} data-testid={`move-pick-stacked-${a.user}`} /><bdi translate="no">{a.domain}</bdi>
             </label> : <span className="text-sm font-medium break-all text-foreground"><bdi translate="no">{a.domain}</bdi></span>}
-            <span className="text-sm text-muted-foreground tabular-nums">{formatBytes(a.disk_used_mib * 1024 * 1024)}</span></div>
-          <div className="flex flex-wrap items-center gap-2 text-sm"><code translate="no">{a.user}</code><PhpCell plan={a.php_plan} source={a.php_source} /></div>
-          {a.problem ? <div className="text-xs text-muted-foreground">{a.problem}</div>
-            : <Button variant="outline" className="w-full" onClick={() => move.choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={`move-start-${a.user}`}>Move</Button>}
+            <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground", several && "ps-6")}><span translate="no">{a.user}</span><PhpCell plan={a.php_plan} source={a.php_source} /><span className="tabular-nums">{formatBytes(a.disk_used_mib * 1024 * 1024)}</span></div>
+            {a.problem && <div className={cn("text-xs text-muted-foreground", several && "ps-6")}>{a.problem}</div>}
+          </div>
+          {!a.problem && moveOne(a, `move-start-${a.user}`)}
         </li>)}
       </ul>}
       {accounts && accounts.length > 0 && !review && !picking && <div className="hidden sm:block"><Table data-testid="move-accounts">
@@ -304,26 +307,37 @@ function MoveFromCPanel({ onBack, resumeId, onSource }: { onBack: () => void; re
         <TableBody>{shown.map((a: SourceAccount) => <TableRow key={a.user} data-user={a.user} data-state={selected.includes(a.user) ? "selected" : undefined}>
           {several && <TableCell><Checkbox checked={selected.includes(a.user)} onCheckedChange={(on) => tick(a.user, on)} aria-label={`Select ${a.domain}`} data-testid={`move-pick-${a.user}`} /></TableCell>}
           <TableCell className="break-all whitespace-normal"><bdi className="font-medium text-foreground" translate="no">{a.domain}</bdi>{a.problem && <div className="mt-1 text-xs break-normal wrap-break-word text-muted-foreground">{a.problem}</div>}</TableCell>
-          <TableCell><code translate="no">{a.user}</code></TableCell>
+          <TableCell translate="no">{a.user}</TableCell>
           <TableCell data-testid={`move-php-${a.user}`}><PhpCell plan={a.php_plan} source={a.php_source} /></TableCell>
           <TableCell className="text-end tabular-nums">{formatBytes(a.disk_used_mib * 1024 * 1024)}</TableCell>
-          <TableCell className="text-end">{!a.problem && <Button size="sm" variant="outline" onClick={() => move.choose(a)} disabled={Boolean(busy)} aria-label={`Move ${a.domain}`} data-testid={`move-start-${a.user}`}>Move</Button>}</TableCell>
+          <TableCell className="text-end">{!a.problem && moveOne(a, `move-start-${a.user}`)}</TableCell>
         </TableRow>)}</TableBody>
       </Table></div>}
+      {/* The plan goes with one website's Move; a list of several starts without one. */}
+      {accounts && accounts.length > 0 && !review && !picking && selected.length === 0 && planChoice}
+      {several && accounts && !review && !picking && selected.length > 0 && <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" onClick={pickSelected} disabled={Boolean(busy)} aria-describedby={pickTouched && pickProblem ? "move-selected-error" : "move-selected-help"} data-testid="move-selected">Move {selected.length === 1 ? "1 website" : `${selected.length} websites`}</Button>
+          <Button type="button" variant="ghost" onClick={() => { setSelected([]); setPickTouched(false); }} data-testid="move-selected-clear">Clear the selection</Button>
+        </div>
+        {pickTouched && pickProblem ? <FieldError id="move-selected-error">{pickProblem}</FieldError>
+          : <p id="move-selected-help" className="text-xs">You check them on the next screen. At most {maxQueue} at a time.</p>}
+      </div>}
       {review?.php_plan && <div className="flex flex-col gap-4" data-testid="move-account-summary">
         <h3 ref={reviewRef} tabIndex={-1} className="text-base break-all outline-none"><bdi translate="no">{review.domain}</bdi></h3>
         <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-          <dt className="text-muted-foreground">Hosting account</dt><dd><code translate="no">{review.user}</code>, {formatBytes(review.disk_used_mib * 1024 * 1024)}</dd>
+          <dt className="text-muted-foreground">Hosting account</dt><dd><span translate="no">{review.user}</span>, {formatBytes(review.disk_used_mib * 1024 * 1024)}</dd>
           <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-account-php">PHP {review.php_plan.php}{review.php_source && ` (${review.php_source} on the old server)`}</dd>
         </dl>
+        {planChoice}
         <PhpChoiceField id="move-account-php" plan={review.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />
         <div className="flex flex-wrap gap-2">
           <Button type="button" onClick={() => move.start(review)} disabled={Boolean(busy)} data-testid="move-account-start">{busy === acts.start.doing ? "Starting…" : "Move this website"}</Button>
           <Button type="button" variant="outline" onClick={move.backToAccounts} disabled={Boolean(busy)} data-testid="move-account-back">Back to the list</Button>
         </div>
       </div>}
-      <div className="flex flex-wrap gap-2">
-        {!review && !picking && <Button type="button" variant="outline" onClick={() => { setSelected([]); move.reload(); }} disabled={Boolean(busy)}><RefreshCw aria-hidden="true" data-icon="inline-start" />List again</Button>}
+      <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4">
+        {!review && !picking ? <Button type="button" variant="ghost" onClick={() => { setSelected([]); move.reload(); }} disabled={Boolean(busy)}><RefreshCw aria-hidden="true" data-icon="inline-start" />List again</Button> : <span />}
         {stop}
       </div>
     </> })}
@@ -360,15 +374,20 @@ function Cutover({ job, finishing, onChanged }: { job: WebsiteJob; finishing: La
   const notes = groupNotes<Note>([...m.notes.map((text) => ({ text })), ...m.tables.map((table) => ({ table }))], (n) => "table" in n ? "database" : notePart(n.text));
   const technical = [v?.verdict, ...(v?.lines ?? []), ...m.tables.map((t) => `${t.database}.${t.table}: ${t.source} rows on the old server, ${t.copy} in the copy`)].filter(Boolean).join("\n");
 
-  const dns = m.gate === "ready" && <section className="flex flex-col gap-4 rounded-lg border border-border bg-muted p-4" aria-labelledby="move-dns-heading" data-testid="move-dns">
+  const dns = m.gate === "ready" && <section className="flex flex-col gap-3" aria-labelledby="move-dns-heading" data-testid="move-dns">
     <h3 id="move-dns-heading">Point <bdi translate="no">{job.domain}</bdi> at this server</h3>
     <ol className="flex list-decimal flex-col gap-4 ps-6 text-sm text-foreground">
       {/* Email stays on the old server for now, but an MX record that names the domain itself (a cPanel zone's default) would follow the records below to this server, which takes mail only for a website whose email is on. */}
-      <li data-testid="move-dns-mail">Before you change the domain's records, look at its MX record. If it names <bdi translate="no">{job.domain}</bdi> itself, or an alias of it, email would follow the domain here, and this server takes it only once email is on for the website here. To keep the email where it is for now, first point the MX record at a name of its own, such as <bdi translate="no">mail.{job.domain}</bdi> with an A record holding the address of the server the email is on now, and check any SPF record that says a or mx. A name that email programs use, such as <bdi translate="no">mail.{job.domain}</bdi> or <bdi translate="no">webmail.{job.domain}</bdi>, follows the domain here as well when it is an alias (CNAME) of it: give it an A record with that address instead. Leave the other email records as they are.</li>
+      <li data-testid="move-dns-mail"><div className="flex flex-col gap-1">
+        <span>Check the MX record first. If it names <bdi translate="no">{job.domain}</bdi> itself, or an alias of it, email would follow the domain here and be refused until email is on for this website.</span>
+        <Disclosure label="How to keep email where it is">
+          <p>Point the MX record at a name of its own, such as <bdi translate="no">mail.{job.domain}</bdi>, with an A record holding the address of the server the email is on now, and check any SPF record that says a or mx. A name that email programs use, such as <bdi translate="no">mail.{job.domain}</bdi> or <bdi translate="no">webmail.{job.domain}</bdi>, follows the domain here as well when it is an alias (CNAME) of it: give it an A record with that address instead. Leave the other email records as they are.</p>
+        </Disclosure>
+      </div></li>
       <li><div className="flex flex-col gap-2">
         <span>Where the domain's DNS is managed, change these records:</span>
-        <ul role="list" className="flex flex-col gap-2 sm:hidden" data-testid="move-dns-records">
-          {m.dns.map((r) => <li key={r.name} className="flex flex-col gap-1 rounded-lg border border-border bg-card p-3">
+        <ul role="list" className="divide-y divide-border border-y border-border sm:hidden" data-testid="move-dns-records">
+          {m.dns.map((r) => <li key={r.name} className="flex flex-col gap-1 py-2">
             <bdi translate="no" className="font-medium break-words text-foreground">{r.name}</bdi>
             <span className="text-muted-foreground">{r.type} record, points to <code translate="no" className="break-words text-foreground">{r.value}</code></span>
           </li>)}
@@ -387,35 +406,43 @@ function Cutover({ job, finishing, onChanged }: { job: WebsiteJob; finishing: La
     <p className="text-sm">DNS changes can take a few hours to reach everyone. <span data-testid="move-certificate">{certificateNote(m)}</span></p>
   </section>;
 
-  return <section className="flex flex-col gap-6" aria-labelledby="move-compare" data-testid="move-comparison" data-gate={m.gate}>
-    {dns}
+  // In the order the person needs them: what was copied and how it
+  // compares, how to look at it, then the next action, and once the move is
+  // ready, what to change in DNS.
+  return <section className="flex flex-col gap-6 border-t border-border pt-6" aria-labelledby="move-compare" data-testid="move-comparison" data-gate={m.gate}>
     <div className="flex flex-col gap-3" data-testid="move-verify">
-      <h3 id="move-compare">Comparison with the old website</h3>
+      <h3 id="move-compare">What was copied</h3>
+      <p className="text-sm text-foreground wrap-anywhere">{copiedLine(m.databases)}</p>
       <div className="flex flex-col gap-1">
         <div role={comparing ? "status" : undefined} data-testid={comparing ? "move-verify-running" : "move-verdict"}>
-          <StatusLight tone={comparing ? "info" : result.tone === "muted" ? "neutral" : result.tone} label={result.title} at={v && !comparing && v.finished_at ? v.finished_at : undefined} lead="finished" />
+          <StatusLight tone={comparing ? "info" : result.tone === "muted" ? "neutral" : result.tone} label={result.title} at={v && !comparing && v.finished_at ? v.finished_at : undefined} lead="compared" />
         </div>
         {result.counts && <div className="ps-4 text-sm text-muted-foreground">{result.counts}</div>}
       </div>
       {v && !comparing && !v.cutover_allowed && (v.why || v.next) && <Explanation problem={v} />}
       {v && v.problems.length > 0 && <ul className="list-disc ps-6 text-sm" data-testid="move-verify-problems">{v.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+      {notes.length > 0 && <div className="flex flex-col gap-1" data-testid="move-notes">
+        <h4 className="text-sm font-medium">Check before cutover</h4>
+        <NoteGroups groups={notes} render={(n) => "table" in n
+          ? <>Table <code translate="no">{n.table.database}.{n.table.table}</code> has {n.table.source} rows on the old server and {n.table.copy} in the copy.</>
+          : n.text} />
+      </div>}
+      {technical && <Disclosure label="Technical details" technical>{technical}</Disclosure>}
     </div>
+    <div className="flex flex-col gap-2" data-testid="move-preview">
+      <h3>Look at the new website before you change DNS</h3>
+      <p className="text-sm text-foreground">Add this line to your computer's hosts file, open the website, then remove the line. Visitors still reach the old server.</p>
+      <CopyBlock id="move-hosts" label="Hosts file line" value={hostsLine(m.address, job.domain)} />
+    </div>
+    {dns}
     {problem && <ProblemBox problem={problem} />}
     {finishing && <p className="text-sm text-foreground" data-testid="move-finishing" data-step={finishing}>{finishingNote}</p>}
     {m.gate !== "ready" && !finishing && <div className="flex flex-wrap gap-2">
-      {allowed && <Button disabled={Boolean(busy)} onClick={() => void markReady()} data-testid="move-ready">{busy === cutoverActs.ready.doing ? "Marking it ready…" : "Mark ready for Cutover"}</Button>}
+      {allowed && <Button disabled={Boolean(busy)} onClick={() => void markReady()} data-testid="move-ready">{busy === cutoverActs.ready.doing ? "Marking it ready…" : "Mark ready for cutover"}</Button>}
       <Button variant={allowed ? "outline" : "default"} disabled={Boolean(busy) || v?.running} onClick={() => void compare()} data-testid="move-verify-again"><RefreshCw aria-hidden="true" data-icon="inline-start" />Compare again</Button>
     </div>}
-    {notes.length > 0 && <div className="flex flex-col gap-1" data-testid="move-notes">
-      <h4 className="text-sm font-medium">Check before Cutover</h4>
-      <NoteGroups groups={notes} render={(n) => "table" in n
-        ? <>Table <code translate="no">{n.table.database}.{n.table.table}</code> has {n.table.source} rows on the old server and {n.table.copy} in the copy.</>
-        : n.text} />
-    </div>}
-    {technical && <TechnicalDetails>{technical}</TechnicalDetails>}
-    {m.gate === "closed" && v?.ran && !v.running && !finishing && <details className="text-sm" data-testid="move-accept-open">
-      <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">The copy is right anyway? Accept the differences</summary>
-      <form onSubmit={submitAccept} className="mt-3 flex flex-col gap-4 rounded-lg border border-border p-4" data-testid="move-accept">
+    {m.gate === "closed" && v?.ran && !v.running && !finishing && <Disclosure label="The copy is right anyway? Accept the differences" testId="move-accept-open">
+      <form onSubmit={submitAccept} className="flex flex-col gap-4 text-foreground" data-testid="move-accept">
         <Field data-invalid={touched && Boolean(reasonProblem)}>
           <FieldLabel htmlFor="move-reason">Why the copy is right</FieldLabel>
           <FieldDescription id="move-reason-help">Your reason and name go into the move's Activity.</FieldDescription>
@@ -423,16 +450,9 @@ function Cutover({ job, finishing, onChanged }: { job: WebsiteJob; finishing: La
             aria-describedby={touched && reasonProblem ? "move-reason-help move-reason-error" : "move-reason-help"} data-testid="move-reason" />
           {touched && reasonProblem && <FieldError id="move-reason-error">{reasonProblem}</FieldError>}
         </Field>
-        <div><Button type="submit" variant="outline" disabled={Boolean(busy)} data-testid="move-accept-submit">Accept and allow Cutover</Button></div>
+        <div><Button type="submit" variant="outline" disabled={Boolean(busy)} data-testid="move-accept-submit">Allow cutover</Button></div>
       </form>
-    </details>}
-    <details className="text-sm" data-testid="move-preview">
-      <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">Look at the copy before Cutover</summary>
-      <div className="mt-3 flex flex-col gap-3">
-        <p className="text-foreground">Add this line to your computer's hosts file, open the website, then remove the line. Visitors still reach the old server.</p>
-        <CopyBlock id="move-hosts" label="Hosts file line" value={hostsLine(m.address, job.domain)} />
-      </div>
-    </details>
+    </Disclosure>}
     <div role="status" className="sr-only">{busy}</div>
   </section>;
 }
@@ -442,26 +462,21 @@ function Cutover({ job, finishing, onChanged }: { job: WebsiteJob; finishing: La
 // (for example by a panel restart).
 type ShownState = JobStep["state"] | "stopped";
 const stepWords: Record<ShownState, string> = { pending: "Waiting", running: "In progress", done: "Done", failed: "Failed", undone: "Undone", skipped: "Skipped", stopped: "Stopped" };
-function StepIcon({ state }: { state: ShownState }) {
-  const Icon = { pending: Circle, running: LoaderCircle, done: CircleCheck, failed: CircleX, undone: CircleMinus, skipped: CircleMinus, stopped: CircleMinus }[state];
-  const tone = state === "done" ? "text-success" : state === "failed" ? "text-destructive" : state === "running" ? "text-primary motion-safe:animate-spin" : "text-muted-foreground";
-  return <Icon className={`size-4 shrink-0 translate-y-0.5 ${tone}`} aria-hidden="true" />;
-}
 function MoveSteps({ steps, ended, shownAbove }: { steps: JobStep[]; ended: boolean; shownAbove: string }) {
   return <ol role="list" aria-labelledby="move-steps-heading" className="flex flex-col gap-2" data-testid="job-steps">
     {steps.map((step) => {
       const state: ShownState = ended && step.state === "running" ? "stopped" : step.state;
-      const line = <span className="flex min-w-0 flex-1 items-start gap-2"><StepIcon state={state} /><span className={state === "failed" ? "font-medium text-foreground" : "text-foreground"}>{step.title}<span className="sr-only">: {stepWords[state]}</span></span></span>;
+      const line = <span className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
+        <span className="text-foreground">{step.title}<span className="sr-only">:</span></span>
+        <span className={cn("text-xs", state === "failed" ? "font-medium text-destructive" : "text-muted-foreground")}>{stepWords[state]}</span>
+      </span>;
       // The failed step's words are the error card's body: open, they would say it all again.
       const open = (state === "failed" || state === "running") && step.message !== shownAbove;
       return <li key={step.name} data-state={state} aria-current={state === "running" ? "step" : undefined} className="text-sm">
-        {step.message || step.technical ? <details open={open}>
-          <summary className="flex cursor-pointer list-none items-start gap-2 [&::-webkit-details-marker]:hidden">{line}<span className="text-xs text-muted-foreground">{stepWords[state]}</span></summary>
-          <div className="mt-1 flex flex-col gap-2 ps-6">
-            {step.message && <p className="text-xs break-words">{step.message}</p>}
-            {step.technical && <TechnicalDetails className="text-xs">{step.technical}</TechnicalDetails>}
-          </div>
-        </details> : <div className="flex items-start gap-2">{line}<span className="text-xs text-muted-foreground">{stepWords[state]}</span></div>}
+        {step.message || step.technical ? <Disclosure label={line} open={open}>
+          {step.message && <p className="text-xs break-words">{step.message}</p>}
+          {step.technical && <Disclosure label="Technical details" technical>{step.technical}</Disclosure>}
+        </Disclosure> : <div className="ps-4">{line}</div>}
       </li>;
     })}
   </ol>;
@@ -485,40 +500,31 @@ function StepsPanel({ job, ended }: { job: WebsiteJob; ended: boolean }) {
   </section>;
 }
 
-// The Move's route: the old server, the copy, the comparison with its
-// numbers, and Cutover, as one line with the point the move is at lit.
-const routeDot: Record<RoutePoint["state"], string> = {
-  done: "border-primary bg-card text-primary",
-  current: "border-primary bg-primary text-primary-foreground",
-  next: "border-border bg-card text-muted-foreground",
-  failed: "border-destructive bg-destructive-surface text-destructive",
-  locked: "border-warning bg-warning-surface text-warning",
-  none: "border-border bg-muted text-muted-foreground",
+// The Move's route: the old server, the copy, the comparison and Cutover as
+// text, with the point the move is at marked. Its detail shows only for the
+// point that asks for something or stopped: the rest is said below.
+const routeBar: Record<RoutePoint["state"], string> = {
+  done: "border-primary", current: "border-primary", next: "border-border", failed: "border-destructive", locked: "border-warning", none: "border-border",
 };
 const routeWords: Record<RoutePoint["state"], string> = { done: "done", current: "now", next: "not yet", failed: "stopped", locked: "waiting for you", none: "does not apply" };
 function MoveRoute({ points }: { points: RoutePoint[] }) {
   return <ol aria-label="The move's route" className="grid grid-cols-4 gap-2" data-testid="move-route">
-    {points.map((p) => <li key={p.key} aria-current={p.state === "current" ? "step" : undefined} data-state={p.state}
-      className={`relative flex min-w-0 flex-col items-center gap-1 text-center after:absolute after:start-1/2 after:top-3 after:w-full after:border-t-2 last:after:hidden ${p.state === "done" ? "after:border-primary" : "after:border-border"}`}>
-      <span aria-hidden="true" className={`relative z-10 flex size-6 items-center justify-center rounded-full border-2 ${routeDot[p.state]}`}>
-        {p.state === "done" ? <Check className="size-4" /> : p.state === "failed" ? <X className="size-4" /> : p.state === "locked" ? <Lock className="size-3" /> : p.state === "none" ? <Minus className="size-3" /> : p.state === "current" ? <span className="size-2 rounded-full bg-primary-foreground" /> : null}
+    {points.map((p) => <li key={p.key} aria-current={p.state === "current" ? "step" : undefined} data-state={p.state} className={cn("flex min-w-0 flex-col gap-1 border-t-2 pt-2 text-xs", routeBar[p.state])}>
+      <span className={cn("flex items-center gap-1", p.state === "current" || p.state === "failed" || p.state === "locked" ? "font-medium text-foreground" : "text-muted-foreground")}>
+        {p.state === "failed" ? <X className="size-3 shrink-0 text-destructive" aria-hidden="true" /> : p.state === "locked" ? <Lock className="size-3 shrink-0 text-warning" aria-hidden="true" /> : null}
+        {p.label}<span className="sr-only">: {routeWords[p.state]}</span>
       </span>
-      <span className="text-xs font-medium text-foreground">{p.label}<span className="sr-only">: {routeWords[p.state]}</span></span>
-      {/* The old server's name stays on one line, cut with an ellipsis, whole in its title and in "From" beside Steps. */}
-      {p.detail && (p.key === "source"
-        ? <span className="block max-w-full truncate text-xs text-muted-foreground" title={p.detail}><bdi translate="no">{p.detail}</bdi></span>
-        : <span className="max-w-full text-xs break-words text-muted-foreground tabular-nums">{p.detail}</span>)}
+      {p.detail && p.state !== "done" && p.state !== "next" && !(p.key === "copy" && p.state === "current") && <span className="break-words text-muted-foreground tabular-nums">{p.detail}</span>}
     </li>)}
   </ol>;
 }
 
 function Activity({ m }: { m: MigrationRecord }) {
-  return <details className="text-sm" data-testid="move-activity">
-    <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">Activity ({m.activity.length})</summary>
-    <ol role="list" className="mt-2 flex flex-col gap-2">{m.activity.map((a, i) => <li key={`${a.at}-${i}`} className="flex flex-col">
-      <span className="text-xs text-muted-foreground">{dateLabel(a.at)} · {a.actor}</span><span>{a.what}</span>
+  return <Disclosure label={`Activity (${m.activity.length})`} testId="move-activity">
+    <ol role="list" className="flex flex-col gap-2">{m.activity.map((a, i) => <li key={`${a.at}-${i}`} className="flex flex-col">
+      <span className="text-xs text-muted-foreground">{dateLabel(a.at)} · {a.actor}</span><span className="text-foreground">{a.what}</span>
     </li>)}</ol>
-  </details>;
+  </Disclosure>;
 }
 
 // The job as useMoveJob keeps it: what getMigrationJob read, with when its
@@ -562,9 +568,9 @@ function GoneNote({ job, gone }: { job: ReadMove; gone: "removed" | "partly" }) 
         <div>{notice.why}</div>
         <div><span className="font-medium">Next step:</span> {notice.next}</div>
       </div>
-      <TechnicalDetails>{notice.technical}</TechnicalDetails>
+      <Disclosure label="Technical details" technical bodyClassName="bg-card">{notice.technical}</Disclosure>
       <div className="flex flex-wrap gap-2">
-        {gone === "partly" && accountId && <Link to="/websites/sites/$accountId" params={{ accountId }} className={buttonVariants({ size: "sm" })} data-testid="move-gone-site">Open the website's page<ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link>}
+        {gone === "partly" && accountId && <Link to="/websites/sites/$accountId" params={{ accountId }} className={buttonVariants({ size: "sm" })} data-testid="move-gone-site">Open the website's page<ChevronRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link>}
         <Link to="/websites/move" className={buttonVariants({ size: "sm", variant: gone === "partly" ? "outline" : "default" })} data-testid="move-start-new">Start a new move</Link>
       </div>
     </AlertDescription>
@@ -621,15 +627,13 @@ export function MoveJob({ jobId }: { jobId: string }) {
     : gone === "partly" ? <><bdi translate="no">{name}</bdi> was partly deleted after the move</>
     : <><bdi translate="no">{name}</bdi> is copied</>;
   const site = job.state === "succeeded" && job.result?.account_id && !gone
-    ? <Link to="/websites/sites/$accountId" params={{ accountId: job.result.account_id }} className={buttonVariants({ variant: "outline" })}>Open the website's page<ArrowRight className="rtl:rotate-180" aria-hidden="true" data-icon="inline-end" /></Link> : null;
+    ? <Link to="/websites/sites/$accountId" params={{ accountId: job.result.account_id }} className={rowLink}>Open the website's page{chevron}</Link> : null;
   return <div className="grid w-full max-w-6xl items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]" aria-busy={job.state === "running" || Boolean(finishing) || undefined} data-testid="move-job" data-state={job.state} data-gone={gone}>
     <section className={`${movePanel} flex flex-col gap-6`} aria-labelledby="move-job-heading">
       <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          {gone ? <CircleSlash className={`size-6 shrink-0 ${gone === "partly" ? "text-destructive" : "text-muted-foreground"}`} aria-hidden="true" /> : job.state === "succeeded" ? <CircleCheck className="size-6 shrink-0 text-success" aria-hidden="true" /> : failed ? <CircleX className="size-6 shrink-0 text-destructive" aria-hidden="true" /> : <LoaderCircle className="size-6 shrink-0 text-primary motion-safe:animate-spin" aria-hidden="true" />}
-          <h2 id="move-job-heading" ref={headingRef} tabIndex={-1} className="min-w-0 break-words outline-none">{title}</h2>
-        </div>
-        <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={(job.state === "running" && !failed) || (finishing && !gone) ? job.updated_at : undefined} lead="updated" /></span>
+        <h2 id="move-job-heading" ref={headingRef} tabIndex={-1} className="min-w-0 break-words outline-none">{title}</h2>
+        {/* A move that stopped says so in its title; a second "Stopped" told nothing. */}
+        {!(failed && !notice) && <span data-testid="move-gate"><StatusLight tone={light.tone} label={light.label} at={(job.state === "running" && !failed) || (finishing && !gone) ? job.updated_at : undefined} lead="updated" /></span>}
         <p className="text-foreground" data-testid="move-status">{notice ? notice.status : moveStatus(job, m.gate, archive)}</p>
       </div>
       <MoveRoute points={moveRoute(job, m, gone)} />
@@ -641,10 +645,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
         <Link to="/websites/move" className={buttonVariants({ size: "sm" })} data-testid="move-start-new">Start a new move</Link>
       </ProblemBox>}
       {problem && <ProblemBox problem={problem} onRetry={reload} />}
-      {job.state === "running" && !failed && <Progress value={done} max={total} getAriaValueText={() => stepsDone} data-testid="move-progress">
-        <ProgressLabel>Copying the website</ProgressLabel>
-        <ProgressValue>{() => stepsDone}</ProgressValue>
-      </Progress>}
+      {job.state === "running" && !failed && <Progress value={done} max={total} aria-label="Copying the website" getAriaValueText={() => stepsDone} data-testid="move-progress" />}
       {gone && <GoneNote job={job} gone={gone} />}
       {/* While the website's own read says whether it is partly deleted, no Cutover action shows. */}
       {job.state === "succeeded" && !gone && reading && <div aria-busy="true" data-testid="move-website-reading"><span role="status" className="sr-only">Checking the website…</span><Skeleton className="h-24 w-full" /></div>}
@@ -653,7 +654,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
     </section>
     <aside className={`${movePanel} flex flex-col gap-4`} aria-label="Steps and Activity">
       <StepsPanel job={job} ended={ended} />
-      <p className="text-xs">From <bdi translate="no">{m.source_host}</bdi>, hosting account <code translate="no">{m.source_user}</code></p>
+      <p className="text-xs">From <bdi translate="no">{m.source_host}</bdi>, hosting account <span translate="no">{m.source_user}</span></p>
       <Activity m={m} />
     </aside>
   </div>;

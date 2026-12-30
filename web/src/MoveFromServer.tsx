@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { CircleCheck, Eye, EyeOff, FileWarning, ShieldCheck } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Disclosure } from "@/components/disclosure";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
@@ -17,7 +18,6 @@ import { groupNotes, moveSteps, notePart } from "@/lib/move-page";
 import { PlanChoice } from "@/websites/PlanChoice";
 import { CopyBlock, FingerprintChoice, MoveStage, NoteGroups, PhpChoiceField, ProblemBox, SSHAddressFields, StopConfirm, focusFirst } from "@/MoveParts";
 import { acts, useServerMove } from "@/move-state";
-import { TechnicalDetails } from "@/NewWebsite";
 
 // "Move a website here" from another Linux server: one whose websites
 // Apache or nginx serves with PHP-FPM, or OpenLiteSpeed with LSPHP
@@ -39,14 +39,14 @@ const ways: { value: Way; title: string }[] = [
   { value: "key", title: "A private key root accepts" },
 ];
 const noDatabase: TypedDatabase = { name: "", user: "", password: "" };
-const how = <p>The key is removed from both servers when the move ends. Email, DNS and FTP accounts stay on the old server, and the old websites keep running until you change DNS.</p>;
+const how = <p>This works for Apache or nginx with PHP-FPM, and OpenLiteSpeed (CyberPanel or DirectAdmin). The key is removed from both servers when the move ends. Email, DNS and FTP accounts stay on the old server, and the old websites keep running until you change DNS.</p>;
 
 // One thing that does not move, or stops the move: plain words, and the
 // file and line it came from under Technical details.
 function ItemText({ item }: { item: SiteItem }) {
   return <span className="flex min-w-0 flex-col gap-1">
     <span className="text-foreground">{item.text}</span>
-    {item.where && <TechnicalDetails className="text-xs">{item.where}</TechnicalDetails>}
+    {item.where && <Disclosure label="Technical details" technical>{item.where}</Disclosure>}
   </span>;
 }
 
@@ -137,7 +137,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
   return <div className="flex flex-col gap-4" data-testid="move-server" data-stage={stage}>
     {ended && <Alert variant="success" role="status"><CircleCheck aria-hidden="true" /><AlertTitle ref={endedRef} tabIndex={-1} className="outline-none">{ended}</AlertTitle></Alert>}
 
-    {stage === "connect" && stage_({ title: "Connect to the old server over SSH", lead: "Apache or nginx with PHP-FPM, or OpenLiteSpeed (CyberPanel or DirectAdmin), signed in as root.", testId: "move-server-connect", children:
+    {stage === "connect" && stage_({ title: "Connect to the old server over SSH", lead: "You need root access to the old server.", testId: "move-server-connect", children:
       <form noValidate onSubmit={connect} className="flex flex-col gap-6">
         <SSHAddressFields id="move-server" host={host} port={port} onHost={setHost} onPort={setPort} touched={touched} />
         {problem && <ProblemBox problem={problem} onRetry={retry} />}
@@ -162,20 +162,16 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
         <FieldSet>
           <FieldLegend variant="label">How the key gets there</FieldLegend>
           <RadioGroup value={way} onValueChange={(value) => { setWay(value === "password" || value === "key" ? value : "command"); setTouched(false); forgetSecret(); }}>
-            {ways.map((w) => <FieldLabel key={w.value} htmlFor={`move-way-${w.value}`}>
-              <Field orientation="horizontal">
-                <RadioGroupItem value={w.value} id={`move-way-${w.value}`} data-testid={`move-way-${w.value}`} />
-                <FieldContent>
-                  <FieldTitle>{w.title}</FieldTitle>
-                </FieldContent>
-              </Field>
-            </FieldLabel>)}
+            {ways.map((w) => <Field key={w.value} orientation="horizontal">
+              <RadioGroupItem value={w.value} id={`move-way-${w.value}`} data-testid={`move-way-${w.value}`} />
+              <FieldLabel htmlFor={`move-way-${w.value}`} className="font-normal">{w.title}</FieldLabel>
+            </Field>)}
           </RadioGroup>
         </FieldSet>
         {way === "command" && <CopyBlock id="move-install" label="Run this as root on the old server, then press Continue" value={source.install_command} />}
         {way === "password" && <Field data-invalid={touched && Boolean(secretProblem)}>
           <FieldLabel htmlFor={secretId}>Root's password on the old server</FieldLabel>
-          <FieldDescription id="move-secret-help">Sent once to the server you confirmed. Never stored or shown again.</FieldDescription>
+          <FieldDescription id="move-secret-help">Sent once to the server you confirmed, never stored.</FieldDescription>
           <div className="flex gap-2">
             {/* autocomplete off: this is another server's login, not one for this panel to save. */}
             <Input id={secretId} name="root-password" type={showSecret ? "text" : "password"} className="min-w-0 flex-1" value={password} onChange={(e) => setPassword(e.target.value)}
@@ -190,14 +186,14 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
         {way === "key" && <>
           <Field data-invalid={touched && Boolean(secretProblem)}>
             <FieldLabel htmlFor={secretId}>Private key</FieldLabel>
-            <FieldDescription id="move-secret-help">The whole key root accepts there, from its -----BEGIN line to its -----END line. Sent once to {source.host} to add the move's key. Never stored, logged or shown again.</FieldDescription>
+            <FieldDescription id="move-secret-help">The whole key, from its -----BEGIN line to its -----END line. Sent once to {source.host}, never stored.</FieldDescription>
             <Textarea id={secretId} name="root-private-key" rows={6} className="font-mono text-xs" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)}
               autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
               aria-invalid={touched && Boolean(secretProblem)} aria-describedby={touched && secretProblem ? "move-secret-help move-secret-error" : "move-secret-help"} data-testid="move-root-key" />
             {touched && secretProblem && <FieldError id="move-secret-error">{secretProblem}</FieldError>}
           </Field>
           <Field>
-            <FieldLabel htmlFor="move-root-passphrase">Its passphrase, if it has one</FieldLabel>
+            <FieldLabel htmlFor="move-root-passphrase">Passphrase of the key (optional)</FieldLabel>
             <Input id="move-root-passphrase" name="root-key-passphrase" type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} autoComplete="off" data-testid="move-root-passphrase" />
           </Field>
         </>}
@@ -208,7 +204,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
         </div>
       </form> })}
 
-    {stage === "choose" && source && sites && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, lead: "Nothing is made here until you press Move this website.", testId: "move-choose", children:
+    {stage === "choose" && source && sites && stage_({ title: <>Choose the website on <bdi translate="no">{source.host}</bdi></>, lead: "Nothing is made until you press Move this website.", testId: "move-choose", children:
       <form noValidate onSubmit={start} className="flex flex-col gap-6">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           {sites.length > 5 ? <Field>
@@ -232,14 +228,14 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
 
           {site && <div className="flex min-w-0 flex-col gap-4" data-testid="move-site-summary">
             <h3 className="text-base break-all"><bdi translate="no">{site.domain}</bdi></h3>
-            <details className="text-sm" data-testid="move-site-facts"><summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What moves</summary>
-            <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+            <Disclosure label="What moves" testId="move-site-facts">
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
               <dt className="text-muted-foreground">Web server</dt><dd>{serverName(site)}{site.www && <>, also answers <bdi translate="no">www.{site.domain}</bdi></>}</dd>
               {site.doc_root && <><dt className="text-muted-foreground">Files</dt><dd className="break-words"><code translate="no">{site.doc_root}</code>{site.owner && <> (owner <code translate="no">{site.owner}</code>)</>}</dd></>}
               <dt className="text-muted-foreground">PHP</dt><dd data-testid="move-site-php">PHP {site.php_plan?.php ?? site.php}{site.php_source && ` (${site.php_source} on the old server)`}{site.php_plan && !site.php_plan.php_installed && ", not on this server yet"}</dd>
               <dt className="text-muted-foreground">Database</dt><dd className="break-words">{site.database ? <><code translate="no">{site.database}</code>, with its user and password</> : typed ? "Not read from the website: type it below if it has one" : "None found"}</dd>
               <dt className="text-muted-foreground">Certificate</dt><dd>{site.certificate ? "Copied if it is valid for 7 more days" : "None; a temporary one that browsers warn about until this server gets a real one"}</dd>
-            </dl></details>
+            </dl></Disclosure>
             {site.refused.length > 0 && <Alert variant="warning" data-testid="move-site-refused">
               <FileWarning aria-hidden="true" />
               <AlertTitle>This website cannot move as it is</AlertTitle>
@@ -249,11 +245,10 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
                 <div><span className="font-medium">Next step:</span> Leave it on the old server for now, or change those lines there (Technical details names each file and line), then press Read the websites again.</div>
               </AlertDescription>
             </Alert>}
-            {site.not_carried.length > 0 && <details className="text-sm" data-testid="move-site-not-carried">
-              <summary className="w-fit cursor-pointer py-1 text-muted-foreground hover:text-foreground">What will not move, or moves differently ({site.not_carried.length})</summary>
+            {site.not_carried.length > 0 && <Disclosure label={`What will not move, or moves differently (${site.not_carried.length})`} testId="move-site-not-carried">
               {/* By part, databases open: a database left behind is the one to see first. */}
-              <div className="mt-2"><NoteGroups groups={groupNotes(site.not_carried, (item) => notePart(item.text, item.part))} render={(item) => <ItemText item={item} />} testId="move-site-not-carried-list" /></div>
-            </details>}
+              <NoteGroups groups={groupNotes(site.not_carried, (item) => notePart(item.text, item.part))} render={(item) => <ItemText item={item} />} testId="move-site-not-carried-list" />
+            </Disclosure>}
             {site.movable && <PlanChoice id="move-site-plan" value={plan} onChange={move.setPlan} disabled={Boolean(busy)} none="The website gets the server’s usual limits and the disk its files need." />}
             {site.movable && site.php_plan && !site.php_plan.php_installed && <PhpChoiceField id="move-site-php" plan={site.php_plan} choice={php} onChoice={move.setPhp} disabled={Boolean(busy)} />}
             {site.movable && <Field data-invalid={touched && Boolean(accountProblem)} className="max-w-sm">
@@ -265,11 +260,10 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
             </Field>}
             {typed && <FieldSet className="max-w-xl" data-testid="move-site-database">
               <FieldLegend variant="label">The website's database, if it has one</FieldLegend>
-              <FieldDescription>This website is not WordPress, so Sifruno cannot tell which database it uses. Type the ones its configuration gives, or leave all three empty to move it without a database.</FieldDescription>
-              <details className="text-sm text-muted-foreground">
-                <summary className="w-fit cursor-pointer py-1 hover:text-foreground">What Sifruno does with them</summary>
-                <p className="mt-1">Sifruno signs in to the old server's database with them to check that the database is this website's, then copies it under the account's name. It does not change the website's configuration, so the move names what to put there.</p>
-              </details>
+              <FieldDescription>Not WordPress: type what its configuration gives, or leave all three empty to move it without a database.</FieldDescription>
+              <Disclosure label="What Sifruno does with them">
+                <p>Sifruno signs in to the old server's database with them to check that the database is this website's, then copies it under the account's name. It does not change the website's configuration, so the move names what to put there.</p>
+              </Disclosure>
               <FieldGroup className="sm:flex-row">
                 <Field data-invalid={touched && Boolean(dbProblems.name)} className="sm:flex-1">
                   <FieldLabel htmlFor="move-db-name">Database name</FieldLabel>
@@ -302,7 +296,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
         {problem && <ProblemBox problem={problem} onRetry={retry} />}
         <div className="flex flex-wrap gap-2">
           {site?.movable && <Button type="submit" disabled={Boolean(busy)} data-testid="move-site-start">{busy === acts.start.doing ? "Starting…" : "Move this website"}</Button>}
-          <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={move.reread}>Read the websites again</Button>
+          <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={move.reread}>Read the websites again</Button>
           {stop}
         </div>
       </form> })}

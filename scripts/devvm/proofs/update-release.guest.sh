@@ -597,7 +597,7 @@ serving
 phase forward
 
 # The mail server stays as it is when Sifruno goes back. What follows is
-# "Going back to the older mail server" in docs/installation.md, step by step.
+# "Going back to the older mail server" in docs/installation.md, line by line.
 if [ -n "$SERVICES" ] && [ "$(mail_version)" != "$mail_was" ]; then
   echo
   echo "## 6. Back to the older mail server too, and the update once more"
@@ -610,11 +610,16 @@ if [ -n "$SERVICES" ] && [ "$(mail_version)" != "$mail_was" ]; then
     check "the old release's installer refuses the newer mail server" bash -c "test $refused -ne 0 && grep -q '^REFUSED: The mail server here is Stalwart' $DIR/refused.log"
     check "and leaves it running" wait_mail
   fi
-  if systemctl stop stalwart && mv /var/lib/stalwart /var/lib/stalwart.newer &&
-    cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart &&
-    install -o root -g root -m 0755 "$INSTALLED/stalwart.previous" "$INSTALLED/stalwart" &&
+  if rm -rf /var/lib/stalwart.older &&
+    cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart.older &&
+    install -o root -g root -m 0755 "$INSTALLED/stalwart.previous" "$INSTALLED/stalwart.older" &&
+    systemctl stop stalwart &&
+    { test ! -e /var/lib/stalwart || mv -fT /var/lib/stalwart "/var/lib/stalwart.newer-$(date +%F-%H%M%S)"; } &&
+    mv -fT "$INSTALLED/stalwart.older" "$INSTALLED/stalwart" &&
+    mv -fT /var/lib/stalwart.older /var/lib/stalwart &&
     restorecon -R /var/lib/stalwart "$INSTALLED/stalwart" &&
-    truncate -s 0 /etc/sifruno/mail/setup && systemctl start stalwart; then
+    truncate -s 0 /etc/sifruno/mail/setup &&
+    systemctl start stalwart; then
     pass "the older program and its data are put back"
   else
     fail "the older program and its data are put back"

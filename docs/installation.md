@@ -768,9 +768,29 @@ Run the commands as root, on the new server:
 
 ### Uninstall Sifruno and keep the data
 
-1. Back up the server and verify that you can sign in over SSH without the panel. Wait for updates, backups and restores to finish. Finish or stop each move of a website that came as a backup file. On each website's Email page that is connected with a backup file press **Disconnect**, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: once the services are gone, nothing deletes the backup files, the mail and the password hashes there.
-2. As root, follow **step 1 only** of [Roll back](#roll-back) to disable and remove the two units. Check that neither service is active with `systemctl is-active sifruno.service sifruno-broker.service`.
-3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements. An app in a container runs on, as a systemd unit of its own; press **Back to PHP** first if it should not. With `--email` the mail server and webmail run on as well.
+`sifruno-uninstall` takes the panel off the server and leaves what it hosts. Without an option it only says what goes, what goes on, what stops and what stays:
+
+```bash
+/usr/local/lib/sifruno/bin/sifruno-uninstall
+```
+
+1. Back up the server, and verify that you can sign in over SSH without the panel. An app in a container runs on, as a systemd unit of its own; press **Back to PHP** first if it should not.
+2. Read what the command says. Certificates are no longer renewed and backups no longer made once the panel is gone, so arrange replacements before the date it names.
+3. As root, run it with `--yes`:
+
+   ```bash
+   /usr/local/lib/sifruno/bin/sifruno-uninstall --yes
+   ```
+
+It removes the two units, the programs, the panel's pages and the database users of open phpMyAdmin windows. Websites, databases, homes, mail, DNS zones, backup repositories and kept releases stay, and so do `/etc/sifruno` and Sifruno's folders in `/var/lib`, with private keys and account records in them. A suspended website stays suspended.
+
+It refuses, with nothing changed, while an update, a backup, a restore, a mail copy or an open terminal runs, and while mail from an uploaded backup file waits in `/var/lib/sifruno-mailfile`: only the panel deletes that mail and its password hashes. Press **Finish** or **Disconnect** on that website's Email page first. It does not know of a move of a website that waits for you: finish or stop each one before.
+
+To have the panel back, install Sifruno again with the options the command prints at its end. The installer takes up the accounts, settings and sign-ins that stayed.
+
+A release without this command: follow **step 1 only** of [Roll back](#roll-back), then remove the programs and the panel's pages with `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Look into `/var/lib/sifruno-mailfile` first, as above.
+
+The settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB stay. Steps 2 to 12 below put each of them back.
 
 ### Roll back
 

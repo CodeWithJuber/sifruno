@@ -197,13 +197,7 @@ More screenshots, at desktop and phone widths in light and dark, are with the [s
 
 Websites and databases stay as they are. A saved upgrade run is in [docs/proofs/phase1-upgrade-install.txt](docs/proofs/phase1-upgrade-install.txt).
 
-**Uninstall.** There is no uninstall command yet. At the end of every run, the installer prints the rollback steps for that server; [Roll back](docs/installation.md#roll-back) lists them. They do three things:
-
-- stop and remove Sifruno's services;
-- put back the system files it changed, from their backups;
-- close the ports it opened.
-
-Packages, the `sifpanel` user, websites and databases stay until you remove them by hand.
+**Uninstall.** `/usr/local/lib/sifruno/bin/sifruno-uninstall` says what it would do; with `--yes` it removes Sifruno's services, programs and pages. Websites, databases, mail and backups stay, and go on without the panel. Certificates are then no longer renewed and backups no longer made. [Uninstall Sifruno and keep the data](docs/installation.md#uninstall-sifruno-and-keep-the-data) has the steps, and [Roll back](docs/installation.md#roll-back) puts the server's own settings back as well.
 
 ## Develop from source
 

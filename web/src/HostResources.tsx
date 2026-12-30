@@ -7,6 +7,7 @@ import { bytes, chartGrid, ChartLegend, chartText, CollectorNotice, DetailRow, p
 import type { FigureTileProps } from "@/Dashboard";
 import { dateLabel } from "@/lib/api";
 import type { ServerReport, ServerSample } from "@/lib/api";
+import { useChartWidth } from "@/hooks/use-chart-width";
 import { meter } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 
@@ -26,7 +27,7 @@ function DiskRow({ disk, index, sampledAt, open, onToggle }: { disk: Disk; index
   const name = diskName(disk, index);
   return <li className="border-t border-border first:border-t-0" data-testid="volume-row" data-volume-id={disk.id}>
     <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={detailId}
-      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 text-start text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto_auto]">
+      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 md:px-6 text-start text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto_auto]">
       <span className="flex min-w-0 items-center gap-2 font-medium text-foreground"><HardDrive className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="wrap-anywhere">{name}</span></span>
       <span className="col-span-2 row-start-2 flex min-w-0 flex-col gap-1 md:col-span-1 md:row-start-auto">
         {used !== null && <Progress value={used} aria-label={`${name} in use`} className={state.tone === "danger" ? "**:data-[slot=progress-indicator]:bg-destructive" : state.tone === "warning" ? "**:data-[slot=progress-indicator]:bg-warning" : undefined} />}
@@ -35,7 +36,7 @@ function DiskRow({ disk, index, sampledAt, open, onToggle }: { disk: Disk; index
       <StatusLight tone={state.tone} label={state.word} />
       <ChevronDown className={`hidden size-4 text-muted-foreground transition-transform md:block ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
-    <div id={detailId} hidden={!open} className="px-4 pb-3" data-testid="volume-details">
+    <div id={detailId} hidden={!open} className="px-4 pb-3 md:px-6" data-testid="volume-details">
       <dl className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-3 @sm:grid-cols-2 @2xl:grid-cols-4" aria-label={`Facts for ${name}`}>
         {([["Size", bytes(reading(disk.available, disk.total_bytes))], ["In use", bytes(reading(disk.available, disk.used_bytes))], ["Free", bytes(reading(disk.available, disk.free_bytes))],
           ["Read", <time dateTime={sampledAt}>{dateLabel(sampledAt)}</time>], ["Volume", <span translate="no" className="font-mono">{disk.id}</span>]] as const).map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-1">
@@ -60,7 +61,7 @@ export function Storage({ report }: { report: ServerReport }) {
     <ReadingRows figures={figures} label="Disk space" />
     {(!storage.available || storage.reason) && <CollectorNotice>{storage.reason || "Disk readings are not available."}</CollectorNotice>}
     <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="volumes-heading">
-      <h2 id="volumes-heading" className="px-4 pt-4 pb-3">Disks <span className="font-normal text-muted-foreground tabular-nums">{storage.disks.length}</span></h2>
+      <h2 id="volumes-heading" className="px-4 pt-4 pb-3 md:px-6">Disks <span className="font-normal text-muted-foreground tabular-nums">{storage.disks.length}</span></h2>
       {disks.length ? <ul role="list" className="border-t border-border">
         {disks.map(({ disk, index }) => <DiskRow key={disk.id} disk={disk} index={index} sampledAt={report.sampled_at} open={open === disk.id} onToggle={() => setOpen((current) => current === disk.id ? undefined : disk.id)} />)}
       </ul> : <Empty className="border-t border-border py-8" role="status">
@@ -75,26 +76,28 @@ export function Storage({ report }: { report: ServerReport }) {
 
 type RateKey = "network_rx_bytes_per_second" | "network_tx_bytes_per_second";
 function NetworkChart({ report, range, setRange }: { report: ServerReport; range: string; setRange: (v: string) => void }) {
+  const [box, width] = useChartWidth();
+  const left = 72, right = width - 4;
   const history = report.history;
   const start = history.length ? Date.parse(history[0].sampled_at) : Date.parse(report.sampled_at), end = history.length ? Date.parse(history.at(-1)!.sampled_at) : start;
   const values = history.flatMap((s) => [s.network_rx_bytes_per_second, s.network_tx_bytes_per_second]).filter((v): v is number => v !== null);
   const maximum = Math.max(1, ...values);
-  const x = (s: ServerSample) => 92 + (end === start ? 0.5 : (Date.parse(s.sampled_at) - start) / (end - start)) * 526;
-  const y = (v: number) => 192 - v / maximum * 156;
+  const x = (s: ServerSample) => left + (end === start ? 0.5 : (Date.parse(s.sampled_at) - start) / (end - start)) * (right - left);
+  const y = (v: number) => 172 - v / maximum * 156;
   const path = (key: RateKey) => {
     let open = false;
     return history.map((s) => { const value = s[key]; if (value === null) { open = false; return ""; } const command = open ? "L" : "M"; open = true; return `${command}${x(s).toFixed(2)},${y(value).toFixed(2)}`; }).join(" ");
   };
   const time = (v: number) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(v));
   return <section className={`${panel} min-w-0`} aria-labelledby="network-activity-heading">
-    <div className="flex flex-wrap items-center justify-between gap-3 p-4"><h2 id="network-activity-heading">Traffic</h2><Segments label="Network chart time range" testId="network-range" value={range} onChange={setRange} options={rangeSegments} /></div>
-    <div className="px-3 max-[480px]:px-2">
+    <div className="flex flex-wrap items-center justify-between gap-3 p-4 md:px-6"><h2 id="network-activity-heading">Traffic</h2><Segments label="Network chart time range" testId="network-range" value={range} onChange={setRange} options={rangeSegments} /></div>
+    <div ref={box} className="px-4 md:px-6">
       {/* The chart's own coordinates are left-to-right; the page around it follows the reading direction. */}
-      <svg className="block h-56 w-full [direction:ltr] max-[480px]:h-52" viewBox="0 0 660 238" role="img" aria-labelledby="network-chart-title network-chart-description"><title id="network-chart-title">Received and sent traffic</title><desc id="network-chart-description">{samples(history.length)}. Gaps are readings that were not available. The scale follows the highest rate.</desc>
-        {[0, 0.5, 1].map((fraction) => <g key={fraction}><line className={chartGrid} x1="92" x2="618" y1={y(maximum * fraction)} y2={y(maximum * fraction)} /><text className={chartText} x="80" y={y(maximum * fraction) + 4} textAnchor="end">{rate(maximum * fraction)}</text></g>)}
-        {history.length > 1 && [0, 0.5, 1].map((fraction) => <text className={chartText} key={fraction} x={92 + fraction * 526} y="220" textAnchor={fraction === 0 ? "start" : fraction === 1 ? "end" : "middle"}>{time(start + (end - start) * fraction)}</text>)}
+      <svg className="block h-auto w-full [direction:ltr]" viewBox={`0 0 ${width} 208`} role="img" aria-labelledby="network-chart-title network-chart-description"><title id="network-chart-title">Received and sent traffic</title><desc id="network-chart-description">{samples(history.length)}. Gaps are readings that were not available. The scale follows the highest rate.</desc>
+        {[0, 0.5, 1].map((fraction) => <g key={fraction}><line className={chartGrid} x1={left} x2={right} y1={y(maximum * fraction)} y2={y(maximum * fraction)} /><text className={chartText} x={left - 10} y={y(maximum * fraction) + 4} textAnchor="end">{rate(maximum * fraction)}</text></g>)}
+        {history.length > 1 && [0, 0.5, 1].map((fraction) => <text className={chartText} key={fraction} x={left + fraction * (right - left)} y="198" textAnchor={fraction === 0 ? "start" : fraction === 1 ? "end" : "middle"}>{time(start + (end - start) * fraction)}</text>)}
         {(["network_rx_bytes_per_second", "network_tx_bytes_per_second"] as const).map((key, index) => <g key={key} className={index ? "text-(--chart-memory)" : "text-(--chart-primary)"} data-testid={index ? "network-tx-chart" : "network-rx-chart"}><path d={path(key)} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />{history.map((s) => s[key] === null ? null : <circle key={s.sampled_at} cx={x(s)} cy={y(s[key])} r={history.length === 1 ? 3 : 2} fill="currentColor"><title>{time(Date.parse(s.sampled_at))} · {index ? "Sent" : "Received"} {rate(s[key])}</title></circle>)}</g>)}
-        {!values.length && <text className="fill-muted-foreground text-xs" x="355" y="120" textAnchor="middle">Waiting for the first rates…</text>}
+        {!values.length && <text className="fill-muted-foreground text-xs" x={(left + right) / 2} y="100" textAnchor="middle">Waiting for the first rates…</text>}
       </svg>
     </div>
     <ChartLegend first="Received" second="Sent" />

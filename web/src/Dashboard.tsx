@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
@@ -9,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { useChartWidth } from "@/hooks/use-chart-width";
 import type { ServerReport, ServerSample, ServiceItem, ServicesReport } from "@/lib/api";
 import { dateLabel } from "@/lib/api";
 import { formatBytes, formatDateTime, formatDuration, formatPercent } from "@/lib/format";
@@ -114,9 +115,7 @@ export function ChartLegend({ first, second }: { first: string; second: string }
   </div>;
 }
 export const chartGrid = "stroke-border";
-// The chart scales its drawing to the card, about 0.85 to 0.9 of its own
-// units, so 14 units (16 on a phone) render at 12px or more.
-export const chartText = "fill-muted-foreground text-sm max-[480px]:text-base";
+export const chartText = "fill-muted-foreground text-xs";
 
 // The server's own figures with what they mean: Server leads with them.
 export function serverFigures(report: ServerReport): FigureTileProps[] {
@@ -150,35 +149,29 @@ const sampleCount = new Intl.PluralRules();
 export const samples = (n: number) => `${n.toLocaleString()} ${sampleCount.select(n) === "one" ? "sample" : "samples"}`;
 
 export function ResourceChart({ report, range, setRange }: { report: ServerReport; range: string; setRange: (v: string) => void }) {
-  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 480px)").matches);
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 480px)");
-    const update = () => setCompact(media.matches);
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
+  const [box, width] = useChartWidth();
+  const compact = width < 480;
   const history = report.history;
   const start = history.length ? Date.parse(history[0].sampled_at) : Date.parse(report.sampled_at);
   const end = history.length ? Date.parse(history.at(-1)!.sampled_at) : start;
-  const width = compact ? 400 : 660;
-  const left = 48, right = width - 18;
+  const left = 44, right = width - 4;
   const x = (sample: ServerSample) => left + (end === start ? 0.5 : (Date.parse(sample.sampled_at) - start) / (end - start)) * (right - left);
   const chartTime = (timestamp: string | number) => time(timestamp, end - start < 120000);
   const hasValues = history.some((s) => s.cpu_usage_percent !== null || s.memory_used_percent !== null);
   const axis = new Intl.NumberFormat(undefined, { style: "percent" });
   return <section className={`${panel} min-w-0`} aria-labelledby="activity-heading">
-    <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-3 p-4 md:px-6">
       <h2 id="activity-heading">CPU and memory</h2>
       <Segments label="Chart time range" value={range} onChange={setRange} options={rangeSegments} />
     </div>
-    <div className="px-3 max-[480px]:px-2">
+    <div ref={box} className="px-4 md:px-6">
       {/* The chart's own coordinates are left-to-right; the page around it follows the reading direction. */}
-      <svg className="block h-56 w-full [direction:ltr] max-[480px]:h-52" viewBox={`0 0 ${width} 246`} role="img" aria-labelledby="activity-title activity-description">
+      <svg className="block h-auto w-full [direction:ltr]" viewBox={`0 24 ${width} 210`} role="img" aria-labelledby="activity-title activity-description">
         <title id="activity-title">CPU and memory use</title>
         <desc id="activity-description">{samples(history.length)}, one every {report.collector.interval_seconds} seconds. {history.length ? `From ${chartTime(history[0].sampled_at)} to ${chartTime(history.at(-1)!.sampled_at)}.` : "History is collecting."} Gaps are readings that were not available.</desc>
         {[0, 25, 50, 75, 100].map((value) => <g key={value}>
           <line className={chartGrid} x1={left} x2={right} y1={200 - value * 1.65} y2={200 - value * 1.65} />
-          <text className={chartText} x={compact ? 39 : 34} y={204 - value * 1.65} textAnchor="end">{axis.format(value / 100)}</text>
+          <text className={chartText} x={left - 10} y={204 - value * 1.65} textAnchor="end">{axis.format(value / 100)}</text>
         </g>)}
         {[0, 1, 2, 3, 4].map((index) => <g key={index}>
           <line className={chartGrid} x1={left + index * (right - left) / 4} x2={left + index * (right - left) / 4} y1="35" y2="200" />
@@ -272,14 +265,14 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
     </section>
     <Disclosure open={searching || undefined} className={`${panel} overflow-hidden [&>summary]:ms-0 [&>summary]:px-4 [&>summary]:py-3 md:[&>summary]:px-6`} bodyClassName="mt-0 max-w-none gap-0 ps-0 text-foreground"
       label={<h2 className="inline text-base text-foreground">Other services <span className="font-normal text-muted-foreground tabular-nums">{other.length.toLocaleString()}</span></h2>}>
-      <div className="flex flex-wrap items-center gap-3 border-t border-border p-4">
+      <div className="flex flex-wrap items-center gap-3 border-t border-border p-4 md:px-6">
         <div className="relative min-w-0 flex-1 basis-56">
           <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input type="search" name="service-search" autoComplete="off" spellCheck={false} aria-label="Search services" placeholder="Search services…" className="ps-9" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
         </div>
         <Segments label="Service state" value={filter} onChange={(v) => { setFilter(v); setPage(0); }} options={[{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "stopped", label: "Stopped" }]} />
       </div>
-      {report.truncated && <div className="px-4 pb-3 text-sm text-muted-foreground">The service manager listed only its first {report.items.length.toLocaleString()} services.</div>}
+      {report.truncated && <div className="px-4 pb-3 md:px-6 text-sm text-muted-foreground">The service manager listed only its first {report.items.length.toLocaleString()} services.</div>}
       {visible.length > 0 && <ul role="list" className="grid">
         {visible.map((s) => <ServiceRow key={s.id} item={s} title={s.display_name || s.name} hosting={false} open={open === s.id} onToggle={() => toggle(s.id)} sampledAt={report.sampled_at} manager={report.manager} />)}
       </ul>}
@@ -290,7 +283,7 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
         </EmptyHeader>
         {other.length > 0 && <EmptyContent><Button variant="outline" onClick={() => { setQuery(""); setFilter("all"); setPage(0); }}>Clear the search</Button></EmptyContent>}
       </Empty>}
-      {pageCount > 1 && <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted-foreground" aria-label="Service pages">
+      {pageCount > 1 && <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 md:px-6 text-xs text-muted-foreground" aria-label="Service pages">
         <span className="tabular-nums">{(currentPage * pageSize + 1).toLocaleString()}–{Math.min((currentPage + 1) * pageSize, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()}</span>
         <span className="flex items-center gap-2">
           <Button size="sm" variant="ghost" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous<span className="sr-only"> services</span></Button>

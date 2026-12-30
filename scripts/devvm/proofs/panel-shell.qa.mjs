@@ -116,7 +116,7 @@ try {
   await page.getByLabel("6-digit code from the app", { exact: true }).fill(totp(secret, used));
   await page.getByRole("button", { name: "Create admin account", exact: true }).click();
   await page.getByTestId("signed-in-as").waitFor();
-  check("setup signs the new admin in", (await page.getByTestId("signed-in-as").innerText()).includes("Signed in as admin"));
+  check("setup signs the new admin in", (await page.getByTestId("signed-in-as").textContent()).includes("Signed in as admin"));
   const status = await page.evaluate(async () => (await fetch("/api/v1/session/setup")).json());
   check("the server no longer asks for setup", status.admin_required === false);
 
@@ -159,7 +159,7 @@ try {
   check("More opens the 3 older screens", unfolded === `${jobs},${older}` && (await page.getByTestId("menu-more").getAttribute("aria-expanded")) === "true", unfolded);
   await page.getByTestId("menu-more").click();
   check("More folds them away again", (await shown()) === jobs);
-  check("Account is at the sidebar's foot with who is signed in", await page.getByTestId("nav-account").isVisible() && (await page.getByTestId("nav-account").innerText()).includes("Signed in as admin"));
+  check("Account is at the sidebar's foot with who is signed in", await page.getByTestId("nav-account").isVisible() && (await page.getByTestId("nav-account").textContent()).includes("Signed in as admin"));
   check("no Compatibility or Platforms in menu", (await page.getByTestId("nav-evidence").count()) + (await page.getByTestId("nav-platform").count()) === 0);
   check("home has no horizontal overflow at 1440", await noOverflow(page));
   await page.screenshot({ path: join(outDir, "1440-light-home.png") });

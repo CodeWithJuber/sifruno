@@ -296,6 +296,9 @@ export function known(e: Pick<ActivityEntry, "operation">): boolean {
   return has(e.operation);
 }
 
+// An admin by username. The first one is often called just that: say it once.
+const adminName = (username: string) => username === "admin" ? "Admin" : `Admin ${username}`;
+
 // Who made the change, in a person's words.
 export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access_key" | "token_name">): string {
   // An API token and every admin act as "local-operator"; the fields beside
@@ -303,7 +306,7 @@ export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access
   // entry with any other actor names that actor.
   if (e.actor === "local-operator") {
     if (e.token) return e.token_name ? `API token ${e.token_name}` : "An API token";
-    if (e.admin) return `Admin ${e.admin}`;
+    if (e.admin) return adminName(e.admin);
     return e.access_key ? "Access key" : "Admin";
   }
   // The panel itself: a deploy from Git that nobody pressed a button for.
@@ -312,11 +315,11 @@ export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access
   if (e.actor === "ai-help") return "AI help";
   const viewing = /^admin:(\S+) as customer:(\S+)$/.exec(e.actor);
   if (viewing) {
-    const admin = viewing[1] !== "local-operator" ? `Admin ${viewing[1]}` : e.access_key ? "Access key" : "Admin";
+    const admin = viewing[1] !== "local-operator" ? adminName(viewing[1]) : e.access_key ? "Access key" : "Admin";
     return `${admin}, viewing as ${viewing[2]}`;
   }
   if (e.actor.startsWith("customer:")) return `Customer ${e.actor.slice("customer:".length)}`;
-  if (e.actor.startsWith("admin:")) return `Admin ${e.actor.slice("admin:".length)}`;
+  if (e.actor.startsWith("admin:")) return adminName(e.actor.slice("admin:".length));
   return e.actor;
 }
 

@@ -199,4 +199,6 @@ These parts are read line by line by a person before a merge, and their commits 
 - **credentials:** the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`;
 - **the switch of a moved website:** `internal/migrateverify` and `internal/wizard/migrate.go`.
 
+[Reading guide for a reviewer](review-guide.md) puts the whole code in an order to read, with what must hold at each stop.
+
 Questions worth asking of a new broker operation: can a website's own user change what root is about to open? Is every value checked before the journal? What is left when it is stopped in the middle? Does the refusal say what to do?

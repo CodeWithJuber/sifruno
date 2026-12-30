@@ -5,7 +5,7 @@ import { EmailSetupLink } from "@/components/email-setup-link";
 import { ConfirmForm, Name, SetupLinkOnce, useOwnPasskey } from "@/components/confirm-identity";
 import type { Confirm, Proof } from "@/components/confirm-identity";
 import { ProblemAlert } from "@/components/problem-alert";
-import { RowItem, RowMenu } from "@/customers/row-menu";
+import { RowItem, RowMenu } from "@/components/row-menu";
 import type { Problem } from "@/components/problem-alert";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";

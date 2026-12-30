@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ComponentProps, FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { Menu } from "@base-ui/react/menu";
 import { cn } from "cn";
-import { ArrowRightLeft, CircleCheck, ExternalLink, LoaderCircle, MoreHorizontal, Plus, Search, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, CircleCheck, ExternalLink, LoaderCircle, Plus, Search, TriangleAlert } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
+import { RowGroup, RowItem, RowLink, RowMenu, RowSeparator } from "@/components/row-menu";
 import { SettingRow, SettingRows } from "@/components/setting-row";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -122,39 +122,21 @@ export interface MenuAction { label: string; to?: string; params?: Record<string
 
 export function ActionMenu({ label, actions, testId }: { label: string; actions: MenuAction[]; testId?: string }) {
   const navigate = useNavigate();
-  const item = "flex min-h-9 cursor-default items-center gap-2 rounded-lg px-3 text-sm outline-none select-none data-[highlighted]:bg-muted data-disabled:opacity-60 pointer-coarse:min-h-11";
   const groups: { label?: string; actions: MenuAction[] }[] = [];
   for (const action of actions) {
     const last = groups[groups.length - 1];
     if (last && last.label === action.group) last.actions.push(action); else groups.push({ label: action.group, actions: [action] });
   }
-  const named = groups.length > 1;
   const items = (list: MenuAction[]) => list.map((action) => action.href
-    ? <Menu.LinkItem key={action.label} href={action.href} target="_blank" rel="noopener noreferrer" className={item} data-testid={action.testId}>
-      {action.label}<span className="sr-only"> (opens in a new tab)</span><ExternalLink className="ms-auto size-4 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
-    </Menu.LinkItem>
-    : <Menu.Item key={action.label} className={cn(item, action.danger && "text-destructive")} data-testid={action.testId} disabled={action.disabled}
-      onClick={() => { if (action.to) void navigate({ to: action.to, params: action.params, search: action.search }); else action.onClick?.(); }}>
-      {action.label}
-    </Menu.Item>);
-  return <Menu.Root>
-    <Menu.Trigger render={<Button variant="ghost" size="icon-sm" />} data-testid={testId}>
-      <MoreHorizontal aria-hidden="true" /><span className="sr-only">{label}</span>
-    </Menu.Trigger>
-    <Menu.Portal>
-      <Menu.Positioner className="isolate z-50 outline-none" align="end" sideOffset={4}>
-        <Menu.Popup className="min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
-          {named ? groups.map((group, index) => <Fragment key={`${index}-${group.label ?? ""}`}>
-            {index > 0 && <Menu.Separator className="-mx-1 my-1 h-px bg-border" />}
-            <Menu.Group data-testid="menu-group" data-group={group.label ?? ""}>
-              {group.label && <Menu.GroupLabel className="px-3 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">{group.label}</Menu.GroupLabel>}
-              {items(group.actions)}
-            </Menu.Group>
-          </Fragment>) : items(actions)}
-        </Menu.Popup>
-      </Menu.Positioner>
-    </Menu.Portal>
-  </Menu.Root>;
+    ? <RowLink key={action.label} href={action.href} testId={action.testId}>{action.label}</RowLink>
+    : <RowItem key={action.label} danger={action.danger} disabled={action.disabled} testId={action.testId}
+      onClick={() => { if (action.to) void navigate({ to: action.to, params: action.params, search: action.search }); else action.onClick?.(); }}>{action.label}</RowItem>);
+  return <RowMenu label={label} testId={testId}>
+    {groups.length > 1 ? groups.map((group, index) => <Fragment key={`${index}-${group.label ?? ""}`}>
+      {index > 0 && <RowSeparator />}
+      <RowGroup label={group.label}>{items(group.actions)}</RowGroup>
+    </Fragment>) : items(actions)}
+  </RowMenu>;
 }
 
 // ---- Filters kept in the address ------------------------------------------------

@@ -12,7 +12,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { RowItem, RowMenu } from "@/customers/row-menu";
+import { RowItem, RowMenu } from "@/components/row-menu";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { applyPlan, deletePlan, differenceSentence, differing, getPlans, planDraft, planFailed, planFormStart, planSummary, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
 import type { Plan, PlanDraft, PlanField, PlanList, PlanWebsite } from "@/lib/plans-api";

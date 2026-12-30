@@ -7,6 +7,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Disclosure } from "@/components/disclosure";
 import { PageActions } from "@/components/page-actions";
+import { RowItem, RowMenu } from "@/components/row-menu";
 import { SectionHeader } from "@/components/section-header";
 import { SettingRow, SettingRows } from "@/components/setting-row";
 import { StatusLight } from "@/components/ui/status-light";
@@ -21,8 +22,7 @@ import { useAnnouncer, useChange, useHostName } from "@/websites/state";
 import { AllowanceDialog, CatchAllDialog, DeleteForwarderDialog, DeleteMailboxDialog, DisableDialog, ForwarderDialog, NewMailboxDialog, PasswordDialog, SizeDialog } from "./dialogs";
 import { CatchAll, Forwarders, MissingAddresses } from "./forwarders";
 import { MailMoveCard } from "./MailMoveCard";
-import { linkedTo, panel, RowMenu, sizeOf } from "./parts";
-import type { RowAction } from "./parts";
+import { linkedTo, panel, sizeOf } from "./parts";
 import { MailRecords } from "./records";
 
 // One website's email on a server that hosts it: how it stands in one line,
@@ -101,11 +101,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
             const full = address(m.name, email.domain), usedMb = m.used_bytes / (1024 * 1024);
             // A suspended website's mailboxes cannot sign in.
             const signIn = email.live ? webmailSignIn(email.webmail_url, full) : undefined;
-            const actions: RowAction[] = !email.live ? [] : [
-              ...(allows("mailboxes/password") ? [{ label: "New password", testId: "open-password", onPick: () => show({ kind: "password", mailbox: m }) }] : []),
-              ...(allows("mailboxes/quota") ? [{ label: "Change size", testId: "open-size", onPick: () => show({ kind: "quota", mailbox: m }) }] : []),
-              ...(allows("mailboxes/delete") ? [{ label: "Delete mailbox", testId: "open-delete-mailbox", danger: true, onPick: () => show({ kind: "delete", mailbox: m }) }] : []),
-            ];
+            const canChange = email.live && (allows("mailboxes/password") || allows("mailboxes/quota") || allows("mailboxes/delete"));
             return <li key={m.name} className="flex items-center gap-3 py-3 text-sm" data-testid="mailbox" data-name={m.name}>
               <div className="flex min-w-0 grow flex-col gap-1">
                 <bdi translate="no" className="self-start font-medium wrap-anywhere">{full}</bdi>
@@ -116,7 +112,11 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {signIn && <a href={signIn} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "ghost", size: "sm", className: "max-sm:hidden" })} data-testid="open-webmail-mailbox">Webmail<span className="sr-only"> for {full} (opens in a new tab)</span></a>}
-                {actions.length > 0 && <RowMenu label={`Actions for ${full}`} actions={actions} disabled={busy} testId="mailbox-actions" />}
+                {canChange && <RowMenu label={`Actions for ${full}`} disabled={busy} testId="mailbox-actions">
+                  {allows("mailboxes/password") && <RowItem testId="open-password" onClick={() => show({ kind: "password", mailbox: m })}>New password</RowItem>}
+                  {allows("mailboxes/quota") && <RowItem testId="open-size" onClick={() => show({ kind: "quota", mailbox: m })}>Change size</RowItem>}
+                  {allows("mailboxes/delete") && <RowItem danger testId="open-delete-mailbox" onClick={() => show({ kind: "delete", mailbox: m })}>Delete mailbox</RowItem>}
+                </RowMenu>}
               </div>
             </li>;
           })}

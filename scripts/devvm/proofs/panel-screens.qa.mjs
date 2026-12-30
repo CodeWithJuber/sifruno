@@ -238,7 +238,7 @@ try {
     await shoot("email-turn-on");
     await by("allowance-dialog-confirm").click();
     await by("no-mailboxes").waitFor();
-    check("email is on", (await by("email-state").innerText()) === "On");
+    check("email is on", (await by("email-state").innerText()) === "Email is on");
     await by("open-new-mailbox").click();
     await by("mailbox-name").fill("info");
     await by("generate-password").click();
@@ -303,6 +303,7 @@ try {
     const passedOn = guestReads(mailPassword, "mail", `info@${domain}`, `sales@${domain}`);
     check("a message to the forwarder is read in the mailbox", passedOn.includes(`from outside to sales@${domain}`), passedOn);
     // Someone else changes the catch-all while a dialog is open.
+    await by("mailbox-actions").click();
     await by("open-delete-mailbox").click();
     const now = (await call("GET", `/api/v1/websites/sites/${id}/email`)).json;
     const crossed = await call("POST", `/api/v1/websites/sites/${id}/email/forwarders`, { expected_revision: now.revision, name: "extra", to: [`info@${domain}`] });
@@ -325,12 +326,13 @@ try {
     const resumed = await state("active");
     check("the website is resumed", resumed.status === 200, `HTTP ${resumed.status} ${resumed.text.slice(0, 200)}`);
     await page.reload();
-    await by("open-delete-mailbox").waitFor();
+    await by("mailbox-actions").waitFor();
     // Once this page is open, another website makes a forwarder to the mailbox.
     const theirs = `/api/v1/websites/sites/${other.account_id}/email`, seen = { expected_revision: (await siteOf(other.account_id)).revision };
     const theirOn = await call("POST", `${theirs}/enable`, { ...seen, allowance_mb: 100 });
     const theirForwarder = await call("POST", `${theirs}/forwarders`, { ...seen, name: "orders", to: [`info@${domain}`] });
     check("another website passes mail on to the mailbox", theirOn.status === 200 && theirForwarder.status === 200, `HTTP ${theirOn.status} ${theirForwarder.status} ${theirForwarder.text.slice(0, 200)}`);
+    await by("mailbox-actions").click();
     await by("open-delete-mailbox").click();
     const goesToo = await by("goes-too").innerText();
     check("deleting the mailbox names the catch-all and the forwarder that go with it", goesToo.includes("catch-all is turned off") && goesToo.includes(`sales@${domain}`), goesToo);
@@ -357,7 +359,7 @@ try {
     await shoot("email-turn-off");
     await by("disable-email-dialog-confirm").click();
     await by("email-off").waitFor();
-    check("email is off again", (await by("email-state").innerText()) === "Off");
+    check("email is off again", (await by("email-state").innerText()) === "Email is off");
     await by("email-recent").locator("summary").click();
     await shoot("email-off");
   }

@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Menu } from "@base-ui/react/menu";
-import { Ellipsis, Eye, EyeOff, KeyRound } from "lucide-react";
+import { Eye, EyeOff, KeyRound } from "lucide-react";
 import { CopyValue } from "@/components/dns-help";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
@@ -56,28 +55,6 @@ export function SizeField({ id, label, value, unit, onChange, hint, error }: {
     {hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}
     {error && <FieldError data-testid={`${id}-error`}>{error}</FieldError>}
   </Field>;
-}
-
-export interface RowAction { label: string; onPick: () => void; testId: string; danger?: boolean }
-
-// A row's actions in a Base UI menu: the design system has no menu component
-// yet, so it is built from the tokens of an overlay.
-export function RowMenu({ label, actions, disabled, testId }: { label: string; actions: RowAction[]; disabled: boolean; testId: string }) {
-  return <Menu.Root>
-    <Menu.Trigger render={<Button variant="ghost" size="icon-sm" className="pointer-coarse:size-11" disabled={disabled} data-testid={testId} />}>
-      <Ellipsis aria-hidden="true" /><span className="sr-only">{label}</span>
-    </Menu.Trigger>
-    <Menu.Portal>
-      <Menu.Positioner align="end" sideOffset={4} className="z-50 outline-none">
-        <Menu.Popup className="min-w-48 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none">
-          {actions.map((action) => <Menu.Item key={action.testId} onClick={action.onPick} data-testid={action.testId}
-            className={`flex min-h-9 cursor-default items-center rounded-lg px-3 text-sm outline-none select-none data-highlighted:bg-muted pointer-coarse:min-h-11 ${action.danger ? "text-destructive" : "text-foreground"}`}>
-            {action.label}
-          </Menu.Item>)}
-        </Menu.Popup>
-      </Menu.Positioner>
-    </Menu.Portal>
-  </Menu.Root>;
 }
 
 // A link to a part of the page (/email#email-website) opens that part.

@@ -45,7 +45,7 @@ import type { Job } from "@/lib/customer-websites";
 import { canCloseCustomer, CloseCustomerDialog, CloseNoticeAlert, closeMenuLabel } from "@/customers/CloseCustomer";
 import type { CloseNotice } from "@/customers/CloseCustomer";
 import { GiveWebsite } from "@/customers/GiveWebsite";
-import { RowItem, RowMenu, RowSeparator } from "@/customers/row-menu";
+import { RowItem, RowMenu, RowSeparator } from "@/components/row-menu";
 import { ResellerForm, ResellerStays } from "@/customers/Resellers";
 import { makesWebsites } from "@/lib/auth-api";
 import { giveFromAddress, withoutGive } from "@/lib/reseller-websites";

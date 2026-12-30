@@ -9,6 +9,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
+import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
 import { formatBytes, formatNumber, formatRelative } from "@/lib/format";
 import { addServer, changeServer, hostOf, missingFrom, needingAttention, percent, problems, readRoute, readServers, reasonLabel, removeServer, searchRows, serverName, thisName, websiteRows, whatFailed } from "@/lib/servers-api";
@@ -16,12 +17,13 @@ import type { Field as FieldName, Other, Reading, Readings, Row, Space, Values }
 import { useShell } from "@/shell/context";
 import { useChange, useRead } from "@/websites/state";
 
-// Servers: this server and the other Sifruno servers an admin added, and one
-// list of all their websites. It only looks: "Open" and each website lead to
+// Servers: one list of this server and the other Sifruno servers an admin
+// added, and one list of all their websites. It only looks: "Open" and each website lead to
 // that server's own panel, where the person signs in as usual. The other
 // servers' words are shown as text, never as markup.
 
-const card = "flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4";
+// One server's row in the list; its readings line up from row to row.
+const row = "flex min-w-0 flex-col gap-3 py-4";
 const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />;
 // The most websites listed at once; the search finds the rest.
 const shownRows = 100;
@@ -42,16 +44,14 @@ export function Servers() {
   if (!allowed) return null;
   const done = (message: string) => { setDialog(undefined); setNotice(message); read.retry(); };
   return <div className="flex w-full max-w-5xl flex-col gap-6" data-testid="servers">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p role="status" className="min-w-0 text-sm text-muted-foreground" data-testid="servers-notice">{notice || "Nothing here changes another server."}</p>
-      <Button onClick={() => { setNotice(""); setDialog({ view: "add" }); }} disabled={!data} data-testid="add-server"><Plus aria-hidden="true" data-icon="inline-start" />Add a server</Button>
-    </div>
+    <PageActions><Button onClick={() => { setNotice(""); setDialog({ view: "add" }); }} disabled={!data} data-testid="add-server"><Plus aria-hidden="true" data-icon="inline-start" />Add a server</Button></PageActions>
+    <div role="status" className="min-w-0 text-sm wrap-anywhere empty:sr-only" data-testid="servers-notice">{notice}</div>
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} retrying={read.loading} testId="servers-problem" />}
-    {!data && !read.problem && <div role="status" aria-label="Asking the servers…" className="grid gap-3 md:grid-cols-2"><Skeleton className="h-40" /><Skeleton className="h-40" /></div>}
+    {!data && !read.problem && <div role="status" aria-label="Asking the servers…" className="flex flex-col gap-3"><Skeleton className="h-28" /><Skeleton className="h-28" /></div>}
     {data && <>
-      <ul role="list" className="grid min-w-0 gap-3 md:grid-cols-2" aria-label="Servers">
-        <li className="flex min-w-0"><ThisServer reading={data.this} /></li>
-        {data.others.map((o) => <li key={o.id} className="flex min-w-0"><OtherServer server={o} onChange={() => { setNotice(""); setDialog({ view: "change", server: o }); }} onRemove={() => { setNotice(""); setDialog({ view: "remove", server: o }); }} /></li>)}
+      <ul role="list" className="@container min-w-0 divide-y divide-border rounded-lg border border-border bg-card px-4 md:px-6" aria-label="Servers">
+        <li className="min-w-0"><ThisServer reading={data.this} /></li>
+        {data.others.map((o) => <li key={o.id} className="min-w-0"><OtherServer server={o} onChange={() => { setNotice(""); setDialog({ view: "change", server: o }); }} onRemove={() => { setNotice(""); setDialog({ view: "remove", server: o }); }} /></li>)}
       </ul>
       {data.others.length === 0 && <AddHint />}
       <Websites readings={data} />
@@ -79,27 +79,31 @@ function AddHint() {
 function Numbers({ reading }: { reading: Reading }) {
   const space = (s: Space | undefined) => s ? `${formatBytes(s.used_bytes)} of ${formatBytes(s.total_bytes)} (${percent(s)}%)` : "Not measured";
   const needing = needingAttention(reading);
-  return <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-    <dt className="text-muted-foreground">Version</dt>
-    <dd className="flex min-w-0 flex-wrap items-center gap-2"><bdi translate="no" className="wrap-anywhere">{reading.version}</bdi>
-      {reading.update === "available" && <Badge variant="warning" data-testid="server-update">Update waiting</Badge>}
-      {reading.update === "unknown" && <span className="text-muted-foreground">Updates not checked</span>}</dd>
-    <dt className="text-muted-foreground">Disk</dt><dd className="tabular-nums"><bdi>{space(reading.disk)}</bdi></dd>
-    <dt className="text-muted-foreground">Memory</dt><dd className="tabular-nums"><bdi>{space(reading.memory)}</bdi></dd>
-    <dt className="text-muted-foreground">Websites</dt>
-    <dd data-testid="server-websites">{reading.websites_known
-      ? <>{formatNumber(reading.website_count)}{needing > 0 ? <span className="text-warning">, {formatNumber(needing)} need{needing === 1 ? "s" : ""} attention</span> : reading.website_count > 0 ? ", none needs attention" : ""}</>
-      : "Could not be listed"}</dd>
+  const cell = "flex min-w-0 flex-col";
+  const term = "text-xs text-muted-foreground";
+  return <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm @2xl:grid-cols-4">
+    <div className={cell}><dt className={term}>Version</dt>
+      <dd className="flex min-w-0 flex-wrap items-center gap-x-2"><bdi translate="no" className="wrap-anywhere">{reading.version}</bdi>
+        {reading.update === "available" && <Badge variant="warning" data-testid="server-update">Update waiting</Badge>}
+        {reading.update === "unknown" && <span className="text-muted-foreground">Updates not checked</span>}</dd></div>
+    <div className={cell}><dt className={term}>Disk</dt><dd className="tabular-nums"><bdi>{space(reading.disk)}</bdi></dd></div>
+    <div className={cell}><dt className={term}>Memory</dt><dd className="tabular-nums"><bdi>{space(reading.memory)}</bdi></dd></div>
+    <div className={cell}><dt className={term}>Websites</dt>
+      <dd data-testid="server-websites">{reading.websites_known
+        ? <>{formatNumber(reading.website_count)}{needing > 0 && <span className="text-warning">, {formatNumber(needing)} need{needing === 1 ? "s" : ""} attention</span>}</>
+        : "Could not be listed"}</dd></div>
   </dl>;
 }
 
 function ThisServer({ reading }: { reading: Reading }) {
-  return <article className={`${card} flex-1`} data-testid="server-card" data-this="true">
-    <div className="flex min-w-0 flex-col gap-1">
-      <h2 className="flex min-w-0 flex-wrap items-center gap-2"><bdi translate="no" className="wrap-anywhere">{thisName(reading)}</bdi><Badge variant="secondary">This server</Badge></h2>
-      <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{window.location.origin}</bdi>
+  return <article className={row} data-testid="server-card" data-this="true">
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h2 className="flex min-w-0 flex-wrap items-center gap-2 text-base"><bdi translate="no" className="wrap-anywhere">{thisName(reading)}</bdi><Badge variant="secondary">This server</Badge></h2>
+        <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{window.location.origin}</bdi>
+      </div>
+      <StatusLight tone="success" label="Answering" />
     </div>
-    <StatusLight tone="success" label="Answering" />
     <Numbers reading={reading} />
   </article>;
 }
@@ -107,20 +111,22 @@ function ThisServer({ reading }: { reading: Reading }) {
 function OtherServer({ server, onChange, onRemove }: { server: Other; onChange: () => void; onRemove: () => void }) {
   const name = serverName(server);
   const reading = server.reading;
-  return <article className={`${card} flex-1`} data-testid="server-card" data-address={server.address}>
-    <div className="flex min-w-0 flex-col gap-1">
-      <h2 className="min-w-0"><bdi translate="no" className="wrap-anywhere">{name}</bdi></h2>
-      <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{server.address}</bdi>
+  return <article className={row} data-testid="server-card" data-address={server.address}>
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h2 className="min-w-0 text-base"><bdi translate="no" className="wrap-anywhere">{name}</bdi></h2>
+        <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{server.address}</bdi>
+      </div>
+      <StatusLight tone={reading ? "success" : "danger"} label={reading ? "Answering" : "Not shown"} at={server.asked_at} lead="asked" />
     </div>
-    <StatusLight tone={reading ? "success" : "danger"} label={reading ? "Answering" : "Not shown"} at={server.asked_at} lead="asked" />
     {reading && <Numbers reading={reading} />}
     {server.problem && <ProblemAlert problem={{ ...server.problem, status: 0 }} testId="server-problem" />}
-    <div className="mt-auto flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2">
       <Button variant="outline" size="sm" nativeButton={false} render={<a href={`${server.address}/`} target="_blank" rel="noopener noreferrer" />} data-testid="server-open">
         <ExternalLink aria-hidden="true" />Open<span className="sr-only"> the panel of {name}, in a new tab</span>
       </Button>
-      <Button variant="outline" size="sm" onClick={onChange} data-testid="server-change">Change<span className="sr-only"> {name}</span></Button>
-      <Button variant="destructive" size="sm" onClick={onRemove} data-testid="server-remove">Remove<span className="sr-only"> {name}</span></Button>
+      <Button variant="ghost" size="sm" onClick={onChange} data-testid="server-change">Change<span className="sr-only"> {name}</span></Button>
+      <Button variant="ghost" size="sm" className="text-destructive" onClick={onRemove} data-testid="server-remove">Remove<span className="sr-only"> {name}</span></Button>
     </div>
   </article>;
 }
@@ -157,7 +163,7 @@ function Websites({ readings }: { readings: Readings }) {
             <span className="flex flex-wrap gap-1">
               {row.state === "suspended" && <Badge variant="secondary">Suspended</Badge>}
               {row.attention.map((reason) => <Badge key={reason} variant="warning">{reasonLabel(reason)}</Badge>)}
-              {row.attention.length === 0 && row.state !== "suspended" && <span className="text-muted-foreground">Nothing</span>}
+              {row.attention.length === 0 && row.state !== "suspended" && <span className="text-muted-foreground @max-xl:hidden">Nothing</span>}
             </span>
           </td>
         </tr>)}

@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
 import { ChevronDown, HardDrive } from "lucide-react";
+import { Disclosure } from "@/components/disclosure";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Progress } from "@/components/ui/progress";
-import { bytes, chartGrid, ChartLegend, chartText, CollectorNotice, DetailRow, FigureRow, panel, percent, rangeSegments, samples, Segments } from "@/Dashboard";
+import { bytes, chartGrid, ChartLegend, chartText, CollectorNotice, DetailRow, panel, ReadingRows, percent, rangeSegments, samples, Segments } from "@/Dashboard";
 import type { FigureTileProps } from "@/Dashboard";
 import { dateLabel } from "@/lib/api";
 import type { ServerReport, ServerSample } from "@/lib/api";
@@ -56,7 +57,7 @@ export function Storage({ report }: { report: ServerReport }) {
     { label: "Free, all disks", value: bytes(reading(storage.available, storage.free_bytes)), word: `of ${bytes(reading(storage.available, storage.total_bytes))}`, testId: "storage-free", raw: reading(storage.available, storage.free_bytes) },
   ];
   return <div className="@container flex min-w-0 flex-col gap-6" data-testid="storage-page" data-sampled-at={report.sampled_at}>
-    <FigureRow figures={figures} label="Disk space" />
+    <ReadingRows figures={figures} label="Disk space" />
     {(!storage.available || storage.reason) && <CollectorNotice>{storage.reason || "Disk readings are not available."}</CollectorNotice>}
     <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="volumes-heading">
       <h2 id="volumes-heading" className="px-4 pt-4 pb-3">Disks <span className="font-normal text-muted-foreground tabular-nums">{storage.disks.length}</span></h2>
@@ -114,19 +115,18 @@ export function NetworkResources({ report, range, setRange }: { report: ServerRe
   ];
   return <div className="@container flex min-w-0 flex-col gap-6" data-testid="network-page" data-sampled-at={report.sampled_at}>
     <div className="flex flex-col gap-3">
-      <FigureRow figures={figures} label="Network traffic" />
+      <ReadingRows figures={figures} label="Network traffic" />
       {(!network.available || network.reason) && <CollectorNotice>{network.reason || "Network readings are not available."}</CollectorNotice>}
     </div>
     <NetworkChart report={report} range={range} setRange={setRange} />
-    <details className="text-sm">
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">How these are measured</summary>
-      <dl className={`${panel} mt-2 max-w-xl px-4`}>
+    <Disclosure label="How these are measured" bodyClassName="ps-0">
+      <dl className={`${panel} max-w-xl px-4`}>
         <DetailRow label="Scope">All network interfaces together</DetailRow>
         <DetailRow label="Reading every">{new Intl.NumberFormat(undefined, { style: "unit", unit: "second", unitDisplay: "long" }).format(report.collector.interval_seconds)}</DetailRow>
         <DetailRow label="Readings kept">{report.history.length.toLocaleString()}</DetailRow>
         <DetailRow label="Totals">From the server's start, not a billing month</DetailRow>
         <DetailRow label="Collector"><span translate="no">{report.collector.name} {report.collector.version}</span></DetailRow>
       </dl>
-    </details>
+    </Disclosure>
   </div>;
 }

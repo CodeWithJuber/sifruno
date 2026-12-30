@@ -13,7 +13,7 @@ import type { ServerReport, ServerSample, ServiceItem, ServicesReport } from "@/
 import { dateLabel } from "@/lib/api";
 import { formatBytes, formatDateTime, formatDuration, formatPercent } from "@/lib/format";
 import type { Tone } from "@/shell/home-model";
-import { meter, serviceReading, splitServices, uptimeReading } from "@/shell/server-model";
+import { meter, serviceReading, splitServices, uptimeReading, verdict } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 
 // Server (its first tab) and the pieces Home, Storage and Network share:
@@ -83,6 +83,19 @@ export function FigureRow({ figures, label, testId, sampledAt }: { figures: read
       })}
     </ul>
   </div>;
+}
+
+// Readings as lines that line up, label, number, what it means: Server,
+// Storage and Network. The usual case is a word, not a badge; a reading that
+// needs a look has its status light.
+export function ReadingRows({ figures, label, testId, sampledAt }: { figures: readonly FigureTileProps[]; label: string; testId?: string; sampledAt?: string }) {
+  return <dl aria-label={label} className={`${panel} min-w-0 divide-y divide-border px-4 md:px-6`} data-testid={testId} data-sampled-at={sampledAt}>
+    {figures.map((f) => <div key={f.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 py-3 text-sm sm:grid-cols-[minmax(0,9rem)_minmax(0,6rem)_minmax(0,1fr)]">
+      <dt className="min-w-0 text-muted-foreground">{f.to ? <Link to={f.to} className="underline-offset-4 hover:text-foreground hover:underline">{f.label}</Link> : f.label}</dt>
+      <dd className="text-end font-medium tabular-nums wrap-anywhere text-foreground" data-testid={f.testId} data-metric-value={f.raw === undefined ? undefined : f.raw ?? "null"} translate="no">{f.value}</dd>
+      <dd className="col-span-2 min-w-0 text-muted-foreground wrap-anywhere sm:col-span-1">{f.tone === "warning" || f.tone === "danger" ? <StatusLight tone={f.tone} label={f.word} /> : f.word}</dd>
+    </div>)}
+  </dl>;
 }
 
 // A reading that is partly or wholly missing. It is a state, not an error.
@@ -208,17 +221,17 @@ const startMode = (mode: ServiceItem["start_type"]) => ({ automatic: "Starts wit
 function ServiceRow({ item, title, software, hosting, open, onToggle, sampledAt, manager }: { item: ServiceItem; title: string; software?: string; hosting: boolean; open: boolean; onToggle: () => void; sampledAt: string; manager: ServicesReport["manager"] }) {
   const detailId = useId();
   const state = serviceReading(item.status, hosting);
-  return <li className="min-w-0 border-t border-border @4xl:odd:border-e" data-testid={hosting ? "hosting-service" : "service-row"} data-state={item.status}>
+  return <li className="min-w-0 border-t border-border" data-testid={hosting ? "hosting-service" : "service-row"} data-state={item.status}>
     <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={detailId}
-      className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-3 text-start text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2">
-      <span className="min-w-0">
-        <span className="block font-medium wrap-break-word text-foreground">{hosting ? title : breakable(title)}</span>
-        {software && <span className="block text-xs text-muted-foreground" translate="no">{software}</span>}
+      className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2 text-start text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 pointer-coarse:min-h-11 md:px-6">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <span className="font-medium wrap-break-word text-foreground">{hosting ? title : breakable(title)}</span>
+        {software && <span className="text-xs text-muted-foreground" translate="no">{software}</span>}
       </span>
-      <StatusLight tone={state.tone} label={state.word} />
+      {state.tone === "warning" || state.tone === "danger" ? <StatusLight tone={state.tone} label={state.word} /> : <span className="text-muted-foreground">{state.word}</span>}
       <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
-    <div id={detailId} hidden={!open} className="px-4 pb-3">
+    <div id={detailId} hidden={!open} className="px-4 pb-3 md:px-6">
       <dl className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-3 @sm:grid-cols-3" aria-label={`Facts for ${title}`}>
         {([["Unit", <span translate="no" className="font-mono">{item.name}</span>], ["Start", startMode(item.start_type)], ["Read", <>{dateLabel(sampledAt)} from {managerName(manager)}</>]] as const).map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-1">
           <dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm wrap-anywhere text-foreground">{value}</dd>
@@ -252,16 +265,13 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
   </Alert>;
   return <div className="@container flex min-w-0 flex-col gap-4" data-testid="service-inventory" data-sampled-at={report.sampled_at}>
     <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="hosting-services-heading">
-      <h2 id="hosting-services-heading" className="px-4 pt-4 pb-3">Hosting services</h2>
-      {hosting.length ? <ul role="list" className="grid @4xl:grid-cols-2">
+      <h2 id="hosting-services-heading" className="px-4 py-3 md:px-6">Hosting services</h2>
+      {hosting.length ? <ul role="list">
         {hosting.map((h) => <ServiceRow key={h.item.id} item={h.item} title={h.title} software={h.software} hosting open={open === h.item.id} onToggle={() => toggle(h.item.id)} sampledAt={report.sampled_at} manager={report.manager} />)}
-      </ul> : <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground">None of the usual hosting services is in the list.</div>}
+      </ul> : <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground md:px-6">None of the usual hosting services is in the list.</div>}
     </section>
-    <details className={`${panel} group min-w-0 overflow-hidden`} open={searching || undefined}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
-        <h2 className="text-base">Other services <span className="font-normal text-muted-foreground tabular-nums">{other.length.toLocaleString()}</span></h2>
-        <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
-      </summary>
+    <Disclosure open={searching || undefined} className={`${panel} overflow-hidden [&>summary]:ms-0 [&>summary]:px-4 [&>summary]:py-3 md:[&>summary]:px-6`} bodyClassName="mt-0 max-w-none gap-0 ps-0 text-foreground"
+      label={<h2 className="inline text-base text-foreground">Other services <span className="font-normal text-muted-foreground tabular-nums">{other.length.toLocaleString()}</span></h2>}>
       <div className="flex flex-wrap items-center gap-3 border-t border-border p-4">
         <div className="relative min-w-0 flex-1 basis-56">
           <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -289,16 +299,29 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
           <Button size="sm" variant="ghost" disabled={currentPage + 1 === pageCount} onClick={() => setPage(currentPage + 1)}>Next<span className="sr-only"> services</span></Button>
         </span>
       </nav>}
-    </details>
+    </Disclosure>
   </div>;
 }
 
-// Server, its first tab: the health figures, the hosting services, the
-// rest folded away, and the CPU and memory chart.
-export function ServerOverview({ report, services, range, setRange, query, setQuery, filter, setFilter }: { report?: ServerReport; services?: ServicesReport; range: string; setRange: (v: string) => void; query: string; setQuery: (q: string) => void; filter: string; setFilter: (f: string) => void }) {
+// Server, its first tab: whether it is fine in one line, what needs a look,
+// the readings, the hosting services, the rest folded away, and the CPU and
+// memory chart. second is the second name server, where there is one.
+export function ServerOverview({ report, services, second, range, setRange, query, setQuery, filter, setFilter }: { report?: ServerReport; services?: ServicesReport; second?: ReactNode; range: string; setRange: (v: string) => void; query: string; setQuery: (q: string) => void; filter: string; setFilter: (f: string) => void }) {
+  const figures = report ? serverFigures(report) : [];
+  const said = report && verdict(figures, services?.available ? splitServices(services.items).hosting : undefined);
   return <div className="flex min-w-0 flex-col gap-6">
+    {said && <div className="flex min-w-0 flex-col gap-2" data-testid="server-verdict" data-tone={said.tone}>
+      <h2 className="flex items-center gap-2"><StatusLight tone={said.tone} label={said.title} /></h2>
+      {said.looks.length > 0 && <ul role="list" className={`${panel} divide-y divide-border px-4 md:px-6`} aria-label="What needs a look">
+        {said.looks.map((look) => <li key={look.key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm">
+          <StatusLight tone={look.tone} label={look.text} />
+          {look.to && <Link to={look.to} className="font-medium text-primary underline-offset-4 hover:underline">See the disks</Link>}
+        </li>)}
+      </ul>}
+    </div>}
+    {second}
     {report && <div className="flex flex-col gap-3">
-      <FigureRow figures={serverFigures(report)} label="This server's readings" testId="server-overview" sampledAt={report.sampled_at} />
+      <ReadingRows figures={figures} label="This server's readings" testId="server-overview" sampledAt={report.sampled_at} />
       {report.collector.status !== "available" && <CollectorNotice>{report.collector.status === "partial" ? "Some readings are not available." : "No readings are available."} {report.collector.reasons.join(" ")}</CollectorNotice>}
     </div>}
     {services && <ServiceInventory report={services} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />}

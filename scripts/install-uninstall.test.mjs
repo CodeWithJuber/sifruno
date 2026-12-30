@@ -31,7 +31,7 @@ function fixture(t) {
   write(`${bin}/sifruno-uninstall`, scratch, 0o755);
   write(`${bin}/sifruno`, '#!/bin/bash\necho "Sifruno v1.0.0"\n', 0o755);
   for (const file of [ui, ...units, ...kept]) write(file, "kept");
-  write(kept[0], "# a note\npanel_host=panel.example.com\nfirewall=no\ndns=yes\ndns_ns1=ns1.example.com\nodd=$(id)\n");
+  write(kept[0], "# a note\npanel_host=panel.example.com\nfirewall=no\ndns=yes\ndns_ns1=ns1.example.com\n");
   write("/sys/fs/cgroup/broker/cgroup.procs", "10\n");
   // One file per state: work, off-UNIT, on-UNIT, busy-after-stop, fail-COMMAND.
   tool("systemctl", `echo "$*" >> "${root}/calls"
@@ -69,7 +69,10 @@ linux("without --yes it says what goes, goes on, stops and stays, and changes no
   write("/on-stalwart.service", "");
   write("/apps", "sifruno-app-3001.service loaded active running An app\n");
   const text = run();
-  for (const part of ["Sifruno v1.0.0", "mail server", "sifruno-app-3001.service", "2027-03-04", "Nothing was changed", "--yes"]) assert.ok(text.includes(part), `${part}\n${text}`);
+  assert.doesNotMatch(text, /webmail/);
+  write("/usr/local/lib/sifruno/webmail/index.php", "");
+  assert.match(run(), /^  webmail$/m);
+  for (const part of ["Sifruno v1.0.0", "mail server", ".htaccess", "always use https", "sifruno-app-3001.service", "2027-03-04", "Nothing was changed", "--yes"]) assert.ok(text.includes(part), `${part}\n${text}`);
   assert.doesNotMatch(text, /PowerDNS/);
   assert.ok(whole());
   assert.doesNotMatch(calls(), /^(stop|disable|daemon-reload|mysql)/m);
@@ -87,9 +90,19 @@ linux("--yes removes the services and programs, and keeps every record", t => {
 });
 
 linux("it gives the last installation's options, and no text that could be a command", t => {
-  const text = fixture(t).run();
-  assert.match(text, /sudo bash -s -- --panel-host panel\.example\.com --no-firewall --dns --dns-ns1 ns1\.example\.com$/m);
-  assert.doesNotMatch(text, /\$\(id\)/);
+  const { root, write, run } = fixture(t);
+  const command = /sudo bash -s -- --panel-host panel\.example\.com --no-firewall --dns --dns-ns1 ns1\.example\.com$/m;
+  const text = run();
+  assert.match(text, command);
+  assert.match(text, /with the same options:$/m);
+  // One it cannot tell, or a file that is gone: it says so.
+  write(kept[0], `${readFileSync(root + kept[0], "utf8")}odd=$(id)\n`);
+  const odd = run();
+  assert.match(odd, command);
+  assert.match(odd, /not every option/);
+  assert.doesNotMatch(odd, /\$\(id\)/);
+  rmSync(root + kept[0]);
+  assert.match(run(), /not every option/);
 });
 
 linux("work that runs stops it before anything is changed", t => {
@@ -99,11 +112,17 @@ linux("work that runs stops it before anything is changed", t => {
   rmSync(`${root}/work`);
   write("/sys/fs/cgroup/broker/cgroup.procs", "10\n11\n");
   assert.match(run(["--yes"], false), /backup, a restore/);
-  assert.equal(calls().match(/^sleep$/gm).length, 20);
+  assert.equal(calls().match(/^sleep$/gm).length, 24);
   rmSync(`${root}/sys/fs/cgroup/broker/cgroup.procs`);
   assert.match(run(["--yes"], false), /did not say/);
   write("/fail-list-units", "");
   assert.match(run(["--yes"], false), /did not say/);
+  rmSync(`${root}/fail-list-units`);
+  // Between two of a restore's programs the panel helper is alone in its group.
+  write("/sys/fs/cgroup/broker/cgroup.procs", "10\n");
+  const [, restores] = readFileSync(new URL("../internal/hostaccounts/backup.go", import.meta.url), "utf8").match(/restoreRoot = "(\/var\/lib\/[^"]+)"/);
+  write(`${restores}/op/files/index.php`, "");
+  assert.match(run(["--yes"], false), /a restore or a copy/);
   assert.ok(whole());
   assert.doesNotMatch(calls(), /^(stop|disable)/m);
 });
@@ -115,6 +134,23 @@ linux("work that began while the panel stopped: the panel runs again", t => {
   assert.ok(whole());
   assert.match(calls(), /^start sifruno\.service$/m);
   assert.doesNotMatch(calls(), /^disable/m);
+});
+
+linux("a panel that does not stop is started again", t => {
+  const { write, run, calls, whole } = fixture(t);
+  write("/fail-stop", "");
+  run(["--yes"], false);
+  assert.ok(whole());
+  assert.match(calls(), /^start sifruno\.service$/m);
+});
+
+linux("a move that only the panel helper can end stops it", t => {
+  const { write, run, calls, whole } = fixture(t);
+  assert.match(readFileSync(new URL("../internal/hostaccounts/migrate_linux.go", import.meta.url), "utf8"), /stateDir \+ "\/migrate"/);
+  write(`/var/lib/sifruno-broker/migrate/${"d".repeat(32)}/key`, "synthetic");
+  assert.match(run(["--yes"], false), /not finished[\s\S]*Finish or stop each move/);
+  assert.ok(whole());
+  assert.doesNotMatch(calls(), /^(stop|disable)/m);
 });
 
 // The broker says where that is (mailFileRoot in internal/hostaccounts/mailfile.go).
@@ -132,6 +168,10 @@ linux("a run that stopped halfway says so and can be run again", t => {
   write("/fail-daemon-reload", "");
   assert.match(run(["--yes"], false), /stopped before the end/);
   assert.ok(existsSync(root + bin + "/sifruno-uninstall"));
+  // Or the installer goes on from here: it keeps no copy of what is half gone.
+  const [keeps] = readFileSync(new URL("install/install.sh", import.meta.url), "utf8").match(/^keep_previous_release\(\) \{[\s\S]*?^\}$/m);
+  const installer = cleanBash(["-c", `set -eu\n${keeps}\nBIN_DIR="${root}${bin}" UNIT_DIR="${root}/etc/systemd/system"\nkeep_previous_release`], { bash: "/bin/bash", encoding: "utf8", timeout: 15000 });
+  assert.equal(installer.status, 0, installer.stdout + installer.stderr);
   rmSync(`${root}/fail-daemon-reload`);
   run(["--yes"]);
   assert.ok(!existsSync(root + bin) && !existsSync(root + dirname(ui)));

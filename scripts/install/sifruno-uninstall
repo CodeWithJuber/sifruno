@@ -9,6 +9,8 @@ readonly UN_PANEL=sifruno.service UN_BROKER=sifruno-broker.service
 readonly UN_UNITS=/etc/systemd/system
 readonly UN_STORE=/var/lib/sifruno-rollback
 readonly UN_MAILFILE=/var/lib/sifruno-mailfile
+readonly UN_MOVES=/var/lib/sifruno-broker/migrate UN_RESTORES=/var/lib/sifruno-restore
+readonly UN_WEBMAIL="$UN_LIB/webmail"
 readonly UN_OPTIONS=/etc/sifruno/install-options
 readonly UN_CERTS=/etc/sifruno/tls UN_MAIL_CERT=/etc/stalwart/tls/mail.pem
 readonly UN_CGROUPS=/sys/fs/cgroup
@@ -25,6 +27,7 @@ un_fail() {
 }
 
 un_active() { /usr/bin/systemctl is-active --quiet "$1"; }
+un_holds() { [[ -d $1 && -n $(/usr/bin/ls -A -- "$1") ]]; } # a folder with something in it
 
 # The installer and sifruno-rollback hold the same lock.
 un_lock() {
@@ -46,6 +49,9 @@ un_working() {
     /usr/bin/awk '{print $1}' <<<"$units"
     return
   fi
+  # A restore or a copy keeps what it reads there until it ends, also between
+  # two programs.
+  if un_holds "$UN_RESTORES"; then echo "a restore or a copy of a website ($UN_RESTORES)"; return; fi
   un_active "$UN_BROKER" || return 0
   group="$(/usr/bin/systemctl show --property=ControlGroup --value -- "$UN_BROKER")" || group=
   [[ -n $group && -r $UN_CGROUPS$group/cgroup.procs ]] || { echo "systemd did not say what $UN_BROKER runs"; return; }
@@ -53,12 +59,14 @@ un_working() {
   (( ${#procs[@]} <= 1 )) || echo "a backup, a restore or another change ($UN_BROKER)"
 }
 
-# A look at the disk's use ends in a moment; a backup does not.
+# A look at the disk's use ends in a moment; a backup does not, but it has
+# moments between two programs. So three quiet looks in a row count.
 un_idle() {
-  local attempt found=
-  for ((attempt=0; attempt<10; attempt++)); do
+  local attempt quiet=0 found=""
+  for ((attempt=0; attempt<12; attempt++)); do
     found="$(un_working)"
-    [[ -n $found ]] || return 0
+    if [[ -n $found ]]; then quiet=0; else quiet=$((quiet + 1)); fi
+    (( quiet < 3 )) || return 0
     /usr/bin/sleep 1
   done
   printf '%s\n' "$found"
@@ -72,11 +80,17 @@ un_refuse_work() {
 un_check() {
   local found
   found="$(un_idle)" || un_refuse_work "$found"
-  # Only the panel deletes these: mail and password hashes out of a backup.
-  if [[ -d $UN_MAILFILE && -n $(/usr/bin/ls -A -- "$UN_MAILFILE") ]]; then
-    un_fail "Nothing was changed: mail from an uploaded backup file waits to be copied." \
-      "$UN_MAILFILE holds that mail and its password hashes, and nothing deletes them once the panel is gone." \
-      "On the Email page of each website connected with a backup file, press Finish or Disconnect. Then try again."
+  # Only the panel helper ends these two: it takes its key off the old server,
+  # and deletes the uploaded file with the mail and password hashes in it.
+  if un_holds "$UN_MOVES"; then
+    un_fail "Nothing was changed: a move of a website or its mail is not finished." \
+      "The old server may still let this one in with a key, and only the panel helper takes that key off it ($UN_MOVES)." \
+      "Finish or stop each move: under Move a website, and with Finish or Disconnect on a website's Email page. One that nobody ends is ended by itself 24 hours after it began. Then try again."
+  fi
+  if un_holds "$UN_MAILFILE"; then
+    un_fail "Nothing was changed: an uploaded backup file is still here." \
+      "$UN_MAILFILE holds a website's files, mail or password hashes out of it, and nothing deletes them once the panel is gone." \
+      "Finish or stop the move that uses it, or press Finish or Disconnect on that website's Email page. If the panel does not open any more, delete what is in that folder yourself. Then try again."
   fi
 }
 
@@ -86,7 +100,7 @@ un_first_certificate() { # the one that runs out first: "YYYY-MM-DD FILE"
     [[ -f $file ]] || continue
     end="$(/usr/bin/openssl x509 -in "$file" -noout -enddate 2>/dev/null)" || continue
     printf '%s %s\n' "$(/usr/bin/date -u -d "${end#notAfter=}" +%F)" "$file"
-  done | LC_ALL=C /usr/bin/sort | /usr/bin/head -1
+  done | LC_ALL=C /usr/bin/sort | /usr/bin/sed -n 1p # reads to the end, as head does not
 }
 
 un_apps() { # the apps in containers, one unit a line
@@ -103,28 +117,37 @@ un_plan() {
   echo "  the short-lived database users of open phpMyAdmin windows"
   echo "Goes on without the panel:"
   echo "  websites with their files, databases, cron jobs and SFTP sign-ins"
-  if un_active stalwart.service; then echo "  the mail server, its nightly copies and webmail"; fi
+  if un_active stalwart.service; then
+    echo "  the mail server and its nightly copies"
+    if [[ -d $UN_WEBMAIL ]]; then echo "  webmail"; fi
+  fi
   if un_active pdns.service; then echo "  the DNS zones (PowerDNS)"; fi
   if [[ -n $apps ]]; then echo "  apps in containers: ${apps//$'\n'/, }"; fi
   echo "Stops:"
-  echo "  backups and alerts"
+  echo "  backups, alerts, automatic updates from Git and copying old mail"
   if [[ -n $first ]]; then
     echo "  renewing certificates. The first runs out on ${first%% *}: ${first#* }"
   else
     echo "  renewing certificates"
   fi
+  echo "    A website set to always use https still sends its visitors there after that day, and their browsers warn them"
+  echo "  taking up changed .htaccess files: the web server keeps the rules it has now, so a folder closed later stays open"
   echo "Stays, for when Sifruno is installed again:"
   echo "  /etc/sifruno and Sifruno's folders in /var/lib: accounts, settings, certificates and kept releases, with private keys"
   echo "  the settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB"
 }
 
 # The options of the last installation as install.sh takes them; the
-# characters are the ones sifruno-update accepts.
+# characters are the ones sifruno-update accepts. It fails if one of them, or
+# all of them, cannot be told.
 un_options() {
-  local line key value
-  [[ -f $UN_OPTIONS && ! -L $UN_OPTIONS ]] || return 0
+  local line key value known=0
+  [[ -f $UN_OPTIONS && ! -L $UN_OPTIONS ]] || return 1
   while IFS= read -r line || [[ -n $line ]]; do
-    [[ $line =~ ^([a-z_0-9]+)=([A-Za-z0-9._+@:,-]{1,253})$ ]] || continue
+    if [[ ! $line =~ ^([a-z_0-9]+)=([A-Za-z0-9._+@:,-]{1,253})$ ]]; then
+      [[ -z $line || $line == '#'* ]] || known=1
+      continue
+    fi
     key="${BASH_REMATCH[1]//_/-}"
     value="${BASH_REMATCH[2]}"
     case $value in
@@ -133,12 +156,13 @@ un_options() {
       *) printf ' --%s %s' "$key" "$value" ;;
     esac
   done < "$UN_OPTIONS"
+  return "$known"
 }
 
 un_after() {
-  local options
-  options="$(un_options)"
-  echo "To install it again with the same options:"
+  local options words="with the same options:"
+  options="$(un_options)" || words="(not every option of the last installation is known: add those you used, such as --panel-host):"
+  echo "To install it again $words"
   echo "  curl -fsSL https://get.hostlelo.com | sudo bash${options:+ -s --$options}"
   echo "To put the server's own settings back as well: \"Roll back\" in $UN_DOCS"
 }
@@ -154,21 +178,22 @@ un_phpmyadmin() {
 }
 
 un_interrupted() {
-  [[ $1 == 0 ]] || echo "sifruno-uninstall: it stopped before the end; the error is above. Put that right and run $UN_BIN/sifruno-uninstall --yes again, or install Sifruno again. Websites and data were not touched." >&2
+  echo "sifruno-uninstall: it stopped before the end. If an error is above, put it right. Then run $UN_BIN/sifruno-uninstall --yes again, or install Sifruno again. Websites and data were not touched." >&2
 }
 
 un_remove() {
-  local found unit was_running=no
+  local found unit
   # The panel finishes a new website first, and gives no new work after it.
+  # Until something is removed, an end here starts it again.
   if un_active "$UN_PANEL"; then
-    was_running=yes
+    trap '/usr/bin/systemctl start "$UN_PANEL"' EXIT
     /usr/bin/systemctl stop "$UN_PANEL"
   fi
-  if ! found="$(un_idle)"; then
-    if [[ $was_running == yes ]]; then /usr/bin/systemctl start "$UN_PANEL"; fi
-    un_refuse_work "$found"
-  fi
-  trap 'un_interrupted "$?"' EXIT
+  found="$(un_idle)" || un_refuse_work "$found"
+  trap un_interrupted EXIT
+  # First, because the installer takes a server with this program and without
+  # the units for one it must not touch.
+  /usr/bin/rm -f -- "$UN_BIN/sifruno"
   for unit in "$UN_PANEL" "$UN_BROKER"; do
     # A run that was interrupted may have removed one already.
     [[ -e $UN_UNITS/$unit ]] || continue

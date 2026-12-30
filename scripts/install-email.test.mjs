@@ -763,6 +763,29 @@ test("a run that ends after it stopped the mail server puts it back and starts i
   assert.deepEqual(readdirSync(join(dir, "data")), ["mail"], "nothing else is in the older version's data");
 }));
 
+test("a way back that is cut off is finished by the next run, and until then neither version opens the other's data", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const text = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
+  // The power goes after the first, the second and the third move.
+  for (const moves of [1, 2, 3]) {
+    olderServer(dir);
+    for (const [name, body] of Object.entries({ "data/mail": "new mail", "prefix/stalwart": "new program", "prefix/stalwart.previous": "old program", "prefix/stalwart.upgrading": "" })) writeFileSync(join(dir, name), body);
+    mkdirSync(join(dir, "data.before-upgrade"), { recursive: true });
+    writeFileSync(join(dir, "data.before-upgrade/mail"), "old mail");
+    const cut = sh(`${anUpdate}moves=0; mv() { command mv "$@"; moves=$((moves + 1)); [ "$moves" -lt ${moves} ] || kill -KILL $$; }
+stalwart_failed "It does not work." "Because." "the details"`, { args: email, dir, script: copy });
+    assert.equal(cut.status, null, cut.stderr);
+    // What the unit starts at the next boot, if it finds data at all.
+    const boot = `${text("prefix/stalwart")} on ${text("data/mail")}`;
+    assert.ok(text("data/mail") === null || boot === "old program on old mail", `after move ${moves}: ${boot}`);
+    // The next run finishes it, and only then updates again.
+    const next = sh(`${anUpdate}step_stalwart_files; echo "before=$(cat "$STALWART_OLD_BIN") on $(cat "$STALWART_OLD_DATA/mail")"; echo "now=$(cat "$STALWART_BIN") on $(cat "$STALWART_DATA/mail")"; kill -KILL $$`, { args: email, dir, script: copy });
+    assert.match(next.stdout, /before=old program on old mail\nnow=new program on old mail\n$/, `after move ${moves}: ${next.stderr}`);
+    for (const name of readdirSync(dir).filter((entry) => entry.startsWith("data"))) rmSync(join(dir, name), { recursive: true });
+    mkdirSync(join(dir, "data"));
+  }
+}));
+
 test("the nightly helper keeps one finished copy before the next, and closes the folder when the disk is short", () => inTemp((dir) => {
   const data = join(dir, "data");
   const backups = join(dir, "backups");

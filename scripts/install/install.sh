@@ -2625,6 +2625,11 @@ step_stalwart_files() {
   fi
   ensure_dir root "$STALWART_USER" 0750 "$STALWART_ETC"
   ensure_dir root "$STALWART_USER" 0750 "$STALWART_TLS"
+  if [ -e "$STALWART_UPGRADING" ] && [ -d "$STALWART_OLD_DATA" ] && dir_fresh "$STALWART_DATA"; then
+    # Or the run would set up a new mail server without any mailbox.
+    stalwart_back_rest
+    changed "the mail server's older version and its data are back, which an earlier run had begun"
+  fi
   ensure_dir "$STALWART_USER" "$STALWART_USER" 0700 "$STALWART_DATA"
   # stalwart-backups may have closed the folder for a night (0500).
   if [ "$(stat -c '%U:%G %a' "$STALWART_BACKUPS" 2>/dev/null)" != "$STALWART_USER:$STALWART_USER 500" ]; then
@@ -2754,13 +2759,24 @@ stalwart_back() {
   systemctl stop "$STALWART_UNIT" || true
   [ ! -e "$aside" ] || aside="$aside-$$"
   mv -- "$STALWART_DATA" "$aside" || return 1
+  stalwart_back_rest || return 1
+  systemctl start "$STALWART_UNIT" || return 1
+  STALWART_PUT_BACK="The older version is back and running, with the mail it had before the update. What the newer one left is in $aside; remove it once you do not need it."
+}
+
+# stalwart_back_rest is stalwart_back once the newer version's data is out of
+# the way. The data comes last: until then there is none, and without it the
+# unit does not start, so wherever a power cut comes, neither version opens
+# the other's data. step_stalwart_files finishes one that was cut off.
+stalwart_back_rest() {
+  if [ -f "$STALWART_OLD_BIN" ]; then
+    mv -f -- "$STALWART_OLD_BIN" "$STALWART_BIN" || return 1
+  fi
+  [ ! -d "$STALWART_DATA" ] || rmdir -- "$STALWART_DATA" || return 1
   mv -- "$STALWART_OLD_DATA" "$STALWART_DATA" || return 1
-  mv -f -- "$STALWART_OLD_BIN" "$STALWART_BIN" || return 1
   rm -f -- "$STALWART_UPGRADING"
   stalwart_setup_due
   relabel "$STALWART_BIN"
-  systemctl start "$STALWART_UNIT" || return 1
-  STALWART_PUT_BACK="The older version is back and running, with the mail it had before the update. What the newer one left is in $aside; remove it once you do not need it."
 }
 
 # stalwart_settle ends a change that did not work, and STALWART_NOW says how:

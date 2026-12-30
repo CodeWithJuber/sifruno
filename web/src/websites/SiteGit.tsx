@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { GitBranch, Settings2, TriangleAlert, Unplug, Upload } from "lucide-react";
+import { useLocation } from "@tanstack/react-router";
+import { Disclosure } from "@/components/disclosure";
+import { SettingRow } from "@/components/setting-row";
+import { Settings2, TriangleAlert, Unplug, Upload } from "lucide-react";
 import { useSectionLanding } from "@/hooks/use-section-landing";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,7 +37,6 @@ import { useAnnouncer, useChange, useHostName, useRead } from "./state";
 // come from Git are replaced. The words and the requests are in
 // lib/site-git.ts; this file is the layout.
 
-const panel = "rounded-lg border border-border bg-card";
 // The section's address on the page (#git).
 export const gitAnchor = "git";
 type Change = "connect" | "deploy" | "automatic" | "disconnect";
@@ -61,6 +62,13 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
   const questionRef = useRef<HTMLDivElement>(null);
   useSectionLanding(gitAnchor, sectionRef, headingRef);
   const git = read.data;
+  // What is connected folds under the row. It starts open while there is
+  // something to do there: no deploy yet (the key), or automatic deploys
+  // that wait or fail.
+  const hash = useLocation({ select: (location) => location.hash });
+  const [shown, setShown] = useState<boolean | undefined>(hash === gitAnchor ? true : undefined);
+  useEffect(() => { if (hash === gitAnchor) setShown(true); }, [hash]);
+  const more = Boolean(git?.connected) && (shown ?? Boolean(!git?.last || git.automatic.waiting || git.automatic.problem));
   const stopped = run && !run.placed ? run : undefined;
   const leftOut = run?.placed ? deployLeftOut(run) : undefined;
   // The question takes focus when it appears: it is what the deploy ended in.
@@ -107,7 +115,7 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
   };
   const connect = async (source: GitSource) => {
     const ok = await change.run("connect", "The Git settings were not saved.", () => reading(connectGit(site.account_id, source)), (next) => {
-      read.replace(next); setRun(undefined);
+      read.replace(next); setRun(undefined); setShown(true);
       return needsKey(next.source) ? "Saved. For a private repository, add this website's key to it first. Then deploy." : "Saved. Deploy to put the files on the website.";
     });
     if (ok) setDialog(undefined);
@@ -116,6 +124,8 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
   // again when other files are in the way by then.
   const deploy = async (replace: string) => {
     if (!replace) setRun(undefined);
+    // The first deploy does not fold away what was open.
+    setShown(more);
     await change.run("deploy", "The deploy did not finish.", () => reading(deployGit(site.account_id, replace)), (done: GitDeployed) => {
       read.replace(done.git); setRun(done.run);
       if (!done.run.placed) return "";
@@ -140,31 +150,25 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
   };
   const open = (which: "settings" | "disconnect") => { change.reset(); setRun(undefined); setDialog(which); };
 
-  return <section ref={sectionRef} id={gitAnchor} className={`${panel} @container flex scroll-mt-20 flex-col gap-4 p-4 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="site-git" data-busy={change.busy ?? ""}>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <h2 ref={headingRef} id={`${ids}-heading`} tabIndex={-1} className="scroll-mt-24 outline-none">Deploy from Git</h2>
-        {status && <span data-testid="git-status" data-tone={status.tone}><StatusLight tone={status.tone} label={status.label} /></span>}
-      </div>
-      {git?.connected && <div className="flex flex-wrap gap-2">
-        {may("connect") && <Button ref={openRef} variant="outline" disabled={Boolean(change.busy)} onClick={() => open("settings")} data-testid="git-settings"><Settings2 data-icon="inline-start" aria-hidden="true" />Change settings</Button>}
-        {may("deploy") && <BusyButton ref={deployRef} busy={change.busy === "deploy"} busyLabel="Deploying…" disabled={Boolean(stopped)} onClick={() => void deploy("")} data-testid="git-deploy"><Upload data-icon="inline-start" aria-hidden="true" />Deploy now</BusyButton>}
-      </div>}
-    </div>
+  return <section ref={sectionRef} id={gitAnchor} className="@container flex min-w-0 scroll-mt-20 flex-col gap-3 pb-4 empty:hidden" aria-labelledby={`${ids}-heading`} data-testid="site-git" data-busy={change.busy ?? ""}>
+    <SettingRow level={2} className="pb-0"
+      title={<span ref={headingRef} id={`${ids}-heading`} tabIndex={-1} className="scroll-mt-24 outline-none">Deploy from Git</span>}
+      state={status
+        ? <div data-testid={git?.connected ? undefined : "git-empty"}>
+          <span data-testid="git-status" data-tone={status.tone}><StatusLight tone={status.tone} label={status.label} /></span>
+          {!git?.connected && !may("connect") && <p>This website does not take its files from Git.</p>}
+        </div>
+        : read.loading ? <span aria-busy="true"><span className="sr-only">Loading the Git settings</span><Skeleton className="h-4 w-40" /></span> : undefined}>
+      {git && !git.connected && may("connect") && <Button ref={openRef} variant="outline" size="sm" onClick={() => open("settings")} data-testid="git-open-connect">Connect a repository</Button>}
+      {git?.connected && <>
+        {may("deploy") && <BusyButton ref={deployRef} variant="outline" size="sm" busy={change.busy === "deploy"} busyLabel="Deploying…" disabled={Boolean(stopped)} onClick={() => void deploy("")} data-testid="git-deploy"><Upload data-icon="inline-start" aria-hidden="true" />Deploy now</BusyButton>}
+        <Button variant="ghost" size="sm" aria-expanded={more} aria-controls={more ? `${ids}-more` : undefined} onClick={() => setShown(!more)} data-testid="git-toggle">{more ? "Close" : "Details"}<span className="sr-only"> of Git deploys</span></Button>
+      </>}
+    </SettingRow>
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} testId="git-problem" />}
-    {!git && read.loading && <div aria-busy="true" className="flex flex-col gap-2"><span className="sr-only">Loading the Git settings</span><Skeleton className="h-12 w-full" /></div>}
 
-    {git && !git.connected && <Empty className="border border-dashed border-border py-6" data-testid="git-empty">
-      <EmptyHeader>
-        <EmptyMedia variant="icon"><GitBranch aria-hidden="true" /></EmptyMedia>
-        <EmptyTitle>No repository yet</EmptyTitle>
-        <EmptyDescription>{may("connect") ? "Connect a Git repository, then put its files on this website with one press." : "This website does not take its files from Git."}</EmptyDescription>
-      </EmptyHeader>
-      {may("connect") && <EmptyContent><Button ref={openRef} variant="outline" onClick={() => open("settings")} data-testid="git-open-connect"><GitBranch data-icon="inline-start" aria-hidden="true" />Connect a repository</Button></EmptyContent>}
-    </Empty>}
-
-    {git?.connected && <>
-      <dl className="grid gap-3 @xl:grid-cols-2">
+    {git?.connected && more && <div id={`${ids}-more`} className="flex min-w-0 flex-col gap-3">
+      <dl className="flex flex-col gap-1">
         <Fact label="Repository" value={git.source.url} testId="git-url" />
         <Fact label="Branch" value={git.source.branch} testId="git-branch" />
         {git.source.folder && <Fact label="Folder of the repository" value={git.source.folder} testId="git-folder" />}
@@ -175,7 +179,11 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
       {git.automatic.available
         ? <Automatic auto={git.automatic} suspended={site.state === "suspended"} saving={change.busy === "automatic"} disabled={!may("automatic")} locked={Boolean(change.busy)} problem={change.failed("automatic")} onChange={setAutomatic} />
         : <p className="text-sm text-muted-foreground" data-testid="git-automatic-unavailable">{automaticUnavailable(viewer.restricted, hostName)}</p>}
-    </>}
+      <div className="flex flex-wrap gap-2">
+        {may("connect") && <Button ref={openRef} variant="outline" size="sm" disabled={Boolean(change.busy)} onClick={() => open("settings")} data-testid="git-settings"><Settings2 data-icon="inline-start" aria-hidden="true" />Change settings</Button>}
+        {may("disconnect") && <Button variant="ghost" size="sm" disabled={Boolean(change.busy)} onClick={() => open("disconnect")} data-testid="git-open-disconnect"><Unplug data-icon="inline-start" aria-hidden="true" />Disconnect Git</Button>}
+      </div>
+    </div>}
 
     <div role="status" className="text-sm text-muted-foreground empty:hidden" data-testid="git-busy">{change.busy === "deploy" ? "Fetching the branch and putting its files in place. A large repository takes some minutes. The deploy goes on when you leave this page." : ""}</div>
     {stopped && git && <Alert ref={questionRef} variant="warning" tabIndex={-1} className="outline-none" data-testid="git-in-the-way">
@@ -184,7 +192,7 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
       <AlertDescription className="flex flex-col gap-3">
         {inTheWay(stopped).map((group) => <div key={group.text} className="flex flex-col gap-1">
           <p>{group.text}</p>
-          <ul className="flex list-disc flex-col gap-0.5 ps-5">
+          <ul className="flex list-disc flex-col gap-1 ps-5">
             {group.names.map((name) => <li key={name}><code className="font-mono text-xs wrap-anywhere" dir="ltr" translate="no">{name}</code></li>)}
             {group.more > 0 && <li>and {formatNumber(group.more)} more</li>}
           </ul>
@@ -201,8 +209,6 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
     {change.failed("deploy") && <ProblemAlert problem={change.failed("deploy")!} testId="git-deploy-problem">
       <Button variant="outline" size="sm" onClick={() => { change.reset(); deployRef.current?.focus(); }}>Dismiss</Button>
     </ProblemAlert>}
-    {git?.connected && may("disconnect") && <Button variant="ghost" size="sm" className="w-fit" disabled={Boolean(change.busy)} onClick={() => open("disconnect")} data-testid="git-open-disconnect"><Unplug data-icon="inline-start" aria-hidden="true" />Disconnect Git</Button>}
-
     {git && <SettingsDialog open={dialog === "settings"} onOpenChange={(next) => setDialog(next ? "settings" : undefined)} git={git} busy={change.busy === "connect"} problem={change.failed("connect")}
       finalFocus={() => openRef.current ?? headingRef.current ?? true} onSave={(source) => void connect(source)} />}
     <Dialog open={dialog === "disconnect"} onOpenChange={(next) => { if (!next && change.busy !== "disconnect") setDialog(undefined); }}>
@@ -223,32 +229,29 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
 }
 
 function Fact({ label, value, testId }: { label: string; value: string; testId: string }) {
-  return <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3">
-    <dt className="text-xs text-muted-foreground">{label}</dt>
-    <dd><code className="font-mono text-sm wrap-anywhere text-foreground" translate="no" dir="ltr" data-testid={testId}>{value}</code></dd>
+  return <div className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-4">
+    <dt className="text-sm text-muted-foreground sm:w-32 sm:shrink-0">{label}</dt>
+    <dd className="min-w-0"><code className="font-mono text-sm wrap-anywhere text-foreground" translate="no" dir="ltr" data-testid={testId}>{value}</code></dd>
   </div>;
 }
 
 // The key that opens a private repository, and where it goes. Until the
 // first deploy the steps are open; later they fold away.
 function PublicKey({ git }: { git: SiteGitState }) {
-  return <div className="flex min-w-0 flex-col gap-2" data-testid="git-key-section">
+  return <div className="flex min-w-0 flex-col gap-1" data-testid="git-key-section">
     <dl><CopyFact label="This website's key" value={git.public_key} testId="git-key" /></dl>
-    <details className="text-sm" open={!git.last} data-testid="git-key-steps">
-      <summary className="w-fit cursor-pointer text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Where to add this key</summary>
-      <div className="mt-2 flex flex-col gap-2 text-muted-foreground">
-        <p>{keySteps(git.source)}</p>
-        <p>It only lets this website read that repository. The secret half stays on the server.</p>
-        {git.host_key && <p>The Git server's own key: <code className="font-mono text-xs wrap-anywhere" dir="ltr" translate="no" data-testid="git-host-key">{git.host_key}</code>. A deploy stops when the server shows another one.</p>}
-      </div>
-    </details>
+    <Disclosure label="Where to add this key" open={!git.last} testId="git-key-steps">
+      <p>{keySteps(git.source)}</p>
+      <p>It only lets this website read that repository. The secret half stays on the server.</p>
+      {git.host_key && <p>The Git server's own key: <code className="font-mono text-xs wrap-anywhere" dir="ltr" translate="no" data-testid="git-host-key">{git.host_key}</code>. A deploy stops when the server shows another one.</p>}
+    </Disclosure>
   </div>;
 }
 
 function LastDeploy({ git }: { git: SiteGitState }) {
   const last = git.last;
   if (!last) return null;
-  return <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3 text-sm" data-testid="git-last">
+  return <div className="flex min-w-0 flex-col gap-1 border-t border-border pt-3 text-sm" data-testid="git-last">
     <span className="text-xs text-muted-foreground">Last deploy</span>
     <p className="min-w-0 wrap-anywhere text-foreground">
       <code className="font-mono text-xs" dir="ltr" translate="no" title={last.commit}>{shortCommit(last.commit)}</code>
@@ -269,7 +272,7 @@ function Automatic({ auto, suspended, saving, disabled, locked, problem, onChang
   const { viewer } = useShell();
   const hostName = useHostName();
   const why = auto.problem && (viewer.restricted ? serverWordsForCustomer(auto.problem.detail, hostName) : auto.problem.detail);
-  return <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3" data-testid="git-automatic" data-on={String(auto.on)}>
+  return <div className="flex min-w-0 flex-col gap-3 border-t border-border pt-3" data-testid="git-automatic" data-on={String(auto.on)}>
     <Field orientation="horizontal" data-disabled={disabled ? true : undefined} className="gap-3">
       <FieldContent>
         <FieldLabel htmlFor={`${ids}-switch`}>Deploy new commits automatically</FieldLabel>

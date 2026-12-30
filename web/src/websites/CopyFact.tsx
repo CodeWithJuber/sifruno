@@ -14,15 +14,14 @@ export function CopyFact({ label, value, testId }: { label: string; value: strin
   const copy = async () => {
     try { await navigator.clipboard.writeText(value); setCopied("copied"); } catch { setCopied("failed"); }
   };
-  return <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3">
-    <dt className="text-xs text-muted-foreground">{label}</dt>
-    <dd className="flex min-w-0 flex-col gap-1">
-      <span className="flex min-w-0 items-center justify-between gap-2">
-        <code className="min-w-0 font-mono text-sm wrap-anywhere text-foreground" translate="no" dir="ltr" data-testid={testId}>{value}</code>
-        <Button variant="ghost" size="icon-sm" onClick={() => void copy()} data-testid={`${testId}-copy`}>
-          {copied === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span className="sr-only">Copy {label.toLowerCase()}</span>
-        </Button>
-      </span>
+  // A line of its own, without a box: the label, the value, the button.
+  return <div className="flex min-w-0 flex-col sm:flex-row sm:items-center sm:gap-4">
+    <dt className="text-sm text-muted-foreground sm:w-32 sm:shrink-0">{label}</dt>
+    <dd className="flex min-w-0 items-center gap-2">
+      <code className="min-w-0 font-mono text-sm wrap-anywhere text-foreground" translate="no" dir="ltr" data-testid={testId}>{value}</code>
+      <Button variant="ghost" size="icon-sm" onClick={() => void copy()} data-testid={`${testId}-copy`}>
+        {copied === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span className="sr-only">Copy {label.toLowerCase()}</span>
+      </Button>
       <span role="status" className={copied === "failed" ? "text-xs text-muted-foreground" : "sr-only"}>{copied === "copied" ? `${label} copied` : copied === "failed" ? "Copy failed. Select the text and copy it with the keyboard." : ""}</span>
     </dd>
   </div>;

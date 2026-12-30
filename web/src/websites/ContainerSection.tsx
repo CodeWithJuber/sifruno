@@ -7,7 +7,7 @@ import { SettingRow, SettingRows } from "@/components/setting-row";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
@@ -260,7 +260,7 @@ function ContainerForm({ app, busy, refused, problem, onSubmit, onCancel }: { ap
     {field("image", "Image", "From docker.io, ghcr.io or quay.io, with its version after the colon. An image that needs a password cannot be used.", { placeholder: "docker.io/library/node:24-alpine", required: true })}
     {field("port", "The app's port", "The port the app listens on inside the container; its documentation names it. The app also gets it as the variable PORT. No port of the server is opened.", { inputMode: "numeric", placeholder: "3000", required: true, className: "max-w-32" })}
     {field("command", "Command (optional)", "Leave it empty to run what the image runs by itself. Do not put a password here: other websites on this server can read a command. Use a variable.", { placeholder: "node /data/server.js" })}
-    <fieldset className="flex min-w-0 flex-col gap-3" data-testid="container-variables">
+    <FieldSet className="min-w-0 gap-3" data-testid="container-variables">
       <legend className="mb-1 text-sm font-medium">Variables (optional)</legend>
       <div className="text-sm text-muted-foreground">What the app reads from its environment, such as a key or an address. The values are not shown again after you save them. The website's own programs, such as its cron jobs, can read them: they run as the same Linux user.</div>
       {draft.env.map((row) => {
@@ -284,7 +284,7 @@ function ContainerForm({ app, busy, refused, problem, onSubmit, onCancel }: { ap
         </Field>;
       })}
       {draft.env.length < maxVariables && <Button type="button" variant="outline" size="sm" className="w-fit" disabled={busy} onClick={add} data-testid="container-variable-add"><Plus data-icon="inline-start" aria-hidden="true" />Add a variable</Button>}
-    </fieldset>
+    </FieldSet>
     <Alert variant="info">
       <Info aria-hidden="true" />
       <AlertDescription>The app runs as this website's own user, within its limits. It writes only to <code translate="no" className="font-mono text-xs">/data</code>, which it keeps, and <code translate="no" className="font-mono text-xs">/tmp</code>. An image that starts as root and then changes to other users, as those of nginx, Apache and most databases do, does not run here. The app reaches the internet, but not the databases of this server.</AlertDescription>

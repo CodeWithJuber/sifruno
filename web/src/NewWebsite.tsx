@@ -498,8 +498,8 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
             <FieldProblem name="customer" message={errors.customer} />
           </Field>}
           {maker?.unread && <ProblemAlert problem={maker.unread.problem} onRetry={maker.unread.retry} retrying={maker.unread.retrying} testId="for-customer-unread" />}
-          {signsIn && <FieldSet className="gap-6 border-t border-border pt-4">
-            <FieldLegend className="float-start mb-0 w-full">{signsIn} sign-in</FieldLegend>
+          {signsIn && <div className="border-t border-border pt-4"><FieldSet className="gap-6">
+            <FieldLegend className="mb-6">{signsIn} sign-in</FieldLegend>
             <Field data-invalid={errors.admin_user ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_user")}>{labels.admin_user}</FieldLabel>
               <Input {...bind("admin_user")} className="user-invalid:border-destructive" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} required
@@ -525,7 +525,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
               </div>
               <FieldProblem name="admin_password" message={errors.admin_password} />
             </Field>
-          </FieldSet>}
+          </FieldSet></div>}
           {/* A reseller with no PHP version to choose has to see why, and anyone that the installed ones could not be checked. */}
           <Disclosure testId="new-website-more" open={phpChoices.length === 0 || php.checkFailed || undefined} bodyClassName="max-w-full gap-6 ps-0 pt-2 text-foreground"
             label={<>More options <span className="text-muted-foreground">({rare})</span></>}>

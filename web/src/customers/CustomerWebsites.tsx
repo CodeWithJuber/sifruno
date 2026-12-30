@@ -6,7 +6,7 @@ import { Disclosure } from "@/components/disclosure";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import type { CustomerLogin } from "@/lib/customers-api";
@@ -157,7 +157,7 @@ function Question({ job, login, logins, siteOf, onCancel, onStart }: {
       {reasonWrong && <FieldError id={`${ids}-error`} className="wrap-anywhere" data-testid="customer-websites-reason-error">{reasonWrong}</FieldError>}
     </Field>}
     {job === "resume" && reasonsDiffer(offers) && <Alert variant="warning" data-testid="customer-websites-reasons-differ"><TriangleAlert aria-hidden="true" /><AlertTitle className="wrap-anywhere">{reasonsDifferWords}</AlertTitle></Alert>}
-    <fieldset ref={listRef} className="flex min-w-0 flex-col gap-2" aria-describedby={listProblem ? `${ids}-list-error` : undefined} data-testid="customer-websites-list">
+    <FieldSet ref={listRef} className="min-w-0 gap-2" aria-describedby={listProblem ? `${ids}-list-error` : undefined} data-testid="customer-websites-list">
       <legend className="flex w-full flex-wrap items-baseline justify-between gap-x-3 text-sm font-medium text-foreground">
         <span>{job === "suspend" ? "Websites to suspend" : "Websites to resume"}</span>
         <span className="text-xs font-normal text-muted-foreground tabular-nums" aria-live="polite" data-testid="customer-websites-ticked">{tickedLine(shownTicked, offered)}</span>
@@ -172,7 +172,7 @@ function Question({ job, login, logins, siteOf, onCancel, onStart }: {
       </div>
       {missing > 0 && <div className="text-xs text-muted-foreground" data-testid="customer-websites-missing">{missing === 1 ? "1 website given to this login is" : `${missing} websites given to this login are`} no longer on the server.</div>}
       {listProblem && <FieldError id={`${ids}-list-error`} data-testid="customer-websites-list-error">{listProblem}</FieldError>}
-    </fieldset>
+    </FieldSet>
     {job === "suspend" && already.length > 0 && <div className="flex min-w-0 flex-col gap-1">
       <label className="flex min-h-9 cursor-pointer items-start gap-2 text-sm text-foreground has-data-disabled:cursor-not-allowed">
         <Checkbox checked={againOn} disabled={!(reason.trim() !== "" && !reasonWrong)} onCheckedChange={(on) => setAgainTo(Boolean(on))} aria-describedby={`${ids}-again-hint`} data-testid="customer-websites-again" />

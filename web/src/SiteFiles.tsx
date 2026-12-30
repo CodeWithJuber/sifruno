@@ -662,7 +662,7 @@ function FileTable({ entries: all, all: every, phone, path, writable, rights, ma
           </TableHead>
           <TableHead scope="col" className="hidden w-24 text-end @xl:table-cell">Size</TableHead>
           <TableHead scope="col" className="hidden w-32 text-start @3xl:table-cell">Permissions</TableHead>
-          <TableHead scope="col" className="hidden w-44 text-start @2xl:table-cell">Modified</TableHead>
+          <TableHead scope="col" className="hidden w-48 text-start @2xl:table-cell">Modified</TableHead>
           <TableHead scope="col" className="w-32 pe-3 text-end @max-xl:hidden"><span className="sr-only">Actions</span></TableHead>
         </TableRow>
       </TableHeader>
@@ -1358,7 +1358,7 @@ function ModeForm({ entry, onSave, onCancel }: { entry: FileEntry; onSave: (mode
       <DialogDescription>Now {entry.mode} ({modeLabel(entry.mode)}): {modeWords(entry.mode, entry.type)}. Files usually have 0644 and folders 0755. {entry.type === "folder" ? "A folder needs Open for the web server to serve what is inside it." : ""}</DialogDescription>
     </DialogHeader>
     <div className="flex flex-col gap-3">
-      {who.map((w) => <fieldset key={w.key} className="flex flex-col gap-2">
+      {who.map((w) => <FieldSet key={w.key} className="gap-2">
         <legend className="mb-1 text-sm font-medium">{w.label}</legend>
         <div className="flex flex-wrap gap-4">
           {bits.map((b) => {
@@ -1370,7 +1370,7 @@ function ModeForm({ entry, onSave, onCancel }: { entry: FileEntry; onSave: (mode
             </label>;
           })}
         </div>
-      </fieldset>)}
+      </FieldSet>)}
     </div>
     <div className="text-sm" data-testid="mode-result">New permissions: <code>{mode}</code> (<code>{modeLabel(mode)}</code>)</div>
     {specialBits(entry.mode) && <div className="text-sm text-muted-foreground">This {entry.type} also has a special bit (setuid, setgid or sticky). Saving here clears it.</div>}

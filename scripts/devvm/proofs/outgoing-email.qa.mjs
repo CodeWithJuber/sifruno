@@ -78,13 +78,16 @@ async function setUp() {
   await page.getByRole("button", { name: "Create admin account", exact: true }).click();
   await page.getByTestId("signed-in-as").waitFor({ timeout: 180_000 });
 }
+// One of the section's forms, opened by its row's button: "email-account",
+// "recipients" or "webhook". What was typed in another stays.
+const openForm = (name, on = page) => on.getByTestId(`change-alerts-${name}`).click();
 // Opens the Alerts section, signing in again when a restart ended the session.
 async function alertsPage() {
   // A second goto to the same address would change only the hash, and read
   // nothing again.
   await page.goto("about:blank");
   await page.goto(`${origin}/settings#alerts`);
-  const section = page.getByTestId("email-recipients-form");
+  const section = page.getByTestId("email-sending");
   const signIn = page.getByTestId("sign-in-username");
   await section.or(signIn).first().waitFor({ timeout: 120_000 });
   if (await signIn.count()) {
@@ -98,7 +101,7 @@ async function alertsPage() {
     await page.goto(`${origin}/settings#alerts`);
   }
   await section.waitFor({ timeout: 120_000 });
-  await page.getByTestId("email-account").waitFor();
+  await page.getByTestId("change-alerts-email-account").waitFor();
 }
 // The panel is restarted and, after its first check, the last alert email is read.
 async function alertSent(delivered) {
@@ -118,6 +121,7 @@ async function saveAccount(word) {
   await page.getByTestId("email-account-status").filter({ hasText: "Saved" }).waitFor();
 }
 async function sendTest() {
+  await page.getByTestId("open-alerts-email-test").click();
   await page.getByTestId("email-test-to").fill(recipient);
   await page.getByTestId("email-test-send").click();
   const result = page.getByTestId("email-test-result");
@@ -129,14 +133,19 @@ async function sendTest() {
 // saved touches that form alone. The webhook stays off, so nothing is posted.
 async function savedMeanwhile() {
   const theirs = "Another admin", mine = `${recipient}\nsecond@example.com`;
+  await openForm("email-account");
   await page.getByTestId("email-from_name").fill("My change");
+  await openForm("recipients");
   await page.getByTestId("email-recipients").fill(mine);
+  await openForm("webhook");
   await page.getByTestId("alerts-enabled").click();
   const other = await context.newPage();
   await other.goto(`${origin}/settings#alerts`);
+  await openForm("email-account", other);
   await other.getByTestId("email-from_name").fill(theirs);
   await other.getByTestId("email-save").click();
   await other.getByTestId("email-account-status").filter({ hasText: "Saved" }).waitFor();
+  await openForm("webhook", other);
   await other.getByTestId("alerts-webhook-input").fill("https://hooks.example.com/proof");
   await other.getByTestId("alerts-save").click();
   await other.getByTestId("alerts-status").filter({ hasText: "Saved" }).waitFor();
@@ -145,6 +154,7 @@ async function savedMeanwhile() {
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await read;
   await sleep(500);
+  await openForm("email-account");
   await page.getByTestId("email-save").click();
   const problem = page.getByTestId("email-save-problem");
   await problem.waitFor();
@@ -152,8 +162,10 @@ async function savedMeanwhile() {
   await problem.getByRole("button", { name: "Load what is saved now" }).click();
   await page.waitForFunction((v) => document.querySelector("[data-testid=email-from_name]").value === v, theirs);
   check("loading what is saved shows the other admin's save", await problem.count() === 0);
+  await openForm("recipients");
   check("and keeps the other form's changes", (await page.getByTestId("email-recipients").inputValue()) === mine);
   await page.getByTestId("email-recipients").fill(recipient);
+  await openForm("webhook");
   await page.getByTestId("alerts-save").click();
   const webhook = page.getByTestId("alerts-save-problem");
   await webhook.waitFor();
@@ -244,6 +256,7 @@ async function shot(name, width, { dark = false, rtl = false, mask = [] } = {}) 
 try {
   await setUp();
   await alertsPage();
+  await openForm("email-account");
   check("the empty form asks for what is missing", await (async () => { await page.getByTestId("email-save").click(); return page.getByTestId("email-server-error").isVisible(); })());
   await page.getByTestId("email-security").selectOption(security);
   await page.getByTestId("email-server").fill(server);
@@ -252,21 +265,24 @@ try {
   await page.getByTestId("email-from_name").fill("Sifruno proof");
   await page.getByTestId("email-from_address").fill(username);
   await saveAccount(wrong);
+  await openForm("email-account");
   check("the password field is empty once saved", (await page.getByTestId("email-password").inputValue()) === "");
   let test = await sendTest();
   check("a wrong password: the test says the sign-in was refused", test.delivered === "false" && /refused the sign-in/.test(test.text), test.text);
   await page.getByTestId("email-test-result").locator("summary").click();
   check("the server's reply is under Technical details", /535/.test(await page.getByTestId("email-test-result").innerText()));
   await shot("1440-test-refused", 1440);
+  await openForm("recipients");
   await page.getByTestId("email-recipients").fill(recipient);
   await page.getByTestId("email-enabled").click();
   await page.getByTestId("email-recipients-save").click();
-  await page.getByTestId("email-sending").filter({ hasText: "are on" }).waitFor();
+  await page.getByTestId("email-sending").filter({ hasText: "On, to" }).waitFor();
   check("who gets alerts is saved", true);
   let line = await alertSent(false);
   check("an alert that could not be sent shows on the page", /not sent/.test(line) && /sign-in/.test(line), line);
   await shot("1440-alert-not-sent", 1440);
   // Another server name asks for the password again.
+  await openForm("email-account");
   await page.getByTestId("email-server").fill("smtp.example.com");
   await page.getByTestId("email-save").click();
   check("another server name asks for the password again", /again/.test(await page.getByTestId("email-password-error").innerText()));

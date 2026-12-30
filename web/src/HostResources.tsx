@@ -29,8 +29,8 @@ function DiskRow({ disk, index, sampledAt, open, onToggle }: { disk: Disk; index
       className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 text-start text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_auto_auto]">
       <span className="flex min-w-0 items-center gap-2 font-medium text-foreground"><HardDrive className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="wrap-anywhere">{name}</span></span>
       <span className="col-span-2 row-start-2 flex min-w-0 flex-col gap-1 md:col-span-1 md:row-start-auto">
-        {used !== null && <Progress value={used} aria-label={`${name} in use`} />}
-        <span className="font-mono text-xs text-muted-foreground tabular-nums">{used === null ? disk.reason || "Not measured" : `${percent(used)} of ${bytes(reading(disk.available, disk.total_bytes))} · ${bytes(reading(disk.available, disk.free_bytes))} free`}</span>
+        {used !== null && <Progress value={used} aria-label={`${name} in use`} className={state.tone === "danger" ? "**:data-[slot=progress-indicator]:bg-destructive" : state.tone === "warning" ? "**:data-[slot=progress-indicator]:bg-warning" : undefined} />}
+        <span className="text-xs text-muted-foreground tabular-nums">{used === null ? disk.reason || "Not measured" : `${percent(used)} of ${bytes(reading(disk.available, disk.total_bytes))} · ${bytes(reading(disk.available, disk.free_bytes))} free`}</span>
       </span>
       <StatusLight tone={state.tone} label={state.word} />
       <ChevronDown className={`hidden size-4 text-muted-foreground transition-transform md:block ${open ? "rotate-180" : ""}`} aria-hidden="true" />

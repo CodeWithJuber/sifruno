@@ -481,6 +481,7 @@ try {
 
   await admin.goto(origin + "/settings#customers-php");
   await shows(admin, "customers-php-not-set");
+  await admin.getByTestId("change-customers-php").click();
   await admin.getByTestId("customers-php-suggest").click();
   check("the suggested limits are filled in, not saved", (await admin.getByTestId("customers-php-max_input_vars").inputValue()) === "10000" && (await admin.getByTestId("customers-php-status").innerText()) === "Not saved yet.");
   for (const [name, value] of [["memory_limit", ""], ["upload_max_filesize", "64m"], ["post_max_size", "32M"], ["max_execution_time", ""], ["max_input_time", ""], ["max_input_vars", "5000"]]) await admin.getByTestId(`customers-php-${name}`).fill(value);

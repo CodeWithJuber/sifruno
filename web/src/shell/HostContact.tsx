@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ExternalLink, LifeBuoy, LoaderCircle, Mail, Phone, RefreshCw } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
+import { SectionHeader } from "@/components/section-header";
+import { SettingRow, SettingRows } from "@/components/setting-row";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -9,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { contactFields, contactProblems, contactView, emptyValues, fieldLabel, getHostContact, hasContact, HostContactError, maxBytes, sameValues, saveHostContact, trimValues, valuesOf, whatFailed } from "@/lib/host-contact";
 import type { ContactField, ContactValues, ContactView, HostContact } from "@/lib/host-contact";
 import { hostLabel } from "@/lib/your-host";
+import { SavedLine, useRowForm } from "@/shell/SettingsNav";
 import { useShell } from "@/shell/context";
 import { useChange, useRead } from "@/websites/state";
 import { cn } from "cn";
@@ -75,9 +78,10 @@ const hints: Record<ContactField, string> = {
 const inputType: Record<ContactField, string> = { name: "text", email: "email", phone: "tel", url: "url" };
 const autoComplete: Record<ContactField, string> = { name: "organization", email: "email", phone: "tel", url: "url" };
 
-// Settings, Your business: the four fields, what a customer will see as it
-// is typed, and Save. A field's problem shows once it was changed and left,
-// or on Save; a stale save offers to load what is saved now.
+// Settings, Your business: what a customer sees now, and on press the four
+// fields, with what a customer will see as it is typed. A field's problem
+// shows once it was changed and left, or on Save; a stale save offers to
+// load what is saved now.
 export function YourBusiness() {
   const ids = useId();
   const { viewer, setHostContact } = useShell();
@@ -88,6 +92,8 @@ export function YourBusiness() {
   const [serverWhy, setServerWhy] = useState<{ field: ContactField; why: string; value: string }>();
   const [stale, setStale] = useState(false);
   const change = useChange<"save">();
+  const [open, setOpen] = useState(false);
+  const focus = useRowForm(open);
   const refs = useRef<Partial<Record<ContactField, HTMLInputElement | null>>>({});
   // The form takes what is saved when it loads, after a save, and when the
   // admin asks for it after a stale save; a refresh keeps what is typed.
@@ -137,26 +143,34 @@ export function YourBusiness() {
       adopt.current = true;
       replace(record);
       setHostContact(record);
+      setOpen(false);
       return hasContact(contactView(record)) ? `Saved. Customers now see ${hostLabel(record.name)} and how to reach you.` : "Saved. Customers see “your host”, without a name or contact.";
     });
     // The field the server refused, once the form is enabled again.
     if (!ok && refused) { const field = refused; window.requestAnimationFrame(() => refs.current[field]?.focus()); }
   };
   const loadSaved = () => { adopt.current = true; change.reset(); setStale(false); retry(); };
+  // The form starts from what is saved; Cancel drops what was typed.
+  const fill = () => {
+    if (!data) return;
+    from.current = data.revision;
+    setValues(valuesOf(data)); setShown({}); setServerWhy(undefined); setStale(false); change.reset();
+  };
+  const begin = () => { fill(); setOpen(true); };
+  const cancel = () => { fill(); setOpen(false); };
 
   const failure = change.failed("save");
   const notice = change.said("save");
   return <section id="your-business" aria-labelledby="your-business-heading" className="flex scroll-mt-20 flex-col gap-3" data-testid="your-business">
-    <div>
-      <h2 id="your-business-heading" tabIndex={-1} className="outline-none">Your business</h2>
-      <div className="mt-1 text-sm text-muted-foreground">Your customers see this as their host: on their Home and at the foot of their menu, on every page.</div>
-    </div>
+    <SectionHeader id="your-business-heading" title="Your business" tabIndex={-1}>Who your customers see as their host: on their Home and at the foot of their menu.</SectionHeader>
     {problem && <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="your-business-problem" />}
-    {!data && !problem && <div className="flex flex-col gap-3" role="status" aria-label="Loading your business details…"><Skeleton className="h-9 w-full max-w-md" /><Skeleton className="h-9 w-full max-w-md" /></div>}
-    {data && <>
-      {!hasContact(savedView) && <p className="text-sm text-foreground" data-testid="your-business-not-set">Nothing is set yet: customers see “your host”, without a name or contact.</p>}
-      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <form className="flex min-w-0 flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate data-testid="your-business-form">
+    {!data && !problem && <div role="status" aria-label="Loading your business details…"><Skeleton className="h-16 w-full" /></div>}
+    {data && <SettingRows labelledBy="your-business-heading">
+      <SettingRow title="What your customers see" state={hasContact(savedView)
+        ? !open && <HostContactLines view={savedView} testId="your-business-saved" className="pt-1" />
+        : <span data-testid="your-business-not-set">Nothing is set yet: customers see “your host”, without a name or contact.</span>} below={<>
+      {open && <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
+        <form ref={focus.form} className="flex min-w-0 flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate data-testid="your-business-form">
           <FieldGroup className="gap-4">
             {contactFields.map((field) => {
               const message = why(field);
@@ -176,24 +190,25 @@ export function YourBusiness() {
           {failure && !serverWhy && <ProblemAlert problem={failure} testId="your-business-save-problem">
             {stale && <Button type="button" variant="outline" size="sm" onClick={loadSaved} data-testid="your-business-load-saved"><RefreshCw aria-hidden="true" />Load what is saved now</Button>}
           </ProblemAlert>}
-          {stale && <p className="text-sm text-muted-foreground" data-testid="your-business-stale-hint">Loading what is saved replaces what you typed here.</p>}
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {stale && <div className="text-sm text-muted-foreground" data-testid="your-business-stale-hint">Loading what is saved replaces what you typed here.</div>}
+          <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" disabled={Boolean(change.busy)} focusableWhenDisabled data-testid="your-business-save">
               {change.busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : null}{change.busy ? "Saving…" : "Save"}
             </Button>
-            <p role="status" className="min-w-0 text-sm wrap-anywhere text-muted-foreground" data-testid="your-business-status">{notice || (dirty ? "Not saved yet." : "")}</p>
+            <Button type="button" variant="outline" disabled={Boolean(change.busy)} onClick={cancel} data-testid="cancel-your-business">Cancel</Button>
           </div>
         </form>
-        <aside aria-labelledby="your-business-preview-heading" className="min-w-0 rounded-lg border border-border bg-card p-4" data-testid="your-business-preview">
-          <h3 id="your-business-preview-heading" className="text-sm font-medium text-muted-foreground">What your customers see</h3>
-          <div className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-background p-3 text-sm">
-            <h4 className="flex items-center gap-2 text-sm font-medium text-foreground"><LifeBuoy className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />Your host</h4>
-            {hasContact(preview)
-              ? <HostContactLines view={preview} testId="your-business-preview-lines" />
-              : <p className="text-muted-foreground" data-testid="your-business-preview-empty">No name or contact: the panel says “your host”.</p>}
-          </div>
+        <aside aria-labelledby="your-business-preview-heading" className="flex min-w-0 flex-col gap-2 border-t border-border pt-4 text-sm lg:border-s lg:border-t-0 lg:ps-6 lg:pt-0" data-testid="your-business-preview">
+          <h4 id="your-business-preview-heading" className="text-sm text-muted-foreground">As you typed it</h4>
+          {hasContact(preview)
+            ? <HostContactLines view={preview} testId="your-business-preview-lines" />
+            : <div className="text-muted-foreground" data-testid="your-business-preview-empty">No name or contact: the panel says “your host”.</div>}
         </aside>
-      </div>
-    </>}
+      </div>}
+      <SavedLine testId="your-business-status" saved={Boolean(notice && !dirty)} text={notice && !dirty ? notice : open && dirty ? "Not saved yet." : ""} />
+      </>}>
+        {!open && <Button ref={focus.button} type="button" variant="outline" onClick={begin} data-testid="change-your-business">{hasContact(savedView) ? "Change" : "Add"}<span className="sr-only"> your name and contact</span></Button>}
+      </SettingRow>
+    </SettingRows>}
   </section>;
 }

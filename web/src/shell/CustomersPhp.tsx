@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { emptyLimits, getPhpLimits, hasLimits, limitProblems, limitRange, normalizeLimits, PhpLimitsError, readRoute, sameLimits, savedLimits, savePhpLimits, saveRoute, suggestedLimits, whatFailed } from "@/lib/php-limits-api";
 import type { PhpLimits, PhpLimitValues } from "@/lib/php-limits-api";
-import { phpSettingRules } from "@/lib/php-settings-api";
+import { phpSettingRules, valueText } from "@/lib/php-settings-api";
 import type { PhpSettingName } from "@/lib/php-settings-api";
 import { useShell } from "@/shell/context";
 import { SavedLine, useRowForm } from "@/shell/SettingsNav";
@@ -111,7 +111,7 @@ export function CustomersPhp() {
         {!open && set.length > 0 && <dl className="grid max-w-md grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-sm">
           {set.map((rule) => <Fragment key={rule.name}>
             <dt className="text-muted-foreground wrap-anywhere">{rule.label}</dt>
-            <dd className="text-end font-medium tabular-nums"><bdi dir="ltr" translate="no">{data.values[rule.name]}</bdi></dd>
+            <dd className="text-end font-medium tabular-nums"><bdi dir="ltr" translate="no">{valueText(rule.kind, data.values[rule.name])}</bdi></dd>
           </Fragment>)}
         </dl>}
         {open && <form ref={focus.form} className="flex min-w-0 flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate data-testid="customers-php-form">

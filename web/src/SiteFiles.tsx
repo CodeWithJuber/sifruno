@@ -65,11 +65,12 @@ const linkButton = (variant: "default" | "outline" | "ghost", size: "sm" | "defa
   cn(buttonVariants({ variant, size }));
 
 // A file name keeps its extension in view when it is cut short: only the
-// part before it truncates. The whole name stays in the text.
+// part before it truncates. The whole name stays in the text, and reads the
+// same way round in a right-to-left panel.
 function FileName({ name }: { name: string }) {
   const dot = name.lastIndexOf(".");
   const split = dot > 0 && name.length - dot <= 8;
-  return <span className="flex min-w-0 whitespace-nowrap" title={name}>
+  return <span dir="ltr" className="flex min-w-0 whitespace-nowrap" title={name}>
     <span className="min-w-0 overflow-hidden text-ellipsis">{split ? name.slice(0, dot) : name}</span>{split ? name.slice(dot) : ""}
   </span>;
 }

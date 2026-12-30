@@ -57,6 +57,21 @@ async function open(name, base) {
   };
   return { context, page, call, base };
 }
+// Waits for a part of a page. The emulated VM can take longer than a page waits
+// for a busy server; the page then says so and offers "Try again", which this
+// presses as a person would.
+async function shows(page, testId) {
+  const part = page.getByTestId(testId).first(), again = page.getByRole("button", { name: "Try again", exact: true }).first();
+  for (let tries = 0; tries < 5; tries++) {
+    await part.or(again).first().waitFor({ timeout: 120_000 });
+    if (await part.isVisible()) return;
+    console.log(`  ${(await page.getByRole("alert").first().innerText()).split("\n")[0]} Pressing Try again.`);
+    await again.click();
+    // The page gives the server 10 seconds again.
+    await part.waitFor({ timeout: 12_000 }).catch(() => {});
+  }
+  await part.waitFor({ timeout: 120_000 });
+}
 // Light and dark, both directions, at a desktop's and a phone's width.
 async function shoot(page, name, testId) {
   const wide = [];
@@ -106,7 +121,7 @@ try {
   const state = async (letter) => (await call("GET", automatic(letter))).value;
   const settings = async (letter, who = admin) => {
     await who.page.goto(`${who.base}/websites/sites/${id[letter]}/settings`);
-    await who.page.getByTestId("php-settings-list").waitFor();
+    await shows(who.page, "php-settings-list");
     await who.page.waitForLoadState("networkidle");
   };
   const activity = async (operation) => (await call("GET", "/api/v1/activity")).value.items.filter((e) => e.operation === operation);
@@ -259,6 +274,11 @@ try {
 } catch (error) {
   failed++;
   console.log(`FAIL  the run stopped: ${error.message.split("\n")[0]}`);
+  // What each page showed then.
+  for (const [i, page] of browser.contexts().flatMap((context) => context.pages()).entries()) {
+    await page.screenshot({ path: join(outDir, `stopped-${i + 1}.png`), timeout: 10_000 }).catch(() => {});
+    console.log(`  page ${i + 1}: ${(await page.locator("main").innerText({ timeout: 10_000 }).catch(() => "")).replace(/\s+/g, " ").slice(0, 600)}`);
+  }
 } finally {
   await browser.close();
 }

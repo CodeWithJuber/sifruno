@@ -970,7 +970,9 @@ func TestOnlyALateAnswerCountsAsTimedOut(t *testing.T) {
 	t.Cleanup(late.Close)
 	tune := fastTuning
 	tune.requestTimeout = 200 * time.Millisecond
-	r, err = run(context.Background(), Options{Old: serve(t, baseSite(), nil).URL, New: late.URL, Probes: []Probe{{Path: "/backup.sql", Kind: ProbeDeny}}}, tune)
+	closed := baseSite()
+	closed["/backup.sql"] = page{status: http.StatusForbidden}
+	r, err = run(context.Background(), Options{Old: serve(t, closed, nil).URL, New: late.URL, Probes: []Probe{{Path: "/backup.sql", Kind: ProbeDeny}}}, tune)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -979,22 +981,45 @@ func TestOnlyALateAnswerCountsAsTimedOut(t *testing.T) {
 	}
 }
 
-// One side that is late says nothing against the other; a side that failed in
-// another way, or another status before the late body, does.
+// One side that is late says nothing against the other. Another failure, an
+// error or a wrong answer of the side that did answer, or an answer that
+// differs before the late body, is known, and is not called slow.
 func TestLateIsCountedOnlyWhenNothingElseIsKnown(t *testing.T) {
-	ok, late, gone := Response{Status: 200}, Response{Error: "timeout", TimedOut: true}, Response{Error: "connection refused"}
-	lateBody := Response{Status: 500, Error: "reading body: timeout", TimedOut: true}
+	html := func(status int) Response { return Response{Status: status, ContentType: "text/html"} }
+	ok, none, gone := html(200), Response{Error: "timeout", TimedOut: true}, Response{Error: "connection refused"}
+	body := func(r Response) Response { r.Error, r.TimedOut = "reading body: timeout", true; return r }
 	for _, c := range []struct {
 		was, now Response
 		want     bool
-	}{{ok, late, true}, {late, ok, true}, {late, late, true}, {late, gone, false}, {gone, late, false}, {ok, gone, false}, {ok, lateBody, false}, {ok, ok, false}} {
-		if got := onlyLate(c.was, c.now); got != c.want {
-			t.Errorf("%+v beside %+v: %v", c.was, c.now, got)
+	}{{ok, none, true}, {none, ok, true}, {none, none, true}, {ok, body(ok), true}, {none, gone, false}, {gone, none, false}, {ok, gone, false}, {ok, ok, false},
+		{ok, body(html(500)), false}, {none, html(500), false}, {none, html(404), false}, {html(404), none, true}, {ok, body(Response{Status: 200, ContentType: "text/plain"}), false}} {
+		if got := latePage(c.was, c.now); got != c.want {
+			t.Errorf("page %+v beside %+v: %v", c.was, c.now, got)
 		}
 	}
+	for _, c := range []struct {
+		was, now Response
+		want     bool
+	}{{none, html(403), true}, {html(403), none, true}, {none, none, true}, {none, ok, false}, {ok, none, false}, {none, gone, false}} {
+		if r := judgeProbe(Probe{Path: "/backup.sql", Kind: ProbeDeny}, c.was, c.now); r.Result != Fail || r.TimedOut != c.want {
+			t.Errorf("closed URL %+v beside %+v: %+v", c.was, c.now, r)
+		}
+	}
+	// What the copy did answer is in the line.
+	if r := judgeProbe(Probe{Path: "/backup.sql", Kind: ProbeDeny}, none, ok); !strings.HasSuffix(r.Reason, "(the new site answered 200)") {
+		t.Errorf("a file the copy serves: %q", r.Reason)
+	}
 	office := netip.MustParseAddr("192.0.2.7")
-	if r := judgeHosts(Probe{Path: "/office/", Kind: ProbeHosts, Hosts: HostsOnly, Networks: []string{"192.0.2.0/24"}}, ok, late, office, office); r.Result != Fail || !r.TimedOut {
+	hosts := Probe{Path: "/office/", Kind: ProbeHosts, Hosts: HostsOnly, Networks: []string{"192.0.2.0/24"}}
+	if r := judgeHosts(hosts, ok, none, office, office); r.Result != Fail || !r.TimedOut {
 		t.Errorf("a folder open to some addresses that did not answer: %+v", r)
+	}
+	if r := judgeHosts(hosts, none, ok, office, netip.MustParseAddr("127.0.0.1")); r.TimedOut {
+		t.Errorf("a folder the copy opens to all: %+v", r)
+	}
+	// A firewall that drops this server's packets is not a slow page.
+	if timedOut(&net.OpError{Op: "dial", Err: context.DeadlineExceeded}) || !timedOut(&net.OpError{Op: "read", Err: context.DeadlineExceeded}) {
+		t.Error("no connection is called slow, or a late answer is not")
 	}
 }
 

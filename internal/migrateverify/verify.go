@@ -296,10 +296,14 @@ func (v *verifier) fetch(ctx context.Context, s *side, target string, mode bodyM
 	return f
 }
 
-// timedOut tells a site that is too slow from one that does not work. Go
-// has several texts for the same limit, depending on which of its timers
-// rings first, and all of them answer Timeout.
+// timedOut tells a site that is too slow from one that does not work, or that
+// a firewall keeps this server from: no connection is not a slow page. Go has
+// several texts for the same limit, depending on which of its timers rings
+// first, and all of them answer Timeout.
 func timedOut(err error) bool {
+	if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "dial" {
+		return false
+	}
 	var t interface{ Timeout() bool }
 	return errors.As(err, &t) && t.Timeout()
 }

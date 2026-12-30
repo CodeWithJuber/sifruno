@@ -151,7 +151,7 @@ func (r *Report) finalize() {
 			c.PagesWarn++
 		default:
 			c.PagesFail++
-			if onlyLate(p.Old, p.New) {
+			if latePage(p.Old, p.New) {
 				c.PagesTimedOut++
 			}
 		}

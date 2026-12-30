@@ -1303,7 +1303,7 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 			if c.PagesPass+c.ProbesPass > 0 {
 				s.Why += " No difference was found in the others."
 			}
-			s.Next = "Press Compare again: the first answers after a move are often the slowest. If the same lines stay, open those pages on both sites to see why they are slow."
+			s.Next = "Press Compare again: the first answers after a move are often the slowest. If the same lines stay, open those pages on both sites; if they are right and only slow, accept the red lines with a reason."
 		case late > 0:
 			s.Why += " " + slow
 		}

@@ -158,8 +158,8 @@ test("preflight refuses too little memory, a Stalwart that is not Sifruno's, and
   assert.match(preflight({}, { before: 'mkdir -p "$STALWART_DATA/x"' }).stderr, /did not set up \(the folder .*\/data\)/);
   assert.match(preflight({ systemctl: '[ "$1" = cat ]' }, { before: 'mkdir -p "$MAIL_ETC" "$STALWART_DATA/x"' }).stdout, /^REFUSALS=0$/m, "an earlier run's own");
   const version = (v) => preflight({}, { before: `mkdir -p "$PREFIX" "$MAIL_ETC"; printf '#!/bin/sh\\necho ${v}\\n' > "$STALWART_BIN"; chmod 755 "$STALWART_BIN"; id() { echo 0; }` });
-  assert.match(version("1.10.0").stderr, /^REFUSED: The mail server here is Stalwart 1\.10\.0, newer than this release's 1\.3\.2/m);
-  for (const v of ["1.3.2", "1.3.1"]) assert.match(version(v).stdout, /^REFUSALS=0$/m, v);
+  assert.match(version("1.10.0").stderr, /^REFUSED: The mail server here is Stalwart 1\.10\.0, newer than this release's 1\.4\.0/m);
+  for (const v of ["1.4.0", "1.3.2"]) assert.match(version(v).stdout, /^REFUSALS=0$/m, v);
 });
 
 test("preflight only warns when DNS or the reverse name is not set yet", () => {

@@ -182,11 +182,11 @@ readonly DNS_TRANSFER_KEY_NAME=sifruno-transfer
 # With --email: the Stalwart mail server as a service of its own. The two
 # sums are of the release's tarball, checked before it is unpacked, and of
 # the program in it, which says whether the installed one is this one.
-readonly STALWART_VERSION=1.3.2
-readonly STALWART_X86_64_SHA256=93f67daa04f446db3ed077549e116f0aa8cd25e23fc8d26616fcfcdc5c56aa45
-readonly STALWART_X86_64_PROGRAM_SHA256=2953318373f5d7eaece5b87afe949de123c0756908add33df23d132ae47174e4
-readonly STALWART_AARCH64_SHA256=b5d5b44c1280932595ca14d01ce7114dff4c6c5a51c52fc487ef7a63cbf916f9
-readonly STALWART_AARCH64_PROGRAM_SHA256=2c75df44624843db35deaa6b25a0da6d5a96f596a031bbc1759486c8babb2022
+readonly STALWART_VERSION=1.4.0
+readonly STALWART_X86_64_SHA256=e58c4731a9825bb2e0d0a63108c055cc809d8130558592602ff8068750027f52
+readonly STALWART_X86_64_PROGRAM_SHA256=0a4c9c71c1eea1a8c0974c791f7b172be897faee595c7f329b0318c80b862858
+readonly STALWART_AARCH64_SHA256=d8d558b280e809d80ceffa411dd0fa5317c6b26da389fdd42c9f82202b1b7ceb
+readonly STALWART_AARCH64_PROGRAM_SHA256=de8519b8be7799f851224619319fc9991e109fd3d10067ab9dcaf6bdff7bea8e
 # The spam filter's rules. Stalwart would fetch the newest ones from GitHub
 # by itself; it gets this checked file instead (stalwart-setup.py).
 readonly STALWART_RULES_VERSION=3.0.8

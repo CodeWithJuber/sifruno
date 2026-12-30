@@ -273,7 +273,7 @@ Every zone, new, changed, signed or turned off, reaches the second server by its
 
 ### Email hosting
 
-With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.3.2 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name, but then there is no [webmail](#webmail). Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
+With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.4.0 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name, but then there is no [webmail](#webmail). Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
 
 **Before you start:**
 

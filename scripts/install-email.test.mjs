@@ -1100,6 +1100,28 @@ mv() { command mv "$@"; kill -KILL $$; }; stalwart_failed "It does not work." "B
   assert.match(failed.stderr, new RegExp(`Why: [^\\n]*Mail that was set aside before is in \\S+/${aside}, \\S+/data\\.newer-1 and \\S+/data\\.aside-1\\.`));
 }));
 
+test("the older version starts again when the newer one crashed until systemd refused to start it", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  olderServer(dir);
+  // After five starts within 300 seconds systemd refuses every start of the
+  // unit, also of another program, until reset-failed or the time is over.
+  const limit = `systemctl() { echo "$*" >> "$CASE/calls"; case "$1" in
+  start) [ ! -e "$CASE/limit" ] || { echo "Start request repeated too quickly." >&2; return 1; } ;;
+  reset-failed) rm -f "$CASE/limit" ;;
+esac; }
+`;
+  const crashed = sh(`${anUpdate}${limit}step_stalwart_files; : > "$CASE/limit"; stalwart_failed "It does not work." "Because." "the details"`, { args: email, dir, script: copy });
+  assert.match(crashed.stderr, /The older version is back and running/);
+  assert.match(readFileSync(join(dir, "calls"), "utf8"), /reset-failed stalwart\.service\nstart stalwart\.service\n$/);
+  // The next run may come within that time as well.
+  const next = sh(`${anUpdate}${limit}: > "$CASE/limit"
+systemctl() { case "$1" in is-active) return 1 ;; start) [ ! -e "$CASE/limit" ] ;; reset-failed) rm -f "$CASE/limit" ;; esac; }
+stalwart_run && echo started`, { args: email, dir, script: copy });
+  assert.equal(next.stdout, "started\n", next.stderr);
+  const block = /\n\*\*Going back to the older mail server\.\*\*[^]*?\n```bash\n([^]*?)```\n/.exec(readFileSync(at("../docs/installation.md"), "utf8"))[1];
+  assert.match(block, /systemctl reset-failed stalwart[^\n]*\n?[^\n]*systemctl start stalwart/, "nor do the commands on the page stop there");
+}));
+
 test("the nightly helper keeps one finished copy before the next, and closes the folder when the disk is short", () => inTemp((dir) => {
   const data = join(dir, "data");
   const backups = join(dir, "backups");

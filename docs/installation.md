@@ -346,7 +346,7 @@ systemctl stop stalwart &&
 install -d -o stalwart -g stalwart -m 0700 /var/lib/stalwart &&
 runuser -u stalwart -- /usr/local/lib/sifruno/stalwart --config /etc/stalwart/config.json --restore-backup /var/lib/stalwart-backups &&
 truncate -s 0 /etc/sifruno/mail/setup &&
-systemctl start stalwart
+{ systemctl reset-failed stalwart; systemctl start stalwart; }
 ```
 
 Paste all of it at once: each line runs only when the one before it worked. If one fails, or the power goes in the middle, put the cause right and run all of it again; after a power cut the mail server may have started with a part of the copy only. The mail that was there first is in the oldest `/var/lib/stalwart.aside-DATE` of that day. `--backup-name NAME` picks another copy. Then run the installer again with the options you installed with: it sets the mail server's settings again, because the copy brought back those of its own night, and makes a new API key if the copy has another.
@@ -367,7 +367,7 @@ mv -fT /usr/local/lib/sifruno/stalwart.older /usr/local/lib/sifruno/stalwart &&
 mv -fT /var/lib/stalwart.older /var/lib/stalwart &&
 restorecon -R /var/lib/stalwart /usr/local/lib/sifruno/stalwart &&
 truncate -s 0 /etc/sifruno/mail/setup &&
-systemctl start stalwart
+{ systemctl reset-failed stalwart; systemctl start stalwart; }
 ```
 
 To go back to a pair with a date in its names, put those names in the second and the third line first. Paste all of it at once: each line runs only when the one before it worked, and the copies are made while the mail server still runs. If a line fails, or the power goes in the middle, put the cause right and run all of it again from the first line. As long as `/var/lib/stalwart` is missing or empty, the installer refuses to run with `--email`, so that it does not set up an empty mail server beside your mail. If the mail server is stopped and you want the newer one back meanwhile, `systemctl start stalwart` starts it as long as `/var/lib/stalwart` is there.

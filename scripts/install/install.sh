@@ -2736,6 +2736,15 @@ stalwart_stop() {
   [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT"
 }
 
+# stalwart_start starts it, also after a program that crashed over and over:
+# systemd then refuses every start of the unit until its five minutes are over
+# (StartLimitBurst in stalwart_unit), also with the older program put back.
+stalwart_start() {
+  systemctl start "$STALWART_UNIT" && return 0
+  systemctl reset-failed "$STALWART_UNIT" || true
+  systemctl start "$STALWART_UNIT"
+}
+
 # stalwart_keep_old stops the mail server and keeps its program and a copy
 # of its data for the way back: a newer Stalwart may write what the older
 # one cannot read. On XFS, AlmaLinux's own file system, the copy shares its
@@ -2787,7 +2796,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
   if ! cp -a --reflink=auto -- "$STALWART_DATA" "$STALWART_OLD_DATA.partial" ||
     { [ -e "$STALWART_BIN" ] && ! install -o root -g root -m 0755 "$STALWART_BIN" "$STALWART_OLD_BIN"; }; then
     rm -rf --one-file-system -- "$STALWART_OLD_DATA.partial" "$1"
-    if systemctl start "$STALWART_UNIT"; then now="The older version was started again."; fi
+    if stalwart_start; then now="The older version was started again."; fi
     STALWART_UNSETTLED=no
     die "The mail could not be copied before the update to Stalwart $STALWART_VERSION." \
       "The copy is the only way back to the older version, so the update did not go on. $now$(stalwart_older)" \
@@ -2820,7 +2829,7 @@ stalwart_back() {
   mv -- "$STALWART_DATA" "$aside" || return 1
   STALWART_NEWER="$aside"
   stalwart_back_rest || return 1
-  if ! systemctl start "$STALWART_UNIT"; then
+  if ! stalwart_start; then
     systemctl stop "$STALWART_UNIT" || true
     state="back, with the mail it had before the update, but it did not start: the mail server is stopped"
   fi
@@ -2893,7 +2902,7 @@ stalwart_settle() {
     [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT" || true
     STALWART_NOW="The mail server is stopped: its older version could not be put back. The mail as it was before is safe in $STALWART_OLD_DATA$([ ! -e "$STALWART_OLD_BIN" ] || printf ', and the older program in %s' "$STALWART_OLD_BIN"); do not remove it. What the newer one left is in $STALWART_NEWER."
   elif [ "$STALWART_UNSAFE" = no ] && [ -e "$MAIL_ETC/setup" ] && [ -e "$UNIT_DIR/$STALWART_UNIT" ] &&
-    systemctl start "$STALWART_UNIT"; then
+    stalwart_start; then
     STALWART_NOW="The mail server runs with the settings it has."
   else
     [ ! -e "$UNIT_DIR/$STALWART_UNIT" ] || systemctl stop "$STALWART_UNIT" || true
@@ -3312,10 +3321,10 @@ $(journalctl -u "$STALWART_UNIT" -n 20 --no-pager -o cat 2>&1)"
 
 stalwart_run() {
   if ! systemctl is-active --quiet "$STALWART_UNIT"; then
-    systemctl start "$STALWART_UNIT" || return 1
+    stalwart_start || return 1
     changed "$STALWART_UNIT started"
   elif [ "$STALWART_RESTART" = yes ]; then
-    systemctl restart "$STALWART_UNIT" || return 1
+    systemctl restart "$STALWART_UNIT" || stalwart_start || return 1
     changed "$STALWART_UNIT restarted with the new files"
   fi
   STALWART_RESTART=no

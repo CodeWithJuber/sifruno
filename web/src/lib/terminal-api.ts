@@ -154,13 +154,13 @@ const endings: Record<string, string> = {
   suspended: "The website was suspended, which ends everything that runs on it.",
   deleted: "The website was deleted.",
   time: "A terminal stays open for 8 hours at most.",
-  stopping: "The server's account service restarted.",
+  stopping: "The Panel helper on this server restarted.",
   switched_off: "An admin turned terminals off in Settings.",
   signed_out: "The sign-in that opened it has ended.",
   idle: "No key was pressed in it for 15 minutes.",
   closed: "You ended it, and everything that ran in it.",
   left: "Its page was closed.",
-  lost: "The panel lost its connection to the server's account service.",
+  lost: "The panel lost its connection to the Panel helper on this server.",
 };
 export const endReasons: readonly string[] = Object.keys(endings);
 

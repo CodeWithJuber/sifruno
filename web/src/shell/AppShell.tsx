@@ -455,12 +455,15 @@ export function AppShell() {
                 </Breadcrumb>
                 {!heading && <PageRefresh resource={active} onRefresh={refresh} />}
               </div>}
+              {/* What the page is for stands under its name: on a phone
+                  above the buttons, on a wide screen below the whole row. */}
               {heading && <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                 <h1 id="page-title" className="text-balance">{heading}</h1>
                 <PageRefresh resource={active} onRefresh={refresh} />
+                {subtitle && <div className="-mt-2 w-full md:order-last"><div className="max-w-prose text-sm text-muted-foreground">{subtitle}</div></div>}
                 <div ref={setActionsSlot} className="flex flex-wrap items-center gap-2 empty:hidden max-md:w-full" data-testid="page-actions" />
               </div>}
-              {subtitle && <div className="mt-1 max-w-prose text-sm text-muted-foreground">{subtitle}</div>}
+              {!heading && subtitle && <div className="mt-1 max-w-prose text-sm text-muted-foreground">{subtitle}</div>}
             </div>
               {signedIn && !limited && paletteAct && <Suspense fallback={null}><PaletteAction key={paletteAct.round} asked={paletteAct.asked} /></Suspense>}
               <Suspense fallback={<LoadingState label="Loading page" />}>

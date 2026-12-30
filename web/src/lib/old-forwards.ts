@@ -369,7 +369,7 @@ const asLine = (change: string) => `${change.replace(/^(mail|the) /, (word) => w
 
 export function notHere(there: There | undefined, here: Here, arrives = false): NotHere {
   if (!there) return onlyFirst(`Whether the old server has forwarders that are not here was not looked up since this page was opened. The card shows them once it is connected, and cPanel there has them under ${inCpanel("forwarders")}.`);
-  if (!there.forwarding) return onlyFirst(`The old server's forwarders and default address were not looked up, because the account service on this server is older than this panel. cPanel there has them under ${inCpanel("forwarders", "default")}.`);
+  if (!there.forwarding) return onlyFirst(`The old server's forwarders and default address were not looked up, because the Panel helper on this server is older than this panel. cPanel there has them under ${inCpanel("forwarders", "default")}.`);
   const { unread, forwarders } = there.forwarding, fallback = here.catch_all ? "" : fallbackThere(there), unsure = fallback !== "" && unread.includes("domain");
   const gone = new Set(forwarders.filter((f) => dead(f) || arrivesAt(f.name, here) !== "").map((f) => f.name));
   const left = oldRows(there, here).filter((row) => row.name !== "" && ["free", "needs", "stays"].includes(row.status) && !gone.has(row.name)).map((row) => address(row.name, here.domain));

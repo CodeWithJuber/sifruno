@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { LoaderCircle, Plus } from "lucide-react";
+import { CircleCheck, LoaderCircle, Plus } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -31,29 +31,34 @@ const panel = "rounded-lg border border-border bg-card p-4 md:px-6";
 // each limit is named beside its figure.
 const columns = "@3xl:grid @3xl:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_minmax(0,1.5fr)_minmax(0,1.5fr)_2rem] @3xl:items-start @3xl:gap-3";
 
+// What was just done, and what it did not do.
+type Said = { done: string; more?: string };
+
 export function Plans() {
   const { viewer } = useShell();
   const load = useCallback((signal: AbortSignal) => getPlans({ signal }), []);
   const { data, problem, loading, retry, replace } = useRead<PlanList>("plans", load, planFailed.read);
   // The plan whose form is open: an id, "new", or none.
   const [editing, setEditing] = useState<string>();
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useState<Said>();
   const canChange = viewer.can(changePlansRoute);
-  const saved = (next: PlanList, message: string) => { replace(next); setEditing(undefined); setSaid(message); };
+  const saved = (next: PlanList, message: Said) => { replace(next); setEditing(undefined); setSaid(message); };
 
   const none = data?.plans.length === 0;
-  const newButton = canChange && data && editing !== "new" && <Button onClick={() => { setEditing("new"); setSaid(""); }} data-testid="new-plan"><Plus aria-hidden="true" data-icon="inline-start" />New plan</Button>;
+  const newButton = canChange && data && editing !== "new" && <Button onClick={() => { setEditing("new"); setSaid(undefined); }} data-testid="new-plan"><Plus aria-hidden="true" data-icon="inline-start" />New plan</Button>;
   const form = (plan?: Plan) => data && <PlanForm list={data} plan={plan} onSaved={saved} onCancel={() => setEditing(undefined)} onReload={() => { if (plan) setEditing(undefined); retry(); }} />;
 
   return <div className="flex w-full flex-col gap-4" data-testid="plans">
     {!none && <PageActions>{newButton}</PageActions>}
     {problem && <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="plans-problem" />}
     {!data && !problem && <div className="flex flex-col gap-3" role="status" aria-label="Loading the plans…"><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div>}
-    <p role="status" className="text-sm text-muted-foreground empty:sr-only" data-testid="plans-status">{said}</p>
+    <div role="status" className="empty:sr-only" data-testid="plans-status">{said && <Alert variant="success" role={undefined}>
+      <CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{said.done}</AlertTitle>{said.more && <AlertDescription className="wrap-anywhere">{said.more}</AlertDescription>}
+    </Alert>}</div>
     {data && <>
       {!data.websites_known && <Alert variant="warning" role="status" data-testid="plans-websites-unknown">
         <AlertTitle>Which websites are on each plan is not known</AlertTitle>
-        <AlertDescription>The account service did not answer. Reload in a minute; if it keeps happening, check the Sifruno service log.</AlertDescription>
+        <AlertDescription>The Panel helper did not answer. Reload in a minute; if it keeps happening, look at it on the Server health page.</AlertDescription>
       </Alert>}
       {canChange && editing === "new" && <div className={panel}>{form()}</div>}
       {none && editing !== "new" && <div className={panel}><Empty className="px-0 py-0 md:px-0" data-testid="plans-empty">
@@ -69,7 +74,7 @@ export function Plans() {
         </div>
         <ul role="list" aria-label="Plans" className="divide-y divide-border">
           {data.plans.map((plan) => <li key={plan.id} className="py-3 first:pt-0 last:pb-0 @3xl:first:pt-3">
-            {editing === plan.id ? form(plan) : <PlanRow plan={plan} list={data} canChange={canChange} onEdit={() => { setEditing(plan.id); setSaid(""); }} onSaved={saved} onReload={retry} />}
+            {editing === plan.id ? form(plan) : <PlanRow plan={plan} list={data} canChange={canChange} onEdit={() => { setEditing(plan.id); setSaid(undefined); }} onSaved={saved} onReload={retry} />}
           </li>)}
         </ul>
       </div>}
@@ -77,7 +82,7 @@ export function Plans() {
   </div>;
 }
 
-function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: Plan; list: PlanList; canChange: boolean; onEdit: () => void; onSaved: (next: PlanList, message: string) => void; onReload: () => void }) {
+function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: Plan; list: PlanList; canChange: boolean; onEdit: () => void; onSaved: (next: PlanList, message: Said) => void; onReload: () => void }) {
   const ids = useId();
   const { viewer } = useShell();
   const [asking, setAsking] = useState(false);
@@ -89,7 +94,7 @@ function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: P
   const { earlier, own } = differing(plan);
   const different = [...earlier, ...own];
   const remove = () => void change.run("delete", planFailed.delete, () => deletePlan(plan.id, list.revision, viewer.session?.csrf_token ?? ""), (next) => {
-    onSaved(next, `The plan ${plan.name} was deleted.`);
+    onSaved(next, { done: `The plan ${plan.name} was deleted.` });
     return "";
   });
   // The same figures, in the same units, as the form takes them.
@@ -226,7 +231,7 @@ const fields: { name: PlanField; label: string; hint?: string; mode: "text" | "n
   { name: "operations", label: "Disk operations a second", mode: "numeric", more: true },
 ];
 
-function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList; plan?: Plan; onSaved: (next: PlanList, message: string) => void; onCancel: () => void; onReload: () => void }) {
+function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList; plan?: Plan; onSaved: (next: PlanList, message: Said) => void; onCancel: () => void; onReload: () => void }) {
   const ids = useId();
   const { viewer } = useShell();
   // The list can be read again while the form is open; a change stays with
@@ -257,7 +262,7 @@ function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList;
     await change.run("save", planFailed.save, () => savePlan(plan?.id, read.name, limits, plan ? start.revision : list.revision, viewer.session?.csrf_token ?? ""), (next) => {
       const now = next.plans.find((p) => p.name === read.name);
       const different = now ? differenceSentence(now) : "";
-      onSaved(next, `Saved the plan ${read.name}.${different ? ` No website was changed: ${different}` : ""}`);
+      onSaved(next, { done: `Saved the plan ${read.name}.`, more: different ? `No website was changed: ${different}` : undefined });
       return "";
     });
   };

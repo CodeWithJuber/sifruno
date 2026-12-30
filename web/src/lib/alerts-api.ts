@@ -47,7 +47,7 @@ export const whatIsChecked: readonly string[] = [
   "A website's last backup failed, or the last copy of the server's own settings did.",
   "A hosting account needs a check, which holds up every change to every hosting account.",
   "The last restore test failed.",
-  "OpenLiteSpeed, MariaDB, the Sifruno broker, or the DNS or mail server, where this server has one, has stopped.",
+  "OpenLiteSpeed, MariaDB, the Panel helper, or the DNS or mail server, where this server has one, has stopped.",
   "A second name server, where this server has one, does not answer or stays behind.",
   "AI help raised a website's PHP limit by itself, where an admin turned that on, or gave up on one.",
 ];

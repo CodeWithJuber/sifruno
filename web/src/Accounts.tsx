@@ -35,7 +35,7 @@ function capabilityCopy(capability: AccountsCapability, fresh: boolean): string 
   if (capability.available) return "Hosting accounts can be changed.";
   if (capability.reason === ACCOUNT_RECOVERY_REQUIRED) return "A hosting account needs recovery. The list stays readable; changes are off until it is reviewed.";
   if (capability.reason === "linux_broker_not_configured") return "This panel is not connected to the Panel helper, so hosting accounts cannot be made or changed here.";
-  if (capability.reason === "linux_broker_unavailable") return "The Panel helper does not answer, so no change can be confirmed. Check again in a moment, or see it on the Server page.";
+  if (capability.reason === "linux_broker_unavailable") return "The Panel helper does not answer, so no change can be confirmed. Check again in a moment, or look at it on the Server health page.";
   return "Whether hosting accounts can be changed could not be confirmed. Check again before changing them.";
 }
 
@@ -50,7 +50,7 @@ function nextStep(status: number, code: string): string {
   if (status === 409) return "Refresh the list, check the hosting account, then try again.";
   if (status === 422) return "Check the username, domain and reason, then try again.";
   if (status === 429) return "Wait a minute before signing in again.";
-  if (status === 503) return "Check on the Server page that the Panel helper runs, then refresh the list.";
+  if (status === 503) return "Check on the Server health page that the Panel helper runs, then refresh the list.";
   if (status === 0 && code === "invalid_response") return "Reload the page. If it happens again, the panel and the server may be different versions.";
   if (status === 0) return "Check that Sifruno is running and this computer is online, then refresh.";
   return "Press Refresh and try again.";

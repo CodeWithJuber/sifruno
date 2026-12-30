@@ -568,13 +568,13 @@ try {
   const stopping = inGuest("broker", "stop", uid);
   console.log(stopping.trimEnd());
   check("a broker that is told to stop ends its terminals itself", /^before: scopes 1 sleep 2$/m.test(stopping) && /^without a broker: scopes 0 sleep 0$/m.test(stopping));
-  check("the page says so", await why(a.page) === "The server's account service restarted.");
+  check("the page says so", await why(a.page) === "The Panel helper on this server restarted.");
   check("with the next broker one opens again", await starts(a.page));
   const killed = inGuest("broker", "kill", uid);
   console.log(killed.trimEnd());
   check("a killed broker leaves what goes on by itself", leftByKilled(killed), "nothing was left while no broker ran, so this run does not show that the next one ends it");
   check("the next broker ends that", leftByKilled(killed) && /^with the next: scopes 0 sleep 0$/m.test(killed));
-  check("the page says that the broker was lost", await why(a.page) === "The panel lost its connection to the server's account service.");
+  check("the page says that the broker was lost", await why(a.page) === "The panel lost its connection to the Panel helper on this server.");
 
   step("9. What is kept");
   const kept = (await send(a.page, "GET", "/api/v1/activity?limit=200")).value.items ?? [];

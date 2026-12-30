@@ -71,7 +71,7 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
       <Link to="/websites/new" className={buttonVariants({ variant: primary ? "default" : "secondary", size: "sm" })} data-testid="home-new-website"><Plus aria-hidden="true" />New website</Link>
     </div>
     {sites.loading ? <div className="flex flex-col gap-2 border-t border-border p-4" role="status" aria-label="Loading websites…"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-2/3" /></div>
-      : sites.error ? <div className="border-t border-border p-4"><ProblemAlert problem={{ what: "Your websites did not load", why: sites.error, next: "Try again. If it keeps failing, check the Panel and Panel helper services on the Server page.", technical: "", status: 0 }} onRetry={retry} testId="home-websites-problem" /></div>
+      : sites.error ? <div className="border-t border-border p-4"><ProblemAlert problem={{ what: "Your websites did not load", why: sites.error, next: "Try again. If it keeps failing, check the Panel and Panel helper on the Server health page.", technical: "", status: 0 }} onRetry={retry} testId="home-websites-problem" /></div>
       : sites.rows.length === 0 ? <div className="flex items-center gap-3 border-t border-border px-4 py-4 text-sm text-muted-foreground md:px-6"><Globe className="size-5 shrink-0" aria-hidden="true" />No websites yet.</div>
       : <ul role="list" className="border-t border-border">
         {sites.rows.map((site) => <li key={site.id} className="border-t border-border first:border-t-0">

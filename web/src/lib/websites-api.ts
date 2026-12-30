@@ -529,7 +529,7 @@ function serverText(v: unknown, limit = 500): string {
 
 const rejectedNext: Partial<Record<Operation, string>> = {
   disk: "Reload the website and check the current disk limit before trying again.",
-  php: "Choose another PHP version, or check the web server on the Server page.",
+  php: "Choose another PHP version, or check the web server on the Server health page.",
   install: "Read Technical details, put the cause right, then reload the page and try again.",
   suspend: "Try again after the web server has been checked.",
   resuspend: "Try again after the web server has been checked.",

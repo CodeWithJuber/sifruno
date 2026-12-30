@@ -439,7 +439,7 @@ export function AppShell() {
             </div>
           </header>
           {signedIn && auth.session?.view_as && <ViewAsBanner customer={auth.session.view_as} admin={auth.session.username} onBack={endViewAs} />}
-          <main id="panel-main" tabIndex={-1} aria-labelledby={heading ? "page-title" : undefined} className="mx-auto w-full max-w-400 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
+          <main id="panel-main" tabIndex={-1} aria-labelledby={heading ? "page-title" : undefined} className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
             {/* The page's own first lines: where it sits, its name, when its
                 readings came in, Refresh, and at the end the page's buttons
                 (components/page-actions.tsx). A long name in the breadcrumb is

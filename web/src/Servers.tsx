@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { ExternalLink, LoaderCircle, Plus, Server } from "lucide-react";
+import { ExternalLink, LoaderCircle, Plus, Search, Server } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,6 +11,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
 import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
+import { RowItem, RowMenu } from "@/components/row-menu";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { formatBytes, formatNumber, formatRelative } from "@/lib/format";
 import { addServer, changeServer, hostOf, missingFrom, needingAttention, percent, problems, readRoute, readServers, reasonLabel, removeServer, searchRows, serverName, thisName, websiteRows, whatFailed } from "@/lib/servers-api";
 import type { Field as FieldName, Other, Reading, Readings, Row, Space, Values } from "@/lib/servers-api";
@@ -43,7 +45,7 @@ export function Servers() {
 
   if (!allowed) return null;
   const done = (message: string) => { setDialog(undefined); setNotice(message); read.retry(); };
-  return <div className="flex w-full max-w-5xl flex-col gap-6" data-testid="servers">
+  return <div className="flex w-full flex-col gap-6" data-testid="servers">
     <PageActions><Button onClick={() => { setNotice(""); setDialog({ view: "add" }); }} disabled={!data} data-testid="add-server"><Plus aria-hidden="true" data-icon="inline-start" />Add a server</Button></PageActions>
     <div role="status" className="min-w-0 text-sm wrap-anywhere empty:sr-only" data-testid="servers-notice">{notice}</div>
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} retrying={read.loading} testId="servers-problem" />}
@@ -67,13 +69,12 @@ export function Servers() {
 }
 
 function AddHint() {
-  return <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground" data-testid="servers-none">
-    <p className="text-foreground">No other server yet.</p>
-    <ol className="mt-2 list-decimal ps-5">
-      <li>On the other server, open Security, API tokens, and create a token with <strong>Look only</strong> access.</li>
-      <li>Here, press Add a server, enter the address of its panel and paste the token.</li>
-    </ol>
-  </div>;
+  return <Empty className="border border-border bg-card" data-testid="servers-none">
+    <EmptyHeader>
+      <EmptyTitle>No other server yet</EmptyTitle>
+      <EmptyDescription>On the other server, open API tokens and create a token with <strong className="font-medium text-foreground">Look only</strong> access. Then press Add a server here and paste it.</EmptyDescription>
+    </EmptyHeader>
+  </Empty>;
 }
 
 function Numbers({ reading }: { reading: Reading }) {
@@ -117,17 +118,19 @@ function OtherServer({ server, onChange, onRemove }: { server: Other; onChange: 
         <h2 className="min-w-0 text-base"><bdi translate="no" className="wrap-anywhere">{name}</bdi></h2>
         <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{server.address}</bdi>
       </div>
-      <StatusLight tone={reading ? "success" : "danger"} label={reading ? "Answering" : "Not shown"} at={server.asked_at} lead="asked" />
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <StatusLight tone={reading ? "success" : "danger"} label={reading ? "Answering" : "Not shown"} at={server.asked_at} lead="asked" />
+        <Button variant="outline" size="sm" nativeButton={false} render={<a href={`${server.address}/`} target="_blank" rel="noopener noreferrer" />} data-testid="server-open">
+          Open<ExternalLink className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> the panel of {name}, in a new tab</span>
+        </Button>
+        <RowMenu label={`More for ${name}`} testId="server-actions">
+          <RowItem onClick={onChange} testId="server-change">Change name, address or token</RowItem>
+          <RowItem onClick={onRemove} danger testId="server-remove">Remove from this list</RowItem>
+        </RowMenu>
+      </div>
     </div>
     {reading && <Numbers reading={reading} />}
     {server.problem && <ProblemAlert problem={{ ...server.problem, status: 0 }} testId="server-problem" />}
-    <div className="flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" nativeButton={false} render={<a href={`${server.address}/`} target="_blank" rel="noopener noreferrer" />} data-testid="server-open">
-        <ExternalLink aria-hidden="true" />Open<span className="sr-only"> the panel of {name}, in a new tab</span>
-      </Button>
-      <Button variant="ghost" size="sm" onClick={onChange} data-testid="server-change">Change<span className="sr-only"> {name}</span></Button>
-      <Button variant="ghost" size="sm" className="text-destructive" onClick={onRemove} data-testid="server-remove">Remove<span className="sr-only"> {name}</span></Button>
-    </div>
   </article>;
 }
 
@@ -139,15 +142,15 @@ function Websites({ readings }: { readings: Readings }) {
   const missing = missingFrom(readings);
   return <section aria-labelledby={`${id}-heading`} className="@container flex min-w-0 flex-col gap-3" data-testid="all-websites">
     <h2 id={`${id}-heading`}>All websites</h2>
-    <Field className="max-w-md">
-      <FieldLabel htmlFor={`${id}-search`}>Search by domain</FieldLabel>
-      <Input id={`${id}-search`} type="search" dir="ltr" autoComplete="off" spellCheck={false} value={typed} onChange={(event) => setTyped(event.target.value)} data-testid="servers-search" />
-    </Field>
+    <div className="relative max-w-md">
+      <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted-foreground" aria-hidden="true" />
+      <Input id={`${id}-search`} type="search" className="ps-9" aria-label="Search by domain" placeholder="Domain…" autoComplete="off" spellCheck={false} value={typed} onChange={(event) => setTyped(event.target.value)} data-testid="servers-search" />
+    </div>
     <p role="status" className="text-sm text-muted-foreground" data-testid="servers-found">
       {found.length > shownRows ? `Showing ${shownRows} of ${formatNumber(found.length)} websites. Search to find the rest.` : `${formatNumber(found.length)} ${found.length === 1 ? "website" : "websites"}`}
     </p>
     {missing.length > 0 && <p className="text-sm text-warning" data-testid="servers-missing">The list is not complete: it does not hold every website of <bdi translate="no">{missing.join(", ")}</bdi>.</p>}
-    {found.length > 0 && <table className="w-full text-sm @max-xl:block" aria-labelledby={`${id}-heading`}>
+    {found.length > 0 && <div className="rounded-lg border border-border bg-card px-4 md:px-6"><table className="w-full text-sm @max-xl:block" aria-labelledby={`${id}-heading`}>
       <thead className="@max-xl:hidden">
         <tr className="border-b border-border text-xs text-muted-foreground">
           <th scope="col" className="h-10 pe-3 text-start font-medium">Domain</th>
@@ -163,18 +166,18 @@ function Websites({ readings }: { readings: Readings }) {
             <span className="flex flex-wrap gap-1">
               {row.state === "suspended" && <Badge variant="secondary">Suspended</Badge>}
               {row.attention.map((reason) => <Badge key={reason} variant="warning">{reasonLabel(reason)}</Badge>)}
-              {row.attention.length === 0 && row.state !== "suspended" && <span className="text-muted-foreground @max-xl:hidden">Nothing</span>}
+              {row.attention.length === 0 && row.state !== "suspended" && <span className="text-muted-foreground @max-xl:sr-only">Nothing</span>}
             </span>
           </td>
         </tr>)}
       </tbody>
-    </table>}
+    </table></div>}
   </section>;
 }
 
 function WebsiteLink({ row }: { row: Row }) {
   const domain = <bdi translate="no" className="wrap-anywhere">{row.domain}</bdi>;
-  const look = "text-foreground underline underline-offset-4 hover:text-primary";
+  const look = "text-primary underline-offset-4 hover:underline";
   if (row.local) return <Link to="/websites/sites/$accountId" params={{ accountId: row.href.split("/").pop()! }} className={look}>{domain}</Link>;
   return <a href={row.href} target="_blank" rel="noopener noreferrer" className={look}>{domain}<span className="sr-only"> (on {hostOf(row.href)}, in a new tab)</span></a>;
 }

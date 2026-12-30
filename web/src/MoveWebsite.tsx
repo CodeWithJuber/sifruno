@@ -628,7 +628,7 @@ export function MoveJob({ jobId }: { jobId: string }) {
     : <><bdi translate="no">{name}</bdi> is copied</>;
   const site = job.state === "succeeded" && job.result?.account_id && !gone
     ? <Link to="/websites/sites/$accountId" params={{ accountId: job.result.account_id }} className={rowLink}>Open the website's page{chevron}</Link> : null;
-  return <div className="grid w-full max-w-6xl items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]" aria-busy={job.state === "running" || Boolean(finishing) || undefined} data-testid="move-job" data-state={job.state} data-gone={gone}>
+  return <div className="grid w-full items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]" aria-busy={job.state === "running" || Boolean(finishing) || undefined} data-testid="move-job" data-state={job.state} data-gone={gone}>
     <section className={`${movePanel} flex flex-col gap-6`} aria-labelledby="move-job-heading">
       <div className="flex flex-col gap-2">
         <h2 id="move-job-heading" ref={headingRef} tabIndex={-1} className="min-w-0 break-words outline-none">{title}</h2>

@@ -163,7 +163,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   const website: Website = { site, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, navigated: w.navigated, replace: w.replace, patch: w.patch, reload: w.retry, reloadUsage: w.retryUsage, reloadBackups: w.retryBackups, announcer: w.announcer, onDeleted: w.onDeleted };
 
   return <WebsiteContext.Provider value={website}>
-    <div className="flex w-full max-w-5xl min-w-0 flex-col gap-6" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
+    <div className="flex w-full min-w-0 flex-col gap-6" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
       {w.problem && <ProblemAlert problem={{ ...w.problem, next: `${w.problem.next} What is shown is from the last successful read.` }} onRetry={w.retry} testId="websites-problem" />}
       <WebsiteHeader site={site} facts={w.facts} usage={w.usage} customers={w.customers} headingRef={headingRef} brief={tab !== "overview" && site.state === "active"}
         switcher={<WebsiteSwitcher accountId={site.account_id} tab={tab} siteActions={siteActionsFor(viewer.can)} />} />

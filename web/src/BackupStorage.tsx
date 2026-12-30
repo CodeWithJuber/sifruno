@@ -425,7 +425,7 @@ export function BackupStorage() {
   const noticeRef = useRef<HTMLDivElement>(null);
   const openForm = (old: boolean) => { setOpening(old); setFormDirty(false); setFormRound((value) => value + 1); setFormOpen(true); };
 
-  if (!storage) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage">
+  if (!storage) return <div className="flex w-full flex-col gap-4" data-testid="backup-storage">
     {problem
       ? <ProblemAlert problem={problem} onRetry={model.reload} retrying={model.loading} testId="backup-storage-problem" />
       : loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><span className="sr-only">Loading the backup storage settings…</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-24 w-full" /></div>}
@@ -436,7 +436,7 @@ export function BackupStorage() {
   const nightly = nightlyInstant(storage.nightly_at, storage.timezone);
   const nightlyAt = nightly ? `${formatDateTime(new Date(nightly), "time")}, your time` : `${storage.nightly_at}, ${storage.timezone || "server time"}`;
   const nightlyText = `Every night at ${nightlyAt}`;
-  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="backup-storage" data-configured={String(storage.configured)}>
+  return <div className="flex w-full flex-col gap-4" data-testid="backup-storage" data-configured={String(storage.configured)}>
     {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The settings below are from the last successful read.` }} onRetry={model.reload} retrying={model.loading} testId="backup-storage-problem" />}
     {!storage.ready && <Alert variant="destructive" data-testid="restic-not-ready">
       <CircleAlert aria-hidden="true" />

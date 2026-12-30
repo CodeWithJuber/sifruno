@@ -407,20 +407,20 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
     }
   };
 
-  if (!site) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files">
+  if (!site) return <div className="flex w-full flex-col gap-4" data-testid="site-files">
     {problem
       ? <ProblemAlert problem={problem} testId="files-problem">{problem.status !== 404 && <RetryButton onRetry={reload} retrying={loading} />}</ProblemAlert>
       : <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true" data-testid="files-loading"><span className="sr-only">Loading the files</span><Skeleton className="h-8 w-1/2" /><Skeleton className="h-64 w-full" /></div>}
   </div>;
 
-  if (editing) return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
+  if (editing) return <div className="flex w-full flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
     <Editor accountId={accountId} editing={editing} onChange={setEditing} readOnly={!editing.isNew && (!writable || !rights.save)}
       onClose={() => { const where = parentPath(editing.path); setEditing(undefined); if (where !== path) goTo(where); else reload(); }} />
     <div aria-live="polite" className="sr-only" data-testid="files-announcer">{spoken}</div>
   </div>;
 
   const trail = pathTrail(path);
-  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
+  return <div className="flex w-full flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
     <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="files-heading">Files</h2>
     {site.state !== "active" && <Alert variant="info" data-testid="files-read-only">
       <LockKeyhole aria-hidden="true" />

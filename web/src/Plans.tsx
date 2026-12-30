@@ -45,7 +45,7 @@ export function Plans() {
   const newButton = canChange && data && editing !== "new" && <Button onClick={() => { setEditing("new"); setSaid(""); }} data-testid="new-plan"><Plus aria-hidden="true" data-icon="inline-start" />New plan</Button>;
   const form = (plan?: Plan) => data && <PlanForm list={data} plan={plan} onSaved={saved} onCancel={() => setEditing(undefined)} onReload={() => { if (plan) setEditing(undefined); retry(); }} />;
 
-  return <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="plans">
+  return <div className="flex w-full flex-col gap-4" data-testid="plans">
     {!none && <PageActions>{newButton}</PageActions>}
     {problem && <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="plans-problem" />}
     {!data && !problem && <div className="flex flex-col gap-3" role="status" aria-label="Loading the plans…"><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div>}
@@ -145,7 +145,7 @@ function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: P
 }
 
 function SiteLink({ website }: { website: PlanWebsite }) {
-  return <Link to="/websites/sites/$accountId/settings" params={{ accountId: website.account_id }} className="min-w-0 text-primary underline underline-offset-4 wrap-anywhere hover:decoration-2"><bdi translate="no">{website.domain}</bdi></Link>;
+  return <Link to="/websites/sites/$accountId/settings" params={{ accountId: website.account_id }} className="min-w-0 text-primary underline-offset-4 wrap-anywhere hover:underline"><bdi translate="no">{website.domain}</bdi></Link>;
 }
 
 type Outcome = { state: "waiting" | "working" | "done" | "skipped" } | { state: "failed"; problem: Problem };

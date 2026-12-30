@@ -104,7 +104,7 @@ Common rhythm: 8px between a label and its control, 24px between fields, 16px in
 | `outline` | Most actions: "Manage", "Open site", "Cancel", toolbar buttons |
 | `ghost` | Low-weight actions in dense places: icon buttons in rows, menu items |
 | `destructive` (danger) | Actions that remove or stop something; in a confirmation dialog, next to an outline "Keep it" that has focus |
-| `link` | An action that reads as a link (underlined) inside text or a list |
+| `link` | An action that stands alone as a link, beside a value or in a list |
 
 Sizes: `xs` 24px, `sm` 32px (rows, toolbars, cards), `default` 36px (forms; matches inputs), `lg` 40px (a page's call to action), and `icon-xs` `icon-sm` `icon` `icon-lg` for square icon buttons. An icon-only button needs `aria-label`; as `outline` it takes the input border tone, since no label marks it as a control. Mark a leading or trailing icon with `data-icon="inline-start"` or `"inline-end"` to tighten the padding on that side. For a link styled as a button use `buttonVariants({ variant, size })` on the `<a>` or `<Link>`.
 
@@ -187,6 +187,8 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 The person came to do one job. The screen shows its state and the way to do it, and leaves the rest one click away.
 
 - **The heading row is the shell's.** The page's name, "Updated 10:00", Refresh, and at the end the page's own buttons through `PageActions` (`components/page-actions.tsx`). Beside the sidebar there is no top bar; only a phone has one. The line under the name (`subtitle` in `shell/pages.ts`) says something the name does not, or is left out.
+- **One page width.** The shell sets it (1152px at most), and a list or a table fills it, so its end lines up with the buttons in the heading row. A form, or a page that is read, keeps to `max-w-3xl` from the start edge.
+- **A link inside a sentence is underlined**, so colour is not all that marks it. A link that stands alone (a name in a list, "Change limits") is teal and underlined under the pointer.
 - **One primary button on a screen**, for what most people came to do. The rest are `outline`; the way out of a row in a list is a text link with a chevron; rare actions go into the row's menu. A dialog has its own one primary button.
 - **A section starts with `SectionHeader`** (`components/section-header.tsx`): its name, at most one short sentence, its buttons at the end. A sentence that says the heading again is left out.
 - **What a person may want to know goes in a `Disclosure`** (`components/disclosure.tsx`, "How this works", "Technical details"), or in the docs. What they must know to do the job stays on the page, next to the control it is about. There is one fold-out look; no bare `<details>` in a screen.

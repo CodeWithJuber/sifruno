@@ -138,7 +138,8 @@ try {
   await add(byNumber, token);
   await card(byNumber).getByTestId("server-problem").waitFor();
   check("a certificate for another name is refused, and says what to do", /certificate is not trusted/.test(await card(byNumber).textContent()));
-  await card(byNumber).getByTestId("server-change").click();
+  await card(byNumber).getByTestId("server-actions").click();
+  await page.getByTestId("server-change").click();
   await page.getByTestId("server-address").fill(otherHTTPS);
   await page.getByTestId("server-save").click();
   check("a new address asks for the token again", await page.getByTestId("server-token-error").count() === 1);
@@ -172,7 +173,8 @@ try {
   step("5. A token with more access, and one the server does not know");
   const wide = (await there.call("POST", "/api/v1/session/tokens", { name: "Too much", scope: "admin", expires_in_days: 1 })).value.token;
   const change = async (value) => {
-    await card(otherHTTPS).getByTestId("server-change").click();
+    await card(otherHTTPS).getByTestId("server-actions").click();
+    await page.getByTestId("server-change").click();
     await page.getByTestId("server-token").fill(value);
     await page.getByTestId("server-save").click();
     await page.getByTestId("server-form").waitFor({ state: "detached" });
@@ -186,7 +188,8 @@ try {
   await card(otherHTTPS).getByTestId("server-websites").waitFor();
 
   step("6. Removing, and what is recorded");
-  await card(otherHTTPS).getByTestId("server-remove").click();
+  await card(otherHTTPS).getByTestId("server-actions").click();
+  await page.getByTestId("server-remove").click();
   check("Remove says the token still exists there", /still exists/.test(await page.getByTestId("server-remove-form").textContent()));
   await shoot(page, "remove");
   await page.getByTestId("server-remove-confirm").click();

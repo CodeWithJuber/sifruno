@@ -943,7 +943,7 @@ export function Customers({ mine }: { mine: boolean }) {
   const counted = list && (mine || model.count >= list.capacity * nearFull);
   // The setup link shows once; leaving while it is on screen loses it.
   useLeaveGuard(dialogOpen && dialog?.view === "link", "Leave this page? The setup link is shown only once.");
-  return <Mine value={mine}><div className="flex w-full max-w-5xl flex-col gap-4" data-testid="customers">
+  return <Mine value={mine}><div className="flex w-full flex-col gap-4" data-testid="customers">
     {!empty && <PageActions>{newButton}</PageActions>}
     {readOnly && <Alert variant="info" data-testid="customers-read-only"><Info aria-hidden="true" /><AlertTitle>You can read this list, not change it</AlertTitle><AlertDescription>You are viewing the panel as this reseller. To change it, go back to your own view.</AlertDescription></Alert>}
     {full && !readOnly && <Alert variant="info" data-testid="customers-full"><Info aria-hidden="true" />{mine

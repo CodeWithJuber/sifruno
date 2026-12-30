@@ -905,6 +905,8 @@ test("an update does not begin when the mail's folder is a mount point, which no
   const run = sh(`${anUpdate}mountpoint() { [ "$*" = "-q -- $STALWART_DATA" ]; }; step_stalwart_files`, { args: email, dir, script: copy });
   assert.equal(run.status, 1);
   assert.match(run.stderr, /The mail's folder \S+\/data is a mount point, so an update to Stalwart [\d.]+ would have no way back\.\n {2}Why: [^\n]*The mail server runs on as it was\.\n {2}What to do: [^\n]*systemctl stop stalwart/);
+  // The folder under the disk is still there, so root's mv would ask.
+  assert.match(run.stderr, /&& umount \S+\/data && mv -fT \S+\/data\.aside-copy \S+\/data && systemctl start stalwart\.service\. If mv says that the folder is not empty, all of the mail is in \S+\/data\.aside-copy/);
   assert.equal(existsSync(join(dir, "calls")), false, "the mail server ran on");
   assert.deepEqual(readdirSync(dir).filter((name) => name.startsWith("data")), ["data", "data.before-upgrade", "data.before-upgrade.partial"], "nothing is deleted");
   assert.deepEqual(readdirSync(join(dir, "prefix")), ["stalwart"]);
@@ -1069,8 +1071,9 @@ stalwart_failed "It does not work." "Because." "the details"`, { args: email, di
     const boot = `${text("prefix/stalwart")} on ${text("data/mail")}`;
     assert.ok(text("data/mail") === null || boot === "old program on old mail", `after move ${moves}: ${boot}`);
     // The next run finishes it, and only then updates again.
-    const next = sh(`${anUpdate}step_stalwart_files; echo "before=$(cat "$STALWART_OLD_BIN") on $(cat "$STALWART_OLD_DATA/mail")"; echo "now=$(cat "$STALWART_BIN") on $(cat "$STALWART_DATA/mail")"; kill -KILL $$`, { args: email, dir, script: copy });
+    const next = sh(`${anUpdate}step_stalwart_files; printf '%s\\n' "\${CHANGES[@]}"; echo "before=$(cat "$STALWART_OLD_BIN") on $(cat "$STALWART_OLD_DATA/mail")"; echo "now=$(cat "$STALWART_BIN") on $(cat "$STALWART_DATA/mail")"; kill -KILL $$`, { args: email, dir, script: copy });
     assert.match(next.stdout, /before=old program on old mail\nnow=new program on old mail\n$/, `after move ${moves}: ${next.stderr}`);
+    assert.doesNotMatch(next.stdout, /renamed to/, "no such folder");
     for (const name of readdirSync(dir).filter((entry) => entry.startsWith("data"))) rmSync(join(dir, name), { recursive: true });
     mkdirSync(join(dir, "data"));
   }
@@ -1122,6 +1125,19 @@ stalwart_run && echo started`, { args: email, dir, script: copy });
   assert.equal(next.stdout, "started\n", next.stderr);
   const block = /\n\*\*Going back to the older mail server\.\*\*[^]*?\n```bash\n([^]*?)```\n/.exec(readFileSync(at("../docs/installation.md"), "utf8"))[1];
   assert.match(block, /systemctl reset-failed stalwart[^\n]*\n?[^\n]*systemctl start stalwart/, "nor do the commands on the page stop there");
+}));
+
+test("a finished update names the older mail only where it is still there", () => inTemp((dir) => {
+  const copy = copyIn(dir);
+  const finish = (script) => sh(`${anUpdate}${script}
+write_unit() { :; }; mail_port_squatters() { :; }; stalwart_run() { :; }; stalwart_check() { :; }; step_stalwart_start`, { args: email, dir, script: copy }).stdout;
+  olderServer(dir);
+  assert.match(finish("step_stalwart_files"), /^The mail server runs Stalwart [\d.]+\. The older version's data stays in \S+before-upgrade and its program in \S+previous until the next update/m);
+  // Somebody needed the room while the update was cut off.
+  writeFileSync(join(dir, "prefix/stalwart.upgrading"), "");
+  rmSync(join(dir, "data.before-upgrade"), { recursive: true });
+  assert.match(finish("step_stalwart_files"), /^The mail server runs Stalwart [\d.]+\.$/m);
+  assert.equal(existsSync(join(dir, "prefix/stalwart.upgrading")), false);
 }));
 
 // The programs and the mail may be on two disks, such as /usr and /var. Each

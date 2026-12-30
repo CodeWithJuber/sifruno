@@ -1062,8 +1062,9 @@ mem_mib() { awk -v key="$1:" '$1 == key { print int($2 / 1024) }' /proc/meminfo;
 # preflight_email refuses a server that cannot host email beside what it
 # runs: another mail server on one of the ports, which is somebody's and is
 # never stopped here, a Stalwart that is not Sifruno's, one newer than this
-# release's, mail that is only beside its folder, or too little memory. What the internet must do for mail to
-# work is only warned about, as it is often set after the install.
+# release's, mail that is only beside its folder, or too little memory. What
+# the internet must do for mail to work is only warned about, as it is often
+# set after the install.
 preflight_email() {
   local holders total free installed foreign beside state
   if [ "$EMAIL" = no ]; then
@@ -2768,7 +2769,7 @@ stalwart_keep_old() { # stalwart_keep_old WORK
     rm -rf -- "$1"
     die "The mail's folder $STALWART_DATA is a mount point, so an update to Stalwart $STALWART_VERSION would have no way back." \
       "When a newer version does not work, the installer puts the older one's mail back by renaming this folder, and a folder that a disk is mounted on cannot be renamed. Nothing of the mail was changed. The mail server runs on as it was.$(stalwart_older)" \
-      "Bring the mail into an ordinary folder, as root: systemctl stop $STALWART_UNIT && cp -a $STALWART_DATA $STALWART_DATA.aside-copy && umount $STALWART_DATA && mv -T $STALWART_DATA.aside-copy $STALWART_DATA && systemctl start $STALWART_UNIT. Take the disk out of /etc/fstab as well, then run this again."
+      "Bring the mail into an ordinary folder, as root: systemctl stop $STALWART_UNIT && cp -a $STALWART_DATA $STALWART_DATA.aside-copy && umount $STALWART_DATA && mv -fT $STALWART_DATA.aside-copy $STALWART_DATA && systemctl start $STALWART_UNIT. If mv says that the folder is not empty, all of the mail is in $STALWART_DATA.aside-copy: move away what was under the disk, and run the commands from that mv on again. Take the disk out of /etc/fstab as well, then run this again."
   fi
   # The mail server runs on here, and du ends with an error, its total all
   # the same, when a file goes while it counts.
@@ -2797,10 +2798,12 @@ stalwart_keep_old() { # stalwart_keep_old WORK
     # The date is that update's, so after a cut here the next run uses it too.
     when="$(date -r "$STALWART_UPGRADING" +%Y%m%d-%H%M%S)"
     [ ! -d "$STALWART_OLD_DATA" ] || mv -T -- "$STALWART_OLD_DATA" "$STALWART_OLD_DATA-$when"
-    [ ! -e "$STALWART_OLD_BIN" ] || mv -T -- "$STALWART_OLD_BIN" "$STALWART_OLD_BIN-$when"
+    if [ -d "$STALWART_OLD_DATA-$when" ]; then
+      [ ! -e "$STALWART_OLD_BIN" ] || mv -T -- "$STALWART_OLD_BIN" "$STALWART_OLD_BIN-$when"
+      changed "the mail from before an earlier update that did not finish renamed to $STALWART_OLD_DATA-$when$([ ! -e "$STALWART_OLD_BIN-$when" ] || printf ', and its program to %s' "$STALWART_OLD_BIN-$when")"
+    fi
     stalwart_written
     rm -f -- "$STALWART_UPGRADING"
-    changed "the mail from before an earlier update that did not finish renamed to $STALWART_OLD_DATA-$when$([ ! -e "$STALWART_OLD_BIN-$when" ] || printf ', and its program to %s' "$STALWART_OLD_BIN-$when")"
   fi
   [ -e "$STALWART_BIN" ] || rm -f -- "$STALWART_OLD_BIN"
   if ! cp -a --reflink=auto -- "$STALWART_DATA" "$STALWART_OLD_DATA.partial" ||
@@ -3380,7 +3383,7 @@ step_stalwart_start() {
   STALWART_UNSETTLED=no
   if [ -e "$STALWART_UPGRADING" ]; then
     rm -f -- "$STALWART_UPGRADING"
-    echo "The mail server runs Stalwart $STALWART_VERSION. The older version's data stays in $STALWART_OLD_DATA$([ ! -e "$STALWART_OLD_BIN" ] || printf ' and its program in %s' "$STALWART_OLD_BIN") until the next update; remove them earlier if you need the room."
+    echo "The mail server runs Stalwart $STALWART_VERSION.$([ ! -d "$STALWART_OLD_DATA" ] || printf ' %s' "The older version's data stays in $STALWART_OLD_DATA$([ ! -e "$STALWART_OLD_BIN" ] || printf ' and its program in %s' "$STALWART_OLD_BIN") until the next update; remove them earlier if you need the room.")"
   fi
   older="$(stalwart_older)"
   [ -z "$older" ] || echo "${older# }"

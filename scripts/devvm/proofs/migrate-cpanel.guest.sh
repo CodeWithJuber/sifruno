@@ -111,6 +111,10 @@ check() {
 in_ctr() { podman exec "$CTR" bash -c "$1"; }
 secret() { head -c 18 /dev/urandom | base64 | tr -d '/+=' | head -c 20; }
 json() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2], {'d': d}))" "$1" "$2" 2>/dev/null; }
+verify_differences() { # what the comparison in $WORK/job.json names, when it did not pass
+  test "$(json "$WORK/job.json" "d['job']['migration']['verify']['cutover_allowed']")" = True && return
+  python3 -c "import json,sys; [print('    ' + l) for l in json.load(open(sys.argv[1]))['job']['migration']['verify']['lines'] if not l.startswith('PASS')]" "$WORK/job.json"
+}
 # call METHOD PATH [BODYFILE]: the answer goes to $WORK/answer.json, the
 # status to $code. Bodies go through files, never arguments.
 call() {
@@ -871,9 +875,9 @@ archive_tools() {
     # A slow emulated server can miss the comparison's 20 s for a page that
     # starts PHP for the first time. The panel then says to press Compare
     # again, so this does, but only when no page and no closed URL differed in
-    # any other way.
+    # any other way. The proof still needs one comparison with nothing in it.
     local again
-    for again in 1 2; do
+    for again in 1 2 3 4 5; do
       archive_only_slow || break
       echo "  the comparison: $(jm "['verify']['verdict']"); gate $(jm "['gate']")"
       python3 -c "import json,sys; [print('    ' + l) for l in json.load(open(sys.argv[1]))['job']['migration']['verify']['lines'] if l.startswith('FAIL')]" "$WORK/job.json"
@@ -889,8 +893,10 @@ archive_tools() {
       sleep 2; call GET "/api/v1/websites/jobs/$JOB"; cp "$WORK/answer.json" "$WORK/job.json"
     done
   }
-  archive_only_slow() { # every difference is a page that took too long, and there is one
-    test "$(json "$WORK/job.json" "(lambda f: bool(f) and all(l.endswith('context deadline exceeded') for l in f))([l for l in d['job']['migration']['verify']['lines'] if l.startswith('FAIL')])")" = True
+  # Every difference is a page that took too long, and there is one. Go words
+  # the same 20 s in two ways, whichever of its two timers rings first.
+  archive_only_slow() {
+    test "$(json "$WORK/job.json" "(lambda f: bool(f) and all(l.endswith(('context deadline exceeded', 'net/http: timeout awaiting response headers')) for l in f))([l for l in d['job']['migration']['verify']['lines'] if l.startswith('FAIL')])")" = True
   }
   python3 -c "import json,sys; print(json.dumps({'access_key': open(sys.argv[1]).read().strip()}))" "$DIR/state/operator/access.key" > "$WORK/login.json"
   CSRF=""
@@ -1025,6 +1031,7 @@ archive_proof() {
   check "the preview serves the moved post" bash -c "curl -s -H 'Host: $SHOP_DOMAIN' 'http://127.0.0.1/?s=Moved' | grep -q 'Moved with Sifruno'"
   echo "  verify: $(jm "['verify']['verdict']")"
   echo "  pages $(jm "['verify']['pages_compared']") compared, $(jm "['verify']['pages_pass']") pass, $(jm "['verify']['pages_fail']") fail; notes: $(jm "['notes']")"
+  verify_differences
   check "verify compared the copy with the old site and found no difference" test "$(jm "['verify']['cutover_allowed']")" = True
   gate="$(jm "['gate']")"
   if [ "$gate" = closed ]; then
@@ -1157,6 +1164,7 @@ directadmin_proof() {
   check "the scheduled job arrived in the site user's crontab" grep -q "wp-cron.php" "/var/spool/cron/$SHOP"
   check "the preview serves the site's title" bash -c "curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/ | grep -q '$TITLE'"
   echo "  verify: $(jm "['verify']['verdict']"); notes: $(jm "['notes']")"
+  verify_differences
   check "verify compared the copy with the old site and found no difference" test "$(jm "['verify']['cutover_allowed']")" = True
   gate="$(jm "['gate']")"
   if [ "$gate" = closed ]; then
@@ -1299,6 +1307,7 @@ cyberpanel_proof() {
   check "the only database account that was added is $new_db: the move's own is gone" test "$(comm -13 <(echo "$users_before") <(all_users))" = "$new_db@localhost"
   check "the preview serves the site's title and its post" bash -c "curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/ | grep -q '$TITLE' && curl -s -H 'Host: $SHOP_DOMAIN' http://127.0.0.1/moved-with-sifruno/ | grep -q 'Moved with Sifruno'"
   echo "  verify: $(jm "['verify']['verdict']"); notes: $(jm "['notes']")"
+  verify_differences
   check "verify compared the copy with the old site and found no difference" test "$(jm "['verify']['cutover_allowed']")" = True
   gate="$(jm "['gate']")"
   if [ "$gate" = closed ]; then
@@ -1481,6 +1490,7 @@ plesk_proof() {
   (umask 077; printf 'user = "staff:%s"\n' "$ht" > "$WORK/staff.curl")
   check "/staff/ asks for the password here too, and takes the old one" test "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $SHOP_DOMAIN" http://127.0.0.1/staff/) $(curl -s -K "$WORK/staff.curl" -H "Host: $SHOP_DOMAIN" http://127.0.0.1/staff/)" = "401 staff only"
   echo "  verify: $(jm "['verify']['verdict']"); notes: $(jm "['notes']")"
+  verify_differences
   check "verify compared the copy with the old site and found no difference" test "$(jm "['verify']['cutover_allowed']")" = True
   gate="$(jm "['gate']")"
   if [ "$gate" = closed ]; then
@@ -1625,6 +1635,7 @@ cert_compared() { # waits until the comparison has ended; $WORK/job.json
   done
 }
 cert_same() { # the comparison found no difference
+  verify_differences
   check "verify compared the copy with the old site and found no difference" test "$(jm "['verify']['cutover_allowed']")" = True
 }
 jm() { json "$WORK/job.json" "d['job']['migration']$1"; }

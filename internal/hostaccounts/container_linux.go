@@ -288,7 +288,9 @@ func (l linuxContainers) Start(ctx context.Context, uid int, wait bool) error {
 		return err
 	}
 	since := time.Now()
-	if _, err := l.n.command(ctx, systemctl, "enable", "--quiet", "--", containerUnit(uid)); err != nil {
+	// enable and disable have systemd reread every unit when they are done, so
+	// they get as long as a reload.
+	if _, err := l.n.commandWithin(ctx, systemdReloadTimeout, systemctl, "enable", "--quiet", "--", containerUnit(uid)); err != nil {
 		return err
 	}
 	l.forget(ctx, uid)
@@ -319,7 +321,7 @@ func (l linuxContainers) Stop(ctx context.Context, uid int, others func(context.
 		return err
 	}
 	// A unit without a file is not an error of stop; disable says it is.
-	if _, _, err := l.n.commandStatus(ctx, commandTimeout, systemctl, "disable", "--quiet", "--", containerUnit(uid)); err != nil {
+	if _, _, err := l.n.commandStatus(ctx, systemdReloadTimeout, systemctl, "disable", "--quiet", "--", containerUnit(uid)); err != nil {
 		return err
 	}
 	if err := stopUnits(uid, func(limit time.Duration, args ...string) (int, error) {

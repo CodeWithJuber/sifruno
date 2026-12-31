@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-30
+
+A calmer panel in which each page has one next step, and moving a website here
+from a Plesk backup file. Nothing to do before you update.
+
 ### Added
 
 - **Move a website here from a Plesk backup file.** Upload the backup of one
@@ -46,6 +51,10 @@
   read.
 - **A DMARC record that points at another service** is no longer counted as one
   to fix on the Email page.
+- **An app in a container starts on a slow server too.** The Panel helper gave
+  systemd 15 seconds to take in the change and then gave up, with the app left
+  stopped. It now waits a minute, as it does elsewhere. Needs human review: the
+  root broker.
 
 ## [0.9.4] - 2026-12-29
 

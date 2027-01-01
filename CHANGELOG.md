@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.9.7] - 2027-01-01
+
+Security tools and a panel in Roman Urdu and Hindi. An update turns none of the
+new security tools on: the firewall, sign-in blocking, the web application
+firewall and malware scanning each wait for an admin. There is nothing to do
+before you update. Once a malware scan has moved a file to quarantine, going
+back to 0.9.6 or earlier with `sifruno-rollback` is refused until that folder is
+moved away, as the installation guide explains.
+
 ### Added
 
 - **Firewall and sign-in blocking.** Under **Security**, **Firewall**, an admin
@@ -34,7 +43,7 @@
   missing while it is on, the Security page says so and website changes keep
   working. Turning it on, for the server or one website, or switching it to
   Block, empties the page cache of each website it now checks, so pages kept
-  before are checked again. Built and measured in a lab; not yet run on the dev VM.
+  before are checked again.
 - **Scan a website for malware, with a quarantine.** An admin installs ClamAV on
   the **Security** page; its signatures then download once a day. On a website's
   **Protection** page, the admin or the website's customer presses **Scan for
@@ -65,7 +74,7 @@
   otherwise it lists each record to add, with Copy buttons. A missing reverse
   name tells a customer to ask the host, and the admin what to set at the company
   that runs the server. The domain's own name server is asked, so a change shows
-  at once. Built, not yet run on the dev VM.
+  at once.
 - **The panel in Roman Urdu and Hindi.** Everyone who signs in can choose the
   panel's language on their account page, and it is kept for that browser. This
   first part covers the sign-in screen, the menus, the customer's Home, the

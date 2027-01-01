@@ -1,26 +1,29 @@
 package hostaccounts
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	bolt "go.etcd.io/bbolt"
 	"sifruno/internal/olsweb"
 )
 
-// fakeFirewall stands in for the server's side of the firewall.
+// fakeFirewall stands in for the server's side of the firewall: log is
+// audit.log and old audit.log.1, with the same marks as the server's.
 type fakeFirewall struct {
-	waf       *olsweb.WAF
-	missing   bool
-	log       []byte
-	truncated bool
+	waf     *olsweb.WAF
+	missing bool
+	log     []byte
+	old     []byte
+	ino     uint64
+	reads   int
+	rotated int
 }
 
 func (f *fakeFirewall) SetFirewall(w *olsweb.WAF) { f.waf = w }
@@ -30,7 +33,40 @@ func (f *fakeFirewall) FirewallReady() error {
 	}
 	return nil
 }
-func (f *fakeFirewall) FirewallLog() ([]byte, bool, error) { return f.log, f.truncated, nil }
+
+func fakeMarked(b []byte, at firewallLogPos) bool {
+	return int64(len(b)) >= at.Offset && bytes.HasSuffix(b[:at.Offset], at.Mark)
+}
+
+func (f *fakeFirewall) FirewallLogSince(from firewallLogPos, limit int64) ([]byte, firewallLogPos, bool, error) {
+	f.reads++
+	size := int64(len(f.log))
+	same := from.Offset > 0 && from.Ino == f.ino && fakeMarked(f.log, from)
+	var out []byte
+	skipped := false
+	if !same && from.Offset > 0 {
+		if fakeMarked(f.old, from) {
+			out = append(out, f.old[from.Offset:]...)
+		} else {
+			skipped = true
+		}
+	}
+	start := int64(0)
+	if same {
+		start = from.Offset
+	}
+	if room := limit - int64(len(out)); size-start > room {
+		start, skipped = size-room, true
+	}
+	out = append(out, f.log[start:]...)
+	return out, firewallLogPos{Dev: 1, Ino: f.ino, Offset: size, Mark: slices.Clone(f.log[max(size-firewallMark, 0):])}, skipped, nil
+}
+
+func (f *fakeFirewall) FirewallLogRotate(firewallLogPos) error {
+	f.old, f.log = f.log, nil
+	f.rotated++
+	return nil
+}
 
 func firewallStore(t *testing.T) (*store, *fakeNative, *fakeFirewall) {
 	t.Helper()
@@ -57,102 +93,16 @@ func ruleIDs(v FirewallEvent) []int {
 	return out
 }
 
-// The samples are lines of the audit log the lab wrote
-// (docs/proofs/security-waf-lab): OpenLiteSpeed 1.9.6's ModSecurity module
-// with CRS 4.32.0, in Block and in Detect only.
-func TestFirewallEventsFromRecordedBlockLog(t *testing.T) {
-	got := firewallEvents(recorded(t, "audit-block.jsonl"), false, time.UTC, func(FirewallEvent) bool { return true })
-	if len(got.Items) != 5 || got.More {
-		t.Fatalf("events %d more=%t", len(got.Items), got.More)
+// newestFirst parses a recorded log as the feed would and answers its
+// events newest first.
+func newestFirst(t *testing.T, log []byte) []FirewallEvent {
+	t.Helper()
+	events, rest := parseAuditRecords(log)
+	if len(rest) != 0 {
+		t.Fatalf("left over: %q", rest)
 	}
-	want := []struct {
-		host, method, uri string
-		rules             []int
-	}{
-		{"plain.test", "POST", "/wp-login.php", []int{941100, 941110, 941160, 949110}},
-		{"rulesoff.test", "GET", "/app/?q=%3Cscript%3Ealert(1)%3C/script%3E", []int{941390, 949110}},
-		{"plain.test", "POST", "/app/login", []int{942100, 949110}},
-		{"rulesoff.test", "GET", "/app/?id=1%20UNION%20SELECT%20username,password%20FROM%20users--", []int{942190, 942270, 942360, 949110}},
-		{"plain.test", "GET", "/app/?id=1%27%20OR%20%271%27%3D%271", []int{942100, 949110}},
-	}
-	for i, w := range want {
-		v := got.Items[i]
-		if v.Host != w.host || v.Method != w.method || v.URI != w.uri || v.Status != 403 || v.Detected || v.Address != "127.0.0.1" || !slices.Equal(ruleIDs(v), w.rules) || v.ID == "" {
-			t.Errorf("event %d: %+v", i, v)
-		}
-		if i > 0 && v.At.After(got.Items[i-1].At) {
-			t.Errorf("event %d is newer than the one before it", i)
-		}
-	}
-	sqli := got.Items[2].Rules[0]
-	if sqli.Message != "SQL Injection Attack Detected via libinjection" || !strings.Contains(sqli.Data, "ARGS:user") {
-		t.Errorf("the SQL injection in a form body: %+v", sqli)
-	}
-	if !validFirewallEvents(got) {
-		t.Error("the client would refuse these events")
-	}
-}
-
-func TestFirewallEventsFromRecordedDetectLog(t *testing.T) {
-	got := firewallEvents(recorded(t, "audit-detect.jsonl"), false, time.UTC, func(FirewallEvent) bool { return true })
-	if len(got.Items) != 3 {
-		t.Fatalf("events %d", len(got.Items))
-	}
-	for _, v := range got.Items {
-		if !v.Detected || v.Status != 200 {
-			t.Errorf("Detect only refused a request: %+v", v)
-		}
-	}
-	at := got.Items[2].At
-	if at.Year() != 2027 || at.Location() != time.UTC {
-		t.Errorf("time %v", at)
-	}
-}
-
-func TestFirewallEventsForOneWebsite(t *testing.T) {
-	r := record{Account: Account{Domain: "plain.test"}}
-	hosts := siteHosts(r)
-	got := firewallEvents(recorded(t, "audit-block.jsonl"), false, time.UTC, func(v FirewallEvent) bool { return hosts[v.Host] })
-	if len(got.Items) != 3 || slices.ContainsFunc(got.Items, func(v FirewallEvent) bool { return v.Host != "plain.test" }) {
-		t.Fatalf("one website's events: %+v", got.Items)
-	}
-	if !hosts["www.plain.test"] || hosts["rulesoff.test"] {
-		t.Fatalf("hosts %v", hosts)
-	}
-}
-
-func TestFirewallEventsSkipWhatIsNotAnEvent(t *testing.T) {
-	lines := recorded(t, "audit-block.jsonl")
-	first := lines[:strings.IndexByte(string(lines), '\n')+1]
-	var entry map[string]any
-	if err := json.Unmarshal(first, &entry); err != nil {
-		t.Fatal(err)
-	}
-	entry["transaction"].(map[string]any)["messages"] = []any{}
-	none, _ := json.Marshal(entry)
-	entry["transaction"].(map[string]any)["client_ip"] = "not an address"
-	noAddress, _ := json.Marshal(entry)
-	log := string(first[len(first)/2:]) + "not json\n" + string(none) + "\n" + string(noAddress) + "\n" + "{}\n" + string(first) + "{\"transaction\":"
-	// A read that began mid-file starts with a partial line; a last line
-	// being written is not whole yet either.
-	got := firewallEvents([]byte(log), true, time.UTC, func(FirewallEvent) bool { return true })
-	if len(got.Items) != 1 || !got.More || got.Items[0].Rules[0].ID != 942100 {
-		t.Fatalf("got %+v", got)
-	}
-}
-
-func TestFirewallEventsAreBounded(t *testing.T) {
-	first := string(recorded(t, "audit-block.jsonl"))
-	first = first[:strings.IndexByte(first, '\n')+1]
-	got := firewallEvents([]byte(strings.Repeat(first, maxFirewallEvents+5)), false, time.UTC, func(FirewallEvent) bool { return true })
-	if len(got.Items) != maxFirewallEvents || !got.More {
-		t.Fatalf("%d more=%t", len(got.Items), got.More)
-	}
-	long := strings.Replace(first, "/app/?id=", "/app/?id="+strings.Repeat("%27", 400), 1)
-	got = firewallEvents([]byte(long), false, time.UTC, func(FirewallEvent) bool { return true })
-	if len(got.Items) != 1 || len(got.Items[0].URI) > maxFirewallURI || !strings.HasSuffix(got.Items[0].URI, "…") {
-		t.Fatalf("a long address: %+v", got.Items)
-	}
+	slices.Reverse(events)
+	return events
 }
 
 func TestFirewallInputChecks(t *testing.T) {
@@ -367,7 +317,8 @@ func TestFirewallChangeFinishesAtStart(t *testing.T) {
 func TestFirewallHTTP(t *testing.T) {
 	s, _, fw := firewallStore(t)
 	live := liveFixture(t, s)
-	fw.log = recorded(t, "audit-block.jsonl")
+	plain := createFixtureNamed(t, s, "plainacct", "plain.test")
+	fw.log = recorded(t, "audit-block.modsec")
 	call := func(method, path, body string) (int, string) {
 		req := httptest.NewRequest(method, "http://unix"+path, strings.NewReader(body))
 		if body != "" {
@@ -380,8 +331,12 @@ func TestFirewallHTTP(t *testing.T) {
 	if code, out := call("GET", "/v1/firewall", ""); code != 200 || !strings.Contains(out, `"offered":true`) {
 		t.Fatalf("%d %s", code, out)
 	}
-	if code, out := call("GET", "/v1/firewall/events", ""); code != 200 || strings.Count(out, `"host"`) != 5 {
+	if code, out := call("GET", "/v1/firewall/events", ""); code != 200 || strings.Count(out, `"host"`) != 36 {
 		t.Fatalf("%d %s", code, out)
+	}
+	// plain.test's events are that website's; another website has none.
+	if code, out := call("GET", "/v1/accounts/"+plain.ID+"/firewall/events", ""); code != 200 || strings.Count(out, `"host":"plain.test"`) != 14 || strings.Count(out, `"host"`) != 14 {
+		t.Fatalf("plain.test: %d %s", code, out)
 	}
 	site := "/v1/accounts/" + live.Account.ID + "/firewall"
 	wrap := func(input string) string { return `{"input":` + input + `,"actor":"test operator"}` }

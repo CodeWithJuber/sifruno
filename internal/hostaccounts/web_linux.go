@@ -729,11 +729,16 @@ func (n *linuxSystem) configDirSafe(uid, gid int, mode os.FileMode) bool {
 // the HTTPS listener, which needs its own certificate. Webmail's name is
 // mapped only while its vhost is in the config, that is, main includes the
 // installer's file and the file is there: a map line to a vhost that is not
-// there would fail every website's change.
+// there would fail every website's change. So is the firewall's module
+// block only while its files are there (FirewallReady): a block that names
+// a missing rule file would fail every website's change too, and the
+// Security page says the firewall is on but not ready.
 func (n *linuxSystem) renderedServer(sites []olsweb.Site, main []byte, fragment bool) (server olsweb.Server, secure bool) {
 	server = webServer(sites)
 	server.ChallengeHosts, server.ChallengeUser, server.ChallengeGroup = n.panelHosts, n.webUser, n.webGroup
-	server.WAF = n.firewallSetting()
+	if waf := n.firewallSetting(); waf != nil && n.FirewallReady() == nil {
+		server.WAF = waf
+	}
 	if fragment && includesLine(main, olsWebmailInclude) {
 		server.WebmailHost = n.webmailHost
 	}

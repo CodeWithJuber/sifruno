@@ -1,13 +1,10 @@
 package hostaccounts
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -28,7 +25,8 @@ import (
 //     whether it runs WordPress, which keeps the rule set's WordPress
 //     exclusion plugin on for it;
 //   - nothing else: what the firewall matched is read from its audit log,
-//     the one file below, a line limit and a byte limit at a time.
+//     the one file below (firewall_log.go), into a short list of recent
+//     events per website held in memory.
 //
 // Each setting carries a revision a change must name. A change is written
 // to the bucket with the setting it replaces before the web config changes,
@@ -49,13 +47,12 @@ const (
 )
 
 const (
-	// maxFirewallLogBytes is how much of the end of the audit log one read
-	// looks at; maxFirewallEvents how many matched requests it answers,
+	// maxFirewallEvents is how many matched requests an answer holds,
 	// newest first.
-	maxFirewallLogBytes = 4 << 20
-	maxFirewallEvents   = 100
+	maxFirewallEvents = 100
 	// What one event holds at most: the rules it matched, and the length
-	// of each text in it.
+	// of each text in it. The audit log cuts a rule's data and the
+	// address asked for at 200 characters already (sifruno-waf.conf).
 	maxFirewallEventRules = 12
 	maxFirewallURI        = 512
 	maxFirewallMessage    = 200
@@ -72,8 +69,8 @@ const (
 // installer's --waf).
 var ErrFirewallOff = errors.New("the web application firewall is not set up on this server")
 
-// ErrFirewallMissing: the module or the rule set's config is not on the
-// server, or is not root's alone, so the firewall cannot be turned on.
+// ErrFirewallMissing: the module, the base file or the rule set is not on
+// the server, or is not root's alone, so the firewall cannot be turned on.
 var ErrFirewallMissing = errors.New("the web application firewall's files are missing")
 
 // Firewall is the server's setting.
@@ -81,7 +78,10 @@ type Firewall struct {
 	// Offered: the server was set up with the firewall; without it nothing
 	// else here can change.
 	Offered bool `json:"offered"`
-	// Ready: its module and the rule set's config are on the server.
+	// Ready: its module, the base file and the rule set are on the server.
+	// While it is false the server's module block is not rendered: a
+	// firewall that is on but not ready protects nothing, and the page
+	// says so.
 	Ready    bool   `json:"ready"`
 	Enabled  bool   `json:"enabled"`
 	Mode     string `json:"mode"`
@@ -119,8 +119,13 @@ type SiteFirewallInput struct {
 }
 
 // FirewallEvent is one request the firewall matched, as its audit log has
-// it. Detected: the firewall only logged it (Detect only) and the request
-// went on; otherwise it was refused with Status.
+// it. Detected: no rule refused it, so the request went on (Detect only, or
+// a score under the rule set's limit); otherwise it was refused with
+// Status. Method, URI and Status are empty and 0 where the log does not
+// have them. Summary: the log kept no rule's message for it, which is so
+// for a request that matched so many rules that their messages could be
+// large (sifruno-waf.conf, rule 200031); Rules is empty, and so are Method,
+// URI and Status then.
 type FirewallEvent struct {
 	At       time.Time      `json:"at"`
 	Host     string         `json:"host"`
@@ -131,18 +136,22 @@ type FirewallEvent struct {
 	Detected bool           `json:"detected"`
 	ID       string         `json:"id"`
 	Rules    []FirewallRule `json:"rules"`
+	Summary  bool           `json:"summary,omitempty"`
 }
 
 // FirewallRule is one rule a request matched: its ID, the rule set's
-// message, and the part of the request it matched, cut short.
+// message, and the part of the request it matched, cut short, with the
+// value of a password, a cookie or such a header replaced by
+// firewallHidden (firewall_log.go).
 type FirewallRule struct {
 	ID      int    `json:"id"`
 	Message string `json:"message"`
 	Data    string `json:"data,omitempty"`
 }
 
-// FirewallEvents is the end of the audit log, newest first. More: older
-// matched requests are in the part read, or before it.
+// FirewallEvents are the recent events, newest first. More: older matched
+// requests were dropped from the list the broker keeps, or may be in the
+// log from before the broker started reading it.
 type FirewallEvents struct {
 	Items []FirewallEvent `json:"items"`
 	More  bool            `json:"more"`
@@ -160,11 +169,13 @@ type FirewallService interface {
 
 // firewallSystem is what the firewall needs of the server (nil without
 // --waf): the server setting for the next render, the check that the
-// module and the config are there, and the end of the audit log.
+// module, the base file and the rule set are there, the audit log's bytes
+// since the last read, and its rotation (firewall_log.go).
 type firewallSystem interface {
 	SetFirewall(*olsweb.WAF)
 	FirewallReady() error
-	FirewallLog() ([]byte, bool, error)
+	FirewallLogSince(from firewallLogPos, limit int64) ([]byte, firewallLogPos, bool, error)
+	FirewallLogRotate(at firewallLogPos) error
 }
 
 func validFirewallMode(mode string) bool { return mode == olsweb.WAFDetect || mode == olsweb.WAFBlock }
@@ -212,7 +223,10 @@ func validFirewallEvents(e FirewallEvents) bool {
 }
 
 func validFirewallEvent(v FirewallEvent) bool {
-	if v.At.IsZero() || !validFirewallHost(v.Host) || net.ParseIP(v.Address) == nil || !firewallWord(v.Method, 16) || !firewallText(v.URI, maxFirewallURI, true) || v.Status < 100 || v.Status > 599 || !firewallWord(v.ID, 64) || len(v.Rules) == 0 || len(v.Rules) > maxFirewallEventRules {
+	if v.At.IsZero() || !validFirewallHost(v.Host) || net.ParseIP(v.Address) == nil || v.Method != "" && !firewallWord(v.Method, 16) || !firewallText(v.URI, maxFirewallURI, false) || v.Status != 0 && (v.Status < 100 || v.Status > 599) || !firewallWord(v.ID, 64) || len(v.Rules) > maxFirewallEventRules {
+		return false
+	}
+	if v.Summary != (len(v.Rules) == 0) {
 		return false
 	}
 	return !slices.ContainsFunc(v.Rules, func(r FirewallRule) bool {
@@ -234,17 +248,25 @@ func firewallWord(s string, max int) bool {
 	})
 }
 
+// firewallOdd: a control character, or a format character (unicode.Cf:
+// the bidirectional overrides and isolates, zero-width characters), which
+// could make a text from a request read as something else.
+func firewallOdd(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+
 func firewallText(s string, max int, required bool) bool {
-	return (s != "" || !required) && len(s) <= max && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+	return (s != "" || !required) && len(s) <= max && utf8.ValidString(s) && !strings.ContainsFunc(s, firewallOdd)
 }
 
 // firewallClean makes a text from the audit log one line of valid UTF-8 of
-// at most max bytes.
+// at most max bytes, without control or format characters.
 func firewallClean(s string, max int) string {
 	s = strings.ToValidUTF8(s, "\uFFFD")
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		switch {
+		case unicode.IsControl(r):
 			return ' '
+		case unicode.Is(unicode.Cf, r):
+			return -1
 		}
 		return r
 	}, s)
@@ -257,115 +279,6 @@ func firewallClean(s string, max int) string {
 		s = s[:cut] + "…"
 	}
 	return s
-}
-
-// auditEntry is what the firewall reads of one line of the audit log
-// (libmodsecurity's JSON format, parts A, H and Z).
-type auditEntry struct {
-	Transaction struct {
-		ClientIP  string `json:"client_ip"`
-		TimeStamp string `json:"time_stamp"`
-		UniqueID  string `json:"unique_id"`
-		Request   struct {
-			Method   string `json:"method"`
-			Hostname string `json:"hostname"`
-			URI      string `json:"uri"`
-		} `json:"request"`
-		Response struct {
-			HTTPCode int `json:"http_code"`
-		} `json:"response"`
-		Producer struct {
-			Engine string `json:"secrules_engine"`
-		} `json:"producer"`
-		Messages []struct {
-			Message string `json:"message"`
-			Details struct {
-				RuleID string `json:"ruleId"`
-				Data   string `json:"data"`
-			} `json:"details"`
-		} `json:"messages"`
-	} `json:"transaction"`
-}
-
-// auditTimeLayout is libmodsecurity's time_stamp, in the server's zone:
-// "Fri Jan  1 11:02:56 2027".
-const auditTimeLayout = "Mon Jan _2 15:04:05 2006"
-
-// parseAuditLine reads one line of the audit log. A line that is not an
-// entry, or an entry no rule matched (a status the log keeps on its own),
-// is not an event.
-func parseAuditLine(line []byte, zone *time.Location) (FirewallEvent, bool) {
-	var e auditEntry
-	if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &e) != nil {
-		return FirewallEvent{}, false
-	}
-	t := e.Transaction
-	at, err := time.ParseInLocation(auditTimeLayout, t.TimeStamp, zone)
-	if err != nil {
-		return FirewallEvent{}, false
-	}
-	host := strings.ToLower(t.Request.Hostname)
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	address := net.ParseIP(t.ClientIP)
-	if address == nil {
-		return FirewallEvent{}, false
-	}
-	v := FirewallEvent{At: at.UTC(), Host: host, Address: address.String(), Method: t.Request.Method, URI: firewallClean(t.Request.URI, maxFirewallURI),
-		Status: t.Response.HTTPCode, Detected: t.Producer.Engine == "DetectionOnly", ID: t.UniqueID, Rules: []FirewallRule{}}
-	for _, m := range t.Messages {
-		id, err := strconv.Atoi(m.Details.RuleID)
-		if err != nil || id <= 0 || id > 99999999 || len(v.Rules) == maxFirewallEventRules {
-			continue
-		}
-		// A rule can match twice (930110 on two arguments): once is enough.
-		if slices.ContainsFunc(v.Rules, func(r FirewallRule) bool { return r.ID == id }) {
-			continue
-		}
-		msg := firewallClean(m.Message, maxFirewallMessage)
-		if msg == "" {
-			msg = "Rule " + strconv.Itoa(id)
-		}
-		v.Rules = append(v.Rules, FirewallRule{ID: id, Message: msg, Data: firewallClean(m.Details.Data, maxFirewallData)})
-	}
-	if !validFirewallEvent(v) {
-		return FirewallEvent{}, false
-	}
-	return v, true
-}
-
-// firewallEvents reads the end of the audit log, newest first: at most
-// maxFirewallEvents events for which keep says yes. truncated: the log
-// was longer than the part read.
-func firewallEvents(tail []byte, truncated bool, zone *time.Location, keep func(FirewallEvent) bool) FirewallEvents {
-	out := FirewallEvents{Items: []FirewallEvent{}, More: truncated}
-	if truncated {
-		// The first piece is a partial line.
-		if i := bytes.IndexByte(tail, '\n'); i >= 0 {
-			tail = tail[i+1:]
-		} else {
-			tail = nil
-		}
-	}
-	for len(tail) > 0 {
-		i := bytes.LastIndexByte(tail[:len(tail)-1], '\n')
-		line := bytes.TrimSpace(tail[i+1:])
-		tail = tail[:max(i, 0)]
-		if i < 0 {
-			tail = nil
-		}
-		v, ok := parseAuditLine(line, zone)
-		if !ok || !keep(v) {
-			continue
-		}
-		if len(out.Items) == maxFirewallEvents {
-			out.More = true
-			break
-		}
-		out.Items = append(out.Items, v)
-	}
-	return out
 }
 
 // siteHosts are the host names a website answers to: each of its domains,

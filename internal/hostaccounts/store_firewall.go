@@ -442,8 +442,10 @@ func (s *store) markFirewallWordPress(ctx context.Context, id string) {
 	}
 }
 
-// firewallEventsFor reads the end of the audit log: every website's, or
-// with id one website's, by the host names it answers to.
+// firewallEventsFor answers the recent events: every website's, or with id
+// one website's, those for a host name that was the website's when they
+// were read. A read of what the log gained goes first, unless one was
+// within firewallFresh; the feed's lock lets one read run at a time.
 func (s *store) firewallEventsFor(ctx context.Context, id string) (FirewallEvents, error) {
 	if ctx == nil || id != "" && !idPattern.MatchString(id) {
 		return FirewallEvents{}, ErrInvalid
@@ -454,36 +456,85 @@ func (s *store) firewallEventsFor(ctx context.Context, id string) (FirewallEvent
 		return FirewallEvents{}, ErrUnavailable
 	}
 	system := s.firewall
-	var hosts map[string]bool
-	if system != nil && id != "" {
-		items, err := s.records()
-		if err == nil {
-			var r record
-			if r, err = firewallSite(items, id); errors.Is(err, ErrConflict) {
+	var hosts map[string]string
+	var err error
+	if system != nil {
+		var items []record
+		if items, err = s.records(); err == nil && id != "" {
+			if _, err = firewallSite(items, id); errors.Is(err, ErrConflict) {
 				err = nil
 			}
-			hosts = siteHosts(r)
 		}
-		if err != nil {
-			s.mu.Unlock()
-			return FirewallEvents{}, err
-		}
+		hosts = firewallHostSites(items)
 	}
 	s.mu.Unlock()
 	if system == nil {
 		return FirewallEvents{}, ErrFirewallOff
 	}
-	// The read is outside the lock: the log is root's, and the read is
-	// bounded.
-	tail, truncated, err := system.FirewallLog()
 	if err != nil {
 		return FirewallEvents{}, err
 	}
-	keep := func(FirewallEvent) bool { return true }
-	if id != "" {
-		keep = func(v FirewallEvent) bool { return hosts[v.Host] }
+	// The read is outside the store's lock: the log is root's, and the
+	// read is bounded.
+	if err := s.fwFeed.refresh(system, hosts, false, time.Now()); err != nil {
+		return FirewallEvents{}, err
 	}
-	return firewallEvents(tail, truncated, time.Local, keep), nil
+	return s.fwFeed.events(id), nil
+}
+
+// firewallHostSites names the website each host name is for, by account
+// ID: each website's domains, with and without www.
+func firewallHostSites(items []record) map[string]string {
+	out := map[string]string{}
+	for _, r := range items {
+		for h := range siteHosts(r) {
+			out[h] = r.Account.ID
+		}
+	}
+	return out
+}
+
+// followFirewallLog reads what the audit log gained every interval, so each
+// website keeps its recent events whether or not anyone looks, and copies
+// the log aside once it reaches firewallLogCap. It runs while the server
+// has the firewall (--waf).
+func (s *store) followFirewallLog(ctx context.Context, interval time.Duration) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	quiet := false
+	for {
+		err := s.followFirewallOnce()
+		if err != nil && !quiet {
+			fmt.Fprintln(os.Stderr, "sifruno broker: firewall: the audit log could not be read; the next read tries again")
+		}
+		quiet = err != nil
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *store) followFirewallOnce() error {
+	s.mu.Lock()
+	system := s.firewall
+	var hosts map[string]string
+	err := s.healthy()
+	if err == nil && system != nil {
+		var items []record
+		if items, err = s.records(); err == nil {
+			hosts = firewallHostSites(items)
+		}
+	}
+	s.mu.Unlock()
+	if system == nil || err != nil {
+		return err
+	}
+	if err := s.fwFeed.refresh(system, hosts, true, time.Now()); err != nil {
+		return err
+	}
+	return s.fwFeed.rotate(system)
 }
 
 // siteWAF is a website's setting for olsweb. s.mu is held.

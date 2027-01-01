@@ -449,6 +449,9 @@ type store struct {
 	fwServer   firewallState
 	fwSites    map[string]SiteFirewall
 	fwApplying bool
+	// fwFeed is what the broker keeps of the firewall's audit log, under
+	// its own lock (firewall_log.go).
+	fwFeed firewallFeed
 }
 
 // auditBatch is how many accounts each refresh verifies in full (identity

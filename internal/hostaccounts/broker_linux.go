@@ -305,6 +305,11 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	// was made, used or not, and after a broker that stopped meanwhile
 	// (store_wordpress_login.go).
 	go s.expireWordPressLogins(ctx, time.Minute)
+	// The firewall's audit log is read every 10 seconds into each website's
+	// recent events, and copied aside once it is 16 MiB (firewall_log.go).
+	if s.firewall != nil {
+		go s.followFirewallLog(ctx, 10*time.Second)
+	}
 	// Every account's limits go to its slice drop-in before the socket
 	// accepts requests: accounts made before limits were recorded get the
 	// defaults, and a deleted account's leftover goes. A failure does not

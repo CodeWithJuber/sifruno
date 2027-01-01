@@ -104,8 +104,10 @@ The broker has two API keys for Stalwart in `/etc/sifruno/mail`. The installer m
 
 | Key | For | Cannot |
 | --- | --- | --- |
-| `api.key` | Domains, mailboxes and their passwords, forwarders, DKIM keys; loading a new certificate | Read mail, change the server's settings, read or set a mailbox's automatic reply |
+| `api.key` | Domains, mailboxes and their passwords, forwarders, DKIM keys; the mail queue; loading a new certificate | Read mail in a mailbox, change the server's settings, read or set a mailbox's automatic reply |
 | `settings.key` | A mailbox's automatic reply, its lists of senders and its mail rules, in every mailbox | See below |
+
+The right to list the mail queue has a second effect in Stalwart 1.4.0: with it, `api.key` could also fetch the stored text of a message that waits to leave the server. Stalwart has no narrower right. The broker never asks for it: its list names the envelope's fields one by one, without the text's id, and it has no operation that fetches one.
 
 Stalwart lets an account change another one's reply only with the right `impersonate`. That is why the second key exists: with this right in the first role, one key could do everything. `SETTINGS_PERMISSIONS` in [`stalwart-setup.py`](../scripts/install/email/stalwart-setup.py) lists all thirteen rights it has, each with the line of Stalwart 1.4.0's source that asks for it. What follows was read in that source:
 

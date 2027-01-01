@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -451,5 +452,38 @@ func TestAnSSHIncludeThatIsASymlinkReads(t *testing.T) {
 	// The real checks: a temporary folder is not root's alone.
 	if _, err := readRootFile(main); err == nil {
 		t.Fatal("a file in a folder others can change was read")
+	}
+}
+
+// fakeInfo is a file's Lstat, for the owner and mode a test's user cannot
+// give a real one.
+type fakeInfo struct {
+	os.FileInfo
+	mode os.FileMode
+	st   syscall.Stat_t
+}
+
+func (f fakeInfo) Mode() os.FileMode { return f.mode }
+func (f fakeInfo) Sys() any          { return &f.st }
+
+// A stock AlmaLinux 9.9 gives the crypto policy for sshd two names.
+func TestFileOnlyRootChanges(t *testing.T) {
+	for name, c := range map[string]struct {
+		info fakeInfo
+		want bool
+	}{
+		"root's, one name":            {fakeInfo{mode: 0644, st: syscall.Stat_t{Nlink: 1}}, true},
+		"root's, two names":           {fakeInfo{mode: 0644, st: syscall.Stat_t{Nlink: 2}}, true},
+		"another user's":              {fakeInfo{mode: 0644, st: syscall.Stat_t{Nlink: 1, Uid: 1000}}, false},
+		"another user's, two names":   {fakeInfo{mode: 0644, st: syscall.Stat_t{Nlink: 2, Uid: 1000}}, false},
+		"its group can change it":     {fakeInfo{mode: 0664, st: syscall.Stat_t{Nlink: 2}}, false},
+		"everybody can change it":     {fakeInfo{mode: 0646, st: syscall.Stat_t{Nlink: 1}}, false},
+		"a link, which is followed":   {fakeInfo{mode: 0777 | os.ModeSymlink, st: syscall.Stat_t{Nlink: 1}}, false},
+		"a pipe that would never end": {fakeInfo{mode: 0600 | os.ModeNamedPipe, st: syscall.Stat_t{Nlink: 1}}, false},
+		"a folder":                    {fakeInfo{mode: 0755 | os.ModeDir, st: syscall.Stat_t{Nlink: 2}}, false},
+	} {
+		if got := onlyRootChanges(c.info); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

@@ -38,6 +38,14 @@ var planTools = map[string]string{
 	"POST /api/v1/websites/sites/{account_id}/domain-add":    plans.ToolDomains,
 	"POST /api/v1/websites/sites/{account_id}/domain-remove": plans.ToolDomains,
 
+	// A malware scan and its quarantine: every plan's, as a website's
+	// safety is not an extra (website_malware.go).
+	"GET /api/v1/websites/sites/{account_id}/malware":             "",
+	"POST /api/v1/websites/sites/{account_id}/malware-scan":       "",
+	"POST /api/v1/websites/sites/{account_id}/malware-quarantine": "",
+	"POST /api/v1/websites/sites/{account_id}/malware-keep":       "",
+	"POST /api/v1/websites/sites/{account_id}/malware-put-back":   "",
+
 	"POST /api/v1/websites/sites/{account_id}/redirect-add":    plans.ToolDomains,
 	"POST /api/v1/websites/sites/{account_id}/redirect-remove": plans.ToolDomains,
 	"GET /api/v1/websites/sites/{account_id}/protection":       plans.ToolDomains,

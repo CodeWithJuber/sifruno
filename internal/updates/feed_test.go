@@ -136,23 +136,30 @@ func TestLatestKeepsAProblemForAMinute(t *testing.T) {
 	}
 }
 
-// Known never asks, and keeps its answer past the time Latest asks again.
-func TestKnownAsksNobody(t *testing.T) {
+func TestKeptNeverAsks(t *testing.T) {
 	srv, asked := stand(t, 200, releaseJSON, nil)
 	f := New(srv.URL, nil)
-	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	f.now = func() time.Time { return now }
-	if _, ok := f.Known(); ok || asked.Load() != 0 {
-		t.Fatalf("before anyone asked: %t, %d questions", ok, asked.Load())
+	if got, ok := f.Kept(); ok || got != (Latest{}) || asked.Load() != 0 {
+		t.Fatalf("before any question: %+v %v, asked %d", got, ok, asked.Load())
 	}
 	f.Latest(context.Background(), false)
-	now = now.Add(time.Hour)
-	if latest, ok := f.Known(); !ok || latest.Tag != "v1.4.0" || !latest.CheckedAt.Equal(now.Add(-time.Hour)) || asked.Load() != 1 {
-		t.Fatalf("an hour later: %t %+v, %d questions", ok, latest, asked.Load())
-	}
+	at := now
+	now = now.Add(30 * 24 * time.Hour) // far past keepFound
+	// A question in progress holds the lock; Kept does not wait for it.
 	f.mu.Lock()
-	if _, ok := f.Known(); ok {
-		t.Fatal("it waited for a question, or answered during it")
-	}
+	got, ok := f.Kept()
 	f.mu.Unlock()
+	if !ok || got.State != Found || got.Tag != "v1.4.0" || !got.CheckedAt.Equal(at) || asked.Load() != 1 {
+		t.Fatalf("%+v %v, asked %d", got, ok, asked.Load())
+	}
+	// A failure after it leaves the release that was named.
+	srv.Close()
+	if last := f.Latest(context.Background(), true); last.State == Found {
+		t.Fatalf("%+v", last)
+	}
+	if got, ok := f.Kept(); !ok || got.Tag != "v1.4.0" || !got.CheckedAt.Equal(at) {
+		t.Fatalf("after a failure: %+v %v", got, ok)
+	}
 }

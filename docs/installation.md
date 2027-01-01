@@ -752,6 +752,19 @@ On a website's **Protection** page, its admin and (unless an admin has turned th
 - A new rule set comes with a Sifruno release that pins a newer version; the installer downloads it when it runs.
 - To take it off, turn it off on the Security page first, then run the installer again without `--waf`. [Uninstall](#uninstall-sifruno-and-keep-the-data) removes its rules and its log when no website's settings read them, and leaves the module.
 
+### How safe is this server
+
+The first card on the **Security** page is a checklist with a score, for admins only. The checks that need work come first, each with what was found, why it matters and a button that opens the screen that puts it right. Good checks are folded.
+
+- It reads what the panel already reads: the firewall and sign-in blocking, each admin's second step, the web application firewall, the last malware scans, the websites' PHP versions and certificates, the last backups, API tokens, alerts, the panel's own certificate and the last known release. Opening it changes nothing on the server and asks nothing of the internet.
+- A check that could not be read, or that has no answer yet, is **Not known** and counts neither way. The release is not known until someone opens **Updates** or an admin's Home after the panel starts, and again when that answer is more than a week old. Files on the websites are not known until every website has a finished scan.
+- Each source gets 8 seconds. One that is slower could not be read, and the other checks still show.
+- **Set aside** takes a check out of the score, with a reason every admin can read, such as a firewall that stands in front of this server. It is listed apart, in the last fold, and **Bring back** counts it again. Activity records both, without the reason. They are kept in `security-advice/` in the panel's state folder.
+- Backups need work when no storage is set up, when a website's last one failed, or when it has none from the last 48 hours. An API token needs work when nobody has used it for 90 days. A PHP version needs work after the last day php.net lists for its security fixes; those days are part of a Sifruno release.
+- A webhook is enough for alerts, and a panel that opens on this server only needs no certificate. For a certificate file of your own the check knows when it ends, not whether browsers trust it.
+
+It is not an audit: it cannot see a weak password, a website's own plugins or a firewall at your provider.
+
 ### Websites with Joomla or Nextcloud
 
 Under **Websites > New website**, **Another app** installs one of two apps from a fixed list: Joomla (a website with pages and menus) or Nextcloud (files, calendars and contacts). Each is published by its own project, not by you and not by Sifruno. The server downloads the release from the project's own address and installs it only when its SHA-512 is the one Sifruno lists. You choose the domain, the admin's name, email and password, and for Joomla the site name; the last page has **Open** and **Open admin**. An app goes only into a new website, and `panelctl websites create` and the billing modules do not make one.
@@ -935,7 +948,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact customer-notice php-limits terminals mcp alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
+   for name in operator host-contact customer-notice security-advice php-limits terminals mcp alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

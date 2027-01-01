@@ -23,6 +23,7 @@ import { CustomerNoticeSettings } from "@/shell/CustomerNotice";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
 import { SecondNameServer, useSecondNameServer } from "@/shell/SecondNameServer";
+import { useLateLanding } from "@/hooks/use-section-landing";
 import { pageById, serverTabs } from "@/shell/pages";
 import { SettingsNav, useSectionJump } from "@/shell/SettingsNav";
 import { sectionsFor } from "@/lib/settings-sections";
@@ -32,6 +33,7 @@ const ServerFirewall = lazy(() => import("@/firewall/ServerFirewall").then((m) =
 const HomeScreen = lazy(() => import("@/shell/Home").then((m) => ({ default: m.HomeScreen })));
 const Trail = lazy(() => import("@/Tools").then((m) => ({ default: m.Trail })));
 const Access = lazy(() => import("@/Access"));
+const SecurityAdvice = lazy(() => import("@/SecurityAdvice").then((m) => ({ default: m.SecurityAdvice })));
 const MalwareScanner = lazy(() => import("@/MalwareScanner").then((m) => ({ default: m.MalwareScanner })));
 const Admins = lazy(() => import("@/Admins").then((m) => ({ default: m.Admins })));
 const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.ApiTokens })));
@@ -250,12 +252,17 @@ export function SettingsView() {
   </div>;
 }
 
+const noOwnLanding: readonly string[] = [];
+
 export function SecurityView() {
   const { revision, setPageResource } = useShell();
   const onStatus = useCallback((value: Resource<unknown>) => setPageResource("security", value), [setPageResource]);
-  // The sessions first, then the firewall and malware scanning on this
-  // server (an admin's).
+  // A check's button, and search, may name a part of this page.
+  useLateLanding(noOwnLanding);
+  // How safe the server is first, then the sessions, the firewall and
+  // malware scanning on this server (an admin's).
   return <div className="flex w-full min-w-0 flex-col gap-8">
+    <Suspense fallback={null}><SecurityAdvice /></Suspense>
     <Access revision={revision} onStatus={onStatus} />
     <Suspense fallback={null}><ServerFirewall /></Suspense>
     <MalwareScanner />

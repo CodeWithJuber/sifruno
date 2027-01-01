@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"sifruno/internal/version"
@@ -79,6 +80,10 @@ type Feed struct {
 	last   Latest
 	asked  time.Time
 	keepTo time.Time
+
+	// known is the last answer that named a release. It has no lock, so Kept
+	// does not wait while GitHub is being asked.
+	known atomic.Pointer[Latest]
 }
 
 // New makes a feed for url: GitHubLatest, or a test's stand-in. The
@@ -108,6 +113,10 @@ func (f *Feed) Latest(ctx context.Context, refresh bool) Latest {
 	}
 	f.last, f.asked = f.ask(ctx), now
 	f.last.CheckedAt = now.UTC()
+	if f.last.State == Found {
+		known := f.last
+		f.known.Store(&known)
+	}
 	keep := keepFound
 	if f.last.State != Found && f.last.State != None {
 		keep = keepProblem
@@ -116,14 +125,14 @@ func (f *Feed) Latest(ctx context.Context, refresh bool) Latest {
 	return f.last
 }
 
-// Known is the kept answer, however old it is (CheckedAt says so), and never
-// asks. ok is false when there is none, or while the panel asks.
-func (f *Feed) Known() (latest Latest, ok bool) {
-	if !f.mu.TryLock() {
-		return Latest{}, false
+// Kept is the last answer that named a release, whatever its age, and false
+// when none came since the panel started. It never asks GitHub and never
+// waits for a question that is running: CheckedAt says how old it is.
+func (f *Feed) Kept() (Latest, bool) {
+	if known := f.known.Load(); known != nil {
+		return *known, true
 	}
-	defer f.mu.Unlock()
-	return f.last, !f.asked.IsZero()
+	return Latest{}, false
 }
 
 // release is the part of GitHub's release object the panel reads.

@@ -107,7 +107,7 @@ func lookUpdate(ctx context.Context, o Options) string {
 		return servers.UpdateUnknown
 	}
 	if mcpAsked(ctx) {
-		if latest, ok := o.Releases.Known(); ok && time.Since(latest.CheckedAt) < lookUpdateKept {
+		if latest, ok := o.Releases.Kept(); ok && time.Since(latest.CheckedAt) < lookUpdateKept {
 			return lookUpdateWord(latest)
 		}
 		return servers.UpdateUnknown

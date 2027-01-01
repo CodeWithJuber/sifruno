@@ -31,6 +31,7 @@ import type { PageId } from "@/shell/pages";
 const HomeScreen = lazy(() => import("@/shell/Home").then((m) => ({ default: m.HomeScreen })));
 const Trail = lazy(() => import("@/Tools").then((m) => ({ default: m.Trail })));
 const Access = lazy(() => import("@/Access"));
+const MalwareScanner = lazy(() => import("@/MalwareScanner").then((m) => ({ default: m.MalwareScanner })));
 const Admins = lazy(() => import("@/Admins").then((m) => ({ default: m.Admins })));
 const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.ApiTokens })));
 const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.Storage })));
@@ -228,7 +229,7 @@ export function SettingsView() {
       <nav id="other-settings" aria-labelledby="other-settings-heading" className="flex scroll-mt-20 flex-col gap-3">
         <h2 id="other-settings-heading" tabIndex={-1} className="outline-none">Other settings</h2>
         <ul role="list" className="divide-y divide-border rounded-lg border border-border bg-card px-4 md:px-6">
-          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, admins, API tokens"], ["backup-storage", "Backup storage and schedule"], ["email", "Where customers' email lives, and what this panel does for it"], ["servers", "Look at your other Sifruno servers from here"]] as const).map(([id, what]) => <li key={id}>
+          {([["account", "Password, authenticator app, passkeys"], ["security", "Sessions, admins, API tokens, malware scanning"], ["backup-storage", "Backup storage and schedule"], ["email", "Where customers' email lives, and what this panel does for it"], ["servers", "Look at your other Sifruno servers from here"]] as const).map(([id, what]) => <li key={id}>
             <Link to={pageById(id).path} className="flex items-center gap-3 py-3 text-sm hover:text-primary">
               <span className="flex min-w-0 flex-1 flex-col"><span className="font-medium">{pageById(id).label}</span><span className="text-muted-foreground">{what}</span></span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
@@ -243,7 +244,11 @@ export function SettingsView() {
 export function SecurityView() {
   const { revision, setPageResource } = useShell();
   const onStatus = useCallback((value: Resource<unknown>) => setPageResource("security", value), [setPageResource]);
-  return <Access revision={revision} onStatus={onStatus} />;
+  // The sessions first, then malware scanning on this server (an admin's).
+  return <div className="flex w-full min-w-0 flex-col gap-8">
+    <Access revision={revision} onStatus={onStatus} />
+    <MalwareScanner />
+  </div>;
 }
 
 // An admin's customers, or a reseller's own. The shell opens it to nobody

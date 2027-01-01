@@ -119,8 +119,8 @@ test("a job that makes a copy names its website; any other job names none", () =
   assert.equal(jobs.parseJob(job({ kind: "php" })), undefined, "only a WordPress website is a test copy");
 });
 
-test("the pages say what is held on a copy, what can still go out, and that a copy is not put live", () => {
-  for (const [name, used] of [["../websites/TestCopy.tsx", ["heldOnCopy", "stillGoesOut", "notCopied", "notPutLive"]], ["../NewWebsite.tsx", ["heldOnCopy", "stillGoesOut", "notPutLive"]]]) {
+test("the pages say what is held on a copy, what can still go out, and that a copy can be put live", () => {
+  for (const [name, used] of [["../websites/TestCopy.tsx", ["heldOnCopy", "stillGoesOut", "notCopied", "goesLive"]], ["../NewWebsite.tsx", ["heldOnCopy", "stillGoesOut", "goesLive"]]]) {
     const source = read(name);
     for (const word of used) assert.ok(source.includes(`{${word}}`), `${name}: ${word}`);
   }

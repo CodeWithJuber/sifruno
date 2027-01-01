@@ -189,6 +189,10 @@ export const makeWebsiteRoute = "POST /api/v1/websites/wordpress";
 export const makesWebsites = (session: AuthSession | null) => allows(session, makeWebsiteRoute) && !session?.view_as;
 // The same logins make test copies of the websites they have.
 export const copyWebsiteRoute = "POST /api/v1/websites/sites/{account_id}/copy";
+// Who may restore a website puts a test copy live over it, when the copy is
+// theirs too. The address names the live website.
+export const putLiveRoute = "POST /api/v1/websites/sites/{account_id}/put-live";
+export const readPutLiveRoute = "GET /api/v1/websites/sites/{account_id}/put-live";
 
 // On the server itself the panel is reached through loopback; anywhere else it
 // came through the HTTPS listener, where only password sign-in works.

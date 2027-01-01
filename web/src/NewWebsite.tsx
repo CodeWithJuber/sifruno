@@ -23,7 +23,7 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { installedHint, installedOnly, phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
 import { websiteEmail } from "@/lib/email-page";
-import { heldOnCopy, notPutLive, stillGoesOut } from "@/lib/test-copy";
+import { goesLive, heldOnCopy, stillGoesOut } from "@/lib/test-copy";
 import { giveSearch, madeFor, makerProblem, whoseNow } from "@/lib/reseller-websites";
 import { contactHost, hostLabel } from "@/lib/your-host";
 import { MakerGate } from "@/websites/MakeWebsites";
@@ -841,7 +841,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         <AlertDescription className="flex flex-col gap-2 wrap-anywhere">
           <div>{heldOnCopy}</div>
           <div>{stillGoesOut}</div>
-          <div>{notPutLive}</div>
+          <div>{goesLive}</div>
         </AlertDescription>
       </Alert>}
       {!reseller && copyOf?.note && <Alert variant="warning" data-testid="job-copy-note">

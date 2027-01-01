@@ -246,7 +246,13 @@ func TestPutLiveCannotGoBack(t *testing.T) {
 	if _, err := again.PutLive(live, from, "admin"); !errors.Is(err, ErrStillClosed) {
 		t.Fatalf("after the database alone: %v", err)
 	}
+	if got := again.Live(live.ID).Last; got == nil || got.Website != LiveClosed {
+		t.Fatalf("the database alone does not open it: %+v", got)
+	}
 	restore("both")
+	if got := again.Live(live.ID).Last; got != nil {
+		t.Fatalf("it is open again, and the page still says it is closed: %+v", got)
+	}
 	if _, err := again.PutLive(live, from, "admin"); err != nil {
 		t.Fatalf("after the restore: %v", err)
 	}

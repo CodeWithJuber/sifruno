@@ -56,6 +56,7 @@ import { useHostName, useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { SiteTerminal } from "@/websites/SiteTerminal";
 import { CopyLines, TestCopySection } from "@/websites/TestCopy";
+import { usePutLive } from "@/websites/PutLive";
 import { switchedHere, takeSwitched } from "@/websites/WebsiteSwitcher";
 import { WebsiteTools } from "@/websites/WebsiteTools";
 import { SiteCronSection, SiteLogsSection } from "./SiteTools";
@@ -381,7 +382,7 @@ function TabBody({ testId, children }: { testId: string; children: ReactNode }) 
 // look ends in a step its reader can take: a tab to open, or, for a
 // customer where only an admin can act, that its host can.
 export function WebsiteOverviewTab() {
-  const { site, sections, usage, usageFailed, backups, backupsFailed, backupsReading, reloadUsage, reloadBackups } = useWebsiteContext();
+  const { site, sections, usage, usageFailed, backups, backupsFailed, backupsReading, reload, reloadUsage, reloadBackups } = useWebsiteContext();
   const { viewer } = useShell();
   const hostName = useHostName();
   const ids = useId();
@@ -395,7 +396,10 @@ export function WebsiteOverviewTab() {
   const canCheckUpdates = site.kind === "wordpress" && site.state === "active" && !viewer.restricted && viewer.can(wordPressUpdatesRoute);
   // A copy says what is held on it to everybody who has it.
   const makes = makesWebsites(viewer.session) && viewer.can(copyWebsiteRoute);
-  const hasTestCopy = site.kind === "wordpress" && site.state === "active" && (makes || Boolean(site.copy_of));
+  const canHaveCopy = site.kind === "wordpress" && site.state === "active";
+  // A website that a copy was put live over says so after the copy is deleted.
+  const putLive = usePutLive(site, canHaveCopy, () => { reload(); reloadUsage(); reloadBackups(); });
+  const hasTestCopy = canHaveCopy && (makes || Boolean(site.copy_of) || Boolean(site.copies?.length) || Boolean(putLive.running || putLive.last));
   return <TabBody testId="website-overview">
     <h2 className="sr-only">Overview</h2>
     <CustomerNotice />
@@ -430,7 +434,7 @@ export function WebsiteOverviewTab() {
     {!partly && viewer.can(usageHistoryRoute) && <div id="disk-traffic" className="scroll-mt-20 min-w-0"><UsageHistorySection key={site.account_id} accountId={site.account_id} /></div>}
     {canResources && <div id="cpu-memory" className="scroll-mt-20 min-w-0"><ResourceHistorySection key={site.account_id} accountId={site.account_id} read={resources} /></div>}
     {canCheckUpdates && <div id="wordpress-updates" className="scroll-mt-20 min-w-0"><WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} onEnded={() => { reloadUsage(); reloadBackups(); }} /></div>}
-    {hasTestCopy && <div id="test-copy" className="scroll-mt-20 min-w-0"><TestCopySection key={site.account_id} site={site} makes={makes} /></div>}
+    {hasTestCopy && <div id="test-copy" className="scroll-mt-20 min-w-0"><TestCopySection key={site.account_id} site={site} makes={makes} live={putLive} /></div>}
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-activity`} data-testid="site-activity">
       <h3 id={`${ids}-activity`}>Recent activity</h3>
       <ol className="m-0 flex list-none flex-col gap-2 p-0">

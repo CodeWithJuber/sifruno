@@ -412,10 +412,15 @@ func (m *Manager) ResumeLive() {
 	}
 }
 
-// liveOpened forgets that a website is closed: its files were restored from a
-// backup, and with them the wp-config.php that opens it. The caller holds mu.
+// liveOpened forgets the last copy that was put live, or was to be: the
+// website's files were restored from a backup, and with them the wp-config.php
+// that opens a closed one. The caller holds mu.
 func (s *siteState) liveOpened(what string) {
-	if s.Live != nil && s.Live.Closed && (what == "files" || what == "both") {
+	if what != "files" && what != "both" {
+		return
+	}
+	s.LastLive = nil
+	if s.Live != nil && s.Live.Closed {
 		s.Live = nil
 	}
 }

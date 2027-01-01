@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { ArchiveRestore, Check, Copy, DatabaseBackup, ExternalLink, FileArchive, LoaderCircle, Mail, MessageSquare, Phone, TriangleAlert } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -18,6 +18,7 @@ import { contactView, hasWayToReach } from "@/lib/host-contact";
 import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-request";
 import { formatBytes } from "@/lib/format";
 import { websiteBackupState } from "@/lib/backup-status";
+import { backupAnchor, beforeCopy, shortBackup } from "@/lib/put-live";
 import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, listFailure, restoreEffect, retention, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
@@ -256,6 +257,14 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   }, [canShowExportDialog, exporting, exp.problem, exp.failure, exp.reset]);
   const statusRef = useRef<HTMLDivElement>(null);
   const data = b.data;
+  // A test copy that was put live leads back to the backup made before it.
+  const hash = useLocation({ select: (location) => location.hash });
+  const arrivedAt = useRef("");
+  const arrive = (node: HTMLLIElement | null) => {
+    if (!node || arrivedAt.current === hash) return;
+    arrivedAt.current = hash;
+    node.focus();
+  };
 
   const domain = data?.domain;
   useEffect(() => {
@@ -367,12 +376,14 @@ export function SiteBackups({ accountId }: { accountId: string }) {
                 {data.snapshots.map((snapshot) => {
                   const when = formatWhen(snapshot.time, data.timezone);
                   const actions = more(snapshot);
-                  return <li key={snapshot.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2" data-testid="snapshot-row">
+                  const asked = hash === backupAnchor(snapshot.id);
+                  return <li key={snapshot.id} {...(asked ? { id: hash, tabIndex: -1, ref: arrive } : {})} className={`flex scroll-mt-20 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 ${asked ? "-mx-2 rounded-md bg-muted px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring" : ""}`} data-testid="snapshot-row" data-asked={asked || undefined}>
                     <div className="flex min-w-0 flex-1 flex-col gap-x-4 text-sm sm:flex-row sm:flex-wrap sm:items-baseline">
                       <span className="text-foreground tabular-nums sm:min-w-44">{when}</span>
                       <span className="text-muted-foreground tabular-nums">{formatBytes(snapshot.bytes)}</span>
                       {someDatabase && !snapshot.databases.length && <span className="text-muted-foreground">No database</span>}
                       {snapshot.id === data.last_restore?.before && <span className="text-muted-foreground" data-testid="before-restore">Made before the last restore</span>}
+                      {asked && <span className="text-foreground" data-testid="before-copy">{beforeCopy} <span className="font-mono text-xs text-muted-foreground" translate="no">{shortBackup(snapshot.id)}</span></span>}
                     </div>
                     {mayRestore && <div className="ms-auto flex items-center gap-1">
                       <Button variant="outline" size="sm" disabled={b.running} focusableWhenDisabled onClick={() => { b.reset(); setRestoreFrom({ snapshot }); }} data-testid="restore-snapshot">

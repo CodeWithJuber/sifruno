@@ -11,8 +11,9 @@ import { validSession } from "./sites-api";
 // request that opens them.
 
 // update: a WordPress update from a website's Overview, which backs the
-// website up first (wordpress-updates-api.ts).
-export type JobKind = "backup" | "restore" | "drill" | "update";
+// website up first (wordpress-updates-api.ts). live: a test copy that is put
+// live (put-live.ts); the copy has it too, while it is read.
+export type JobKind = "backup" | "restore" | "drill" | "update" | "live";
 export type RestoreWhat = "files" | "database" | "both";
 // What a finished restore's record says it restored: item is one file or
 // folder, the one at its path.
@@ -131,7 +132,7 @@ const date = (v: unknown): v is string => text(v) && v.length <= 64 && !Number.i
 const optionalText = (v: unknown, limit = 2000) => v === undefined || (text(v) && v.length <= limit);
 export const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
 export const validSnapshotId = (v: unknown): v is string => text(v) && /^[a-f0-9]{64}$/.test(v);
-const kinds: readonly string[] = ["backup", "restore", "drill", "update"];
+const kinds: readonly string[] = ["backup", "restore", "drill", "update", "live"];
 const whats: readonly string[] = ["files", "database", "both"];
 const restoredWhats: readonly string[] = [...whats, "item"];
 const dbName = (v: unknown): v is string => text(v) && /^[A-Za-z0-9_]{1,64}$/.test(v);
@@ -309,7 +310,7 @@ export function emptyBackupLine(data: SiteBackups, canBackUp: boolean, host: str
 }
 
 // The API calls a restore test a drill; people read "restore test".
-export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test", update: "WordPress update" };
+export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test", update: "WordPress update", live: "Putting a test copy live" };
 export const whatLabel: Record<RestoredWhat, string> = { files: "Files", database: "Database", both: "Files and database", item: "One file or folder" };
 
 // Who started a job, in words: the panel's own sessions are recorded as
@@ -321,8 +322,8 @@ export function actorLabel(actor: string): string {
 }
 
 export function runningLine(job: RunningJob, timezone: string): string {
-  const verb = { backup: "A backup", restore: "A restore", drill: "A restore test", update: "A WordPress update, with a backup first," }[job.kind];
-  return `${verb} is running. Started by ${actorLabel(job.actor)} at ${formatWhen(job.started_at, timezone)}.`;
+  const verb = { backup: "A backup is running", restore: "A restore is running", drill: "A restore test is running", update: "A WordPress update, with a backup first, is running", live: "A test copy is being put live" }[job.kind];
+  return `${verb}. Started by ${actorLabel(job.actor)} at ${formatWhen(job.started_at, timezone)}.`;
 }
 
 // The copies of the server's own settings as the Backups page says them:
@@ -587,7 +588,7 @@ export function parseOldWebsites(v: unknown): OldWebsites | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "live" | "putLive" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
@@ -605,6 +606,8 @@ export const whatFailed: Record<Operation, string> = {
   files: "The backup's files could not be listed.",
   restoreFile: "The restore did not start.",
   update: "The WordPress update did not start.",
+  live: "How putting a test copy live goes could not be read.",
+  putLive: "The test copy was not put live.",
   exportStatus: "The cPanel backup file's state could not be loaded.",
   export: "The cPanel backup file was not started.",
 };
@@ -641,7 +644,9 @@ function serverTechnical(problem: ObjectValue): string {
 // next step only where the server gave none. internal: a name the words
 // leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
-  const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus";
+  const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus" || operation === "live";
+  // Each of these refusals says what to do about it.
+  if (operation === "putLive" && detail && status >= 403 && status <= 422) return { why: detail, next: "" };
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
@@ -903,6 +908,77 @@ export async function startRestore(accountId: string, site: Pick<SiteBackups, "d
   const checked = restoreBody(site, snapshot, what, typed, options.backupFirst);
   if ("problem" in checked) throw notSent("restore", checked.problem, "the restore form failed the panel's checks");
   return start("restore", `${siteURL(accountId)}/restore`, checked.body, options.signal);
+}
+
+// ---- Putting a test copy live ----------------------------------------------
+// The server backs the live website up, fills it from the copy, and puts it
+// back from that backup when a step fails (internal/sitebackups/put_live.go).
+// The address names the live website. What the pages say of it is put-live.ts.
+
+export type LiveWhat = "both" | "files";
+export type LivePhase = "checking" | "backup" | "filling" | "restoring";
+// How the live website is now: the copy is live, nothing was changed, it is
+// as it was again, or it is closed to visitors until a backup is restored.
+export type LiveWebsite = "live" | "unchanged" | "restored" | "closed";
+// The copy is "" for a reader who does not have it.
+export interface LiveJob { phase: LivePhase; started_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat; snapshot?: string }
+export interface LiveResult {
+  status: "succeeded" | "failed"; website: LiveWebsite; started_at: string; finished_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat;
+  snapshot?: string; version?: string; message: string; next?: string; detail?: string; update_database?: boolean; unread?: boolean; rules?: boolean;
+}
+export interface PutLive { configured: boolean; running: LiveJob | null; last: LiveResult | null }
+
+const livePhases: readonly string[] = ["checking", "backup", "filling", "restoring"];
+const liveWebsites: readonly string[] = ["live", "unchanged", "restored", "closed"];
+const liveOf = (v: ObjectValue) => date(v.started_at) && (v.copy_account_id === "" || validAccountId(v.copy_account_id)) && text(v.copy_domain) && v.copy_domain.length <= 253
+  && (v.what === "both" || v.what === "files") && (v.snapshot === undefined || validSnapshotId(v.snapshot));
+
+function parseLiveJob(v: unknown): LiveJob | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !liveOf(v) || !text(v.phase) || !livePhases.includes(v.phase)) return undefined;
+  return { phase: v.phase as LivePhase, started_at: v.started_at as string, copy_account_id: v.copy_account_id as string, copy_domain: v.copy_domain as string, what: v.what as LiveWhat, ...(v.snapshot ? { snapshot: v.snapshot as string } : {}) };
+}
+
+function parseLiveResult(v: unknown): LiveResult | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !liveOf(v) || (v.status !== "succeeded" && v.status !== "failed") || !text(v.website) || !liveWebsites.includes(v.website) || (v.website === "live") !== (v.status === "succeeded") || !date(v.finished_at) || !text(v.message) || !v.message) return undefined;
+  if (!optionalText(v.version, 40) || !optionalText(v.next) || !optionalText(v.detail) || !optionalBool(v.update_database) || !optionalBool(v.unread) || !optionalBool(v.rules)) return undefined;
+  return {
+    status: v.status, website: v.website as LiveWebsite, started_at: v.started_at as string, finished_at: v.finished_at, copy_account_id: v.copy_account_id as string, copy_domain: v.copy_domain as string, what: v.what as LiveWhat,
+    ...(v.snapshot ? { snapshot: v.snapshot as string } : {}), ...(v.version ? { version: v.version as string } : {}), message: v.message, ...(v.next ? { next: v.next as string } : {}), ...(v.detail ? { detail: v.detail as string } : {}),
+    ...(v.update_database ? { update_database: true } : {}), ...(v.unread ? { unread: true } : {}), ...(v.rules ? { rules: true } : {}),
+  };
+}
+
+export function parsePutLive(v: unknown): PutLive | undefined {
+  if (!object(v) || !bool(v.configured)) return undefined;
+  const running = parseLiveJob(v.running), last = parseLiveResult(v.last);
+  return running === undefined || last === undefined ? undefined : { configured: v.configured, running, last };
+}
+
+const putLiveURL = (liveId: string) => `/api/v1/websites/sites/${liveId}/put-live`;
+
+export async function getPutLive(liveId: string, options: { signal?: AbortSignal } = {}): Promise<PutLive> {
+  if (!validAccountId(liveId)) throw notAWebsite("live");
+  const value = parsePutLive(await request("live", putLiveURL(liveId), { timeoutMs: readTimeoutMs, signal: options.signal }));
+  if (!value) throw unexpected("live", `GET ${putLiveURL(liveId)}`);
+  return value;
+}
+
+// live and copy are the websites as the page loaded them: a change of either
+// since then is refused. typed is the live website's domain.
+type LiveSite = { account_id: string; domain: string; revision: number };
+export async function startPutLive(live: LiveSite, copy: LiveSite, what: LiveWhat, typed: string, options: { signal?: AbortSignal } = {}): Promise<LiveJob> {
+  if (!validAccountId(live.account_id) || !validAccountId(copy.account_id)) throw notAWebsite("putLive");
+  const mismatch = checkConfirmDomain(live.domain, typed);
+  if (mismatch) throw notSent("putLive", mismatch, "the typed domain is not the live website's");
+  const url = putLiveURL(live.account_id);
+  const csrf = await csrfToken("putLive", options.signal);
+  const body = { copy_account_id: copy.account_id, what, confirm_domain: live.domain, expected_revision: live.revision, expected_copy_revision: copy.revision };
+  const value = await request("putLive", url, { method: "POST", body, csrf, timeoutMs: readTimeoutMs, signal: options.signal });
+  const running = object(value) ? parseLiveJob(value.running) : undefined;
+  if (!running) throw unexpected("putLive", `POST ${url}`);
+  return running;
 }
 
 // ---- Download as a cPanel backup ------------------------------------------

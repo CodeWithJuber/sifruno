@@ -221,12 +221,13 @@ type RestoreInput struct {
 }
 
 // websiteBack is a restore of public_html alone, over a website that answers
-// 503: the home's other files stay, its databases lose the tables they have
-// before the backup's are loaded, and public_html/wp-config.php, which opens the
-// website, comes last. keep are folders of public_html that stay as they are.
-// clear runs just before the first file is written.
+// 503: nothing else of the home is unpacked, and public_html/wp-config.php, which
+// opens the website, is left to the caller. keep are folders of public_html that
+// stay as they are. need is what the staged files take. clear runs just before
+// the first file is written.
 type websiteBack struct {
 	keep  []string
+	need  uint64
 	clear func() error
 }
 

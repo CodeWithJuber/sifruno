@@ -324,6 +324,11 @@ type store struct {
 	// holds no other account.
 	backup   backupEngine
 	backupMu sync.Mutex
+	// backupHold keeps backupMu for a website that is being filled from its
+	// test copy (store_backup_lock.go); backupLockKept is how long, zero for
+	// liveLockKept. Tests set a shorter one.
+	backupHold     backupLockState
+	backupLockKept time.Duration
 	// backupKeyMu guards making the backup key and password, so reading
 	// the backup status never waits for backupMu.
 	backupKeyMu sync.Mutex
@@ -413,6 +418,13 @@ type store struct {
 	// wordPressCopyRunLimit bounds each WP-CLI run in a copy; zero is
 	// WordPressCopyRunTimeout. Tests set a shorter one.
 	wordPressCopyRunLimit time.Duration
+	// liveFilling are the websites that are being filled from a test copy, or
+	// stopped halfway: from just before they are closed until they are whole
+	// again. The .htaccess watcher leaves them alone. Changed only under mu.
+	liveFilling map[string]bool
+	// These three replace the constants of their names in tests, when above
+	// zero.
+	wordPressLiveWait, wordPressLiveSettle, wordPressLiveFileWait time.Duration
 	// certRoots are the authorities a certificate copied from an old
 	// server must chain to; nil is this system's trust store. Tests set
 	// their own.
@@ -563,6 +575,11 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 	// first, a recovery's at start among them.
 	if err = db.View(func(tx *bolt.Tx) error { s.access = loadAccess(tx); return nil }); err != nil {
 		return nil, ErrUnavailable
+	}
+	// A website that was being filled from a test copy stays out of the
+	// .htaccess watcher's checks, from its first one on.
+	if err = s.loadLiveFilling(); err != nil {
+		return nil, err
 	}
 	// So do the apps in containers.
 	if host, able := system.(interface{ containerSystem() containerSystem }); able {

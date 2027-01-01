@@ -263,7 +263,7 @@ func (e *resticEngine) prepareDirs() error {
 	if ensureOwnDir(filepath.Dir(e.dir), filepath.Base(e.dir), 0700) != nil {
 		return ErrUnavailable
 	}
-	for _, sub := range []string{"cache", "tmp", "dump"} {
+	for _, sub := range []string{"cache", "tmp", "dump", wayBackFolder} {
 		if ensureOwnDir(e.dir, sub, 0700) != nil {
 			return ErrUnavailable
 		}
@@ -894,7 +894,18 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 			return "", &BackupError{Step: "database", Detail: "The database " + db + " does not exist on this server, so it cannot be restored into. Create it again for this site with the same name, then restore it."}
 		}
 	}
-	if err := e.fits(ctx, t, in.Snapshot, e.stage); err != nil {
+	part := []string{}
+	if in.back != nil {
+		// restic counts a whole backup only, and no more than this is unpacked.
+		avail, total, _, err := e.space(e.stage)
+		if err != nil {
+			return "", ErrUnavailable
+		}
+		if err := spaceForRestore(in.back.need, avail, total); err != nil {
+			return "", err
+		}
+		part = []string{"--include", "/public_html"}
+	} else if err := e.fits(ctx, t, in.Snapshot, e.stage); err != nil {
 		return "", err
 	}
 	stage, err := e.newStage(l.Op)
@@ -904,7 +915,7 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 	defer stage.Close()
 	stagePath := filepath.Join(e.stage, l.Op)
 	if in.Files {
-		out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, restoreArgs(in.Snapshot+":"+home, stagePath+"/files", false)...)
+		out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, nil, append(restoreArgs(in.Snapshot+":"+home, stagePath+"/files", false), part...)...)
 		if err != nil || code != 0 {
 			return "", backupFailed("restore", out)
 		}
@@ -948,9 +959,6 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 		if err == nil {
 			err = files.Chmod(0750)
 		}
-		if err == nil && in.back != nil {
-			err = holdConfig(stagePath)
-		}
 		files.Close()
 		if err != nil {
 			return "", ErrUnavailable
@@ -979,17 +987,7 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 			return "", &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
 		}
 	}
-	err = e.restoreDatabases(ctx, r, stage, stagePath, in.Databases, old, objects, l, in.back != nil)
-	if err == nil && in.back != nil {
-		// What opens the website comes when all the rest is there.
-		out, code, cpErr := e.run(ctx, backupCommand{path: cpPath, args: copyArgs(stagePath+"/"+heldConfig, r.Account.Home+"/"+wordPressConfigFile), env: siteEnv(r), dir: r.Account.Home, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
-		if cpErr != nil || code != 0 {
-			return "", backupFailed("copy", out)
-		}
-		if out, err := e.stagedModes(ctx, stage, r, r.Account.Home); err != nil {
-			return "", &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
-		}
-	}
+	err = e.restoreDatabases(ctx, r, stage, stagePath, in.Databases, old, objects, l)
 	// The website's files hold the old password by now, so its database user
 	// gets it whatever a database's restore ended with: a website without its
 	// triggers works, one that cannot sign in does not.
@@ -1002,12 +1000,9 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 	return found, nil
 }
 
-// heldConfig is where a websiteBack's wp-config.php waits in the staging folder.
-const heldConfig = "wp-config.php"
-
-// stageWebsite leaves only public_html of a staged home, without the folders in
-// keep. The home's owner made every name in it, so nothing here follows a link
-// out of the staged files (os.Root).
+// stageWebsite leaves only public_html of a staged home, without its
+// wp-config.php and the folders in keep. The home's owner made every name in it,
+// so nothing here follows a link out of the staged files (os.Root).
 func stageWebsite(stagePath string, keep []string) error {
 	root, err := os.OpenRoot(filepath.Join(stagePath, "files"))
 	if err != nil {
@@ -1031,26 +1026,18 @@ func stageWebsite(stagePath string, keep []string) error {
 			return ErrUnavailable
 		}
 	}
-	return nil
-}
-
-// holdConfig takes wp-config.php out of the staged files, which groupStaged has
-// given their group.
-func holdConfig(stagePath string) error {
-	root, err := os.OpenRoot(stagePath)
-	if err != nil {
+	if root.Remove(wordPressConfigFile) != nil {
 		return ErrUnavailable
 	}
-	defer root.Close()
-	return root.Rename("files/"+wordPressConfigFile, heldConfig)
+	return nil
 }
 
 // restoreDatabases loads each staged database's tables, then makes the
 // views, triggers, routines and events. Those of one database that fail do
 // not keep the next one's from being made.
-func (e *resticEngine) restoreDatabases(ctx context.Context, r record, stage *os.File, stagePath string, dbs []string, old *oldBackup, objects []stagedObject, l backupLeftover, replace bool) error {
+func (e *resticEngine) restoreDatabases(ctx context.Context, r record, stage *os.File, stagePath string, dbs []string, old *oldBackup, objects []stagedObject, l backupLeftover) error {
 	for _, db := range dbs {
-		if err := e.loadDatabase(ctx, r, stage, stagePath, db, old.name(db), l.Users[db], replace); err != nil {
+		if err := e.importDatabase(ctx, r, stage, stagePath, db, old.name(db), l.Users[db]); err != nil {
 			return err
 		}
 	}
@@ -1107,7 +1094,12 @@ func (e *resticEngine) loadDatabase(ctx context.Context, r record, stage *os.Fil
 	if info, err := dump.Stat(); err != nil || !info.Mode().IsRegular() {
 		return ErrUnavailable
 	}
-	load := io.Reader(dump)
+	return e.loadDump(ctx, r, stage, stagePath, db, user, dump, replace)
+}
+
+// loadDump is the load of an opened dump, as loadDatabase says.
+func (e *resticEngine) loadDump(ctx context.Context, r record, stage *os.File, stagePath, db, user string, dump io.Reader, replace bool) error {
+	load := dump
 	if replace {
 		listed, code, err := e.rootSQL(ctx, databaseContentsSQL(db))
 		if err != nil || code != 0 {

@@ -412,9 +412,18 @@ func ownsCopyDatabase(in WordPressCopyInput, username string, names []string) bo
 	return db && user
 }
 
-// wordPressCopyNeed is what the disk must have free at most: the files, and the
-// database twice, in the copy and as the dump between the two.
-func wordPressCopyNeed(files, database uint64) uint64 { return files + 2*database }
+// wordPressCopyRoom is what must be free in the homes, in MariaDB's folder, in
+// the staging folder and in the broker's own state.
+type wordPressCopyRoom struct{ homes, databases, stage, state uint64 }
+
+// total is what the disk must have free at most: when all of them are on one.
+func (n wordPressCopyRoom) total() uint64 { return n.homes + n.databases + n.stage + n.state }
+
+// wordPressCopyNeed is the room of a copy: the files, and the database twice, in
+// the copy and as the dump between the two.
+func wordPressCopyNeed(files, database uint64) wordPressCopyRoom {
+	return wordPressCopyRoom{homes: files, databases: database, stage: database}
+}
 
 func validWordPressCopyResult(r WordPressCopyResult) bool {
 	return r.Revision != 0 && wpVersionPattern.MatchString(r.Version) && len(r.Replaced) <= 1000 && !slices.ContainsFunc(r.Replaced, func(a WordPressCopyAddress) bool { return !validDomain(a.Name) })

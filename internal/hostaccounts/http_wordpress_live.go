@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// The three routes of putting a test copy live. The account is the live
+// The four routes of putting a test copy live. The account is the live
 // website.
-var wordPressLiveRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/wordpress-live(|/check|/undo)$`)
+var wordPressLiveRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/wordpress-live(|/check|/undo|/progress)$`)
 
 func serveWordPressLive(w http.ResponseWriter, r *http.Request, s *store) {
 	match := wordPressLiveRoutePattern.FindStringSubmatch(r.URL.Path)
@@ -48,12 +48,22 @@ func serveWordPressLive(w http.ResponseWriter, r *http.Request, s *store) {
 		run = func(ctx context.Context, id string) (any, error) {
 			return s.undoWordPressLive(ctx, id, in.Input, in.Actor)
 		}
+	case "/progress":
+		var in struct {
+			Input WordPressLiveStateInput `json:"input"`
+			Actor string                  `json:"actor"`
+		}
+		limit = wordPressCopyAskTimeout
+		err = decodeBody(w, r, &in, []string{"backup", "keep"})
+		run = func(ctx context.Context, id string) (any, error) {
+			return s.wordPressLiveState(ctx, id, in.Input, in.Actor)
+		}
 	default:
 		var in struct {
 			Input WordPressLiveInput `json:"input"`
 			Actor string             `json:"actor"`
 		}
-		limit = WordPressCopyTimeout
+		limit = WordPressLiveTimeout
 		err = decodeBody(w, r, &in, []string{"expected_revision", "source", "source_revision", "files_only", "backup", "reason"})
 		run = func(ctx context.Context, id string) (any, error) {
 			return s.putWordPressLive(ctx, id, in.Input, in.Actor)
@@ -108,18 +118,40 @@ func (c *client) CheckWordPressLive(ctx context.Context, id string, in WordPress
 }
 
 // PutWordPressLive asks the broker to fill the account from in.Source, its test
-// copy. After any error the website can be closed: UndoWordPressLive opens it
-// again, as it was.
+// copy. After an error the website can be closed: UndoWordPressLive opens it
+// again, as it was. After a success that can still be asked for, and no backup or
+// restore begins meanwhile, until WordPressLiveState says to keep it.
 func (c *client) PutWordPressLive(ctx context.Context, id string, in WordPressLiveInput, actor string) (WordPressLiveResult, error) {
 	if !idPattern.MatchString(id) || !validWordPressLive(in, id) || !validText(actor, 120) {
 		return WordPressLiveResult{}, ErrInvalid
 	}
 	var out WordPressLiveResult
-	if err := c.wordPressLive(ctx, WordPressCopyTimeout, "/v1/accounts/"+id+"/wordpress-live", in, actor, &out); err != nil {
+	if err := c.wordPressLive(ctx, WordPressLiveTimeout, "/v1/accounts/"+id+"/wordpress-live", in, actor, &out); err != nil {
 		return WordPressLiveResult{}, err
 	}
-	if !wpVersionPattern.MatchString(out.Version) || len(out.Replaced) > 1000 || slices.ContainsFunc(out.Replaced, func(a WordPressCopyAddress) bool { return !validDomain(a.Name) }) {
+	if !out.valid() {
 		return WordPressLiveResult{}, ErrUnavailable
+	}
+	return out, nil
+}
+
+func (r WordPressLiveResult) valid() bool {
+	return wpVersionPattern.MatchString(r.Version) && len(r.Replaced) <= 1000 && !slices.ContainsFunc(r.Replaced, func(a WordPressCopyAddress) bool { return !validDomain(a.Name) })
+}
+
+// WordPressLiveState asks how far PutWordPressLive came with in.Backup; with
+// in.Keep a copy that is live stays.
+func (c *client) WordPressLiveState(ctx context.Context, id string, in WordPressLiveStateInput, actor string) (WordPressLiveState, error) {
+	if !idPattern.MatchString(id) || !validWordPressLiveState(in) || !validText(actor, 120) {
+		return WordPressLiveState{}, ErrInvalid
+	}
+	var out WordPressLiveState
+	if err := c.wordPressLive(ctx, wordPressCopyAskTimeout, "/v1/accounts/"+id+"/wordpress-live/progress", in, actor, &out); err != nil {
+		return WordPressLiveState{}, err
+	}
+	live := out.State == LiveDone || out.State == LiveKept
+	if !slices.Contains([]string{LiveNone, LiveFilling, LiveDone, LiveKept, LiveUndone}, out.State) || live && (out.Result == nil || !out.Result.valid()) || out.State == LiveUndone && out.Undone == nil {
+		return WordPressLiveState{}, ErrUnavailable
 	}
 	return out, nil
 }

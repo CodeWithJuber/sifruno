@@ -8,6 +8,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,8 +16,9 @@ import (
 // A test copy put live: the live website is filled from its copy. It is
 // CopyWordPress the other way round, with the same steps run as the same two
 // users, over a website that has content. So the live website answers 503
-// while it is filled, and only when a backup the panel has just made is there to
-// go back to; UndoWordPressLive goes back to it (README, PutWordPressLive).
+// while it is filled. The way back is a backup the panel has just made, for its
+// files, and its database as it was once it was closed, so that no order is lost
+// that came in between; UndoWordPressLive goes back (README, PutWordPressLive).
 
 // WordPressLiveCheckInput asks whether Source can be put live over the account.
 // FilesOnly leaves the account's database and uploads alone.
@@ -63,13 +65,46 @@ type WordPressLiveUndoInput struct {
 	Reason           string `json:"reason"`
 }
 
-// WordPressLiveUndoResult: the website is as it was. Restored is false when
-// PutWordPressLive had changed nothing with that backup.
+// WordPressLiveUndoResult: the website is open again, as it was when it was
+// closed. Restored is false when PutWordPressLive had changed nothing with that
+// backup. FilesFrom: files that were added or changed from then on are not there
+// any more. DatabaseFrom: nor is what came into the database from then on, when
+// the website had opened with its copy's content. Nil: nothing of it is lost.
 type WordPressLiveUndoResult struct {
-	Restored bool `json:"restored"`
+	Restored     bool       `json:"restored"`
+	FilesFrom    *time.Time `json:"files_from,omitempty"`
+	DatabaseFrom *time.Time `json:"database_from,omitempty"`
 }
 
-// More reasons of a WordPressCopyError, when a copy is put live. Up to CopyOlder
+// WordPressLiveStateInput asks how far PutWordPressLive came with Backup. Keep
+// says that the filled website is to stay: the way back is taken away, and
+// nothing undoes it any more.
+type WordPressLiveStateInput struct {
+	Backup string `json:"backup"`
+	Keep   bool   `json:"keep"`
+}
+
+// WordPressLiveState is how far it came: LiveNone, or one of the others. Closed:
+// its visitors get 503. Replaced: its files or its database may be the copy's, all
+// or some of them. Result is that of a PutWordPressLive that ended well, and
+// Undone that of an UndoWordPressLive.
+type WordPressLiveState struct {
+	State    string                   `json:"state"`
+	Closed   bool                     `json:"closed"`
+	Replaced bool                     `json:"replaced"`
+	Result   *WordPressLiveResult     `json:"result,omitempty"`
+	Undone   *WordPressLiveUndoResult `json:"undone,omitempty"`
+}
+
+const (
+	LiveNone    = ""        // nothing was changed with that backup
+	LiveFilling = "filling" // not finished, or stopped halfway
+	LiveDone    = "live"    // the copy is live, and can be undone
+	LiveKept    = "kept"    // it is, and stays
+	LiveUndone  = "undone"  // the website is what it was
+)
+
+// More reasons of a WordPressCopyError, when a copy is put live. Up to CopyWait
 // nothing was changed.
 const (
 	CopyBackup  = "backup"  // the backup is not one of the live website's, is too old, or lacks its database
@@ -77,10 +112,11 @@ const (
 	CopyPrefix  = "prefix"  // the two name their tables differently
 	CopyLocked  = "locked"  // the website's own user may not write in one of its folders (Detail: which)
 	CopyOlder   = "older"   // files only: the copy's WordPress is older than the live database
+	CopyWait    = "wait"    // backups and restores held the backup lock for all of wordPressLiveWait
 	CopyClear   = "clear"   // the live website's files could not be taken away
 )
 
-var wordPressLiveReasons = slices.Concat(wordPressCopyReasons, []string{CopyBackup, CopyAddress, CopyPrefix, CopyLocked, CopyOlder, CopyClear})
+var wordPressLiveReasons = slices.Concat(wordPressCopyReasons, []string{CopyBackup, CopyAddress, CopyPrefix, CopyLocked, CopyOlder, CopyWait, CopyClear})
 
 // WordPressLiveService is implemented by the client; the broker serves it from
 // the store.
@@ -88,15 +124,33 @@ type WordPressLiveService interface {
 	CheckWordPressLive(ctx context.Context, id string, in WordPressLiveCheckInput, actor string) (WordPressLiveCheck, error)
 	PutWordPressLive(ctx context.Context, id string, in WordPressLiveInput, actor string) (WordPressLiveResult, error)
 	UndoWordPressLive(ctx context.Context, id string, in WordPressLiveUndoInput, actor string) (WordPressLiveUndoResult, error)
+	WordPressLiveState(ctx context.Context, id string, in WordPressLiveStateInput, actor string) (WordPressLiveState, error)
 }
 
 // wordPressLiveBackupAge is how old the backup may be: the panel makes it just
 // before, and others can wait for the backup storage at the same time.
 const wordPressLiveBackupAge = 24 * time.Hour
 
+const (
+	// wordPressLiveWait is how long PutWordPressLive waits for the backup lock,
+	// while the website is open and nothing is held.
+	wordPressLiveWait = time.Hour
+	// WordPressLiveTimeout bounds PutWordPressLive, that wait included.
+	WordPressLiveTimeout = wordPressLiveWait + WordPressCopyTimeout
+	// wordPressLiveSettle is what a page that was asked for before the website
+	// was closed has to end, before the database is kept.
+	wordPressLiveSettle = 5 * time.Second
+	// wordPressLiveFileWait is how long a run of the file manager may go on
+	// before it holds up a copy that is put live.
+	wordPressLiveFileWait = 5 * time.Second
+	// wordPressLiveFresh is how long after it began an unfinished one has the
+	// backup lock kept for it. The panel has given up by then.
+	wordPressLiveFresh = 8 * time.Hour
+)
+
 // wordPressLiveRecord is the last time a copy was put live over an account, in
 // the backup bucket under wordPressLiveKey. It is written before the website is
-// closed.
+// closed, and again before each thing that going back must know of.
 type wordPressLiveRecord struct {
 	Source    string `json:"source"`
 	Backup    string `json:"backup"`
@@ -104,20 +158,53 @@ type wordPressLiveRecord struct {
 	Database  string `json:"database"`
 	Uploads   string `json:"uploads"`
 	// Own are those of wordPressLiveOwn the live website had.
-	Own    []string  `json:"own"`
+	Own []string `json:"own"`
+	// Taken is when the backup was begun, and Need what public_html took.
+	Taken time.Time `json:"taken"`
+	Need  uint64    `json:"need"`
+	// Shut: its wp-config.php may be one that answers 503. Tables and Files: its
+	// tables, its files may be others than its own. All three are set before the
+	// first of them is touched.
+	Shut   bool `json:"shut"`
+	Tables bool `json:"tables"`
+	Files  bool `json:"files"`
+	// Changed: some of its files are newer than the backup.
+	Changed bool `json:"changed"`
+	// Opened is when it opened with the copy's content; zero before that.
+	Opened time.Time                `json:"opened"`
+	Result *WordPressLiveResult     `json:"result,omitempty"`
+	Undone *WordPressLiveUndoResult `json:"undone,omitempty"`
+	// State is one of WordPressLiveState's.
 	State  string    `json:"state"`
 	Actor  string    `json:"actor"`
 	Reason string    `json:"reason"`
 	At     time.Time `json:"at"`
 }
 
-const (
-	liveFilling = "filling" // not finished, or not known to be
-	liveDone    = "live"
-	liveUndone  = "undone"
-)
+const wordPressLivePrefix = "live:"
 
-func wordPressLiveKey(id string) string { return "live:" + id }
+func wordPressLiveKey(id string) string { return wordPressLivePrefix + id }
+
+// unsettled: going back can still be asked for, soon.
+func (r wordPressLiveRecord) unsettled() bool {
+	return (r.State == LiveFilling || r.State == LiveDone) && time.Since(r.At) < wordPressLiveFresh
+}
+
+// lost is what going back from here cannot bring back.
+func (r wordPressLiveRecord) lost() *WordPressLiveUndoResult {
+	out := &WordPressLiveUndoResult{Restored: true}
+	opened := !r.Opened.IsZero()
+	switch {
+	case r.Files && r.Changed:
+		out.FilesFrom = &r.Taken
+	case r.Files && opened:
+		out.FilesFrom = &r.Opened
+	}
+	if r.Tables && opened {
+		out.DatabaseFrom = &r.Opened
+	}
+	return out
+}
 
 // wordPressLiveKept are the options of the live website that stay its own, as
 // its database has them.
@@ -181,6 +268,49 @@ func wordPressLiveClearArgs(public string, keep []string) [][]string {
 // wordPressLiveLockedArgs finds a folder its own user may not write in.
 func wordPressLiveLockedArgs(public string) []string {
 	return []string{public, "-xdev", "-type", "d", "!", "-writable", "-print", "-quit"}
+}
+
+// wordPressLiveNewerArgs finds a file, other than what changes by itself or
+// stays, that was added or changed since.
+func wordPressLiveNewerArgs(public string, since time.Time, keep []string) []string {
+	args := []string{public, "-xdev", "-mindepth", "1", "!", "-type", "d", "-newerct", "@" + strconv.FormatInt(since.Unix(), 10), "!", "-path", public + "/wp-config.php", "!", "-path", public + "/wp-content/debug.log"}
+	for _, name := range slices.Concat(wordPressLiveStays, []string{"wp-content/cache", "wp-content/litespeed"}, keep) {
+		args = append(args, "!", "-path", public+"/"+name, "!", "-path", public+"/"+name+"/*")
+	}
+	return append(args, "-print", "-quit")
+}
+
+// maxUploadLinks bounds what is read of the links in an uploads folder.
+const maxUploadLinks = 1 << 20
+
+// wordPressLiveLinkArgs finds the links on the way to folder, folder itself
+// among them, and below it, each with where it leads. It goes into no other
+// folder of public_html.
+func wordPressLiveLinkArgs(public, folder string) []string {
+	args := []string{public, "-xdev", "-mindepth", "1", "("}
+	at := ""
+	for _, part := range strings.Split(folder, "/") {
+		at += "/" + part
+		args = append(args, "!", "-path", public+at)
+	}
+	return append(args, "!", "-path", public+"/"+folder+"/*", "-prune", ")", "-o", "-type", "l", "-printf", "%p\\0%l\\0")
+}
+
+// uploadLinkAway is the first of those links that leads out of folder, or to all
+// of it; empty when there is none. What a link leads to is read as text, so one
+// that goes through another link is told by that one.
+func uploadLinkAway(links, folder string) string {
+	names := strings.Split(links, "\x00")
+	for i := 0; i+1 < len(names); i += 2 {
+		at, to := names[i], names[i+1]
+		if !path.IsAbs(to) {
+			to = path.Join(path.Dir(at), to)
+		}
+		if !strings.HasPrefix(path.Clean(to), folder+"/") {
+			return at
+		}
+	}
+	return ""
 }
 
 // wordPressLiveStateArgs reads what the live WordPress keeps, without its plugins
@@ -261,6 +391,10 @@ func (in WordPressLiveInput) check() WordPressLiveCheckInput {
 
 func validWordPressLive(in WordPressLiveInput, id string) bool {
 	return validWordPressLiveCheck(in.check(), id) && snapshotIDPattern.MatchString(in.Backup) && validText(in.Reason, 500)
+}
+
+func validWordPressLiveState(in WordPressLiveStateInput) bool {
+	return snapshotIDPattern.MatchString(in.Backup)
 }
 
 func validWordPressLiveUndo(in WordPressLiveUndoInput) bool {

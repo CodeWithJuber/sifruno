@@ -34,6 +34,8 @@ type liveBench struct {
 	after map[string]any
 	sets  []wordPressLiveKept
 	was   map[string]string
+	// orders is the live website's database now, as a dump of it says it.
+	orders string
 	// breaks, when it answers true, fails that program.
 	breaks func(r record, path string, args []string) bool
 }
@@ -131,8 +133,17 @@ func newLiveBench(t *testing.T) *liveBench {
 			c.uid, c.gid = 0, 0
 			return runBackupCommand(ctx, c)
 		}
+		if c.path == mariadbDumpPath && c.uid == b.live.UID {
+			b.tools.mu.Lock()
+			b.tools.ran = append(b.tools.ran, ranCommand{path: c.path, args: c.args, uid: c.uid})
+			b.tools.mu.Unlock()
+			io.WriteString(c.stdout, b.orders)
+			return nil, 0, nil
+		}
 		return b.tools.run(ctx, c)
 	}
+	b.orders = "CREATE TABLE `wp_posts` (`ID` bigint); -- the live orders\n"
+	b.s.wordPressLiveSettle = time.Millisecond
 	b.tools.realCopy = true
 	b.tools.answers["SELECT IF(TABLE_TYPE"] = "table\t" + hex.EncodeToString([]byte("wp_posts")) + "\nview\t" + hex.EncodeToString([]byte("odd`name")) + "\n"
 	b.s.wordPressCopies.(*siteCopier).cli = b.cli
@@ -213,6 +224,34 @@ func (b *liveBench) closed(t *testing.T) bool {
 	t.Helper()
 	config, err := os.ReadFile(filepath.Join(b.live.PublicHTML, "wp-config.php"))
 	return err == nil && strings.Contains(string(config), "http_response_code( 503 )")
+}
+
+// loads is what was put into the live website's database, in turn.
+func (b *liveBench) loads() []string {
+	b.tools.mu.Lock()
+	defer b.tools.mu.Unlock()
+	var out []string
+	for _, c := range b.tools.ran {
+		if c.path == mariadbPath && c.uid == b.live.UID {
+			out = append(out, c.stdin)
+		}
+	}
+	return out
+}
+
+// wayBack: the live website's database is kept on the server.
+func (b *liveBench) wayBack() bool {
+	return len(b.s.wordPressCopies.WaysBack()) != 0
+}
+
+// state is what the helper says of the last time.
+func (b *liveBench) liveState(t *testing.T, keep bool) WordPressLiveState {
+	t.Helper()
+	got, err := b.s.wordPressLiveState(context.Background(), b.live.ID, WordPressLiveStateInput{Backup: liveBackup, Keep: keep}, "test operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 // idle: nothing of root's is left, and neither website is held.
@@ -309,18 +348,20 @@ func TestPutWordPressLive(t *testing.T) {
 		t.Errorf("options given back: %+v", b.sets)
 	}
 	// Every step is one of the two websites', and only the live one's writes.
-	var loads []string
+	loads := b.loads()
+	var dumps []int
 	for _, c := range b.tools.ran {
 		want := b.live.UID
 		switch {
 		case c.path == mariadbPath && c.uid == 0, c.path == resticPath:
 			continue
-		case c.path == mariadbDumpPath, c.path == tarPath && slices.Contains(c.args, "--create"):
+		case c.path == mariadbDumpPath:
+			dumps = append(dumps, c.uid)
+			continue
+		case c.path == tarPath && slices.Contains(c.args, "--create"):
 			want = b.copied.UID
 		case c.path == duPath, c.path == findPath && !slices.Contains(c.args, "-delete"):
 			continue
-		case c.path == mariadbPath:
-			loads = append(loads, c.stdin)
 		}
 		if c.uid != want {
 			t.Errorf("%s %v runs as %d", c.path, c.args, c.uid)
@@ -334,14 +375,27 @@ func TestPutWordPressLive(t *testing.T) {
 	if want := "SET FOREIGN_KEY_CHECKS=0;\nDROP TABLE IF EXISTS `wp_posts`;\nDROP VIEW IF EXISTS `odd``name`;\nSET FOREIGN_KEY_CHECKS=1;\n" + b.tools.dump; len(loads) != 1 || loads[0] != want {
 		t.Errorf("loaded: %q", loads)
 	}
+	// The live database is kept first, and then the copy's is read.
+	if !slices.Equal(dumps, []int{b.live.UID, b.copied.UID}) {
+		t.Errorf("dumps of %v", dumps)
+	}
 	b.idle(t)
+	if state := b.liveState(t, false); state.State != LiveDone || state.Closed || !state.Replaced || state.Result == nil || state.Result.Version != "6.9.2" {
+		t.Errorf("state: %+v", state)
+	}
 
 	// The way back right after, as after a failed look at the home page.
 	undone, err := b.s.undoWordPressLive(ctx, b.live.ID, b.undoInput(), "test operator")
-	if err != nil || !undone.Restored {
+	if err != nil || !undone.Restored || undone.DatabaseFrom == nil || undone.FilesFrom == nil || time.Since(*undone.DatabaseFrom) > time.Minute {
 		t.Fatalf("undo: %+v %v", undone, err)
 	}
 	b.wantTree(t, b.was)
+	if loads = b.loads(); len(loads) != 2 || !strings.HasSuffix(loads[1], b.orders) || !strings.Contains(loads[1], "DROP TABLE IF EXISTS `wp_posts`") {
+		t.Errorf("going back loaded %q", loads[1:])
+	}
+	if b.wayBack() {
+		t.Error("the kept database stays on the server")
+	}
 	// Only public_html went back, not the rest of the home.
 	if _, err := os.Lstat(filepath.Join(b.live.Home, "notes.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a file of the home came back: %v", err)
@@ -349,8 +403,11 @@ func TestPutWordPressLive(t *testing.T) {
 	b.idle(t)
 	// A second one has nothing to do.
 	ran := len(b.tools.ran)
-	if undone, err = b.s.undoWordPressLive(ctx, b.live.ID, b.undoInput(), "test operator"); err != nil || !undone.Restored || len(b.tools.ran) != ran {
+	if undone, err = b.s.undoWordPressLive(ctx, b.live.ID, b.undoInput(), "test operator"); err != nil || !undone.Restored || undone.DatabaseFrom == nil || len(b.tools.ran) != ran {
 		t.Errorf("a second undo: %+v %v", undone, err)
+	}
+	if state := b.liveState(t, false); state.State != LiveUndone || state.Replaced || state.Undone == nil {
+		t.Errorf("state: %+v", state)
 	}
 }
 
@@ -516,7 +573,6 @@ func TestPutWordPressLiveStopsAndGoesBack(t *testing.T) {
 		change func(b *liveBench)
 		want   string
 	}{
-		"the dump":             {func(b *liveBench) { b.tools.failSQL = "CREATE USER" }, CopyDump},
 		"the load":             {func(b *liveBench) { b.tools.failLoad = true }, CopyLoad},
 		"taking files away":    {step(findPath, "-delete"), CopyClear},
 		"reading the files":    {step(tarPath, "--create"), CopyFiles},
@@ -545,12 +601,19 @@ func TestPutWordPressLiveStopsAndGoesBack(t *testing.T) {
 				t.Errorf("going back without its database: %v, closed %v", err, b.closed(t))
 			}
 			b.idle(t)
+			if state := b.liveState(t, true); state.State != LiveFilling || !state.Closed {
+				t.Errorf("state: %+v", state)
+			}
 			b.tools.failLoad = false
 			if undone, err := b.s.undoWordPressLive(ctx, b.live.ID, b.undoInput(), "test operator"); err != nil || !undone.Restored {
 				t.Fatalf("going back: %+v %v", undone, err)
 			}
 			b.wantTree(t, b.was)
 			b.idle(t)
+			// Every order is there: the last load is the dump of after the closing.
+			if loads := b.loads(); !strings.HasSuffix(loads[len(loads)-1], b.orders) {
+				t.Errorf("loaded %q", loads[len(loads)-1])
+			}
 		})
 	}
 }
@@ -620,10 +683,10 @@ func TestStageWebsiteFollowsNoLink(t *testing.T) {
 	if err := stageWebsite(stage, []string{"wp-content/uploads"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := tree(t, stage+"/files"); len(got) != 1 {
+	// Its wp-config.php would open the website.
+	if got := tree(t, stage+"/files"); len(got) != 0 {
 		t.Errorf("staged: %v", got)
 	}
-	os.Remove(stage + "/files/public_html/wp-config.php")
 	if err := os.Symlink(outside+"/wp-config.php", stage+"/files/public_html/wp-config.php"); err != nil {
 		t.Fatal(err)
 	}

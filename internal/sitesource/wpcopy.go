@@ -62,6 +62,12 @@ const wpFilling = `if ( ! defined( 'WP_CLI' ) ) {
 // backup of the website is put back.
 var WPConfigFilling = []byte("<?php\n" + wpFilling + "exit;\n")
 
+// WPConfigIsFilling: every visitor of a website with this wp-config.php gets
+// that 503.
+func WPConfigIsFilling(data []byte) bool {
+	return bytes.Contains(data, []byte(wpFilling))
+}
+
 // CloseWPConfig is a website's own wp-config.php that answers every visitor 503
 // before WordPress loads, and changes nothing else. WP-CLI gets past it.
 func CloseWPConfig(data []byte) ([]byte, error) {

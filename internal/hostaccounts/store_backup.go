@@ -212,6 +212,7 @@ func (s *store) cleanBackupLeftovers(ctx context.Context) error {
 			kept = append(kept, l)
 		}
 	}
+	s.sweepWordPressLive()
 	if len(kept) == len(items) {
 		return nil
 	}
@@ -229,7 +230,7 @@ func (s *store) cleanBackupLeftoversAtStart(ctx context.Context) error {
 		return nil
 	}
 	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	defer s.keepBackupLockAtStart()
 	// A broker stopped mid-dump leaves up to the dump cap per database in its
 	// state, which otherwise stays until that account's next backup.
 	dumpsErr := s.backup.SweepDumps()
@@ -696,35 +697,51 @@ func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old
 	}
 	defer s.endInstall(id)
 	in.Databases = dbs
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	// A website that stopped halfway on its way to its test copy's content has
+	// the lock kept for it: this is a way back too.
+	release, err := s.lockBackupFor(context.WithoutCancel(ctx), id)
+	if err != nil {
+		return nil, "", err
+	}
+	defer release()
+	config, err := s.restoreLocked(ctx, r, names, in, old)
+	if err != nil {
+		return nil, "", err
+	}
+	s.restoredWordPressLive(id, in.Files, dbs)
+	return dbs, config, nil
+}
+
+// restoreLocked is the restore of an account that beginRestore holds, with
+// backupMu taken. in.Databases are the full names.
+func (s *store) restoreLocked(ctx context.Context, r record, names []string, in RestoreInput, old *oldBackup) (string, error) {
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	if err = s.cleanBackupLeftovers(work); err != nil {
-		return nil, "", err
+		return "", err
 	}
 	op, err := randomID()
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	l := backupLeftover{Op: op, Users: map[string]string{}}
-	for _, db := range dbs {
+	for _, db := range in.Databases {
 		if l.Users[db], err = restoreUserName(); err != nil {
-			return nil, "", err
+			return "", err
 		}
 	}
-	if len(dbs) > 0 {
+	if len(in.Databases) > 0 {
 		if l.secret, err = randomID(); err != nil {
-			return nil, "", err
+			return "", err
 		}
 		l.SignIn = nativePasswordHash(l.secret)
 	}
 	if err = s.recordLeftover(l); err != nil {
-		return nil, "", err
+		return "", err
 	}
 	defer s.finishLeftover(l)
 	stop, start := s.appAside(ctx, r)
@@ -734,7 +751,7 @@ func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old
 	s.emptySiteCache(ctx, "restore", r)
 	start()
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	// The copy into the home gives it the staged folder's mode and, with
 	// it, that folder's ACL, which has no entry for the web server: a live
@@ -743,10 +760,10 @@ func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old
 	if in.Files && r.Web.enabled() {
 		if err = s.native.GrantWebAccess(work, r); err != nil {
 			logFailure("restore", r.Account.ID, "grant web access", err)
-			return nil, "", &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."}
+			return "", &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."}
 		}
 	}
-	return dbs, config, nil
+	return config, nil
 }
 
 // beginRestore checks the account under the broker lock, answers it with

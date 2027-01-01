@@ -245,6 +245,9 @@ func TestCloseWPConfig(t *testing.T) {
 			t.Errorf("%s: closed", name)
 		}
 	}
+	if !WPConfigIsFilling(closed) || !WPConfigIsFilling(WPConfigFilling) || WPConfigIsFilling([]byte(shopConfig)) {
+		t.Error("a closed website is not told from an open one")
+	}
 	if !strings.Contains(string(WPConfigFilling), "503") || strings.Contains(string(WPConfigFilling), "DB_") {
 		t.Errorf("the one that stands in: %s", WPConfigFilling)
 	}

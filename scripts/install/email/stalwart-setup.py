@@ -2,11 +2,11 @@
 """Sets up and checks Sifruno's mail server, Stalwart, for install.sh --email.
 
   setup   Brings Stalwart's settings to the ones below and makes the
-          broker's API key. install.sh runs it as root, with the service
+          broker's two API keys. install.sh runs it as root, with the service
           stopped, inside a network namespace of its own (unshare --net).
   check   Asks the running service, as the broker does, whether its
-          management port takes the saved key and refuses a caller without
-          the client certificate.
+          management port takes the saved keys and refuses a caller without
+          the client certificate, and whether Exchange is off.
 
 Stalwart keeps its settings in its database, and only an administrator may
 change them. Its one way in without an administrator account is the recovery
@@ -71,12 +71,69 @@ BROKER_PERMISSIONS = (
     + ["sysActionCreate", "actionReloadTlsCertificates"]
 )
 
+# The second account, for one thing: a mailbox's automatic reply, its lists of
+# senders and its mail rules (internal/hostaccounts/mailsettings_linux.go).
+# Stalwart lets an account change these of another one only when it may
+# impersonate it. That right is not in the role above, and no other right of
+# that role is here.
+#
+# Needs human review. These are all its rights, and not User's. Each stands
+# with the line of Stalwart 1.4.0's source that asks for it (crates/...).
+#
+# What the key can do with them, from this server and with the broker's client
+# certificate only:
+#   - read and change every mailbox's reply, senders and rules. A rule can
+#     throw mail away, move it, or answer it. It cannot pass mail on: that
+#     asks for a right to Sieve scripts too, which is left out on purpose.
+#   - put a file for upload into any account (http/src/request.rs:289), and
+#     fetch a stored one whose full id it knows (jmap/src/blob/download.rs:334);
+#     no method here tells it the id of a message.
+#   - read a mailbox's name and addresses from its WebDAV principal
+#     (dav/src/common/propfind/request.rs:69), which asks for no right.
+# It cannot list or read mail or folders, send, sign in to IMAP, POP3, SMTP or
+# ManageSieve, or see or change accounts, roles, keys, domains or settings:
+# each of those asks for a right that is not here.
+#
+# WHAT THIS KEY COULD DO IF EXCHANGE WERE ON: everything a mailbox's owner
+# can, in every mailbox. Exchange's impersonation asks for "impersonate" alone
+# and then works with the mailbox's own rights
+# (exchange/src/ews/impersonation.rs:65 and 83). No right left out of this
+# role stops that. Stalwart has Exchange off unless it is turned on, and
+# keep_exchange_off() below keeps it so. Do not turn it on while this role
+# exists.
+SETTINGS_ACCOUNT = "sifruno-settings"
+SETTINGS_ROLE = "Sifruno mailbox settings"
+SETTINGS_KEY_DESCRIPTION = "sifruno mailbox settings"
+SETTINGS_PERMISSIONS = (
+    "authenticate",                # common/src/auth/authentication.rs:76
+    "impersonate",                 # common/src/auth/access_token.rs:656, for jmap/src/api/access.rs:105 and 108
+    "jmapVacationResponseGet",     # jmap/src/api/auth.rs:65
+    "jmapVacationResponseUpdate",  # jmap/src/api/auth.rs:133
+    "sysSafeSenderGet",            # registry/src/schema/properties_impl.rs:8436
+    "sysSafeSenderCreate",         # registry/src/schema/properties_impl.rs:8742
+    "sysSafeSenderDestroy",        # registry/src/schema/properties_impl.rs:9136
+    "sysBlockedSenderGet",         # registry/src/schema/properties_impl.rs:8330
+    "sysBlockedSenderCreate",      # registry/src/schema/properties_impl.rs:8636
+    "sysBlockedSenderDestroy",     # registry/src/schema/properties_impl.rs:9030
+    "sysMailRuleGet",              # registry/src/schema/properties_impl.rs:8379
+    "sysMailRuleCreate",           # registry/src/schema/properties_impl.rs:8685
+    "sysMailRuleDestroy",          # registry/src/schema/properties_impl.rs:9079
+)
+
 
 class SetupError(Exception):
     pass
 
 
 class KeyRefused(SetupError):
+    pass
+
+
+class Forbidden(SetupError):
+    pass
+
+
+class ExchangeOn(SetupError):
     pass
 
 
@@ -194,7 +251,10 @@ class Jmap:
             raise SetupError("Stalwart answered HTTP %d to %s" % (answer.status, method))
         responses = json.loads(body).get("methodResponses") or []
         if len(responses) != 1 or responses[0][0] != "x:" + method:
-            raise SetupError("Stalwart refused %s: %s" % (method, json.dumps(responses)[:600]))
+            kind = SetupError
+            if len(responses) == 1 and responses[0][0] == "error" and responses[0][1].get("type") == "forbidden":
+                kind = Forbidden
+            raise kind("Stalwart refused %s: %s" % (method, json.dumps(responses)[:600]))
         result = responses[0][1]
         for refused in ("notCreated", "notUpdated", "notDestroyed"):
             if result.get(refused):
@@ -348,6 +408,61 @@ def own_limits(jmap, own_ips):
                                if a.get("reason") == OWN_ADDRESS and a.get("address") not in own_ips])
 
 
+def keep_exchange_off(jmap):
+    """Stalwart can speak Exchange's protocols (EWS, ActiveSync, MAPI). Nothing
+    here uses them, and while they are on, the key for the mailboxes' settings
+    opens every mailbox (SETTINGS_PERMISSIONS says how). So they are written
+    off in every run, also where nobody has set anything, and read back."""
+    jmap.update("Exchange", "singleton", {"enable": False})
+    if jmap.one("Exchange").get("enable") is not False:
+        raise SetupError("Stalwart did not turn Exchange off. While it is on, one of the broker's keys "
+                         "could open every mailbox")
+
+
+def service_account(jmap, domain, name, role, key_description, key_file, new_key):
+    """An account only the broker uses: its role, the account with that role
+    and nothing else, no password, and one API key from this server only. A
+    run that was cut off anywhere in it is finished by the next. Answers
+    whether it made a key."""
+    found = [r for r in jmap.all("Role") if r.get("description") == role["description"]]
+    if found:
+        role_id = found[0]["id"]
+        have = found[0].get("enabledPermissions") or {}
+        added = sorted(p for p in role["enabledPermissions"] if not have.get(p))
+        if bring(jmap, "Role", found[0], role) and added:
+            print("The broker's role in the mail server got: " + ", ".join(added))
+    else:
+        role_id = jmap.create("Role", role)["id"]
+
+    account = {
+        "roles": {"@type": "Custom", "roleIds": {role_id: True}},
+        "permissions": {"@type": "Inherit"},
+    }
+    idents = jmap.call("Account/query", {"filter": {"domainId": domain}}).get("ids") or []
+    found = [a for a in (jmap.call("Account/get", {"ids": idents}).get("list") or [] if idents else [])
+             if a.get("name") == name]
+    if found:
+        account_id = found[0]["id"]
+        bring(jmap, "Account", found[0], account)
+    else:
+        account_id = jmap.create("Account", dict(
+            account, name=name, domainId=domain, credentials={}, **{"@type": "User"}))["id"]
+
+    keys = [k["id"] for k in jmap.all("ApiKey", accountId=account_id)]
+    if not new_key and keys and os.path.exists(key_file):
+        return False
+    made = jmap.create("ApiKey", {
+        "description": key_description,
+        "permissions": {"@type": "Inherit"},
+        "allowedIps": {"127.0.0.1": True},
+    }, accountId=account_id)
+    if not made.get("secret"):
+        raise SetupError("Stalwart gave no API key")
+    write_secret(key_file, made["secret"] + "\n")
+    jmap.destroy("ApiKey", keys, accountId=account_id)
+    return True
+
+
 def converge(jmap, options):
     """One round. Answers what is still missing: things Stalwart makes at a
     normal start."""
@@ -355,6 +470,7 @@ def converge(jmap, options):
 
     for kind, want in singletons(options).items():
         bring(jmap, kind, jmap.one(kind), want)
+    keep_exchange_off(jmap)
     own_limits(jmap, options.own_ips)
     shares(jmap)
 
@@ -480,49 +596,21 @@ def converge(jmap, options):
     users = jmap.one("Authentication").get("defaultUserRoleIds") if jmap.all("Role") else None
     if not users:
         return missing + ["the built-in roles"]
-    role = {
-        "description": ROLE,
-        "roleIds": users,
-        "enabledPermissions": {p: True for p in BROKER_PERMISSIONS},
-        "disabledPermissions": {},
-    }
-    found = [r for r in jmap.all("Role") if r.get("description") == ROLE]
-    if found:
-        role_id = found[0]["id"]
-        have = found[0].get("enabledPermissions") or {}
-        added = sorted(p for p in BROKER_PERMISSIONS if not have.get(p))
-        if bring(jmap, "Role", found[0], role) and added:
-            print("The broker's role in the mail server got: " + ", ".join(added))
-    else:
-        role_id = jmap.create("Role", role)["id"]
-
-    account = {
-        "roles": {"@type": "Custom", "roleIds": {role_id: True}},
-        "permissions": {"@type": "Inherit"},
-    }
-    idents = jmap.call("Account/query", {"filter": {"domainId": domain}}).get("ids") or []
-    found = [a for a in (jmap.call("Account/get", {"ids": idents}).get("list") or [] if idents else [])
-             if a.get("name") == ACCOUNT]
-    if found:
-        account_id = found[0]["id"]
-        bring(jmap, "Account", found[0], account)
-    else:
-        account_id = jmap.create("Account", dict(
-            account, name=ACCOUNT, domainId=domain, credentials={}, **{"@type": "User"}))["id"]
-
-    keys = [k["id"] for k in jmap.all("ApiKey", accountId=account_id)]
-    if options.new_key or not keys or not os.path.exists(options.key_file):
-        made = jmap.create("ApiKey", {
-            "description": KEY_DESCRIPTION,
-            "permissions": {"@type": "Inherit"},
-            "allowedIps": {"127.0.0.1": True},
-        }, accountId=account_id)
-        if not made.get("secret"):
-            raise SetupError("Stalwart gave no API key")
-        write_secret(options.key_file, made["secret"] + "\n")
-        options.new_key = False
-        jmap.destroy("ApiKey", keys, accountId=account_id)
-        print("API key made for the broker: %s (root, 0600)" % options.key_file)
+    # Every new key is made in the same round.
+    for name, role, rights, roles, description, key_file, purpose in (
+        (ACCOUNT, ROLE, BROKER_PERMISSIONS, users, KEY_DESCRIPTION, options.key_file, ""),
+        (SETTINGS_ACCOUNT, SETTINGS_ROLE, SETTINGS_PERMISSIONS, {}, SETTINGS_KEY_DESCRIPTION, options.settings_key_file,
+         ", for the mailboxes' automatic replies and spam"),
+    ):
+        want = {
+            "description": role,
+            "roleIds": roles,
+            "enabledPermissions": {p: True for p in rights},
+            "disabledPermissions": {},
+        }
+        if service_account(jmap, domain, name, want, description, key_file, options.new_key):
+            print("API key made for the broker%s: %s (root, 0600)" % (purpose, key_file))
+    options.new_key = False
     return missing
 
 
@@ -661,10 +749,34 @@ def check(options):
     if status is not None:
         raise SetupError("The management port answered a caller without the client certificate (HTTP %d)" % status)
 
-    with open(os.path.join(options.mail_dir, "api.key"), encoding="ascii") as key:
-        jmap = Jmap(connect, "Bearer " + key.read().strip())
-    if not any(d.get("name") == PANEL_DOMAIN for d in jmap.all("Domain")):
+    def caller(name):
+        with open(os.path.join(options.mail_dir, name), encoding="ascii") as key:
+            return Jmap(connect, "Bearer " + key.read().strip())
+
+    if not any(d.get("name") == PANEL_DOMAIN for d in caller("api.key").all("Domain")):
         raise SetupError("The API key works, but Stalwart does not list the domain %s" % PANEL_DOMAIN)
+
+    # The second key does its own job, here on its own account, and none of
+    # the first one's.
+    settings = caller("settings.key")
+    settings.all("SafeSender")
+    for kind in ("Domain", "Account", "Role"):
+        try:
+            settings.all(kind)
+        except Forbidden:
+            continue
+        raise SetupError("The API key for the mailboxes' settings can also read x:%s" % kind)
+
+    # Asked without a key, as a stranger: a server that speaks Exchange wants
+    # a sign-in here, and one that does not has no such page.
+    connection = connect()
+    try:
+        connection.request("POST", "/EWS/Exchange.asmx", "", {"Content-Type": "text/xml"})
+        status = connection.getresponse().status
+    finally:
+        connection.close()
+    if status != 404:
+        raise ExchangeOn("Exchange is on in the mail server (HTTP %d): one of the broker's keys could open every mailbox" % status)
 
 
 def addresses(text):
@@ -677,7 +789,7 @@ def main():
     parser = argparse.ArgumentParser(description="Sets up and checks Stalwart for Sifruno's install.sh")
     commands = parser.add_subparsers(dest="command", required=True)
     one = commands.add_parser("setup")
-    for name in ("binary", "config", "user", "tls", "mail-host", "rules", "backups", "key-file"):
+    for name in ("binary", "config", "user", "tls", "mail-host", "rules", "backups", "key-file", "settings-key-file"):
         one.add_argument("--" + name, required=True)
     one.add_argument("--own-ips", type=addresses, default=[])
     one.add_argument("--new-key", action="store_true")
@@ -690,6 +802,9 @@ def main():
     except KeyRefused as error:
         print(error, file=sys.stderr)
         return 3
+    except ExchangeOn as error:
+        print(error, file=sys.stderr)
+        return 4
     except (SetupError, OSError, http.client.HTTPException, ValueError, subprocess.SubprocessError) as error:
         print("%s: %s" % (type(error).__name__, error) if not isinstance(error, SetupError) else error, file=sys.stderr)
         return 1

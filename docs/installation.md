@@ -293,7 +293,8 @@ The installer warns when the first two are not in place, and goes on. It refuses
 | Mail, accounts and settings | `/var/lib/stalwart` (the user's, 0700) |
 | Settings files | `/etc/stalwart` (root's; the `stalwart` user reads them) |
 | The mail host's certificate and key | `/etc/stalwart/tls/mail.pem`, self-signed at first. The panel replaces it with one from Let's Encrypt when `--acme-email` is given and the mail host's name leads here. The installer keeps the file as long as it covers the mail host |
-| The broker's client certificate and API key | `/etc/sifruno/mail` (root's, 0700). The key can manage domains, mailboxes, forwarders and DKIM signatures and reload certificates; it cannot change the server's settings |
+| The broker's client certificate and API keys | `/etc/sifruno/mail` (root's, 0700). `api.key` can manage domains, mailboxes, forwarders and DKIM signatures and reload certificates; it cannot change the server's settings. `settings.key` is for the mailboxes' automatic replies and spam only; it cannot read or send mail, or change a mailbox's password ([what it can and cannot do](architecture.md#the-two-keys-for-the-mail-server)) |
+| Exchange | Off, and it has to stay off. Stalwart can speak Microsoft Exchange's protocols; with them on, `settings.key` would open every mailbox. The installer turns them off in each run that sets the mail server up, and every run checks that they are off |
 | Memory | Around 180 MB when idle. The service is held to 40% of the server's memory and ended at 50% |
 
 **What leaves the server.** For each incoming message the spam filter asks public block lists on the internet about the sender's address and the links in it. The filter's rules come with the release's pinned download and change with a Sifruno update, not by themselves; four lists that Stalwart would fetch from other sites are off. Reports about DMARC, TLS, SPF and DKIM are not sent.
@@ -868,11 +869,11 @@ The installer prints these steps with the real backup names at the end of every 
    systemctl daemon-reload
    rm -f /usr/local/lib/sifruno/stalwart /usr/local/lib/sifruno/stalwart.previous* /usr/local/lib/sifruno/stalwart-backups
    rm -rf /etc/stalwart
-   rm -f /etc/sifruno/mail/api.key
+   rm -f /etc/sifruno/mail/api.key /etc/sifruno/mail/settings.key
    semanage fcontext -d "/usr/local/lib/sifruno/stalwart(-backups)?"
    ```
 
-   Then run the installer again without `--email`. Remove the API key, or the broker keeps waiting for a mail server that is gone and refuses to delete an account that had email. Leave the folder `/etc/sifruno/mail` itself: by it a later run with `--email` knows the mail as its own and takes it up again, with a new API key and a self-signed certificate; domains, mailboxes and messages are as they were. Without the folder that run refuses, as it would for somebody else's mail server. Remove the folder only together with `/var/lib/stalwart`, once you do not need the mail.
+   Then run the installer again without `--email`. Remove the API keys, or the broker keeps waiting for a mail server that is gone and refuses to delete an account that had email. Leave the folder `/etc/sifruno/mail` itself: by it a later run with `--email` knows the mail as its own and takes it up again, with new API keys and a self-signed certificate; domains, mailboxes and messages are as they were. Without the folder that run refuses, as it would for somebody else's mail server. Remove the folder only together with `/var/lib/stalwart`, once you do not need the mail.
 
 8. Webmail goes with email, because its certificate is the mail server's. First take the line `include /usr/local/lsws/conf/sifruno-webmail.conf` out of `/usr/local/lsws/conf/httpd_config.conf` if it is still there. If Sifruno stays and only email goes, do that before step 7 runs the installer again, and then run `systemctl restart sifruno-broker`, so that the web server's config no longer names webmail. The address books stay in `/var/lib/sifruno-webmail`:
 

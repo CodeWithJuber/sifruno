@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -27,7 +28,7 @@ type planThing struct {
 var (
 	planMailboxes = planThing{"mailboxes", "mailbox", func(c plans.Counts) int { return c.Mailboxes }}
 	planDatabases = planThing{"databases", "database", func(c plans.Counts) int { return c.Databases }}
-	planDomains   = planThing{"domains beside its main one", "domain beside its main one", func(c plans.Counts) int { return c.Domains }}
+	planDomains   = planThing{"extra domains", "extra domain", func(c plans.Counts) int { return c.Domains }}
 )
 
 func (t planThing) count(n int) string {
@@ -60,6 +61,17 @@ func planRoom(ctx context.Context, o Options, account hostaccounts.Account, thin
 		return err
 	}
 	return huma.Error409Conflict(fmt.Sprintf("This website's plan allows %s, and it has %d, so nothing was added. Remove one you do not need, or ask your host for a larger plan.", thing.count(most), n), errors.New("plan: no room for another "+thing.one))
+}
+
+// extraDomains counts the domains a website has beside its main one. A name
+// with and without "www." is one domain, as it is for the web server.
+func extraDomains(main string, aliases []string) int {
+	names := map[string]bool{}
+	for _, alias := range aliases {
+		names[strings.TrimPrefix(alias, "www.")] = true
+	}
+	delete(names, strings.TrimPrefix(main, "www."))
+	return len(names)
 }
 
 // oneByOne keeps a count and the addition made on it together: two additions

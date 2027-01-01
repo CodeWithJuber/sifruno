@@ -103,7 +103,7 @@ func TestPlanCountsStopACustomerAndNobodyElse(t *testing.T) {
 	words := map[string]string{
 		"mailbox":  full("1 mailbox, and it has 1"),
 		"database": full("1 database, and it has 1"),
-		"domain":   full("1 domain beside its main one, and it has 1"),
+		"domain":   full("1 extra domain, and it has 1"),
 	}
 	c.plan(t, 1, 1, 1)
 	if code, said := c.add("domain", "first", c.customer, c.customerCSRF); code != 200 {
@@ -116,6 +116,10 @@ func TestPlanCountsStopACustomerAndNobodyElse(t *testing.T) {
 	}
 	if len(c.db.databases) != 1 || strings.Contains(fmt.Sprint(c.broker.asked), "create") {
 		t.Errorf("a refused addition reached the server: %v, %v", c.db.calls, c.broker.asked)
+	}
+	// The same domain with "www." is no second one.
+	if code, said := c.add("domain", "www.first", c.customer, c.customerCSRF); code != 200 {
+		t.Errorf("www of a domain it has: %d %s", code, said)
 	}
 	// An admin is not held to them, and the customer then sees what there is.
 	for thing := range words {
@@ -144,6 +148,24 @@ func TestPlanCountsStopACustomerAndNobodyElse(t *testing.T) {
 		c.broker.change(c.site.AccountID, func(a *hostaccounts.Account) { a.Plan = plan })
 		if code, said := c.add("database", fmt.Sprintf("none%d", len(plan)), c.customer, c.customerCSRF); code != 201 {
 			t.Errorf("on %q: %d %s", plan, code, said)
+		}
+	}
+}
+
+func TestExtraDomains(t *testing.T) {
+	for _, c := range []struct {
+		main    string
+		aliases []string
+		want    int
+	}{
+		{"example.com", nil, 0},
+		{"example.com", []string{"www.example.com"}, 0},
+		{"www.example.com", []string{"example.com"}, 0},
+		{"example.com", []string{"www.example.com", "shop.example.com", "example.net", "www.example.net"}, 2},
+		{"example.com", []string{"www.example.org"}, 1},
+	} {
+		if got := extraDomains(c.main, c.aliases); got != c.want {
+			t.Errorf("%s with %v: %d, want %d", c.main, c.aliases, got, c.want)
 		}
 	}
 }

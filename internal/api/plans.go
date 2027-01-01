@@ -170,7 +170,7 @@ const (
 	planNoLimits     = "The Panel helper did not report this website's limits, so its plan cannot be changed. Nothing changed. Update and restart the Panel helper, then try again."
 )
 
-var planLabels = map[string]string{"name": "The plan's name", "disk_mib": "Disk", "processes": "Processes", "memory_mib": "Memory", "cpu_percent": "CPU", "io_mib_per_second": "Disk speed", "iops": "Disk operations", "tools_off": "The list of tools left out", "max_mailboxes": "The number of mailboxes", "max_databases": "The number of databases", "max_domains": "The number of more domains"}
+var planLabels = map[string]string{"name": "The plan's name", "disk_mib": "Disk", "processes": "Processes", "memory_mib": "Memory", "cpu_percent": "CPU", "io_mib_per_second": "Disk speed", "iops": "Disk operations", "tools_off": "The list of tools left out", "max_mailboxes": "The number of mailboxes", "max_databases": "The number of databases", "max_domains": "The number of extra domains"}
 
 func readPlans(o Options) (plans.Saved, error) {
 	if o.Plans == nil {

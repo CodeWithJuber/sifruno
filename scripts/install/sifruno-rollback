@@ -10,6 +10,10 @@ readonly RB_FILES=("$RB_BIN" "$RB_UI"
   "/etc/systemd/system/$RB_PANEL" "/etc/systemd/system/$RB_BROKER" "$RB_OPTIONS")
 readonly RB_STATE=(/var/lib/sifpanel/state /var/lib/sifruno-broker)
 readonly RB_PATTERN='^[0-9]{8}-[0-9]{6}-[0-9]{9}$'
+# Malware scanning keeps what a scan moved away in this folder. A broker
+# from before malware scanning does not know it, and will not start while
+# something that is no account's home is in /home.
+readonly RB_QUARANTINE=/home/.sifruno-quarantine
 
 rb_fail() {
   printf 'sifruno-rollback: %s\n  Why: %s\n  What to do: %s\n' "$@" >&2
@@ -288,6 +292,16 @@ rb_restore() (
   echo "Restored ${selected##*/}. Both services are active and the panel answers on http://127.0.0.1:8080/."
 )
 
+# rb_quarantine refuses, before anything stops, a kept release whose broker
+# would not start beside the quarantine folder.
+rb_quarantine() {
+  if [[ ! -e $RB_QUARANTINE && ! -L $RB_QUARANTINE ]]; then return 0; fi
+  if /usr/bin/grep -aqF .sifruno-quarantine "$selected/bin/hostbroker"; then return 0; fi
+  rb_fail "That release cannot start on this server, so nothing changed." \
+    "It is from before malware scanning, and its Panel helper will not start beside $RB_QUARANTINE, the folder where scans keep the files they moved away." \
+    "Move that folder out of /home (as root: mv $RB_QUARANTINE /root/), retry, and move it back before updating to a release with malware scanning again."
+}
+
 rb_main() {
   local dry=no state=no selected path paths=("${RB_FILES[@]}")
   if [[ $EUID -ne 0 ]]; then rb_fail "Permission denied." "Recovery copies are private." "Run as root."; fi
@@ -309,6 +323,7 @@ rb_main() {
       rb_fail "Incomplete release." "Missing or invalid $path." "Choose another kept release."
     fi
   done
+  rb_quarantine
   if [[ $state == yes ]]; then rb_state --check-state "$selected/sifruno-broker"; fi
   echo "Keep this release, stop Sifruno, restore programs, UI, units and options from $selected, then start and check both services."
   if [[ $state == yes ]]; then

@@ -1,9 +1,12 @@
 // Package plans keeps the host's named plans: the disk, process, memory,
 // CPU and disk-speed limits a website can be given under one name, such as
-// "Starter". The panel keeps them in one private JSON file; the root broker
-// has no part in it. A website is on a plan when its hosting account's Plan
-// text names it; the limits are copied onto the account when an admin puts
-// it on the plan, so changing a plan changes no website by itself.
+// "Starter", and the tools of the panel its customers can use. The panel
+// keeps them in one private JSON file; the root broker has no part in it. A
+// website is on a plan when its hosting account's Plan text names it. The
+// limits are copied onto the account when an admin puts it on the plan, so
+// changing a plan's limits changes no website by itself. The tools are read
+// from the plan on each request, so changing those reaches every website on
+// it at once.
 package plans
 
 import (
@@ -70,11 +73,33 @@ type Limits struct {
 	IOPS           int `json:"iops"`
 }
 
+// The tools of a website's panel a plan can be without. They are about what
+// a customer's login may do in the panel: what a customer already set up (a
+// scheduled job, a mailbox, a key for SFTP) keeps working.
+const (
+	ToolFiles     = "files" // the file manager and the keys for SFTP
+	ToolGit       = "git"
+	ToolBackups   = "backups"   // restoring and downloading; the host's backups go on
+	ToolDomains   = "domains"   // more domains, and redirects
+	ToolDNS       = "dns"       // changing the records of its zone
+	ToolEmail     = "email"     // mailboxes and forwarders
+	ToolDatabases = "databases" // phpMyAdmin included
+	ToolCron      = "cron"
+	ToolLogs      = "logs"
+)
+
+// Tools are all of them, in the order the panel lists them.
+var Tools = []string{ToolFiles, ToolGit, ToolBackups, ToolDomains, ToolDNS, ToolEmail, ToolDatabases, ToolCron, ToolLogs}
+
 // Plan is one named plan. ID never changes.
 type Plan struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Limits Limits `json:"limits"`
+	// ToolsOff are the tools the customers of its websites cannot use, in
+	// Tools' order. It names what is off, so a tool a later version brings is
+	// there on every plan until an admin takes it off.
+	ToolsOff []string `json:"tools_off,omitempty"`
 	// FormerNames are names it had before; a website that still carries one
 	// is still on this plan, and no other plan may take it.
 	FormerNames []string `json:"former_names,omitempty"`
@@ -98,7 +123,7 @@ type file struct {
 // FieldError is a value a plan cannot hold, and why, in words a person
 // reads after the field's label.
 type FieldError struct {
-	Field  string // name, disk_mib, processes, memory_mib, cpu_percent, io_mib_per_second or iops
+	Field  string // name, disk_mib, processes, memory_mib, cpu_percent, io_mib_per_second, iops or tools_off
 	Reason string
 }
 
@@ -173,6 +198,28 @@ func ValidateLimits(l Limits) error {
 	}
 	return nil
 }
+
+// cleanTools is off in Tools' order, each once, or nil for none. A word that
+// names no tool is an error: ignoring it would leave on what the admin took
+// off.
+func cleanTools(off []string) ([]string, error) {
+	for _, tool := range off {
+		if !slices.Contains(Tools, tool) {
+			return nil, &FieldError{"tools_off", fmt.Sprintf("names %q, which is no tool of this panel.", tool)}
+		}
+	}
+	var out []string
+	for _, tool := range Tools {
+		if slices.Contains(off, tool) {
+			out = append(out, tool)
+		}
+	}
+	return out, nil
+}
+
+// Without reports whether the customers of the plan's websites cannot use
+// the tool.
+func (p Plan) Without(tool string) bool { return slices.Contains(p.ToolsOff, tool) }
 
 func isID(s string) bool {
 	if len(s) != idLength {
@@ -284,13 +331,18 @@ func (s *Store) Read() (Saved, error) {
 	return s.read()
 }
 
-// Create adds a plan to the list at revision expected.
-func (s *Store) Create(name string, limits Limits, expected uint64) (Plan, Saved, error) {
+// Create adds a plan to the list at revision expected. toolsOff are the tools
+// its customers cannot use.
+func (s *Store) Create(name string, limits Limits, toolsOff []string, expected uint64) (Plan, Saved, error) {
+	toolsOff, err := cleanTools(toolsOff)
+	if err != nil {
+		return Plan{}, Saved{}, err
+	}
 	raw := make([]byte, idLength/2)
 	if _, err := rand.Read(raw); err != nil {
 		return Plan{}, Saved{}, err
 	}
-	p := Plan{ID: hex.EncodeToString(raw), Name: name, Limits: limits}
+	p := Plan{ID: hex.EncodeToString(raw), Name: name, Limits: limits, ToolsOff: toolsOff}
 	saved, err := s.change(expected, func(list []Plan) ([]Plan, error) {
 		if len(list) >= MaxPlans {
 			return nil, ErrFull
@@ -305,8 +357,18 @@ func (s *Store) Create(name string, limits Limits, expected uint64) (Plan, Saved
 
 // Update renames a plan and sets its limits. The old name and limits are
 // kept, so the websites on it stay on it and read as having the old limits.
-func (s *Store) Update(id, name string, limits Limits, expected uint64) (Plan, Saved, error) {
+// toolsOff replaces the tools its customers cannot use; nil leaves them as
+// they are.
+func (s *Store) Update(id, name string, limits Limits, toolsOff *[]string, expected uint64) (Plan, Saved, error) {
 	var out Plan
+	var tools []string
+	if toolsOff != nil {
+		clean, err := cleanTools(*toolsOff)
+		if err != nil {
+			return Plan{}, Saved{}, err
+		}
+		tools = clean
+	}
 	saved, err := s.change(expected, func(list []Plan) ([]Plan, error) {
 		i := slices.IndexFunc(list, func(p Plan) bool { return p.ID == id })
 		if i < 0 {
@@ -326,6 +388,9 @@ func (s *Store) Update(id, name string, limits Limits, expected uint64) (Plan, S
 		if p.Limits != limits {
 			earlier := append([]Limits{p.Limits}, slices.DeleteFunc(slices.Clone(p.Earlier), func(l Limits) bool { return l == limits || l == p.Limits })...)
 			p.Earlier, p.Limits = earlier[:min(len(earlier), maxEarlier)], limits
+		}
+		if toolsOff != nil {
+			p.ToolsOff = tools
 		}
 		if err := check(list, p); err != nil {
 			return nil, err
@@ -434,6 +499,9 @@ func (s *Store) read() (Saved, error) {
 			return Saved{}, fmt.Errorf("%w: plan %d", ErrUnreadable, i+1)
 		}
 		ids[p.ID] = true
+		if tools, err := cleanTools(p.ToolsOff); err != nil || !slices.Equal(tools, p.ToolsOff) {
+			return Saved{}, fmt.Errorf("%w: plan %d: tools %q", ErrUnreadable, i+1, p.ToolsOff)
+		}
 		if err := check(v.Plans[:i], p); err != nil {
 			return Saved{}, fmt.Errorf("%w: plan %d: %v", ErrUnreadable, i+1, err)
 		}

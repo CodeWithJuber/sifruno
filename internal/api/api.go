@@ -433,7 +433,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			w, r, done = recorder.watch(w, r)
 			defer done()
 		}
-		if !customerScope(w, r, mux, o.Operator) {
+		if !customerScope(w, r, mux, o) {
 			return
 		}
 		if !apiAdmitted(w, r, o.Operator, mux, remote) {

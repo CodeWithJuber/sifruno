@@ -38,7 +38,9 @@ import (
 // One exception: a reseller an admin lets make websites runs the wizard, on
 // its own plans and up to its number, and reads its own jobs
 // (reseller_websites.go); the routes for that are resellerMakes.
-// It changes PHP settings only as far as the admin allows on Settings.
+// It changes PHP settings only as far as the admin allows on Settings, and
+// uses a website's tools only as far as the website's plan has them
+// (plan_tools.go).
 // (PHP version and the folder repair stay admin-only: Jev, 0.82.)
 
 type customerAccess int
@@ -531,11 +533,11 @@ func patternValue(pattern, urlPath, name string) (string, bool) {
 // restricted session is held to the table even on routes loopback serves
 // without a session. Authorize checks the table again (admit), because an
 // admin's session can start or stop viewing as a customer between the two.
-func customerScope(w http.ResponseWriter, r *http.Request, mux *routeMux, op *operator.Manager) bool {
-	if op == nil {
+func customerScope(w http.ResponseWriter, r *http.Request, mux *routeMux, o Options) bool {
+	if o.Operator == nil {
 		return true
 	}
-	p, restricted, ok := op.Scope(r)
+	p, restricted, ok := o.Operator.Scope(r)
 	switch {
 	case !restricted:
 		return true
@@ -545,5 +547,5 @@ func customerScope(w http.ResponseWriter, r *http.Request, mux *routeMux, op *op
 	}
 	// A change this table refuses is still recorded, by this principal.
 	noteActivity(r, p)
-	return customerAdmitted(w, r, mux, p)
+	return customerAdmitted(w, r, mux, p) && planAdmits(w, r, mux, o)
 }

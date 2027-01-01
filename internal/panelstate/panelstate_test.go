@@ -136,7 +136,7 @@ func TestPackedStateOpensAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	starter, _, err := openOthers(t, dir).Create("Starter", plans.Limits{DiskMiB: 5120, Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}, 0)
+	starter, _, err := openOthers(t, dir).Create("Starter", plans.Limits{DiskMiB: 5120, Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,11 +58,11 @@ func securityFixture(t *testing.T) (siteFixture, Website) {
 	f, _, _, _, site := actionsFixture(t)
 	at := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
 	securityNow = hostaccounts.SecurityState{
-		Firewall: hostaccounts.FirewallState{Installed: true, Running: true, Zone: "public", Services: []string{"http", "https", "ssh"}, Ports: []string{"8443/tcp"}},
-		Blocking: hostaccounts.SigninBlocking{Installed: true, Running: true, On: true, Jails: []string{"sifruno-sshd"}, Services: []string{"ssh", "panel"}, MaxRetry: 5, FindTimeMinutes: 10, BanTimeMinutes: 60},
-		Blocked:  []hostaccounts.BlockedAddress{{Address: "198.51.100.7", Service: "ssh", Jail: "sifruno-sshd", Since: at, Until: at.Add(time.Hour)}},
+		Firewall:   hostaccounts.FirewallState{Installed: true, Running: true, Zone: "public", Services: []string{"http", "https", "ssh"}, Ports: []string{"8443/tcp"}},
+		Blocking:   hostaccounts.SigninBlocking{Installed: true, Running: true, On: true, Jails: []string{"sifruno-sshd"}, Services: []string{"ssh", "panel"}, MaxRetry: 5, FindTimeMinutes: 10, BanTimeMinutes: 60},
+		Blocked:    []hostaccounts.BlockedAddress{{Address: "198.51.100.7", Service: "ssh", Jail: "sifruno-sshd", Since: at, Until: at.Add(time.Hour)}},
 		NeverBlock: []string{"203.0.113.0/24"}, ServerAddresses: []string{"192.0.2.1"}, SSHPorts: []int{22}, Opens: []string{"http", "https", "22/tcp"},
-		Install: hostaccounts.SecurityInstall{State: "installed", OperationID: strings.Repeat("a", 32), Actor: "admin:jev", StartedAt: at, EndedAt: at.Add(time.Minute)},
+		Install: hostaccounts.SecurityInstall{State: "installed", OperationID: strings.Repeat("a", 32), Actor: "admin:quinn", StartedAt: at, EndedAt: at.Add(time.Minute)},
 	}
 	securityErr, securityRuns = nil, nil
 	return f, site
@@ -77,7 +77,7 @@ func TestSecurityPageAndChanges(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	// Who installed is in the Panel helper's record, not on the page.
-	if strings.Contains(w.Body.String(), "jev") || strings.Contains(w.Body.String(), "operation_id") {
+	if strings.Contains(w.Body.String(), "quinn") || strings.Contains(w.Body.String(), "operation_id") {
 		t.Fatalf("%s", w.Body)
 	}
 	for path, body := range map[string]any{

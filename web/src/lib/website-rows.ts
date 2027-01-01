@@ -12,6 +12,7 @@ export interface RowWebsite {
   state: string;
   url: string;
   admin_url: string;
+  note?: unknown;
 }
 
 // What the viewer may do, each from the route it needs (the shell's
@@ -22,6 +23,7 @@ export interface RowAccess {
   viewAs: boolean;
   giveLogin: boolean;
   changeState: boolean;
+  note: boolean;
 }
 
 // The customer logins that can open each website: known (website ID to
@@ -31,7 +33,8 @@ export type RowCustomers = ReadonlyMap<string, readonly string[]> | undefined;
 
 // One entry of the row's menu. to/search: a page of the panel; href: an
 // address opened in a new tab; viewAs: start viewing as that login; state:
-// the change it makes. group: where the entry sits in the menu.
+// the change it makes; note: write the admin's note. group: where the entry
+// sits in the menu.
 export type RowGroup = "Open" | "Customer" | "Change";
 export interface RowEntry {
   id: string;
@@ -46,6 +49,7 @@ export interface RowEntry {
   href?: string;
   viewAs?: string;
   state?: "suspended" | "active";
+  note?: true;
 }
 
 // Who the admin would view the panel as: the one login, several to choose
@@ -75,7 +79,8 @@ export function rowStateChange(state: string): "suspend" | "resume" | undefined 
 // The entries of one row's menu, in their groups: Open (the website itself
 // and two of its pages), Customer, Change. Its panel is the button beside
 // the menu, so the menu does not repeat it: a partly deleted website's menu
-// can be empty, and is then left out.
+// can be empty, and is then left out. A note can be written whatever the
+// website's state is.
 export function rowEntries(site: RowWebsite, access: RowAccess, customers: RowCustomers): RowEntry[] {
   const params = { accountId: site.account_id };
   const gone = site.state === "partly_deleted";
@@ -90,6 +95,7 @@ export function rowEntries(site: RowWebsite, access: RowAccess, customers: RowCu
   if (access.restricted) return entries;
   const customer = customerEntry(site, access, customers);
   if (customer) entries.push(customer);
+  if (access.note) entries.push({ id: "note", label: site.note ? "Change the note…" : "Add a note…", group: "Change", note: true, testId: "row-note" });
   const change = access.changeState ? rowStateChange(site.state) : undefined;
   if (change === "suspend") entries.push({ id: "suspend", label: "Suspend…", group: "Change", state: "suspended", testId: "row-suspend" });
   if (change === "resume") entries.push({ id: "resume", label: "Resume", group: "Change", state: "active", testId: "row-resume" });
@@ -146,10 +152,10 @@ export function rowProblemWhat(what: string, domain: string, change: "suspended"
 // The server's answer to a change becomes the row: its state and revision,
 // and every other field it reports. The list's own usage stays, since a
 // website's page does not carry it. What the answer leaves out is gone: the
-// suspension once resumed, the plan once it is on none. The answer's
-// one-time warning is not part of a row.
-const leavesWithTheAnswer = ["suspension", "plan", "plan_unknown"] as const;
-export function replaceRow<T extends { account_id: string; usage?: unknown; suspension?: unknown; plan?: unknown; plan_unknown?: unknown }>(sites: readonly T[], next: Omit<T, "usage"> & { usage?: unknown; suspension_warning?: unknown }): T[] {
+// suspension once resumed, the plan once it is on none, the note another
+// admin removed. The answer's one-time warning is not part of a row.
+const leavesWithTheAnswer = ["suspension", "plan", "plan_unknown", "note", "note_unknown"] as const;
+export function replaceRow<T extends { account_id: string; usage?: unknown; suspension?: unknown; plan?: unknown; plan_unknown?: unknown; note?: unknown; note_unknown?: unknown }>(sites: readonly T[], next: Omit<T, "usage"> & { usage?: unknown; suspension_warning?: unknown }): T[] {
   return sites.map((site) => {
     if (site.account_id !== next.account_id) return site;
     const row: Record<string, unknown> = { ...site, ...next, usage: next.usage ?? site.usage };

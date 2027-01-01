@@ -82,7 +82,7 @@ test("a customer's running WordPress website: its tools, each with where it goes
 test("an admin has the host's own tools too, and not its own login among the website's", () => {
   const mine = toolIds(list(wordpress(1), admin));
   const customers = toolIds(list(wordpress(1)));
-  assert.deepEqual(mine.filter((t) => !customers.includes(t)), ["wordpress-updates", "php-version", "terminal", "plan", "limits", "suspend"]);
+  assert.deepEqual(mine.filter((t) => !customers.includes(t)), ["wordpress-updates", "php-version", "terminal", "plan", "limits", "note", "suspend"]);
   assert.deepEqual(customers.filter((t) => !mine.includes(t)), ["account"]);
   // An app in a container is for a PHP website, updates of WordPress for WordPress.
   const php2 = toolIds(list(php(2), admin));

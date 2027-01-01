@@ -417,6 +417,13 @@ test("search narrows by name and other domains, whatever the case, and keeps the
   assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "example", status: "suspended" }))), ["shop.example.com"]);
 });
 
+test("a search finds a website by the admin's note of it", () => {
+  const noted = listedSites.map((site) => site.domain === "shop.example.com" ? { ...site, note: { text: "Pays by bank\ntransfer" } } : site);
+  assert.deepEqual(domains(view.filterWebsites(noted, filter({ query: "TRANSFER" }))), ["shop.example.com"]);
+  assert.deepEqual(domains(view.filterWebsites(noted, filter({ query: "shop transfer" }))), ["shop.example.com"]);
+  assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "transfer" })), []);
+});
+
 test("with the customers known, a search finds their names and No customer can be filtered for", () => {
   assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "alice" }), whose)), ["blog.example.com", "bakery.example.net"]);
   assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "bob" }), whose)), ["bakery.example.net"]);

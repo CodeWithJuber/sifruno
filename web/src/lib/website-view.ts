@@ -252,7 +252,7 @@ export function websiteFilterActive(filter: WebsiteListFilter): boolean {
   return filter.query.trim() !== "" || filter.status !== "all" || filter.customer !== "any";
 }
 
-interface ListedWebsite { account_id: string; domain: string; state: string; aliases: readonly { name: string }[] }
+interface ListedWebsite { account_id: string; domain: string; state: string; aliases: readonly { name: string }[]; note?: { text: string } }
 
 // The websites the search and filters leave, in the order given. customers
 // is each website's ID to the usernames of the customer logins that can open
@@ -266,7 +266,7 @@ export function filterWebsites<T extends ListedWebsite>(sites: readonly T[], fil
     const names = customers?.get(site.account_id) ?? [];
     if (customers && filter.customer === "none" && names.length > 0) return false;
     if (terms.length === 0) return true;
-    const fields = [site.domain, ...site.aliases.map((alias) => alias.name), ...names].map((value) => value.toLowerCase());
+    const fields = [site.domain, ...site.aliases.map((alias) => alias.name), ...names, ...(site.note ? [site.note.text] : [])].map((value) => value.toLowerCase());
     return terms.every((term) => fields.some((field) => field.includes(term)));
   });
 }

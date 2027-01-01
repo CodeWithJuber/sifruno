@@ -35,7 +35,7 @@ export interface WebsiteCustomer { username: string; off: boolean }
 // of the page is not affected.
 export interface WebsiteCustomers { logins?: WebsiteCustomer[]; loading: boolean; failed: boolean; retry: () => Promise<void> }
 
-export type PatchWebsite = (fields: Pick<WebsiteDetail, "php_versions" | "php_installable"> | Pick<WebsiteDetail, "revision" | "limits">) => void;
+export type PatchWebsite = (fields: Pick<WebsiteDetail, "php_versions" | "php_installable"> | Pick<WebsiteDetail, "revision" | "limits"> | Pick<WebsiteDetail, "note" | "note_unknown">) => void;
 
 // Partial deletion keeps the account's last revision, so even a matching
 // reply can describe an account that no longer exists.

@@ -107,7 +107,8 @@ Account       at the foot
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
 | Suspend, resume or change the plan of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
 | Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
-| Give the list to someone | Websites > **Download this list (CSV)** |
+| Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |
+| Write down something about a website for the other admins | Websites > the row's menu > **Add a note**, or the website's Settings. The list's search finds it. No customer or reseller sees it |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
 | Who did that | Activity |

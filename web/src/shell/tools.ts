@@ -1,4 +1,4 @@
-import { Activity, Archive, ArrowRightLeft, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, TableProperties, UserRound, Users } from "lucide-react";
+import { Activity, Archive, ArrowRightLeft, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, StickyNote, TableProperties, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -22,7 +22,7 @@ export const toolGroups: readonly { id: ToolGroupId; label: string }[] = [
   { id: "databases", label: "Databases" },
   { id: "software", label: "Software and scripts" },
   { id: "statistics", label: "Statistics and logs" },
-  // What only an admin does to a website: its plan, its limits, its customer.
+  // What only an admin does to a website: its plan, its limits, a note of it.
   { id: "host", label: "For you as the host" },
   { id: "website", label: "Website" },
   { id: "account", label: "Your login" },
@@ -71,6 +71,7 @@ export const limitsSection = "limits";
 export const gitSection = "git";
 export const containerSection = "container";
 export const sftpSection = "sftp-access";
+export const noteSection = "note";
 
 const tab = (id: SiteTabId, section?: string): ToolTarget => ({ kind: "tab", tab: id, ...(section ? { section } : {}) });
 
@@ -110,6 +111,7 @@ export const websiteTools: readonly Tool[] = [
 
   { id: "plan", label: "Plan and disk space", description: "Which plan the website is on, and how much disk it may use.", group: "host", icon: Package, keywords: "plan package quota disk space size upgrade", target: tab("settings", "plan"), adminOnly: true, serverToo: true },
   { id: "limits", label: "Limits", description: "How many processes, how much memory and CPU, and how much disk speed the website may use.", group: "host", icon: Cpu, keywords: "limit resources processes memory ram cpu disk speed io iops", target: tab("settings", limitsSection), adminOnly: true },
+  { id: "note", label: "Note", description: "What you want to remember about the website. Its customer never sees it.", group: "host", icon: StickyNote, keywords: "note notes remember reminder comment memo write down", target: tab("settings", noteSection), adminOnly: true },
   { id: "suspend", label: "Suspend or delete", description: "Take the website offline, or remove it.", group: "host", icon: CirclePause, keywords: "suspend unsuspend resume terminate delete remove account", target: tab("settings", "suspend-or-delete"), adminOnly: true },
 
   { id: "visit", label: "Visit website", description: "Open the website as its visitors see it.", group: "website", icon: ExternalLink, keywords: "open view site browse", target: { kind: "visit" }, searchOnly: true },

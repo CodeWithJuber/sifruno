@@ -86,16 +86,19 @@ test("the list as a file: a line each, no cell a spreadsheet would run, customer
   const list = [
     { ...site("shop"), kind: "wordpress", php_version: "8.3", created_at: "2026-12-01T10:00:00Z", aliases: [{ name: "www.shop.example.com" }, { name: "shop.example.net" }],
       plan: { id: "p", name: '=cmd|"x", Gold', standing: "same" }, usage: { disk_used_bytes: 1.6 * MB, disk_limit_bytes: 5 * MB, traffic_bytes: 9 * MB, traffic_month: "2026-12" } },
-    { ...site("files", "suspended"), kind: "app", app: { name: "Nextcloud" }, php_version: "8.2", created_at: "2026-12-02T10:00:00Z", aliases: [] },
+    { ...site("files", "suspended"), kind: "app", app: { name: "Nextcloud" }, php_version: "8.2", created_at: "2026-12-02T10:00:00Z", aliases: [], note: { text: "+1 555: call \"Sam\"\nfirst" } },
   ];
   const lines = (customers) => many.websitesFile(list, customers).split("\r\n");
   const [head, shop, files, end] = lines(new Map([["shop", ["alice", "bob"]]]));
-  assert.equal(head, "\uFEFFDomain,Other domains,Status,Customers,Plan,Type,PHP version,Disk used (MB),Disk limit (MB),Traffic (MB),Traffic month,Created");
-  assert.equal(shop, `shop.example.com,www.shop.example.com shop.example.net,Live,alice bob,"'=cmd|""x"", Gold",WordPress,8.3,2,5,9,2026-12,2026-12-01T10:00:00Z`);
-  assert.equal(files, "files.example.com,,Suspended,,Custom,Nextcloud,8.2,,,,,2026-12-02T10:00:00Z");
+  assert.equal(head, "\uFEFFDomain,Other domains,Status,Customers,Plan,Type,PHP version,Disk used (MB),Disk limit (MB),Traffic (MB),Traffic month,Created,Note");
+  assert.equal(shop, `shop.example.com,www.shop.example.com shop.example.net,Live,alice bob,"'=cmd|""x"", Gold",WordPress,8.3,2,5,9,2026-12,2026-12-01T10:00:00Z,`);
+  assert.equal(files, `files.example.com,,Suspended,,Custom,Nextcloud,8.2,,,,,2026-12-02T10:00:00Z,"'+1 555: call ""Sam""\nfirst"`);
   assert.equal(end, "");
   assert.match(lines("unknown")[1], /,Live,Not known,/);
-  assert.doesNotMatch(lines("none")[0], /Customers/);
+  // A viewer without the Customer column gets no notes either.
+  assert.doesNotMatch(lines("none")[0], /Customers|Note/);
+  assert.doesNotMatch(many.websitesFile(list, "none"), /Sam/);
+  assert.match(many.websitesFile([{ ...list[0], note_unknown: true }], "unknown"), /Z,Not known\r\n$/);
   assert.equal(lines("none")[1].split(",").length, lines("none")[0].split(",").length + 1); // the plan's own comma
   assert.equal(many.websitesFileName(new Date("2027-01-02T23:00:00Z")), "websites-2027-01-02.csv");
 });

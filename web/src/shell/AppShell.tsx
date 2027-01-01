@@ -525,7 +525,7 @@ export function AppShell() {
                   <BreadcrumbList className="flex-nowrap">
                     {!(websiteId && onlySite) && <><BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
                     {crumb && !overview && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to="/websites/sites/$accountId" params={{ accountId: panelId ?? "" }} />} className="block truncate" translate="no" title={crumb} data-testid="breadcrumb-crumb">{crumb}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                    <BreadcrumbItem className={overview ? "min-w-0" : "shrink-0"}><BreadcrumbPage>{overview && crumb ? <bdi className="block truncate" translate="no" title={crumb}>{crumb}</bdi> : page?.label}</BreadcrumbPage></BreadcrumbItem>
+                    <BreadcrumbItem className={overview ? "min-w-0" : "shrink-0"}><BreadcrumbPage className="min-w-0">{overview && crumb ? <bdi className="block truncate" translate="no" title={crumb}>{crumb}</bdi> : page?.label}</BreadcrumbPage></BreadcrumbItem>
                   </BreadcrumbList>
                 </Breadcrumb>}
                 {!heading && <PageRefresh resource={active} onRefresh={refresh} />}

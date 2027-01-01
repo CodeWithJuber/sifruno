@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowRightLeft, CircleCheck, ExternalLink, LoaderCircle, Plus, Search, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, CircleCheck, ExternalLink, LoaderCircle, Plus, Search, StickyNote, TriangleAlert } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -32,7 +32,8 @@ import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { containerRoutes } from "@/lib/website-container";
-import type { Website, WebsiteSuspension } from "@/lib/websites-api";
+import type { Website, WebsiteNote, WebsiteSuspension } from "@/lib/websites-api";
+import { noNote, noteChanged, noteNotKnown, notePreview, noteSaved, withNote } from "@/lib/website-note";
 import {
   certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, sortWebsites, stateFact, websiteFilterActive, websiteFilterWords,
   websiteListFilter, websiteListSearch, websitesCaption, websitesCountText, websiteSortOptions, websiteStatusOptions,
@@ -52,6 +53,7 @@ import { PhpSettingsRows } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
 import { MakeButton, OwnJobs, useMaking } from "@/websites/MakeWebsites";
+import { NoteDialog, noteRoute, NoteText } from "@/websites/NoteDialog";
 import { DownloadList, TickBox, useSeveral } from "@/websites/SeveralWebsites";
 import type { Several } from "@/websites/SeveralWebsites";
 import { useSiteActions } from "@/websites/use-site-actions";
@@ -319,7 +321,7 @@ export function WebsitesList() {
     {sites && sites.length > 0 && !waiting && shown.length === 0 && <NoMatch filter={filter} total={sites.length} onClear={clear} />}
     {rows.notice}
     {several.notice}
-    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} sort={filter.sort} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} moves={into.rows} several={several.offered && many ? several : undefined} />}
+    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} sort={filter.sort} query={filter.query} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} moves={into.rows} several={several.offered && many ? several : undefined} />}
     {many && several.bar}
     {many && !waiting && shown.length > 0 && <DownloadList sites={shown} customers={!column ? "none" : whose ?? "unknown"} />}
     {rows.dialog}
@@ -334,7 +336,7 @@ function ListFilter({ asked, column, onChange, onClear }: { asked: WebsiteListFi
     <div className="relative min-w-0 grow basis-64">
       <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <Input type="search" name="website-search" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={100} className="ps-9"
-        aria-label={column ? "Search websites by domain or customer" : "Search websites by domain"} placeholder={column ? "Domain or customer…" : "Domain…"}
+        aria-label={column ? "Search websites by domain, customer or note" : "Search websites by domain"} placeholder={column ? "Domain, customer or note…" : "Domain…"}
         value={asked.query} onChange={(event) => onChange({ ...asked, query: event.target.value }, true)} data-testid="websites-search" />
     </div>
     <NativeSelect aria-label="Status" value={asked.status} onChange={(event) => onChange({ ...asked, status: event.target.value as WebsiteStatusFilter })} data-testid="websites-status-filter">
@@ -445,9 +447,18 @@ function OtherDomains({ site }: { site: Website }) {
   return <span className="mt-1 block text-xs font-normal wrap-anywhere text-muted-foreground" data-testid="website-other-domains">{parts.join(" · ")}</span>;
 }
 
+// The admin's own note of the website, under its name: as much of it as a
+// list has room for. The row's menu has the whole of it, to read and change.
+function RowNote({ note, query }: { note: WebsiteNote; query: string }) {
+  return <span className="mt-1 flex min-w-0 items-start gap-1.5 text-xs font-normal text-foreground @min-[42rem]:max-w-72" data-testid="website-note">
+    <StickyNote className="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+    <span className="min-w-0 wrap-anywhere"><span className="sr-only">Note: </span><bdi dir="auto" data-testid="website-note-text">{notePreview(note.text, query)}</bdi></span>
+  </span>;
+}
+
 // The admin's row actions (lib/website-rows.ts): view as the website's
-// customer, give it a login, suspend after the Settings page's own question,
-// resume. A change sends the row's revision; the server's answer becomes
+// customer, give it a login, write a note of it, suspend after the Settings
+// page's own question, resume. A change sends the row's revision; the server's answer becomes
 // the row, and the outcome or the problem shows above the list, with a way
 // to read the list again. A customer, and an admin viewing as one, gets
 // only the entries that open pages.
@@ -462,6 +473,9 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
   // The website the suspend question is about; it stays while the dialog closes.
   const [suspending, setSuspending] = useState<Website>();
   const [asking, setAsking] = useState(false);
+  // The website whose note is open; it stays while the dialog closes.
+  const [noting, setNoting] = useState<Website>();
+  const [noteOpen, setNoteOpen] = useState(false);
   // Which row the last change was for, so the problem can name it.
   const [target, setTarget] = useState<{ id: string; domain: string; state: "suspended" | "active" }>();
   const latest = useRef(sites);
@@ -472,6 +486,7 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
     viewAs: viewer.can("POST /api/v1/session/view-as") && viewer.can(customersRoute),
     giveLogin: viewer.can("POST /api/v1/session/customers") && viewer.can(customersRoute),
     changeState: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
+    note: viewer.can(noteRoute),
   };
   const setState = (site: Website, state: "suspended" | "active", body: { reason?: string } = {}) => {
     setTarget({ id: site.account_id, domain: site.domain, state });
@@ -489,6 +504,7 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
     if (entry.href) return { ...base, href: entry.href };
     if (entry.to) return { ...base, to: entry.to, params: entry.params, search: entry.search };
     if (entry.viewAs) { const username = entry.viewAs; return { ...base, disabled: Boolean(change.busy), onClick: () => viewAs(username, site.account_id) }; }
+    if (entry.note) return { ...base, onClick: () => { setNoting(site); setNoteOpen(true); } };
     const state = entry.state ?? "active";
     const busy = busyId === site.account_id;
     return { ...base, label: busy ? (state === "suspended" ? "Suspending…" : "Resuming…") : entry.label, disabled: Boolean(change.busy),
@@ -506,7 +522,14 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
       retryLabel="Read the list again" onReload={() => { change.reset(); reread(); }} />}
     {viewAsProblem && <ProblemAlert testId="row-action-problem" problem={viewAsProblem} />}
   </>;
-  const dialog = suspending ? <SuspendDialog open={asking} onOpenChange={setAsking} domain={suspending.domain} onConfirm={(body) => setState(suspending, "suspended", body)} /> : null;
+  const noteKept = (site: Website, note: WebsiteNote | undefined, saved: boolean) => {
+    replace((latest.current ?? []).map((row) => row.account_id === site.account_id ? withNote(row, note) : row));
+    if (saved) announcer.say("status", noteSaved(site.domain, note));
+  };
+  const dialog = <>
+    {suspending && <SuspendDialog open={asking} onOpenChange={setAsking} domain={suspending.domain} onConfirm={(body) => setState(suspending, "suspended", body)} />}
+    {noting && <NoteDialog open={noteOpen} onOpenChange={setNoteOpen} site={noting} onSaved={(note, saved) => noteKept(noting, note, saved)} />}
+  </>;
   return { actionsOf, notice, dialog, busyId };
 }
 
@@ -537,7 +560,7 @@ function TypeLine({ site }: { site: Website }) {
     : <>WordPress <span className="tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</span>;
 }
 
-function SiteTable({ sites, sort, column, actionsOf, busyId, moves, several }: { sites: Website[]; sort: WebsiteSort; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, RowMark>; several?: Several }) {
+function SiteTable({ sites, sort, query, column, actionsOf, busyId, moves, several }: { sites: Website[]; sort: WebsiteSort; query: string; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, RowMark>; several?: Several }) {
   const certificatesOff = certificatesOffOn(sites);
   const now = new Date();
   // An admin's list names each website's plan; a customer's does when one is on a plan.
@@ -575,6 +598,7 @@ function SiteTable({ sites, sort, column, actionsOf, busyId, moves, several }: {
                 <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere text-primary underline-offset-4 hover:underline" translate="no" data-testid="website-name-link">{site.domain}</Link>
                 <TypeLine site={site} />
                 <OtherDomains site={site} />
+                {column && site.note && <RowNote note={site.note} query={query} />}
               </th>
               {column && <TableCell data-label="Customer" className={`${stackedCell} ${stackedLabel} whitespace-normal @max-[42rem]:order-1`} data-testid="website-customer"
                 data-customers={column.state === "ready" ? customerLabel(column.whose.get(site.account_id) ?? []) : column.state}><CustomerCell site={site} column={column} /></TableCell>}
@@ -697,9 +721,26 @@ function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
   </span>;
 }
 
+// The admin's own note of the website on its Settings: what it says, who
+// wrote it, and the dialog that changes it.
+function NoteRows({ site, onPatch, announcer }: Pick<SiteActionsProps, "site" | "onPatch" | "announcer">) {
+  const [open, setOpen] = useState(false);
+  return <SettingRows id="note" className="scroll-mt-20" label="Note" testId="site-note">
+    <SettingRow title="Note" testId="site-action-note" state={site.note
+      ? <span className="flex min-w-0 flex-col gap-1"><NoteText note={site.note} testId="settings-note" /><span className="text-xs" data-testid="note-changed">{noteChanged(site.note, dateLabel(site.note.changed_at))}</span></span>
+      : <span data-testid="settings-no-note">{site.note_unknown ? noteNotKnown : noNote}</span>}>
+      <Button variant="outline" onClick={() => setOpen(true)} data-testid="open-note">{site.note ? <>Change<span className="sr-only"> the note</span></> : "Add a note"}</Button>
+    </SettingRow>
+    <NoteDialog open={open} onOpenChange={setOpen} site={site} onSaved={(note, saved) => {
+      onPatch({ note, note_unknown: undefined });
+      if (saved) announcer.say("status", noteSaved(site.domain, note));
+    }} />
+  </SettingRows>;
+}
+
 // The Settings page, a card for each job and a row for each setting: PHP; an
-// app in a container; the plan, the disk and the other limits; then suspend
-// and delete. A row says how it stands and opens its form on press. The
+// app in a container; the plan, the disk and the other limits; the admin's
+// note; then suspend and delete. A row says how it stands and opens its form on press. The
 // folder notice shows only when the website's folder was changed from inside
 // the hosting account.
 // onUsageChanged: the disk limit may have changed, which the page's header
@@ -725,6 +766,8 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
     disk: !viewer.restricted && viewer.can("POST /api/v1/websites/sites/{account_id}/disk"),
     // Putting a website on a plan: admins only in the panel.
     plan: viewer.can(readPlansRoute) && viewer.can(setPlanRoute),
+    // The admin's own note: never a customer's, nor an admin's viewing as one.
+    note: !viewer.restricted && viewer.can(noteRoute),
     state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
     delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
   };
@@ -825,6 +868,8 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
       {can.disk && !s.partly && <DiskRow site={site} onChanged={usageChanged} onReload={onReload} announcer={announcer} />}
       {can.limits && <LimitsRow key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => { onPatch({ revision, limits }); if (site.plan) onReload(); }} onReload={onReload} announcer={announcer} />}
     </SettingRows>}
+
+    {can.note && <NoteRows site={site} onPatch={onPatch} announcer={announcer} />}
 
     {(can.state || can.delete) && <SettingRows label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} id="suspend-or-delete" className="scroll-mt-20" testId="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <SettingRow testId="site-action-state" title={s.suspended ? "Suspended" : "Suspend website"} state={s.suspended ? <SuspendedState suspension={site.suspension} />

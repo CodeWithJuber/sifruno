@@ -497,6 +497,50 @@ test("a suspended website carries its reason and since when; anything outside th
   assert.equal("suspension_warning" in api.parseWebsiteDetail(detail()), false);
 });
 
+const note = { text: "Pays by bank transfer\nAsk\tfirst", changed_at: "2027-01-01T10:20:30Z", changed_by: "amina", revision: 12 };
+
+test("a website carries the admin's note; one the panel cannot read is unknown, and hides no website", () => {
+  assert.deepEqual(api.parseWebsite(site({ note })).note, note);
+  assert.equal("note_unknown" in api.parseWebsite(site({ note })), false);
+  const { changed_by: _, ...keyed } = note;
+  assert.deepEqual(api.parseWebsite(site({ note: keyed })).note, keyed);
+  assert.ok(api.parseWebsite(site({ note: { ...note, text: "😀".repeat(1000) } })).note);
+  assert.deepEqual(api.parseWebsite(site({ note_unknown: true })), site({ note_unknown: true }));
+  for (const key of ["note", "note_unknown"]) assert.equal(key in api.parseWebsite(site()), false, key);
+  for (const bad of ["x", null, {}, { ...note, text: "" }, { ...note, text: "a\u0000b" }, { ...note, text: "a".repeat(2001) }, { ...note, revision: 0 }, { ...note, changed_at: "soon" }, { ...note, changed_by: 7 }]) {
+    assert.deepEqual(api.parseWebsite(site({ note: bad })), site({ note_unknown: true }), JSON.stringify(bad));
+  }
+});
+
+test("saving a note names the one the admin saw, and an empty one removes it", async () => {
+  const posts = [];
+  let answer = { account_id: accountId, note };
+  await withFetch(async (url, init) => {
+    if (url === "/api/v1/session") return json(session);
+    posts.push([url, JSON.parse(init.body)]);
+    return json(answer);
+  }, async () => {
+    assert.deepEqual(await api.setWebsiteNote(site(), note.text), note);
+    answer = { account_id: accountId };
+    assert.equal(await api.setWebsiteNote(site({ note }), ""), undefined);
+    for (answer of [{}, { account_id: "f".repeat(32) }, { account_id: accountId, note: { text: "" } }]) {
+      await assert.rejects(api.setWebsiteNote(site(), "x"), (error) => error.status === 0 && error.message === "The panel could not confirm the change.");
+    }
+  });
+  assert.deepEqual(posts.slice(0, 2), [
+    [`/api/v1/websites/sites/${accountId}/note`, { note: note.text, expected_note_revision: 0 }],
+    [`/api/v1/websites/sites/${accountId}/note`, { note: "", expected_note_revision: 12 }],
+  ]);
+  const stale = "Another admin changed this note after the page loaded it, so yours was not saved.";
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail: stale }, 409), async () => {
+    await assert.rejects(api.setWebsiteNote(site({ note }), "x"), (error) => error.status === 409 && error.message === "The note was not saved." && error.why === stale && /expected note revision 12$/.test(error.technical));
+  });
+  const damaged = "The notes could not be read: the file that keeps them is damaged. Nothing was changed.";
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Service Unavailable", status: 503, detail: damaged, errors: [{ message: "/srv/state/notes.json: damaged" }] }, 503), async () => {
+    await assert.rejects(api.setWebsiteNote(site(), "x"), (error) => error.why === damaged && /^When that is put right, save the note again/.test(error.next) && error.technical.includes("notes.json"));
+  });
+});
+
 test("a suspend sends the reason only when one is given; a resume never does", async () => {
   const calls = [];
   await withFetch(async (url, init) => {

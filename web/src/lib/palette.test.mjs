@@ -186,7 +186,7 @@ test("every website tool opens a tab the website's page has, at a part that exis
   assert.deepEqual(commands, [], "a website's name alone is no tool");
   const all = tools.adminWebsiteTools.flatMap((t) => palette.adminToolCommands([shop], `shop ${t.label}`).filter((c) => c.id === `tool-${shop.account_id}-${t.id}`));
   assert.deepEqual(all.map((c) => c.label.replace("shop.example.com › ", "")), ["File manager", "SFTP access", "Deploy from Git", "Backups", "Domains", "Redirects", "HTTPS certificate", "DNS records", "Mailboxes", "Forwarders", "Mail DNS records",
-    "Databases", "Database users", "phpMyAdmin", "WordPress updates", "PHP version", "PHP settings", "CPU and memory", "Access log", "Error log", "Cron jobs", "Terminal", "Plan and disk space", "Limits", "Suspend or delete", "Overview"]);
+    "Databases", "Database users", "phpMyAdmin", "WordPress updates", "PHP version", "PHP settings", "CPU and memory", "Access log", "Error log", "Cron jobs", "Terminal", "Plan and disk space", "Limits", "Note", "Suspend or delete", "Overview"]);
   for (const c of all) {
     assert.match(c.to, /^\/websites\/sites\/a{32}(\/(domains|files|databases|email|backups|cron|logs|terminal|settings))?$/, c.label);
     assert.equal(sitePage.tabFromPath(c.to) !== undefined, true, c.label);
@@ -201,7 +201,7 @@ test("every website tool opens a tab the website's page has, at a part that exis
   }
   // The admin's tools are the website's pages and their parts.
   assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["files", "sftp", "git", "backups", "domains", "redirects", "certificate", "dns", "mailboxes", "forwarders", "mail-records", "databases", "database-users", "phpmyadmin",
-    "wordpress-updates", "php-version", "php-settings", "container", "resource-use", "logs", "error-log", "cron", "terminal", "plan", "limits", "suspend", "overview"]);
+    "wordpress-updates", "php-version", "php-settings", "container", "resource-use", "logs", "error-log", "cron", "terminal", "plan", "limits", "note", "suspend", "overview"]);
   // An app in a container: for a PHP website, and not for the WordPress one above.
   assert.deepEqual(["bakery node", "bakery docker", "bakery app in a container"].map((q) => place(first(q))), Array(3).fill(tab(bakery, "settings", "container")));
   assert.deepEqual(palette.adminToolCommands([shop], "shop docker"), []);

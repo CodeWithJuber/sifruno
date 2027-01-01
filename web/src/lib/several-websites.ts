@@ -91,6 +91,7 @@ export function planRunText(run: PlanRun, total: number, plan: string | undefine
 interface FileSite extends ListedSite {
   kind: string; app?: { name: string }; php_version: string; created_at: string; aliases: readonly { name: string }[];
   usage?: { disk_used_bytes: number; disk_limit_bytes: number; traffic_bytes: number; traffic_month: string };
+  note?: { text: string }; note_unknown?: true;
 }
 
 // A cell a spreadsheet reads as text: quoted where it has to be, and never
@@ -104,18 +105,19 @@ const mb = (bytes: number): number => Math.round(bytes / (1024 * 1024));
 
 // The websites given, a line each, as CSV: what the list shows, and what it
 // has no room for. customers: "none" for a viewer whose list has no customers,
-// so the file has no such column; "unknown" when they could not be read, and
-// the column then says so.
+// so the file has neither that column nor the admin's notes; "unknown" when
+// they could not be read, and the column then says so.
 export function websitesFile(sites: readonly FileSite[], customers: ReadonlyMap<string, readonly string[]> | "none" | "unknown"): string {
   const whose = (values: string[]) => customers === "none" ? [] : values;
   const lines: (string | number)[][] = [
-    ["Domain", "Other domains", "Status", ...whose(["Customers"]), "Plan", "Type", "PHP version", "Disk used (MB)", "Disk limit (MB)", "Traffic (MB)", "Traffic month", "Created"],
+    ["Domain", "Other domains", "Status", ...whose(["Customers"]), "Plan", "Type", "PHP version", "Disk used (MB)", "Disk limit (MB)", "Traffic (MB)", "Traffic month", "Created", ...whose(["Note"])],
     ...sites.map((site) => [
       site.domain, site.aliases.map((alias) => alias.name).join(" "), stateFact(site.state).text,
       ...whose([typeof customers === "string" ? "Not known" : (customers.get(site.account_id) ?? []).join(" ")]),
       planNow(site), site.kind === "php" ? "PHP" : site.app?.name ?? "WordPress", site.php_version,
       site.usage ? mb(site.usage.disk_used_bytes) : "", site.usage?.disk_limit_bytes ? mb(site.usage.disk_limit_bytes) : "",
       site.usage ? mb(site.usage.traffic_bytes) : "", site.usage?.traffic_month ?? "", site.created_at,
+      ...whose([site.note?.text ?? (site.note_unknown ? "Not known" : "")]),
     ]),
   ];
   // The mark at the start tells Excel that the file is UTF-8.

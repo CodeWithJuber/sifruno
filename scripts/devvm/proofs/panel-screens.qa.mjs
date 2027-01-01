@@ -2,12 +2,13 @@
 // against a real panel, broker, MariaDB, OpenLiteSpeed, PowerDNS and SFTP
 // storage in the dev VM: a website's limits, a folder of it packed, unpacked
 // and copied on its Files page, its DNS zone, its email when
-// proof.sh email has set the mail server up, its customers, the
-// backup storage, the copy of the server's settings, and a deleted website
-// brought back from its backup. It takes screenshots at 1440 and 390 px and
-// checks that no page scrolls sideways. The admin's password, authenticator
-// key and the backup password exist only in this process, and so does the
-// mailbox's, which the VM reads from stdin.
+// proof.sh email has set the mail server up, its customers, the admin's own
+// note of it, which no customer is sent, the backup storage, the copy of the
+// server's settings, and a deleted website brought back from its backup. It
+// takes screenshots at 1440 and 390 px and checks that no page scrolls
+// sideways. The admin's password, authenticator key and the backup password
+// exist only in this process, and so does the mailbox's, which the VM reads
+// from stdin.
 //   node panel-screens.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 // guest-command runs panel-screens.guest.sh in the VM with the words after it.
 import { execFileSync } from "node:child_process";
@@ -396,6 +397,63 @@ try {
   await page.locator(`[data-testid="website-customer"][data-username="${customer}"]`).waitFor();
   const websites = (await call("GET", "/api/v1/session/customers")).text;
   check("the login now has both websites", websites.includes(id) && websites.includes(other.account_id));
+
+  console.log("## The admin's own note of a website");
+  const private1 = `Pays by bank transfer ${run}`, private2 = `Ask before an update ${run}`;
+  await open("/websites", "websites-table");
+  const listed = page.locator(`[data-testid="website-row"][data-domain="${domain}"]`);
+  await listed.getByTestId("website-actions").click();
+  await by("row-note").click();
+  await by("note-field").fill(`${private1}\n<b>${private2}</b>`);
+  await by("note-save").click();
+  await by("note-dialog").waitFor({ state: "detached" });
+  check("its row shows the note, as plain text", (await listed.getByTestId("website-note-text").innerText()) === `${private1} <b>${private2}</b>`, await listed.getByTestId("website-note-text").innerText());
+  await by("websites-search").fill(private2);
+  check("the search finds the website by its note", await until("the search", 30, async () => (await by("website-row").count()) === 1) && (await listed.count()) === 1);
+  await shoot("website-note");
+  const noted = (await siteOf(id)).note;
+  check("the note says who wrote it", noted?.changed_by === "admin" && noted.revision > 0, JSON.stringify(noted));
+  const late = await call("POST", `/api/v1/websites/sites/${id}/note`, { note: "late", expected_note_revision: 0 });
+  check("a save from a page that had not seen it is refused", late.status === 409 && (await siteOf(id)).note.revision === noted.revision, `HTTP ${late.status}`);
+  // What a customer's own browser is sent, and an admin who views as them.
+  const reads = ["/api/v1/websites/sites", `/api/v1/websites/sites/${id}`];
+  const sent = async (on) => {
+    const answers = [];
+    for (const path of reads) answers.push(await on.evaluate(async (path) => { const r = await fetch(path); return { status: r.status, text: await r.text() }; }, path));
+    return { ok: answers.every((a) => a.status === 200 && a.text.includes(domain)), noted: answers.some((a) => a.text.includes(private1) || /"note/.test(a.text)), statuses: answers.map((a) => a.status).join(", ") };
+  };
+  const own = await sent(page);
+  check("the admin's pages are sent it", own.ok && own.noted, own.statuses);
+  const theirs = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const customerPage = await theirs.newPage();
+  customerPage.setDefaultTimeout(180_000);
+  await customerPage.goto(`${origin}/setup#${login.json.setup_link.split("#")[1]}`);
+  const customerSecret = (await customerPage.getByTestId("customer-setup-secret").textContent()).replace(/\s+/g, "");
+  await customerPage.getByLabel("Password", { exact: true }).fill(`qa customer ${randomBytes(12).toString("hex")}`);
+  await customerPage.getByTestId("customer-setup-code").fill(totp(customerSecret, Math.floor(Date.now() / 30000)));
+  await customerPage.getByTestId("customer-setup-submit").click();
+  await customerPage.getByTestId("customer-setup-welcome").waitFor();
+  const customers = await sent(customerPage);
+  check("the customer's own browser is sent both websites and no note", customers.ok && !customers.noted, customers.statuses);
+  const tried = await customerPage.evaluate(async (path) => {
+    const csrf = (await (await fetch("/api/v1/session")).json()).csrf_token;
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ note: "mine", expected_note_revision: 0 }) });
+    return { status: r.status, text: await r.text() };
+  }, `/api/v1/websites/sites/${id}/note`);
+  check("the customer cannot write one, and is not told of it", [403, 404].includes(tried.status) && !tried.text.includes(private1), `HTTP ${tried.status}`);
+  await theirs.close();
+  const viewing = await call("POST", "/api/v1/session/view-as", { username: customer });
+  const viewed = await sent(page);
+  check("viewing as the customer, the admin is not sent it either", viewing.status === 200 && viewed.ok && !viewed.noted, `${viewing.status}; ${viewed.statuses}`);
+  const back = await call("POST", "/api/v1/session/view-as/end", {});
+  await open(`/websites/sites/${id}`, "overview-open-note");
+  check("back as the admin, the website's panel shows it", back.status === 200 && (await by("overview-note").innerText()) === `${private1}\n<b>${private2}</b>`, `HTTP ${back.status}`);
+  await shoot("overview-note");
+  await by("overview-open-note").click();
+  await by("note-field").fill("");
+  await by("note-save").click();
+  await by("note-dialog").waitFor({ state: "detached" });
+  check("emptied, the note is gone", (await siteOf(id)).note === undefined);
 
   console.log("## Backup storage, and the copy of the server's settings");
   await page.goto(`${origin}/server/backups`);

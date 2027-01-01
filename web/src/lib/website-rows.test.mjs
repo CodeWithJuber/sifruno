@@ -11,15 +11,15 @@ const rows = await import(`data:text/javascript;base64,${Buffer.from(stripTypeSc
 
 const id = (letter) => letter.repeat(32);
 const site = (letter, extra = {}) => ({ account_id: id(letter), domain: `${letter}site.example.com`, kind: "wordpress", state: "active", url: `https://${letter}site.example.com/`, admin_url: `https://${letter}site.example.com/wp-admin/`, ...extra });
-const admin = { restricted: false, viewAs: true, giveLogin: true, changeState: true };
-const customer = { restricted: true, viewAs: false, giveLogin: false, changeState: false };
+const admin = { restricted: false, viewAs: true, giveLogin: true, changeState: true, note: false };
+const customer = { restricted: true, viewAs: false, giveLogin: false, changeState: false, note: false };
 const whose = new Map([[id("a"), ["alice"]], [id("b"), ["alice", "bob"]]]);
 const ids = (entries) => entries.map((e) => e.id);
 
 test("a customer's menu only opens pages, as before", () => {
   assert.deepEqual(ids(rows.rowEntries(site("a"), customer, undefined)), ["open-site", "open-admin", "files", "backups"]);
   // Even with every route allowed, a restricted session gets none of the admin's entries.
-  assert.deepEqual(ids(rows.rowEntries(site("a"), { ...admin, restricted: true }, whose)), ["open-site", "open-admin", "files", "backups"]);
+  assert.deepEqual(ids(rows.rowEntries(site("a"), { ...admin, note: true, restricted: true }, whose)), ["open-site", "open-admin", "files", "backups"]);
   assert.equal(rows.rowGroups(rows.rowEntries(site("a"), customer, undefined)).length, 1);
 });
 
@@ -62,6 +62,20 @@ test("Suspend for a live website, Resume for a suspended one, neither while it n
   assert.deepEqual(ids(rows.rowEntries(site("c", { state: "partly_deleted" }), admin, whose)), []);
   assert.equal(rows.rowStateChange("active"), "suspend");
   assert.equal(rows.rowStateChange("unknown_word"), undefined);
+});
+
+test("an admin writes a note from the row, whatever the website's state", () => {
+  const noting = { ...admin, note: true };
+  const entry = (change) => rows.rowEntries(site("a", change), noting, whose).find((e) => e.id === "note");
+  assert.deepEqual(entry({}), { id: "note", label: "Add a note…", group: "Change", note: true, testId: "row-note" });
+  assert.equal(entry({ note: { text: "Ask first" } }).label, "Change the note…");
+  for (const state of ["suspended", "recovery_required", "partly_deleted"]) assert.ok(entry({ state }), state);
+  // Beside Suspend, and before it.
+  assert.deepEqual(ids(rows.rowEntries(site("a"), noting, whose)).slice(-2), ["note", "suspend"]);
+  // The answer of another change says whether there still is one.
+  const note = { text: "Ask first" };
+  assert.equal("note" in rows.replaceRow([{ ...site("a"), note }], site("a"))[0], false);
+  assert.equal(rows.replaceRow([site("a")], { ...site("a"), note })[0].note, note);
 });
 
 test("the menu groups its entries: Open, Customer, Change", () => {

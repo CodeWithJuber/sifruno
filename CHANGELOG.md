@@ -30,6 +30,11 @@
   its DNS is hosted here, how many records it has and whether it is signed. Search
   it, or show only the domains that need attention: a zone that names other name
   servers, or one that could not be read. Each row opens that website's records.
+- **An admin's own note of a website**, such as "pays by bank transfer" or "ask
+  before an update". Write it from the website's row, its panel or its Settings.
+  The list shows it under the name, its search finds it, and the CSV file has it.
+  Every admin of the panel sees it; customers and resellers never do, not even
+  with **View as customer**.
 
 ### Changed
 

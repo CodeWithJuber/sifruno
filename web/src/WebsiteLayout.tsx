@@ -32,6 +32,7 @@ import { needsAttention, siteActionsFor, stateFact } from "@/lib/website-view";
 import type { Fact } from "@/lib/website-view";
 import { onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
+import { noteSaved } from "@/lib/website-note";
 import { useShell } from "@/shell/context";
 import { HomeHostContact } from "@/shell/HostContact";
 import { containerSection, gitSection, limitsSection, phpSettingsSection, sftpSection } from "@/shell/tools";
@@ -42,6 +43,7 @@ import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
 import { LiveUse, ResourceHistorySection, UseRow, useResourceUse } from "@/websites/ResourceUseSection";
 import type { ResourceRead } from "@/websites/ResourceUseSection";
 import { ChangeCustomersDialog } from "@/websites/ChangeCustomersDialog";
+import { NoteDialog, noteRoute, NoteText } from "@/websites/NoteDialog";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
@@ -217,7 +219,30 @@ function WebsiteHeader({ site, facts, customers, headingRef }: { site: WebsiteDe
       </div>}
     </dl>
     {customers && <CustomerLine key={site.account_id} customers={customers} site={site} />}
+    <NoteLine site={site} />
   </header>;
+}
+
+// The admin's own note of the website, when there is one. The tool "Note"
+// adds the first one; a customer's session never gets one from the server.
+function NoteLine({ site }: { site: WebsiteDetail }) {
+  const { viewer } = useShell();
+  const { patch, announcer } = useWebsiteContext();
+  const [open, setOpen] = useState(false);
+  // A note removed here leaves the line, and its button, until the page is
+  // left: the focus comes back to it when the dialog closes.
+  const [had, setHad] = useState(Boolean(site.note));
+  useEffect(() => { if (site.note) setHad(true); }, [site.note]);
+  if (viewer.restricted || !viewer.can(noteRoute) || !(had || site.note || site.note_unknown)) return null;
+  return <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm" data-testid="website-note-line">
+    <span className="text-muted-foreground">Note</span>
+    {site.note ? <NoteText note={site.note} testId="overview-note" className="line-clamp-4" /> : <span className="text-foreground">{site.note_unknown ? "Could not be read" : "None"}</span>}
+    <Button variant="link" className="h-auto px-0 font-normal pointer-coarse:min-h-11" onClick={() => setOpen(true)} data-testid="overview-open-note">{site.note ? "Change" : "Add a note"}<span className="sr-only">{site.note ? " the note" : ""} of {site.domain}</span></Button>
+    <NoteDialog open={open} onOpenChange={setOpen} site={site} onSaved={(note, saved) => {
+      patch({ note, note_unknown: undefined });
+      if (saved) announcer.say("status", noteSaved(site.domain, note));
+    }} />
+  </div>;
 }
 
 // Whose website it is, for an admin: the customer logins that can open it,

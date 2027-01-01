@@ -86,4 +86,3 @@ PASS  no page errors
 ## The website is deleted
 PASS  pl01488.proof.test is deleted
 69 passed, 0 failed
-Transcript: /tmp/claude-0/s/278235485943/scratchpad/proof-out/n4/plans-20270101T110352Z.txt (screenshots in /tmp/claude-0/s/278235485943/scratchpad/proof-out/n4/plans-20270101T110352Z/)

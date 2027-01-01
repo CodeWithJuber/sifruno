@@ -1,0 +1,101 @@
+# 2027-01-01 dev VM run at e745305e (main at 511497e1 with the proof's two fixes): 67 passed, 0 failed
+# Mail health of a website's email
+# 2027-01-01T14:28:56Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  pdns-5.1.8-1pdns.el9.x86_64  SELinux Enforcing
+
+## 1. The broker, the panel and the resolver
+PASS  this VM's resolver is its own PowerDNS for the proof
+PASS  the broker started
+PASS  the panel answers on 127.0.0.1:52585 as sifpanel
+PASS  the access key signs in on the server
+PASS  the first admin is set up
+PASS  the admin signs in
+PASS  the admin makes the website mha13744.proof.test
+PASS  the admin makes the website mhb13744.proof.test
+PASS  and hosts the DNS zone of mha13744.proof.test
+PASS  and turns email on for mha13744.proof.test
+PASS  and hosts the DNS zone of mhb13744.proof.test
+PASS  and turns email on for mhb13744.proof.test
+PASS  and writes the email records of mha13744.proof.test into its zone
+PASS  and a customer's login for it, mha13744
+PASS  mha13744 signs in
+PASS  and a customer's login for it, mhb13744
+PASS  mhb13744 signs in
+
+## 2. Mail health of a website whose records are all in place
+  checks: mx ok, spf ok, dkim ok, dmarc ok:policy_none, ptr not_checked:failed
+  verdict: unknown | name server: none | from the resolver: True
+PASS  the website's customer checks it: MX, SPF, DKIM and DMARC are OK
+PASS  the reverse name of 203.0.113.10 is not found on this VM, as nobody has its reverse zone
+  ptr: not_checked failed PTR record: lookup 10.113.0.203.in-addr.arpa.: REFUSED
+PASS  the answer says that the records came from this server's resolver
+PASS  and the verdict follows: unknown
+
+## 3. A check at once after another waits
+PASS  the admin's check a moment later is refused with Retry-After 5: This website's mail was checked a moment ago. Wait a few seconds, then check aga
+
+## 4. The DMARC record deleted, and written back
+PASS  the admin deletes the DMARC record, and dig finds none
+  dmarc: fix:missing | records to add: [{'name': '_dmarc', 'type': 'TXT', 'value': 'v=DMARC1; p=none'}]
+PASS  Mail health says DMARC needs fixing, and names the record
+PASS  the admin writes the records, and dig finds DMARC again
+PASS  and Mail health says it is OK: ok:policy_none
+
+## 5. Who may check
+PASS  the other website's customer is refused the first website's check (404)
+PASS  and checks its own website (200): DMARC fix:missing
+PASS  without signing in, the check is refused (401)
+
+RESULT (start): all checks passed
+
+## 6. Mail health in a browser
+    mha13744.proof.test 24fa1975c1b9af6e45fc9845fe15076b
+PASS  the browser signs in with the access key
+  Nothing to fix was found, but some checks could not be done. Check again in a minute. · checked 2:31 PM
+PASS  the verdict for mha13744.proof.test is shown: unknown
+PASS  the lines that are OK are folded away: 4 checks are OK
+PASS  mx is OK
+PASS  spf is OK
+PASS  dkim is OK
+PASS  dmarc is OK
+  This server's address has a matching name Reverse DNS (PTR) Could not be checked DNS answered with an error. Check again in a minute. Technical details
+PASS  the reverse name's line comes first and says why
+PASS  the page says that the answers came from this server's resolver
+PASS  in-place, light, fits at 1440 px
+PASS  in-place, dark, fits at 1440 px
+PASS  in-place, rtl, fits at 1440 px
+PASS  in-place, light, fits at 390 px
+PASS  in-place, dark, fits at 390 px
+PASS  in-place, rtl, fits at 390 px
+    PASS  the access key signs in on the server
+    PASS  the DMARC record of mha13744.proof.test is deleted, and dig finds none
+
+    RESULT (remove-dmarc): all checks passed
+PASS  after the DMARC record is deleted, Check again says it needs fixing
+  Some mail may land in spam: 1 thing to fix. · checked 2:31 PM
+  Providers know what to do with fakes DMARC Needs fixing The domain has no DMARC record, so providers decide alone what to do with mail that fakes it. Write the records above puts it into the domain's zone on this server. Technical details
+PASS  the verdict counts it
+PASS  and the line says why and what to do
+PASS  needs-fixing, light, fits at 1440 px
+PASS  needs-fixing, dark, fits at 1440 px
+PASS  needs-fixing, rtl, fits at 1440 px
+PASS  needs-fixing, light, fits at 390 px
+PASS  needs-fixing, dark, fits at 390 px
+PASS  needs-fixing, rtl, fits at 390 px
+PASS  Write the records opens the dialog, which lists the DMARC record
+PASS  after writing, Mail health checks again and DMARC is OK
+  Nothing to fix was found, but some checks could not be done. Check again in a minute. · checked 2:31 PM
+PASS  written, light, fits at 1440 px
+PASS  written, dark, fits at 1440 px
+PASS  written, rtl, fits at 1440 px
+PASS  written, light, fits at 390 px
+PASS  written, dark, fits at 390 px
+PASS  written, rtl, fits at 390 px
+PASS  no errors in the browser
+33 passed, 0 failed
+PASS  the access key signs in on the server
+PASS  the website mha13744.proof.test is deleted
+PASS  the website mhb13744.proof.test is deleted
+PASS  this VM's resolver is as it was
+PASS  no setup link or code is in the panel's log
+
+RESULT (finish): all checks passed

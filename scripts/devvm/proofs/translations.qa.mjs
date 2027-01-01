@@ -14,6 +14,8 @@ import { chromium } from "playwright";
 const [origin, keyFile, outDir, makeSite, chrome, httpsOrigin] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 const key = readFileSync(keyFile, "utf8").trim();
+// The admin works on loopback, where the access key of first-run setup is
+// taken; customers sign in over HTTPS when the proof has it.
 const base = httpsOrigin || origin;
 const catalog = (code) => JSON.parse(readFileSync(new URL(`../../../web/src/locales/${code}.json`, import.meta.url), "utf8"));
 const catalogs = { "ur-Latn": catalog("ur-Latn"), hi: catalog("hi") };
@@ -90,8 +92,8 @@ async function screen(page, lang, name, parts) {
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
-async function choose(page, lang) {
-  await page.goto(base + "/account");
+async function choose(page, lang, at = base) {
+  await page.goto(at + "/account");
   await page.getByTestId("language-select").selectOption(lang, { timeout: 120_000 });
   await page.waitForFunction((code) => document.documentElement.lang === code, lang);
 }
@@ -112,7 +114,7 @@ async function palette(page, query, who) {
 try {
   console.log("## Admin: first-run setup");
   const admin = await open();
-  await admin.goto(base + "/");
+  await admin.goto(origin + "/");
   await admin.getByLabel("Access key", { exact: true }).fill(key);
   await admin.getByRole("button", { name: "Continue", exact: true }).click();
   await admin.getByTestId("setup-account").waitFor({ timeout: 120_000 });
@@ -143,10 +145,10 @@ try {
   check("the customer login is made", Boolean(login.value.setup_link), `HTTP ${login.status}`);
 
   console.log("## Admin: Roman Urdu");
-  await choose(admin, "ur-Latn");
+  await choose(admin, "ur-Latn", origin);
   await held(admin, "ur-Latn", "admin");
   await screen(admin, "ur-Latn", "admin-account-menu", accountParts);
-  await admin.goto(base + "/websites");
+  await admin.goto(origin + "/websites");
   await admin.getByTestId("websites-table").waitFor({ timeout: 120_000 });
   await screen(admin, "ur-Latn", "admin-websites");
   await admin.getByTestId("website-actions").first().click();

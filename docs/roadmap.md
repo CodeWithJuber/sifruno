@@ -45,7 +45,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | DNS zones, zone file import, DNSSEC ([#159](https://github.com/CodeWithJuber/sifruno/issues/159)) | Done, all of it: [zones](proofs/README.md#dns-zones-with-powerdns-on-the-dev-vm), [import](proofs/README.md#importing-a-zone-file-on-the-dev-vm), [DNSSEC](proofs/README.md#dnssec-for-a-dns-zone-on-the-dev-vm), [a customer's own login](proofs/README.md#a-customers-own-login-for-dns-and-email-on-the-dev-vm). Not shown: a real registrar and a public domain |
 | A second name server, so that a zone does not hang on one machine (`install.sh --dns-second`) | Done: [run](proofs/README.md#a-second-name-server-on-the-dev-vm). Not shown: two real servers |
 | Email: mailboxes, forwarders, catch-all, records ([#158](https://github.com/CodeWithJuber/sifruno/issues/158)) | Done: [run](proofs/README.md#email-with-the-stalwart-mail-server-on-the-dev-vm), [a customer's own login](proofs/README.md#a-customers-own-login-for-dns-and-email-on-the-dev-vm). Not shown: mail to and from the internet |
-| A mailbox's automatic reply, where its spam goes, and senders who are never or always spam | Built, not yet run on the dev VM |
+| A mailbox's automatic reply, where its spam goes, and senders who are never or always spam | Done: [run](proofs/release-0.9.7-vm/mail-auto.txt) |
 | Old mailboxes, their passwords, mail and forwarders come along | Done against a stand-in: [SSH](proofs/README.md#a-moved-websites-old-mailboxes-on-the-dev-vm), [WHM login](proofs/README.md#mailboxes-that-come-with-the-old-servers-whm-login-on-the-dev-vm), [backup file](proofs/README.md#mailboxes-out-of-a-cpanel-backup-file-on-the-dev-vm) |
 | FOSSBilling server manager | Done against stand-ins of FOSSBilling's classes: [run](proofs/README.md#the-fossbilling-server-manager-on-the-dev-vm) |
 | WHMCS module: create, suspend, unsuspend, terminate | Done: [run](proofs/real-server-2026-11-25/whmcs-module.txt), driven without a WHMCS installation |
@@ -53,12 +53,12 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A customer restores its own website, a file or a folder | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
 | A customer changes PHP settings, as far as the admin allows | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
 | One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
-| WordPress admin opens signed in, in one press | Built, not yet run on the dev VM |
-| The panel in Roman Urdu and Hindi: sign-in, menus, the customer's Home, the Websites list ([translations](translations.md)) | Built, not yet run on the dev VM (`proof.sh translations`) |
-| A test copy of a WordPress website | Built, not yet run on the dev VM (`proof.sh staging`). Putting a copy live in place of the website is not built |
+| WordPress admin opens signed in, in one press | Done: [run](proofs/release-0.9.7-vm/wordpress-login.txt) |
+| The panel in Roman Urdu and Hindi: sign-in, menus, the customer's Home, the Websites list ([translations](translations.md)) | Done: [run](proofs/release-0.9.7-vm/translations.txt) |
+| A test copy of a WordPress website | Done: [run](proofs/release-0.9.7-vm/staging.txt). Putting a copy live in place of the website is not built |
 | WordPress "Check for updates" and "Update all" | Done: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm) |
 | Webmail, at the mail server's own name | Done: [run](proofs/README.md#webmail-on-the-dev-vm). Not shown: mail to and from the internet |
-| Mail health on a website's Email page: MX, SPF, DKIM, DMARC and the reverse name, with the way to fix each | Built, not yet run on the dev VM (`proof.sh email-health`) |
+| Mail health on a website's Email page: MX, SPF, DKIM, DMARC and the reverse name, with the way to fix each | Done: [run](proofs/release-0.9.7-vm/email-health.txt) |
 
 ## Phase 2: run a hosting business
 
@@ -76,11 +76,11 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A Certificates page for the server: every website's certificate, when it ends and why one is missing | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An admin's own note of a website, which no customer or reseller is sent | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | A plan says which tools its websites' customers can use | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
-| A plan says how many mailboxes, databases and extra domains its customers can have on a website, and names its traffic for a month | Built, not yet run on the dev VM |
+| A plan says how many mailboxes, databases and extra domains its customers can have on a website, and names its traffic for a month | Done: [run](proofs/release-0.9.7-vm/plans.txt) |
 | A notice from the admin that every customer reads in its panel, with an end | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Disk use and traffic of each website by day and by month | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
-| An admin restarts a service of the server and reads its log in the panel | Built: `proof.sh services`, no saved run yet |
+| An admin restarts a service of the server and reads its log in the panel | Done: [run](proofs/release-0.9.7-vm/services.txt) |
 | Security, Firewall: turn firewalld on with SSH kept open, and block an address after repeated failed sign-ins to SSH or the panel (fail2ban), with Unblock and a never-block list | Built, not yet run on the dev VM (`proof.sh security-ban`) |
 
 ## Phase 3: tools for developers

@@ -230,13 +230,14 @@ func (n *linuxSystem) GuardHomes(records []record) error {
 		return ErrRecovery
 	}
 	defer f.Close()
-	// The accounts' homes, and the trash deletes move homes into, which is
-	// checked where it is used (trashIn).
-	entries, e := f.ReadDir(MaxAccounts + 2)
-	if e != nil && !errors.Is(e, io.EOF) || len(entries) > MaxAccounts+1 {
+	// The accounts' homes, the trash deletes move homes into, and the
+	// quarantine folder of malware scanning, each checked where it is used
+	// (trashIn, privateDirAt).
+	entries, e := f.ReadDir(MaxAccounts + 3)
+	if e != nil && !errors.Is(e, io.EOF) || len(entries) > MaxAccounts+2 {
 		return ErrRecovery
 	}
-	known := map[string]bool{trashName: true}
+	known := map[string]bool{trashName: true, quarantineName: true}
 	for _, r := range records {
 		known[r.Account.Username] = true
 	}
@@ -245,7 +246,7 @@ func (n *linuxSystem) GuardHomes(records []record) error {
 		if !known[entry.Name()] || !entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
 			return homesError(filepath.Join(n.opts.HomesDir, entry.Name()))
 		}
-		if entry.Name() != trashName {
+		if entry.Name() != trashName && entry.Name() != quarantineName {
 			homes++
 		}
 	}

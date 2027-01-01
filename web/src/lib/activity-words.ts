@@ -80,6 +80,15 @@ export const sentences: Readonly<Record<string, string>> = {
   "change-website-protection:block-address": "Blocked an address on a website",
   "change-website-protection:unblock-address": "Unblocked an address on a website",
   "install-php-version": "Installed a PHP version on the server",
+  // Malware scanning
+  "install-malware-scanner": "Installed the malware scanner on the server",
+  "change-malware-weekly": "Changed the weekly malware scan",
+  "change-malware-weekly:on": "Turned on the weekly malware scan of every website",
+  "change-malware-weekly:off": "Turned off the weekly malware scan",
+  "scan-website-malware": "Scanned a website for malware",
+  "quarantine-website-file": "Moved a file of a website to quarantine",
+  "keep-website-file": "Marked a file a malware scan found as checked",
+  "put-back-website-file": "Put a quarantined file of a website back",
   // A website's files
   "save-website-file": "Saved a file in a website",
   "upload-website-file": "Uploaded a file to a website",

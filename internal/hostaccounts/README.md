@@ -997,6 +997,140 @@ docs/migration-design.md, PHP versions.
   from what the broker recorded"`) and held up every account until LSPHP
   8.2 was installed by hand and the broker restarted, which finished it.
 
+## Malware scanning
+
+ClamAV scans one website's home on demand (malware.go, malware_linux.go,
+http_malware.go). The admin installs it once; freshclam's daily timer keeps
+its signatures new. There is no on-access scanning and no clamd: each scan
+starts clamscan, which loads the signatures itself.
+
+A scan runs with the website's own rights, so a program that controls the
+website's account can see the scan and interfere with it: hide from it,
+slow it down or end it. A scan shows what a website's own user can see. An
+admin who suspects the account is controlled by such a program scans a
+copy of the files from a backup instead.
+
+- `GET /v1/malware` answers whether `/usr/bin/clamscan` and
+  `/usr/bin/choom` are root-owned programs only root can change that every
+  user may run, whether `/var/lib/clamav` has the main and daily databases
+  (`.cvd` or `.cld`) and when the daily one last changed, the last install,
+  the scan running now, how many wait, and the server's free memory
+  (`MemAvailable`) against what a scan needs (1.25 GiB).
+- `POST /v1/malware/install` (actor) starts the install and answers at
+  once. It runs `/usr/bin/dnf-3 --assumeyes --quiet install clamav
+  clamav-freshclam util-linux` (EPEL 9's ClamAV 1.4, the long-term line;
+  EPEL names the freshclam package `clamav-freshclam`; util-linux has
+  choom and is on most servers already), then `systemctl enable --now
+  clamav-freshclam-once.timer` and `systemctl start --no-block
+  clamav-freshclam-once.service`, the package's own units: an update now
+  and once a day after. dnf-3 and systemctl are checked each time, as for
+  PHP versions. One install at a time, for at most 10 minutes. Its record
+  (`running`, then `succeeded` or `failed` with the end of dnf's output in
+  printable ASCII) is written before dnf runs; a start that finds it
+  `running` marks it `interrupted`.
+- `POST /v1/malware/{id}/scan` (actor, `customer`, `limited`) puts the
+  website's scan in a queue and answers at once. One scan runs at a time
+  on the whole server; up to 5,000 wait. The queue serves customers in
+  turn: the next scan is the first waiting of the customer whose scan
+  started longest ago, so one customer with many websites never holds back
+  another. `customer` is the panel's customer whose websites share a turn,
+  empty for an admin's and the weekly scan's, which share one. With
+  `limited` (a customer asks), a website whose last scan started less than
+  30 minutes ago is refused (409 `malware_refused`, reason `too_soon`,
+  detail the minutes left); an admin and the weekly scan are not limited.
+  A scan is refused before anything is kept without ClamAV, without its
+  signatures, or, when it would start now, with less free memory than it
+  needs (reason `memory`, detail the free MiB); a waiting one is checked
+  again when its turn comes and fails with `memory` then.
+- A scan runs clamscan as the account's user, through the pinned
+  systemd-run, setpriv and env, as a site step does (no groups,
+  no_new_privs, no capabilities, a clean environment), in the account's
+  own slice `user-<uid>.slice`, so its memory, tasks and CPU count toward
+  the website's plan. Its scope has `MemoryMax=1280M` (what the memory
+  check guarantees; less when the plan gives less), 16 tasks and a low CPU
+  and disk weight, for at most 20 minutes. clamscan runs through
+  `/usr/bin/choom -n 1000`, after setpriv, so the kernel ends it first
+  when memory runs out, before the website's own processes: a scope has
+  no `OOMScoreAdjust=`, and raising one's own score needs no privilege.
+  Its arguments are fixed: `--infected --no-summary --recursive
+  --cross-fs=no --follow-dir-symlinks=0 --follow-file-symlinks=0
+  --max-filesize=64M --max-scansize=256M --database=/var/lib/clamav
+  --exclude-dir=^<home>/\.sifruno-scan-<scan ID>$ -- <home>`. Its
+  `TMPDIR` is that folder, `<home>/.sifruno-scan-<scan ID>`, which the
+  file helper makes as the account's user before the scan and deletes
+  after it, so what clamscan unpacks counts toward the account's disk
+  quota. The folder is noted before it is made; the keeper deletes one a
+  stop left. clamscan and choom are checked before every run.
+- clamscan's standard output and error are each kept up to 1 MiB and read
+  line by line. Output: `<path>: <signature> FOUND`, where the path must be
+  in the home and pass the file manager's path rules and the signature is
+  a ClamAV name (letters, digits, `.`, `_`, `+`, `-`). Anything else is
+  counted as skipped and never shown. Only a path that is the broker's own
+  (the hidden name of one of the account's items on its way, or the scan's
+  folder) is left out, so a file cannot hide behind a name like those.
+  Error: a line that a file or folder could not be opened or read
+  (`Permission denied`, `Access denied`) names it, checked as a finding;
+  the library's warnings are ignored; anything else is an error. Exit
+  status 0 or 1 is a finished scan; 2 is a finished scan only when every
+  error was a file it could not read (`incomplete`, with how many and the
+  first 100 paths), and otherwise a failure: `database` when the
+  signatures did not load, `failed` for the rest. A scan a signal ended
+  fails with `killed` (most likely the website's memory limit); one out of
+  time with `time`. At most 500 findings are kept.
+- `POST /v1/malware/{id}/quarantine` (`path`, actor) takes only a path of
+  the last finished scan's findings, of an active account. The item is
+  journaled as `moving` first. The file helper, as the account's user,
+  renames the file to a hidden name in its own folder (never over a name
+  that is there), so the website stops serving it at once; reads it (a
+  regular file, never through a link, at most 64 MiB), and its mode is
+  noted without setuid, setgid and sticky. root is not held to a disk
+  quota, so the account's quota is read (xfs_quota, as for the website's
+  use) and a copy that would take it over the hard limit is refused
+  (reason `quota`, detail the MiB free, or none when the use could not be
+  read). root writes the bytes into
+  `<homes>/.sifruno-quarantine/<account ID>/<item>`, root's folders with
+  mode 0700 on the homes filesystem, as a file owned by the account's user
+  with mode 000, so it counts toward the account's disk quota and no
+  tenant can reach it; the item becomes `held`; the helper deletes the
+  hidden name. A failure before `held` renames the file back. At most 200
+  items per account.
+- `POST /v1/malware/{id}/restore` (`item`, actor) has the file helper, as
+  the account's user, upload the bytes to a hidden name beside the file,
+  give it the noted mode (never setuid, setgid or sticky, never more than
+  it had), and rename it to the original path, never over a file that took
+  the name meanwhile (409 `malware_refused`, reason `file`, detail
+  `exists`). The item is `restoring`, with that hidden name, while that
+  runs; then the item and its file go. A failure deletes the hidden name
+  and the item is `held` again.
+- `POST /v1/malware/{id}/keep` (`path`, actor) reads the file as the
+  account's user and marks the finding as checked with its SHA-256: the
+  same path and signature found again, with the same content, show as
+  kept; a kept file that changed is found again. Up to 500 per account.
+- One quarantine, keep or restore runs at a time per account, each within
+  10 minutes, the wait for its turn included: every file helper call it
+  makes ends by then, whether or not the panel still waits (the last
+  minute is kept for putting back what a failed step changed). A change of
+  a finding re-reads the scan's record under the queue's lock and changes
+  only that finding, and only while it is still the scan it came from, so
+  a scan asked for meanwhile keeps its record.
+- The keeper runs at start and every hour: it deletes what has been in
+  quarantine for 30 days, finishes a move whose copy is whole and undoes
+  one whose copy is not, makes a restore in the middle `held` again,
+  deletes a hidden name a move or a restore left and a scan's folder a stop
+  left, and removes the items and folder of an account that is gone. It
+  passes over an account busy with a quarantine, a keep or a restore, and
+  each account's file helper calls end within 2 minutes, so no account
+  holds up the others. An account deleted and a new one given the same ID
+  is not possible (IDs are random); a new account given the same UID
+  within the hour before the keeper runs would have the old items counted
+  toward its quota until then.
+- `GuardHomes` and the restored-state check accept `.sifruno-quarantine`
+  beside the homes, as they accept the trash; its name cannot be a
+  username.
+- The records are their own bucket (`hostbroker-malware-v1`): the install,
+  each account's last scan, its kept files, its items, and the note of a
+  scan's folder still to delete.
+
 ## Services
 
 The panel's admin sees the services the websites run on, starts one again,

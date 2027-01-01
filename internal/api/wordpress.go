@@ -129,6 +129,15 @@ var wizardFields = map[string][]wizardField{
 	"migration-verify": {},
 	"migration-accept": {{name: "reason"}},
 	"migration-ready":  {},
+
+	// Malware scanning (website_malware.go): the scanner's install and the
+	// weekly scan, an admin's; a website's scan and its files.
+	"malware-install":    {},
+	"malware-weekly":     {{name: "enabled", flag: true}, {name: "expected_revision", whole: true}},
+	"malware-scan":       {{name: "expected_revision", whole: true}},
+	"malware-quarantine": {{name: "path"}, {name: "expected_revision", whole: true}},
+	"malware-keep":       {{name: "path"}, {name: "expected_revision", whole: true}},
+	"malware-put-back":   {{name: "item"}, {name: "expected_revision", whole: true}},
 }
 
 var wholeNumber = regexp.MustCompile(`^(0|[1-9][0-9]{0,19})$`)
@@ -147,6 +156,10 @@ func wizardRoute(r *http.Request) string {
 		return "app-site"
 	case phpInstallPath:
 		return "php-install"
+	case malwareScannerPath:
+		return "malware-install"
+	case malwareWeeklyPath:
+		return "malware-weekly"
 	case firewallPath:
 		return "firewall-server"
 	}

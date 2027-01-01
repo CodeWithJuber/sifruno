@@ -20,6 +20,8 @@ import (
 // A customer may list and open its websites, change their domains,
 // redirects, Always use HTTPS, their own certificate (or go back to a free
 // one), protected folders and blocked addresses,
+// scan them for malware and move what a scan found to quarantine, keep it
+// or put it back (website_malware.go),
 // databases (phpMyAdmin included), open its WordPress admin signed in
 // (website_wordpress_login.go), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
@@ -37,7 +39,8 @@ import (
 // inboxes (website_mail_health.go), and read the host's name and contact. It
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
-// resume or delete a website, change its PHP version, folder, plan or limits, see or change the named plans, take a backup by itself, set up backup storage, see the
+// resume or delete a website, change its PHP version, folder, plan or limits,
+// install the malware scanner or turn on the weekly scan, see or change the named plans, take a backup by itself, set up backup storage, see the
 // server, use API tokens, see other customers, run the New website wizard,
 // move a website here from another server, or use the older static sites.
 // One exception: a reseller an admin lets make websites runs the wizard, on
@@ -337,6 +340,18 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/php-versions": adminOnly,
 	"GET /api/v1/websites/php-limits":    adminOnly,
 	"POST /api/v1/websites/php-limits":   adminOnly,
+	// Malware scanning (website_malware.go): installing the scanner and the
+	// weekly scan of every website change the server; a customer scans its
+	// own website, moves what a scan found to quarantine, keeps it or puts
+	// it back.
+	"GET /api/v1/websites/malware-scanner":                        adminOnly,
+	"POST /api/v1/websites/malware-scanner":                       adminOnly,
+	"POST /api/v1/websites/malware-weekly":                        adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/malware":             ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/malware-scan":       ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/malware-quarantine": ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/malware-keep":       ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/malware-put-back":   ownWebsite,
 	// A shell on the server, as a website's user (website_terminal.go): an
 	// admin's own sign-in only, and never while it views as a customer.
 	"GET /api/v1/websites/terminals":                                         adminOnly,

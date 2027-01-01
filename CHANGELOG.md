@@ -35,6 +35,26 @@
   working. Turning it on, for the server or one website, or switching it to
   Block, empties the page cache of each website it now checks, so pages kept
   before are checked again. Built and measured in a lab; not yet run on the dev VM.
+- **Scan a website for malware, with a quarantine.** An admin installs ClamAV on
+  the **Security** page; its signatures then download once a day. On a website's
+  **Protection** page, the admin or the website's customer presses **Scan for
+  malware**: the scan reads only that website's files, as the website's own user,
+  and lists each file that matches a signature, with the signature's name and the
+  file's path in the website. Each file can be moved to quarantine, or kept once
+  it is checked, for as long as it stays the same. The quarantine lies outside
+  the website, counts toward its disk space, can put a file back where it was
+  with its permissions, and deletes a file after 30 days. A scan runs inside the
+  website's own limits for at most 20 minutes, and is the first thing stopped
+  when memory runs out. One scan runs at a time on the server, customers taking
+  turns, and a customer scans a website at most every 30 minutes; one asked for
+  while the server has too little free memory is refused with a plain message.
+  Files the website's user cannot read, and files ClamAV could not scan, are
+  listed as not scanned, also when the scan finds malware, and a scan that did
+  not finish never shows as clean. Because a scan runs as the website's own
+  user, the page says to scan a backup copy when an account may have been taken
+  over. A weekly scan of every website, off until an admin turns it on, emails
+  the admin and the customer when it finds something. Nothing is cleaned or
+  deleted on its own. Built, not yet run on the dev VM.
 - **Mail health on a website's Email page.** One line says whether mail from the
   domain should reach inboxes, may land in spam or is refused by big providers.
   Under it, a line each for where mail comes (MX), whether this server may send

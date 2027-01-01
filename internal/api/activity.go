@@ -205,6 +205,8 @@ var activityVariants = map[string][]string{
 	// Emails to customers about disk space.
 	"save-customer-emails": {"on", "off"},
 	"send-ai-help":         {"not-answered"},
+	// The weekly malware scan of every website.
+	"change-malware-weekly": {"on", "off"},
 
 	"set-website-git-automatic": {"on", "off"},
 	// "stopped" and "raised" are AI help's own (ai_help_auto.go).

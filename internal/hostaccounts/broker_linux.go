@@ -214,6 +214,18 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 			fmt.Fprintln(os.Stderr, "sifruno broker: the firewall and sign-in blocking settings could not all be applied at start; the next change on the Security page tries again")
 		}
 	}()
+	// Malware scanning (malware.go): ClamAV is installed on request, scans
+	// run one at a time from a queue, and the keeper deletes what has been
+	// in quarantine for 30 days and finishes a move or restore the broker
+	// stopped in the middle of. An install or scan it stopped in the middle
+	// of is marked interrupted; the scans that waited wait again.
+	s.malware = newLinuxMalware(system)
+	s.scans.wake = make(chan struct{}, 1)
+	if s.reconcileMalware() != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: the malware scan records could not be read or written at start; scans answer unavailable until they can")
+	}
+	go s.runScans(ctx)
+	go s.keepQuarantine(ctx, time.Hour)
 	// DNS zones: PowerDNS's API on loopback, with the installer's key
 	// (dns.go); without --dns there is no key and zones answer off.
 	s.dns = newLinuxDNS()

@@ -20,6 +20,7 @@ import { useShell } from "@/shell/context";
 import { BusyButton } from "@/websites/busy-button";
 import { useHostName } from "@/websites/state";
 import type { Problem } from "@/websites/state";
+import { MalwareScan } from "@/websites/malware-scan";
 import { useSiteProtection } from "@/websites/use-site-protection";
 import { SiteFirewall } from "@/firewall/SiteFirewall";
 import { Outcome } from "./WebsitesPage";
@@ -27,7 +28,8 @@ import { Outcome } from "./WebsitesPage";
 // One website's Protection: the folders that ask a visitor for a user name
 // and a password, each with its users, and the addresses the website refuses.
 // Rules that came with the website's own files are listed below them, to read
-// only. Each dialog is mounted only while it is open, so what was typed, a
+// only, and the website's malware scan comes last (websites/malware-scan.tsx).
+// Each dialog is mounted only while it is open, so what was typed, a
 // password too, is gone when it closes.
 
 const card = "flex scroll-mt-20 flex-col gap-3 rounded-lg border border-border bg-card p-4 md:p-6";
@@ -261,6 +263,7 @@ export function SiteProtection({ accountId }: { accountId: string }) {
     <SiteFirewall accountId={now.account_id} wordpressSite={site.kind === "wordpress"} live={live} />
     {now.file_rules.length > 0 && <FileRules rules={now.file_rules} />}
     <HowItWorks />
+    <MalwareScan accountId={now.account_id} live={live} announcer={p.announcer} />
 
     {open?.kind === "protect" && <UserDialog {...common("protect_folder")} onSave={(folder, user, password) => void p.save({ change: "protect_folder", folder, user, password }).then(after(foldersHeading))} />}
     {open?.kind === "add-user" && <UserDialog {...common("add_user")} folder={open.folder} onSave={(folder, user, password) => void p.save({ change: "add_user", folder, user, password }).then(after(foldersHeading))} />}

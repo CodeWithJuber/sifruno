@@ -364,6 +364,86 @@ func TestAJailBlockingThousandsStillReads(t *testing.T) {
 	}
 }
 
+// systemd calls fail2ban active seconds before it takes a command: a reload
+// sent then failed, and sign-in blocking was taken back.
+func TestSigninBlockingWaitsForFail2ban(t *testing.T) {
+	const (
+		show   = "systemctl show --property=ActiveState --value -- fail2ban.service"
+		enable = "systemctl enable --now fail2ban.service"
+		status = "fail2ban-client status"
+		reload = "fail2ban-client reload"
+		none   = "Status\n|- Number of jail:\t0\n`- Jail list:\t\n"
+		ours   = "Status\n|- Number of jail:\t2\n`- Jail list:\tsifruno-panel, sifruno-sshd\n"
+	)
+	for name, c := range map[string]struct {
+		on, changed, ran, dead bool
+		// silent is how many questions go unanswered at first, empty how many
+		// answers then have no jail; -1: all of them.
+		silent, empty int
+		step          string
+		reloads       int
+	}{
+		"turned on, fail2ban off before":      {on: true, changed: true, silent: 4},
+		"turned on, the jails come after":     {on: true, changed: true, silent: 2, empty: 3},
+		"turned on, fail2ban ran before":      {on: true, changed: true, ran: true, reloads: 1},
+		"changed while fail2ban starts":       {on: true, changed: true, ran: true, silent: 4, reloads: 1},
+		"as asked already":                    {on: true, ran: true},
+		"as asked already, the server starts": {on: true, ran: true, silent: 4},
+		"fail2ban ran before the files were":  {on: true, ran: true, empty: -1, reloads: 1},
+		"fail2ban does not start":             {on: true, changed: true, dead: true, step: "start"},
+		"fail2ban never answers":              {on: true, changed: true, silent: -1, step: "start"},
+		"turned off":                          {changed: true, ran: true, reloads: 1},
+		"turned off while fail2ban starts":    {changed: true, ran: true, silent: 4, reloads: 1},
+		"turned off, fail2ban not running":    {changed: true},
+		"off already":                         {ran: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			active, asked := c.ran, 0
+			up := func() bool { return active && c.silent >= 0 && asked > c.silent }
+			f := &fakeCommands{answer: func(line string) (string, int) {
+				switch line {
+				case show:
+					if active {
+						return "active\n", 0
+					}
+					return "inactive\n", 0
+				case enable:
+					active = !c.dead
+					return "", 0
+				case status:
+					if asked++; !up() {
+						return "ERROR   Failed to access socket path: /var/run/fail2ban/fail2ban.sock. Is fail2ban running?\n", 255
+					}
+					if c.empty < 0 || asked <= c.silent+c.empty {
+						return none, 0
+					}
+					return ours, 0
+				case reload:
+					if !up() {
+						return "ERROR   Failed to access socket path: /var/run/fail2ban/fail2ban.sock. Is fail2ban running?\n", 255
+					}
+					return "OK\n", 0
+				}
+				t.Errorf("ran %q", line)
+				return "", 1
+			}}
+			l := f.security()
+			l.answerWait, l.jailWait, l.pause = 200*time.Millisecond, 50*time.Millisecond, time.Millisecond
+			err := l.readSignins(context.Background(), c.on, c.changed)
+			var failed *SecurityFailedError
+			if c.step == "" && err != nil || c.step != "" && (!errors.As(err, &failed) || failed.Step != c.step || failed.Detail == "") {
+				t.Fatalf("answered %v", err)
+			}
+			if got := len(f.called(reload)); got != c.reloads {
+				t.Fatalf("%d reloads: %q", got, f.calls)
+			}
+			if !c.on && len(f.called(enable)) > 0 {
+				t.Fatalf("turning it off started fail2ban: %q", f.calls)
+			}
+		})
+	}
+}
+
 func TestSecurityLinesHasNoLimitOnLines(t *testing.T) {
 	// 300000 lines, about 2 MiB: more than securityRun keeps.
 	n := 0

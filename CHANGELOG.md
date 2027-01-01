@@ -46,6 +46,10 @@
   stopped the firewall again right after it had started it, because the
   firewall's list does not mark its default zone there. Sifruno now asks for
   that zone by name here too.
+- **Sign-in blocking stays on after it is turned on.** Where fail2ban had not
+  run before, as on a new server, Sifruno sent it a command seconds before it
+  was ready. That failed, and sign-in blocking was turned off again. Sifruno now
+  waits for fail2ban's first answer.
 - **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
   pointed the wrong way and a switch that was on lost its knob, because the
   browser was told to lay out Roman Urdu from right to left like Urdu script.

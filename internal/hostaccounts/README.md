@@ -1284,7 +1284,11 @@ files are made to match it again.
   running (else `firewall_off`), and the SSH ports readable (else
   `ssh_port_unknown`). The admin's address, when it is IPv4 and not
   loopback, joins the never-block list. It writes the files, runs
-  `systemctl enable --now fail2ban.service` and `fail2ban-client reload`.
+  `systemctl enable --now fail2ban.service`, and `fail2ban-client reload` if
+  fail2ban already ran. systemd calls fail2ban active from the moment it is
+  started, seconds before it takes a command, so the broker asks
+  `fail2ban-client status` until it answers and has Sifruno's jails (at most
+  45 seconds to the first answer, then 5 for the jails).
   Off removes the files and reloads; fail2ban and its other jails go on.
   The files are written before the choice is stored; if writing or loading
   them fails, the files of the choice before are written again and the

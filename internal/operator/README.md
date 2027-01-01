@@ -69,6 +69,7 @@ An admin can let a customer have customers of its own, such as an agency or some
 - What an admin is refused, in words that name the customer: taking a website from a reseller while one of its customers has it (409 `website_with_customer`), removing the reseller or ending the grant while it has customers, or a number below what it has (409 `reseller_has_customers`), and giving its customer a website the reseller does not have (409 `not_resellers_website`). A deleted website leaves every list, and one that is gone from the server leaves the reseller's customers when its list is next saved.
 - Turning a reseller off stops it and its people, not its customers. A new setup link for it leaves its customers as they are too. A customer's sign-in has one switch, which its reseller and an admin both use, so a reseller can turn on a customer an admin turned off. What only an admin undoes is suspending the website, or turning off the reseller.
 - A customer under a reseller, and each person it adds, counts among the 500 logins, so one reseller with 100 customers can fill them. It is a login like any other: setup link, sign-in, passkeys, people, sessions. An admin's sign-in link for its website opens that customer, never its reseller, also when the customer is off or not set up (no link then). An API token's link opens the reseller and never the customer: the token is a billing system's, and the reseller is its client. That holds for every token, because a reset clears the token from the reseller's login, and a billing system can get a new one. The token that made a reseller's login gives it more websites as before (`EnsureWebsiteLogin`), and is refused for a login under one (409).
+- A reseller's customers can see its own name, logo and support link in place of the server's. `BrandOwner` in `brand_owner.go` says whose brand a login sees, and names a reseller only for its own login, its people and its customers; `internal/brand` keeps the brands and `internal/api/brand.go` serves them. A brand belongs to the login as it was made, so a later customer with the same username does not inherit it, and it stops showing when the reseller ends.
 - The reseller gives its customers no more than this and the websites it makes: it does not suspend or delete websites, change a website's plan, or send a setup link by email; an admin does.
 
 ### Websites a reseller makes
@@ -190,5 +191,5 @@ The plan moves this file into the single SQLite store with the broker rework.
 ## Not done yet
 
 - Passkeys cannot be renamed yet, and Account does not show which password manager holds one.
-- A reseller that suspends, deletes or moves websites, changes their plan, or shows its own name to its customers (Phase 2).
+- A reseller that suspends, deletes or moves websites, or changes their plan (Phase 2).
 - An outside review of this package and the broker, which the plan requires before a paying customer.

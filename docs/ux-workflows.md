@@ -55,7 +55,7 @@ Admin (up to 16)
 
 The audits proposed one owner for each website. That is not built: see "Still open".
 
-A Reseller that an Admin lets make websites, up to a number in all and on the Plans the Admin chose for it, has New website: for itself or for one of its customers. A Reseller that suspends, deletes or moves websites, changes their Plan, or shows its own name to its customers would need the maintainer's decision first. [The roadmap](roadmap.md) keeps track.
+A Reseller that an Admin lets make websites, up to a number in all and on the Plans the Admin chose for it, has New website: for itself or for one of its customers. Its customers see its own name and logo once it sets them on Account. A Reseller that suspends, deletes or moves websites, or changes their Plan would need the maintainer's decision first. [The roadmap](roadmap.md) keeps track.
 
 ## Two panels
 
@@ -83,7 +83,7 @@ Server
   Servers     your other Sifruno servers; in the menu once there is one, before that from Settings
 This panel
   Security    Admins, API tokens
-  Settings    your business, the notice to customers, the panel's address, alerts, what customers may change, terminals, AI help
+  Settings    your business, the brand customers see, the notice to customers, the panel's address, alerts, what customers may change, terminals, AI help
   Updates
   Activity
 More          Hosting accounts, Static sites (old), Static site backups (old)
@@ -119,6 +119,7 @@ Account       at the foot
 | Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version** |
 | Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |
 | Write down something about a website for the other admins | Websites > the row's menu > **Add a note**, or the website's Settings. The list's search finds it. No customer or reseller sees it |
+| Show customers your own name and logo | Settings, **Brand customers see**: a name, a PNG or WebP logo, where they get help and an accent colour. Customers and the sign-in page show it; admins keep Sifruno. A reseller sets its own on Account, for its customers only. **Remove the brand** brings back the usual one |
 | Tell every customer something, such as planned maintenance | Settings, **Notice to customers**. They read it in their own panels until the time you choose, or until you take it down |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
@@ -176,7 +177,6 @@ Still to decide:
 1. Changing the panel's address and certificate in Settings, in place of running the installer again.
 2. One owner for each website, and what happens to a website that two logins have today.
 3. Whether a Customer may change its website's PHP version, or add a website by itself. Both are the Admin's now.
-4. Whether a Reseller may show its own name to its customers.
 
 ## How this page is kept
 

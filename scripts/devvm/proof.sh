@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | white-label | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -495,6 +495,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 over a reload, and the translated screens show no English at
                 1440 and 390 px, light and dark. From outside, each catalog is
                 its own file and a visitor is refused the website list.
+  white-label   The brand customers see, on customer-login's panel and broker.
+                An admin sets a name, logo, support link and accent colour on
+                Settings; a customer and the sign-in page show them. A
+                reseller sets its own, which only its customer sees. An SVG
+                and a colour too light to see are refused, and so is every
+                change by someone who may not make it. One press takes the
+                server's brand away again.
   own-certificate
                 A website uses its own certificate, on customer-login's panel
                 and broker with Pebble as the panel's certificate authority.
@@ -2407,7 +2414,7 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  customer-login | customer-people | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | security-waf | translations | own-certificate | security-advice | terminal | container | folder-guard | security-malware)
+  customer-login | customer-people | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | security-waf | translations | white-label | own-certificate | security-advice | terminal | container | folder-guard | security-malware)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
@@ -2464,7 +2471,7 @@ GUEST
       build "$stage/sifruno-files" ./cmd/sifruno-files
       "$HERE/vm.sh" put "$stage/sifruno-files" /opt/sifruno-proof/sifruno-files
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
-    elif [ "$proof" = terminal ] || [ "$proof" = services ] || [ "$proof" = folder-guard ] || [ "$proof" = translations ] || [ "$proof" = security-waf ] || [ "$proof" = own-certificate ] || [ "$proof" = security-malware ] || [ "$proof" = security-advice ]; then
+    elif [ "$proof" = terminal ] || [ "$proof" = services ] || [ "$proof" = folder-guard ] || [ "$proof" = translations ] || [ "$proof" = white-label ] || [ "$proof" = security-waf ] || [ "$proof" = own-certificate ] || [ "$proof" = security-malware ] || [ "$proof" = security-advice ]; then
       script="$proof.guest.sh"
       # Website certificates from Pebble, which provision.sh installs, as in
       # domain-certificates: its DNS answers 127.0.0.1 for every name.
@@ -2511,6 +2518,7 @@ case "\$1" in
   broker-runs) exec "$HERE/vm.sh" ssh 'if pgrep -x hostbroker >/dev/null || pgrep -x sifruno >/dev/null; then echo yes; else echo no; fi' ;;
   panel) exec "$HERE/vm.sh" ssh "PANEL_OPTIONS='$panel_options' /opt/sifruno-proof/customer-login.guest.sh again $guest $port $tls_port $broker_option" ;;
   secret) set -- secret "\$2" "$guest" ;;
+  brand) set -- check "$guest" ;;
   passwords) set -- passwords "$guest" ;;
 esac
 exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/$script\$(printf ' %q' "\$@")"

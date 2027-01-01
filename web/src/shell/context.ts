@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { PlatformReport, Resource, ServerReport, ServicesReport } from "@/lib/api";
 import type { AuthSession } from "@/lib/auth-api";
+import type { Brand } from "@/lib/brand";
 import type { HostContact } from "@/lib/host-contact";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
 import type { Website } from "@/lib/websites-api";
@@ -13,6 +14,8 @@ export interface SiteHandoff { requestId: number; siteId: string; siteName: stri
 // it, and its tools open it. gone: the address's website is not there (it was
 // deleted, or this login does not have it), so it has no menu.
 export type PanelWebsite = (Pick<Website, "account_id" | "domain" | "state" | "kind" | "url" | "admin_url" | "plan"> & { gone?: undefined }) | { account_id: string; gone: true };
+
+export type ShownBrand = Brand | "reading" | "unknown" | undefined;
 
 export interface Shell {
   revision: number;
@@ -56,6 +59,11 @@ export interface Shell {
   // admin's save hands the saved record here.
   hostContact: HostContact | undefined;
   setHostContact: (contact: HostContact) => void;
+  // The brand this viewer sees in place of Sifruno (lib/brand.ts): "reading"
+  // until it is known, "unknown" when it could not be read, undefined for
+  // none. A reseller's change of its own asks for it again.
+  brand: ShownBrand;
+  reloadBrand: () => void;
   // How many other servers are saved, so that the sidebar lists Servers. The
   // Servers page hands a new number here.
   setOtherServers: (count: number) => void;

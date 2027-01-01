@@ -160,6 +160,30 @@ func TestCopyAddresses(t *testing.T) {
 	}
 }
 
+// A letter whose lower case is longer or shorter than itself, before an
+// address, changes nothing around that address.
+func TestCopyAddressesAfterOtherLetters(t *testing.T) {
+	for _, before := range []string{"ȺȺȺȺȺȺ", "\u212a\u212a\u212a", "\u212aȺ\xff"} {
+		in := before + "https://example.com/feed " + before + "HTTPS://WWW.Example.com"
+		want := before + "https://test.example.com/feed " + before + "https://test.example.com"
+		got, _ := CopyHtaccess([]byte(in), testCopy.Domains, "test.example.com")
+		if string(got) != want {
+			t.Errorf("CopyHtaccess(%q) = %q, want %q", in, got, want)
+		}
+		config := strings.Replace(shopConfig, "'https://example.com.au/feed'", "'"+in+"'", 1)
+		out, err := CopyWPConfig([]byte(config), testCopy)
+		if err != nil {
+			t.Fatalf("%q: %v", before, err)
+		}
+		if !strings.Contains(string(out), "'"+want+"'") {
+			t.Errorf("CopyWPConfig with %q has no %q:\n%s", before, want, out)
+		}
+	}
+	if got := copyAddresses("ȺȺȺȺȺȺhttps://example.com", testCopy.Domains, testCopy.URL); got != "ȺȺȺȺȺȺhttps://test.example.com" {
+		t.Errorf("copyAddresses: %q", got)
+	}
+}
+
 func TestCopyHtaccess(t *testing.T) {
 	domains := []string{"www.example.com", "example.com"}
 	for _, tc := range []struct {

@@ -265,11 +265,14 @@ func copyAddresses(text string, domains []string, url string) string {
 }
 
 // replaceName replaces from where the name it ends with ends too: example.com
-// is not in example.com.au, and not in example.community.
+// is not in example.com.au, and not in example.community. Only ASCII letters
+// match in either case, as in a domain: the index found in the folded text is
+// an index of text itself, whose other bytes stay as they are.
 func replaceName(text, from, to string) string {
 	var out strings.Builder
+	from = foldASCII(from)
 	for {
-		at := strings.Index(strings.ToLower(text), from)
+		at := strings.Index(foldASCII(text), from)
 		if at < 0 {
 			out.WriteString(text)
 			return out.String()
@@ -284,6 +287,19 @@ func replaceName(text, from, to string) string {
 		}
 		text = text[end:]
 	}
+}
+
+// foldASCII is s with A to Z in lower case, and every other byte, so every
+// index, the same. It goes byte by byte, unlike asciiLower: a text that is not
+// UTF-8 keeps its length too.
+func foldASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 // copyPath puts the copy's home where text names the website's.

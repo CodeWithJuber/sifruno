@@ -1,0 +1,156 @@
+run at 2027-01-01T11:14Z on Ubuntu 24.04.5 LTS
+=== mode: block (SecRuleEngine On)
+--- openlitespeed -t, the [ERROR] and [WARN] lines
+[ERROR] [23] Add default directory failed!  '/dev/shm/ols/'
+[ERROR] [23] [config:server:vhosts:vhost:plain] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [23] [config:server:vhosts:vhost:rulesoff] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [23] [config:server:vhosts:vhost:off] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [23] [config:server:vhosts:vhost:wordpress] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+Loading LiteSpeed/1.9.6 Open (lsquic 4.12.1, modgzip 1.1, cache 1.66, mod_security 1.5 (with libmodsecurity v3.0.18)) BUILD
+[Module: mod_security mod_security 1.5] has been initialized successfully
+--- status by request and website (plain: WAF on; rulesoff: 941100 941110 941160 942100 off; off: WAF off; wordpress: exclusion plugin on)
+request                  plain     rulesoff  off       wordpress
+normal-get               200       200       200       200      
+normal-form-post         200       200       200       200      
+normal-json-post         200       200       200       200      
+sqli-query               403       200       200       403      
+sqli-query-union         403       403       200       403      
+sqli-form-post           403       200       200       403      
+sqli-json-post           403       200       200       403      
+sqli-multipart-post      403       200       200       403      
+xss-query                403       403       200       403      
+xss-json-post            403       403       200       403      
+path-traversal-arg       403       403       200       403      
+path-traversal-uri       400       400       400       400      
+lfi-in-header            403       403       200       403      
+php-in-header            403       403       200       403      
+shell-in-cookie          403       403       200       403      
+shell-in-referer         403       403       200       403      
+shell-in-referer-2       200       200       200       200      
+shell-in-user-agent      200       200       200       200      
+shellshock-user-agent    400       400       400       400      
+shell-form-post          403       403       200       403      
+wp-login-pwd-script      403       200       200       200      
+--- OpenLiteSpeed's own 400s (not the module's)
+      4 Status 400: CVE-2014-6271, CVE-2014-7169 signature detected in request header!
+      4 Status 400: invalid decoded request URI!
+--- audit log: 36 lines; by website and rule IDs
+plain.test      403  GET    Enabled        942100 949110  /app/?id=1%27%20OR%20%271%27%3D%271
+wordpress.test  403  GET    Enabled        942100 949110  /app/?id=1%27%20OR%20%271%27%3D%271
+plain.test      403  GET    Enabled        942100 942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+rulesoff.test   403  GET    Enabled        942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+wordpress.test  403  GET    Enabled        942100 942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+plain.test      403  POST   Enabled        942100 949110  /app/login
+wordpress.test  403  POST   Enabled        942100 949110  /app/login
+plain.test      403  POST   Enabled        942100 949110  /app/api
+wordpress.test  403  POST   Enabled        942100 949110  /app/api
+plain.test      403  POST   Enabled        942100 949110  /app/upload
+wordpress.test  403  POST   Enabled        942100 949110  /app/upload
+plain.test      403  GET    Enabled        941100 941110 941160 941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+rulesoff.test   403  GET    Enabled        941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+wordpress.test  403  GET    Enabled        941100 941110 941160 941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+plain.test      403  POST   Enabled        941100 941110 941160 941180 941390 949110  /app/api
+rulesoff.test   403  POST   Enabled        941180 941390 949110  /app/api
+wordpress.test  403  POST   Enabled        941100 941110 941160 941180 941390 949110  /app/api
+plain.test      403  GET    Enabled        930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+rulesoff.test   403  GET    Enabled        930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+wordpress.test  403  GET    Enabled        930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+plain.test      403  GET    Enabled        930100 930110 949110  /app/
+rulesoff.test   403  GET    Enabled        930100 930110 949110  /app/
+wordpress.test  403  GET    Enabled        930100 930110 949110  /app/
+plain.test      403  GET    Enabled        933100 949110  /app/
+rulesoff.test   403  GET    Enabled        933100 949110  /app/
+wordpress.test  403  GET    Enabled        933100 949110  /app/
+plain.test      403  GET    Enabled        930120 932160 949110  /app/
+rulesoff.test   403  GET    Enabled        930120 932160 949110  /app/
+wordpress.test  403  GET    Enabled        930120 932160 949110  /app/
+plain.test      403  GET    Enabled        932340 949110  /app/
+rulesoff.test   403  GET    Enabled        932340 949110  /app/
+wordpress.test  403  GET    Enabled        932340 949110  /app/
+plain.test      403  POST   Enabled        930120 932160 949110  /app/run
+rulesoff.test   403  POST   Enabled        930120 932160 949110  /app/run
+wordpress.test  403  POST   Enabled        930120 932160 949110  /app/run
+plain.test      403  POST   Enabled        941100 941110 941160 949110  /wp-login.php
+=== mode: detect (SecRuleEngine DetectionOnly)
+--- openlitespeed -t, the [ERROR] and [WARN] lines
+[ERROR] [23] Add default directory failed!  '/dev/shm/ols/'
+[ERROR] [23] [config:server:vhosts:vhost:plain] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [23] [config:server:vhosts:vhost:rulesoff] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [23] [config:server:vhosts:vhost:off] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [23] [config:server:vhosts:vhost:wordpress] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+Loading LiteSpeed/1.9.6 Open (lsquic 4.12.1, modgzip 1.1, cache 1.66, mod_security 1.5 (with libmodsecurity v3.0.18)) BUILD
+[Module: mod_security mod_security 1.5] has been initialized successfully
+--- status by request and website (plain: WAF on; rulesoff: 941100 941110 941160 942100 off; off: WAF off; wordpress: exclusion plugin on)
+request                  plain     rulesoff  off       wordpress
+normal-get               200       200       200       200      
+normal-form-post         200       200       200       200      
+normal-json-post         200       200       200       200      
+sqli-query               200       200       200       200      
+sqli-query-union         200       200       200       200      
+sqli-form-post           200       200       200       200      
+sqli-json-post           200       200       200       200      
+sqli-multipart-post      200       200       200       200      
+xss-query                200       200       200       200      
+xss-json-post            200       200       200       200      
+path-traversal-arg       200       200       200       200      
+path-traversal-uri       400       400       400       400      
+lfi-in-header            200       200       200       200      
+php-in-header            200       200       200       200      
+shell-in-cookie          200       200       200       200      
+shell-in-referer         200       200       200       200      
+shell-in-referer-2       200       200       200       200      
+shell-in-user-agent      200       200       200       200      
+shellshock-user-agent    400       400       400       400      
+shell-form-post          200       200       200       200      
+wp-login-pwd-script      200       200       200       200      
+--- OpenLiteSpeed's own 400s (not the module's)
+      4 Status 400: CVE-2014-6271, CVE-2014-7169 signature detected in request header!
+      4 Status 400: invalid decoded request URI!
+--- audit log: 36 lines; by website and rule IDs
+plain.test      200  GET    DetectionOnly  942100 949110  /app/?id=1%27%20OR%20%271%27%3D%271
+wordpress.test  200  GET    DetectionOnly  942100 949110  /app/?id=1%27%20OR%20%271%27%3D%271
+plain.test      200  GET    DetectionOnly  942100 942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+rulesoff.test   200  GET    DetectionOnly  942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+wordpress.test  200  GET    DetectionOnly  942100 942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+plain.test      200  POST   DetectionOnly  942100 949110  /app/login
+wordpress.test  200  POST   DetectionOnly  942100 949110  /app/login
+plain.test      200  POST   DetectionOnly  942100 949110  /app/api
+wordpress.test  200  POST   DetectionOnly  942100 949110  /app/api
+plain.test      200  POST   DetectionOnly  942100 949110  /app/upload
+wordpress.test  200  POST   DetectionOnly  942100 949110  /app/upload
+plain.test      200  GET    DetectionOnly  941100 941110 941160 941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+rulesoff.test   200  GET    DetectionOnly  941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+wordpress.test  200  GET    DetectionOnly  941100 941110 941160 941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+plain.test      200  POST   DetectionOnly  941100 941110 941160 941180 941390 949110  /app/api
+rulesoff.test   200  POST   DetectionOnly  941180 941390 949110  /app/api
+wordpress.test  200  POST   DetectionOnly  941100 941110 941160 941180 941390 949110  /app/api
+plain.test      200  GET    DetectionOnly  930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+rulesoff.test   200  GET    DetectionOnly  930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+wordpress.test  200  GET    DetectionOnly  930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+plain.test      200  GET    DetectionOnly  930100 930110 949110  /app/
+rulesoff.test   200  GET    DetectionOnly  930100 930110 949110  /app/
+wordpress.test  200  GET    DetectionOnly  930100 930110 949110  /app/
+plain.test      200  GET    DetectionOnly  933100 949110  /app/
+rulesoff.test   200  GET    DetectionOnly  933100 949110  /app/
+wordpress.test  200  GET    DetectionOnly  933100 949110  /app/
+plain.test      200  GET    DetectionOnly  930120 932160 949110  /app/
+rulesoff.test   200  GET    DetectionOnly  930120 932160 949110  /app/
+wordpress.test  200  GET    DetectionOnly  930120 932160 949110  /app/
+plain.test      200  GET    DetectionOnly  932340 949110  /app/
+rulesoff.test   200  GET    DetectionOnly  932340 949110  /app/
+wordpress.test  200  GET    DetectionOnly  932340 949110  /app/
+plain.test      200  POST   DetectionOnly  930120 932160 949110  /app/run
+rulesoff.test   200  POST   DetectionOnly  930120 932160 949110  /app/run
+wordpress.test  200  POST   DetectionOnly  930120 932160 949110  /app/run
+plain.test      200  POST   DetectionOnly  941100 941110 941160 949110  /wp-login.php
+=== mode: switch (SecRuleEngine DetectionOnly)
+--- openlitespeed -t, the [ERROR] and [WARN] lines
+[ERROR] [23] Add default directory failed!  '/dev/shm/ols/'
+[ERROR] [23] [config:server:vhosts:vhost:plain] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [23] [config:server:vhosts:vhost:rulesoff] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [23] [config:server:vhosts:vhost:off] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [23] [config:server:vhosts:vhost:wordpress] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+Loading LiteSpeed/1.9.6 Open (lsquic 4.12.1, modgzip 1.1, cache 1.66, mod_security 1.5 (with libmodsecurity v3.0.18)) BUILD
+[Module: mod_security mod_security 1.5] has been initialized successfully
+SQL injection in the query, detect: plain=200
+after SecRuleEngine On and a graceful restart: plain=403 rulesoff=200 off=200 wordpress=403

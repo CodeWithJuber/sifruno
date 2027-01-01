@@ -182,6 +182,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "drill-website-backup": "Started a restore test of a website's backup",
   "export-website": "Started making a cPanel backup file of a website",
   "set-backup-storage": "Changed the backup storage",
+  "check-backup-storage-lock": "Checked whether this server can delete the backups in the storage",
   "show-backup-password": "Showed the backup storage password",
   "confirm-backup-password-saved": "Confirmed the backup password is kept safe",
   "open-backup-storage": "Opened old backups with their saved password",

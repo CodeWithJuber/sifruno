@@ -23,6 +23,7 @@ type BackupStorage struct {
 	PublicKey              string                    `json:"public_key" doc:"This server's backup key. Install it for the storage user on the storage server."`
 	Configured             bool                      `json:"configured"`
 	Target                 *BackupStorageTarget      `json:"target"`
+	Lock                   *BackupStorageLock        `json:"lock" doc:"Whether this server can delete the backups on storage it should only add to: what the last check found. Null for ordinary SFTP storage, where it can."`
 	PasswordSaved          bool                      `json:"password_saved" doc:"The admin confirmed saving the repository password. Until then a signed-in admin can show it again."`
 	NightlyAt              string                    `json:"nightly_at" doc:"When the nightly backup of every site starts, HH:MM in the server's timezone."`
 	Timezone               string                    `json:"timezone"`
@@ -35,13 +36,50 @@ type BackupStorage struct {
 	WebsitesErrorTechnical string                    `json:"websites_error_technical,omitempty" doc:"What websites_error leaves out, for Technical details."`
 }
 
-// BackupStorageTarget is the configured SFTP storage server.
+// BackupStorageTarget is the configured storage server.
 type BackupStorageTarget struct {
-	Host     string   `json:"host"`
-	Port     int      `json:"port"`
-	User     string   `json:"user"`
-	Path     string   `json:"path"`
-	HostKeys []string `json:"host_keys"`
+	Host       string   `json:"host"`
+	Port       int      `json:"port"`
+	User       string   `json:"user"`
+	Path       string   `json:"path"`
+	AppendOnly bool     `json:"append_only" doc:"Set up as storage this server can only add to. lock says whether that was found to be so."`
+	HostKeys   []string `json:"host_keys"`
+}
+
+func storageTarget(t *hostaccounts.BackupTarget) *BackupStorageTarget {
+	if t == nil {
+		return nil
+	}
+	return &BackupStorageTarget{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, AppendOnly: t.AppendOnly, HostKeys: t.HostKeys}
+}
+
+// BackupStorageLock is the last check of add-only storage. Only state
+// "locked" means that every attempt to delete or change a file there was
+// refused; a check that failed is "unknown".
+type BackupStorageLock struct {
+	State     string                     `json:"state" enum:"locked,not_locked,unknown"`
+	Message   string                     `json:"message" doc:"What was found, why, and what to do next, in plain words."`
+	Technical string                     `json:"technical,omitempty" doc:"The storage server's words, for Technical details."`
+	CheckedAt *time.Time                 `json:"checked_at" doc:"When the last check ended. Null before the first."`
+	LockedAt  *time.Time                 `json:"locked_at" doc:"The last check that found it locked. Null when none did."`
+	Stored    *hostaccounts.BackupStored `json:"stored" doc:"How much the storage held when it was last read. overdue counts the backups that the clean-up on the storage server would have removed more than a week ago. Null until it was read."`
+}
+
+func storageLock(l *hostaccounts.BackupLock) *BackupStorageLock {
+	if l == nil {
+		return nil
+	}
+	out := &BackupStorageLock{State: l.State, CheckedAt: l.CheckedAt, LockedAt: l.LockedAt, Stored: l.Stored}
+	out.Message, out.Technical = sitebackups.ExplainLock(*l)
+	return out
+}
+
+// storageKind is a kind for sitebackups.Explain, of the storage in a body.
+func storageKind(kind string, appendOnly bool) string {
+	if appendOnly {
+		return kind + sitebackups.AddOnly
+	}
+	return kind
 }
 
 // BackupStorageBody sets the storage server. The middleware has already
@@ -53,6 +91,7 @@ type BackupStorageBody struct {
 	User       string `json:"user" maxLength:"32" doc:"The SFTP user on the storage server."`
 	Path       string `json:"path" maxLength:"512" doc:"The absolute folder on the storage server that holds the backups."`
 	KnownHosts string `json:"known_hosts" maxLength:"3500" doc:"The storage server's host key, as ssh-keyscan prints it."`
+	AppendOnly bool   `json:"append_only,omitempty" doc:"Storage this server can only add to: its key's line on the storage server starts rclone serve restic --append-only. It is checked, and not saved when this server can delete there."`
 }
 
 // BackupStorageSaved answers a saved target. Password is the repository
@@ -83,6 +122,7 @@ type SiteBackups struct {
 	// WaitsFirstNightly is this website's alone (sitebackups.Manager): its
 	// customer reads this answer too.
 	WaitsFirstNightly bool `json:"waits_first_nightly" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (its hosting account is active or suspended and the Panel helper reports its PHP version), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come."`
+	StorageCleansUp   bool `json:"storage_cleans_up" doc:"True when this server can only add to the backup storage, so old backups are removed by the storage server's own clean-up and how long they are kept is set there."`
 	Suspended         bool `json:"suspended" doc:"True while the website is suspended. Its customer's session then sees its backups but may not restore one."`
 	sitebackups.Site
 	Snapshots               []hostaccounts.Snapshot `json:"snapshots" doc:"The site's backups, newest first."`
@@ -178,6 +218,7 @@ const (
 	backupsNoAnswer   = "The server did not answer, so the panel cannot show the backups. Reload the page to try again."
 	backupStorageBusy = "A backup, restore, drill or copy of the server's own settings is running, so the backup storage was not changed. Try again when it has finished."
 	serverCopyBusy    = "A copy of the server's own settings is running already, so another was not started. Wait for it to finish, then reload the page."
+	lockCheckBusy     = "The storage is being checked already, or it was changed during the check, so there is no new answer. Reload the page in a minute to see what was found."
 	// A customer's own restore: refused while the website is suspended, as
 	// its other changes are.
 	backupsSuspended  = "This website is suspended, so its backups can be looked at but not restored. They can be restored again once whoever runs this server resumes it. Nothing changed."
@@ -213,12 +254,12 @@ func backupMutationKeys(r *http.Request) (fields []wizardField, ok bool) {
 	}
 	switch r.URL.Path {
 	case "/api/v1/websites/backup-storage":
-		return []wizardField{{name: "host"}, {name: "port", whole: true}, {name: "user"}, {name: "path"}, {name: "known_hosts"}}, true
+		return []wizardField{{name: "host"}, {name: "port", whole: true}, {name: "user"}, {name: "path"}, {name: "known_hosts"}, {name: "append_only", flag: true, optional: true}}, true
 	case "/api/v1/websites/backup-storage/open":
-		return []wizardField{{name: "host"}, {name: "port", whole: true}, {name: "user"}, {name: "path"}, {name: "known_hosts"}, {name: "password"}, {name: "replace", flag: true}}, true
+		return []wizardField{{name: "host"}, {name: "port", whole: true}, {name: "user"}, {name: "path"}, {name: "known_hosts"}, {name: "password"}, {name: "replace", flag: true}, {name: "append_only", flag: true, optional: true}}, true
 	case "/api/v1/websites/backup-storage/old-websites/restore":
 		return []wizardField{{name: "old_account_id"}, {name: "snapshot"}, {name: "account_id"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}}, true
-	case "/api/v1/websites/backup-storage/password", "/api/v1/websites/backup-storage/password-saved", "/api/v1/websites/backup-storage/server-copy":
+	case "/api/v1/websites/backup-storage/password", "/api/v1/websites/backup-storage/password-saved", "/api/v1/websites/backup-storage/server-copy", "/api/v1/websites/backup-storage/lock-check":
 		return []wizardField{}, true
 	}
 	rest, found := strings.CutPrefix(r.URL.Path, "/api/v1/websites/sites/")
@@ -257,11 +298,12 @@ func prepareBackupJSON(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // backupWait is how long a backup POST's answer may take: saving or opening
-// the storage waits for the broker to open or make the repository, and a
+// the storage waits for the broker to open or make the repository, a check
+// of its lock for what the storage answers, and a
 // restore for the list of the storage's backups.
 func backupWait(r *http.Request) time.Duration {
 	switch path := r.URL.Path; {
-	case path == "/api/v1/websites/backup-storage", path == "/api/v1/websites/backup-storage/open":
+	case path == "/api/v1/websites/backup-storage", path == "/api/v1/websites/backup-storage/open", path == "/api/v1/websites/backup-storage/lock-check":
 		return backupStorageWait
 	case strings.HasSuffix(path, "/restore"), strings.HasSuffix(path, "/restore-file"):
 		return backupListAnswerWait
@@ -288,9 +330,7 @@ func registerSiteBackups(a huma.API, o Options) {
 	page := func(ctx context.Context, status hostaccounts.BackupStatus) BackupStorage {
 		server := o.Backups.Server()
 		out := BackupStorage{Ready: status.Ready, PublicKey: status.PublicKey, Configured: status.Configured, PasswordSaved: status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune, ServerCopies: server.ServerCopies}
-		if t := status.Target; t != nil {
-			out.Target = &BackupStorageTarget{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, HostKeys: t.HostKeys}
-		}
+		out.Target, out.Lock = storageTarget(status.Target), storageLock(status.Lock)
 		out.Websites, out.WebsitesError, out.WebsitesErrorTechnical = lastBackups(ctx, o)
 		return out
 	}
@@ -318,12 +358,12 @@ func registerSiteBackups(a huma.API, o Options) {
 		b := in.Body
 		ctx, cancel := context.WithTimeout(ctx, backupStorageWait-30*time.Second)
 		defer cancel()
-		res, err := o.Backups.SetTarget(ctx, hostaccounts.BackupTargetInput{Host: strings.TrimSpace(b.Host), Port: b.Port, User: strings.TrimSpace(b.User), Path: strings.TrimSpace(b.Path), KnownHosts: b.KnownHosts, Reason: "Backup storage set on the Backup storage page"}, siteActor(ctx))
+		res, err := o.Backups.SetTarget(ctx, hostaccounts.BackupTargetInput{Host: strings.TrimSpace(b.Host), Port: b.Port, User: strings.TrimSpace(b.User), Path: strings.TrimSpace(b.Path), KnownHosts: b.KnownHosts, AppendOnly: b.AppendOnly, Reason: "Backup storage set on the Backup storage page"}, siteActor(ctx))
 		if errors.Is(err, hostaccounts.ErrConflict) {
 			return nil, huma.Error409Conflict(backupStorageBusy, errors.New("account service: "+err.Error()))
 		}
 		if err != nil {
-			return nil, backupError(err, "backup", backupStorageRule)
+			return nil, backupError(err, storageKind("backup", b.AppendOnly), backupStorageRule)
 		}
 		out, err := storage(ctx)
 		if err != nil {
@@ -333,10 +373,27 @@ func registerSiteBackups(a huma.API, o Options) {
 			out = page(ctx, res.Status)
 			out.Configured = true
 		}
-		if t := res.Status.Target; t != nil {
-			out.Target = &BackupStorageTarget{Host: t.Host, Port: t.Port, User: t.User, Path: t.Path, HostKeys: t.HostKeys}
+		if res.Status.Target != nil {
+			out.Target, out.Lock = storageTarget(res.Status.Target), storageLock(res.Status.Lock)
 		}
 		return &backupStorageSavedOutput{Body: BackupStorageSaved{BackupStorage: out, Initialized: res.Initialized, Password: res.Password}}, nil
+	})
+	// A storage that did not answer is no error here: the answer's lock says
+	// that it is not known, and why.
+	huma.Register(a, op("check-backup-storage-lock", http.MethodPost, "/api/v1/websites/backup-storage/lock-check", http.StatusOK), func(ctx context.Context, _ *struct{}) (*backupStorageOutput, error) {
+		if o.Backups == nil {
+			return nil, huma.Error503ServiceUnavailable(backupsNotSetUp)
+		}
+		ctx, cancel := context.WithTimeout(ctx, backupStorageWait-30*time.Second)
+		defer cancel()
+		status, err := o.Backups.CheckLock(ctx, siteActor(ctx))
+		if errors.Is(err, hostaccounts.ErrConflict) {
+			return nil, huma.Error409Conflict(lockCheckBusy, errors.New("account service: "+err.Error()))
+		}
+		if err != nil {
+			return nil, backupError(err, "lock", backupPasswordRefused)
+		}
+		return &backupStorageOutput{Body: page(ctx, status)}, nil
 	})
 	registerOldWebsites(a, o, op, page)
 	// The copy holds every customer's sign-in and the panel's own keys, so
@@ -410,7 +467,7 @@ func registerSiteBackups(a huma.API, o Options) {
 		if jobs.LastDrill != nil && jobs.LastDrill.AccountID != account.ID {
 			jobs.LastDrill = nil
 		}
-		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, WaitsFirstNightly: o.Backups.WaitsFirstNightly(account, time.Now()), Suspended: account.State == "suspended", Site: jobs, Snapshots: []hostaccounts.Snapshot{}}
+		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, WaitsFirstNightly: o.Backups.WaitsFirstNightly(account, time.Now()), StorageCleansUp: status.Target != nil && status.Target.AppendOnly, Suspended: account.State == "suspended", Site: jobs, Snapshots: []hostaccounts.Snapshot{}}
 		if status.Configured {
 			list, cancel := context.WithTimeout(ctx, backupListWait)
 			defer cancel()
@@ -618,6 +675,7 @@ func backupError(err error, kind, invalid string) error {
 		return huma.Error422UnprocessableEntity(invalid, errors.New("account service: "+err.Error()))
 	}
 	message, step, detail := sitebackups.Explain(err, kind)
+	kind = strings.TrimSuffix(kind, sitebackups.AddOnly)
 	var technical []error
 	if step != "" {
 		technical = append(technical, errors.New("step: "+step))
@@ -630,7 +688,7 @@ func backupError(err error, kind, invalid string) error {
 		return huma.Error422UnprocessableEntity(message, technical...)
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return huma.Error409Conflict(message, technical...)
-	case errors.Is(err, hostaccounts.ErrNotFound) && kind != "open" && kind != "old": // those: an older account service
+	case errors.Is(err, hostaccounts.ErrNotFound) && kind != "open" && kind != "old" && kind != "lock": // those: an older account service
 		return huma.Error404NotFound(message, technical...)
 	default:
 		return huma.Error503ServiceUnavailable(message, technical...)

@@ -211,6 +211,7 @@
   "POST /api/v1/updates": "adminOnly",
   "POST /api/v1/websites/apps": "resellerMakes",
   "POST /api/v1/websites/backup-storage": "adminOnly",
+  "POST /api/v1/websites/backup-storage/lock-check": "adminOnly",
   "POST /api/v1/websites/backup-storage/old-websites/restore": "adminOnly",
   "POST /api/v1/websites/backup-storage/open": "adminOnly",
   "POST /api/v1/websites/backup-storage/password": "adminOnly",

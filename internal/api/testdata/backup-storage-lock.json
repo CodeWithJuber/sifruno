@@ -1,0 +1,320 @@
+{
+  "locked": {
+    "$schema": "http://127.0.0.1:8080/BackupStorage.json",
+    "ready": true,
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup",
+    "configured": true,
+    "target": {
+      "host": "backup.example.test",
+      "port": 22,
+      "user": "sifbackup",
+      "path": "/srv/restic",
+      "append_only": true,
+      "host_keys": [
+        "ssh-ed25519 AAAA"
+      ]
+    },
+    "lock": {
+      "state": "locked",
+      "message": "This server tried to delete and to change files there, and the storage server refused. Whoever breaks into this server cannot delete the backups with this server's key.",
+      "checked_at": "2026-12-30T02:31:00Z",
+      "locked_at": "2026-12-30T02:31:00Z",
+      "stored": {
+        "at": "2026-12-30T02:31:00Z",
+        "bytes": 52428800,
+        "backups": 61,
+        "oldest": "2026-10-16T02:31:00Z",
+        "overdue": 7
+      }
+    },
+    "password_saved": false,
+    "nightly_at": "02:30",
+    "timezone": "UTC",
+    "last_nightly_started_at": null,
+    "last_drill": null,
+    "last_prune": null,
+    "server_copies": {
+      "running_since": null,
+      "last": null,
+      "last_good": null
+    },
+    "websites": [
+      {
+        "account_id": "acc00000000000000000000000000001",
+        "domain": "example.com",
+        "state": "active",
+        "nightly": true,
+        "waits_first_nightly": true,
+        "created_at": "2026-12-01T09:00:00Z",
+        "status": "never",
+        "finished_at": null,
+        "actor": "",
+        "reason": "",
+        "next": "",
+        "technical": ""
+      }
+    ],
+    "websites_error": ""
+  },
+  "never": {
+    "$schema": "http://127.0.0.1:8080/BackupStorage.json",
+    "ready": true,
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup",
+    "configured": true,
+    "target": {
+      "host": "backup.example.test",
+      "port": 22,
+      "user": "sifbackup",
+      "path": "/srv/restic",
+      "append_only": true,
+      "host_keys": [
+        "ssh-ed25519 AAAA"
+      ]
+    },
+    "lock": {
+      "state": "unknown",
+      "message": "This has not been checked yet, so the panel does not know it. Choose Check now.",
+      "checked_at": null,
+      "locked_at": null,
+      "stored": null
+    },
+    "password_saved": false,
+    "nightly_at": "02:30",
+    "timezone": "UTC",
+    "last_nightly_started_at": null,
+    "last_drill": null,
+    "last_prune": null,
+    "server_copies": {
+      "running_since": null,
+      "last": null,
+      "last_good": null
+    },
+    "websites": [
+      {
+        "account_id": "acc00000000000000000000000000001",
+        "domain": "example.com",
+        "state": "active",
+        "nightly": true,
+        "waits_first_nightly": true,
+        "created_at": "2026-12-01T09:00:00Z",
+        "status": "never",
+        "finished_at": null,
+        "actor": "",
+        "reason": "",
+        "next": "",
+        "technical": ""
+      }
+    ],
+    "websites_error": ""
+  },
+  "not_locked": {
+    "$schema": "http://127.0.0.1:8080/BackupStorage.json",
+    "ready": true,
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup",
+    "configured": true,
+    "target": {
+      "host": "backup.example.test",
+      "port": 22,
+      "user": "sifbackup",
+      "path": "/srv/restic",
+      "append_only": true,
+      "host_keys": [
+        "ssh-ed25519 AAAA"
+      ]
+    },
+    "lock": {
+      "state": "not_locked",
+      "message": "This server's key still opens SFTP on the storage server, and with SFTP every backup can be deleted. On the storage server, put the line the panel shows in place of this server's key in authorized_keys, and take away any other line with that key. Then check again.",
+      "technical": "the storage server gave this server's key SFTP",
+      "checked_at": "2026-12-30T02:31:00Z",
+      "locked_at": "2026-12-29T00:31:00Z",
+      "stored": null
+    },
+    "password_saved": false,
+    "nightly_at": "02:30",
+    "timezone": "UTC",
+    "last_nightly_started_at": null,
+    "last_drill": null,
+    "last_prune": null,
+    "server_copies": {
+      "running_since": null,
+      "last": null,
+      "last_good": null
+    },
+    "websites": [
+      {
+        "account_id": "acc00000000000000000000000000001",
+        "domain": "example.com",
+        "state": "active",
+        "nightly": true,
+        "waits_first_nightly": true,
+        "created_at": "2026-12-01T09:00:00Z",
+        "status": "never",
+        "finished_at": null,
+        "actor": "",
+        "reason": "",
+        "next": "",
+        "technical": ""
+      }
+    ],
+    "websites_error": ""
+  },
+  "saved": {
+    "$schema": "http://127.0.0.1:8080/BackupStorageSaved.json",
+    "ready": true,
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup",
+    "configured": true,
+    "target": {
+      "host": "backup.example.test",
+      "port": 22,
+      "user": "sifbackup",
+      "path": "/srv/restic",
+      "append_only": true,
+      "host_keys": [
+        "ssh-ed25519 AAAA"
+      ]
+    },
+    "lock": {
+      "state": "locked",
+      "message": "This server tried to delete and to change files there, and the storage server refused. Whoever breaks into this server cannot delete the backups with this server's key.",
+      "checked_at": "2026-12-30T02:31:00Z",
+      "locked_at": "2026-12-30T02:31:00Z",
+      "stored": {
+        "at": "2026-12-30T02:31:00Z",
+        "bytes": 52428800,
+        "backups": 61,
+        "oldest": "2026-10-16T02:31:00Z",
+        "overdue": 7
+      }
+    },
+    "password_saved": false,
+    "nightly_at": "02:30",
+    "timezone": "UTC",
+    "last_nightly_started_at": null,
+    "last_drill": null,
+    "last_prune": null,
+    "server_copies": {
+      "running_since": null,
+      "last": null,
+      "last_good": null
+    },
+    "websites": [
+      {
+        "account_id": "acc00000000000000000000000000001",
+        "domain": "example.com",
+        "state": "active",
+        "nightly": true,
+        "waits_first_nightly": true,
+        "created_at": "2026-12-01T09:00:00Z",
+        "status": "never",
+        "finished_at": null,
+        "actor": "",
+        "reason": "",
+        "next": "",
+        "technical": ""
+      }
+    ],
+    "websites_error": "",
+    "initialized": true,
+    "password": "repository-password-shown-once-0123456789ab"
+  },
+  "sftp": {
+    "$schema": "http://127.0.0.1:8080/BackupStorageSaved.json",
+    "ready": true,
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup",
+    "configured": true,
+    "target": {
+      "host": "backup.example.test",
+      "port": 22,
+      "user": "sifbackup",
+      "path": "/srv/restic",
+      "append_only": false,
+      "host_keys": [
+        "ssh-ed25519 AAAA"
+      ]
+    },
+    "lock": null,
+    "password_saved": false,
+    "nightly_at": "02:30",
+    "timezone": "UTC",
+    "last_nightly_started_at": null,
+    "last_drill": null,
+    "last_prune": null,
+    "server_copies": {
+      "running_since": null,
+      "last": null,
+      "last_good": null
+    },
+    "websites": [
+      {
+        "account_id": "acc00000000000000000000000000001",
+        "domain": "example.com",
+        "state": "active",
+        "nightly": true,
+        "waits_first_nightly": true,
+        "created_at": "2026-12-01T09:00:00Z",
+        "status": "never",
+        "finished_at": null,
+        "actor": "",
+        "reason": "",
+        "next": "",
+        "technical": ""
+      }
+    ],
+    "websites_error": "",
+    "initialized": true,
+    "password": "repository-password-shown-once-0123456789ab"
+  },
+  "unknown": {
+    "$schema": "http://127.0.0.1:8080/BackupStorage.json",
+    "ready": true,
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl sifruno-backup",
+    "configured": true,
+    "target": {
+      "host": "backup.example.test",
+      "port": 22,
+      "user": "sifbackup",
+      "path": "/srv/restic",
+      "append_only": true,
+      "host_keys": [
+        "ssh-ed25519 AAAA"
+      ]
+    },
+    "lock": {
+      "state": "unknown",
+      "message": "The storage server could not be reached for the check, so the panel does not know it. Check that it is running and reachable, then choose Check now.",
+      "technical": "ssh: connect to host backup.example.test port 22: Connection refused",
+      "checked_at": "2026-12-30T02:31:00Z",
+      "locked_at": "2026-12-29T00:31:00Z",
+      "stored": null
+    },
+    "password_saved": false,
+    "nightly_at": "02:30",
+    "timezone": "UTC",
+    "last_nightly_started_at": null,
+    "last_drill": null,
+    "last_prune": null,
+    "server_copies": {
+      "running_since": null,
+      "last": null,
+      "last_good": null
+    },
+    "websites": [
+      {
+        "account_id": "acc00000000000000000000000000001",
+        "domain": "example.com",
+        "state": "active",
+        "nightly": true,
+        "waits_first_nightly": true,
+        "created_at": "2026-12-01T09:00:00Z",
+        "status": "never",
+        "finished_at": null,
+        "actor": "",
+        "reason": "",
+        "next": "",
+        "technical": ""
+      }
+    ],
+    "websites_error": ""
+  }
+}

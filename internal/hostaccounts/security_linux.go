@@ -32,7 +32,7 @@ import (
 //     `set JAIL unbanip ADDRESS...` (up to maxUnbanBatch) and `reload`, for
 //     Sifruno's jails;
 //   - `firewall-cmd --list-all-zones` while it runs;
-//   - `firewall-offline-cmd --list-all-zones`, and `--zone=ZONE
+//   - `firewall-offline-cmd --get-default-zone` and `--list-all-zones`, and `--zone=ZONE
 //     --add-service` and `--add-port` for each zone in use, before it
 //     starts;
 //   - `dnf-3 --assumeyes --quiet install fail2ban-server fail2ban-firewalld`,
@@ -152,7 +152,7 @@ func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 		if status != 0 {
 			return host, ErrUnavailable
 		}
-		zones, err := firewallZones(out)
+		zones, err := firewallZones(out, "")
 		if err != nil {
 			return host, err
 		}
@@ -362,8 +362,19 @@ func rootProcess(dir string) bool {
 	return false
 }
 
-// readRootFile reads a file only root can change, in folders only root can
-// change (trustedFile), following a symlink when the link is root's and in
+// onlyRootChanges says whether info is a regular file whose content only
+// root can change. It may have other names (hard links): they are the same
+// file, with the same owner and mode, so none lets anyone else change it.
+// AlmaLinux 9.9 ships the file sshd_config.d/50-redhat.conf includes with two
+// names, and refusing that, as trustedFile does, left the SSH ports unknown:
+// sign-in blocking never started, and the firewall could not be turned on.
+func onlyRootChanges(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && info.Mode().IsRegular() && st.Uid == 0 && info.Mode().Perm()&0022 == 0
+}
+
+// readRootFile reads a file only root can change (onlyRootChanges), in
+// folders only root can change (authority), following a symlink when the link is root's and in
 // such a folder too, at most 8 in a row. EL9's sshd_config.d/50-redhat.conf
 // includes /etc/crypto-policies/back-ends/opensshserver.config, a symlink
 // to /usr/share/crypto-policies/DEFAULT/opensshserver.txt: refusing every
@@ -372,8 +383,14 @@ func readRootFile(path string) ([]byte, error) {
 	return rootFiles{
 		folderOK: authority,
 		fileOK: func(p string) error {
-			_, err := trustedFile(p, false)
-			return err
+			if authority(filepath.Dir(p)) != nil {
+				return ErrUnavailable
+			}
+			info, err := os.Lstat(p)
+			if err != nil || !onlyRootChanges(info) {
+				return ErrUnavailable
+			}
+			return nil
 		},
 		rootOwned: func(info os.FileInfo) bool {
 			st, ok := info.Sys().(*syscall.Stat_t)
@@ -639,8 +656,15 @@ func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening)
 	// interface bound to no other, and a zone an interface or a source is
 	// bound to takes its own. Opening the default zone only would leave SSH
 	// shut on an interface in another zone.
-	out, status := l.run(updateCommand(ctx, firewallOfflineCmd, "--list-all-zones"))
-	saved, err := firewallZones(out)
+	// firewalld 1.3's offline client does not mark the default zone in its
+	// list, so it is asked for by name.
+	out, status := l.run(updateCommand(ctx, firewallOfflineCmd, "--get-default-zone"))
+	if status != 0 {
+		return securityFailed("open", out, "firewall-offline-cmd could not name firewalld's default zone.")
+	}
+	defaultZone := strings.TrimSpace(string(out))
+	out, status = l.run(updateCommand(ctx, firewallOfflineCmd, "--list-all-zones"))
+	saved, err := firewallZones(out, defaultZone)
 	if status != 0 || err != nil {
 		return securityFailed("open", out, "firewall-offline-cmd could not list firewalld's zones.")
 	}
@@ -677,7 +701,7 @@ func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening)
 	// Each zone in use now, as firewalld runs it: NetworkManager may have
 	// put an interface in a zone the saved settings do not name.
 	out, status = l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
-	running, err := firewallZones(out)
+	running, err := firewallZones(out, "")
 	var shut []string
 	for _, z := range running {
 		if z.inUse() && !sshAdmitted(open.ssh, z.services, z.ports) {

@@ -14,6 +14,20 @@
   takes Arabic words with or without the hamza. No native speaker has checked the Arabic yet
   ([docs/translations.md](docs/translations.md)).
 
+### Fixed
+
+- **The firewall turns on on a fresh AlmaLinux 9.9.** `install.sh
+  --protect-signins`, and **Turn on** under **Security**, **Firewall**, stopped
+  with "did not list its zones" where firewalld had never run: its list there
+  does not mark the default zone. Sifruno now asks firewalld for that zone by
+  name. Nothing had been changed on a server where this stopped.
+- **Sign-in blocking starts on a stock AlmaLinux 9.9.** In 0.9.7 the panel could
+  not read which ports SSH uses there, because one of AlmaLinux's own files that
+  the SSH settings include has two names on the disk. So sign-in blocking did not
+  turn on, neither with `--protect-signins` nor on the **Firewall** page, and
+  failed sign-ins were not blocked. If you turned it on in 0.9.7, look at
+  **Security**, **Firewall** after this update to see that it is on.
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

@@ -124,8 +124,9 @@ var planTools = map[string]string{
 	"GET /api/v1/websites/sites/{account_id}/backups/export/download": plans.ToolBackups,
 	// Putting a test copy live overwrites the website as a restore does. How
 	// it ended is every customer's to know: the website may be closed.
-	"GET /api/v1/websites/sites/{account_id}/put-live":  "",
-	"POST /api/v1/websites/sites/{account_id}/put-live": plans.ToolBackups,
+	"GET /api/v1/websites/sites/{account_id}/put-live":       "",
+	"POST /api/v1/websites/sites/{account_id}/put-live":      plans.ToolBackups,
+	"POST /api/v1/websites/sites/{account_id}/put-live-undo": plans.ToolBackups,
 }
 
 const (

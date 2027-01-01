@@ -317,6 +317,7 @@
   "POST /api/v1/websites/sites/{account_id}/plan": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/protection": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/put-live": "ownWebsite",
+  "POST /api/v1/websites/sites/{account_id}/put-live-undo": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/redirect-add": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/redirect-remove": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/sign-in-link": "adminOnly",

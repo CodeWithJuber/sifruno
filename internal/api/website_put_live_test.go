@@ -21,6 +21,7 @@ type liveBroker struct {
 	fills  []string // "live from copy, files or both, as actor"
 	fillEr error
 	undoEr error
+	left   bool // closed, because it was not put back
 	hold   chan struct{}
 }
 
@@ -43,11 +44,12 @@ func (b *liveBroker) PutWordPressLive(_ context.Context, id string, in hostaccou
 }
 
 func (b *liveBroker) UndoWordPressLive(context.Context, string, hostaccounts.WordPressLiveUndoInput, string) (hostaccounts.WordPressLiveUndoResult, error) {
+	b.left = b.undoEr != nil
 	return hostaccounts.WordPressLiveUndoResult{Restored: true}, b.undoEr
 }
 
 func (b *liveBroker) WordPressLiveState(_ context.Context, _ string, in hostaccounts.WordPressLiveStateInput, _ string) (hostaccounts.WordPressLiveState, error) {
-	if b.undoEr != nil {
+	if b.left {
 		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Closed: true, Replaced: true}, nil
 	}
 	return hostaccounts.WordPressLiveState{State: hostaccounts.LiveDone, Replaced: true, Result: &hostaccounts.WordPressLiveResult{Version: "7.1.5"}}, nil
@@ -239,18 +241,58 @@ func TestPutWebsiteCopyLiveRefused(t *testing.T) {
 // other copy starts.
 func TestPutWebsiteCopyLiveLeftClosed(t *testing.T) {
 	r := newLiveRig(t)
-	r.b.fillEr, r.b.undoEr = &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyFiles}, &hostaccounts.BackupError{Step: "restore", Detail: "disk full"}
+	r.b.fillEr, r.b.undoEr = &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyFiles}, &hostaccounts.BackupError{Step: "space", Detail: "disk full"}
 	if w := r.put(r.admin, nil); w.Code != 202 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	r.m.Wait()
 	got := r.state(t, r.bakery).Last
-	if got == nil || got.Website != sitebackups.LiveClosed || got.Snapshot == "" || !strings.Contains(got.Message, got.Snapshot[:8]) || got.Next == "" {
+	if got == nil || got.Website != sitebackups.LiveClosed || got.Snapshot == "" || !got.PutBack || !strings.Contains(got.Next, got.Snapshot[:8]) {
 		t.Fatalf("%+v", got)
 	}
-	if w := r.put(r.admin, nil); w.Code != 409 || !strings.Contains(w.Body.String(), "could not be put back") {
+	if w := r.put(r.admin, nil); w.Code != 409 || !strings.Contains(w.Body.String(), "was not put back") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
+	// Whoever has it asks for it again, once the cause is gone.
+	undo := putLivePath(r.first) + "-undo"
+	body := func(change map[string]any) map[string]any {
+		out := map[string]any{"confirm_domain": "agency.example", "expected_revision": r.live.Revision, "expected_website": "closed"}
+		maps.Copy(out, change)
+		return out
+	}
+	for name, tc := range map[string]struct {
+		change map[string]any
+		status int
+		says   string
+	}{
+		"another domain":       {map[string]any{"confirm_domain": "test.agency.example"}, 422, "exactly to confirm"},
+		"an older page":        {map[string]any{"expected_revision": r.live.Revision + 7}, 409, "Reload"},
+		"seen as open":         {map[string]any{"expected_website": "live"}, 409, "opened or closed"},
+		"without the revision": {map[string]any{"expected_revision": 0}, 422, ""},
+	} {
+		if w := r.post(r.bakery, undo, body(tc.change)); w.Code != tc.status || !strings.Contains(w.Body.String(), tc.says) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	token := createToken(t, r.handler, r.admin.cookie, r.admin.csrf, "Script").Token
+	if w := clientRequest(r.handler, false, "POST", undo, token, body(nil)); w.Code != 403 || problem(w) != "token_not_allowed" {
+		t.Errorf("with a token: %d %s", w.Code, w.Body)
+	}
+	if w := r.post(r.bakery, putLivePath(r.copied.AccountID)+"-undo", map[string]any{"confirm_domain": "test.agency.example", "expected_revision": r.copied.Revision, "expected_website": "closed"}); w.Code != 409 || !strings.Contains(w.Body.String(), "nothing to put back") {
+		t.Errorf("one that is whole: %d %s", w.Code, w.Body)
+	}
+	r.b.undoEr = nil
+	w := r.post(r.bakery, undo, body(nil))
+	var out websitePutLiveStarted
+	if w.Code != 202 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Running.Phase != sitebackups.LiveRestoring {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	r.m.Wait()
+	if got = r.state(t, r.bakery).Last; got == nil || got.Website != sitebackups.LiveRestored || got.PutBack {
+		t.Fatalf("%+v", got)
+	}
+	e := activityFixture{siteFixture: r.siteFixture, store: r.activity}.newest(t)
+	wantEntry(t, e, "customer:bakery", false, "put-website-back", map[string]string{"account_id": r.first, "domain": "agency.example"}, 202)
 }
 
 // An API token puts nothing live: it may not restore a website either.

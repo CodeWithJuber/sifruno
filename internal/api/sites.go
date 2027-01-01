@@ -373,11 +373,11 @@ func tokenRefusedMalwareFile(p string) bool {
 }
 
 // tokenRefusedPutLive is true on the route that puts a test copy live: it
-// overwrites the website, as a restore does.
+// overwrites the website, as a restore does, and on the one that puts it back.
 func tokenRefusedPutLive(p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
 	_, route, _ := strings.Cut(rest, "/")
-	return ok && route == "put-live"
+	return ok && (route == "put-live" || route == "put-live-undo")
 }
 
 func tokenArea(p string) bool {

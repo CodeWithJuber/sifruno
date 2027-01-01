@@ -197,6 +197,8 @@ try {
   await shoot(page, "health");
 
   step("3. Each service is started again");
+  // The panel keeps the restarts of earlier runs on this server too; count only this run's.
+  const restartsFrom = Date.now() - 5_000;
   const works = { web: answers, database: answers, email: () => inGuest("greets") === "220", dns: resolves, cron: () => unit("crond").state === "active" };
   for (const [id, name, label] of services) {
     const before = unit(name);
@@ -214,7 +216,7 @@ try {
     if (id === "web") console.log(`  the website meanwhile: ${inGuest("watched", "/root/sifproof-watch")}`);
   }
   const now = (await admin.call("GET", api)).value;
-  check("the panel remembers the restarts, the newest first, and names nobody", now.recent?.map((r) => `${r.service} ${r.result}`).join() === [...services].reverse().map(([id]) => `${id} restarted`).join() && !JSON.stringify(now.recent).includes("admin"), JSON.stringify(now.recent));
+  check("the panel remembers the restarts, the newest first, and names nobody", now.recent?.filter((r) => Date.parse(r.at) >= restartsFrom).map((r) => `${r.service} ${r.result}`).join() === [...services].reverse().map(([id]) => `${id} restarted`).join() && !JSON.stringify(now.recent).includes("admin"), JSON.stringify(now.recent));
   await page.goto(`${base}/activity`);
   const done = page.getByTestId("activity-entry").filter({ hasText: "Restarted a service of the server" });
   await done.first().waitFor();
@@ -232,10 +234,11 @@ try {
     const log = await admin.call("GET", `${api}/${id}/log`);
     check(`${id}: the log is its own part of the journal`, log.status === 200 && log.value.lines.length > 0 && log.value.lines.every((l) => l.text !== undefined && Date.parse(l.at) > 0), `${log.status} ${JSON.stringify(log.value).slice(0, 200)}`);
   }
-  inGuest("journal");
+  const run = `run-${Date.now().toString(36)}`;
+  inGuest("journal", run);
   const all = (await admin.call("GET", `${api}/server/log?problems=true`)).value.lines ?? [];
-  const mine = all.filter((l) => l.program === "sifproof");
-  check("the whole server's problems have a program's error and warning, and not its ordinary line", mine.map((l) => l.level).join() === "error,warning" && mine[0].text === "the disk of the proof is on fire", JSON.stringify(mine));
+  const mine = all.filter((l) => l.program === "sifproof" && l.text.endsWith(run));
+  check("the whole server's problems have a program's error and warning, and not its ordinary line", mine.map((l) => l.level).join() === "error,warning" && mine[0].text === `the disk of the proof is on fire ${run}`, JSON.stringify(mine));
   check("no line holds a control character", !all.some((l) => /\p{Cc}/u.test(l.text)), JSON.stringify(mine));
   await atHealth();
   await by("service-log-web").click();
@@ -244,7 +247,8 @@ try {
   await shoot(page, "log-web");
   await by("server-logs-service").selectOption("server");
   await by("server-log-lines").filter({ hasText: "sifproof" }).waitFor();
-  await by("server-logs-find").fill("NOT BOLD");
+  // Only this run's warning ends in "end <run>"; its error line ends "fire <run>".
+  await by("server-logs-find").fill(`END ${run.toUpperCase()}`);
   check("Find shows the one line, its markup as text", /^1 line found/.test(await by("server-logs-summary").innerText()) && await by("server-log-lines").locator("b").count() === 0 && (await by("server-log-lines").innerText()).includes("<b>not bold</b>"), await by("server-logs-summary").innerText());
   await shoot(page, "log-server");
 

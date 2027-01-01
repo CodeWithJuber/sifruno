@@ -245,7 +245,7 @@ rb_readable() {
   /usr/bin/rm -rf -- "${copy:?}"
   rb_fail "That release cannot read this server's records, so nothing changed." \
     "Its Panel helper would not start with them. A release from before previews of pull requests does not know the password that closes a whole preview." \
-    "Turn previews of pull requests off on every website, wait until they are gone, and retry. If no website has previews, keep this release."
+    "Turn previews of pull requests off on every website, wait until they are gone, and retry. Delete any hosting account that is left whose name is pv and eight letters or digits. If there are none of either, keep this release."
 }
 
 rb_restore_error() {

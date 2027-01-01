@@ -1619,7 +1619,7 @@ function Editor({ accountId, editing, onChange, onClose, readOnly = false }: { a
     </div>
     {problem && <ProblemAlert problem={problem} testId="editor-problem" />}
     <label htmlFor={`${id}-text`} className="sr-only">Contents of {name}</label>
-    <Textarea ref={area} id={`${id}-text`} value={editing.draft} readOnly={readOnly} onChange={(event) => onChange({ ...editing, draft: event.target.value })} onKeyDown={keys}
+    <Textarea ref={area} id={`${id}-text`} dir="ltr" translate="no" value={editing.draft} readOnly={readOnly} onChange={(event) => onChange({ ...editing, draft: event.target.value })} onKeyDown={keys}
       spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" wrap="off" rows={24}
       className="field-sizing-fixed min-h-80 resize-y p-3 font-mono leading-relaxed"
       aria-describedby={`${id}-help`} data-testid="editor-text" />

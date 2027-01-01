@@ -83,7 +83,7 @@ function Entry({ record, entry, domains, now, focusRef }: { record: RecordKind; 
       </Button>
     </div>
     {skipped && <div className="text-xs text-muted-foreground wrap-anywhere md:ps-[calc(4.5rem+1rem)]" data-testid="activity-skipped">{skipped}</div>}
-    <div id={detailsId} hidden={!open} translate="no" className="mt-1 rounded-lg border border-border bg-muted p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground" data-testid="activity-technical">{technical(entry)}</div>
+    <div id={detailsId} hidden={!open} dir="ltr" translate="no" className="mt-1 rounded-lg border border-border bg-muted p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground" data-testid="activity-technical">{technical(entry)}</div>
   </li>;
 }
 

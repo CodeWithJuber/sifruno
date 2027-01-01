@@ -194,12 +194,15 @@
      direction and put an English cell on the other side of its Arabic
      heading, so start and end are the page's sides here.
    Inside a dir="ltr" part, such as a code block, nothing of this changes the
-   sides. */
+   sides. A <bdi> is a name, not a block: alone on a line, it too lines up with
+   the page. A file chooser's words are the browser's, which keeps "start" for
+   them, so it stays in the page's direction: its button comes first. */
 @layer base {
   [dir="rtl"] body { text-align: right; }
-  [dir="rtl"] body :where(:not([dir], svg, svg *)) { unicode-bidi: plaintext; }
+  [dir="rtl"] body :where(:not([dir], svg, svg *, [type="file"])) { unicode-bidi: plaintext; }
   [dir="rtl"] body :where(:not([dir]))::placeholder { unicode-bidi: plaintext; }
   [dir="rtl"] body :where([dir="ltr"], [dir="ltr"] :is(input, textarea)) { text-align: left; }
+  [dir="rtl"] body bdi:where(:not([dir="ltr"] *)) { text-align: right; }
   [dir="rtl"] body :where(input, select, textarea:not([dir="ltr"])):where(:not([dir="ltr"] *)) { text-align: right; }
 }
 /* An icon that points along the line points the other way. Most say so where
@@ -222,11 +225,13 @@
 /* Inter has no Arabic letters, so they come from the system's own Arabic
    font, named before the generic ones, which can be a poor choice for it.
    Arabic letters join, and space between them breaks the word. Their tails
-   reach lower than Latin ones, so small text has more room between lines. */
+   reach lower than Latin ones, so the smallest text has more room between
+   lines. */
 :root:lang(ar) {
   --sifruno-font: Inter, "SF Arabic", "Segoe UI", "Noto Sans Arabic", system-ui, -apple-system, BlinkMacSystemFont, "Geeza Pro", Tahoma, sans-serif;
 }
 :root:lang(ar) body :not(code, code *) { letter-spacing: normal; }
+@utility text-xs { &:lang(ar) { line-height: var(--tw-leading, 1.125rem); } }
 
 .skip-link { position: fixed; inset-inline-start: 16px; top: -80px; background: var(--card); color: var(--foreground); border: 1px solid var(--input); border-radius: 8px; padding: 12px; z-index: 30; }
 .skip-link:focus { top: 12px; }

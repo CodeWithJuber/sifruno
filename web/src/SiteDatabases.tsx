@@ -109,7 +109,7 @@ type Bound = ReturnType<ReturnType<typeof useUserValidity<string>>["bind"]>;
 
 // A name field: the hosting account's prefix, then what the person types.
 function SuffixInput({ field, username, kind, value, onChange }: { field: Bound; username: string; kind: NameKind; value: string; onChange: (value: string) => void }) {
-  return <div className="flex items-stretch">
+  return <div className="flex items-stretch" dir="ltr">
     <span className="inline-flex items-center rounded-s-lg border border-e-0 border-input bg-muted px-3 font-mono text-sm text-muted-foreground" aria-hidden="true" translate="no" data-testid={`${field.id}-prefix`}>{username}_</span>
     <Input {...field} className="min-w-0 flex-1 rounded-s-none font-mono user-invalid:border-destructive" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" maxLength={suffixLimit(kind, username)} required
       value={value} onChange={(e) => onChange(e.target.value.trim().toLowerCase())} />

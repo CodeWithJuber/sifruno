@@ -390,7 +390,7 @@ function RecordDialog({ zone, editing, busy, problem, onClose, onSave }: {
         {errors.ttl && <FieldError data-testid="record-ttl-error">{errors.ttl}</FieldError>}
         <Field data-invalid={errors.values ? true : undefined}>
           <FieldLabel htmlFor="record-values">Values</FieldLabel>
-          <Textarea id="record-values" ref={valuesRef} value={values} rows={type === "TXT" ? 4 : 3} spellCheck={false} autoCapitalize="none" className="font-mono"
+          <Textarea id="record-values" dir="ltr" translate="no" ref={valuesRef} value={values} rows={type === "TXT" ? 4 : 3} spellCheck={false} autoCapitalize="none" className="font-mono"
             aria-describedby="record-values-hint" aria-invalid={errors.values ? true : undefined} onChange={(e) => setValues(e.target.value)} data-testid="record-values" />
           <FieldDescription id="record-values-hint">{valueHints[type]}</FieldDescription>
           {errors.values && <FieldError data-testid="record-values-error">{errors.values}</FieldError>}

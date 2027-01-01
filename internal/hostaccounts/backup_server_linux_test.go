@@ -270,7 +270,7 @@ func TestAnotherServersCopyComesBack(t *testing.T) {
 	if _, _, err := was.Status(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := was.SetTarget(ctx, target); err != nil {
+	if _, _, err := was.SetTarget(ctx, target); err != nil {
 		t.Fatal(errorDetail(err))
 	}
 	old, err := was.BackupServer(ctx, target, state)
@@ -284,7 +284,7 @@ func TestAnotherServersCopyComesBack(t *testing.T) {
 	if _, _, err := e.Status(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.OpenTarget(ctx, target, password); err != nil {
+	if _, err := e.OpenTarget(ctx, target, password); err != nil {
 		t.Fatal(errorDetail(err))
 	}
 	// The new server's copies count by themselves: of the three it makes

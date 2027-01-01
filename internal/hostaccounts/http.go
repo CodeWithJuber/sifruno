@@ -1005,7 +1005,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input BackupTargetInput `json:"input"`
 				Actor string            `json:"actor"`
 			}
-			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "known_hosts", "reason"}) != nil {
+			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "append_only", "known_hosts", "reason"}) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}
@@ -1019,7 +1019,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input BackupOpenInput `json:"input"`
 				Actor string          `json:"actor"`
 			}
-			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "known_hosts", "password", "replace", "reason"}) != nil {
+			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "append_only", "known_hosts", "password", "replace", "reason"}) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}
@@ -1027,6 +1027,20 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			result, err := s.openBackupTarget(ctx, in.Input, in.Actor)
+			answerBackup(w, result, err)
+		case r.Method == "POST" && r.URL.Path == "/v1/backup/lock-check":
+			var in struct {
+				Input BackupLockInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTargetTimeout) {
+				return
+			}
+			result, err := s.checkBackupLock(ctx, in.Input, in.Actor)
 			answerBackup(w, result, err)
 		case r.Method == "POST" && (r.URL.Path == "/v1/backup/password" || r.URL.Path == "/v1/backup/password-saved"):
 			var in struct {

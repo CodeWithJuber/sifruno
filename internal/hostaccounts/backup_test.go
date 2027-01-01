@@ -89,7 +89,7 @@ func TestSFTPCommandIsAnExactArgumentList(t *testing.T) {
 	if got := sftpArgs(dir, "known_hosts", target); !slices.Equal(got, want) {
 		t.Fatalf("ssh arguments:\n got %q\nwant %q", got, want)
 	}
-	command, ok := sftpCommand(dir, "known_hosts", target)
+	command, ok := sshCommand(sftpArgs(dir, "known_hosts", target))
 	if !ok || !slices.Equal(strings.Fields(command), want) || strings.ContainsAny(command, "\"'\\\t\n") {
 		t.Fatalf("command %q does not split back into the arguments", command)
 	}
@@ -97,7 +97,7 @@ func TestSFTPCommandIsAnExactArgumentList(t *testing.T) {
 	if !ok || !slices.Equal(global[:2], []string{"--repo", "sftp::/srv/sifruno-backup/restic"}) || global[2] != "--option" || !strings.HasPrefix(global[3], "sftp.command=/usr/bin/ssh ") || !strings.Contains(global[3], "UserKnownHostsFile="+dir+"/known_hosts.next ") {
 		t.Fatalf("restic global arguments %q", global)
 	}
-	if _, ok := sftpCommand("/var/lib/my state/backup", "known_hosts", target); ok {
+	if _, ok := sshCommand(sftpArgs("/var/lib/my state/backup", "known_hosts", target)); ok {
 		t.Fatal("a state folder with a space must be refused, since restic would split it")
 	}
 	for _, env := range resticEnv(dir, "password") {
@@ -317,6 +317,9 @@ type fakeBackup struct {
 	here        []string   // the accounts OldWebsites was told are here
 	old         *oldBackup // what the last Restore read from
 	copies      []copiedState
+	lock        BackupLock // what a check of an append-only target finds
+	stored      *BackupStored
+	checking    func() // while the storage is asked
 }
 
 // copiedState is what a server copy was given.
@@ -335,17 +338,37 @@ func (f *fakeBackup) Password() (string, error) {
 	}
 	return "repository-password-fixture", nil
 }
-func (f *fakeBackup) OpenTarget(_ context.Context, _ BackupTarget, password string) error {
+func (f *fakeBackup) OpenTarget(_ context.Context, t BackupTarget, password string) (*BackupLock, error) {
 	if f.failOpen != nil {
-		return f.failOpen
+		return nil, f.failOpen
 	}
 	f.opened = password
-	return nil
+	return f.answer(t), nil
 }
-func (f *fakeBackup) SetTarget(context.Context, BackupTarget) (bool, error) {
+func (f *fakeBackup) SetTarget(_ context.Context, t BackupTarget) (bool, *BackupLock, error) {
+	if f.failOpen != nil {
+		return false, nil, f.failOpen
+	}
 	f.initialized = !f.initialized
-	return f.initialized, nil
+	return f.initialized, f.answer(t), nil
 }
+
+// answer is what a check of the target finds: f.lock, checked now.
+func (f *fakeBackup) answer(t BackupTarget) *BackupLock {
+	if !t.AppendOnly {
+		return nil
+	}
+	now, l := time.Now().UTC(), f.lock
+	l.CheckedAt = &now
+	return &l
+}
+func (f *fakeBackup) CheckLock(_ context.Context, t BackupTarget) BackupLock {
+	if f.checking != nil {
+		f.checking()
+	}
+	return *f.answer(t)
+}
+func (f *fakeBackup) Stored(context.Context, BackupTarget) *BackupStored { return f.stored }
 func (f *fakeBackup) Backup(_ context.Context, _ BackupTarget, r record, dbs []string) (Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

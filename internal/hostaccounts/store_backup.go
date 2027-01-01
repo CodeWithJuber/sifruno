@@ -38,12 +38,17 @@ type backupEngine interface {
 	// confirms it is saved.
 	Password() (string, error)
 	// SetTarget opens the target's repository with the broker's password,
-	// or makes one there, before the target's host keys replace the old.
-	SetTarget(ctx context.Context, t BackupTarget) (initialized bool, err error)
+	// or makes one there, before the target's host keys replace the old. An
+	// append-only target is checked too, and refused when it is not locked.
+	SetTarget(ctx context.Context, t BackupTarget) (initialized bool, lock *BackupLock, err error)
 	// OpenTarget proves with a read-only call that the password opens the
 	// target's repository, then makes it and the target's host keys the
 	// broker's own. It never makes a repository.
-	OpenTarget(ctx context.Context, t BackupTarget, password string) error
+	OpenTarget(ctx context.Context, t BackupTarget, password string) (*BackupLock, error)
+	// CheckLock asks an append-only target for what it must refuse, and
+	// Stored reads how much it holds, nil when that could not be read.
+	CheckLock(ctx context.Context, t BackupTarget) BackupLock
+	Stored(ctx context.Context, t BackupTarget) *BackupStored
 	Backup(ctx context.Context, t BackupTarget, r record, dbs []string) (Snapshot, error)
 	Snapshots(ctx context.Context, t BackupTarget, r record) ([]Snapshot, error)
 	// OldWebsites lists the storage's backups of accounts not here.
@@ -78,6 +83,8 @@ type storedTarget struct {
 	Actor         string       `json:"actor"`
 	Reason        string       `json:"reason"`
 	UpdatedAt     time.Time    `json:"updated_at"`
+	// Lock is the last check of an append-only target.
+	Lock *BackupLock `json:"lock,omitempty"`
 }
 
 // backupLeftover names one restore's or drill's root-side state: its
@@ -376,6 +383,7 @@ func (s *store) backupStatus(ctx context.Context) (BackupStatus, error) {
 	if found {
 		target := t.Target
 		status.Target = &target
+		status.Lock = t.lockNow(time.Now())
 	}
 	return status, nil
 }
@@ -461,10 +469,11 @@ func (s *store) setBackupTarget(ctx context.Context, in BackupTargetInput, actor
 	if err != nil {
 		return BackupTargetResult{}, err
 	}
-	initialized, err := s.backup.SetTarget(work, t)
+	initialized, lock, err := s.backup.SetTarget(work, t)
 	if err != nil {
 		return BackupTargetResult{}, err
 	}
+	s.measure(work, t, lock)
 	result := BackupTargetResult{Initialized: initialized}
 	if !old.PasswordSaved {
 		if result.Password, err = s.backup.Password(); err != nil {
@@ -475,7 +484,7 @@ func (s *store) setBackupTarget(ctx context.Context, in BackupTargetInput, actor
 	// a dropped answer would lose it. It stays available until the admin
 	// confirms saving it, which a target change keeps.
 	saved, err := s.updateTarget(func(cur storedTarget, found bool) (storedTarget, error) {
-		return storedTarget{Target: t, PasswordSaved: found && cur.PasswordSaved, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC()}, nil
+		return storedTarget{Target: t, PasswordSaved: found && cur.PasswordSaved, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC(), Lock: lock}, nil
 	})
 	if err != nil {
 		return BackupTargetResult{}, err
@@ -484,7 +493,7 @@ func (s *store) setBackupTarget(ctx context.Context, in BackupTargetInput, actor
 	if err != nil {
 		return BackupTargetResult{}, err
 	}
-	result.Status = BackupStatus{Ready: ready, PublicKey: key, Configured: true, Target: &t, PasswordSaved: saved.PasswordSaved}
+	result.Status = BackupStatus{Ready: ready, PublicKey: key, Configured: true, Target: &t, PasswordSaved: saved.PasswordSaved, Lock: saved.lockNow(time.Now())}
 	return result, nil
 }
 
@@ -538,13 +547,65 @@ func (s *store) openBackupTarget(ctx context.Context, in BackupOpenInput, actor 
 	// The status makes the password file when there is none; it waits here
 	// rather than find it half changed.
 	s.backupKeyMu.Lock()
-	err = s.backup.OpenTarget(work, t, in.Password)
+	lock, err := s.backup.OpenTarget(work, t, in.Password)
 	s.backupKeyMu.Unlock()
 	if err != nil {
 		return BackupStatus{}, err
 	}
+	s.measure(work, t, lock)
 	if _, err = s.updateTarget(func(storedTarget, bool) (storedTarget, error) {
-		return storedTarget{Target: t, PasswordSaved: true, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC()}, nil
+		return storedTarget{Target: t, PasswordSaved: true, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC(), Lock: lock}, nil
+	}); err != nil {
+		return BackupStatus{}, err
+	}
+	return s.backupStatus(work)
+}
+
+// measure adds to a new target's check how much the storage holds.
+func (s *store) measure(ctx context.Context, t BackupTarget, lock *BackupLock) {
+	if lock != nil {
+		// A slow storage leaves the change itself the time it needs.
+		if end, ok := ctx.Deadline(); !ok || time.Until(end) > storedTimeout+15*time.Second {
+			lock.Stored = s.backup.Stored(ctx, t)
+		}
+		*lock = *lock.after(nil)
+	}
+}
+
+// checkBackupLock asks the append-only storage again for what it must
+// refuse, and keeps the answer, whatever it is. It does not wait for a
+// running backup, which it does not disturb: it names no file of a backup.
+func (s *store) checkBackupLock(ctx context.Context, in BackupLockInput, actor string) (BackupStatus, error) {
+	if ctx == nil || !validText(in.Reason, 500) || !validText(actor, 120) {
+		return BackupStatus{}, ErrInvalid
+	}
+	if s.backup == nil {
+		return BackupStatus{}, ErrUnavailable
+	}
+	if !s.backupLockMu.TryLock() {
+		return BackupStatus{}, ErrConflict
+	}
+	defer s.backupLockMu.Unlock()
+	t, err := s.configuredTarget()
+	if err != nil {
+		return BackupStatus{}, err
+	}
+	if !t.AppendOnly {
+		return BackupStatus{}, &BackupError{Step: "plain", Detail: "the backup storage is an SFTP one, where this server can delete"}
+	}
+	work, cancel := backupContext(ctx, backupTargetTimeout)
+	defer cancel()
+	lock := s.backup.CheckLock(work, t)
+	if lock.Why != "connect" && lock.Why != "timeout" && lock.Why != "tools" {
+		lock.Stored = s.backup.Stored(work, t)
+	}
+	if _, err = s.updateTarget(func(cur storedTarget, found bool) (storedTarget, error) {
+		// The storage was changed meanwhile: the answer is about another one.
+		if !found || !sameTarget(cur.Target, t) {
+			return storedTarget{}, ErrConflict
+		}
+		cur.Lock = lock.after(cur.Lock)
+		return cur, nil
 	}); err != nil {
 		return BackupStatus{}, err
 	}
@@ -863,6 +924,9 @@ func (s *store) pruneBackups(ctx context.Context, in PruneInput, actor string) (
 	t, err := s.configuredTarget()
 	if err != nil {
 		return PruneResult{}, err
+	}
+	if t.AppendOnly {
+		return PruneResult{}, &BackupError{Step: "locked", Detail: "this server can only add to the backup storage; old backups are removed on the storage server itself"}
 	}
 	if err = s.cleanBackupLeftovers(work); err != nil {
 		return PruneResult{}, err

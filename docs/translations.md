@@ -131,6 +131,7 @@ panel is translated, `--strict` becomes the rule.
 - The Websites list: filters, sorting, columns, empty states and the row menu.
 - The Language setting and the action names in search.
 - "How safe is this server" on the Security page.
+- The brand customers see, on Settings and on a reseller's Account.
 
 ## What is still in English
 

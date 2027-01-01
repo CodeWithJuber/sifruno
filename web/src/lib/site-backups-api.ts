@@ -18,7 +18,17 @@ export type RestoreWhat = "files" | "database" | "both";
 // folder, the one at its path.
 export type RestoredWhat = RestoreWhat | "item";
 
-export interface BackupTarget { host: string; port: number; user: string; path: string; host_keys: string[] }
+// The last check of storage this server should only be able to add to:
+// every attempt to delete or change a file there was refused (locked), one
+// was not (not_locked), or there is no answer that says (unknown).
+export type LockState = "locked" | "not_locked" | "unknown";
+// How much the storage held when it was last read. overdue: backups the
+// clean-up would have removed more than a week ago.
+export interface StorageStored { at: string; bytes: number; backups: number; oldest: string | null; overdue: number }
+export interface StorageLock { state: LockState; message: string; technical: string; checked_at: string | null; locked_at: string | null; stored: StorageStored | null }
+// append_only: storage this server was set up to only add to; whether it is
+// so is the storage's lock. An older server sends neither.
+export interface BackupTarget { host: string; port: number; user: string; path: string; append_only?: boolean; host_keys: string[] }
 export interface DrillRecord {
   account_id: string; domain: string; passed: boolean; checked_at: string;
   snapshot?: string; snapshot_time?: string; files: number; subset?: string;
@@ -53,7 +63,7 @@ export interface WebsiteLastBackup {
 // websites, from a server that sends it, is each website's last backup,
 // failed first; websites_error says why the websites could not be read.
 export interface BackupStorage {
-  ready: boolean; public_key: string; configured: boolean; target: BackupTarget | null; password_saved: boolean;
+  ready: boolean; public_key: string; configured: boolean; target: BackupTarget | null; lock?: StorageLock; password_saved: boolean;
   nightly_at: string; timezone: string; last_nightly_started_at?: string | null; last_drill: DrillRecord | null; last_prune: PruneRecord | null;
   websites?: WebsiteLastBackup[]; websites_error?: string; websites_error_technical?: string;
   // The copies of the server's own settings; a server older than them
@@ -93,6 +103,8 @@ export interface Snapshot { id: string; time: string; bytes: number; files: numb
 // sends none, and it is left out.
 export interface SiteBackups {
   configured: boolean; ready: boolean; domain: string; revision: number; nightly_at: string; timezone: string; waits_first_nightly?: boolean;
+  // Old backups are removed by the storage server, not by this one.
+  storage_cleans_up?: boolean;
   // While the website is suspended its customer cannot restore a backup.
   suspended?: boolean;
   running: RunningJob | null; last_backup: JobResult | null; last_restore: JobResult | null; last_drill: DrillRecord | null;
@@ -101,7 +113,7 @@ export interface SiteBackups {
   last_update?: JobResult | null;
   snapshots: Snapshot[]; snapshots_error: string; snapshots_error_technical?: string;
 }
-export interface TargetForm { host: string; port: string; user: string; path: string; known_hosts: string }
+export interface TargetForm { host: string; port: string; user: string; path: string; known_hosts: string; append_only?: boolean }
 
 // Backups in the storage of websites that are not on this server: a lost
 // server's, once its storage is open here, or a website deleted here.
@@ -116,6 +128,10 @@ export const readTimeoutMs = 150000; // the server waits up to 2 minutes for the
 export const saveTimeoutMs = 300000; // opening or making a repository may take 3 minutes
 export const pollIntervalMs = 5000;
 export const retention = "all from the last 7 days, and 4 weekly";
+// How long a website's backups are kept, true for its customer as well as
+// for an admin.
+export const keptLine = (data: Pick<SiteBackups, "storage_cleans_up">): string =>
+  data.storage_cleans_up ? "How long they are kept is set on the backup storage server." : `Kept: ${retention}.`;
 // Backups run every night, so one older than two days means a night was
 // missed: the website's page and the Backups page both say so.
 export const recentBackupHours = 48;
@@ -192,19 +208,19 @@ export function checkKnownHosts(value: string): string | undefined {
   return undefined;
 }
 
-export type TargetField = keyof TargetForm;
+export type TargetField = Exclude<keyof TargetForm, "append_only">;
 export const targetChecks: Record<TargetField, (value: string) => string | undefined> = {
   host: checkHost, port: checkPort, user: checkUser, path: checkPath, known_hosts: checkKnownHosts,
 };
 
 // The first problem by field, or the exact body the server takes.
-export function targetBody(form: TargetForm): { body: { host: string; port: number; user: string; path: string; known_hosts: string } } | { field: TargetField; problem: string } {
+export function targetBody(form: TargetForm): { body: { host: string; port: number; user: string; path: string; known_hosts: string; append_only?: true } } | { field: TargetField; problem: string } {
   const trimmed = { ...form, host: form.host.trim(), port: form.port.trim(), user: form.user.trim(), path: form.path.trim() };
   for (const field of Object.keys(targetChecks) as TargetField[]) {
     const problem = targetChecks[field](trimmed[field]);
     if (problem) return { field, problem };
   }
-  return { body: { host: trimmed.host, port: Number(trimmed.port), user: trimmed.user, path: trimmed.path, known_hosts: trimmed.known_hosts.replace(/\r\n?/g, "\n") } };
+  return { body: { host: trimmed.host, port: Number(trimmed.port), user: trimmed.user, path: trimmed.path, known_hosts: trimmed.known_hosts.replace(/\r\n?/g, "\n"), ...(form.append_only ? { append_only: true as const } : {}) } };
 }
 
 // The saved password as the server makes it: 43 letters, digits, - and _.
@@ -217,7 +233,7 @@ export function checkBackupPassword(value: string): string | undefined {
 // A form filled from the saved target, so a change keeps what is there.
 export function formFromTarget(target: BackupTarget | null): TargetForm {
   if (!target) return { host: "", port: "22", user: "", path: "", known_hosts: "" };
-  return { host: target.host, port: String(target.port), user: target.user, path: target.path, known_hosts: target.host_keys.join("\n") };
+  return { host: target.host, port: String(target.port), user: target.user, path: target.path, known_hosts: target.host_keys.join("\n"), ...(target.append_only ? { append_only: true } : {}) };
 }
 
 // A restore goes ahead only when the domain was typed again, exactly.
@@ -349,10 +365,30 @@ export function resultTechnical(result: { step?: string; detail?: string; snapsh
 
 function parseTarget(v: unknown): BackupTarget | null | undefined {
   if (v === null || v === undefined) return null;
-  if (!object(v) || !text(v.host) || !count(v.port) || !text(v.user) || !text(v.path)) return undefined;
+  if (!object(v) || !text(v.host) || !count(v.port) || !text(v.user) || !text(v.path) || !optionalBool(v.append_only)) return undefined;
   const keys = v.host_keys === null || v.host_keys === undefined ? [] : v.host_keys;
   if (!Array.isArray(keys) || keys.length > 16 || !keys.every((key) => text(key) && key.length < 2000)) return undefined;
-  return { host: v.host, port: v.port, user: v.user, path: v.path, host_keys: [...keys] as string[] };
+  return { host: v.host, port: v.port, user: v.user, path: v.path, ...(v.append_only ? { append_only: true } : {}), host_keys: [...keys] as string[] };
+}
+
+const lockStates: readonly string[] = ["locked", "not_locked", "unknown"];
+
+function parseStored(v: unknown): StorageStored | null | undefined {
+  if (v === null) return null;
+  if (!object(v) || !date(v.at) || !count(v.bytes) || !count(v.backups) || !count(v.overdue) || !(v.oldest === undefined || date(v.oldest))) return undefined;
+  return { at: v.at, bytes: v.bytes, backups: v.backups, oldest: date(v.oldest) ? v.oldest : null, overdue: v.overdue };
+}
+
+// The last check of add-only storage: null for ordinary storage and from an
+// older server. A state that is not one of the three is no answer, and
+// never read as locked.
+function parseLock(v: unknown): StorageLock | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !text(v.state) || !lockStates.includes(v.state) || !text(v.message) || !v.message || v.message.length > 2000) return undefined;
+  if (!optionalText(v.technical) || !(v.checked_at === null || date(v.checked_at)) || !(v.locked_at === null || date(v.locked_at))) return undefined;
+  const stored = parseStored(v.stored);
+  if (stored === undefined || (v.state === "locked" && v.checked_at === null)) return undefined;
+  return { state: v.state as LockState, message: v.message, technical: text(v.technical) ? v.technical : "", checked_at: v.checked_at, locked_at: v.locked_at, stored };
 }
 
 function parseDrill(v: unknown): DrillRecord | null | undefined {
@@ -438,8 +474,9 @@ export function parseBackupStorage(v: unknown): BackupStorage | undefined {
   const websites = parseLastBackups(v);
   const lastNightly = parseLastNightly(v);
   const copies = parseServerCopies(v);
-  if (target === undefined || drill === undefined || prune === undefined || websites === null || copies === null || lastNightly === undefined || !bool(v.password_saved)) return undefined;
-  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, ...lastNightly, last_drill: drill, last_prune: prune, ...websites, ...copies };
+  const lock = parseLock(v.lock);
+  if (target === undefined || drill === undefined || prune === undefined || websites === null || copies === null || lastNightly === undefined || lock === undefined || !bool(v.password_saved)) return undefined;
+  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, ...(lock ? { lock } : {}), password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, ...lastNightly, last_drill: drill, last_prune: prune, ...websites, ...copies };
 }
 
 // The password shown again: exactly the field, 43 base64url characters.
@@ -484,11 +521,11 @@ export function parseSiteBackups(v: unknown): SiteBackups | undefined {
   const lastRestore = parseResult(v.last_restore);
   const drill = parseDrill(v.last_drill);
   const lastUpdate = v.last_update === undefined ? undefined : parseResult(v.last_update);
-  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly) || !optionalBool(v.suspended)) return undefined;
+  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly) || !optionalBool(v.suspended) || !optionalBool(v.storage_cleans_up)) return undefined;
   if (v.last_update !== undefined && (lastUpdate === undefined || (lastUpdate !== null && lastUpdate.kind !== "update"))) return undefined;
   // The technical part goes with a reason only; an older server sends none.
   const technical = v.snapshots_error && text(v.snapshots_error_technical) ? v.snapshots_error_technical : "";
-  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), ...(v.suspended ? { suspended: true } : {}), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
+  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), ...(v.storage_cleans_up ? { storage_cleans_up: true } : {}), ...(v.suspended ? { suspended: true } : {}), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
 }
 
 // Why the backups could not be listed, for the Backups page: the server's
@@ -587,12 +624,13 @@ export function parseOldWebsites(v: unknown): OldWebsites | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "checkLock" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
   saveStorage: "The backup storage was not saved.",
   openStorage: "The old backups were not opened.",
+  checkLock: "The storage was not checked.",
   copyServer: "The copy of the server's settings did not start.",
   oldWebsites: "The old websites could not be listed.",
   restoreOld: "The restore did not start.",
@@ -652,6 +690,7 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 409:
       // Busy, suspended or changed since: the detail says which.
       if (operation === "restore" || operation === "restoreFile") return { why: detail || "Something else is running for this website, or it changed after the page loaded.", next: "Reload the page to see how the website is now, then try again." };
+      if (operation === "checkLock") return { why: detail || "The storage is being checked already, or it was changed.", next: "Reload the page in a minute." };
       if (operation === "showPassword") return { why: detail || "The backup password was already marked as saved.", next: "Use the copy you saved, and reload the page." };
       return { why: detail || "Something else is running for this website.", next: "Wait for it to finish, reload the page, then try again." };
     case 422:
@@ -774,6 +813,16 @@ export async function openBackupStorage(form: TargetForm, password: string, repl
   const csrf = await csrfToken("openStorage", options.signal);
   const value = parseBackupStorage(await request("openStorage", url, { method: "POST", body: { ...checked.body, password: secret, replace }, csrf, timeoutMs: saveTimeoutMs, signal: options.signal }));
   if (!value) throw unexpected("openStorage", `POST ${url}`);
+  return value;
+}
+
+// Has the server ask the storage again whether it refuses to delete. A
+// storage that did not answer is an answer too: its lock is then unknown.
+export async function checkStorageLock(options: { signal?: AbortSignal } = {}): Promise<BackupStorage> {
+  const url = `${storageURL}/lock-check`;
+  const csrf = await csrfToken("checkLock", options.signal);
+  const value = parseBackupStorage(await request("checkLock", url, { method: "POST", body: {}, csrf, timeoutMs: saveTimeoutMs, signal: options.signal }));
+  if (!value?.lock) throw unexpected("checkLock", `POST ${url}`);
   return value;
 }
 

@@ -18,7 +18,7 @@ import { contactView, hasWayToReach } from "@/lib/host-contact";
 import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-request";
 import { formatBytes } from "@/lib/format";
 import { websiteBackupState } from "@/lib/backup-status";
-import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, listFailure, restoreEffect, retention, runningLine, whatLabel } from "@/lib/site-backups-api";
+import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, keptLine, listFailure, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { usePageTitle } from "@/hooks/use-product-name";
@@ -322,7 +322,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
                 <StatusLight tone={state.tone} label={state.line} className="text-base font-medium" />
               </h2>
               <div className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">
-                {nightly && `Backed up nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}Kept: {retention}.
+                {nightly && `Backed up nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}{keptLine(data)}
               </div>
             </div>
             {/* wrap-reverse: where the two do not fit a line, "Back up now" is the upper one. */}

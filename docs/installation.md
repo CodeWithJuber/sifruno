@@ -598,6 +598,7 @@ On a WordPress website's **Overview**, **Make a test copy** makes a second websi
 - No `wp-config.php` in a folder below `public_html` is copied, nor an old one such as `wp-config.php.bak`, because they hold the website's database password. A second WordPress in such a folder comes without its settings.
 - Refused before anything is made, with the reason: a network of websites (multisite), a WordPress that does not start, one whose database or uploads are elsewhere, and a website with too little room for its copy on the server or in its plan.
 - One website is made at a time on a server, so another new website waits until a copy is ready. If the panel or the panel helper restarts meanwhile, the job says so and takes away what it had made; start it again.
+- A copy has three hours at most. Changing its addresses runs the website's must-use plugins and `wp-config.php`, so each step of that has 15 minutes, and reading one table of its database has 10 minutes, a table the website keeps locked included. A copy that goes past one of these stops, says which, and takes away what it had made. After a copy of a website fails, the next copy of that website can start after 5 minutes.
 - Deleting a copy is deleting a website. Delete the website and its copy stays, and the other way round.
 
 Putting a copy live in place of the website is not in this version. When you like a change, make it on the website too.

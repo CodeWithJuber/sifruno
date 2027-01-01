@@ -84,7 +84,9 @@
   and resellers who may make websites. Cron jobs, email, Deploy from Git and other
   databases are not copied. A network of websites (multisite), a WordPress that
   does not start and a website too large for the disk are refused before anything
-  is made. Putting a copy live in place of the website is not in this version.
+  is made. A copy that takes too long stops, says which step and what to do, and
+  the next copy of that website can start after 5 minutes. Putting a copy live in
+  place of the website is not in this version.
   cPanel's WP Toolkit calls this Clone or Staging.
 - **Protected folders.** On a website's new **Protection** page, name a folder of
   it and a user name and password, and the browser asks every visitor for them

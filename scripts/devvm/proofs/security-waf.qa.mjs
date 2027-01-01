@@ -216,7 +216,9 @@ try {
   console.log(wpRun.trim().split("\n").map((l) => `  ${l}`).join("\n"));
   check("WordPress: the administrator signs in", /^signin 302 to=\S*\/wp-admin\/?$/m.test(wpRun), wpRun);
   check("opens the editor", /^editor 200 nonce=yes$/m.test(wpRun), wpRun);
-  check("publishes a post with a heading, a link with a query, quotes and a list", /^save 201 link=yes$/m.test(wpRun), wpRun);
+  // The wizard leaves WordPress's plain permalinks, so the editor saves
+  // through /index.php?rest_route=; with pretty ones, through /wp-json/.
+  check("publishes a post with a heading, a link with a query, quotes and a list", /^save 201 link=yes through=(\/wp-json\/wp\/v2\/posts|\/index\.php)$/m.test(wpRun), wpRun);
   check("and a visitor reads it", /^view 200 shown=yes$/m.test(wpRun), wpRun);
   // A large editor save is not refused for its size (sifruno-waf.conf): a
   // 1.3 MB JSON body reaches WordPress, which wants a sign-in (401); with an

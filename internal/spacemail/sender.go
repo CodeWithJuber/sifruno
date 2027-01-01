@@ -56,9 +56,9 @@ type Sender struct {
 	dir  string
 	wake chan struct{}
 
-	// mu orders reads and saves of the file, and guards near and known.
+	// mu orders reads and saves of the file, and guards seen and known.
 	mu    sync.Mutex
-	near  []alerts.WebsiteSpace
+	seen  []alerts.WebsiteSpace
 	known bool
 
 	// Only the round uses these: the tries in a row that failed, for the
@@ -70,7 +70,8 @@ type Sender struct {
 
 type try struct {
 	failed int
-	next   time.Time
+	at     time.Time
+	wait   time.Duration
 }
 
 // Open makes or opens the private folder (0700) that keeps the setting. A
@@ -93,11 +94,11 @@ func Open(c Config) (*Sender, error) {
 // Path is the file that keeps the setting, for an admin's Technical details.
 func (s *Sender) Path() string { return s.path() }
 
-// See takes the websites that are near or full now, and has Run send what is
-// due. It does not wait for that.
-func (s *Sender) See(near []alerts.WebsiteSpace) {
+// See takes the websites whose disk use was read now, and has Run send what
+// is due. It does not wait for that.
+func (s *Sender) See(read []alerts.WebsiteSpace) {
 	s.mu.Lock()
-	s.near, s.known = slices.Clone(near), true
+	s.seen, s.known = slices.Clone(read), true
 	s.mu.Unlock()
 	s.start()
 }
@@ -136,13 +137,17 @@ type Status struct {
 func (s *Sender) Status() (Status, error) {
 	s.mu.Lock()
 	r, err := s.read()
-	near, known := s.near, s.known
+	seen, known := s.seen, s.known
 	s.mu.Unlock()
 	if err != nil {
 		return Status{}, err
 	}
-	out := Status{Enabled: r.Enabled, Revision: r.Revision, Known: known, Near: len(near), Sent: r.Sent}
-	for _, w := range near {
+	out := Status{Enabled: r.Enabled, Revision: r.Revision, Known: known, Sent: r.Sent}
+	for _, w := range seen {
+		if !w.Near {
+			continue
+		}
+		out.Near++
 		if len(s.Owners(w.ID)) > 0 {
 			out.Reachable++
 		}
@@ -193,53 +198,73 @@ func quiet(last, now time.Time, d time.Duration) bool {
 }
 
 // due reports whether the address is to be told that the website is near, or
-// full.
-func (t told) due(full bool, now time.Time) bool {
+// full, through the account as it is saved now.
+func (t told) due(full bool, account uint64, now time.Time) bool {
+	if t.Refused != 0 && account != 0 && t.Refused != account {
+		return true
+	}
 	if full {
 		return t.Full.IsZero() || t.FullOver && !quiet(t.Full, now, fullQuiet)
 	}
 	return t.Near.IsZero() || t.NearOver && !quiet(t.Near, now, nearQuiet)
 }
 
-// sort brings the record up to what is near now, and answers what is due.
-func (r *record) sort(near []alerts.WebsiteSpace, owners func(string) []operator.WebsiteOwner, now time.Time) []letter {
-	full := map[string]bool{}
-	for _, w := range near {
-		full[w.ID] = w.Full
+// sort brings the record up to what was read now, and answers what is due
+// through the account as it is saved now (0: none).
+func (r *record) sort(read []alerts.WebsiteSpace, owners func(string) []operator.WebsiteOwner, account uint64, now time.Time) []letter {
+	space := make(map[string]alerts.WebsiteSpace, len(read))
+	for _, w := range read {
+		space[w.ID] = w
+	}
+	of := map[string][]operator.WebsiteOwner{}
+	has := func(website, address string) bool {
+		if _, ok := of[website]; !ok {
+			of[website] = owners(website)
+		}
+		return slices.ContainsFunc(of[website], func(o operator.WebsiteOwner) bool { return strings.EqualFold(o.Email, address) })
 	}
 	known := map[string]told{}
 	var kept []told
 	for _, t := range r.Told {
-		isFull, isNear := full[t.Website]
-		t.NearOver = t.NearOver || !isNear
-		t.FullOver = t.FullOver || !isFull
-		// Nothing to remember: the next email would go out either way.
-		if t.NearOver && t.FullOver && !quiet(t.Near, now, nearQuiet) && !quiet(t.Full, now, fullQuiet) {
+		// A website that was not read (suspended, or the account service did
+		// not report it) is not below anything.
+		if w, ok := space[t.Website]; ok {
+			t.NearOver = t.NearOver || !w.Near
+			t.FullOver = t.FullOver || !w.Full
+		}
+		// What is remembered of an address that no longer has the website
+		// holds for as long as it would keep an email back: a login turned
+		// off and on again is not told anew.
+		recent := quiet(t.Near, now, nearQuiet) || quiet(t.Full, now, fullQuiet)
+		if !recent && (t.NearOver && t.FullOver || !has(t.Website, t.Address)) {
 			continue
 		}
 		kept = append(kept, t)
 		known[keyOf(t.Website, t.Address)] = t
 	}
+	r.Told = kept
 	var due []letter
-	has := map[string]bool{}
-	for _, w := range near {
+	taken := map[string]bool{}
+	for _, w := range read {
+		if !w.Near {
+			continue
+		}
 		for _, o := range owners(w.ID) {
 			l := letter{w, o}
-			if has[l.key()] {
+			if taken[l.key()] {
 				continue // two logins of one customer, with one address
 			}
-			has[l.key()] = true
-			if t, ok := known[l.key()]; !ok || t.due(w.Full, now) {
+			taken[l.key()] = true
+			if t, ok := known[l.key()]; !ok || t.due(w.Full, account, now) {
 				due = append(due, l)
 			}
 		}
 	}
-	// An address that no longer has the website is not kept.
-	r.Told = slices.DeleteFunc(kept, func(t told) bool {
-		_, isNear := full[t.Website]
-		return isNear && !has[keyOf(t.Website, t.Address)]
+	// What did not arrive at an address that no longer has the website, such
+	// as one that was corrected, needs nobody's look any more.
+	r.Sent = slices.DeleteFunc(slices.Clone(r.Sent), func(e Sent) bool {
+		return now.Sub(e.At) > keepSent || !e.Delivered && !has(e.Website, e.Address)
 	})
-	r.Sent = slices.DeleteFunc(slices.Clone(r.Sent), func(e Sent) bool { return now.Sub(e.At) > keepSent })
 	for i, e := range r.Sent {
 		r.Sent[i].Again = e.Again && r.Enabled && slices.ContainsFunc(due, func(l letter) bool {
 			return l.key() == keyOf(e.Website, e.Address) && l.space.Full == e.Full
@@ -248,14 +273,24 @@ func (r *record) sort(near []alerts.WebsiteSpace, owners func(string) []operator
 	return due
 }
 
-// note keeps what telling one address came to.
-func (r *record) note(l letter, result outmail.Result, done bool, now time.Time) {
+// note keeps what telling one address came to, through the account as it is
+// saved now.
+func (r *record) note(l letter, result outmail.Result, done bool, account uint64, now time.Time) {
 	e := Sent{At: now, Website: l.space.ID, Domain: l.space.Domain, Address: l.owner.Email, Full: l.space.Full, Delivered: result.Delivered,
 		Unknown: result.Kind == outmail.KindUnknown, Again: !done, Reason: result.Reason, Technical: result.Technical}
-	r.Sent = append([]Sent{e}, slices.DeleteFunc(r.Sent, func(o Sent) bool {
+	all := append([]Sent{e}, slices.DeleteFunc(r.Sent, func(o Sent) bool {
 		return keyOf(o.Website, o.Address) == l.key() && o.Full == e.Full
 	})...)
-	r.Sent = r.Sent[:min(len(r.Sent), maxSent)]
+	// What arrived does not push out what did not.
+	arrived, failed := 0, 0
+	r.Sent = slices.DeleteFunc(all, func(o Sent) bool {
+		if o.Delivered {
+			arrived++
+			return arrived > maxSent
+		}
+		failed++
+		return failed > maxFailed
+	})
 	if !done {
 		return
 	}
@@ -265,9 +300,12 @@ func (r *record) note(l letter, result outmail.Result, done bool, now time.Time)
 		i = len(r.Told) - 1
 	}
 	t := &r.Told[i]
-	t.Near, t.NearOver = now, false
+	t.Near, t.NearOver, t.Refused = now, false, 0
 	if l.space.Full {
 		t.Full, t.FullOver = now, false
+	}
+	if !e.Delivered && !e.Unknown {
+		t.Refused = account
 	}
 }
 
@@ -289,17 +327,33 @@ func (s *Sender) update(change func(*record)) (record, error) {
 	return after, s.write(after)
 }
 
+// keeps reports whether the record can be written. What is sent and not noted
+// would be sent again after the next start.
+func (s *Sender) keeps() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.read()
+	if err != nil {
+		return err
+	}
+	return s.write(r)
+}
+
 // round sends what is due now.
 func (s *Sender) round(ctx context.Context) {
 	s.mu.Lock()
-	near, known := s.near, s.known
+	seen, known := s.seen, s.known
 	s.mu.Unlock()
 	if !known {
 		return
 	}
 	now := s.Now().UTC()
+	account, set, accountErr := s.Mailer.Account()
+	if accountErr != nil || !set {
+		account, set = 0, false
+	}
 	var due []letter
-	r, err := s.update(func(r *record) { due = r.sort(near, s.Owners, now) })
+	r, err := s.update(func(r *record) { due = r.sort(seen, s.Owners, account, now) })
 	if err != nil {
 		s.Log("email to customers about disk space: " + err.Error())
 		return
@@ -307,8 +361,7 @@ func (s *Sender) round(ctx context.Context) {
 	if !r.Enabled || len(due) == 0 {
 		return
 	}
-	account, set, err := s.Mailer.Account()
-	if err != nil || !set {
+	if !set {
 		return // Settings says so
 	}
 	if account != s.account {
@@ -318,12 +371,24 @@ func (s *Sender) round(ctx context.Context) {
 		return
 	}
 	due = slices.DeleteFunc(due, func(l letter) bool { return s.waits(l.key(), now) })
+	if len(due) == 0 {
+		return
+	}
+	if err := s.keeps(); err != nil {
+		s.Log("email to customers about disk space: nothing is sent, because what is sent could not be noted: " + err.Error())
+		return
+	}
 	for _, l := range due[:min(len(due), maxRound)] {
 		if ctx.Err() != nil {
 			return
 		}
+		// A round of many takes a while: who lost the website meanwhile is
+		// not written to about it.
+		if !slices.ContainsFunc(s.Owners(l.space.ID), func(o operator.WebsiteOwner) bool { return o.Email == l.owner.Email }) {
+			continue
+		}
 		result, done := s.send(ctx, l)
-		if ctx.Err() != nil && !result.Delivered {
+		if ctx.Err() != nil && !result.Delivered && result.Kind != outmail.KindUnknown {
 			return // the panel stops; the next start sends it
 		}
 		key := l.key()
@@ -337,16 +402,16 @@ func (s *Sender) round(ctx context.Context) {
 			delete(s.tries, key)
 		} else {
 			failed := s.tries[key].failed + 1
-			s.tries[key] = try{failed, s.Now().UTC().Add(alerts.RetryWait(failed) - time.Minute)}
+			s.tries[key] = try{failed, s.Now().UTC(), alerts.RetryWait(failed) - time.Minute}
 		}
 		if !result.Delivered {
 			s.Log("email to a customer about disk space: " + result.Reason)
 		}
-		r, err := s.update(func(r *record) { r.note(l, result, done, s.Now().UTC()) })
+		r, err := s.update(func(r *record) { r.note(l, result, done, account, s.Now().UTC()) })
 		if err != nil {
 			// Sent but not noted would be sent again in 5 minutes, and then
 			// without end. Hold this one back for as long as the panel runs.
-			s.tries[l.key()] = try{1, s.Now().UTC().Add(nearQuiet)}
+			s.tries[l.key()] = try{1, s.Now().UTC(), nearQuiet}
 			s.Log("email to customers about disk space: what was sent could not be noted: " + err.Error())
 			return
 		}
@@ -360,11 +425,11 @@ func (s *Sender) round(ctx context.Context) {
 
 func (s *Sender) waits(key string, now time.Time) bool {
 	t, ok := s.tries[key]
-	return ok && now.Before(t.next)
+	return ok && quiet(t.at, now, t.wait)
 }
 
-// send sends one letter. done: it is not to be sent again, because it was
-// sent, may have been, or never will be taken.
+// send sends one letter. done: it is not to be sent again through this
+// account, because it was sent, may have been, or never will be taken.
 func (s *Sender) send(ctx context.Context, l letter) (outmail.Result, bool) {
 	to, err := plainAddress(l.owner.Email)
 	if err != nil {

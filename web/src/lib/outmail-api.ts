@@ -129,8 +129,9 @@ export function customersNow(state: Pick<CustomerEmails, "checked" | "websites" 
   if (state.reachable <= 0) return `${full} ${one ? "It has" : "They have"} no customer with an email address, so nobody is told.`;
   const without = missing > 0 ? `${missing} of them ${missing === 1 ? "has" : "have"} no customer with an email address.` : "";
   if (on) return without ? `${full} ${without}` : full;
-  const who = one ? "Its customer is" : missing > 0 ? `The ${state.reachable === 1 ? "customer" : "customers"} of ${state.reachable} of them ${state.reachable === 1 ? "is" : "are"}` : "Their customers are";
-  return `${full} ${who} emailed as soon as you turn this on${state.sent.length > 0 ? ", unless they were told before" : ""}.${without ? ` ${without}` : ""}`;
+  // Emails, not customers: a website may be with two, and one may have two.
+  const which = one ? "An email about it goes" : missing > 0 ? `Emails about ${state.reachable} of them go` : "Emails about them go";
+  return `${full} ${which} out as soon as you turn this on${state.sent.length > 0 ? ", except to those told before" : ""}.${without ? ` ${without}` : ""}`;
 }
 
 // The last emails to customers, in words. What was not sent needs a look, so
@@ -141,7 +142,7 @@ export function customerEntries(list: readonly CustomerEmail[], when: (at: strin
     const what = `${e.domain} ${e.full ? "is full" : "is almost full"}: to ${e.address}, ${when(e.at)}`;
     if (e.delivered) sent.push(`${what}.`);
     else failed.push({ delivered: false, headline: `${what}: ${e.unknown ? "it is not known whether it arrived" : "not sent"}.`, reason: e.reason, technical: e.technical,
-      next: e.again ? "The panel tries again by itself, less often each time, up to once an hour." : e.unknown ? "The panel does not send it again." : "" });
+      next: e.again ? "The panel tries again by itself, less often each time, up to once an hour." : e.unknown ? "The panel does not send it again." : "The panel does not try this address again until you save the email account again." });
   }
   return { failed, sent };
 }
@@ -263,7 +264,7 @@ function parseCustomerEmail(v: unknown): CustomerEmail | undefined {
 export function parseCustomerEmails(v: unknown): CustomerEmails | undefined {
   if (!object(v) || !keysWithin(v, ["enabled", "account_set", "percent", "checked", "websites", "reachable", "sent", "revision"])) return undefined;
   if (typeof v.enabled !== "boolean" || typeof v.account_set !== "boolean" || typeof v.checked !== "boolean" || !count(v.percent) || !count(v.websites) || !count(v.reachable) || !count(v.revision)) return undefined;
-  if (!Array.isArray(v.sent) || v.sent.length > 100) return undefined;
+  if (!Array.isArray(v.sent) || v.sent.length > 200) return undefined;
   const sent = v.sent.map(parseCustomerEmail);
   if (!sent.every((e) => e !== undefined)) return undefined;
   return { enabled: v.enabled, account_set: v.account_set, percent: v.percent as number, checked: v.checked, websites: v.websites as number, reachable: v.reachable as number, sent, revision: v.revision as number };

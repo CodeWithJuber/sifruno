@@ -53,8 +53,8 @@
   more; a reseller gets those of its customers' websites. Nobody is written to
   again until the website was below that, and then no sooner than a week later, or
   a day for a full one. It is off until an admin turns it on, and it says first
-  whom it will write to. It goes through the email account that sends the alerts.
-  The page shows the last emails and any that failed.
+  how many websites it will write about. It goes through the email account that
+  sends the alerts. The page shows the last emails and any that failed.
 - **A plan says what its customers can use.** Untick Files and SFTP, Deploy from
   Git, Backups, more domains and redirects, DNS records, Email, Databases, Cron
   jobs or Logs in the plan's form, and its websites' customers no longer find them
@@ -124,6 +124,9 @@ from a Plesk backup file. Nothing to do before you update.
 
 ### Fixed
 
+- **A website whose disk is full is now called full**, on its page, on Home and in
+  the alerts. Its use stops just short of the limit, because the server refuses
+  the write that would pass it, so the panel said "100%" but never "full".
 - **A move says which cron jobs came along.** It no longer says that they were
   copied when the old account had none or the backup file holds none.
 - **A cron job's times are shown in words**, and a date that never comes, such as

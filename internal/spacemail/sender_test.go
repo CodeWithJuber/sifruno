@@ -83,11 +83,16 @@ func (f *fixture) on() {
 }
 
 func near(id string) alerts.WebsiteSpace {
-	return alerts.WebsiteSpace{ID: id, Domain: "shop.example.com", Used: "4.2 GB", Limit: "5.0 GB", Percent: 83}
+	return alerts.WebsiteSpace{ID: id, Domain: "shop.example.com", Used: "4.2 GB", Limit: "5.0 GB", Percent: 83, Near: true}
 }
 
 func full(id string) alerts.WebsiteSpace {
-	return alerts.WebsiteSpace{ID: id, Domain: "shop.example.com", Used: "5.0 GB", Limit: "5.0 GB", Percent: 100, Full: true}
+	return alerts.WebsiteSpace{ID: id, Domain: "shop.example.com", Used: "5.0 GB", Limit: "5.0 GB", Percent: 100, Near: true, Full: true}
+}
+
+// roomy is a website that was read and is below both points.
+func roomy(id string) alerts.WebsiteSpace {
+	return alerts.WebsiteSpace{ID: id, Domain: "shop.example.com"}
 }
 
 // after moves the clock, runs a check that found these websites, and answers
@@ -139,15 +144,15 @@ func TestOneEmailForEachPoint(t *testing.T) {
 	f.expect("still full", f.after(48*time.Hour, full(site)), 0)
 	f.expect("back to near, which it was told", f.after(time.Hour, near(site)), 0)
 	f.expect("full again after a day", f.after(24*time.Hour, full(site)), 1)
-	f.expect("down and full again the same day", f.after(time.Hour), 0)
+	f.expect("down and full again the same day", f.after(time.Hour, roomy(site)), 0)
 	f.expect("the same day", f.after(time.Hour, full(site)), 0)
 	f.expect("the next day", f.after(24*time.Hour, full(site)), 1)
 	// Well below for a week: near is news again.
-	f.expect("below", f.after(time.Hour), 0)
+	f.expect("below", f.after(time.Hour, roomy(site)), 0)
 	f.expect("near within the week", f.after(3*24*time.Hour, near(site)), 0)
 	f.expect("near after it", f.after(4*24*time.Hour, near(site)), 1)
 	// Nothing is kept of a website that is fine.
-	f.after(8 * 24 * time.Hour)
+	f.after(8*24*time.Hour, roomy(site))
 	if r, err := f.read(); err != nil || len(r.Told) != 0 {
 		t.Fatalf("kept: %+v %v", r.Told, err)
 	}
@@ -176,10 +181,32 @@ func TestEachAddressIsToldOfItsOwn(t *testing.T) {
 	// The website goes to another customer, who knows nothing of it.
 	f.owners[site] = []operator.WebsiteOwner{{Username: "carl", Email: "carl@example.com"}}
 	f.expect("a new customer", f.after(time.Hour, near(site)), 1)
+	// It comes back within the week, or a login is turned off and on: they
+	// were told.
+	f.owners[site] = []operator.WebsiteOwner{{Username: "anna", Email: "anna@example.com"}, {Username: "carl", Email: "carl@example.com"}}
+	f.expect("back to the first one", f.after(24*time.Hour, near(site)), 0)
+	f.expect("who keeps it is not told for being kept", f.after(30*24*time.Hour, near(site)), 0)
+	f.owners[site] = f.owners[site][1:]
+	f.after(time.Hour, near(site))
 	r, err := f.read()
 	if err != nil || len(r.Told) != 1 || r.Told[0].Address != "carl@example.com" {
 		t.Fatalf("who no longer has the website is still kept: %+v %v", r.Told, err)
 	}
+}
+
+// A website that a check did not read is not one that went below.
+func TestWhatIsNotReadIsNotBelow(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	f.expect("full", f.after(0, full(site)), 1)
+	for day := range 10 {
+		f.expect("left out of one check a day", f.after(time.Hour), 0)
+		if n := f.after(23*time.Hour, full(site)); n != 0 {
+			t.Fatalf("day %d: %d emails about a website that was full all the time", day, n)
+		}
+	}
+	f.expect("below", f.after(time.Hour, roomy(site)), 0)
+	f.expect("full again", f.after(time.Hour, full(site)), 1)
 }
 
 func TestWhatFailsIsTriedAgain(t *testing.T) {
@@ -214,10 +241,61 @@ func TestWhatFailsIsTriedAgain(t *testing.T) {
 	f.on()
 	f.post.answer = outmail.Result{Kind: outmail.KindRecipient, ForNow: true}
 	f.after(0, near(site))
-	f.after(5 * time.Minute)
+	f.after(5*time.Minute, roomy(site))
 	if s, _ = f.Status(); len(s.Sent) != 1 || s.Sent[0].Again {
 		t.Fatalf("%+v", s.Sent)
 	}
+
+	// A clock that is set back does not stop the tries.
+	f = newFixture(t)
+	f.on()
+	f.post.answer = outmail.Result{Kind: outmail.KindRecipient, ForNow: true}
+	f.after(0, near(site))
+	f.expect("a year back", f.after(-365*24*time.Hour, near(site)), 1)
+}
+
+// What an account was refused for, such as every address at once, another
+// account or a corrected one is not.
+func TestARefusalHoldsForItsAccount(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	f.post.answer = outmail.Result{Kind: outmail.KindRecipient, Reason: "Not sent: relaying denied."}
+	f.expect("refused", f.after(0, near(site)), 1)
+	f.expect("not tried through the same account", f.after(30*24*time.Hour, near(site)), 0)
+	f.post.account, f.post.unset = 2, true
+	f.expect("no account", f.after(time.Hour, near(site)), 0)
+	f.post.unset, f.post.answer = false, delivered
+	f.expect("the account saved again", f.after(time.Hour, near(site)), 1)
+	f.expect("and told now", f.after(time.Hour, near(site)), 0)
+	f.post.account = 3
+	f.expect("one that arrived is not sent again through another account", f.after(time.Hour, near(site)), 0)
+}
+
+// The panel stops while the mail server still looks at a message: it may
+// have arrived, so the next start must not send it again.
+func TestAStopWhileAMessageIsHandedOver(t *testing.T) {
+	for kind, want := range map[string]int{outmail.KindUnknown: 0, outmail.KindConnect: 1} {
+		f := newFixture(t)
+		f.on()
+		ctx, stop := context.WithCancel(context.Background())
+		mailer := f.Mailer
+		f.post.answer = outmail.Result{Kind: kind}
+		f.Mailer = breaking{mailer, stop}
+		f.See([]alerts.WebsiteSpace{near(site)})
+		f.round(ctx)
+		f.post.answer = delivered
+		f.open()
+		f.expect("after the next start", f.after(time.Hour, near(site)), want)
+	}
+}
+
+// A customer who loses the website during a round is not written to.
+func TestWhoLostTheWebsiteMeanwhile(t *testing.T) {
+	f := newFixture(t)
+	f.owners[other] = []operator.WebsiteOwner{{Username: "ben", Email: "ben@example.com"}}
+	f.on()
+	f.Mailer = breaking{f.Mailer, func() { f.owners[other] = nil }}
+	f.expect("the second one is gone", f.after(0, near(site), near(other)), 1)
 }
 
 func TestWhatIsNotSentAgain(t *testing.T) {
@@ -234,9 +312,12 @@ func TestWhatIsNotSentAgain(t *testing.T) {
 		if len(s.Sent) != 1 || s.Sent[0].Again || s.Sent[0].Delivered || s.Sent[0].Unknown != (answer.Kind == outmail.KindUnknown) {
 			t.Fatalf("%s: %+v", name, s.Sent)
 		}
-		// Another address is another matter.
+		// Another address is another matter, and the old one is over.
 		f.owners[site][0].Email = "office@example.com"
 		f.expect(name+": a corrected address", f.after(time.Hour, near(site)), 1)
+		if s, _ = f.Status(); len(s.Sent) != 1 || s.Sent[0].Address != "office@example.com" {
+			t.Fatalf("%s: the old address is still listed: %+v", name, s.Sent)
+		}
 	}
 	f := newFixture(t)
 	f.owners[site][0].Email = "анна@example.com"
@@ -273,6 +354,19 @@ func TestWhatCannotBeNotedIsNotSentWithoutEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.expect("held back while the panel runs", f.after(time.Hour, near(site)), 0)
+
+	// Nor in one at every start: what cannot be noted is not sent at all.
+	f = newFixture(t)
+	f.on()
+	f.expect("below", f.after(0, roomy(site)), 0)
+	aside := f.dir + "-aside"
+	if err := os.Rename(f.dir, aside); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(aside, f.dir); err != nil {
+		t.Fatal(err)
+	}
+	f.expect("a folder the panel does not write into", f.after(time.Hour, near(site)), 0)
 }
 
 type breaking struct {
@@ -343,6 +437,27 @@ func TestARoundHasAnEnd(t *testing.T) {
 	f.expect("and then none", f.after(5*time.Minute, all...), 0)
 	if s, _ := f.Status(); len(s.Sent) != maxSent || s.Near != maxRound+10 {
 		t.Fatalf("%d kept, %d near", len(s.Sent), s.Near)
+	}
+
+	// What arrives does not push out what did not.
+	f = newFixture(t)
+	for _, w := range all {
+		f.owners[w.ID] = f.owners[site]
+	}
+	f.on()
+	f.post.answer = outmail.Result{Kind: outmail.KindRecipient, Reason: "Not sent: refused."}
+	f.expect("refused", f.after(0, all[:30]...), 30)
+	f.post.answer = delivered
+	f.expect("taken", f.after(time.Hour, all...), 30)
+	s, _ := f.Status()
+	failed := 0
+	for _, e := range s.Sent {
+		if !e.Delivered {
+			failed++
+		}
+	}
+	if failed != 30 || len(s.Sent) != 30+maxSent {
+		t.Fatalf("%d of %d did not arrive", failed, len(s.Sent))
 	}
 }
 

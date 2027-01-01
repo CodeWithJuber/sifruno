@@ -162,12 +162,17 @@ test("reads go to the site's own routes and check the answer", async () => {
 });
 
 test("the disk is near its limit from 80% of it, by the bytes and not the rounded share", () => {
-  const use = (used, limit) => api.diskUse({ disk_used_bytes: used, disk_limit_bytes: limit, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true });
+  const mib = 1024 * 1024;
+  const use = (used, limit) => api.diskUse({ disk_used_bytes: used * mib, disk_limit_bytes: limit * mib, traffic_month: "2026-11", traffic_bytes: 0, traffic_complete: true });
   assert.equal(api.usageWarningPercent, 80);
   assert.deepEqual([use(799, 1000).near, use(800, 1000).near, use(900, 1000).near], [false, true, true]);
   // 79.6% shows as 80% but is not at the line yet, as on the gauge.
   assert.deepEqual([use(796, 1000).percent, use(796, 1000).near], [80, false]);
   assert.deepEqual([use(1000, 1000).near, use(1000, 1000).full], [true, true]);
+  // The file system refuses the write that would pass the limit, so a full
+  // website stops just short of it; 100% is said of a full one only.
+  assert.deepEqual([use(199.2, 200).percent, use(199.2, 200).full], [100, true]);
+  assert.deepEqual([use(999, 1000).percent, use(999, 1000).full], [99, false]);
   assert.deepEqual([use(5000, 0).near, use(5000, 0).full], [false, false], "no limit, nothing to be near");
 });
 

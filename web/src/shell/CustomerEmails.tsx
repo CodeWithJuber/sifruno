@@ -14,9 +14,13 @@ import { SavedLine, useRowForm } from "@/shell/SettingsNav";
 import { useChange, useRead } from "@/websites/state";
 
 // Settings, Alerts: whether a customer is emailed when a website of theirs
-// runs out of disk space. Turning it on says first whom it writes to at once.
+// runs out of disk space. Before it is turned on it says how many websites it
+// writes about at once.
 
 const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />;
+// How many emails that did not go out are shown before the rest is folded: a
+// mail server that refuses one address often refuses them all.
+const failedShown = 3;
 // How long after turning it on the first emails are looked for.
 const firstEmailsMs = 8000;
 
@@ -56,6 +60,7 @@ export function CustomerEmails({ accountSet, open, onOpen }: { accountSet?: bool
   const failed = change.failed("on") ?? change.failed("off");
   const busy = Boolean(change.busy);
   const last = customerEntries(data.sent, when);
+  const outcome = (entry: (typeof last.failed)[number], i: number) => <EmailOutcome key={`${i} ${entry.headline}`} result={entry} headline={entry.headline} testId="customer-emails-failed" />;
   return <SettingRow title="Emails to customers about disk space" testId="customer-emails" state={<span data-testid="customer-emails-state">{customersState(data, canSend)}</span>} below={<>
     {unread}
     {open && !data.enabled && <form ref={focus.form} className="flex min-w-0 max-w-prose flex-col gap-3 text-sm" onSubmit={(event: FormEvent) => { event.preventDefault(); turn(true); }} noValidate aria-label="Emails to customers about disk space" data-testid="customer-emails-form">
@@ -71,13 +76,16 @@ export function CustomerEmails({ accountSet, open, onOpen }: { accountSet?: bool
     </ProblemAlert>}
     <SavedLine text={change.said("on") || change.said("off")} testId="customer-emails-saved" />
     {data.enabled && canSend && <p className="max-w-prose text-sm text-muted-foreground" data-testid="customer-emails-now">{customersNow(data, true)}</p>}
-    {last.failed.map((entry, i) => <EmailOutcome key={`${i} ${entry.headline}`} result={entry} headline={entry.headline} testId="customer-emails-failed" />)}
+    {last.failed.slice(0, failedShown).map(outcome)}
+    {last.failed.length > failedShown && <Disclosure label={`${last.failed.length - failedShown} more that may not have arrived`} testId="customer-emails-more-failed">
+      <div className="flex flex-col gap-3">{last.failed.slice(failedShown).map(outcome)}</div>
+    </Disclosure>}
     {last.sent.length > 0 && <Disclosure label={last.sent.length === 1 ? "The last email" : `The last ${last.sent.length} emails`} testId="customer-emails-sent">
       <ul role="list" className="flex flex-col gap-1">{last.sent.map((line, i) => <li key={`${i} ${line}`} className="wrap-anywhere">{line}</li>)}</ul>
     </Disclosure>}
   </>}>
     {data.enabled
-      ? <Button type="button" variant="outline" disabled={busy} focusableWhenDisabled onClick={() => turn(false)} data-testid="customer-emails-off">{change.busy === "off" ? spinner : null}{change.busy === "off" ? "Turning off…" : "Turn off"}<span className="sr-only"> emails to customers about disk space</span></Button>
+      ? <Button ref={focus.button} type="button" variant="outline" disabled={busy} focusableWhenDisabled onClick={() => turn(false)} data-testid="customer-emails-off">{change.busy === "off" ? spinner : null}{change.busy === "off" ? "Turning off…" : "Turn off"}<span className="sr-only"> emails to customers about disk space</span></Button>
       : !open && <Button ref={focus.button} type="button" variant="outline" onClick={() => { change.reset(); setStale(false); onOpen(true); }} data-testid="change-customer-emails">Set up<span className="sr-only"> emails to customers about disk space</span></Button>}
   </SettingRow>;
 }

@@ -350,21 +350,30 @@ type Usage interface {
 type WebsiteDiskCheck struct {
 	Websites Websites
 	Usage    Usage
-	// Seen, when set, is given every website that is near or full each time
-	// the check ran, none included: the email to its customer goes by it
-	// (internal/spacemail). It must not block. A run that failed says
-	// nothing.
+	// Seen, when set, is given every website whose use was read each time the
+	// check ran, one below the limit too: the email to its customer goes by
+	// it (internal/spacemail). A website that is not among them (suspended,
+	// not reported) is unknown, not below. It must not block. A run that
+	// failed says nothing.
 	Seen func([]WebsiteSpace)
 }
 
-// WebsiteSpace is a website that is near its disk limit or has reached it.
+// WebsiteSpace is a website's disk use as the check found it. The words are
+// set only when it is near its limit, or full.
 type WebsiteSpace struct {
 	ID, Domain string
-	// Used and Limit are in words, such as 4.2 GB. Percent is at most 100.
+	// Used and Limit are in words, such as 4.2 GB. Percent is 100 only when
+	// it is full.
 	Used, Limit string
 	Percent     int
-	Full        bool
+	Near, Full  bool
 }
+
+// websiteFullKiB: a website is full when less than this is left. The file
+// system refuses the write that would pass the limit, so what is used stops
+// just short of it. diskFullBytes in web/src/lib/site-tools-api.ts is the
+// same.
+const websiteFullKiB = 1024
 
 func (WebsiteDiskCheck) Kind() string { return KindWebsiteDisk }
 
@@ -385,10 +394,10 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 			live = append(live, w)
 		}
 	}
-	var near []WebsiteSpace
+	var read []WebsiteSpace
 	if len(live) == 0 {
 		if c.Seen != nil {
-			c.Seen(near)
+			c.Seen(read)
 		}
 		return nil, nil
 	}
@@ -408,16 +417,20 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 		if !ok || u.DiskLimitKiB <= 0 || u.DiskLimitKiB > math.MaxInt64/100 || u.DiskUsedKiB < 0 {
 			continue
 		}
-		full := u.DiskUsedKiB >= u.DiskLimitKiB
-		if !full && u.DiskUsedKiB*100 < u.DiskLimitKiB*WebsiteDiskNearPercent {
+		if u.DiskUsedKiB < u.DiskLimitKiB && u.DiskUsedKiB*100 < u.DiskLimitKiB*WebsiteDiskNearPercent {
+			read = append(read, WebsiteSpace{ID: w.ID, Domain: w.Domain})
 			continue
 		}
+		full := u.DiskLimitKiB-u.DiskUsedKiB < websiteFullKiB
 		used, limit := size(uint64(u.DiskUsedKiB)<<10), size(uint64(u.DiskLimitKiB)<<10)
 		// The percent the website's own page and Home show for it
-		// (diskUse in web/src/lib/site-tools-api.ts: rounded, at most
-		// 100), so the two never disagree about one website.
-		percent := min(100, int(math.Round(float64(u.DiskUsedKiB)/float64(u.DiskLimitKiB)*100)))
-		near = append(near, WebsiteSpace{ID: w.ID, Domain: w.Domain, Used: used, Limit: limit, Percent: percent, Full: full})
+		// (diskUse in web/src/lib/site-tools-api.ts: rounded, and 100 only
+		// when it is full), so the two never disagree about one website.
+		percent := 100
+		if !full {
+			percent = min(99, int(math.Round(float64(u.DiskUsedKiB)/float64(u.DiskLimitKiB)*100)))
+		}
+		read = append(read, WebsiteSpace{ID: w.ID, Domain: w.Domain, Used: used, Limit: limit, Percent: percent, Near: true, Full: full})
 		f := Finding{Kind: KindWebsiteDisk, Website: w.ID}
 		if full {
 			f.Key = KindWebsiteDisk + ":" + w.ID + ":full"
@@ -431,7 +444,7 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 		out = append(out, f)
 	}
 	if c.Seen != nil {
-		c.Seen(near)
+		c.Seen(read)
 	}
 	return out, nil
 }

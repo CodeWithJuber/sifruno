@@ -609,13 +609,13 @@ func run() error {
 	// The alerts' disk check also says which customers to write to, once the
 	// email below is there; the checks run only after that.
 	var spaceMail *spacemail.Sender
-	nearlyFull := func(near []alerts.WebsiteSpace) {
+	diskUseRead := func(read []alerts.WebsiteSpace) {
 		if spaceMail != nil {
-			spaceMail.See(near)
+			spaceMail.See(read)
 		}
 	}
 	checks := []alerts.Check{
-		alerts.DiskCheck{Monitor: monitor}, alerts.WebsiteDiskCheck{Websites: alertWebsites, Usage: alertUsage, Seen: nearlyFull},
+		alerts.DiskCheck{Monitor: monitor}, alerts.WebsiteDiskCheck{Websites: alertWebsites, Usage: alertUsage, Seen: diskUseRead},
 		alerts.CertificateCheck{Websites: alertWebsites, CertificatesOff: certificates == nil},
 		alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups, Copies: alertServerCopies},
 		alerts.RecoveryCheck{Accounts: alertAccounts, Jobs: alertJobs}, alerts.RestoreTestCheck{Tests: alertRestoreTests},

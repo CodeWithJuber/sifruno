@@ -276,7 +276,8 @@ async function diskEmails() {
   await sleep(60_000);
   await alertsPage();
   await state.waitFor();
-  check("and not again while it stays full", await page.getByTestId("customer-emails-sent").locator("li").count() === 2);
+  const looked = await page.getByTestId("customer-emails-now").innerText();
+  check("and not again while it stays full", await page.getByTestId("customer-emails-sent").locator("li").count() === 2 && /^1 website has used 80% or more/.test(looked), looked);
   await page.getByTestId("customer-emails-off").click();
   await page.getByTestId("change-customer-emails").waitFor();
   check("turned off again", await state.innerText() === "Off");

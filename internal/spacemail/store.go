@@ -27,10 +27,11 @@ import (
 const (
 	fileName     = "space.json"
 	maxFileBytes = 4 << 20
-	// What was sent is kept for the admin to look up: the last maxSent, for
-	// keepSent.
-	maxSent  = 20
-	keepSent = 30 * 24 * time.Hour
+	// What was sent is kept for the admin to look up, for keepSent: the last
+	// maxSent that arrived, and the last maxFailed that did not.
+	maxSent   = 20
+	maxFailed = 100
+	keepSent  = 30 * 24 * time.Hour
 )
 
 var (
@@ -71,6 +72,10 @@ type told struct {
 	// NearOver and FullOver: the website was seen below that point since.
 	NearOver bool `json:"near_over"`
 	FullOver bool `json:"full_over"`
+	// Refused is the revision of the email account through which the last one
+	// was refused for good; 0 when it was not. Another account, or the same
+	// one saved again, may be taken, so the address is then told after all.
+	Refused uint64 `json:"refused,omitempty"`
 }
 
 // record is everything kept. Revision counts the admin's saves only.

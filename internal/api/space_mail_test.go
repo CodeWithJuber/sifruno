@@ -83,8 +83,8 @@ func TestCustomerEmails(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); s.Run(ctx) }()
 	defer func() { stop(); <-done }()
-	near := alerts.WebsiteSpace{ID: site.AccountID, Domain: site.Domain, Used: "870 MB", Limit: "1.0 GB", Percent: 85}
-	s.See([]alerts.WebsiteSpace{near, {ID: strings.Repeat("e", 32), Domain: "nobody.example", Used: "1.0 GB", Limit: "1.0 GB", Percent: 100, Full: true}})
+	near := alerts.WebsiteSpace{ID: site.AccountID, Domain: site.Domain, Used: "870 MB", Limit: "1.0 GB", Percent: 85, Near: true}
+	s.See([]alerts.WebsiteSpace{near, {ID: strings.Repeat("e", 32), Domain: "nobody.example", Used: "1.0 GB", Limit: "1.0 GB", Percent: 100, Near: true, Full: true}, {ID: strings.Repeat("d", 32), Domain: "roomy.example"}})
 	if got := ask("GET", nil); got.Enabled || !got.Checked || got.Websites != 2 || got.Reachable != 1 {
 		t.Fatalf("off, two near: %+v", got)
 	}

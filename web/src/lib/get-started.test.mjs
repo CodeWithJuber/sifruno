@@ -257,7 +257,7 @@ test("Always use HTTPS: after a certificate, every certified site on", () => {
 // an older server an alias that says off: certificatesOffOn in
 // dns-help.ts, the rule Home's own items use): a website without a
 // certificate gets none, so the step is not done and never says one comes.
-// It opens that website's Domains and SSL tab, which shows the installer's
+// It opens that website's Domains and SSL page, which shows the installer's
 // step.
 test("Always use HTTPS while certificates are not set up: a website without one gets none, and the step says so", () => {
   const off = { certificates_set_up: false };

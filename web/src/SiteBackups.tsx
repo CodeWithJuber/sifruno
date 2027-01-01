@@ -23,6 +23,7 @@ import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
 import { BackupFilesDialog } from "@/SiteBackupFiles";
+import { usePlanToolsOff } from "@/websites/plan-tools";
 import type { Problem } from "@/websites/state";
 import { useShell } from "@/shell/context";
 import { useSiteBackups, useSiteExport } from "@/websites/use-site-backups";
@@ -199,7 +200,7 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
 // is reading (restricted: a customer, or an admin viewing as one), with the
 // step, the admin's step and the server's own words under Technical details.
 function JobProblem({ result, testId, restricted, hostName }: { result: JobResult; testId: string; restricted: boolean; hostName?: string }) {
-  const failure = jobFailure(result, hostLabel(hostName));
+  const failure = jobFailure(result, hostLabel(hostName), !usePlanToolsOff().includes("files"));
   return <div className="flex flex-col gap-2 text-sm" data-testid={`${testId}-problem`}>
     <p className="text-muted-foreground">
       {failure.why && <><span data-testid={`${testId}-why`}>{restricted ? serverWordsForCustomer(failure.why, hostName) : failure.why}</span>{" "}</>}
@@ -253,14 +254,12 @@ export function SiteBackups({ accountId }: { accountId: string }) {
     if (!canShowExportDialog) setExporting(false);
     if (!exporting && !exp.problem && exp.failure) exp.reset();
   }, [canShowExportDialog, exporting, exp.problem, exp.failure, exp.reset]);
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const statusRef = useRef<HTMLDivElement>(null);
   const data = b.data;
 
   const domain = data?.domain;
   useEffect(() => {
     if (!domain) return;
-    headingRef.current?.focus();
     document.title = `Backups · ${domain} · Sifruno`;
   }, [domain]);
 
@@ -295,12 +294,11 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   ];
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-backups" data-account-id={accountId}>
-    <h2 id="backups-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none">Backups</h2>
     {b.problem && <ProblemAlert problem={{ ...b.problem, next: `${b.problem.next} What is shown is from the last successful read.` }} onRetry={b.reload} testId="backups-problem" />}
     {!data.configured
       ? <section className={`${panel} flex flex-col gap-3 p-4 md:p-6`} data-testid="backups-not-configured">
         <div className="flex flex-col gap-1">
-          <h3 className="text-base font-medium"><StatusLight tone="danger" label="Backup storage is not set up" className="text-base" /></h3>
+          <h2 className="text-base font-medium"><StatusLight tone="danger" label="Backup storage is not set up" className="text-base" /></h2>
           <div className="text-sm text-muted-foreground" data-testid="backups-not-configured-next">{can.setUpStorage ? "This website is not backed up." : `Nightly backups are off. ${onlyYourHostCan("set up backup storage", hostName)}`}</div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -322,9 +320,9 @@ export function SiteBackups({ accountId }: { accountId: string }) {
         <section ref={statusRef} tabIndex={-1} className={`${panel} flex flex-col gap-4 p-4 outline-none md:p-6`} aria-labelledby="backup-status-heading" data-testid="backup-status">
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
             <div className="flex min-w-0 grow basis-72 flex-col gap-1">
-              <h3 id="backup-status-heading" data-testid={data.last_backup ? "last-backup" : undefined} data-status={data.last_backup?.status}>
+              <h2 id="backup-status-heading" data-testid={data.last_backup ? "last-backup" : undefined} data-status={data.last_backup?.status}>
                 <StatusLight tone={state.tone} label={state.line} className="text-base font-medium" />
-              </h3>
+              </h2>
               <div className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">
                 {nightly && `Backed up nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}Kept: {retention}.
               </div>
@@ -356,7 +354,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
         </section>
 
         <section className={`${panel} flex flex-col gap-2 p-4 md:px-6`} aria-labelledby="backups-list-heading">
-          <h3 id="backups-list-heading">Backups</h3>
+          <h2 id="backups-list-heading" className="text-base">Kept backups</h2>
           {/* A customer restores any of these unless the website is suspended, and runs no backup by itself: say what is open to it and who can do the rest. */}
           {viewer.restricted && !can.backUp && <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="backups-host-only">
             {mayRestore ? onlyYourHostCan("run a backup now", hostName) : `This website is suspended. ${onlyYourHostCan("restore a backup or run one now", hostName)}`}

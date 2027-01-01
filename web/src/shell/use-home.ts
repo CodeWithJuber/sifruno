@@ -18,7 +18,6 @@ import type { WebsiteJob } from "@/lib/wordpress-api";
 import { hostNameOf } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { customerHome, homeModel } from "@/shell/home-model";
-import { pickWorkingSite, workingSiteKey } from "@/shell/tools";
 import type { CustomerHomeModel, HomeModel } from "@/shell/home-model";
 import { useRead } from "@/websites/state";
 import { useRetry } from "@/hooks/use-retry";
@@ -129,27 +128,4 @@ export function useCustomerHome(): CustomerHomeModel & { retry: () => void; read
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [list.data, list.problem, session, username, hostName]);
   return { ...model, retry: list.retry, reading: list.loading, ...(username ? { username } : {}) };
-}
-
-// The website a customer's Home tools open, among the login's websites (ids,
-// in the Home's order), and the way to pick another. The pick is this
-// browser's only, kept for each login (an admin viewing as a customer keeps
-// that customer's); a website the login no longer has falls back to the
-// first.
-function readPick(key: string | undefined): string | null {
-  if (!key) return null;
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-function writePick(key: string | undefined, id: string) {
-  if (!key) return;
-  try { localStorage.setItem(key, id); } catch { /* A private window may refuse storage; the pick then lasts until reload. */ }
-}
-
-export function useWorkingSite(username: string | undefined, ids: readonly string[]): { picked: string | undefined; pick: (id: string) => void } {
-  const key = username ? workingSiteKey(username) : undefined;
-  const [choice, setChoice] = useState(() => ({ key, id: readPick(key) }));
-  // Another login (view as another customer): its own pick.
-  const stored = choice.key === key ? choice.id : readPick(key);
-  const pick = useCallback((id: string) => { writePick(key, id); setChoice({ key, id }); }, [key]);
-  return { picked: pickWorkingSite(ids, stored), pick };
 }

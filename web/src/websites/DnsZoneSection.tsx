@@ -29,7 +29,7 @@ import { removeKey, useWebsiteDns } from "./use-website-dns";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Outcome } from "@/WebsitesPage";
 
-// A website's DNS zone on its Domains and SSL tab. An admin turns DNS
+// A website's DNS zone on its Domains and SSL page. An admin turns DNS
 // hosting on and off, adds, edits and removes the zone's records, and takes
 // them over from the zone file of the domain's old DNS host, or from the one
 // the website's move kept. A customer changes the records its host does not keep, and reads why the
@@ -72,12 +72,12 @@ export function DnsZoneSection({ accountId, revision, live, canCheck }: { accoun
   const back = (ok: boolean) => { if (ok) { setEditing(undefined); setRemoving(undefined); setTurningOff(false); setSigning(false); setImporting(false); window.requestAnimationFrame(() => heading.current?.focus()); } };
 
   const header = <div className="flex items-center gap-3 p-4 md:px-6">
-    <h3 id="dns-heading" ref={heading} tabIndex={-1} className="outline-none">DNS zone</h3>
+    <h2 id="dns-heading" ref={heading} tabIndex={-1} className="outline-none">DNS zone</h2>
     {zone?.hosted && <span className="sr-only" data-testid="dns-hosted">Hosted here</span>}
   </div>;
 
   if (customer && (zone ? !zone.hosted : !d.problem)) return null;
-  if (!zone) return <section className={panel} aria-labelledby="dns-heading" data-testid="dns-section">
+  if (!zone) return <section id="dns" className={`${panel} scroll-mt-20`} aria-labelledby="dns-heading" data-testid="dns-section">
     {header}
     <div className={body}>{d.problem
       ? <ProblemAlert problem={d.problem} onRetry={d.reload} testId="dns-problem" />
@@ -88,7 +88,7 @@ export function DnsZoneSection({ accountId, revision, live, canCheck }: { accoun
   const said = d.busy === undefined ? d.notice : "";
   const notice = !editing && !removing && !turningOff && !signing && !importing && said;
   const canDisable = zone.hosted && live && viewer.can("POST /api/v1/websites/sites/{account_id}/dns/disable");
-  return <section className={panel} aria-labelledby="dns-heading" data-testid="dns-section" data-hosted={String(zone.hosted)}>
+  return <section id="dns" className={`${panel} scroll-mt-20`} aria-labelledby="dns-heading" data-testid="dns-section" data-hosted={String(zone.hosted)}>
     {header}
     {(notice || d.problem || !zone.available || !zone.hosted || d.failed("enable")) && <div className={body}>
       {notice && <div className="wrap-anywhere"><Outcome text={said} testId="dns-notice" /></div>}
@@ -108,7 +108,7 @@ export function DnsZoneSection({ accountId, revision, live, canCheck }: { accoun
       </AtRegistrar>
       <div className="flex flex-col gap-2 border-t border-border px-4 py-3 md:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h4 className="text-sm">Records</h4>
+          <h3>Records</h3>
           {canChange && <div className="flex flex-wrap gap-2">
             {zone.old_records && <Button variant="outline" size="sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); d.forgetImport(); setImporting("old"); void d.previewOld(); }} data-testid="open-old-records"><History aria-hidden="true" />Records from the old server</Button>}
             <Button variant="outline" size="sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); d.forgetImport(); setImporting("file"); }} data-testid="open-import-records"><FileDown aria-hidden="true" />Import records</Button>

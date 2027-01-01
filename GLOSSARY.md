@@ -35,12 +35,20 @@ _Avoid_: profile; bare "account" for a **Hosting account**
 ## Websites
 
 **Plan**:
-A named set of limits (disk, processes, memory, CPU, disk speed) an **Admin** gives **Websites**. A Website on no plan is "Custom".
+A named set of limits (disk, processes, memory, CPU, disk speed) an **Admin** gives **Websites**, and the tools their **Customers** can use. A Website on no plan is "Custom" and leaves no tool out.
 _Avoid_: package
 
 **Website**:
 A site the **Panel** hosts, with its files, **Databases**, **Domains** and **Certificates**, running as one **Hosting account**.
 _Avoid_: site, vhost, app
+
+**Server panel**:
+What an **Admin** sees of the **Panel** outside a **Website**: the list of **Websites**, the **Customers**, the **Server** and the Panel's own settings. Its menu is dark.
+_Avoid_: admin area, backend, WHM
+
+**Website panel**:
+The pages of one **Website**, with a menu of their own, which is light: its files, **Databases**, **Domains**, email and the rest. Its **Customer** and the **Admin** open the same one.
+_Avoid_: customer area, client area, cPanel, account
 
 **Static site (old)**:
 A site made with Sifruno's earlier static-file model, kept for existing data and not offered for new work.
@@ -65,7 +73,7 @@ _Avoid_: parked domain, addon domain, domain pointer
 A rule that sends visitors from a path or a **Domain** of a **Website** to another address.
 
 **Certificate**:
-What lets browsers open a **Domain** over HTTPS without a warning. The "Domains and SSL" tab keeps "SSL" in its name only because owners look for that word.
+What lets browsers open a **Domain** over HTTPS without a warning. The "Domains and SSL" page keeps "SSL" in its name only because owners look for that word.
 _Avoid_: SSL certificate, TLS certificate (in panel text)
 
 **Database**:
@@ -81,7 +89,7 @@ Taking a **Website** offline until it is resumed: visitors see an error page, it
 _Avoid_: turn off, disable, pause
 
 **Limits**:
-How many processes, how much memory and CPU, and how much disk speed a **Website** may use at one time, set on its Settings tab; disk space is set separately. A **Plan** sets them all at once.
+How many processes, how much memory and CPU, and how much disk speed a **Website** may use at one time, set on its Settings page; disk space is set separately. A **Plan** sets them all at once.
 _Avoid_: package, quota plan
 
 **Cron job**:
@@ -105,7 +113,7 @@ A command line in the browser on a **Website**'s page, as that **Website**'s own
 _Avoid_: shell, console, SSH
 
 **SFTP access**:
-Opening a **Website**'s files from an SFTP app, such as FileZilla, with one of its **SSH keys**. It reaches the files only, never a shell. The Files tab says where to connect.
+Opening a **Website**'s files from an SFTP app, such as FileZilla, with one of its **SSH keys**. It reaches the files only, never a shell. The Files page says where to connect.
 _Avoid_: FTP, SSH access, shell access
 
 **SSH key**:

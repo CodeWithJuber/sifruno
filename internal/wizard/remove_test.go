@@ -163,7 +163,7 @@ func TestRemoveSiteRefusedWhileItsDNSZoneIsHosted(t *testing.T) {
 		reason error
 		says   string
 	}{
-		{hostaccounts.ErrDNSZoneHosted, ErrConflict, "Turn off DNS hosting on the website's Domains and SSL tab"},
+		{hostaccounts.ErrDNSZoneHosted, ErrConflict, "Turn off DNS hosting on the website's Domains and SSL page"},
 		{hostaccounts.ErrDNSUnchecked, ErrUnavailable, "Try the delete again in a minute"},
 		{hostaccounts.ErrEmailHosted, ErrConflict, "Turn off email for this website on the Email page"},
 		{hostaccounts.ErrEmailUnchecked, ErrUnavailable, "Try the delete again in a minute"},

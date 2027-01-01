@@ -145,7 +145,7 @@ const (
 var (
 	domainsNotSetUpNote     = errors.New("account service: no domain and redirect operations; update Sifruno, then restart the Panel helper (sifruno-broker)")
 	alwaysHTTPSNotSetUpNote = errors.New("account service: no Always use HTTPS operation; update Sifruno, then restart the Panel helper (sifruno-broker)")
-	websiteSuspendedNote    = errors.New("the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again")
+	websiteSuspendedNote    = errors.New("the hosting account is suspended; an admin resumes the website on its Settings page, then tries again")
 )
 
 // mainDomainKept refuses to remove a website's main domain: it goes only
@@ -328,7 +328,7 @@ func registerWebsiteDomains(a huma.API, o Options) {
 			return nil, websiteChangeError(err, "The web server's configuration test failed with this change, so nothing changed. Ask whoever runs this server to check the web server.")
 		}
 		site.Revision, site.AlwaysHTTPS = changed.Revision, !changed.PlainHTTP
-		return &websiteOutput{Body: websiteDetail(site, account.Web.QuotaMiB, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}, nil
+		return websiteAnswer(ctx, o, site, account.Web.QuotaMiB, websiteRedirects(ctx, o, site)), nil
 	})
 }
 
@@ -453,7 +453,7 @@ func applyDomains(ctx context.Context, o Options, t domainsTargetSite, next host
 	for _, r := range res.Domains.Redirects {
 		redirects = append(redirects, apiRedirect(r))
 	}
-	return &websiteOutput{Body: websiteDetail(updated, t.account.Web.QuotaMiB, redirects, websiteAccessRules(ctx, o, updated), websitePointTo(o.ServerAddress))}, nil
+	return websiteAnswer(ctx, o, updated, t.account.Web.QuotaMiB, redirects), nil
 }
 
 // customerMayAdd refuses a customer's new domain that reaches into somebody

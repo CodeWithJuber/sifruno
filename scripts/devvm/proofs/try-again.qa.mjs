@@ -165,11 +165,12 @@ async function door(page, { at, method = "GET", ok }) {
 // A website's own page, its files or its PHP settings come before what is on
 // them, and the emulated VM can take longer over those than a page waits. A
 // person then presses that Try again first, and so does this, until part is
-// there. box is the one that part itself is in.
+// there. box is the one that part itself is in. On a busy host the VM has
+// needed more than six presses.
 async function reached(page, part, box) {
   const first = page.locator(`main [data-testid$="-problem"]${typeof box === "string" ? `:not([data-testid="${box}"])` : ""}`);
   const late = first.getByRole("button", { name: "Try again", exact: true }).first();
-  for (let n = 0; n < 6; n++) {
+  for (let n = 0; n < 20; n++) {
     await part.or(late).first().waitFor({ timeout: 90_000 });
     if (await part.first().isVisible()) return;
     console.log(`  ${await said(first)} Pressing again.`);

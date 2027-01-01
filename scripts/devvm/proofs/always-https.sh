@@ -449,7 +449,7 @@ if [ -n "$nocert" ]; then
   echo "  the switch: $(switch_state); the page says: $(text_of always-https-blocked)"
   check "the switch shows the setting (on) and cannot be pressed" test "$(switch_state)|$(section state)" = "true disabled|no-certificate"
   check "it says why: no certificate yet" grep -q "This website has no certificate yet" <<<"$(text_of always-https-blocked)"
-  check "and what to do next: get a certificate on this tab first" grep -q "Get a certificate on this tab first" <<<"$(text_of always-https-blocked)"
+  check "and what to do next: get a certificate on this page first" grep -q "Get a certificate on this page first" <<<"$(text_of always-https-blocked)"
   # The Main domain's card under Domains starts open while the website has no certificate.
   check "the Main domain's card is open and shows the record for $nocert" test "$(js "document.getElementById('dns-main-domain')?.closest('details')?.open === true && document.getElementById('dns-main-domain').innerText.includes('$nocert')")" = true
   check "at 390 px the page does not scroll sideways" test "$(js 'document.documentElement.scrollWidth <= window.innerWidth')" = true

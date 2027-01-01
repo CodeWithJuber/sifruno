@@ -24,12 +24,12 @@ import { BusyButton } from "./busy-button";
 import type { useSiteActions } from "./use-site-actions";
 import { useChange, useRead } from "./state";
 
-// The admin's "Delete website" dialog (the website's Settings tab): what
+// The admin's "Delete website" dialog (the website's Settings page): what
 // goes for good and what stays, the numbers the panel can read, and a last
 // backup first. The words and rules are lib/delete-website.ts; this draws
 // them and holds the reads, which start when the dialog opens. Every read
 // and the backup need their own route (viewer.can); a customer never gets
-// here, since the Settings tab draws this only with the delete route.
+// here, since the Settings page draws this only with the delete route.
 
 type Actions = ReturnType<typeof useSiteActions>;
 

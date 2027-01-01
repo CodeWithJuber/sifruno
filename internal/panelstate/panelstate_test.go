@@ -14,6 +14,7 @@ import (
 
 	"sifruno/internal/activitylog"
 	"sifruno/internal/alerts"
+	"sifruno/internal/customernotice"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/hostpkgs"
@@ -60,6 +61,9 @@ func openOthers(t *testing.T, dir string) *plans.Store {
 		t.Fatal(err)
 	}
 	if _, err := hostcontact.Open(filepath.Join(dir, "host-contact")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := customernotice.Open(filepath.Join(dir, "customer-notice")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alerts.Open(filepath.Join(dir, "alerts")); err != nil {
@@ -136,7 +140,7 @@ func TestPackedStateOpensAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	starter, _, err := openOthers(t, dir).Create("Starter", plans.Limits{DiskMiB: 5120, Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}, 0)
+	starter, _, err := openOthers(t, dir).Create("Starter", plans.Limits{DiskMiB: 5120, Processes: 100, MemoryMiB: 1024, CPUPercent: 100, IOMiBPerSecond: 50, IOPS: 2000}, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +152,7 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		"whmapi-sessions.json":                          "open sign-ins",
 		"phpmyadmin/logins.json":                        "temporary database users",
 		"resource-use/0123456789abcdef0123456789abcdef": "CPU and memory history",
+		"usage-days/0123456789abcdef0123456789abcdef":   "disk use and traffic by day",
 		"packages.json.tmp":                             "half a file",
 		"packages.json.lock":                            "",
 		"wizard/.jobs.json.tmp-12":                      "half a file",
@@ -221,7 +226,7 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		}
 	}
 	for _, name := range names {
-		if strings.Contains(name, "sessions.json") || strings.Contains(name, "phpmyadmin") || strings.Contains(name, "resource-use") || strings.Contains(name, ".tmp") || strings.HasSuffix(name, ".lock") || strings.Contains(name, hostaccounts.PanelCopyName) || name == "link" {
+		if strings.Contains(name, "sessions.json") || strings.Contains(name, "phpmyadmin") || strings.Contains(name, "resource-use") || strings.Contains(name, "usage-days") || strings.Contains(name, ".tmp") || strings.HasSuffix(name, ".lock") || strings.Contains(name, hostaccounts.PanelCopyName) || name == "link" {
 			t.Errorf("%s is in the copy", name)
 		}
 	}

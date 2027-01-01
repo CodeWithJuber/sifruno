@@ -48,10 +48,12 @@ const remoteHost = httpsOrigin ? new URL(httpsOrigin).hostname : "";
 // This panel runs without the account service (proof.sh gives it no
 // --accounts-socket). Since Websites lists the websites (9432391), Files
 // picks one (21eb4dd) and Home has Get started (4bdb95d), those pages read
-// /api/v1/websites/*, which then answers 503 with its reason. Each such
-// answer is kept here and checked at the end, not counted as a page error.
+// /api/v1/websites/*, which then answers 503 with its reason. So does
+// Settings' line about emails to customers, which needs the websites' disk
+// use. Each such answer is kept here and checked at the end, not counted as a
+// page error.
 const panelOrigins = new Set([origin, ...(httpsOrigin ? [new URL(httpsOrigin).origin] : [])]);
-const websiteRead = (url) => { try { const u = new URL(url); return panelOrigins.has(u.origin) && u.pathname.startsWith("/api/v1/websites/"); } catch { return false; } };
+const websiteRead = (url) => { try { const u = new URL(url); return panelOrigins.has(u.origin) && (u.pathname.startsWith("/api/v1/websites/") || u.pathname === "/api/v1/alerts/customers"); } catch { return false; } };
 const noAccountService = new Set();
 const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), ...(remoteHost ? { args: [`--host-resolver-rules=MAP ${remoteHost} 127.0.0.1`] } : {}) });
 async function context(viewport, options = {}) {
@@ -144,16 +146,16 @@ try {
   check("the admin signs in with password and a fresh code", answered === 200 && path(page) === "/websites", `HTTP ${answered}`);
 
   // Home for the signed-in admin: This server, then the websites and Get
-  // started. The menu names 9 jobs (Updates is the ninth), folds the 4 older
-  // screens under More, and has the signed-in person's Account at its foot.
+  // started. The menu names 11 jobs (a website's files are in its own panel),
+  // folds the 3 older screens under More, and has the signed-in person's Account at its foot.
   await page.goto(origin + "/");
   await page.getByRole("heading", { name: "This server" }).waitFor();
   await page.getByTestId("get-started").waitFor();
   const shown = () => page.locator('nav[aria-label="Panel sections"] [data-slot="sidebar-menu-button"]').evaluateAll((items) => items.filter((i) => i.checkVisibility()).map((i) => i.textContent.trim()).join(","));
-  const jobs = "Home,Websites,Files,Customers,Backups,Health,Security,Settings,Updates,Activity";
+  const jobs = "Home,Websites,Customers,Backups,DNS,Certificates,Health,Security,Settings,Updates,Activity";
   const older = "Hosting accounts,Static sites (old),Static site backups (old)";
   const folded = await shown();
-  check("the sidebar names 10 jobs, with the older screens folded away", folded === jobs, folded);
+  check("the sidebar names 11 jobs, with the older screens folded away", folded === jobs, folded);
   await page.getByTestId("menu-more").click();
   const unfolded = await shown();
   check("More opens the 3 older screens", unfolded === `${jobs},${older}` && (await page.getByTestId("menu-more").getAttribute("aria-expanded")) === "true", unfolded);
@@ -184,8 +186,8 @@ try {
   const siteId = await page.getByTestId("website-details").getAttribute("data-site-id");
   await page.screenshot({ path: join(outDir, "1440-light-websites.png") });
 
-  // A static site's files open in the old static file screen; Files in the
-  // menu is each website's real home folder now.
+  // A static site's files open in the old static file screen; each other
+  // website's are in its own panel.
   await page.getByRole("button", { name: "Open File Manager", exact: true }).click();
   await page.getByTestId("file-manager-inventory").waitFor();
   check("Open File Manager goes to /websites/static/files", path(page) === "/websites/static/files", path(page));
@@ -199,10 +201,10 @@ try {
   await page.getByTestId("website-details").waitFor();
   check("back button returns to /websites/static with the site still open", path(page) === "/websites/static" && (await page.getByTestId("website-details").getAttribute("data-site-id")) === siteId, path(page));
 
-  await page.getByTestId("nav-files").click();
+  await page.goto(origin + "/websites/files");
   await page.getByTestId("files-sites").waitFor();
   const current = await page.locator('nav[aria-label="Panel sections"] [aria-current="page"]').count();
-  check("Files in the menu opens the website picker, the one current menu link", path(page) === "/websites/files" && current === 1, `${path(page)}, ${current} current`);
+  check("Files without a website asks which one, and no menu link claims to be it", path(page) === "/websites/files" && current === 0, `${path(page)}, ${current} current`);
 
   await page.goto(origin + "/websites/backups");
   await page.getByRole("heading", { name: "Static site backups (old)", level: 1 }).waitFor();
@@ -231,12 +233,12 @@ try {
 
   await page.goto(origin + "/activity");
   await page.getByRole("heading", { name: "Activity", level: 1 }).waitFor();
-  // Wait for the terminals' answer too: leaving sooner drops it on a fast
+  // Wait for these two answers too: leaving sooner drops them on a fast
   // computer, and the list of 503s at the end would depend on the speed.
-  const terminals = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/websites/terminals");
+  const answers = Promise.all(["/api/v1/websites/terminals", "/api/v1/alerts/customers"].map((read) => page.waitForResponse((r) => new URL(r.url()).pathname === read)));
   await page.goto(origin + "/settings");
   await page.getByRole("heading", { name: "AI spending" }).waitFor();
-  await terminals;
+  await answers;
   check("Activity and Settings pages load", true);
 
   await page.goto(origin + "/websites/static");
@@ -258,11 +260,15 @@ try {
   // The phone's menu button is named Menu since e3c28a4, and the older
   // screens are under More there too.
   await phone.page.getByRole("button", { name: "Menu", exact: true }).click();
-  await phone.page.getByTestId("nav-files").waitFor();
+  await phone.page.getByTestId("nav-websites").waitFor();
   await phone.page.screenshot({ path: join(outDir, "390-light-menu.png") });
-  await phone.page.getByTestId("nav-files").click();
+  await phone.page.getByTestId("nav-websites").click();
+  await phone.page.waitForURL("**/websites");
   await phone.page.waitForTimeout(500);
-  check("tapping the current page closes the phone menu", !(await phone.page.getByTestId("nav-files").isVisible()));
+  await phone.page.getByRole("button", { name: "Menu", exact: true }).click();
+  await phone.page.getByTestId("nav-websites").click();
+  await phone.page.waitForTimeout(500);
+  check("tapping the current page closes the phone menu", !(await phone.page.getByTestId("nav-websites").isVisible()));
   await phone.page.getByRole("button", { name: "Menu", exact: true }).click();
   await phone.page.getByTestId("menu-more").click();
   await phone.page.getByTestId("nav-backups").waitFor();
@@ -346,7 +352,7 @@ try {
 }
 const refused = [...noAccountService].sort();
 check("the only 503s are the website reads a panel without the account service refuses", refused.includes("GET /api/v1/websites/sites")
-  && refused.every((r) => ["GET /api/v1/websites/backup-storage", "GET /api/v1/websites/jobs", "GET /api/v1/websites/sites", "GET /api/v1/websites/terminals"].includes(r)), refused.join(", "));
+  && refused.every((r) => ["GET /api/v1/alerts/customers", "GET /api/v1/websites/backup-storage", "GET /api/v1/websites/jobs", "GET /api/v1/websites/sites", "GET /api/v1/websites/terminals"].includes(r)), refused.join(", "));
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
 const passed = checks.filter((c) => c.ok).length;
 writeFileSync(join(outDir, "report.json"), JSON.stringify({ origin, passed, failed: checks.length - passed, checks }, null, 2) + "\n");

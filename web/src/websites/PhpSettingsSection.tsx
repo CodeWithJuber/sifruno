@@ -21,7 +21,7 @@ import { AIHelpAutomatic, RaisedByAIHelp } from "./AIHelpAutomatic";
 import type { Announcer } from "./state";
 import { useChange, useHostName, useRead } from "./state";
 
-// The Settings tab's PHP settings: the six limits PHP applies to this
+// The Settings page's PHP settings: the six limits PHP applies to this
 // website (memory, upload, form post, run time, input time, form fields),
 // each with its value, where it came from and what is allowed, then any
 // other setting a server move brought. An admin changes the six with the

@@ -16,7 +16,7 @@ import (
 	"sifruno/internal/hostaccounts"
 )
 
-// "Download as a cPanel backup" on a website's Backups tab: the broker
+// "Download as a cPanel backup" on a website's Backups page: the broker
 // writes the site as cpmove-USER.tar.gz (hostaccounts README, Export), the
 // page shows its progress, and the file comes over the panel's HTTPS once.
 // A customer may export its own website: the file holds what its Files and
@@ -25,7 +25,7 @@ import (
 
 const exportBase = "/api/v1/websites/sites/{account_id}/backups/export"
 
-// SiteExport is a website's export as its Backups tab shows it.
+// SiteExport is a website's export as its Backups page shows it.
 type SiteExport struct {
 	State          string    `json:"state" enum:"none,running,ready,failed" doc:"none: no file; running: being made; ready: waiting for its download; failed: the last try did not finish (see problem)."`
 	Step           string    `json:"step" doc:"While running: starting, databases or files."`

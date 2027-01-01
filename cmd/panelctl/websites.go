@@ -32,7 +32,7 @@ const websitesUse = "usage: panelctl websites list|create|job|backup|backups|res
 // Variables so that a test need not wait, press Ctrl+C or own a terminal.
 var (
 	websitePoll      = 2 * time.Second // as the New website page
-	backupPoll       = 5 * time.Second // as the Backups tab
+	backupPoll       = 5 * time.Second // as the Backups page
 	websiteWaitLimit = 30 * time.Minute
 	backupWaitLimit  = sitebackups.SiteLimit + 5*time.Minute
 	// A restore makes a backup first.

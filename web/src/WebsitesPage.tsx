@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowRightLeft, CircleCheck, ExternalLink, LoaderCircle, Plus, Search, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, CircleCheck, ExternalLink, LoaderCircle, Plus, Search, StickyNote, TriangleAlert } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -32,14 +32,16 @@ import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { containerRoutes } from "@/lib/website-container";
-import type { Website, WebsiteSuspension } from "@/lib/websites-api";
+import type { Website, WebsiteNote, WebsiteSuspension } from "@/lib/websites-api";
+import { noNote, noteChanged, noteNotKnown, notePreview, noteSaved, notesNotKnown, withNote } from "@/lib/website-note";
 import {
-  certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, stateFact, websiteFilterActive, websiteFilterWords,
-  websiteListFilter, websiteListSearch, websitesCountText, websiteStatusOptions,
+  certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, sortWebsites, stateFact, websiteFilterActive, websiteFilterWords,
+  websiteListFilter, websiteListSearch, websitesCaption, websitesCountText, websiteSortOptions, websiteStatusOptions,
 } from "@/lib/website-view";
-import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteStatusFilter } from "@/lib/website-view";
+import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteSort, WebsiteStatusFilter } from "@/lib/website-view";
 import { replaceRow, rowEntries, rowProblemWhat, stateDone, stateFailed, viewAsFailed } from "@/lib/website-rows";
 import type { RowAccess, RowCustomers, RowEntry } from "@/lib/website-rows";
+import { canTick, tickedOf, tickShown } from "@/lib/several-websites";
 import { contactHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useRecentMoves } from "@/move/MoveHistory";
 import { useShell } from "@/shell/context";
@@ -51,6 +53,9 @@ import { PhpSettingsRows } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
 import { MakeButton, OwnJobs, useMaking } from "@/websites/MakeWebsites";
+import { NoteDialog, noteRoute, NoteText } from "@/websites/NoteDialog";
+import { DownloadList, TickBox, useSeveral } from "@/websites/SeveralWebsites";
+import type { Several } from "@/websites/SeveralWebsites";
 import { useSiteActions } from "@/websites/use-site-actions";
 import type { SiteAction, SiteActionsProps } from "@/websites/use-site-actions";
 import { problemFrom, useAnnouncer, useChange, useHostName, useRead } from "@/websites/state";
@@ -61,7 +66,7 @@ import "./new-website.css";
 
 // Websites: the list of WordPress and PHP websites, and the parts a
 // website's page (WebsiteLayout) shares with it: status lights, the row
-// action menu, problems and the Settings tab's actions. Sizes, colours and
+// action menu, problems and the Settings page's actions. Sizes, colours and
 // corners are the design system's (docs/design-system.md).
 
 export { problemFrom, useRead };
@@ -123,6 +128,7 @@ export interface MenuAction { label: string; to?: string; params?: Record<string
 export function ActionMenu({ label, actions, testId }: { label: string; actions: MenuAction[]; testId?: string }) {
   const navigate = useNavigate();
   const groups: { label?: string; actions: MenuAction[] }[] = [];
+  if (actions.length === 0) return null;
   for (const action of actions) {
     const last = groups[groups.length - 1];
     if (last && last.label === action.group) last.actions.push(action); else groups.push({ label: action.group, actions: [action] });
@@ -284,8 +290,10 @@ export function WebsitesList() {
   // names) or "No customer" cannot be answered yet. The list waits, so no
   // row shows that is about to go.
   const waiting = column?.state === "reading" && active && (filter.customer === "none" || filter.query.trim() !== "");
-  const shown = sites ? filterWebsites(sites, filter, whose) : [];
-  const clear = () => setFilter(noWebsiteFilter);
+  const shown = sites ? sortWebsites(filterWebsites(sites, filter, whose), filter.sort) : [];
+  const clear = () => setFilter({ ...noWebsiteFilter, sort: asked.sort });
+  const many = Boolean(sites && sites.length >= searchFromRows);
+  const several = useSeveral(sites, shown, replace, retry);
   const empty = sites?.length === 0;
   return <div className="flex w-full flex-col gap-4" data-testid="websites-page">
     {(canMove || canCreate) && !empty && <PageActions>
@@ -293,7 +301,7 @@ export function WebsitesList() {
       {maker ? <MakeButton allowance={making.allowance} failed={making.failed} /> : canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
     </PageActions>}
     <OwnJobs lines={making.lines} />
-    {sites && (sites.length >= searchFromRows || websiteFilterActive(asked)) && <ListFilter asked={asked} column={column} onChange={setFilter} onClear={clear} />}
+    {sites && (many || websiteFilterActive(asked)) && <ListFilter asked={asked} column={column} onChange={setFilter} onClear={clear} />}
     {/* How many are listed: seen while a search or a filter hides some. */}
     <div className={active && shown.length > 0 && !waiting ? "text-sm text-muted-foreground tabular-nums" : "sr-only"} role="status" data-testid="websites-count">
       {sites ? websitesCountText(shown.length, sites.length, active && !waiting) : ""}
@@ -307,17 +315,21 @@ export function WebsitesList() {
       next: `${customers.problem.next} ${whose ? "The Customer column is from the last successful read." : `Every website is still listed${asked.customer === "none" ? ", so the No customer filter is not applied" : ""}.`}`,
     }} />}
     {readsMoves && sites && moves.problem && <ProblemAlert testId="website-moves-problem" problem={movesReadProblem(moves.problem)} onRetry={moves.retry} retrying={moves.loading} />}
+    {sites?.some((site) => site.note_unknown) && <p className="flex items-start gap-2 text-sm text-foreground" role="status" data-testid="websites-notes-unknown"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{notesNotKnown}</span></p>}
     {into.arriving.map((line) => <ArrivingMove key={line.id} line={line} />)}
     {(!sites && loading || sites && waiting) && <ListLoading />}
     {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} make={maker ? <MakeButton allowance={making.allowance} failed={making.failed} /> : undefined} />}
     {sites && sites.length > 0 && !waiting && shown.length === 0 && <NoMatch filter={filter} total={sites.length} onClear={clear} />}
     {rows.notice}
-    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} moves={into.rows} />}
+    {several.notice}
+    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} sort={filter.sort} query={filter.query} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} moves={into.rows} several={several.offered && many ? several : undefined} />}
+    {many && several.bar}
+    {many && !waiting && shown.length > 0 && <DownloadList sites={shown} customers={!column ? "none" : whose ?? "unknown"} />}
     {rows.dialog}
   </div>;
 }
 
-// The search box and the filters. The Customer filter is the admin's; while
+// The search box, the filters and the order. The Customer filter is the admin's; while
 // the customers could not be read it cannot be answered, and the problem
 // above the list says so.
 function ListFilter({ asked, column, onChange, onClear }: { asked: WebsiteListFilter; column: CustomerColumn | undefined; onChange: (next: WebsiteListFilter, typing?: boolean) => void; onClear: () => void }) {
@@ -325,7 +337,7 @@ function ListFilter({ asked, column, onChange, onClear }: { asked: WebsiteListFi
     <div className="relative min-w-0 grow basis-64">
       <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <Input type="search" name="website-search" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={100} className="ps-9"
-        aria-label={column ? "Search websites by domain or customer" : "Search websites by domain"} placeholder={column ? "Domain or customer…" : "Domain…"}
+        aria-label={column ? "Search websites by domain, customer or note" : "Search websites by domain"} placeholder={column ? "Domain, customer or note…" : "Domain…"}
         value={asked.query} onChange={(event) => onChange({ ...asked, query: event.target.value }, true)} data-testid="websites-search" />
     </div>
     <NativeSelect aria-label="Status" value={asked.status} onChange={(event) => onChange({ ...asked, status: event.target.value as WebsiteStatusFilter })} data-testid="websites-status-filter">
@@ -335,6 +347,9 @@ function ListFilter({ asked, column, onChange, onClear }: { asked: WebsiteListFi
       <NativeSelectOption value="any">Any customer</NativeSelectOption>
       <NativeSelectOption value="none">No customer</NativeSelectOption>
     </NativeSelect>}
+    <NativeSelect aria-label="Order" value={asked.sort} onChange={(event) => onChange({ ...asked, sort: event.target.value as WebsiteSort })} data-testid="websites-sort">
+      {websiteSortOptions.map((option) => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}
+    </NativeSelect>
     {websiteFilterActive(asked) && <Button type="button" variant="ghost" onClick={onClear} data-testid="websites-clear">Clear</Button>}
   </div>;
 }
@@ -433,9 +448,18 @@ function OtherDomains({ site }: { site: Website }) {
   return <span className="mt-1 block text-xs font-normal wrap-anywhere text-muted-foreground" data-testid="website-other-domains">{parts.join(" · ")}</span>;
 }
 
+// The admin's own note of the website, under its name: as much of it as a
+// list has room for. The row's menu has the whole of it, to read and change.
+function RowNote({ note, query }: { note: WebsiteNote; query: string }) {
+  return <span className="mt-1 flex min-w-0 items-start gap-1.5 text-xs font-normal text-foreground @min-[42rem]:max-w-72" data-testid="website-note">
+    <StickyNote className="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+    <span className="min-w-0 wrap-anywhere"><span className="sr-only">Note: </span><bdi dir="auto" data-testid="website-note-text">{notePreview(note.text, query)}</bdi></span>
+  </span>;
+}
+
 // The admin's row actions (lib/website-rows.ts): view as the website's
-// customer, give it a login, suspend after the Settings tab's own question,
-// resume. A change sends the row's revision; the server's answer becomes
+// customer, give it a login, write a note of it, suspend after the Settings
+// page's own question, resume. A change sends the row's revision; the server's answer becomes
 // the row, and the outcome or the problem shows above the list, with a way
 // to read the list again. A customer, and an admin viewing as one, gets
 // only the entries that open pages.
@@ -450,6 +474,9 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
   // The website the suspend question is about; it stays while the dialog closes.
   const [suspending, setSuspending] = useState<Website>();
   const [asking, setAsking] = useState(false);
+  // The website whose note is open; it stays while the dialog closes.
+  const [noting, setNoting] = useState<Website>();
+  const [noteOpen, setNoteOpen] = useState(false);
   // Which row the last change was for, so the problem can name it.
   const [target, setTarget] = useState<{ id: string; domain: string; state: "suspended" | "active" }>();
   const latest = useRef(sites);
@@ -460,6 +487,7 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
     viewAs: viewer.can("POST /api/v1/session/view-as") && viewer.can(customersRoute),
     giveLogin: viewer.can("POST /api/v1/session/customers") && viewer.can(customersRoute),
     changeState: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
+    note: viewer.can(noteRoute),
   };
   const setState = (site: Website, state: "suspended" | "active", body: { reason?: string } = {}) => {
     setTarget({ id: site.account_id, domain: site.domain, state });
@@ -470,13 +498,14 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
       return next.suspension_warning ? "" : stateDone(next.domain, next.state, next.suspension?.reason);
     });
   };
-  const viewAs = (username: string) => void change.run("view-as", viewAsFailed(username), () => shell.viewAs(username), () => "");
+  const viewAs = (username: string, accountId: string) => void change.run("view-as", viewAsFailed(username), () => shell.viewAs(username, accountId), () => "");
   const busyId = change.busy === "state" ? target?.id : undefined;
   const toAction = (site: Website, entry: RowEntry): MenuAction => {
     const base = { label: entry.label, group: entry.group, testId: entry.testId };
     if (entry.href) return { ...base, href: entry.href };
     if (entry.to) return { ...base, to: entry.to, params: entry.params, search: entry.search };
-    if (entry.viewAs) { const username = entry.viewAs; return { ...base, disabled: Boolean(change.busy), onClick: () => viewAs(username) }; }
+    if (entry.viewAs) { const username = entry.viewAs; return { ...base, disabled: Boolean(change.busy), onClick: () => viewAs(username, site.account_id) }; }
+    if (entry.note) return { ...base, onClick: () => { setNoting(site); setNoteOpen(true); } };
     const state = entry.state ?? "active";
     const busy = busyId === site.account_id;
     return { ...base, label: busy ? (state === "suspended" ? "Suspending…" : "Resuming…") : entry.label, disabled: Boolean(change.busy),
@@ -494,65 +523,92 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
       retryLabel="Read the list again" onReload={() => { change.reset(); reread(); }} />}
     {viewAsProblem && <ProblemAlert testId="row-action-problem" problem={viewAsProblem} />}
   </>;
-  const dialog = suspending ? <SuspendDialog open={asking} onOpenChange={setAsking} domain={suspending.domain} onConfirm={(body) => setState(suspending, "suspended", body)} /> : null;
+  const noteKept = (site: Website, note: WebsiteNote | undefined, saved: boolean) => {
+    replace((latest.current ?? []).map((row) => row.account_id === site.account_id ? withNote(row, note) : row));
+    if (saved) announcer.say("status", noteSaved(site.domain, note));
+  };
+  const dialog = <>
+    {suspending && <SuspendDialog open={asking} onOpenChange={setAsking} domain={suspending.domain} onConfirm={(body) => setState(suspending, "suspended", body)} />}
+    {noting && <NoteDialog open={noteOpen} onOpenChange={setNoteOpen} site={noting} onSaved={(note, saved) => noteKept(noting, note, saved)} />}
+  </>;
   return { actionsOf, notice, dialog, busyId };
 }
 
-// A table while there is room for it. PHP and Type come with more room; on
+// The list of websites, each with the way into its own panel. A table while
+// there is room for it; the plan and the PHP version come with more room. On
 // a phone each row is the name with its menu, then what is worth seeing in a
-// list: the state, whose it is, the disk space, and the certificate only
-// when something is wrong with it.
+// list: the state, whose it is, the disk space. The certificate shows only
+// when something is wrong with it. With several, an admin's list has a box on
+// each row, and one over them all (websites/SeveralWebsites.tsx).
 const stacked = "@max-[42rem]:block";
 const stackedCell = "@max-[42rem]:flex @max-[42rem]:min-w-0 @max-[42rem]:items-baseline @max-[42rem]:gap-x-2 @max-[42rem]:p-0";
 const stackedLabel = "@max-[42rem]:before:content-[attr(data-label)] @max-[42rem]:before:text-muted-foreground";
 const wide = "@max-[62rem]:hidden";
 
-// The HTTPS column says "On" for a certificate with time left, with its last
-// day for a screen reader and under the pointer; otherwise what is wrong. It
-// says "No certificate", not "yet", while certificates are not set up on
-// this server (certificatesOffOn, the rule Home and Domains and SSL use).
-function HttpsCell({ fact }: { fact: Fact }) {
-  if (fact.tone !== "ok") return <StatusLight fact={fact} />;
-  const full = fact.when ? `${fact.text} ${fact.when}` : fact.text;
-  return <span title={full}><SharedStatusLight tone="success" label="On" /><span className="sr-only">: {full}</span></span>;
+// The certificate under the state: what is wrong, or, for a screen reader
+// only, that HTTPS is on. It says "No certificate", not "yet", while
+// certificates are not set up on this server (certificatesOffOn, the rule
+// Home and Domains and SSL use).
+function HttpsLine({ fact, on }: { fact: Fact; on: boolean }) {
+  return <span className={fact.tone === "ok" ? "sr-only" : undefined} data-testid="website-https" data-https={on ? "on" : "off"}>
+    {fact.tone === "ok" ? fact.when ? `${fact.text} ${fact.when}` : "HTTPS is on" : <StatusLight fact={fact} />}
+  </span>;
 }
 
-function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website[]; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, RowMark> }) {
+// What runs on the website, under its name.
+function TypeLine({ site }: { site: Website }) {
+  return <span className="mt-0.5 block text-xs font-normal text-muted-foreground" data-testid="website-type">{site.kind === "php" ? "PHP website" : site.app ? site.app.name
+    : <>WordPress <span className="tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</span>;
+}
+
+function SiteTable({ sites, sort, query, column, actionsOf, busyId, moves, several }: { sites: Website[]; sort: WebsiteSort; query: string; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, RowMark>; several?: Several }) {
   const certificatesOff = certificatesOffOn(sites);
   const now = new Date();
+  // An admin's list names each website's plan; a customer's does when one is on a plan.
+  const plans = Boolean(column) || sites.some((site) => site.plan);
+  const ticked = several ? tickedOf(sites, several.ticked) : "none";
   return <div className={`${panel} @container overflow-hidden`}>
     {/* Focusable so a keyboard can scroll it if the table is ever wider than the panel. */}
     <div className="overflow-x-auto focus-visible:-outline-offset-2" role="region" aria-label="Your websites" tabIndex={0}>
       <table className={`w-full caption-bottom text-sm ${stacked}`} data-testid="websites-table">
-        <caption className="sr-only">Your websites, newest first</caption>
+        <caption className="sr-only">{websitesCaption(sort)}</caption>
         <TableHeader className="@max-[42rem]:hidden">
           <TableRow className="hover:bg-transparent">
+            {several && <TableHead scope="col" className="w-8 pe-0"><TickBox label="Tick every website in this list" checked={ticked === "all"} some={ticked === "some"} testId="tick-all"
+              onChange={(on) => several.setTicked(tickShown(sites, several.ticked, on))} /></TableHead>}
             <TableHead scope="col">Website</TableHead>
             {column && <TableHead scope="col">Customer</TableHead>}
+            {plans && <TableHead scope="col" className={wide}>Plan</TableHead>}
             <TableHead scope="col">Status</TableHead>
-            <TableHead scope="col">HTTPS</TableHead>
-            <TableHead scope="col" className={wide}>Type</TableHead>
-            <TableHead scope="col" className={wide}>PHP</TableHead>
+            <TableHead scope="col" className={sort === "php" ? undefined : wide}>PHP</TableHead>
             <TableHead scope="col">Disk</TableHead>
-            <TableHead scope="col" className="text-end"><span className="sr-only">Actions</span></TableHead>
+            <TableHead scope="col"><span className="sr-only">Panel and actions</span></TableHead>
           </TableRow>
         </TableHeader>
-        <tbody className={`${stacked} [&_tr:last-child]:border-0`}>
+        {/* A control that takes the focus stays clear of the bar at the bottom of the screen. */}
+        <tbody className={cn(stacked, "[&_tr:last-child]:border-0", several && several.ticked.size > 0 && "[&_a]:scroll-mb-40 [&_button]:scroll-mb-40")}>
           {sites.map((site) => {
             const https = certificateFact(site.https, now, certificatesOff);
             const gone = site.state === "partly_deleted";
-            return <TableRow key={site.account_id} data-testid="website-row" data-domain={site.domain} data-account-id={site.account_id} aria-busy={busyId === site.account_id || undefined}
+            return <TableRow key={site.account_id} data-testid="website-row" data-domain={site.domain} data-account-id={site.account_id} aria-busy={busyId === site.account_id || undefined} data-state={several && canTick(site) && several.ticked.has(site.account_id) ? "selected" : undefined}
               className="@max-[42rem]:relative @max-[42rem]:flex @max-[42rem]:flex-wrap @max-[42rem]:items-baseline @max-[42rem]:gap-x-4 @max-[42rem]:gap-y-1 @max-[42rem]:px-4 @max-[42rem]:py-3 @max-[42rem]:hover:bg-transparent">
+              {several && <TableCell className="w-8 pe-0 @max-[42rem]:absolute @max-[42rem]:start-4 @max-[42rem]:top-3 @max-[42rem]:p-0">{canTick(site) && <TickBox label={`Tick ${site.domain}`} checked={several.ticked.has(site.account_id)} testId="tick-website"
+                onChange={(on) => several.setTicked(tickShown([site], several.ticked, on))} />}</TableCell>}
               {/* In the table the name keeps room for about 18 letters, so the Customer column does not squeeze a short domain onto two lines. */}
-              <th scope="row" className="px-3 py-3 text-start align-middle font-medium text-foreground @min-[42rem]:min-w-44 @max-[42rem]:min-h-7 @max-[42rem]:basis-full @max-[42rem]:p-0 @max-[42rem]:pe-10">
+              <th scope="row" className={cn("px-3 py-3 text-start align-middle font-medium text-foreground @min-[42rem]:min-w-44 @max-[42rem]:min-h-7 @max-[42rem]:basis-full @max-[42rem]:p-0 @max-[42rem]:pe-10", several && "@max-[42rem]:ps-8")}>
                 <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere text-primary underline-offset-4 hover:underline" translate="no" data-testid="website-name-link">{site.domain}</Link>
+                <TypeLine site={site} />
                 <OtherDomains site={site} />
+                {column && site.note && <RowNote note={site.note} query={query} />}
               </th>
               {column && <TableCell data-label="Customer" className={`${stackedCell} ${stackedLabel} whitespace-normal @max-[42rem]:order-1`} data-testid="website-customer"
                 data-customers={column.state === "ready" ? customerLabel(column.whose.get(site.account_id) ?? []) : column.state}><CustomerCell site={site} column={column} /></TableCell>}
+              {plans && <TableCell className={`${wide} max-w-40 min-w-24 whitespace-normal wrap-break-word`} data-testid="website-plan">{site.plan ? <bdi>{site.plan.name}</bdi>
+                : <span className="text-muted-foreground">{gone ? "None" : site.plan_unknown ? "Not known" : "Custom"}</span>}</TableCell>}
               <TableCell className={`${stackedCell} whitespace-normal`}>
                 <span className="flex min-w-0 flex-col gap-1">
                   <StatusBadge state={site.state} />
+                  {!gone && <HttpsLine fact={https} on={site.https.on} />}
                   {/* Which website is at its limit, without opening each. */}
                   {site.at_limit?.cpu && <span data-testid="website-at-cpu-limit"><StatusLight fact={{ tone: "attention", text: "At its CPU limit in the last hour" }} /></span>}
                   {site.at_limit?.memory && <span data-testid="website-at-memory-limit"><StatusLight fact={{ tone: "attention", text: "Out of memory in the last hour" }} /></span>}
@@ -562,17 +618,15 @@ function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website
                   {moves.has(site.account_id) && <RowMove line={moves.get(site.account_id)!} domain={site.domain} />}
                 </span>
               </TableCell>
-              <TableCell className={cn(stackedCell, "@min-[62rem]:min-w-40", (gone || https.tone === "ok") && "@max-[42rem]:hidden")} data-testid="website-https" data-https={site.https.on ? "on" : "off"}>
-                {gone ? <span className="text-muted-foreground">None</span> : <HttpsCell fact={https} />}
-              </TableCell>
-              <TableCell className={`${wide} whitespace-nowrap`} data-testid="website-type">{site.kind === "php" ? "PHP website" : site.app ? site.app.name
-                : <span>WordPress <span className="text-muted-foreground tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></span>}</TableCell>
-              <TableCell className={`${wide} tabular-nums`} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
+              <TableCell data-label="PHP" className={cn("tabular-nums", sort === "php" ? `${stackedCell} ${stackedLabel} @max-[42rem]:order-1` : wide)} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
               <TableCell data-label="Disk" className={`${stackedCell} ${stackedLabel} whitespace-normal @max-[42rem]:order-2 @max-[42rem]:basis-full`} data-testid="website-usage">{site.usage
                 ? <span title={`Traffic: ${trafficText(site.usage)}`}><DiskMeter usage={site.usage} /></span>
                 : <span className="text-muted-foreground">Not reported</span>}</TableCell>
-              <TableCell className="text-end @max-[42rem]:absolute @max-[42rem]:end-2 @max-[42rem]:top-2 @max-[42rem]:p-0">
-                <ActionMenu label={`Actions for ${site.domain}`} testId="website-actions" actions={actionsOf(site)} />
+              <TableCell className="@max-[42rem]:order-3 @max-[42rem]:basis-full @max-[42rem]:p-0 @max-[42rem]:pt-2">
+                <span className="flex items-center justify-end gap-1">
+                  <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className={linkButton("outline", "@max-[42rem]:w-full", "sm")} data-testid="open-panel">Open panel<span className="sr-only"> of {site.domain}</span></Link>
+                  <span className="@max-[42rem]:absolute @max-[42rem]:end-2 @max-[42rem]:top-2"><ActionMenu label={`Actions for ${site.domain}`} testId="website-actions" actions={actionsOf(site)} /></span>
+                </span>
               </TableCell>
             </TableRow>;
           })}
@@ -668,9 +722,26 @@ function SuspendedState({ suspension }: { suspension?: WebsiteSuspension }) {
   </span>;
 }
 
-// The Settings tab, a card for each job and a row for each setting: PHP; an
-// app in a container; the plan, the disk and the other limits; then suspend
-// and delete. A row says how it stands and opens its form on press. The
+// The admin's own note of the website on its Settings: what it says, who
+// wrote it, and the dialog that changes it.
+function NoteRows({ site, onPatch, announcer }: Pick<SiteActionsProps, "site" | "onPatch" | "announcer">) {
+  const [open, setOpen] = useState(false);
+  return <SettingRows id="note" className="scroll-mt-20" label="Note" testId="site-note">
+    <SettingRow title="Note" testId="site-action-note" state={site.note
+      ? <span className="flex min-w-0 flex-col gap-1"><NoteText note={site.note} testId="settings-note" /><span className="text-xs" data-testid="note-changed">{noteChanged(site.note, dateLabel(site.note.changed_at))}</span></span>
+      : <span data-testid="settings-no-note">{site.note_unknown ? noteNotKnown : noNote}</span>}>
+      <Button variant="outline" onClick={() => setOpen(true)} data-testid="open-note">{site.note ? <>Change<span className="sr-only"> the note</span></> : "Add a note"}</Button>
+    </SettingRow>
+    <NoteDialog open={open} onOpenChange={setOpen} site={site} onSaved={(note, saved) => {
+      onPatch({ note, note_unknown: undefined });
+      if (saved) announcer.say("status", noteSaved(site.domain, note));
+    }} />
+  </SettingRows>;
+}
+
+// The Settings page, a card for each job and a row for each setting: PHP; an
+// app in a container; the plan, the disk and the other limits; the admin's
+// note; then suspend and delete. A row says how it stands and opens its form on press. The
 // folder notice shows only when the website's folder was changed from inside
 // the hosting account.
 // onUsageChanged: the disk limit may have changed, which the page's header
@@ -696,6 +767,8 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
     disk: !viewer.restricted && viewer.can("POST /api/v1/websites/sites/{account_id}/disk"),
     // Putting a website on a plan: admins only in the panel.
     plan: viewer.can(readPlansRoute) && viewer.can(setPlanRoute),
+    // The admin's own note: never a customer's, nor an admin's viewing as one.
+    note: !viewer.restricted && viewer.can(noteRoute),
     state: viewer.can("POST /api/v1/websites/sites/{account_id}/state"),
     delete: viewer.can("POST /api/v1/websites/sites/{account_id}/delete"),
   };
@@ -748,7 +821,7 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
     </div>}
 
     {(can.php || (can.phpSettings && !s.partly)) && <SettingRows label="PHP" testId="site-actions" data-busy={s.busy ?? ""}>
-      {can.php && <SettingRow title="PHP version" testId="site-action-php" state={<span data-testid="php-installed">
+      {can.php && <SettingRow id="php-version" className="scroll-mt-20" title="PHP version" testId="site-action-php" state={<span data-testid="php-installed">
         {site.php_version ? `PHP ${site.php_version}` : "Not reported"}{s.php.kind === "ready" ? "" : `. ${s.php.why}`}
       </span>} below={<>
         {!changingPhp && outcome("php")}
@@ -791,13 +864,15 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
     {/* Discard the account's open form and its outcome when only the database remains.
         New limits can part the website from its plan, or bring it back, and only the
         server compares them: the website is read again. */}
-    {(can.limits || ((can.plan || can.disk) && !s.partly)) && <SettingRows label="Plan and limits" testId="site-plan-and-limits">
+    {(can.limits || ((can.plan || can.disk) && !s.partly)) && <SettingRows id="plan" className="scroll-mt-20" label="Plan and limits" testId="site-plan-and-limits">
       {can.plan && !s.partly && <PlanRow site={site} onChanged={usageChanged} onReload={onReload} announcer={announcer} />}
       {can.disk && !s.partly && <DiskRow site={site} onChanged={usageChanged} onReload={onReload} announcer={announcer} />}
       {can.limits && <LimitsRow key={s.partly ? "deleted" : "account"} site={site} onChanged={({ revision, limits }) => { onPatch({ revision, limits }); if (site.plan) onReload(); }} onReload={onReload} announcer={announcer} />}
     </SettingRows>}
 
-    {(can.state || can.delete) && <SettingRows label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} testId="site-manage" data-busy={s.busy ?? ""}>
+    {can.note && <NoteRows site={site} onPatch={onPatch} announcer={announcer} />}
+
+    {(can.state || can.delete) && <SettingRows label={can.state && can.delete ? "Suspend or delete" : can.state ? "Suspend" : "Delete"} id="suspend-or-delete" className="scroll-mt-20" testId="site-manage" data-busy={s.busy ?? ""}>
       {can.state && <SettingRow testId="site-action-state" title={s.suspended ? "Suspended" : "Suspend website"} state={s.suspended ? <SuspendedState suspension={site.suspension} />
         : canChangeState ? "Visitors see an error page. Nothing is deleted."
         : s.partly ? "The hosting account is already deleted."

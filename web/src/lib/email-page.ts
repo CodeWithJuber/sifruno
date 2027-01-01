@@ -113,7 +113,7 @@ function whoToAsk(host: HostFacts): EmailBlock[] {
   if (!host.known) return [mailbox, dns, panel];
   if (host.reachable) return [mailbox, dns, panel, { kind: "contact" }];
   // Read, and nothing to reach the host by: the same words as a website's
-  // Backups tab.
+  // Backups page.
   const none = host.name
     ? `${hostLabelStart(host.name)} has not put an email address, phone number or support page in the panel.`
     : "The panel has no email address, phone number or support page for your host.";

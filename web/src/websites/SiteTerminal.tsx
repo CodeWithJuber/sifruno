@@ -18,7 +18,7 @@ import { problemFrom, useRead } from "./state";
 import type { Problem } from "./state";
 import type { TerminalScreen } from "./terminal-screen";
 
-// Terminal, an admin's tab of a website: a shell as the website's own Linux
+// Terminal, an admin's page of a website: a shell as the website's own Linux
 // user. The requests and the words are lib/terminal-api.ts, the order of what
 // is typed lib/terminal-wire.ts, the screen terminal-screen.ts, which is loaded
 // when a terminal is opened. This file is the page around them.
@@ -51,9 +51,8 @@ export function SiteTerminal({ site }: { site: Website }) {
     if (!active || active === document.body || active.id === "panel-main" || boxRef.current?.contains(active)) openRef.current?.focus();
   }, [end]);
 
-  return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="site-terminal-heading" data-testid="site-terminal" data-phase={open ? "open" : end ? "ended" : "closed"}>
+  return <section className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-labelledby="page-title" data-testid="site-terminal" data-phase={open ? "open" : end ? "ended" : "closed"}>
     <div className="flex flex-col gap-1">
-      <h2 id="site-terminal-heading" tabIndex={-1} className="outline-none">Terminal</h2>
       <div className="text-sm text-muted-foreground">A command line in this website's files, as its user <code translate="no">{site.username}</code>.</div>
     </div>
     {problem && !data && <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="site-terminal-problem" />}
@@ -66,7 +65,7 @@ export function SiteTerminal({ site }: { site: Website }) {
         <TriangleAlert className="size-4 translate-y-0.5 text-warning" aria-hidden="true" />
         <span>Never type a password of this server here: the website's own programs can see what you type.</span>
       </p>
-      {!running && !open && <div className="text-sm text-foreground" data-testid="site-terminal-suspended">{site.state === "suspended" ? "This website is suspended. Resume it on its Settings tab to open a terminal." : "This website is not running. The Overview tab says what is wrong."}</div>}
+      {!running && !open && <div className="text-sm text-foreground" data-testid="site-terminal-suspended">{site.state === "suspended" ? "This website is suspended. Resume it on its Settings page to open a terminal." : "This website is not running. The Overview page says what is wrong."}</div>}
       {visit > 0 && (!end || end.shown) && <div ref={boxRef}><OpenTerminal key={visit} site={site} onEnd={ended} /></div>}
       {end && (end.problem
         ? <ProblemAlert problem={end.problem} testId="site-terminal-failed" />
@@ -138,7 +137,7 @@ function OpenTerminal({ site, onEnd }: { site: Website; onEnd: (end: End) => voi
       const shown = openScreen(host, {
         label: `Terminal of ${domain}`, describedBy: `${ids}-leave`,
         onType: (bytes) => {
-          if (typing.current?.type(bytes) === false) setNote("That is too much to paste, so nothing of it was typed. Upload it as a file on the Files tab instead.");
+          if (typing.current?.type(bytes) === false) setNote("That is too much to paste, so nothing of it was typed. Upload it as a file on the Files page instead.");
           // A key already on its way does not take away what was just said.
           else if (performance.now() - toldAt > 2000) setNote("");
         },

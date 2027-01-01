@@ -406,4 +406,8 @@ test("a later read of the list settles an unknown outcome, and the summary follo
   assert.equal(cw.settleEnd(settled, () => ({ state: "suspended" })), settled);
   const outcome = cw.outcomeOf("suspend", "alice", settled, 2);
   assert.deepEqual(outcome, { summary: "All 2 of alice's websites are suspended now.", tone: "partial" });
+  // The page's notice stands alone: it points to no list below it.
+  const t = { total: 5, done: 2, reached: 2, notDone: 1, unchecked: 1, untried: 0, warnings: 1 };
+  assert.match(cw.runSummary("suspend", undefined, t), /listed below/);
+  assert.equal(cw.runSummary("suspend", undefined, t, true), "Suspended 2 of the 5 websites. 1 was not suspended. 1 could not be checked: open it to see its state. 1 needs a look.");
 });

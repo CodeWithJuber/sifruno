@@ -2,7 +2,7 @@ import { formatNumber } from "./format";
 import { validSession } from "./sites-api";
 import { validAccountId } from "./websites-api";
 
-// Client for a website's app in a container (the Settings tab's "App in a
+// Client for a website's app in a container (the Settings page's "App in a
 // container"): a PHP website's domain shows a program from a container image
 // in place of public_html. An admin sets it up, stops, starts, changes and
 // removes it; the website's customer sees whether it runs, and its log.

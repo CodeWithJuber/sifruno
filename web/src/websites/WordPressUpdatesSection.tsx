@@ -83,7 +83,7 @@ export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: We
     {update.result && <div className="flex flex-col gap-2">
       <ResultAlert result={update.result} timezone={update.timezone} testId="wordpress-update-result" />
       {update.result.status === "failed" && update.result.snapshot && <p className="text-sm text-foreground" data-testid="wordpress-update-restore">
-        The backup taken just before the update is listed first on the Backups tab. Restore it there to put the website back as it was.
+        The backup taken just before the update is listed first on the Backups page. Restore it there to put the website back as it was.
       </p>}
     </div>}
     {answer && !problem && <div className="flex flex-col gap-3" data-testid="wordpress-updates-result" data-due={String(due)}>
@@ -107,7 +107,7 @@ export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: We
         <ul className="m-0 flex list-disc flex-col gap-1 ps-5 text-sm text-foreground">
           <li>The panel backs the website up first. If the backup fails, nothing is updated.</li>
           <li>Visitors may see a short maintenance message while WordPress updates.</li>
-          <li>If the home page stops answering afterwards, the panel says so, and the backup taken just before can be restored on the Backups tab.</li>
+          <li>If the home page stops answering afterwards, the panel says so, and the backup taken just before can be restored on the Backups page.</li>
         </ul>
         <DialogFooter>
           <DialogClose render={<Button type="button" variant="outline" />} data-testid="wordpress-update-cancel">Cancel</DialogClose>
@@ -121,7 +121,7 @@ export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: We
 const lostResult: Problem = {
   what: "The update's result was not recorded.",
   why: "The update stopped without a result, usually because the panel restarted while it ran. Some parts may have been updated.",
-  next: "Open the website to check it, then check for updates again. The backup taken just before the update is on the Backups tab.",
+  next: "Open the website to check it, then check for updates again. The backup taken just before the update is on the Backups page.",
   technical: "GET backups: running is empty and last_update is older than the job this page started",
   status: 0,
 };
@@ -170,7 +170,7 @@ function useUpdate(site: WebsiteDetail, hostName: string | undefined, onEnded: (
       if (controller.signal.aborted) return;
       // Once started, the job runs on whatever this page could read.
       setProblem(started
-        ? { ...problemFrom(error, "The update's progress could not be read.", false, hostName), what: "The update's progress could not be read.", next: "The update keeps running on the server. Open the Backups tab to see when it ends." }
+        ? { ...problemFrom(error, "The update's progress could not be read.", false, hostName), what: "The update's progress could not be read.", next: "The update keeps running on the server. Open the Backups page to see when it ends." }
         : problemFrom(error, backupWhatFailed.update, false, hostName));
     } finally {
       if (job.current === controller) { job.current = null; setPhase("idle"); }

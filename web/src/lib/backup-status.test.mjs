@@ -89,33 +89,33 @@ test("nothing extra when all is well: one line in the facts", () => {
   assert.equal(missed.failed.length, 0);
   assert.equal(missed.tone, "warning");
   assert.equal(missed.line, "1 not backed up yet, 1 succeeded");
-  assert.equal(model.neverLine(missed.never), "Not backed up yet: new.example.com. Back it up from its Backups tab.");
-  assert.equal(model.neverLine(["a", "b", "c", "d", "e"].map((c) => ({ accountId: id(c), domain: c }))), "Not backed up yet: a, b, c and 2 more. Back each one up from its Backups tab.");
+  assert.equal(model.neverLine(missed.never), "Not backed up yet: new.example.com. Back it up from its Backups page.");
+  assert.equal(model.neverLine(["a", "b", "c", "d", "e"].map((c) => ({ accountId: id(c), domain: c }))), "Not backed up yet: a, b, c and 2 more. Back each one up from its Backups page.");
   assert.equal(model.neverLine([]), "");
 });
 
-// Each website the facts name is a link to its Backups tab, as each failed
+// Each website the facts name is a link to its Backups page, as each failed
 // one is: the named ones only, at most three, then how many more, as
 // before.
-test("the websites named in the facts each carry the account their Backups tab opens", () => {
+test("the websites named in the facts each carry the account their Backups page opens", () => {
   const nev = ["a", "b", "c", "d", "e"].map((c) => ({ accountId: id(c), domain: `${c}.example.com` }));
   const parts = model.neverParts(nev);
   assert.equal(parts.lead, "Not backed up yet: ");
   assert.deepEqual(parts.names.map((n) => [n.accountId, n.domain, n.note]), [[id("a"), "a.example.com", ""], [id("b"), "b.example.com", ""], [id("c"), "c.example.com", ""]]);
-  assert.deepEqual([parts.more, parts.tail, parts.tab], [" and 2 more", ". Back each one up from its Backups tab.", "backups"]);
+  assert.deepEqual([parts.more, parts.tail, parts.tab], [" and 2 more", ". Back each one up from its Backups page.", "backups"]);
   assert.equal(model.partsText(parts), model.neverLine(nev));
   assert.deepEqual(model.neverParts(nev.slice(0, 2)).more, "");
   const old = [3, 4, 5, 6].map((days, i) => ({ accountId: id(String(i)), domain: `${i}.example.com`, days }));
   const oldParts = model.oldParts(old);
   assert.equal(oldParts.lead, "Not backed up for over 2 days: ");
   assert.deepEqual(oldParts.names.map((n) => [n.accountId, n.domain, n.note]), [[id("0"), "0.example.com", " (3 days)"], [id("1"), "1.example.com", " (4 days)"], [id("2"), "2.example.com", " (5 days)"]]);
-  assert.deepEqual([oldParts.more, oldParts.tail, oldParts.tab], [" and 1 more", ". Back each one up from its Backups tab.", "backups"]);
+  assert.deepEqual([oldParts.more, oldParts.tail, oldParts.tab], [" and 1 more", ". Back each one up from its Backups page.", "backups"]);
   assert.equal(model.partsText(oldParts), model.oldLine(old));
-  assert.equal(model.oldParts(old.slice(0, 1)).tail, ". Back it up from its Backups tab.");
-  assert.equal(model.backUpStep(1), "Back it up from its Backups tab.");
-  assert.equal(model.backUpStep(2), "Back each one up from its Backups tab.");
+  assert.equal(model.oldParts(old.slice(0, 1)).tail, ". Back it up from its Backups page.");
+  assert.equal(model.backUpStep(1), "Back it up from its Backups page.");
+  assert.equal(model.backUpStep(2), "Back each one up from its Backups page.");
   // The Backups page draws each name as a link to that website's tab: its
-  // Backups tab, or for a website that needs a check its Settings tab.
+  // Backups page, or for a website that needs a check its Settings page.
   const screen = read("../BackupStorage.tsx");
   const fact = /function LastBackupsFact[^]*?\n}\n/.exec(screen)?.[0] ?? "";
   assert.ok(fact, "BackupStorage.tsx has LastBackupsFact");
@@ -137,7 +137,7 @@ test("a last backup that succeeded more than two days ago is not called fine, an
   assert.equal(status.tone, "warning");
   assert.equal(status.line, "1 not backed up for over 2 days, 1 succeeded");
   assert.deepEqual(status.old, [{ accountId: id("e"), domain: "old.example.com", days: 3 }]);
-  assert.equal(model.oldLine(status.old), "Not backed up for over 2 days: old.example.com (3 days). Back it up from its Backups tab.");
+  assert.equal(model.oldLine(status.old), "Not backed up for over 2 days: old.example.com (3 days). Back it up from its Backups page.");
   // 47 hours is a missed night at most: still fine.
   const recent = { ...ok("f", "recent.example.com"), finished_at: "2026-12-10T10:00:00Z" };
   assert.equal(statusOf(parsed({ websites: [recent] })).tone, "success");
@@ -155,7 +155,7 @@ test("a last backup that succeeded more than two days ago is not called fine, an
   assert.deepEqual(both.old.map((o) => o.domain), ["old.example.com"]);
   // At most three named, then how many more; nothing when none is old.
   const many = [4, 5, 6, 7].map((d, i) => ({ accountId: id(String(i)), domain: `${i}.example.com`, days: d }));
-  assert.equal(model.oldLine(many), "Not backed up for over 2 days: 0.example.com (4 days), 1.example.com (5 days), 2.example.com (6 days) and 1 more. Back each one up from its Backups tab.");
+  assert.equal(model.oldLine(many), "Not backed up for over 2 days: 0.example.com (4 days), 1.example.com (5 days), 2.example.com (6 days) and 1 more. Back each one up from its Backups page.");
   assert.equal(model.oldLine([]), "");
 });
 
@@ -182,7 +182,7 @@ test("the server's waits_first_nightly decides which websites with no backup wai
   // night will take is named, not left waiting.
   const stopped = statusOf(parsed({ websites: [made("7", "stopped.example.com", "2026-12-12T08:00:00Z", false), ok("a", "a.example.com")] }));
   assert.deepEqual([stopped.never, stopped.waiting, stopped.tone, stopped.line], [[{ accountId: id("7"), domain: "stopped.example.com" }], 0, "warning", "1 not backed up yet, 1 succeeded"]);
-  assert.equal(model.neverLine(stopped.never), "Not backed up yet: stopped.example.com. Back it up from its Backups tab.");
+  assert.equal(model.neverLine(stopped.never), "Not backed up yet: stopped.example.com. Back it up from its Backups page.");
   // Only waiting ones: nothing is wrong, and nothing is named.
   const onlyNew = statusOf(parsed({ websites: [after] }));
   assert.deepEqual([onlyNew.never, onlyNew.tone, onlyNew.line], [[], "neutral", "1 waiting for its first nightly backup"]);
@@ -286,22 +286,22 @@ test("the server's nightly flag decides which websites the page names for their 
 // suspended (liveSites in internal/sitebackups/manager.go). One that needs
 // a check (recovery_required) is skipped at night and Back up now refuses
 // it (backupReadySite in internal/api/backups.go), so "back it up" is not
-// its next step: the page names it on its own line, with its Settings tab,
+// its next step: the page names it on its own line, with its Settings page,
 // which says what the check needs, and no other line names it.
-test("a website that needs a check is named for that alone, with its Settings tab", () => {
+test("a website that needs a check is named for that alone, with its Settings page", () => {
   const old = (c, domain, state) => ({ ...ok(c, domain), state, nightly: state !== "recovery_required", finished_at: "2026-12-08T00:40:47Z" }); // 4 days before now
   const repair = old("1", "repair.example.com", "recovery_required");
   const paused = old("2", "paused.example.com", "suspended");
   const older = old("3", "older.example.com", "active");
   const status = statusOf(parsed({ websites: [repair, paused, older] }));
   assert.deepEqual(status.old.map((o) => o.domain), ["paused.example.com", "older.example.com"]);
-  assert.equal(model.oldLine(status.old), "Not backed up for over 2 days: paused.example.com (4 days), older.example.com (4 days). Back each one up from its Backups tab.");
+  assert.equal(model.oldLine(status.old), "Not backed up for over 2 days: paused.example.com (4 days), older.example.com (4 days). Back each one up from its Backups page.");
   assert.deepEqual(status.check, [{ accountId: id("1"), domain: "repair.example.com" }]);
   assert.equal(status.line, "2 not backed up for over 2 days, 1 waiting for a check");
   assert.equal(status.tone, "warning");
   const one = model.checkParts(status.check);
   assert.deepEqual([one.lead, one.names.map((n) => [n.accountId, n.domain, n.note]), one.more, one.tab], ["Waiting for a check: ", [[id("1"), "repair.example.com", ""]], "", "settings"]);
-  assert.equal(model.checkLine(status.check), "Waiting for a check: repair.example.com. Its hosting account needs a check, and until then the panel does not back it up. Its Settings tab says what to do.");
+  assert.equal(model.checkLine(status.check), "Waiting for a check: repair.example.com. Its hosting account needs a check, and until then the panel does not back it up. Its Settings page says what to do.");
   // Whatever its last backup: failed, never or recent, it is named here alone.
   const failedRepair = { ...failedBeta, account_id: id("4"), domain: "broken.example.com", state: "recovery_required", nightly: false };
   const neverRepair = { ...never, account_id: id("5"), domain: "blank.example.com", state: "recovery_required", nightly: false };
@@ -311,7 +311,7 @@ test("a website that needs a check is named for that alone, with its Settings ta
   assert.deepEqual(all.check.map((c) => c.domain), ["blank.example.com", "broken.example.com", "fine.example.com"]);
   assert.equal(all.line, "3 waiting for a check, 1 succeeded");
   assert.equal(all.tone, "warning");
-  assert.equal(model.checkLine(all.check), "Waiting for a check: blank.example.com, broken.example.com, fine.example.com. Their hosting accounts need a check, and until then the panel does not back them up. Each one's Settings tab says what to do.");
+  assert.equal(model.checkLine(all.check), "Waiting for a check: blank.example.com, broken.example.com, fine.example.com. Their hosting accounts need a check, and until then the panel does not back them up. Each one's Settings page says what to do.");
   assert.equal(model.checkLine([]), "");
   // A failure elsewhere still leads.
   assert.equal(statusOf(parsed({ websites: [failedBeta, repair] })).tone, "danger");
@@ -425,7 +425,7 @@ test("the words a person reads use the glossary's words", () => {
   assert.doesNotMatch(words, /\bsites?\b|restic|broker|account service|panel helper|snapshot|repositor/i);
 });
 
-// The first line of a website's Backups tab: what a person reads first.
+// The first line of a website's Backups page: what a person reads first.
 test("a website's state line: the last backup today, on another day, old, failed, or none", () => {
   const at = (hours) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
   const state = (last, snapshots = []) => model.websiteBackupState({ last_backup: last, snapshots, timezone: "" }, new Date());

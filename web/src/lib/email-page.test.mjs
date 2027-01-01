@@ -149,13 +149,13 @@ test("without --email the installer sets up no mail server and opens only web po
   assert.match(install, /if \[ "\$FIREWALL" = yes \]; then\n\s+step "[^"]*" step_firewall/);
 });
 
-test("the panel's own email is its alerts: only internal/outmail uses net/smtp", () => {
+test("the panel's own email is alerts, setup links and disk space: only internal/outmail uses net/smtp", () => {
   const root = new URL("../../../", import.meta.url);
   const goFiles = ["internal", "cmd"].flatMap((dir) => readdirSync(new URL(`${dir}/`, root), { recursive: true }).filter((f) => f.endsWith(".go")).map((f) => `${dir}/${f}`));
   assert.ok(goFiles.length > 100, "the Go files were read");
   for (const file of goFiles) if (!file.startsWith("internal/outmail/")) assert.ok(!repo(file).includes('"net/smtp"'), file);
   const senders = goFiles.filter((f) => !f.endsWith("_test.go") && !f.startsWith("internal/outmail/") && repo(f).includes("outmail.Message{"));
-  assert.deepEqual(senders.sort(), ["internal/alerts/email.go", "internal/api/outgoing_email.go"]);
+  assert.deepEqual(senders.sort(), ["internal/alerts/email.go", "internal/api/outgoing_email.go", "internal/spacemail/sender.go"]);
 });
 
 test("what each kind of move leaves out, and what a cPanel zone does with MX", () => {
@@ -191,14 +191,16 @@ test("what each kind of move leaves out, and what a cPanel zone does with MX", (
 
 // ---- Menu and search ------------------------------------------------------------------
 
-test("Email is in a customer's menu, named for the job; an admin reaches it from Settings and search", () => {
+test("Email is a page of each website's panel; its address without a website is open to all, in nobody's menu", () => {
   const page = pages.pageById("email");
   assert.equal(page.label, "Email");
   assert.equal(page.path, "/email");
   assert.ok(pages.customerPage(page));
-  assert.ok(pages.sidebarMenu("customer").main.some((p) => p.id === "email"));
-  // docs/ux-workflows.md plans Email in the customer's menu, not the admin's.
-  assert.ok(!pages.sidebarMenu("admin").main.some((p) => p.id === "email"));
+  // docs/ux-workflows.md: a website's email is in its own panel.
+  const own = pages.pageById("site-email");
+  assert.deepEqual([own.label, own.path], ["Email", "/websites/sites/$accountId/email"]);
+  for (const role of ["admin", "customer", "reseller"]) assert.ok(pages.opensFor(own, role), role);
+  for (const role of ["admin", "customer", "reseller"]) assert.ok(!pages.sidebarMenu(role).main.some((p) => p.id === "email"), role);
   assert.ok(pages.visiblePages("admin").some((p) => p.id === "email"), "open to an admin by its address and search");
   assert.match(read("../shell/views.tsx"), /\["email", "Where customers' email lives, and what this panel does for it"\]/);
   for (const route of page.needs) assert.ok(table[route] && table[route] !== "adminOnly", route);

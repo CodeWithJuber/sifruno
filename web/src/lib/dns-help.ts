@@ -1,7 +1,7 @@
 // The words of "Point a domain at this server": the DNS records a domain
 // needs, with this server's address when the panel knows it, and the short
 // email check that keeps a domain's mail arriving. Shown on a website's
-// Domains and SSL tab and at the end of New website
+// Domains and SSL page and at the end of New website
 // (components/dns-help.tsx). Pure, so node tests check every sentence and
 // every state without a browser (dns-help.test.mjs).
 //
@@ -122,7 +122,7 @@ export function addressProblem(address: Address, admin: boolean, hostName?: stri
     case "known": return address.pointTo.type === "A" ? undefined : ipv6Problem(admin, hostName);
     case "loading": return { why: "Reading this server's address…", next: "" };
     case "unread": return admin
-      ? { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL tab to see it there." }
+      ? { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL page to see it there." }
       : { why: "The panel could not read this server's address just now.", next: "Reload the page to try again." };
     case "unknown": return admin
       ? { why: "The panel was not given this server's public IPv4 address, so it cannot show the value to enter.", next: "Give the panel the address with the installer, on the server.", install: publicIpSetUp }
@@ -254,7 +254,7 @@ export interface RenewalNotice {
   cause: Words;
   next: Words;
   // Where the next step is taken: the check or the record on the Main
-  // domain's card below, the website's Settings tab, or its Files
+  // domain's card below, the website's Settings page, or its Files
   // tab for a customer who may open it. None where nothing on the panel
   // does it, or only the host can.
   go?: { label: string; to: "check" | "record" | "settings" | "files" };
@@ -395,12 +395,12 @@ export const certificatesOffOn = (sites: readonly { certificates_set_up?: boolea
 const notRunning = {
   suspended: {
     cause: "The website is suspended, and the panel renews certificates only for websites that are running.",
-    step: "resume the website on its Settings tab before then.", hostCan: "resume it",
+    step: "resume the website on its Settings page before then.", hostCan: "resume it",
     after: "Once it runs again, the panel tries to renew it by itself.",
   },
   "needs-check": {
     cause: "The hosting account needs a check, and until then the panel does not renew the website's certificate.",
-    step: "check the hosting account before then; the website's Settings tab says what it needs.", hostCan: "run that check",
+    step: "check the hosting account before then; the website's Settings page says what it needs.", hostCan: "run that check",
     after: "Once it is checked, the panel tries to renew it by itself.",
   },
 } as const;
@@ -419,7 +419,7 @@ export const renewalLogCommand = (domain: string) => `journalctl -u sifruno --si
 export const folderBack = "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html.";
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
-// canFiles: a customer's session may open the website's Files tab
+// canFiles: a customer's session may open the website's Files page
 // (siteTab("files").needs in site-page.ts), which then is its step for a
 // changed folder, with the host for the rest.
 export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address, admin, hostName, certificatesOff = false, folderChanged = false, state = "active", canFiles = false }: { domain: string; day: string; daysLeft: number; copied: boolean; canCheck: boolean; address: Address; admin: boolean; hostName?: string; certificatesOff?: boolean; folderChanged?: boolean; state?: string; canFiles?: boolean }): RenewalNotice {
@@ -443,7 +443,7 @@ export function renewalNotice({ domain, day, daysLeft, copied, canCheck, address
   if (folderChanged) {
     if (admin) {
       return { why: "folder-changed", title, when: tries, cause: ["The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate."],
-        next: ["Next step: fix the folder on the website's Settings tab."], go: { label: "Go to Settings", to: "settings" }, after: folderRetry };
+        next: ["Next step: fix the folder on the website's Settings page."], go: { label: "Go to Settings", to: "settings" }, after: folderRetry };
     }
     const contact = `contact ${hostLabel(hostName)} before then, and tell them the website's folder, public_html, was changed.`;
     return { why: "folder-changed", title, when: tries, cause: ["The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate."],

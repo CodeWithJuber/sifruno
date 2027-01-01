@@ -71,7 +71,7 @@ type WebsiteAtLimit struct {
 
 type websiteResourceUseOutput struct{ Body WebsiteResourceUse }
 
-const resourceUseMissing = "This panel does not measure CPU and memory use. Restart the Sifruno panel (sifruno.service), then reload the page."
+const resourceUseMissing = "This panel does not measure CPU and memory use. The website is not affected. Ask whoever runs this server to restart the Sifruno panel, then reload the page."
 
 func registerResourceUse(a huma.API, o Options) {
 	op := huma.Operation{OperationID: "get-website-resource-use", Method: http.MethodGet, Path: "/api/v1/websites/sites/{account_id}/resource-use", SkipValidateParams: true}

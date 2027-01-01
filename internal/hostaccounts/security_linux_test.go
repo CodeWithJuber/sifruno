@@ -61,8 +61,11 @@ func TestTurningFirewalldOnOpensAndChecksEveryZoneInUse(t *testing.T) {
 		"  ports: 8443/tcp", "  ports: 8443/tcp 2222/tcp"), "samba-client ssh\n  ports: ", "samba-client ssh\n  ports: 2222/tcp")
 	running := admits
 	active, stopStatus, startStatus := "inactive", 0, 0
+	defaultZone, defaultStatus := "public", 0
 	f := &fakeCommands{answer: func(line string) (string, int) {
 		switch line {
+		case "firewall-offline-cmd --get-default-zone":
+			return defaultZone + "\n", defaultStatus
 		case "firewall-offline-cmd --list-all-zones":
 			return saved, 0
 		case "firewall-cmd --list-all-zones":
@@ -136,6 +139,27 @@ func TestTurningFirewalldOnOpensAndChecksEveryZoneInUse(t *testing.T) {
 	saved = "FirewallD is not running\n"
 	f.calls = nil
 	if err = f.security().StartFirewall(context.Background(), open); !errors.As(err, &failed) || failed.Step != "open" || len(f.called("systemctl")) != 0 {
+		t.Fatalf("%v %v", err, f.calls)
+	}
+
+	// firewalld 1.3.4 on AlmaLinux 9.9, never started: its offline client
+	// marks no default zone. The one --get-default-zone names is opened.
+	saved = string(securitySample(t, "firewall-offline-list-all-zones-alma9.9.txt"))
+	running = strings.Replace(saved, "public\n", "public (default, active)\n", 1)
+	running = strings.Replace(running, "services: cockpit dhcpv6-client ssh\n  ports: \n", "services: cockpit dhcpv6-client http ssh\n  ports: 2222/tcp\n", 1)
+	f.calls = nil
+	if err = f.security().StartFirewall(context.Background(), open); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"firewall-offline-cmd --zone=public --add-service=http", "firewall-offline-cmd --zone=public --add-port=2222/tcp"}
+	if got := f.called("firewall-offline-cmd --zone="); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("opened:\n%s", strings.Join(got, "\n"))
+	}
+
+	// It cannot name the default zone: nothing is opened or started.
+	defaultStatus = 1
+	f.calls = nil
+	if err = f.security().StartFirewall(context.Background(), open); !errors.As(err, &failed) || failed.Step != "open" || len(f.called("systemctl")) != 0 || len(f.called("firewall-offline-cmd --zone=")) != 0 {
 		t.Fatalf("%v %v", err, f.calls)
 	}
 }

@@ -32,7 +32,7 @@ import (
 //     `set JAIL unbanip ADDRESS...` (up to maxUnbanBatch) and `reload`, for
 //     Sifruno's jails;
 //   - `firewall-cmd --list-all-zones` while it runs;
-//   - `firewall-offline-cmd --list-all-zones`, and `--zone=ZONE
+//   - `firewall-offline-cmd --get-default-zone` and `--list-all-zones`, and `--zone=ZONE
 //     --add-service` and `--add-port` for each zone in use, before it
 //     starts;
 //   - `dnf-3 --assumeyes --quiet install fail2ban-server fail2ban-firewalld`,
@@ -152,7 +152,7 @@ func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 		if status != 0 {
 			return host, ErrUnavailable
 		}
-		zones, err := firewallZones(out)
+		zones, err := firewallZones(out, "")
 		if err != nil {
 			return host, err
 		}
@@ -639,8 +639,15 @@ func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening)
 	// interface bound to no other, and a zone an interface or a source is
 	// bound to takes its own. Opening the default zone only would leave SSH
 	// shut on an interface in another zone.
-	out, status := l.run(updateCommand(ctx, firewallOfflineCmd, "--list-all-zones"))
-	saved, err := firewallZones(out)
+	// firewalld 1.3's offline client does not mark the default zone in its
+	// list, so it is asked for by name.
+	out, status := l.run(updateCommand(ctx, firewallOfflineCmd, "--get-default-zone"))
+	if status != 0 {
+		return securityFailed("open", out, "firewall-offline-cmd could not name firewalld's default zone.")
+	}
+	defaultZone := strings.TrimSpace(string(out))
+	out, status = l.run(updateCommand(ctx, firewallOfflineCmd, "--list-all-zones"))
+	saved, err := firewallZones(out, defaultZone)
 	if status != 0 || err != nil {
 		return securityFailed("open", out, "firewall-offline-cmd could not list firewalld's zones.")
 	}
@@ -677,7 +684,7 @@ func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening)
 	// Each zone in use now, as firewalld runs it: NetworkManager may have
 	// put an interface in a zone the saved settings do not name.
 	out, status = l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
-	running, err := firewallZones(out)
+	running, err := firewallZones(out, "")
 	var shut []string
 	for _, z := range running {
 		if z.inUse() && !sshAdmitted(open.ssh, z.services, z.ports) {

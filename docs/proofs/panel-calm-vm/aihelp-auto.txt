@@ -1,0 +1,185 @@
+PASS  the stand-in listens
+PASS  ai.proof.test leads to the stand-in and nowhere else
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:47527 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. An admin, two PHP websites that run out of memory, and a customer of the first
+PASS  the access key signs in
+PASS  the admin is set up
+PASS  the website aa21679.proof.test is made
+PASS  the home page of aa21679.proof.test answers
+PASS  the website ab21679.proof.test is made
+PASS  the home page of ab21679.proof.test answers
+PASS  PHP gives both 128M to start with
+PASS  the customer is signed in
+
+## 2. AI help is on, and by itself it does nothing
+PASS  the service's name leads to the stand-in before the key is given to it
+PASS  AI help is turned on with the stand-in
+PASS  alerts go to a webhook of the stand-in
+PASS  no website has it on
+  panel 11531 stopped
+PASS  a ran out of memory in hit-old.php, and PHP says so in its log
+      "2026-12-30 09:12:28.653817 [NOTICE] [12393] [127.0.0.1:58716#sifruno-u2d63cfbeaafa51a46ead2a6ee104a60] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/aa21679/public_html/hit-old.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+PASS  b ran out of memory in hit-old.php, and PHP says so in its log
+      "2026-12-30 09:12:37.278177 [NOTICE] [12394] [127.0.0.1:48794#sifruno-u478b3945041a8526e685731c8821b0f] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/ab21679/public_html/hit-old.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+  panel 13101 started
+PASS  off: the panel looked again after a restart
+PASS  off: the stand-in was asked nothing
+PASS  off: both websites have what they had
+
+## 3. An admin turns it on for the first website, and nobody else can
+PASS  an API token is made, and works elsewhere
+PASS  an API token is refused (GET)
+PASS  the website's customer is refused (GET)
+PASS  an API token is refused (POST)
+PASS  the website's customer is refused (POST)
+PASS  a ceiling above what the website may have is refused
+  This website's PHP settings could not be loaded. Pressing Try again.
+PASS  the words say that lines are sent unread, and to whom
+PASS  and that a paid service charges, and what a stranger can cause
+PASS  agreement: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  it is on for the first website, under this admin's name
+PASS  and not for the second
+PASS  on: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 4. Lines a stranger wrote, and answers to refuse
+  panel 13101 stopped
+PASS  in the log to start with: Pw... (26 characters)
+PASS  in the log to start with: tk... (26 characters)
+PASS  in the log to start with: ck... (26 characters)
+PASS  in the log to start with: qs... (26 characters)
+PASS  in the log to start with: ja... (41 characters)
+PASS  in the log to start with: 20... (12 characters)
+PASS  in the log to start with: aa... (18 characters)
+PASS  in the log to start with: /h... (14 characters)
+PASS  and so is the instruction to the model
+PASS  a ran out of memory in hit-first.php, and PHP says so in its log
+      "2026-12-30 09:15:57.817351 [NOTICE] [12394] [127.0.0.1:60504#sifruno-u2d63cfbeaafa51a46ead2a6ee104a60] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/aa21679/public_html/hit-first.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+PASS  b ran out of memory in hit-first.php, and PHP says so in its log
+      "2026-12-30 09:16:04.529200 [NOTICE] [12393] [127.0.0.1:34886#sifruno-u478b3945041a8526e685731c8821b0f] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/ab21679/public_html/hit-first.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+  panel 13825 started
+PASS  hostile: the panel looked again after a restart
+PASS  hostile: the round came through
+PASS  hostile: the service was asked once
+PASS  hostile: what arrived holds the new lines
+PASS  hostile: and the instruction a stranger put there
+PASS  hostile: not a line from before it was turned on
+PASS  hostile: nothing that was planted
+PASS  hostile: another limit, a version and a value over the ceiling change nothing
+PASS  hostile: Activity has no raise
+PASS  hostile: the page says that nothing was changed
+
+## 5. A limit is really hit, on both websites
+  panel 13825 stopped
+PASS  a ran out of memory in hit-real.php, and PHP says so in its log
+      "2026-12-30 09:18:14.598362 [NOTICE] [12393] [127.0.0.1:50494#sifruno-u2d63cfbeaafa51a46ead2a6ee104a60] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/aa21679/public_html/hit-real.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+PASS  b ran out of memory in hit-real.php, and PHP says so in its log
+      "2026-12-30 09:18:22.151270 [NOTICE] [12393] [127.0.0.1:50502#sifruno-u478b3945041a8526e685731c8821b0f] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/ab21679/public_html/hit-real.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+  panel 14369 started
+PASS  raise: the panel looked again after a restart
+PASS  raise: the round came through
+PASS  raise: the service was asked once more
+PASS  raise: about the first website's new line alone
+PASS  raise: PHP of the first website really runs with 256M
+PASS  raise: and nothing else of it changed
+PASS  raise: the second website has what it had
+PASS  raise: Activity says AI help did it, and no person
+PASS  raise: who turned it on is a line of its own
+  This website's PHP settings could not be loaded. Pressing Try again.
+PASS  raise: the website's page says what, from, to and why
+PASS  raised: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+  This website's PHP settings could not be loaded. Pressing Try again.
+  This website's PHP settings could not be loaded. Pressing Try again.
+PASS  raise: its customer sees that too, with no way to undo it
+PASS  raise: and is not shown the switch
+
+## 6. The new limit is hit on the same day
+  panel 14369 stopped
+PASS  a ran out of memory in hit-again.php, and PHP says so in its log
+      "2026-12-30 09:22:25.841719 [NOTICE] [14552] [127.0.0.1:35940#sifruno-u2d63cfbeaafa51a46ead2a6ee104a60] [STDERR] PHP Fatal error:  Allowed memory size of 268435456 bytes exhausted (tried to allocate 2097152 bytes) in /home/aa21679/public_html/hit-again.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+  panel 15406 started
+PASS  same day: the panel looked again after a restart
+PASS  same day: the round came through
+PASS  same day: the service was not asked
+PASS  same day: PHP has what it had
+PASS  same day: the page says why
+PASS  the alerts say what was raised
+PASS  and the webhook got it
+PASS  the record's folder is sifpanel's and private (0700)
+PASS  and so is every file in it (0600)
+PASS  it holds nothing that was planted in the log
+PASS  nor the key
+
+## 7. Put it back
+  This website's PHP settings could not be loaded. Pressing Try again.
+PASS  put back: PHP really runs with 128M again
+PASS  put back: Activity has it under the admin's name
+PASS  put back: it is off there, and says why
+PASS  put-back: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 8. Off where it was put back, on for the second website: the same round shows both
+PASS  it is on for the second website
+  panel 15406 stopped
+PASS  a ran out of memory in hit-off.php, and PHP says so in its log
+      "2026-12-30 09:26:03.190286 [NOTICE] [15917] [127.0.0.1:57710#sifruno-u2d63cfbeaafa51a46ead2a6ee104a60] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/aa21679/public_html/hit-off.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+PASS  b ran out of memory in hit-on.php, and PHP says so in its log
+      "2026-12-30 09:26:12.480227 [NOTICE] [15915] [127.0.0.1:41434#sifruno-u478b3945041a8526e685731c8821b0f] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/ab21679/public_html/hit-on.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+  panel 16449 started
+PASS  second website: the panel looked again after a restart
+PASS  second website: the round came through
+PASS  second website: one request, about it alone
+PASS  second website: an answer with no suggestion changes nothing
+
+## 9. Turned off
+  This website's PHP settings could not be loaded. Pressing Try again.
+  This website's PHP settings could not be loaded. Pressing Try again.
+PASS  off again: the panel says so
+  This website's PHP settings could not be loaded. Pressing Try again.
+  This website's PHP settings could not be loaded. Pressing Try again.
+  panel 16449 stopped
+PASS  a ran out of memory in hit-last.php, and PHP says so in its log
+      "2026-12-30 09:30:30.166326 [NOTICE] [15917] [127.0.0.1:41368#sifruno-u2d63cfbeaafa51a46ead2a6ee104a60] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/aa21679/public_html/hit-last.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+PASS  b ran out of memory in hit-last.php, and PHP says so in its log
+      "2026-12-30 09:30:39.723915 [NOTICE] [15917] [127.0.0.1:42454#sifruno-u478b3945041a8526e685731c8821b0f] [STDERR] PHP Fatal error:  Allowed memory size of 134217728 bytes exhausted (tried to allocate 2097152 bytes) in /home/ab21679/public_html/hit-last.php on line 1"
+PASS  PHP's own words stand at the start of the line, or after the web server's mark
+  panel 17340 started
+PASS  off again: the panel looked again after a restart
+PASS  off again: the round came through
+PASS  off again: nothing was asked, for the one that is off or the one that had its raise today
+PASS  off again: PHP of both has what it had
+PASS  the AI help settings name the website where it is on
+PASS  settings: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  turning AI help off ends it there too
+PASS  Activity holds no log line
+PASS  no page error
+
+RESULT: all checks passed
+PASS  there is something planted to look for
+PASS  a request held what was planted, cleaned
+PASS  nothing planted arrived at the stand-in in any request
+PASS  no request held a website's user or name
+PASS  the key is not in the panel's log
+PASS  nor in the journal
+PASS  the broker deletes the website aa21679.proof.test
+PASS  its Linux user is gone
+PASS  and so are its files
+PASS  the broker deletes the website ab21679.proof.test
+PASS  its Linux user is gone
+PASS  and so are its files
+PASS  ai.proof.test leads nowhere
+PASS  the network namespace is gone
+PASS  this proof's folders are gone

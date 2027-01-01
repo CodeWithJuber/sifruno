@@ -36,8 +36,9 @@ const (
 	// MaxGitPulls bounds the pull requests one answer names.
 	MaxGitPulls = 200
 	// MaxGitBranches bounds the branches of one pull request that an answer
-	// names.
-	MaxGitBranches = 20
+	// names, so that the largest list fits MaxAnswerLine in any spelling
+	// (hostaccounts, TestTheLargestListOfPullRequestsFits).
+	MaxGitBranches = 16
 	// MaxGitPackBytes bounds what a pack fetches, and the files of one pack before they are packed. The
 	// archive is at most MaxUploadBytes, which is how it reaches the preview.
 	MaxGitPackBytes = 512 << 20

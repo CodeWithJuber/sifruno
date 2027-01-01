@@ -157,9 +157,9 @@ func (c *client) PackGit(ctx context.Context, id, branch, actor string) (GitStat
 }
 
 // maxGitAnswer holds a status and a deploy's twenty names, each of up to
-// 2 KiB that JSON can write six times as long, or the
-// pull requests of a repository.
-const maxGitAnswer = 512 << 10
+// 2 KiB that JSON can write six times as long, or the pull requests of a
+// repository with their branches, which are the longest: almost all of it.
+const maxGitAnswer = sitefiles.MaxAnswerLine
 
 func (c *client) gitCall(ctx context.Context, id, actor string, req sitefiles.Request) (GitStatus, error) {
 	var raw json.RawMessage

@@ -2432,7 +2432,7 @@ and reads nothing that a repository holds. Proof on the dev VM:
   asks the Git server for its branches and its pull requests
   (`git ls-remote`: `refs/heads/*`, `refs/pull/N/head` and
   `refs/merge-requests/N/head`) and answers with the pull requests whose commit
-  is the newest of a branch there, at most 200, each with up to 20 branches at
+  is the newest of a branch there, at most 200, each with up to 16 branches at
   that commit. A fork's commit is on no such branch. The website's own branch,
   and one at the same commit, are left out. A list without the website's own
   branch is refused (`git_own_branch`), and so is one over 40 MiB

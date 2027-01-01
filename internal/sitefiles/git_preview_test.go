@@ -74,7 +74,7 @@ func TestGitPullsBoundsTheBranchesOfACommit(t *testing.T) {
 	}
 	found, _ := gitPulls(refs(said...), "main")
 	got := found.Open
-	if len(got) != 1 || got[0].Branch != "b11" || len(got[0].Also) != MaxGitBranches-1 || got[0].Also[0] != "b12" || got[0].Also[MaxGitBranches-2] != "b30" {
+	if len(got) != 1 || got[0].Branch != "b11" || len(got[0].Also) != MaxGitBranches-1 || got[0].Also[0] != "b12" || got[0].Also[MaxGitBranches-2] != fmt.Sprintf("b%d", 10+MaxGitBranches) {
 		t.Fatalf("got %+v", got)
 	}
 }

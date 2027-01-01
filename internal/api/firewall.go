@@ -62,6 +62,7 @@ type SiteFirewallReport struct {
 	Offered       bool   `json:"offered" doc:"The server was set up with the firewall."`
 	ServerEnabled bool   `json:"server_enabled" doc:"The firewall is on for the server. While it is off, this website's setting is kept for when it is on."`
 	ServerMode    string `json:"server_mode" enum:"detect,block"`
+	ServerReady   bool   `json:"server_ready" doc:"The firewall's module and rule set are on the server. While the firewall is on and they are not, it checks no request."`
 	Off           bool   `json:"off" doc:"The firewall is off for this website."`
 	RulesOff      []int  `json:"rules_off" doc:"Rules of the rule set left out for this website, by ID."`
 	WordPress     bool   `json:"wordpress" doc:"The rule set's WordPress exclusions are on for this website, so WordPress's own admin and editor are not refused. On by default for a WordPress website."`
@@ -83,25 +84,26 @@ type FirewallEventReport struct {
 	Website   string              `json:"website,omitempty" doc:"That website's main domain."`
 	Host      string              `json:"host" doc:"The host name the visitor asked for."`
 	Address   string              `json:"address" doc:"The visitor's address."`
-	Method    string              `json:"method"`
-	Path      string              `json:"path" doc:"The address on the website, query included, cut short."`
-	Status    int                 `json:"status"`
-	Blocked   bool                `json:"blocked" doc:"Refused. False in Detect only, where the request went on."`
-	RuleID    int                 `json:"rule_id" doc:"The rule that matched first, not counting the rule set's score rules."`
-	Message   string              `json:"message" doc:"That rule's message, in the rule set's words."`
-	Rules     []FirewallRuleMatch `json:"rules" doc:"Every rule it matched."`
+	Method    string              `json:"method" doc:"Empty where the log does not have it."`
+	Path      string              `json:"path" doc:"The address on the website, query included, cut short; the value of a query argument whose name says it holds a secret is [hidden]. Empty where the log does not have it."`
+	Status    int                 `json:"status" doc:"0 where the log does not have it."`
+	Blocked   bool                `json:"blocked" doc:"Refused. False where the request went on: in Detect only, or under the rule set's score limit."`
+	RuleID    int                 `json:"rule_id" doc:"The rule that matched first, not counting the rule set's score rules. 0 with summary."`
+	Message   string              `json:"message" doc:"That rule's message, in the rule set's words. Empty with summary."`
+	Rules     []FirewallRuleMatch `json:"rules" doc:"Every rule it matched. Empty with summary."`
+	Summary   bool                `json:"summary,omitempty" doc:"The log kept no rule's message for this request: it matched so many rules that their messages could fill the log."`
 	ID        string              `json:"id" doc:"The firewall's own ID of the request."`
 }
 
 type FirewallRuleMatch struct {
 	ID      int    `json:"id"`
 	Message string `json:"message"`
-	Matched string `json:"matched,omitempty" doc:"The part of the request it matched, cut short."`
+	Matched string `json:"matched,omitempty" doc:"The part of the request it matched, cut short. The value of a cookie, of the Cookie, Authorization and Proxy-Authorization headers, and of an argument or header whose name says it holds a secret is [hidden]; the variable's name stays."`
 }
 
 type FirewallEventsReport struct {
-	Items []FirewallEventReport `json:"items" doc:"Newest first, at most 100."`
-	More  bool                  `json:"more" doc:"Older matched requests are in the log."`
+	Items []FirewallEventReport `json:"items" doc:"The recent matched requests the Panel helper keeps, newest first: at most 100 for the server, 50 for one website."`
+	More  bool                  `json:"more" doc:"Older matched requests are in the firewall's log on the server, or some could not be read."`
 }
 
 type firewallOutput struct{ Body FirewallReport }
@@ -173,7 +175,7 @@ func firewallScoreRule(id int) bool {
 func firewallEventsReport(e hostaccounts.FirewallEvents, hosts map[string]Website) FirewallEventsReport {
 	out := FirewallEventsReport{Items: []FirewallEventReport{}, More: e.More}
 	for _, v := range e.Items {
-		item := FirewallEventReport{At: v.At, Host: v.Host, Address: v.Address, Method: v.Method, Path: v.URI, Status: v.Status, Blocked: !v.Detected, ID: v.ID, Rules: []FirewallRuleMatch{}}
+		item := FirewallEventReport{At: v.At, Host: v.Host, Address: v.Address, Method: v.Method, Path: v.URI, Status: v.Status, Blocked: !v.Detected, Summary: v.Summary, ID: v.ID, Rules: []FirewallRuleMatch{}}
 		if site, ok := hosts[v.Host]; ok {
 			item.AccountID, item.Website = site.AccountID, site.Domain
 		}
@@ -275,7 +277,7 @@ func registerFirewall(a huma.API, o Options) {
 		if err != nil {
 			return nil, firewallError(err)
 		}
-		return &siteFirewallOutput{Body: SiteFirewallReport{Offered: server.Offered, ServerEnabled: server.Enabled, ServerMode: server.Mode, Off: f.Off, RulesOff: slices.Clone(f.RulesOff), WordPress: f.WordPress, Revision: f.Revision}}, nil
+		return &siteFirewallOutput{Body: SiteFirewallReport{Offered: server.Offered, ServerEnabled: server.Enabled, ServerMode: server.Mode, ServerReady: server.Ready, Off: f.Off, RulesOff: slices.Clone(f.RulesOff), WordPress: f.WordPress, Revision: f.Revision}}, nil
 	}
 	huma.Register(a, huma.Operation{OperationID: "get-website-firewall", Method: http.MethodGet, Path: siteFirewallRoute, SkipValidateParams: true,
 		Summary: "The web application firewall's setting for one website"},
@@ -333,7 +335,7 @@ func registerFirewall(a huma.API, o Options) {
 			return siteReport(ctx, service, f)
 		})
 	huma.Register(a, huma.Operation{OperationID: "get-website-firewall-events", Method: http.MethodGet, Path: siteFirewallRoute + "/events", SkipValidateParams: true,
-		Summary: "The requests the web application firewall last matched on one website", Description: "At most the last 100, newest first: those whose host name is one of the website's domains."},
+		Summary: "The requests the web application firewall last matched on one website", Description: "At most the last 50, newest first: those whose host name was one of the website's domains when the Panel helper read them."},
 		func(ctx context.Context, in *websiteInput) (*firewallEventsOutput, error) {
 			service, site, err := target(ctx, in.AccountID)
 			if err != nil {

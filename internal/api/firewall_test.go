@@ -136,6 +136,16 @@ func TestFirewallWebsiteSettingFromThePanel(t *testing.T) {
 	if got.Off || got.Revision != 1 || got.RulesOff == nil || got.ServerEnabled {
 		t.Fatalf("%+v", got)
 	}
+	// On, with its files gone: the website's page can say so.
+	b.mu.Lock()
+	b.server.Enabled, b.server.Ready = true, false
+	b.mu.Unlock()
+	if got := decodeAs[SiteFirewallReport](t, websiteRequest(f.handler, "GET", sitePath(site, "firewall"), nil, cookie, "")); !got.ServerEnabled || got.ServerReady {
+		t.Fatalf("not ready: %+v", got)
+	}
+	b.mu.Lock()
+	b.server.Enabled, b.server.Ready = false, true
+	b.mu.Unlock()
 	got = decodeAs[SiteFirewallReport](t, websiteRequest(f.handler, "POST", sitePath(site, "firewall"), map[string]any{"off": false, "rules_off": []int{942100, 920420}, "wordpress": true, "expected_revision": 1}, cookie, csrf))
 	if !slices.Equal(got.RulesOff, []int{920420, 942100}) || !got.WordPress || got.Revision != 2 {
 		t.Fatalf("%+v", got)
@@ -170,9 +180,10 @@ func TestFirewallEventsNameTheWebsite(t *testing.T) {
 		{At: at, Host: "www." + site.Domain, Address: "198.51.100.7", Method: "POST", URI: "/wp-login.php", Status: 403, ID: "1.2",
 			Rules: []hostaccounts.FirewallRule{{ID: 949110, Message: "Inbound Anomaly Score Exceeded (Total Score: 5)"}, {ID: 942100, Message: "SQL Injection Attack Detected via libinjection", Data: "Matched Data: s&sos"}}},
 		{At: at, Host: "elsewhere.test", Address: "198.51.100.8", Method: "GET", URI: "/", Status: 200, Detected: true, ID: "1.3", Rules: []hostaccounts.FirewallRule{{ID: 930100, Message: "Path Traversal Attack (/../ or /.../)"}}},
+		{At: at, Host: site.Domain, Address: "198.51.100.9", Detected: true, ID: "1.4", Rules: []hostaccounts.FirewallRule{}, Summary: true},
 	}}
 	got := decodeAs[FirewallEventsReport](t, websiteRequest(f.handler, "GET", firewallEventsPath, nil, cookie, ""))
-	if len(got.Items) != 2 {
+	if len(got.Items) != 3 {
 		t.Fatalf("%+v", got)
 	}
 	first := got.Items[0]
@@ -181,6 +192,10 @@ func TestFirewallEventsNameTheWebsite(t *testing.T) {
 	}
 	if second := got.Items[1]; second.Website != "" || second.Blocked || second.RuleID != 930100 {
 		t.Fatalf("second %+v", second)
+	}
+	// Too many matches: no rule, no status, said so.
+	if third := got.Items[2]; !third.Summary || third.RuleID != 0 || third.Status != 0 || len(third.Rules) != 0 || third.Website != site.Domain {
+		t.Fatalf("third %+v", third)
 	}
 }
 

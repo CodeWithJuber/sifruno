@@ -291,6 +291,15 @@ func websiteAction(path string) string {
 	return ""
 }
 
+// websiteAnswer is the answer to a read of one website, and to a change of
+// it. The admin's note is read here, last: a change can take a while, and an
+// admin may have written the note meanwhile.
+func websiteAnswer(ctx context.Context, o Options, site Website, quotaMiB int, redirects []WebsiteRedirect) *websiteOutput {
+	one := []Website{site}
+	addNotes(ctx, o, one)
+	return &websiteOutput{Body: websiteDetail(one[0], quotaMiB, redirects, websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
+}
+
 // websiteDetail is a site with the PHP versions installed here and those
 // this server can install.
 func websiteDetail(site Website, quotaMiB int, redirects []WebsiteRedirect, access *WebsiteAccessRules, pointTo *WebsitePointTo) WebsiteDetail {
@@ -352,7 +361,7 @@ func registerWebsites(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/" + action, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
 	detail := func(ctx context.Context, site Website, quotaMiB int) *websiteOutput {
-		return &websiteOutput{Body: websiteDetail(site, quotaMiB, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
+		return websiteAnswer(ctx, o, site, quotaMiB, websiteRedirects(ctx, o, site))
 	}
 	huma.Register(a, op("list-websites", "/api/v1/websites/sites"), func(ctx context.Context, _ *struct{}) (*websiteListOutput, error) {
 		p, admitted := requestPrincipal(ctx)
@@ -777,19 +786,10 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 	return sites, nil
 }
 
-// findWebsite is the list's entry for one account, with the broker's account
-// behind it: 404 for an account that is not a listed website.
+// findWebsite is the list's entry for one account without its note
+// (websiteAnswer adds that), with the broker's account behind it: 404 for an
+// account that is not a listed website.
 func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccounts.Account, error) {
-	site, account, err := lookUpWebsite(ctx, o, id)
-	if err == nil {
-		one := []Website{site}
-		addNotes(ctx, o, one)
-		site = one[0]
-	}
-	return site, account, err
-}
-
-func lookUpWebsite(ctx context.Context, o Options, id string) (Website, hostaccounts.Account, error) {
 	if !websiteAccountID.MatchString(id) {
 		return Website{}, hostaccounts.Account{}, huma.Error404NotFound(websiteNotFound)
 	}

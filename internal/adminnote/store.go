@@ -90,6 +90,10 @@ func Clean(text string) (string, error) {
 		return "", &TextError{"The note is not valid text. Nothing changed."}
 	}
 	text = strings.TrimSpace(lineBreaks.Replace(text))
+	// Only letters nobody can see, such as a zero-width space, is no note.
+	if !strings.ContainsFunc(text, func(r rune) bool { return !unicode.IsSpace(r) && !unicode.Is(unicode.Cf, r) }) {
+		return "", nil
+	}
 	if strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
 		return "", &TextError{"The note has a hidden control character. Write it again without it. Nothing changed."}
 	}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"sifruno/internal/adminnote"
+	"sifruno/internal/hostaccounts"
 )
 
 // noteFixture is the panel with one website (example.com), a record of
@@ -241,6 +243,41 @@ func TestResellersHaveNoNotes(t *testing.T) {
 }
 
 // A deleted website's note goes with it.
+// slowBroker writes the website's note while the broker changes the website.
+type slowBroker struct {
+	*sitesBroker
+	during func()
+}
+
+func (b slowBroker) SetState(ctx context.Context, id string, in hostaccounts.StateInput, actor string) (hostaccounts.Account, error) {
+	b.during()
+	return b.sitesBroker.SetState(ctx, id, in, actor)
+}
+
+// A change can take a while, and its answer becomes the row on the screen: a
+// note written or removed meanwhile is the one it carries.
+func TestAChangeAnswersWithTheNoteAsItIsNow(t *testing.T) {
+	a, store := noteFixture(t)
+	revision, text := uint64(0), ""
+	a.options.Accounts = slowBroker{a.options.Accounts.(*sitesBroker), func() {
+		note, _, err := store.Set(a.site.AccountID, text, "", revision, time.Now())
+		if err != nil {
+			t.Error(err)
+		}
+		revision = note.Revision
+	}}
+	a.handler = New(a.options)
+	cookie, csrf := websiteSignIn(t, a.siteFixture)
+	site := a.site.Revision
+	for _, step := range []struct{ state, note string }{{"suspended", "Pays by card"}, {"active", "Pays by bank"}, {"suspended", ""}} {
+		text = step.note
+		got := decodeDetail(t, websiteRequest(a.handler, "POST", sitePath(a.site, "state"), map[string]any{"state": step.state, "expected_revision": site}, cookie, csrf))
+		if site = got.Revision; (got.Note == nil) != (step.note == "") || got.Note != nil && got.Note.Text != step.note {
+			t.Fatalf("%+v: %+v", step, got.Note)
+		}
+	}
+}
+
 func TestDeleteRemovesTheNote(t *testing.T) {
 	a, store := noteFixture(t)
 	cookie, csrf := websiteSignIn(t, a.siteFixture)

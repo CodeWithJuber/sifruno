@@ -419,7 +419,7 @@ func setWebsitePlan(ctx context.Context, o Options, in *websitePlanInput) (*webs
 	defer cancel()
 	finish := func(a hostaccounts.Account, quota int) *websiteOutput {
 		site.Revision, site.Limits, site.Plan = a.Revision, websiteLimits(a.Limits), websitePlanOf(ctx, saved.Plans, a)
-		return &websiteOutput{Body: websiteDetail(site, quota, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
+		return websiteAnswer(ctx, o, site, quota, websiteRedirects(ctx, o, site))
 	}
 	if in.Body.Plan == "" {
 		if _, on := plans.Named(saved.Plans, account.Plan); !on {

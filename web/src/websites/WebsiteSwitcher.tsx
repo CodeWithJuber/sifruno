@@ -3,7 +3,7 @@ import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Popover } from "@base-ui/react/popover";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronsUpDown, Search } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { tabRoute } from "@/lib/site-page";
 import type { SiteTabId } from "@/lib/site-page";
 import { listWebsites } from "@/lib/websites-api";
@@ -17,7 +17,8 @@ import { Disclosure } from "@/components/disclosure";
 import { RetryButton } from "@/components/retry-button";
 import { useRetry } from "@/hooks/use-retry";
 
-// "Switch website" beside a website's name: the viewer's other websites,
+// The website's name at the top of its panel's menu. Pressed, it lists the
+// viewer's other websites,
 // filtered by domain as it types; choosing one opens the same tab of that
 // website (its Overview when it has no such tab). The list is the Websites
 // list's own read (GET /api/v1/websites/sites), which answers a customer,
@@ -80,7 +81,9 @@ function useSwitchList(open: boolean) {
   return { allowed, list, problem, retry };
 }
 
-export function WebsiteSwitcher({ accountId, tab, siteActions }: { accountId: string; tab: SiteTabId; siteActions: boolean }) {
+// domain: undefined until the website is read. With no other website to go to
+// the name is plain text.
+export function WebsiteSwitcher({ accountId, domain, tab, siteActions }: { accountId: string; domain?: string; tab: SiteTabId; siteActions: boolean }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const { allowed, list, problem, retry } = useSwitchList(open);
@@ -91,7 +94,9 @@ export function WebsiteSwitcher({ accountId, tab, siteActions }: { accountId: st
   const sites = list.kind === "read" ? list.sites : undefined;
   const choices = useMemo(() => sites ? switchChoices(sites, accountId, open ? query : "") : undefined, [sites, accountId, query, open]);
 
-  if (!allowed || !showSwitcher(list, accountId)) return null;
+  const name = domain ? <bdi translate="no" className="min-w-0 truncate" title={domain} data-testid="menu-website">{domain}</bdi>
+    : <><span className="sr-only">Reading the website…</span><Skeleton className="h-4 w-32" /></>;
+  if (!allowed || !showSwitcher(list, accountId)) return <div className="flex min-h-10 min-w-0 flex-1 items-center px-2 text-sm font-medium text-sidebar-foreground">{name}</div>;
 
   const choose = (row: SwitchRow) => {
     const state = sites?.find((site) => site.account_id === row.account_id)?.state ?? "active";
@@ -105,8 +110,9 @@ export function WebsiteSwitcher({ accountId, tab, siteActions }: { accountId: st
   };
 
   return <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) { chose.current = false; setQuery(""); } }}>
-    <Popover.Trigger className={buttonVariants({ variant: "outline", size: "sm", className: "shrink-0" })} data-testid="website-switcher">
-      Switch website<ChevronsUpDown data-icon="inline-end" aria-hidden="true" />
+    <Popover.Trigger data-testid="website-switcher"
+      className="flex min-h-10 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-sidebar-border bg-transparent px-2 text-start text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-popup-open:bg-sidebar-accent pointer-coarse:min-h-11">
+      {name}<span className="sr-only">, switch website</span><ChevronsUpDown className="size-4 text-sidebar-muted-foreground" aria-hidden="true" />
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Positioner className="isolate z-50 outline-none" side="bottom" align="start" sideOffset={6} collisionPadding={8}>

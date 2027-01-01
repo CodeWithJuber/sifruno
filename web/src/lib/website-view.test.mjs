@@ -74,9 +74,10 @@ test("the certificate light: no certificate, and none coming while certificates 
   const list = read("../WebsitesPage.tsx");
   assert.match(list, /const certificatesOff = certificatesOffOn\(sites\);/);
   assert.match(list, /const https = certificateFact\(site\.https, now, certificatesOff\);/);
-  assert.match(list, /<HttpsCell fact=\{https\} \/>/);
-  // The list says "On" only for a certificate that is fine; any other light in its own words.
-  assert.match(list, /if \(fact\.tone !== "ok"\) return <StatusLight fact=\{fact\} \/>;/);
+  assert.match(list, /<HttpsLine fact=\{https\} on=\{site\.https\.on\} \/>/);
+  // The list shows the light only when something is wrong, in its own words; a certificate that is fine is said to a screen reader.
+  assert.match(list, /className=\{fact\.tone === "ok" \? "sr-only" : undefined\}/);
+  assert.match(list, /: <StatusLight fact=\{fact\} \/>\}/);
   const domains = read("../SiteDomains.tsx");
   assert.equal(domains.match(/certificateFact\(site\.https, new Date\(\), certificatesNotSetUp\(site\)\)/g)?.length, 2, "the Main domain card and Certificate for …");
   assert.doesNotMatch(domains, /No certificate yet/);
@@ -173,9 +174,9 @@ test("the header shows state, certificate and backup, or only the state of a par
   assert.deepEqual(view.headerFacts({ state: "partly_deleted", https: { on: false } }, undefined, false, now).map((fact) => fact.id), ["state"]);
 });
 
-test("every section is a tab, and a customer's login has a Settings tab to read its PHP settings", () => {
+test("every section is a tab, and a customer's login has a Settings page to read its PHP settings", () => {
   const ids = (tabs) => tabs.map((tab) => tab.id);
-  const all = ["overview", "domains", "files", "databases", "backups", "cron", "logs", "settings"];
+  const all = ["overview", "files", "databases", "domains", "email", "backups", "cron", "logs", "settings"];
   assert.deepEqual(ids(view.websiteSections("active", true)), all);
   // An admin in its own view has Terminal too, on a website that still runs.
   assert.deepEqual(ids(view.websiteSections("active", true, undefined, true, true)), [...all.slice(0, -1), "terminal", "settings"]);
@@ -184,7 +185,7 @@ test("every section is a tab, and a customer's login has a Settings tab to read 
   // A customer's login: no Settings actions, and it may read the PHP settings.
   assert.deepEqual(ids(view.websiteSections("active", false, undefined, true)), all);
   assert.deepEqual(ids(view.websiteSections("suspended", false, "overview", true)), all, "a suspended website's PHP settings are read there too");
-  // A login that may do neither (a session without the PHP settings route) has no Settings tab,
+  // A login that may do neither (a session without the PHP settings route) has no Settings page,
   // unless its address is the page being shown.
   assert.deepEqual(ids(view.websiteSections("active", false)), all.slice(0, -1));
   assert.deepEqual(ids(view.websiteSections("active", false, "settings")).at(-1), "settings");

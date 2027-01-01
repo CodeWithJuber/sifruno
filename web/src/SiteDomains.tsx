@@ -70,7 +70,7 @@ function PointDomain({ site, fine, admin, hostName, canCheck }: { site: Domains;
 // moves focus to the check, or to the card's title for the record.
 // Where it is the website's folder, "Go to" opens an admin's
 // Settings, and a customer's Files when its login may open it (canFiles:
-// the Files tab's needs, as Home links it); otherwise its step is its
+// the Files page's needs, as Home links it); otherwise its step is its
 // host, with no button. With certificates not set up on this server,
 // nothing on the panel does it, so there is no button. A command for the
 // server is shown in a block of its own (CommandLine). The tab shows it
@@ -294,7 +294,6 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const [adding, setAdding] = useState<"domain" | "redirect">();
   const [removing, setRemoving] = useState<string>();
   const [removingRoute, setRemovingRoute] = useState<WebsiteRedirect>();
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const domainsHeading = useRef<HTMLHeadingElement>(null);
   const redirectsHeading = useRef<HTMLHeadingElement>(null);
   // Set once a remove or an add worked: its row or dialog is gone, so focus
@@ -305,7 +304,6 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const domain = site?.domain;
   useEffect(() => {
     if (!domain) return;
-    headingRef.current?.focus();
     document.title = `Domains and SSL · ${domain} · Sifruno`;
   }, [domain]);
 
@@ -342,23 +340,22 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const redirectsSaid = d.said((name) => name === "add-redirect" || name.startsWith("remove-redirect"));
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-domains" data-account-id={site.account_id}>
-    <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="domains-heading">Domains and SSL</h2>
     {d.problem && <ProblemAlert problem={{ ...d.problem, next: `${d.problem.next} The lists are from the last successful read.` }} onRetry={d.reload} testId="domains-problem" />}
     {!live && <Alert variant="info" data-testid="domains-not-live">
       <Info aria-hidden="true" />
       <AlertTitle>{site.state === "suspended" ? "Suspended: domains show an error page" : "Domains cannot change now"}</AlertTitle>
       {/* An admin resumes or checks it; a customer is told who can. */}
       <AlertDescription>{site.state === "suspended"
-        ? nextStepFor(viewer.restricted, "Resume the website in its Settings tab to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
-        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
+        ? nextStepFor(viewer.restricted, "Resume the website in its Settings page to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
+        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings page says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
     {/* Home lists certificates of live websites only, as here. */}
     {live && <RenewalMissed site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} canFiles={canFiles} />}
 
-    <section className={panel} aria-labelledby="domains-list-heading" data-testid="domains-section">
+    <section id="domain-list" className={`${panel} scroll-mt-20`} aria-labelledby="domains-list-heading" data-testid="domains-section">
       <div className={headPad}>
         <div className="flex items-baseline gap-3">
-          <h3 id="domains-list-heading" ref={domainsHeading} tabIndex={-1} className="outline-none">Domains</h3>
+          <h2 id="domains-list-heading" ref={domainsHeading} tabIndex={-1} className="outline-none">Domains</h2>
           <span className={countClass(site.aliases.length >= maxAliases - 2)} data-testid="domains-count">{site.aliases.length + 1} of {maxAliases + 1}</span>
         </div>
         {live && (site.aliases.length + 1 < maxAliases + 1
@@ -403,10 +400,10 @@ export function SiteDomains({ accountId }: { accountId: string }) {
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} canFiles={canFiles} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
       status={d.busy === undefined ? d.said("always-https") : ""} failure={d.failed("always-https")} onChange={(on) => void d.setHttps(on)} />}
 
-    <section className={panel} aria-labelledby="redirects-list-heading" data-testid="redirects-section">
+    <section id="redirects" className={`${panel} scroll-mt-20`} aria-labelledby="redirects-list-heading" data-testid="redirects-section">
       <div className={headPad}>
         <div className="flex items-baseline gap-3">
-          <h3 id="redirects-list-heading" ref={redirectsHeading} tabIndex={-1} className="outline-none">Redirects</h3>
+          <h2 id="redirects-list-heading" ref={redirectsHeading} tabIndex={-1} className="outline-none">Redirects</h2>
           <span className={countClass(site.redirect_count >= maxRedirects - 10)} data-testid="redirects-count">{site.redirect_count} of {maxRedirects}</span>
         </div>
         {live && (site.redirect_count < maxRedirects
@@ -489,12 +486,12 @@ function AlwaysHttpsSection({ site, admin, canFiles, locked, saving, status, fai
   const checked = saving ?? site.always_https;
   const cert = certificateFact(site.https, new Date(), certificatesNotSetUp(site));
   const describedBy = ["always-https-hint", blocked ? "always-https-blocked" : "", status ? "always-https-status" : ""].filter(Boolean).join(" ");
-  return <SettingRows label="Certificate and HTTPS" testId="always-https-section" data-state={state.kind} data-on={String(site.always_https)}>
-    <SettingRow title="Certificate" state={<>
+  return <SettingRows id="certificate" className="scroll-mt-20" label="Certificate and HTTPS" testId="always-https-section" data-state={state.kind} data-on={String(site.always_https)}>
+    <SettingRow level={2} title="Certificate" state={<>
       <div data-testid="certificate-line" data-state={site.https.on ? (cert.tone === "problem" ? "expired" : "on") : "off"}><StatusLight fact={cert} /></div>
       {certificateOrigin(site) && <div data-testid="domain-certificate-origin">{certificateOrigin(site)}</div>}
     </>} />
-    <SettingRow title={<FieldLabel htmlFor="always-https">Always use HTTPS</FieldLabel>}
+    <SettingRow level={2} title={<FieldLabel htmlFor="always-https">Always use HTTPS</FieldLabel>}
       state={<span id="always-https-hint" className="sr-only" data-testid="always-https-hint">Sends visitors from http:// to https://</span>}
       below={<>
         {saving !== undefined && <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="always-https-saving">

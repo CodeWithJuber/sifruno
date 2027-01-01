@@ -1,21 +1,31 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, ListChecks, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { SiteTabId } from "../lib/site-page";
 
 // One list drives the sidebar, the command palette, the breadcrumb and the
 // page heading, so a page cannot appear in one place and be missing elsewhere.
-// The sidebar names jobs: an admin's under three headings (sidebarSections),
-// a customer's as a short list (a reseller's with Customers in it), the older screens folded under More, and the
-// signed-in person's Account at its foot. testId keeps the ids the browser
-// QA scripts click.
+//
+// The panel is two panels, decided by the address (panelOf):
+// - the server panel, an admin's: the list of websites, the customers, the
+//   server's tools and the panel's own settings;
+// - the website panel, one website's own: everything under
+//   /websites/sites/<id>, with that website's tools as its menu
+//   (lib/site-page.ts siteTabs). An admin opens it from the list; a customer
+//   lives in it.
+// The menu here is the server panel's (sidebarSections), and for a customer
+// with several websites, or a reseller, the short list above its website
+// panels. The older screens are folded under More, and the signed-in
+// person's Account is at the foot. testId keeps the ids the browser QA
+// scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers";
 
 export interface Page {
   id: PageId;
   path: string;
   label: string;
-  // The page's heading. Empty for a website's tabs: the website layout shows
-  // the site's own name as the heading instead.
+  // The page's heading. Empty for a website panel's pages: its layout draws
+  // the heading (WebsiteLayout.tsx).
   title: string;
   // One short line under the heading, or empty when the heading says it.
   subtitle: string;
@@ -29,9 +39,6 @@ export interface Page {
   // sidebar (menuGroups), as WHM groups its tools. Home has none: it sits
   // above the groups. A customer's short menu has no headings.
   group?: MenuGroupId;
-  // The one role whose sidebar lists the page; both when unset. The page
-  // stays open to the other role by its address and in search.
-  menuFor?: MenuRole;
   // The page this one sits under, for the breadcrumb (and Server's tabs).
   parent?: PageId;
   // Other words people search for this page with (Ctrl+K).
@@ -62,8 +69,10 @@ export const menuGroups: readonly { id: MenuGroupId; label: string }[] = [
 // The order here is the sidebar's order.
 export const pages: readonly Page[] = [
   { id: "home", path: "/", label: "Home", title: "Home", subtitle: "", icon: Home, testId: "nav-overview", menu: "main", needs: websitesRead },
-  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "", icon: Globe, testId: "nav-websites", menu: "main", group: "hosting", keywords: "sites domains wordpress php", needs: websitesRead },
-  { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "", icon: Folder, testId: "nav-files", menu: "main", group: "hosting", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
+  { id: "websites", path: "/websites", label: "Websites", title: "Websites", subtitle: "", icon: Globe, testId: "nav-websites", menu: "main", group: "hosting", keywords: "sites domains wordpress php list accounts hosting", needs: websitesRead },
+  // Files and Email belong to a website, so they are in its panel. These two
+  // addresses, which older links and search use, ask which website.
+  { id: "files", path: "/websites/files", label: "Files", title: "Files", subtitle: "", icon: Folder, testId: "nav-files", parent: "websites", keywords: "file manager upload edit", needs: websitesRead },
   { id: "new-website", path: "/websites/new", label: "New website", title: "New website", subtitle: "", icon: Plus, testId: "nav-new-website", parent: "websites", keywords: "create add site wordpress php app joomla nextcloud" },
   // The job's own heading says where it stands (creating, ready, failed), so
   // the page's title stays true in every state.
@@ -71,11 +80,12 @@ export const pages: readonly Page[] = [
   { id: "move-website", path: "/websites/move", label: "Move a website here", title: "Move a website here", subtitle: "", icon: ArrowRightLeft, testId: "nav-move-website", parent: "websites", keywords: "cpanel directadmin cyberpanel plesk copy bring old server" },
   // Its own heading says where the move stands; the glossary's word names it.
   { id: "move-job", path: "/websites/move/$jobId", label: "Move", title: "Move", subtitle: "", icon: ArrowRightLeft, testId: "nav-move-job", parent: "websites", pattern: /^\/websites\/move\/[^/]+$/ },
-  // One website's page: one entry for each of its tabs.
-  { id: "website", path: "/websites/sites/$accountId", label: "Overview", title: "", subtitle: "", icon: Globe, testId: "nav-website", parent: "websites", pattern: /^\/websites\/sites\/[^/]+$/ },
+  // One website's panel: one entry for each of its pages.
+  { id: "website", path: "/websites/sites/$accountId", label: "Overview", title: "", subtitle: "", icon: LayoutGrid, testId: "nav-website", parent: "websites", pattern: /^\/websites\/sites\/[^/]+$/ },
   { id: "site-databases", path: "/websites/sites/$accountId/databases", label: "Databases", title: "", subtitle: "", icon: Database, testId: "nav-site-databases", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/databases$/ },
   { id: "site-backups", path: "/websites/sites/$accountId/backups", label: "Backups", title: "", subtitle: "", icon: ArchiveRestore, testId: "nav-site-backups", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/backups$/ },
   { id: "site-domains", path: "/websites/sites/$accountId/domains", label: "Domains and SSL", title: "", subtitle: "", icon: Globe, testId: "nav-site-domains", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/domains$/ },
+  { id: "site-email", path: "/websites/sites/$accountId/email", label: "Email", title: "", subtitle: "", icon: Mail, testId: "nav-site-email", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/email$/ },
   { id: "site-files", path: "/websites/sites/$accountId/files", label: "Files", title: "", subtitle: "", icon: Folder, testId: "nav-site-files", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/files$/ },
   { id: "site-cron", path: "/websites/sites/$accountId/cron", label: "Cron jobs", title: "", subtitle: "", icon: Clock, testId: "nav-site-cron", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/cron$/ },
   { id: "site-logs", path: "/websites/sites/$accountId/logs", label: "Logs", title: "", subtitle: "", icon: ScrollText, testId: "nav-site-logs", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/logs$/ },
@@ -85,12 +95,8 @@ export const pages: readonly Page[] = [
   { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "", icon: Users, testId: "nav-customers", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
   // The host's named plans, under Customers (Plans.tsx): admins only.
   { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "Limits for websites under one name, such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
-  // Email: a website's mailboxes where the server hosts email, and where it
-  // does not, what the panel does and where a customer's email lives. Admins and customers both, each with its own
-  // view (Email.tsx); only a customer's menu lists it (docs/ux-workflows.md
-  // plans it there), and an admin reaches it from Settings, Other settings,
-  // and from search. It reads the host's contact to say who to ask.
-  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "", icon: Mail, testId: "nav-email", menu: "main", menuFor: "customer", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: ["GET /api/v1/host-contact", ...websitesRead, "GET /api/v1/websites/sites/{account_id}/email"] },
+  // Which website's email: its own page is in the website's panel (site-email).
+  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "", icon: Mail, testId: "nav-email", parent: "websites", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: websitesRead },
   // Backup storage is the job "Backups"; its address stays under /server.
   { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
   // The server's health: its readings, services, storage and network. Its
@@ -116,7 +122,7 @@ export const pages: readonly Page[] = [
   { id: "static-sites", path: "/websites/static", label: "Static sites (old)", title: "Static sites (old)", subtitle: "", icon: Globe, testId: "nav-static-sites", menu: "more" },
   // The old static sites' file screen, opened from Static sites (old) only.
   { id: "static-files", path: "/websites/static/files", label: "Static site files (old)", title: "Static site files (old)", subtitle: "", icon: Folder, testId: "nav-static-files", parent: "static-sites", pattern: /^\/websites\/static\/files$/ },
-  // The old static sites' ZIP backups; each website's own backups are its Backups tab.
+  // The old static sites' ZIP backups; each website's own backups are its Backups page.
   { id: "backups", path: "/websites/backups", label: "Static site backups (old)", title: "Static site backups (old)", subtitle: "", icon: Archive, testId: "nav-backups", menu: "more" },
   // The signed-in person's own login: its password and authenticator app,
   // and for a customer the websites it manages. Admins and customers both.
@@ -135,18 +141,25 @@ export function pageById(id: PageId): Page {
   return page;
 }
 
-// A customer (a site owner) sees Home, Websites with each website's tabs
-// (all but Terminal),
-// Email, and Account (plan, "Panel ka dhancha"); so does an admin viewing
-// the panel as a customer. The server decides what a customer may do; this only shapes
-// the menu and keeps admin pages out of the way. Admins see Account too. A
-// reseller is a customer with customers of its own (the session says so), and
-// has Customers as well.
+// The shell's page for one of a website's pages.
+export const websitePageOf = (tab: SiteTabId): Page => pageById(tab === "overview" ? "website" : `site-${tab}`);
+
+// Which panel a page is in: a website's own, or the one above it.
+export function websitePage(page: Page | undefined): boolean {
+  return Boolean(page?.path.startsWith("/websites/sites/"));
+}
+
+// A customer (a site owner) has its websites' panels (all but Terminal),
+// Home and Websites above them when it has several, and Account; so does an
+// admin viewing the panel as a customer. The server decides what a customer
+// may do; this only shapes the menu and keeps admin pages out of the way.
+// Admins see Account too. A reseller is a customer with customers of its own
+// (the session says so), and has Customers as well.
 export type MenuRole = "admin" | "customer" | "reseller";
 
 export function customerPage(p: Page): boolean {
   if (p.id === "site-terminal") return false;
-  return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || p.id === "setup" || p.id === "sign-in" || p.path.startsWith("/websites/sites/");
+  return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || p.id === "setup" || p.id === "sign-in" || websitePage(p);
 }
 
 // Whether this role has the page at all. A reseller has New website and the
@@ -167,7 +180,7 @@ export function visiblePages(role: MenuRole = "admin", makes = role === "admin")
 export interface Menu { main: Page[]; more: Page[]; account?: Page }
 // otherServers: whether another server is saved.
 export function sidebarMenu(role: MenuRole = "admin", otherServers = false): Menu {
-  const shown = visiblePages(role).filter((p) => (!p.menuFor || p.menuFor === (role === "admin" ? "admin" : "customer")) && (p.id !== "servers" || otherServers));
+  const shown = visiblePages(role).filter((p) => p.id !== "servers" || otherServers);
   return { main: shown.filter((p) => p.menu === "main"), more: shown.filter((p) => p.menu === "more"), account: shown.find((p) => p.menu === "account") };
 }
 

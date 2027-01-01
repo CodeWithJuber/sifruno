@@ -579,7 +579,7 @@ const inlineLink = "wrap-anywhere text-primary underline underline-offset-4 hove
 
 // What turning sign-in off, or removing the login, does not do: it does not
 // suspend or delete a website. The websites are named with their state, each
-// a link to its Settings tab, where Suspend website is.
+// a link to its Settings page, where Suspend website is.
 function WebsitesStay({ kind, info, read, unowned }: { kind: "off" | "remove"; info: LoginWebsites; read: boolean; unowned: readonly string[] }) {
   // Not read: every website the login was given counts as missing.
   const mine = useMine();
@@ -600,7 +600,7 @@ function WebsitesStay({ kind, info, read, unowned }: { kind: "off" | "remove"; i
       </ul>}
       {!read && <div className="text-muted-foreground">{websitesCount(count)}; {many ? "their names" : "its name"} could not be read.</div>}
       {kind === "off"
-        ? <div className="text-muted-foreground">{mine ? "To take a website offline, ask your host." : read ? "To take a website offline, open it above and use Suspend website." : "To take a website offline, open it from Websites and use Suspend website on its Settings tab."}</div>
+        ? <div className="text-muted-foreground">{mine ? "To take a website offline, ask your host." : read ? "To take a website offline, open it above and use Suspend website." : "To take a website offline, open it from Websites and use Suspend website on its Settings page."}</div>
         : !mine && read && info.sites.length > 0 && <div className="text-foreground" data-testid="remove-unowned">{unownedWords(unowned.length, info.sites.length)}</div>}
     </>}
   </div>;

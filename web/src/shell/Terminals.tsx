@@ -34,7 +34,7 @@ export function TerminalsSwitch() {
       }
     }, (saved) => {
       replace(saved);
-      return saved.on ? "Terminals are on. Each website's page has a Terminal tab." : "Terminals are off, and none is open.";
+      return saved.on ? "Terminals are on. Each website's page has a Terminal page." : "Terminals are off, and none is open.";
     });
   };
   const failure = change.failed("save");
@@ -45,7 +45,7 @@ export function TerminalsSwitch() {
       <Switch id={`${ids}-on`} checked={data.on} disabled={!viewer.can(saveRoute) || Boolean(change.busy)} aria-describedby={`${ids}-hint`} onCheckedChange={save} data-testid="terminals-on" />
       <FieldContent>
         <FieldLabel htmlFor={`${ids}-on`}>Let admins open a terminal on a website</FieldLabel>
-        <FieldDescription id={`${ids}-hint`}>{!data.on ? "Each website's page then has a button for it on its Terminal tab." : data.open > 0 ? `Turning this off ends the ${data.open === 1 ? "terminal that is" : `${data.open} terminals that are`} open now.` : "Turning this off ends every terminal that is open."}</FieldDescription>
+        <FieldDescription id={`${ids}-hint`}>{!data.on ? "Each website's page then has a button for it on its Terminal page." : data.open > 0 ? `Turning this off ends the ${data.open === 1 ? "terminal that is" : `${data.open} terminals that are`} open now.` : "Turning this off ends every terminal that is open."}</FieldDescription>
       </FieldContent>
     </Field>}
     {failure && <ProblemAlert problem={failure} testId="terminals-save-problem">

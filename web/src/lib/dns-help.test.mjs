@@ -162,7 +162,7 @@ test("the address not read, or being read", () => {
     assert.equal(view.otherType, ipv4OnlyTwo);
     assert.doesNotMatch(JSON.stringify(view), oldWords);
   }
-  assert.deepEqual(dns.addressProblem(unread, true), { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL tab to see it there." });
+  assert.deepEqual(dns.addressProblem(unread, true), { why: "The panel could not read this server's address just now.", next: "Open the website's Domains and SSL page to see it there." });
   assert.deepEqual(dns.addressProblem(unread, false), { why: "The panel could not read this server's address just now.", next: "Reload the page to try again." });
   assert.deepEqual(dns.addressProblem(loading, true), { why: "Reading this server's address…", next: "" });
   assert.equal(dns.addressProblem(v4, true), undefined);
@@ -406,7 +406,7 @@ test("renewal missed: a changed website folder is the cause, with the step that 
   assert.equal(admin.why, "folder-changed");
   assert.equal(admin.when, "It ends on 22 Dec 2026, 10 days from now. The panel tries to renew from 30 days before the end, so every try since then has failed.");
   assert.equal(dns.plain(admin.cause), "The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate.");
-  assert.equal(dns.plain(admin.next), "Next step: fix the folder on the website's Settings tab.");
+  assert.equal(dns.plain(admin.next), "Next step: fix the folder on the website's Settings page.");
   assert.deepEqual(admin.go, { label: "Go to Settings", to: "settings" });
   assert.equal(admin.after, "Then the panel tries again by itself, within a week.");
   assert.equal(admin.command, undefined);
@@ -452,7 +452,7 @@ test("renewal missed: a suspended website, or one that needs a check, is renewed
   assert.equal(suspended.why, "suspended");
   assert.equal(suspended.when, "It ends on 22 Dec 2026, 10 days from now.", "no try has failed: the panel has not tried");
   assert.equal(dns.plain(suspended.cause), "The website is suspended, and the panel renews certificates only for websites that are running.");
-  assert.equal(dns.plain(suspended.next), "Next step: resume the website on its Settings tab before then.");
+  assert.equal(dns.plain(suspended.next), "Next step: resume the website on its Settings page before then.");
   assert.deepEqual(suspended.go, { label: "Go to Settings", to: "settings" });
   assert.equal(suspended.after, "Once it runs again, the panel tries to renew it by itself.");
   assert.equal(suspended.command, undefined);
@@ -460,7 +460,7 @@ test("renewal missed: a suspended website, or one that needs a check, is renewed
   assert.equal(check.why, "needs-check");
   assert.equal(check.when, "It ends on 22 Dec 2026, 10 days from now.");
   assert.equal(dns.plain(check.cause), "The hosting account needs a check, and until then the panel does not renew the website's certificate.");
-  assert.equal(dns.plain(check.next), "Next step: check the hosting account before then; the website's Settings tab says what it needs.");
+  assert.equal(dns.plain(check.next), "Next step: check the hosting account before then; the website's Settings page says what it needs.");
   assert.deepEqual(check.go, { label: "Go to Settings", to: "settings" });
   assert.equal(check.after, "Once it is checked, the panel tries to renew it by itself.");
   // A customer cannot resume or check it: its host can, by name.

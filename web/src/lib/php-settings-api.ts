@@ -1,6 +1,6 @@
 import { validSession } from "./sites-api";
 
-// Client for a website's PHP settings (the Settings tab's "PHP settings"):
+// Client for a website's PHP settings (the Settings page's "PHP settings"):
 // the six limits a website's page may set, and what the website
 // runs with now, whether the panel set it, a server move brought it, or
 // PHP's own default applies. OpenLiteSpeed hands these to PHP with every

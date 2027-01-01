@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Each website has a panel of its own.** Its first page shows every tool under
+  a heading: files and backups, domains and SSL, email, databases, software and
+  scripts, statistics and logs. Each opens the very part of the page it names,
+  such as Redirects, Forwarders or the Error log. Beside them stand the disk,
+  memory, CPU and traffic it uses. The admin and the customer open the same
+  panel, and each sees only the tools they may use: PHP version, Terminal, plan,
+  limits and Suspend or delete are the admin's.
+- **Open panel** on every row of Websites goes straight there, and **Back to the
+  server panel** goes back. The website's name in the menu is the switch to
+  another website.
+- **Email is a page of the website's panel**, beside its files and databases. An
+  old link to the Email page still leads there.
+- **Websites shows each website's plan.**
+
+### Changed
+
+- **The admin's menu is about the server only:** websites, customers, backups,
+  health and the panel itself. Files is gone from it, because files belong to one
+  website and are in its panel. The server's menu is dark and a website's is
+  light, so you see at once where you are.
+- **A customer with one website is taken to its panel** after signing in, with
+  that website's pages as the menu. One with several starts at Home, which lists
+  them.
+- **View as customer, started from a website, opens that website** as its
+  customer sees it, and **Back to admin view** returns to where you were.
+- **Search finds a website's tools by more names**, such as "phpMyAdmin",
+  "redirect", "error log" or "mailbox", and opens the part itself.
+- Messages that named a website's "tab" now say "page".
+
 ## [0.9.5] - 2026-12-30
 
 A calmer panel in which each page has one next step, and moving a website here

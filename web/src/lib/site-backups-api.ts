@@ -305,7 +305,7 @@ export function emptyBackupLine(data: SiteBackups, canBackUp: boolean, host: str
     return `The first backup is scheduled for the next nightly run${time}.${canBackUp ? " To start sooner, choose Back up now." : ""}`;
   }
   if (data.last_backup) return `${empty} ${canBackUp ? "Check the backup storage." : `Ask ${host} to check the backup storage.`}`;
-  return `${empty} ${canBackUp ? "Check the Settings tab for account issues before choosing Back up now." : `Ask ${host} to check backups for this website.`}`;
+  return `${empty} ${canBackUp ? "Check the Settings page for account issues before choosing Back up now." : `Ask ${host} to check backups for this website.`}`;
 }
 
 // The API calls a restore test a drill; people read "restore test".
@@ -491,7 +491,7 @@ export function parseSiteBackups(v: unknown): SiteBackups | undefined {
   return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), ...(v.suspended ? { suspended: true } : {}), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
 }
 
-// Why the backups could not be listed, for the Backups tab: the server's
+// Why the backups could not be listed, for the Backups page: the server's
 // reason (true for both readers; a customer's screen names its host where
 // the server hands a step to whoever runs it), the admin's next step, and
 // what goes under Technical details. Technical details hold the admin's own
@@ -505,7 +505,7 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
   };
 }
 
-// A failed backup or restore on a website's Backups tab, the same way: the
+// A failed backup or restore on a website's Backups page, the same way: the
 // server's reason in plain words for both readers (a customer's screen names
 // its host where the server hands a step to whoever runs it), the next step
 // for each reader, and Technical details: the step, the admin's step and the
@@ -520,7 +520,7 @@ export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" |
   const technical = resultTechnical(result);
   if (result.kind === "restore" && result.step === "config") return {
     why: result.message, technical,
-    adminNext: "On the Databases tab, change the password of the database user named in the website's wp-config.php to the one in that file.",
+    adminNext: "On the Databases page, change the password of the database user named in the website's wp-config.php to the one in that file.",
     customerNext: `Ask ${host} to set the website's database password. The files and databases are back.`,
   };
   // What is in the way where a file goes back: the server's words end with
@@ -996,7 +996,7 @@ export const exportLeaves = [
   "Email accounts and mail: this file holds none. Mailboxes stay where they are now, on this server or with their email provider.",
   // The zone is PowerDNS's (internal/hostaccounts/dns.go), outside the
   // website's backups; its page is DnsZoneSection on Domains and SSL.
-  "The DNS zone: no backup holds it yet. If this server hosts it, its records are on the website's Domains and SSL tab, under DNS zone; if not, they are with the domain's DNS provider.",
+  "The DNS zone: no backup holds it yet. If this server hosts it, its records are on the website's Domains and SSL page, under DNS zone; if not, they are with the domain's DNS provider.",
   "Its SSH keys, backups and logs on this server.",
 ];
 

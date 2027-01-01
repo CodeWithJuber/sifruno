@@ -224,7 +224,7 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
   if (site.state !== "active") {
     if (site.state === "suspended") {
       return admin
-        ? { kind: "not-live", why: "This website is suspended, so its domains answer with an error page.", next: "Resume the website in its Settings tab to change this." }
+        ? { kind: "not-live", why: "This website is suspended, so its domains answer with an error page.", next: "Resume the website in its Settings page to change this." }
         : { kind: "not-live", why: `This website was suspended by ${hostLabel(hostName)}, so its domains answer with an error page.`, next: onlyYourHostCan("resume it", hostName) };
     }
     return admin
@@ -250,7 +250,7 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
   }
   if (site.site_folder_changed) {
     return { kind, why: `${why} The website's folder, public_html, changed, so the panel cannot install a new certificate.`,
-      next: admin ? "Fix the folder on the website's Settings tab." : canFiles
+      next: admin ? "Fix the folder on the website's Settings page." : canFiles
         ? `${folderBack} Otherwise, contact ${hostLabel(hostName)}.`
         : `Contact ${hostLabel(hostName)} to check the website's folder.` };
   }

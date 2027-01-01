@@ -19,7 +19,7 @@ import { problemFrom } from "@/websites/state";
 // server's address and a Copy button on each value a person types
 // elsewhere, then the short email check with the Email page for the steps.
 // The words are lib/dns-help.ts. Shown folded under the domain that needs
-// it: a website's Domains and SSL tab, and the end of New website. The
+// it: a website's Domains and SSL page, and the end of New website. The
 // caller's summary carries the card's title (dnsTitle).
 //
 // With check, the card also offers "Check now" (the Main domain's card,

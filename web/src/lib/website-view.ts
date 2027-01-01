@@ -44,7 +44,7 @@ export const noBackupYet = "There is no backup of the website yet.";
 // Said on Home of a website the panel has no backup record of: Home reads
 // only the list's last_backup, the panel's own record of its backup jobs,
 // which "says nothing of the backups kept" (Website.LastBackup in
-// internal/api/websites.go). The website's Backups tab lists those.
+// internal/api/websites.go). The website's Backups page lists those.
 export const noBackupRecord = "The panel has no record of a backup of it.";
 
 // What is known of a website's backups. Its page reads them all
@@ -128,12 +128,17 @@ export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "creat
   return [stateFact(site.state), certificateFact(site.https, now, certificatesOff({ aliases: site.aliases ?? [], certificates_set_up: site.certificates_set_up })), backupFact(backups, backupsFailed, now, site.created_at, site.state)];
 }
 
-// Every section is a tab of its own: no Simple and Advanced view. Settings
+// Whether the viewer may change the website's PHP, folder or state, or
+// delete it: the Settings page's own actions. A customer's login may not.
+export const siteActionsFor = (can: (route: string) => boolean): boolean => can("POST /api/v1/websites/sites/{account_id}/php") || can("POST /api/v1/websites/sites/{account_id}/folder")
+  || can("POST /api/v1/websites/sites/{account_id}/state") || can("POST /api/v1/websites/sites/{account_id}/delete");
+
+// The pages of a website's panel, in its menu's order. Settings
 // is there for a login that may change PHP, suspend or delete (an admin's,
 // siteActions), and for one that may read the website's PHP settings
 // (readsPhpSettings: a customer's, which reads them there and is told who
 // can change them). A partly deleted website has no PHP settings left to
-// read, so a customer's login has no Settings tab on it, unless it is the
+// read, so a customer's login has no Settings page on it, unless it is the
 // page being shown.
 // admin: an admin in its own view, who also has Terminal.
 export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId, readsPhpSettings = false, admin = false): SiteTab[] {

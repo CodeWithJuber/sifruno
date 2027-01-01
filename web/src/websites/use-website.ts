@@ -10,7 +10,7 @@ import { getUsage } from "@/lib/site-tools-api";
 import { deletedSummary, getWebsite } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { loginsOfWebsite } from "@/lib/website-customers";
-import { headerFacts, websiteSections } from "@/lib/website-view";
+import { headerFacts, siteActionsFor, websiteSections } from "@/lib/website-view";
 import { openRoute } from "@/lib/terminal-api";
 import { useShell } from "@/shell/context";
 import type { PageId } from "@/shell/pages";
@@ -18,13 +18,12 @@ import { problemFrom, useAnnouncer, useRead } from "./state";
 import type { Problem } from "./state";
 
 // The shell's page for each tab.
-export const tabPages: Record<SiteTabId, PageId> = { overview: "website", domains: "site-domains", files: "site-files", databases: "site-databases", backups: "site-backups", cron: "site-cron", logs: "site-logs", terminal: "site-terminal", settings: "site-settings" };
+export const tabPages: Record<SiteTabId, PageId> = { overview: "website", domains: "site-domains", email: "site-email", files: "site-files", databases: "site-databases", backups: "site-backups", cron: "site-cron", logs: "site-logs", terminal: "site-terminal", settings: "site-settings" };
 
-// One website's page: the website, its usage and its backups (the header
-// shows all three on every tab), the sections it has for this login, whose
-// website it is (for an admin), and what happens after a delete. The tabs
-// this page draws itself report the website's read to the shell; the others
-// report their own.
+// One website's panel: the website, and on its Overview its usage, its
+// backups and whose website it is (for an admin); the sections it has for
+// this login; and what happens after a delete. The pages drawn here report
+// the website's read to the shell; the others report their own.
 
 const ownTabs: readonly SiteTabId[] = ["overview", "settings", "cron", "logs", "terminal"];
 
@@ -44,9 +43,9 @@ function superseded(site: WebsiteDetail, revision: number) {
   return site.state === "partly_deleted" || revision < site.revision;
 }
 
-// siteActions: whether the viewer may use the Settings tab's own actions.
+// siteActions: whether the viewer may use the Settings page's own actions.
 // A viewer without them that may read the website's PHP settings (a
-// customer's login) still has the Settings tab, to read them there.
+// customer's login) still has the Settings page, to read them there.
 // customersAllowed: whether the viewer may read the customer logins (an
 // admin that is not viewing as a customer). When it is false the logins are
 // never asked for, and customers is undefined.
@@ -54,10 +53,11 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
   const { viewer } = useShell();
   const readsPhpSettings = viewer.can(phpSettingsRoutes.read);
   const site = useRead<WebsiteDetail>(ownTabs.includes(tab) ? tabPages[tab] : undefined, (signal) => getWebsite(accountId, { signal }), "This website could not be loaded.");
+  const overview = tab === "overview";
   const live = Boolean(site.data) && site.data?.state !== "partly_deleted";
-  const usage = useRead<WebsiteUsage>(undefined, (signal) => getUsage(accountId, { signal }), "The usage could not be loaded.", live);
-  const backups = useRead<SiteBackups>(undefined, (signal) => getSiteBackups(accountId, { signal }), "The backups could not be loaded.", live);
-  const logins = useRead<CustomerList>(undefined, (signal) => listCustomers({ signal }), "The customer logins could not be read.", customersAllowed);
+  const usage = useRead<WebsiteUsage>(undefined, (signal) => getUsage(accountId, { signal }), "The usage could not be loaded.", live && overview);
+  const backups = useRead<SiteBackups>(undefined, (signal) => getSiteBackups(accountId, { signal }), "The backups could not be loaded.", live && overview);
+  const logins = useRead<CustomerList>(undefined, (signal) => listCustomers({ signal }), "The customer logins could not be read.", customersAllowed && overview);
   const loginItems = logins.data?.items;
   const customerLogins = useMemo(() => loginItems && loginsOfWebsite(loginItems, accountId).map((username): WebsiteCustomer => ({ username, off: loginItems.some((login) => login.username === username && login.disabled) })), [loginItems, accountId]);
   const customers: WebsiteCustomers | undefined = customersAllowed
@@ -67,12 +67,6 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
   const { text: announcement, announcer } = useAnnouncer();
   const onDeleted = useCallback((done: WebsiteDeleted) => setDeleted(done), []);
 
-  // True once the person has moved between tabs: a tab then moves focus to
-  // its first heading. On arrival the website's name has focus instead.
-  const firstTab = useRef(tab);
-  const movedOn = useRef(false);
-  const navigated = movedOn.current || tab !== firstTab.current;
-  useEffect(() => { if (tab !== firstTab.current) movedOn.current = true; }, [tab]);
   // Settings and limits can queue a success announcement in the same batch.
   useEffect(() => { if (site.data?.state === "partly_deleted") announcer.clear("status"); }, [site.data?.state, announcer]);
   // After a delete the dialog is gone: say what went.
@@ -98,13 +92,13 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],
     sections: data ? websiteSections(data.state, siteActions, tab, readsPhpSettings, !viewer.restricted && viewer.can(openRoute)) : [],
     customers,
-    deleted, onDeleted, navigated, announcement, announcer,
+    deleted, onDeleted, announcement, announcer,
   };
 }
 
 // "View as customer" from a website's page: the shell asks the server to
-// give this admin's session the customer's access and then opens the
-// customer's Websites. busy is the username being opened; problem is why
+// give this admin's session the customer's access and then opens the same
+// website as that customer. busy is the username being opened; problem is why
 // it did not open.
 export function useViewAsCustomer() {
   const { viewAs } = useShell();
@@ -113,12 +107,12 @@ export function useViewAsCustomer() {
   const running = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const open = useCallback(async (username: string) => {
+  const open = useCallback(async (username: string, accountId?: string) => {
     if (running.current) return;
     running.current = true;
     setBusy(username); setProblem(undefined);
     try {
-      await viewAs(username);
+      await viewAs(username, accountId);
     } catch (error) {
       const what = `The panel could not open ${username}'s view.`;
       // The sign-in client's error carries the server's own sentence.

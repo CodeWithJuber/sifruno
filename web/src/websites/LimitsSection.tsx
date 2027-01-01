@@ -17,7 +17,7 @@ import { canIncreaseDisk, diskLimitText, diskProblem, increaseDisk } from "@/lib
 import type { Announcer } from "./state";
 import { useChange, useRead } from "./state";
 
-// The Settings tab's rows for the disk limit and for Limits: how many processes, how much memory and how
+// The Settings page's rows for the disk limit and for Limits: how many processes, how much memory and how
 // much CPU a website may use at one time and how fast it may read and write
 // the disk, with the form that changes them.
 // The website page shows it to a viewer who may change an account's plan

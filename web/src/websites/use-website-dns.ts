@@ -5,7 +5,7 @@ import type { DnsImporting } from "@/lib/dns-import";
 import type { DnsImportRecord, DnsOldZone, DnsRecordSet, DnsRecordType, WebsiteDns } from "@/lib/website-dns-api";
 import { useAnnouncer, useChange, useRead } from "./state";
 
-// A website's DNS zone on its Domains and SSL tab: one read, and the eight
+// A website's DNS zone on its Domains and SSL page: one read, and the eight
 // changes, each answering with the zone as it is now, which becomes the
 // section's read. An import has a preview first, which stays with the text
 // it is of; the text can be the zone file the website's move kept (old).

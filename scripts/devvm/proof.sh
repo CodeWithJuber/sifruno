@@ -236,7 +236,7 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 its HTTPS listener and phpMyAdmin's own HTTPS origin on
                 another port; a browser on this host makes two PHP sites with
                 a database each, clicks Open phpMyAdmin on the first one's
-                Databases tab and lands in phpMyAdmin on its own origin,
+                Databases page and lands in phpMyAdmin on its own origin,
                 signed in, listing that site's database and not the other's;
                 the panel no longer serves phpMyAdmin and refuses its API to
                 phpMyAdmin's origin; the used link is refused; the admission

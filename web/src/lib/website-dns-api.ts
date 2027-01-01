@@ -1,4 +1,4 @@
-// Client for a website's DNS zone on its Domains and SSL tab:
+// Client for a website's DNS zone on its Domains and SSL page:
 // GET /api/v1/websites/sites/{account_id}/dns, its six changes and the
 // import of a zone file, which has a preview
 // (internal/api/website_dns.go), which reach PowerDNS through the root

@@ -1,29 +1,34 @@
 import { useEffect, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronDown, ExternalLink, LogOut, Moon, Search, Sun, Wrench, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ExternalLink, LogOut, Moon, Search, Sun, Wrench, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInput, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, useSidebar } from "@/components/ui/sidebar";
 import type { AuthSession } from "@/lib/auth-api";
 import type { HostContact } from "@/lib/host-contact";
+import { tabRoute } from "@/lib/site-page";
+import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { SidebarHostContact } from "@/shell/HostContact";
-import { litEntry, sidebarActions, sidebarMenu, sidebarSections } from "@/shell/pages";
+import { litEntry, sidebarActions, sidebarMenu, sidebarSections, websitePageOf } from "@/shell/pages";
 import type { MenuRole, Page } from "@/shell/pages";
 import { menuView, paletteMatch, rankTools } from "@/shell/palette";
 import type { PaletteCommand } from "@/shell/palette";
 import { roleLabel, roleScope } from "@/shell/roles";
-import { customerSearchTools } from "@/shell/tools";
+import { websiteTools } from "@/shell/tools";
+import { WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { cn } from "cn";
 
 // The panel's sidebar: the logo, one search field, the menu, and at the
 // foot who is signed in (the name and its role, "Server admin" or
-// "Customer", which opens Account), the theme and Sign out. The menu is an
-// admin's under three headings as WHM groups its tools, a customer's as a
-// short list, with the older screens folded under More. Typing in
-// the field filters the menu (as WHM's sidebar filter does) and, for a
-// customer, lists its tools; Enter opens the full search with the words,
-// where an admin also finds each website's tools.
+// "Customer", which opens Account), the theme and Sign out. In the server
+// panel the menu is an admin's under three headings as WHM groups its tools,
+// with the older screens folded under More; a customer with several websites
+// has a short list there. In a website's panel it is that website's: the way
+// back to the list, its name (which switches to another), and its pages.
+// Typing in the field filters the menu (as WHM's sidebar filter does) and
+// lists the website's tools; Enter opens the full search with the words.
 
 // What each role's full search finds, for the field's last row.
 const everywhere: Record<MenuRole, string> = {
@@ -43,9 +48,28 @@ const entryClass = "text-sidebar-foreground/90 data-active:text-sidebar-accent-f
 const labelClass = "h-7 text-sidebar-muted-foreground";
 const footButton = "text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
 
+// The website whose panel is open. Its id is in the address, so its pages
+// are there at once; its name and address come once it is read.
+export interface SidebarWebsite {
+  accountId: string;
+  domain?: string;
+  url?: string;
+  // The website is not there: only the way back is.
+  gone: boolean;
+  siteActions: boolean;
+  // The page that is open; undefined on the customer's own Account page.
+  current?: SiteTabId;
+  tabs: readonly SiteTab[];
+  // The list above this panel. A customer with one website has none.
+  back?: { to: string; label: string };
+}
+
 export interface PanelSidebarProps {
   direction: "ltr" | "rtl";
   page?: Page;
+  website?: SidebarWebsite;
+  // Which menu a customer has is not known until its websites are read.
+  reading: boolean;
   role: MenuRole;
   // Whether New website is in the menu: an admin's, and a reseller's that an
   // admin lets make websites.
@@ -60,8 +84,8 @@ export interface PanelSidebarProps {
   onQueryChange: (query: string) => void;
   onSearchEverything: () => void;
   searchRef: RefObject<HTMLInputElement | null>;
-  // A restricted session's tools (palette.ts toolCommands), filtered here
-  // as the person types; empty for an admin.
+  // The tools of the website whose panel is open, or of a customer's
+  // websites (palette.ts toolCommands), filtered here as the person types.
   tools: readonly PaletteCommand[];
   // The host's name and contact, for a restricted viewer only; shown at
   // the menu's foot when the admin set it.
@@ -70,7 +94,7 @@ export interface PanelSidebarProps {
   otherServers: boolean;
 }
 
-export function PanelSidebar({ direction, page, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, otherServers }: PanelSidebarProps) {
+export function PanelSidebar({ direction, page, website, reading, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, otherServers }: PanelSidebarProps) {
   const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // A new page closes the phone menu and empties the filter, so the whole
@@ -78,16 +102,21 @@ export function PanelSidebar({ direction, page, role, makes, theme, onToggleThem
   useEffect(() => { setOpenMobile(false); onQueryChange(""); }, [pathname, setOpenMobile, onQueryChange]);
   // Tapping the page you are already on changes no URL, so close it here too.
   const closeMobile = () => setOpenMobile(false);
+  const ownMenu = !website && !reading;
   const menu = sidebarMenu(role);
+  const older = ownMenu ? menu.more : [];
   const typed = query.trim();
-  const view = menuView(sidebarSections(role, otherServers), menu.more, (p) => sidebarActions(p, role, makes), typed);
-  const toolsShown = typed ? rankTools(tools.filter((t) => paletteMatch(t.search, typed)), typed) : [];
-  const found = view.count + toolsShown.length;
+  const view = menuView(ownMenu ? sidebarSections(role, otherServers) : [], older, (p) => sidebarActions(p, role, makes), typed);
+  const tabs = website ? website.tabs.filter((t) => !typed || paletteMatch(t.label, typed)) : [];
+  // A tool that is one of the menu's own entries is listed once.
+  const listed = new Set(tabs.map((t) => tabRoute(t.id).replace("$accountId", website?.accountId ?? "")));
+  const toolsShown = typed ? rankTools(tools.filter((t) => paletteMatch(t.search, typed) && !(t.to && !t.toHash && listed.has(t.to))), typed) : [];
+  const found = view.count + tabs.length + toolsShown.length;
   const lit = litEntry(page);
   const moreId = useId();
   const searchId = useId();
   const searchHelpId = useId();
-  const inMore = menu.more.some((p) => p.id === lit);
+  const inMore = older.some((p) => p.id === lit);
   const [moreOpen, setMoreOpen] = useState(readMore);
   const showMore = moreOpen || inMore;
   const toggleMore = () => setMoreOpen((open) => {
@@ -126,7 +155,20 @@ export function PanelSidebar({ direction, page, role, makes, theme, onToggleThem
   };
   return <Sidebar side={direction === "rtl" ? "right" : "left"} dir={direction}>
     <SidebarHeader className="gap-4 px-4 pt-5 pb-2">
-      <Link to="/" activeOptions={{ exact: true }} aria-label="Sifruno home" className="w-fit"><img src="/brand/logos/sifruno-logo-on-dark.svg" alt="Sifruno" width="120" height="34" className="block h-auto w-30" /></Link>
+      <Link to="/" activeOptions={{ exact: true }} onClick={closeMobile} aria-label="Sifruno home" className="w-fit"><img src={`/brand/logos/sifruno-logo-${theme === "dark" || (role === "admin" && !website) ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="120" height="34" className="block h-auto w-30" /></Link>
+      {website && <div className="-mx-2 flex flex-col gap-2" data-testid="menu-panel" data-account-id={website.accountId}>
+        {website.back && <Link to={website.back.to} onClick={closeMobile} data-testid="menu-back"
+          className="flex min-h-8 w-fit items-center gap-2 rounded-lg px-2 text-sm text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground pointer-coarse:min-h-11">
+          <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" />{website.back.label}
+        </Link>}
+        {!website.gone && <div className="flex min-w-0 items-center gap-1">
+          <WebsiteSwitcher accountId={website.accountId} domain={website.domain} tab={website.current ?? "overview"} siteActions={website.siteActions} />
+          {website.url && <a href={website.url} target="_blank" rel="noopener noreferrer" title="Visit website" data-testid="menu-visit-website"
+            className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground pointer-coarse:size-11">
+            <ExternalLink className="size-4 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only">Visit <span translate="no">{website.domain}</span> (opens in a new tab)</span>
+          </a>}
+        </div>}
+      </div>}
       {/* The field spans the menu's width below it, so its words fit. */}
       <div role="search" className="relative -mx-2">
         <label htmlFor={searchId} className="sr-only">Search tools and websites</label>
@@ -144,16 +186,28 @@ export function PanelSidebar({ direction, page, role, makes, theme, onToggleThem
       </div>
     </SidebarHeader>
     <SidebarContent className="overscroll-contain">
-      <nav aria-label="Panel sections">
+      <nav aria-label={website ? "Website sections" : "Panel sections"}>
+        {reading && <div className="flex flex-col gap-3 px-4 py-3" aria-busy="true"><span className="sr-only">Loading the menu…</span>{[0, 1, 2].map((n) => <Skeleton key={n} className="h-5 w-full" />)}</div>}
+        {website && tabs.length > 0 && <MenuGroup label="">
+          {tabs.map((t) => {
+            const Icon = websitePageOf(t.id).icon;
+            const open = t.id === website.current;
+            return <SidebarMenuItem key={t.id}>
+              <SidebarMenuButton isActive={open} render={<Link to={tabRoute(t.id)} params={{ accountId: website.accountId }} activeOptions={{ exact: true, includeSearch: false }} aria-current={open ? "page" : undefined} />} onClick={closeMobile} data-testid={`site-tab-${t.id}`} className={entryClass}>
+                <Icon aria-hidden="true" /><span>{t.label}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>;
+          })}
+        </MenuGroup>}
         {view.sections.map((section) => <MenuGroup key={section.id} label={section.label}>
           {section.entries.map((e) => entry(e.page, e.actions))}
         </MenuGroup>)}
-        {!typed && menu.more.length > 0 && <SidebarGroup className="py-1">
+        {!typed && older.length > 0 && <SidebarGroup className="py-1">
           <button type="button" onClick={toggleMore} aria-expanded={showMore} aria-controls={moreId} disabled={inMore} data-testid="menu-more"
             className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground disabled:cursor-default disabled:hover:bg-transparent">
             More<ChevronDown className={`size-4 transition-transform ${showMore ? "rotate-180" : ""}`} aria-hidden="true" />
           </button>
-          <SidebarGroupContent id={moreId} hidden={!showMore}><SidebarMenu className="gap-1">{menu.more.map((p) => entry(p, []))}</SidebarMenu></SidebarGroupContent>
+          <SidebarGroupContent id={moreId} hidden={!showMore}><SidebarMenu className="gap-1">{older.map((p) => entry(p, []))}</SidebarMenu></SidebarGroupContent>
         </SidebarGroup>}
         {typed && view.more.length > 0 && <MenuGroup label="More">{view.more.map((p) => entry(p, []))}</MenuGroup>}
         {toolsShown.length > 0 && <MenuGroup label="Tools">
@@ -199,12 +253,12 @@ function MenuGroup({ label, children }: { label: string; children: ReactNode }) 
   </SidebarGroup>;
 }
 
-// A customer's tool found by the filter: a page of the panel (at its part,
+// A website's tool found by the filter: a page of the panel (at its part,
 // such as a website's PHP settings), or the website (or WordPress's admin)
 // in a new tab.
 function ToolLink({ tool, onOpen }: { tool: PaletteCommand; onOpen: () => void }) {
   const className = "flex h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-start text-sm text-sidebar-foreground/90 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-muted-foreground";
-  const Icon = customerSearchTools.find((t) => `tool-${t.id}` === tool.id)?.icon ?? Wrench;
+  const Icon = websiteTools.find((t) => `tool-${t.id}` === tool.id)?.icon ?? Wrench;
   const body = <><Icon aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{tool.label}</span></>;
   if (tool.href) return <a href={tool.href} target="_blank" rel="noopener noreferrer" className={className} data-testid={`menu-${tool.id}`}>
     {body}<ExternalLink aria-hidden="true" className="rtl:-scale-x-100" /><span className="sr-only"> (opens in a new tab)</span>

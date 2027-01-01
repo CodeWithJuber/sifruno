@@ -89,7 +89,7 @@ export interface Website {
   // kept it. Left out otherwise, and by a server from before reasons.
   suspension?: WebsiteSuspension;
   // The website's last backup as the panel recorded it, in the words its
-  // Backups tab gives. In the list only; left out when no backup of it has
+  // Backups page gives. In the list only; left out when no backup of it has
   // ended, for a partly deleted website, and by a server from before it.
   // It says nothing of the backups kept in the backup storage.
   last_backup?: WebsiteBackupResult;

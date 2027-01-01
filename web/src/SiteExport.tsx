@@ -16,7 +16,7 @@ import { BusyButton, Outcome } from "./WebsitesPage";
 // "Download as a cPanel backup": the website as cpmove-USER.tar.gz, the file
 // another host's cPanel (or Sifruno's own Move from a cPanel backup file)
 // takes. Making it is a job on the server, so the dialog says what the file
-// holds and starts it; the Backups tab then shows its progress and offers
+// holds and starts it; the Backups page then shows its progress and offers
 // the file for one download.
 
 type Export = ReturnType<typeof useSiteExport>;

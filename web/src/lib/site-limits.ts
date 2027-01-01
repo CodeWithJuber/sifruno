@@ -17,7 +17,7 @@ import type { WebsiteDetail, WebsiteLimits } from "./websites-api";
 // (a website's revision is its account's); reason, 1 to 500 bytes, likewise
 // untrimmed text. It answers the hosting account.
 
-// The Limits section's address on the Settings tab (#limits), which the
+// The Limits section's address on the Settings page (#limits), which the
 // Overview's Limits line links to.
 export const limitsAnchor = "limits";
 

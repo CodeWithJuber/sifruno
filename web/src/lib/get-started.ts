@@ -182,14 +182,14 @@ export function moveWebsiteStep(reading: Reading<WebsiteJob[]>): Step {
   return { ...base, state: "todo", status: `${name} is being moved. Open it to compare the copy and mark it ready.`, action: { kind: "page", label: "Open the move", to: `/websites/move/${latest.id}` } };
 }
 
-// Both lists report past jobs. Only the website's Backups tab checks which
+// Both lists report past jobs. Only the website's Backups page checks which
 // backups are still in storage and enables Test a restore when it finds one.
 function restoreTestGuide(site: Website, last: LastBackupStatus | undefined, storage: BackupStorage): string {
   if (last === "succeeded") return `A backup of ${site.domain} succeeded. If a backup is listed, choose Test a restore. If the list is empty, choose Back up now first.`;
   const next = "If no backup is listed, choose Back up now. Once a backup is listed, choose Test a restore.";
-  if (last === "failed") return `The last backup of ${site.domain} failed. Check why on its Backups tab. ${next}`;
+  if (last === "failed") return `The last backup of ${site.domain} failed. Check why on its Backups page. ${next}`;
   if (site.waits_first_nightly && storage.nightly_at) return `Backups for ${site.domain} are scheduled every night at ${storage.nightly_at} (${storage.timezone || "server time"}). To start sooner, choose Back up now. Once a backup is listed, choose Test a restore.`;
-  return `Check the Backups tab for ${site.domain}. ${next}`;
+  return `Check the Backups page for ${site.domain}. ${next}`;
 }
 
 export function backupsStep(reading: Reading<BackupStorage>, websites: Reading<Website[]>, day: (iso: string) => string = defaultDay): Step {
@@ -236,7 +236,7 @@ export function customerLoginStep(reading: Reading<CustomerList>): Step {
 // While certificates are not set up on this server (certificatesOffOn in
 // dns-help.ts, the rule of Home's own items and the Domains tab), a
 // website without a certificate gets none: the step is to do, says why in
-// Home's words, and opens the first such website's Domains and SSL tab,
+// Home's words, and opens the first such website's Domains and SSL page,
 // which shows the installer's step. It never says one comes.
 export function alwaysHttpsStep(reading: Reading<Website[]>): Step {
   const base = { id: "always-https" as const, title: "Always use HTTPS", why: "Visitors always get the padlock, and browsers and search engines stop marking the sites as not secure." };
@@ -254,7 +254,7 @@ export function alwaysHttpsStep(reading: Reading<Website[]>): Step {
   if (secure.length === 0) {
     return { ...base, state: "waiting", status: `No website has a certificate yet. ${sites[0].domain} gets one by itself once its domain points at this server.`, action: { kind: "page", label: "Open Domains and SSL", to: sitePage(sites[0], "domains") } };
   }
-  if (secure.some((s) => s.always_https === undefined)) return { ...base, state: "unknown", status: "This server does not report it. Check each website's Domains and SSL tab." };
+  if (secure.some((s) => s.always_https === undefined)) return { ...base, state: "unknown", status: "This server does not report it. Check each website's Domains and SSL page." };
   const plain = secure.find((s) => s.always_https === false);
   if (plain) return { ...base, state: "todo", status: `${plain.domain} still answers on plain http://.`, action: { kind: "page", label: "Turn it on", to: sitePage(plain, "domains") } };
   if (off) {

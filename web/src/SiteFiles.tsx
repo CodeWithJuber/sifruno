@@ -241,7 +241,6 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const arrivedAtSection = useRef(hash === sftpAnchor || hash === gitAnchor);
   useEffect(() => {
     if (!domain) return;
-    if (!arrivedAtSection.current) headingRef.current?.focus();
     document.title = `Files · ${domain} · Sifruno`;
   }, [domain]);
 
@@ -422,14 +421,13 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
 
   const trail = pathTrail(path);
   return <div className="flex w-full flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
-    <h2 ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="files-heading">Files</h2>
     {site.state !== "active" && <Alert variant="info" data-testid="files-read-only">
       <LockKeyhole aria-hidden="true" />
       <AlertTitle>{site.state === "suspended" ? "Suspended: files are read-only" : "Files are read-only for now"}</AlertTitle>
       {/* An admin resumes or checks it; a customer is told who can. */}
       <AlertDescription>{site.state === "suspended"
-        ? nextStepFor(viewer.restricted, "Resume the website in its Settings tab to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
-        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings tab says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
+        ? nextStepFor(viewer.restricted, "Resume the website in its Settings page to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
+        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings page says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
 
     {actionProblem && <ProblemAlert problem={actionProblem} testId="files-action-problem">
@@ -451,7 +449,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               </span>)}
             </BreadcrumbList>
           </Breadcrumb>
-          <h3 id="files-folder-heading" className="sr-only" translate="no">{path ? `/${path}` : "Home folder"}</h3>
+          <h2 id="files-folder-heading" ref={headingRef} tabIndex={-1} className="sr-only" translate="no">{path ? `/${path}` : "Home folder"}</h2>
           <div className="flex flex-wrap items-center gap-2">
             {writable && <>
               {rights.upload && <>

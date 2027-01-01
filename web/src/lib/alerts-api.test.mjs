@@ -18,7 +18,7 @@ const cert = { key: `certificate:${siteId}`, kind: "certificate", title: "The ce
 // The three kinds the server added (internal/alerts/checks.go), in its words.
 const otherId = "b".repeat(32);
 const since = "2026-12-11T12:00:00Z";
-const diskNext = "In the website's Settings tab, increase the limit under Disk space if available, or delete unneeded files in the Files tab.";
+const diskNext = "In the website's Settings page, increase the limit under Disk space if available, or delete unneeded files in the Files page.";
 const usageNear = { key: `website-disk:${siteId}:near`, kind: "website-disk", title: "shop.example.com has used 84% of its disk space", detail: `It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save. ${diskNext}`, since, website: siteId };
 const usageFull = { ...usageNear, key: `website-disk:${siteId}:full`, title: "shop.example.com has used all of its disk space", detail: `It uses 1.0 GB of its 1.0 GB disk limit, so it cannot take uploads, and new files fail to save. ${diskNext}` };
 const recovery = { key: `recovery:${siteId}`, kind: "recovery", title: "The hosting account of shop.example.com needs a check", detail: "Until it is checked, the server refuses every change to every hosting account. New websites and moves … all wait.", since, website: siteId };
@@ -62,15 +62,15 @@ test("service outages link to Server health and distinguish visitor impact", () 
 
 test("each finding links to the screen that fixes it", () => {
   assert.deepEqual(al.fixLink(disk), { page: "storage", label: "Open Server, Storage" });
-  assert.deepEqual(al.fixLink(cert), { page: "site-domains", accountId: siteId, label: "Open its Domains and SSL tab" });
-  assert.deepEqual(al.fixLink({ ...cert, kind: "backup", key: `backup:${siteId}` }), { page: "site-backups", accountId: siteId, label: "Open its Backups tab" });
+  assert.deepEqual(al.fixLink(cert), { page: "site-domains", accountId: siteId, label: "Open its Domains and SSL page" });
+  assert.deepEqual(al.fixLink({ ...cert, kind: "backup", key: `backup:${siteId}` }), { page: "site-backups", accountId: siteId, label: "Open its Backups page" });
   assert.equal(al.fixLink({ ...cert, website: undefined }), undefined);
-  assert.deepEqual(al.fixLink(usageNear), { page: "site-settings", accountId: siteId, label: "Open its Settings tab" });
-  assert.deepEqual(al.fixLink(usageFull), { page: "site-settings", accountId: siteId, label: "Open its Settings tab" });
+  assert.deepEqual(al.fixLink(usageNear), { page: "site-settings", accountId: siteId, label: "Open its Settings page" });
+  assert.deepEqual(al.fixLink(usageFull), { page: "site-settings", accountId: siteId, label: "Open its Settings page" });
   assert.equal(al.fixLink({ ...usageNear, website: undefined }), undefined);
-  // A hosting account that needs a check: a website's Settings tab, where
+  // A hosting account that needs a check: a website's Settings page, where
   // Use current public_html is; another hosting account's list.
-  assert.deepEqual(al.fixLink(recovery), { page: "site-settings", accountId: siteId, label: "Open its Settings tab" });
+  assert.deepEqual(al.fixLink(recovery), { page: "site-settings", accountId: siteId, label: "Open its Settings page" });
   assert.deepEqual(al.fixLink(recoveryAccount), { page: "accounts", label: "Open Hosting accounts" });
   // The restore test is the server's: Server, Backups, whatever website it was.
   assert.deepEqual(al.fixLink(restore), { page: "backups", label: "Open Server, Backups" });
@@ -157,7 +157,7 @@ test("the answer with the new kinds, and a kind this page does not know", () => 
   for (const f of [disk, cert, ...all]) assert.equal(al.knownKind(f.kind), true, f.kind);
 });
 
-test("what AI help did by itself leads to the website's Settings tab", () => {
+test("what AI help did by itself leads to the website's Settings page", () => {
   const website = "a".repeat(32);
   const raised = { key: `ai-help:${website}:memory_limit:1`, kind: "ai-help", title: "AI help raised memory_limit on bakery.example.com from 128M to 256M", detail: "x", since, website };
   assert.deepEqual(al.parseAlerts(state({ findings: [raised] })).findings, [raised]);
@@ -248,7 +248,7 @@ test("Home's short detail: the finding's first sentence, cut at a word when long
   assert.equal(al.shortDetail({ detail: "PHP 8.3 needs 1.5 GB more. Then try again." }), "PHP 8.3 needs 1.5 GB more.");
   assert.equal(al.shortDetail({ detail: "No full stop at all" }), "No full stop at all");
   assert.equal(al.shortDetail({ detail: "  Spaces around.  " }), "Spaces around.");
-  const long = `The backup failed: ${"the storage did not answer and ".repeat(8)}nothing was kept. Open its Backups tab.`;
+  const long = `The backup failed: ${"the storage did not answer and ".repeat(8)}nothing was kept. Open its Backups page.`;
   const short = al.shortDetail({ detail: long });
   assert.ok(Array.from(short).length <= al.shortDetailLetters, short);
   assert.ok(short.endsWith("…") && !short.endsWith(" …"), short);

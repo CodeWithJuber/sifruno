@@ -247,8 +247,8 @@ export function PlansView() {
 
 // Email: a customer's view or an admin's, by who is signed in.
 export function EmailView() {
-  const [site, setSite] = useSearchParam("site");
-  return <Email site={site} onSite={setSite} />;
+  const [site] = useSearchParam("site");
+  return <Email site={site} />;
 }
 
 export function AccountView() {

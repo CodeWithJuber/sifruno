@@ -28,7 +28,7 @@ const stubs = `
 log_call() { echo "CALL $*" >&2; }
 rpm() { return 1; }
 dnf() { log_call dnf "$@"; }
-/usr/sbin/sshd() { [ -n "$SSHD_PORTS" ] || return 1; for p in $SSHD_PORTS; do echo "port $p"; done; echo "permitrootlogin no"; }
+/usr/sbin/sshd() { [ -n "$SSHD_PORTS\${SSHD_LISTEN:-}" ] || return 1; for p in $SSHD_PORTS; do echo "port $p"; done; for l in \${SSHD_LISTEN:-}; do echo "listenaddress $l"; done; echo "permitrootlogin no"; }
 /usr/bin/firewall-offline-cmd() { case "$1" in --get-default-zone) echo public ;; *) log_call offline "$@" ;; esac; }
 /usr/bin/firewall-cmd() { local last="\${*: -1}"; case "$*" in --get-default-zone) echo public ;; *--query-*) case " $OPEN " in *" \${last##*=} "*) return 0 ;; *) return 1 ;; esac ;; *) log_call firewall-cmd "$@" ;; esac; }
 systemctl() { case "$*" in "is-active --quiet firewalld") [ "$RUNNING" = yes ] ;; *) log_call systemctl "$@" ;; esac; }
@@ -52,6 +52,10 @@ test("the broker gets --protect-signins only when it was given, and an update ne
 
 test("the SSH ports come from sshd -T, and none refuses the option", () => {
   assert.equal(sh(`${stubs}\nSSHD_PORTS="2222 22 2222" ssh_ports`).stdout, "22\n2222\n");
+  // "ListenAddress 0.0.0.0:2222": sshd -T still prints "port 22", and the
+  // port sshd listens on is in the listenaddress lines.
+  assert.equal(sh(`${stubs}\nSSHD_PORTS=22 SSHD_LISTEN="0.0.0.0:2222 [::]:2222 [2001:db8::1]:2200" ssh_ports`).stdout, "22\n2200\n2222\n");
+  assert.equal(sh(`${stubs}\nSSHD_LISTEN="0.0.0.0:99999 [::]:x" SSHD_PORTS=2022 ssh_ports`).stdout, "2022\n");
   const none = sh(`${stubs}\nid() { echo 0; }\nSSHD_PORTS="" PROTECT_SIGNINS=yes preflight_protect_signins; echo "refusals=$REFUSALS"`);
   assert.match(none.stderr, /REFUSED: --protect-signins: the installer could not read which ports SSH listens on\./);
   assert.match(none.stdout, /refusals=1/);

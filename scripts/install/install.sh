@@ -978,12 +978,18 @@ preflight_firewall() {
 }
 
 # ssh_ports prints the TCP ports sshd listens on, one a line, as sshd
-# itself reads its config and the files it includes (sshd -T), and fails
-# when it names none: opening the firewall without them could lock the
-# admin out.
+# itself reads its config and the files it includes (sshd -T): each port
+# line, and the port of each listenaddress line ("0.0.0.0:2222",
+# "[::]:22"), since "ListenAddress 0.0.0.0:2222" makes sshd listen on 2222
+# whatever Port says. The Panel helper reads both too. It fails when it
+# names none: opening the firewall without them could lock the admin out.
 ssh_ports() {
   local ports
-  ports="$("$SSHD_BIN" -T 2>/dev/null | awk '$1 == "port" && $2 ~ /^[0-9]+$/ && $2 >= 1 && $2 <= 65535 { print $2 }' | sort -un)" || return 1
+  ports="$("$SSHD_BIN" -T 2>/dev/null | awk '
+    { p = "" }
+    $1 == "port" { p = $2 }
+    $1 == "listenaddress" { p = $2; sub(/.*:/, "", p) }
+    p ~ /^[0-9]+$/ && p >= 1 && p <= 65535 { print p }' | sort -un)" || return 1
   [ -n "$ports" ] || return 1
   printf '%s\n' "$ports"
 }

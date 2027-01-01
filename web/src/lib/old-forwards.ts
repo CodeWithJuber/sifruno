@@ -296,7 +296,7 @@ export function extraWords(there: There): string[] {
   if (!f) return [];
   return [
     f.domain_to ? `Mail to addresses of ${there.domain} that do not exist goes to the same names at ${f.domain_to} on the old server. Make a forwarder here for each of them that is still used.` : "",
-    f.autoresponders.length > 0 ? `${whole(f.autoresponders)} ${f.autoresponders.length === 1 ? "answers" : "answer"} by ${f.autoresponders.length === 1 ? "itself" : "themselves"} on the old server. Automatic replies do not come along. Tell whoever uses them.` : "",
+    f.autoresponders.length > 0 ? `${whole(f.autoresponders)} ${f.autoresponders.length === 1 ? "answers" : "answer"} by ${f.autoresponders.length === 1 ? "itself" : "themselves"} on the old server. Automatic replies do not come along. Once the mailbox is here, turn one on in its menu on this page.` : "",
     f.lists.length > 0 ? `${whole(f.lists)} ${f.lists.length === 1 ? "is a mailing list" : "are mailing lists"} on the old server, and Sifruno has none. A forwarder can lead to at most ${maxForwardTo} addresses.` : "",
   ].filter(Boolean);
 }

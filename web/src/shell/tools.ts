@@ -89,7 +89,7 @@ export const websiteTools: readonly Tool[] = [
   { id: "certificate", label: "HTTPS certificate", description: "Whether browsers open the website without a warning.", group: "domains", icon: LockKeyhole, keywords: "ssl https certificate tls lets encrypt force secure", target: tab("domains", "certificate") },
   { id: "dns", label: "DNS records", description: "Where the domain's names point.", group: "domains", icon: Network, keywords: "dns zone editor records a mx txt cname nameserver dnssec", target: tab("domains", "dns"), plan: "dns" },
 
-  { id: "mailboxes", label: "Mailboxes", description: "Make a mailbox, change its password or size.", group: "email", icon: Mails, keywords: "email mail mailbox account webmail inbox imap smtp roundcube", target: tab("email", "email-mailboxes"), plan: "email" },
+  { id: "mailboxes", label: "Mailboxes", description: "Make a mailbox, set its password or an automatic reply.", group: "email", icon: Mails, keywords: "email mail mailbox account webmail inbox imap smtp roundcube autoresponder automatic reply vacation away out of office spam filter junk", target: tab("email", "email-mailboxes"), plan: "email" },
   { id: "forwarders", label: "Forwarders", description: "Pass mail on to another address.", group: "email", icon: Forward, keywords: "email forward forwarder catch-all default address", target: tab("email", "email-forwarders"), plan: "email" },
   { id: "mail-records", label: "Mail DNS records", description: "What makes your mail arrive and be trusted.", group: "email", icon: MailCheck, keywords: "email mx spf dkim dmarc deliverability spam", target: tab("email", "email-records"), plan: "email" },
 

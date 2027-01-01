@@ -96,7 +96,7 @@ export const pages: readonly Page[] = [
   // The host's named plans, under Customers (Plans.tsx): admins only.
   { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "Limits for websites, and what their customers can use, under one name such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
   // Which website's email: its own page is in the website's panel (site-email).
-  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "", icon: Mail, testId: "nav-email", parent: "websites", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: websitesRead },
+  { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "", icon: Mail, testId: "nav-email", parent: "websites", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder automatic reply vacation spam filter junk smtp inbox", needs: websitesRead },
   // Backup storage is the job "Backups"; its address stays under /server.
   { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
   // Every website's DNS zone in one list (DnsZones.tsx). Records are changed

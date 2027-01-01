@@ -263,7 +263,7 @@ test("what there is no such thing for here is named", () => {
   const words = o.extraWords(there(forwarding([], { domain_to: "new.test", autoresponders: ["away"], lists: ["news", "team"] })));
   assert.equal(words.length, 3);
   assert.match(words[0], /goes to the same names at new\.test/);
-  assert.match(words[1], /^away@shop\.test answers by itself on the old server\. Automatic replies do not come along\./);
+  assert.match(words[1], /^away@shop\.test answers by itself on the old server\. Automatic replies do not come along\. Once the mailbox is here, turn one on in its menu on this page\.$/);
   assert.match(words[2], /^news@shop\.test and team@shop\.test are mailing lists on the old server, and Sifruno has none\./);
   assert.deepEqual(o.extraWords(there(forwarding())), []);
   assert.deepEqual([o.leadsAway([{ to: ["info@shop.test"] }], domain), o.leadsAway([{ to: ["info@shop.test", "a@b.test"] }], domain)], [false, true]);

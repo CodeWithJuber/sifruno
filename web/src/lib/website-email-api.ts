@@ -13,7 +13,10 @@ import { hostLabel } from "./your-host";
 // ten domains, and how many more. A customer is told of a mailbox only that
 // another website's does: there are no domains then.
 export interface NamedBy { domains: string[]; more: number }
-export interface Mailbox { name: string; quota_mb: number; used_bytes: number; created_at: string; named_by?: NamedBy }
+// A mailbox that replies automatically, or will: from its first day while
+// that is to come, until its last, each a day in the server's time zone.
+export interface ReplyDays { from?: string; until?: string }
+export interface Mailbox { name: string; quota_mb: number; used_bytes: number; created_at: string; named_by?: NamedBy; reply?: ReplyDays }
 export interface MissingAddress { address: string; named_by?: NamedBy }
 // An address without a mailbox that passes its mail on: name is the part
 // before the @, to the whole addresses it goes to. lost are those of them
@@ -21,7 +24,7 @@ export interface MissingAddress { address: string; named_by?: NamedBy }
 export interface Forwarder { name: string; to: string[]; lost: string[] }
 export type RecordState = "ok" | "missing" | "different" | "unknown";
 export interface EmailRecord { name: string; type: "MX" | "TXT"; value: string; state: RecordState; current: string[]; after: string[]; blocked: string }
-export type EmailAction = "enabled" | "disabled" | "allowance" | "mailbox_created" | "mailbox_password" | "mailbox_quota" | "mailbox_deleted" | "forwarder_created" | "forwarder_changed" | "forwarder_deleted" | "catch_all_set" | "catch_all_off" | "refused" | "failed";
+export type EmailAction = "enabled" | "disabled" | "allowance" | "mailbox_created" | "mailbox_password" | "mailbox_quota" | "mailbox_deleted" | "forwarder_created" | "forwarder_changed" | "forwarder_deleted" | "catch_all_set" | "catch_all_off" | "reply_on" | "reply_off" | "spam_set" | "refused" | "failed";
 export interface EmailEvent { sequence: number; action: EmailAction; mailbox: string; size_mb: number; actor: string; recorded_at: string }
 export interface WebsiteEmail {
   account_id: string;
@@ -48,8 +51,12 @@ export interface WebsiteEmail {
   // What a change of the forwarders, the catch-all or a mailbox's deletion
   // was made for: "" while email is off.
   version: string;
-  // The mail server was set up by a release without forwarders.
+  // The mail server was set up by a release without forwarders, or without
+  // automatic replies and spam settings (mailbox-settings.ts).
   forwarders_off: boolean;
+  settings_off: boolean;
+  // Which mailboxes reply automatically could not be read just now.
+  replies_unread: boolean;
   records: EmailRecord[];
   dns: { state: "hosted" | "elsewhere" | "unread"; serial: number };
   recent: EmailEvent[];
@@ -64,34 +71,36 @@ export const maxMailboxes = 100;
 export const maxForwarders = 50;
 export const maxForwardTo = 10;
 const maxRecords = 12;
-const readTimeoutMs = 30000;
+export const readTimeoutMs = 30000;
 // The DNS action writes up to a handful of sets, one after another.
-const changeTimeoutMs = 120000;
+export const changeTimeoutMs = 120000;
 
 // What a mail program is told (the installer's listeners).
 export const imapPort = 993;
 export const smtpPort = 465;
 
 // ---- Reading the server's answer ----------------------------------------------
+// What is exported here and not used elsewhere on the page is for
+// mailbox-settings.ts, one mailbox's own settings.
 
 type ObjectValue = Record<string, unknown>;
-const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v: unknown): v is string => typeof v === "string";
-const whole = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
-const hostName = (v: unknown): v is string => text(v) && v.length <= 253 && /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(v);
+export const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
+export const text = (v: unknown): v is string => typeof v === "string";
+export const whole = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+export const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
+export const hostName = (v: unknown): v is string => text(v) && v.length <= 253 && /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/.test(v);
 const textList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 100 && v.every((s) => text(s) && s.length <= 4000);
 const optionalList = (v: unknown) => (v === undefined ? [] : textList(v) ? [...v] : undefined);
 
 const namePattern = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
-const validName = (v: unknown): v is string => text(v) && namePattern.test(v) && !v.includes("..");
+export const validName = (v: unknown): v is string => text(v) && namePattern.test(v) && !v.includes("..");
 
 // A whole address as the broker takes it (validForwardAddress): lowercase
 // ASCII, because the mail server loses mail to others without a word. The
 // broker also refuses a bare IP address and the panel's own domain.
 const localPattern = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
-const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-function validAddress(v: unknown): v is string {
+export const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+export function validAddress(v: unknown): v is string {
   if (!text(v) || v.length > 254) return false;
   const at = v.indexOf("@"), local = v.slice(0, at), domain = v.slice(at + 1);
   return at > 0 && at <= 64 && localPattern.test(local) && domainPattern.test(domain);
@@ -109,7 +118,10 @@ function parseList<T>(v: unknown, max: number, one: (item: ObjectValue) => T | u
 }
 
 const states = new Set(["ok", "missing", "different", "unknown"]);
-const actions = new Set(["enabled", "disabled", "allowance", "mailbox_created", "mailbox_password", "mailbox_quota", "mailbox_deleted", "forwarder_created", "forwarder_changed", "forwarder_deleted", "catch_all_set", "catch_all_off", "refused", "failed"]);
+const actions = new Set(["enabled", "disabled", "allowance", "mailbox_created", "mailbox_password", "mailbox_quota", "mailbox_deleted", "forwarder_created", "forwarder_changed", "forwarder_deleted", "catch_all_set", "catch_all_off", "reply_on", "reply_off", "spam_set", "refused", "failed"]);
+
+// A whole day of the calendar, as the server writes one.
+export const validDay = (v: unknown): v is string => text(v) && /^20\d\d-\d\d-\d\d$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
 
 function lostOf(f: ObjectValue): string[] | undefined {
   const lost = f.lost ?? [], to = f.to;
@@ -124,6 +136,13 @@ function namedByOf(v: unknown): NamedBy | null | undefined {
   return Array.isArray(domains) && domains.length <= 10 && domains.every(hostName) && whole(more) && (more === 0 || domains.length > 0) ? { domains: [...domains], more } : undefined;
 }
 
+// null when the mailbox does not reply, undefined for what is no such answer.
+function replyOf(v: unknown): ReplyDays | null | undefined {
+  if (v === undefined || v === null) return null;
+  if (!object(v) || !(v.from === undefined || validDay(v.from)) || !(v.until === undefined || validDay(v.until))) return undefined;
+  return { ...(v.from !== undefined && { from: v.from }), ...(v.until !== undefined && { until: v.until }) };
+}
+
 export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !whole(v.revision) || typeof v.live !== "boolean" || typeof v.available !== "boolean" || typeof v.hosted !== "boolean" || !hostName(v.domain)) return undefined;
   const mailHost = v.mail_host ?? "", allowance = v.allowance_mb ?? 0;
@@ -132,9 +151,9 @@ export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   const webmailURL = v.webmail_url;
   if (webmailURL !== undefined && (!text(webmailURL) || webmailURL !== `https://${mailHost}/`)) return undefined;
   const mailboxes = parseList(v.mailboxes, maxMailboxes, (m): Mailbox | undefined => {
-    const by = namedByOf(m.named_by);
-    return validName(m.name) && whole(m.quota_mb) && m.quota_mb > 0 && whole(m.used_bytes) && text(m.created_at) && by !== undefined
-      ? { name: m.name, quota_mb: m.quota_mb, used_bytes: m.used_bytes, created_at: m.created_at, ...(by && { named_by: by }) } : undefined;
+    const by = namedByOf(m.named_by), reply = replyOf(m.reply);
+    return validName(m.name) && whole(m.quota_mb) && m.quota_mb > 0 && whole(m.used_bytes) && text(m.created_at) && by !== undefined && reply !== undefined
+      ? { name: m.name, quota_mb: m.quota_mb, used_bytes: m.used_bytes, created_at: m.created_at, ...(by && { named_by: by }), ...(reply && { reply }) } : undefined;
   });
   const forwarders = parseList(v.forwarders, maxForwarders, (f): Forwarder | undefined =>
     validName(f.name) && Array.isArray(f.to) && f.to.length > 0 && f.to.length <= maxForwardTo && f.to.every(validAddress) && lostOf(f) ? { name: f.name, to: [...f.to], lost: lostOf(f) ?? [] } : undefined);
@@ -144,8 +163,8 @@ export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   });
   const missingMore = v.missing_more ?? 0, version = v.version ?? "";
   if (!missing || !whole(missingMore) || !text(version) || !(v.hosted ? /^[a-f0-9]{32}$/.test(version) : version === "")) return undefined;
-  const catchAll = v.catch_all ?? "", forwardersOff = v.forwarders_off ?? false;
-  if (!(catchAll === "" || validAddress(catchAll)) || typeof forwardersOff !== "boolean") return undefined;
+  const catchAll = v.catch_all ?? "", forwardersOff = v.forwarders_off ?? false, settingsOff = v.settings_off ?? false, repliesUnread = v.replies_unread ?? false;
+  if (!(catchAll === "" || validAddress(catchAll)) || typeof forwardersOff !== "boolean" || typeof settingsOff !== "boolean" || typeof repliesUnread !== "boolean") return undefined;
   const records = parseList(v.records, maxRecords, (r): EmailRecord | undefined => {
     const current = optionalList(r.current), after = optionalList(r.after), blocked = r.blocked ?? "";
     if (!text(r.name) || !(r.type === "MX" || r.type === "TXT") || !text(r.value) || !r.value || !text(r.state) || !states.has(r.state) || !current || !after || !text(blocked)) return undefined;
@@ -164,7 +183,7 @@ export function parseWebsiteEmail(v: unknown): WebsiteEmail | undefined {
   return {
     account_id: v.account_id, revision: v.revision, live: v.live, available: v.available, domain: v.domain, hosted: v.hosted, mail_host: mailHost, allowance_mb: allowance,
     ...(webmailURL === undefined ? {} : { webmail_url: webmailURL }),
-    mailboxes, forwarders, catch_all: catchAll, missing, missing_more: missingMore, version, forwarders_off: forwardersOff, records, dns: { state: dns.state, serial }, recent, written,
+    mailboxes, forwarders, catch_all: catchAll, missing, missing_more: missingMore, version, forwarders_off: forwardersOff, settings_off: settingsOff, replies_unread: repliesUnread, records, dns: { state: dns.state, serial }, recent, written,
   };
 }
 
@@ -331,6 +350,9 @@ function changeWords(e: EmailEvent, domain: string, size: (mb: number) => string
     case "forwarder_deleted": return words("Deleted", "delete", `the forwarder ${box}`);
     case "catch_all_set": return words("Made", "make", `${box} the catch-all`);
     case "catch_all_off": return words("Turned off", "turn off", "the catch-all");
+    case "reply_on": return words("Turned on", "turn on", `the automatic reply of ${box}`);
+    case "reply_off": return words("Turned off", "turn off", `the automatic reply of ${box}`);
+    case "spam_set": return words("Changed", "change", `the spam settings of ${box}`);
     // Their change is older than the rows shown, or "failed" is a suspend's
     // or a resume's, whose mailboxes did not follow.
     case "refused": return words("The mail server refused", "make", box ? `a change to ${box}` : "a change");
@@ -373,7 +395,7 @@ export function actorWords(actor: string, customer: boolean, host?: string): str
 
 // ---- Errors -------------------------------------------------------------------
 
-export type Operation = "read" | "enable" | "allowance" | "disable" | "create" | "password" | "quota" | "delete" | "forward" | "forward-change" | "forward-delete" | "catch-all" | "dns";
+export type Operation = "read" | "enable" | "allowance" | "disable" | "create" | "password" | "quota" | "delete" | "forward" | "forward-change" | "forward-delete" | "catch-all" | "dns" | "settings" | "reply" | "spam";
 export const whatFailed: Record<Operation, string> = {
   read: "This website's email could not be loaded.",
   enable: "Email was not turned on.",
@@ -388,7 +410,11 @@ export const whatFailed: Record<Operation, string> = {
   "forward-delete": "The forwarder was not deleted.",
   "catch-all": "The catch-all was not changed.",
   dns: "The DNS records were not all written.",
+  settings: "This mailbox's settings could not be loaded.",
+  reply: "The automatic reply was not changed.",
+  spam: "The spam settings were not changed.",
 };
+const reads = (operation: Operation) => operation === "read" || operation === "settings";
 const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
 const seeItNow = "Reload the page to see the email as it is now before you try again.";
 const notConfirmed = "The panel could not confirm the change.";
@@ -415,12 +441,13 @@ function serverText(v: unknown, limit = 900): string {
 // The server's 409, 422, 429 and 503 sentences already end with what to do,
 // so their step stands alone; the steps here stand in when it sent none.
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string } {
-  const change = operation !== "read";
+  const change = !reads(operation);
   switch (status) {
     case 400: case 413: case 415: return { why: detail || "The server could not read the request.", next: versions, customerNext: "Reload the page." };
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
-    case 404: return { why: detail || "That website was not found.", next: "Choose another website, or go to Websites." };
+    // A mailbox that is gone: its sentence says what to do.
+    case 404: return operation === "settings" && /^There is no mailbox/.test(detail) ? { why: detail, next: "" } : { why: detail || "That website was not found.", next: "Choose another website, or go to Websites." };
     case 409: return detail ? { why: detail, next: "" } : { why: "The website or its email changed.", next: seeItNow };
     case 422: return detail ? { why: detail, next: "" } : { why: "The server did not accept what was sent.", next: "Change what you entered, then try again." };
     case 429: return detail ? { why: detail, next: "" } : { why: "This website's email was changed many times in a short while, so nothing was changed now.", next: "Wait a few minutes, then try again." };
@@ -433,7 +460,7 @@ function explain(operation: Operation, status: number, detail: string): { why: s
 
 interface RequestOptions { method?: "GET" | "POST"; body?: unknown; csrf?: string; timeoutMs: number; signal?: AbortSignal; note?: string }
 
-async function request(operation: Operation, url: string, options: RequestOptions): Promise<unknown> {
+export async function request(operation: Operation, url: string, options: RequestOptions): Promise<unknown> {
   const method = options.method ?? "GET";
   const where = `${method} ${url}`;
   const note = options.note ? `; ${options.note}` : "";
@@ -466,7 +493,7 @@ async function request(operation: Operation, url: string, options: RequestOption
       const { why, next, customerNext } = explain(operation, response.status, detail);
       // An answer that is not one of the handler's own refusals (a proxy's
       // 502, a crash's 500) says nothing about the change either.
-      const unknown = sent && operation !== "read" && (cannotTell.test(detail) || (response.status >= 500 && detail === ""));
+      const unknown = sent && !reads(operation) && (cannotTell.test(detail) || (response.status >= 500 && detail === ""));
       throw new EmailApiError(response.status, unknown ? notConfirmed : whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${said ? `; ${said}` : ""}${note}`, customerNext);
     }
     return value;
@@ -476,12 +503,12 @@ async function request(operation: Operation, url: string, options: RequestOption
   }
 }
 
-const route = (accountId: string) => `/api/v1/websites/sites/${accountId}/email`;
-const notAWebsite = (operation: Operation) => new EmailApiError(404, whatFailed[operation], "This address does not point to a website.", "Choose a website on the Email page.", "account id is not 32 lowercase hex characters; nothing was sent");
+export const route = (accountId: string) => `/api/v1/websites/sites/${accountId}/email`;
+export const notAWebsite = (operation: Operation) => new EmailApiError(404, whatFailed[operation], "This address does not point to a website.", "Choose a website on the Email page.", "account id is not 32 lowercase hex characters; nothing was sent");
 
-function unexpected(operation: Operation, where: string): EmailApiError {
-  return operation === "read"
-    ? new EmailApiError(0, whatFailed.read, "The server's answer was not in the form the panel expects.", versions, `${where}: response did not match the website email contract`, "Reload the page.")
+export function unexpected(operation: Operation, where: string): EmailApiError {
+  return reads(operation)
+    ? new EmailApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", versions, `${where}: response did not match the website email contract`, "Reload the page.")
     : new EmailApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the website email contract`);
 }
 
@@ -494,7 +521,7 @@ export async function getWebsiteEmail(accountId: string, options: { signal?: Abo
 }
 
 // The CSRF token comes from the current session. Nothing was sent if this fails.
-async function csrfToken(operation: Operation): Promise<string> {
+export async function csrfToken(operation: Operation): Promise<string> {
   const ended = (technical: string) => new EmailApiError(401, whatFailed[operation], "Your sign-in has ended.", "Sign in again, then try again.", technical);
   let value: unknown;
   try {

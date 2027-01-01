@@ -27,7 +27,8 @@ import (
 // on the DNS routes. customer_routes.go says which are a customer's too:
 // turning email on and off and the allowance are the admin's; the mailboxes,
 // the forwarders, the catch-all and the DNS records are also the website's
-// customer's. Bringing mailboxes from an old server is website_email_move.go.
+// customer's. Bringing mailboxes from an old server is website_email_move.go; a
+// mailbox's automatic reply and spam setting are website_email_settings.go.
 //
 // A mailbox's password comes in a request body of at most 4 KiB, goes to the
 // broker and is kept nowhere: no answer, error, log line or activity entry
@@ -51,6 +52,10 @@ type emailService interface {
 	SetForwarder(ctx context.Context, id string, in hostaccounts.ForwarderInput, actor string) (hostaccounts.EmailDomain, error)
 	DeleteForwarder(ctx context.Context, id string, in hostaccounts.DeleteForwarderInput, actor string) (hostaccounts.EmailDomain, error)
 	SetCatchAll(ctx context.Context, id string, in hostaccounts.CatchAllInput, actor string) (hostaccounts.EmailDomain, error)
+	// client_mailsettings.go.
+	MailboxSettings(ctx context.Context, id, name string) (hostaccounts.MailboxSettings, error)
+	SetReply(ctx context.Context, id string, in hostaccounts.ReplyInput, actor string) (hostaccounts.MailboxSettings, error)
+	SetSpam(ctx context.Context, id string, in hostaccounts.SpamInput, actor string) (hostaccounts.MailboxSettings, error)
 }
 
 // WebsiteEmail is the website's email as the Email page reads it.
@@ -64,13 +69,15 @@ type WebsiteEmail struct {
 	MailHost      string                        `json:"mail_host,omitempty" doc:"The name mail programs connect to and the MX record names."`
 	WebmailURL    string                        `json:"webmail_url,omitempty" doc:"Where webmail is, for the website's mailboxes: https://mail_host/. Left out when webmail does not run here, the website's email is not hosted here, or a website on this server has the mail host's name."`
 	AllowanceMB   uint32                        `json:"allowance_mb,omitempty" doc:"What the mailboxes' sizes may add up to, in MiB."`
-	Mailboxes     []hostaccounts.Mailbox        `json:"mailboxes" doc:"named_by stands with a mailbox that another website's forwarder on this server leads to: when it is deleted, that mail is lost and the name cannot become a forwarder. Only the admin's own session is told which websites: domains, at most ten, and more, the number of the others."`
+	Mailboxes     []hostaccounts.Mailbox        `json:"mailboxes" doc:"named_by stands with a mailbox that another website's forwarder on this server leads to: when it is deleted, that mail is lost and the name cannot become a forwarder. Only the admin's own session is told which websites: domains, at most ten, and more, the number of the others. reply stands with a mailbox that replies automatically, now or from the day from on, until the day until; each is left out for none."`
 	Forwarders    []hostaccounts.Forwarder      `json:"forwarders" doc:"The addresses that pass their mail on, each with the 1 to 10 addresses it goes to. lost names those of them whose domain's email is on this server and that do not exist there: mail to them is lost."`
 	CatchAll      string                        `json:"catch_all,omitempty" doc:"The address that gets the mail for addresses that do not exist; left out when that mail is refused."`
 	Missing       []hostaccounts.MissingAddress `json:"missing,omitempty" doc:"Addresses of the domain that forwarders on this server name and that do not exist here, at most 100. Mail to them is lost while the domain's email is on this server. Also said while it is not. named_by, the websites whose forwarders they are, is for the admin's own session only."`
 	MissingMore   int                           `json:"missing_more,omitempty" doc:"How many more such addresses there are than missing has."`
 	Version       string                        `json:"version,omitempty" doc:"What the mailboxes' names, the forwarders and the catch-all are now, for expected_version."`
 	ForwardersOff bool                          `json:"forwarders_off,omitempty" doc:"The mail server was set up by a release without forwarders, so there are none and none can be made until install.sh has run again."`
+	SettingsOff   bool                          `json:"settings_off,omitempty" doc:"The mail server was set up by a release without automatic replies and spam settings, so a mailbox has none until install.sh has run again."`
+	RepliesUnread bool                          `json:"replies_unread,omitempty" doc:"Which mailboxes reply automatically could not be read just now."`
 	Records       []WebsiteEmailRecord          `json:"records" doc:"The DNS records the domain's mail needs."`
 	DNS           WebsiteEmailDNS               `json:"dns"`
 	Recent        []hostaccounts.EmailEvent     `json:"recent" doc:"The website's newest email changes, oldest first. For a customer, actor is you, customer (another login of this website) or host."`
@@ -302,7 +309,7 @@ const (
 
 var emailNotSetUpNote = errors.New("account service: no email operations; update Sifruno, then restart the Panel helper (sifruno-broker)")
 
-var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/file|move/mailboxes|move/copy|move/stop|move/finish)$`)
+var emailMutationPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/email/(enable|allowance|disable|mailboxes|mailboxes/password|mailboxes/quota|mailboxes/delete|mailboxes/reply|mailboxes/spam|forwarders|forwarders/change|forwarders/delete|catch-all|dns|move/look|move/file|move/mailboxes|move/copy|move/stop|move/finish)$`)
 
 // allowedEmailMutation is one of the email POSTs.
 func allowedEmailMutation(r *http.Request) bool {
@@ -345,6 +352,10 @@ func prepareEmailJSON(w http.ResponseWriter, r *http.Request) bool {
 		fields = append(fields, text("expected_version"), text("name"), wizardField{name: "to", texts: true})
 	case "mailboxes/delete", "forwarders/delete", "catch-all":
 		fields = append(fields, text("expected_version"), text("name"))
+	case "mailboxes/reply":
+		fields, limit = append(fields, text("expected_version"), text("name"), wizardField{name: "on", flag: true}, text("subject"), text("text"), text("first_day"), text("last_day")), maxMailboxReplyBody
+	case "mailboxes/spam":
+		fields, limit = append(fields, text("expected_version"), text("name"), text("folder"), wizardField{name: "never", texts: true}, wizardField{name: "always", texts: true}), maxMailboxSpamBody
 	case "dns":
 		fields = append(fields, whole("expected_serial"))
 	case "move/look":
@@ -772,6 +783,7 @@ func registerWebsiteEmail(mux *routeMux, a huma.API, o Options) {
 		return account, service, nil
 	}
 	registerWebsiteEmailMove(mux, a, o, emailSite)
+	registerWebsiteEmailSettings(a, emailSite, limit)
 	// zone is the website's DNS zone for the records: hosted here or not, or
 	// not read, which never fails the page.
 	zone := func(ctx context.Context, id string) (WebsiteEmailDNS, []hostaccounts.DNSRecordSet) {
@@ -811,7 +823,7 @@ func registerWebsiteEmail(mux *routeMux, a huma.API, o Options) {
 		body := WebsiteEmail{
 			AccountID: account.ID, Revision: account.Revision, Live: account.State == "active", Available: e.Available, Domain: e.Domain, Hosted: e.Hosted,
 			MailHost: e.MailHost, WebmailURL: webmailURL(ctx, o, e), AllowanceMB: e.AllowanceMB, Mailboxes: append([]hostaccounts.Mailbox{}, e.Mailboxes...),
-			Forwarders: append([]hostaccounts.Forwarder{}, e.Forwarders...), CatchAll: e.CatchAll, ForwardersOff: e.ForwardersOff,
+			Forwarders: append([]hostaccounts.Forwarder{}, e.Forwarders...), CatchAll: e.CatchAll, ForwardersOff: e.ForwardersOff, SettingsOff: e.SettingsOff, RepliesUnread: e.RepliesUnread,
 			Missing: slices.Clone(e.Missing), MissingMore: e.MissingMore, Version: e.Version,
 			Records: []WebsiteEmailRecord{}, DNS: WebsiteEmailDNS{State: "elsewhere"}, Recent: append([]hostaccounts.EmailEvent{}, e.Recent...),
 		}

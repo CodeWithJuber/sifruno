@@ -190,6 +190,7 @@ func runWithPreviewServices(args []string, stdout, stderr io.Writer, probe func(
 	f.StringVar(&webUser, "web-user", "", "Enable the web operation; the user OpenLiteSpeed's workers run as, which reads public_html (`workerUser` in httpd_config.conf, or `user` without it)")
 	panelHost := f.String("panel-host", "", "The panel's --panel-host value; with --web-user, port 80 serves its DNS names for the panel's certificate challenges only")
 	containers := f.Bool("containers", false, "With --web-user, an admin may set up an app in a container (rootless Podman) on a website")
+	firewall := f.Bool("waf", false, "With --web-user, an admin may turn on the web application firewall the installer's --waf put on the server (off until then)")
 	webmailHost := f.String("webmail-host", "", "The mail server's own name, where webmail runs; with --web-user, ports 80 and 443 serve the installer's webmail vhost there")
 	var second hostaccounts.DNSSecond
 	f.StringVar(&second.Address, "dns-second", "", "The second name server's public IPv4 address; the zones are then listed for it in a catalog zone")
@@ -210,12 +211,12 @@ func runWithPreviewServices(args []string, stdout, stderr io.Writer, probe func(
 	}
 	on := features{webPreview: webPreview, second: second}
 	panelHosts := panelDNSNames(*panelHost)
-	if ((*panelHost != "" || *webmailHost != "" || *containers) && webUser == "") || !hostaccounts.ValidPanelHosts(panelHosts) || !hostaccounts.ValidWebmailHost(*webmailHost) {
+	if ((*panelHost != "" || *webmailHost != "" || *containers || *firewall) && webUser == "") || !hostaccounts.ValidPanelHosts(panelHosts) || !hostaccounts.ValidWebmailHost(*webmailHost) {
 		fmt.Fprintln(stderr, "Invalid native broker configuration")
 		return 2
 	}
 	if webUser != "" {
-		on.web = &hostaccounts.WebOptions{ServerUser: webUser, PanelHosts: panelHosts, WebmailHost: *webmailHost, Containers: *containers}
+		on.web = &hostaccounts.WebOptions{ServerUser: webUser, PanelHosts: panelHosts, WebmailHost: *webmailHost, Containers: *containers, Firewall: *firewall}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

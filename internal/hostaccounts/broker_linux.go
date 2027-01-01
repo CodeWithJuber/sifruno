@@ -326,6 +326,11 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	// was made, used or not, and after a broker that stopped meanwhile
 	// (store_wordpress_login.go).
 	go s.expireWordPressLogins(ctx, time.Minute)
+	// The firewall's audit log is read every 10 seconds into each website's
+	// recent events, and copied aside once it is 16 MiB (firewall_log.go).
+	if s.firewall != nil {
+		go s.followFirewallLog(ctx, 10*time.Second)
+	}
 	// Every account's limits go to its slice drop-in before the socket
 	// accepts requests: accounts made before limits were recorded get the
 	// defaults, and a deleted account's leftover goes. A failure does not
@@ -376,6 +381,13 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 		fmt.Fprintln(os.Stderr, "sifruno broker: not every app in a container could be put in order at start; Start or Stop on its website's page tries again")
 	}
 	cancelSettling()
+	// A firewall change a stopped broker left is put in force, or undone
+	// (store_firewall.go), before the socket accepts requests.
+	finishing, cancelFinishing := context.WithTimeout(ctx, 2*time.Minute)
+	if e := s.finishFirewallAtStart(finishing); e != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: a change of the web application firewall that a stopped broker left could not be put in force at start; the next website change renders it")
+	}
+	cancelFinishing()
 	var rendered time.Time // zero: the config was not rendered at start
 	if web != nil && (len(web.PanelHosts) > 0 || web.WebmailHost != "") {
 		started := time.Now()

@@ -14,6 +14,25 @@
   zone in use, on every port sshd_config names or sshd listens on, and says so
   plainly if it cannot be stopped again. Email sign-ins are not covered yet, and
   only IPv4 addresses are blocked.
+- **A web application firewall, opt-in with `install.sh --waf`.** It is
+  OpenLiteSpeed's ModSecurity module with the OWASP Core Rule Set 4.32.0, pinned
+  by checksum, and stays off until an admin turns it on under **Security**. There
+  you choose **Detect only**, which logs what the rules match, or **Block**, which
+  refuses those requests, and see the last matched requests on every website: the
+  time, the website, the address, the rule and what it found in plain words. On a
+  website's **Protection** page its admin or customer can turn the firewall off
+  for that website or switch off single rules, and sees that website's matched
+  requests only. WordPress websites get the rule set's WordPress exclusions.
+  `sifruno-uninstall` removes the rules and the log once the firewall is off, and
+  leaves the module. An admin can stop customers from changing it with
+  **Customers may change the firewall on their websites**. The log holds only
+  requests a rule matched, at most about 80 KB each, and is moved aside at 16 MiB;
+  the panel keeps the last 100 matches (50 a website) and shows `[hidden]` for
+  passwords, cookies and credential headers. A large form or JSON body is not
+  refused for its size. The firewall is off in phpMyAdmin and webmail, and each
+  installer run checks the rule files against the pinned version. If its files go
+  missing while it is on, the Security page says so and website changes keep
+  working. Built and measured in a lab; not yet run on the dev VM.
 - **Scan a website for malware, with a quarantine.** An admin installs ClamAV on
   the **Security** page; its signatures then download once a day. On a website's
   **Protection** page, the admin or the website's customer presses **Scan for

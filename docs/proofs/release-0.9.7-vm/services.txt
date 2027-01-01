@@ -1,0 +1,113 @@
+# 2027-01-01 dev VM run at 5778f7b1 (pull request #231's code before its merge): 83 passed, 0 failed
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:36593 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. A WordPress website, a customer and an admin in a browser
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the WordPress website is made
+PASS  it shows its title, which is in the database
+PASS  this server answers for its DNS zone
+PASS  the mail server greets
+PASS  the admin signs in in a browser
+
+## 2. The list is what systemd says
+PASS  it holds the web server, databases, email, DNS, cron and SSH, in that order
+PASS  web runs, since the moment systemd names
+PASS  database runs, since the moment systemd names
+PASS  email runs, since the moment systemd names
+PASS  dns runs, since the moment systemd names
+PASS  cron runs, since the moment systemd names
+PASS  ssh runs, since the moment systemd names
+PASS  SSH has a log and no restart
+PASS  health: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 3. Each service is started again
+PASS  restart-question: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  Web server: another process runs, and the page says so
+PASS  Web server: what needs it answers again
+  the answer came after 10.1 s
+  the website meanwhile: 38 answers, 0 without, longest 0.0 s
+PASS  Databases: another process runs, and the page says so
+PASS  Databases: what needs it answers again
+  the answer came after 11.0 s
+PASS  Email: another process runs, and the page says so
+PASS  Email: what needs it answers again
+  the answer came after 11.0 s
+PASS  DNS: another process runs, and the page says so
+PASS  DNS: what needs it answers again
+  the answer came after 4.9 s
+PASS  Cron jobs: another process runs, and the page says so
+PASS  Cron jobs: what needs it answers again
+  the answer came after 4.4 s
+PASS  the panel remembers the restarts, the newest first, and names nobody
+PASS  Activity has each of them, with who did it and which service
+
+## 4. The logs
+PASS  web: the log is the end of /usr/local/lsws/logs/error.log
+PASS  web: and has lines of the restart a moment ago
+PASS  database: the log is the end of /var/log/mariadb/mariadb.log
+PASS  database: and has lines of the restart a moment ago
+PASS  email: the log is its own part of the journal
+PASS  dns: the log is its own part of the journal
+PASS  cron: the log is its own part of the journal
+PASS  ssh: the log is its own part of the journal
+PASS  the whole server's problems have a program's error and warning, and not its ordinary line
+PASS  no line holds a control character
+PASS  Log beside the web server opens its log, at the end
+PASS  log-web: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  Find shows the one line, its markup as text
+PASS  log-server: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 5. An error in the web server's settings
+  2027-01-01 11:57:08.735069 [ERROR] [109967] Path for vhost config is invalid: /nowhere/sifproof.conf
+PASS  it is not restarted: the same process runs and the website answers
+PASS  the page says that its settings have an error and what to do
+PASS  web-settings: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  once that is mended, Try again restarts it
+
+## 6. A name server that cannot start, and a service that was stopped
+PASS  the page says that DNS did not start again
+PASS  dns-failed: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  its line offers Start now
+PASS  and the panel calls it down
+PASS  dns-down: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  once that is mended, Start starts it
+PASS  a service stopped at a terminal is listed as stopped
+PASS  the question says that it does not run
+PASS  Start starts it
+
+## 7. A backup needs the databases
+PASS  the admin sets up backup storage
+PASS  the databases are not restarted under it, and the page says why
+PASS  Restart anyway is a choice
+PASS  database-busy: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the backup ends well
+PASS  with Restart anyway they are
+PASS  the backup under it has ended
+  it failed
+PASS  the next backup works
+
+## 8. Who may not, and what is no service
+PASS  a customer gets 403 for GET /api/v1/hosting-services
+PASS  a customer gets 403 for GET /api/v1/hosting-services/web/log
+PASS  a customer gets 403 for POST /api/v1/hosting-services/cron/restart
+PASS  and has no Logs page
+PASS  an API token works for websites
+PASS  and not for services or logs
+PASS  no request without the page's token restarts
+PASS  SSH, a unit's name, a command and an unknown field are refused
+PASS  the log of a path is none
+
+## 9. After the Panel helper starts again
+PASS  the restarts are still remembered
+PASS  no page reports a script error
+PASS  the proof's website is deleted
+
+all checks passed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

@@ -34,6 +34,10 @@ type WebOptions struct {
 	// the installer's --containers. Without it those there are go on, and can
 	// be stopped and removed.
 	Containers bool
+	// Firewall offers the web application firewall: the installer's --waf,
+	// which put OpenLiteSpeed's ModSecurity module and the rule set on the
+	// server. It stays off until an admin turns it on.
+	Firewall bool
 }
 
 // ValidPanelHosts reports whether hosts may be WebOptions.PanelHosts: at

@@ -48,6 +48,8 @@ type site struct {
 	memoryMiB int
 	processes int
 	phpBinary string
+	// waf: the server's WAF is on, so the site's WAF settings are rendered.
+	waf bool
 }
 
 // normalize validates s and returns the sites with defaults applied, in input
@@ -70,6 +72,9 @@ func normalize(s Server) ([]site, error) {
 		return nil, fieldErr("sites", "at most %d sites", MaxSites)
 	}
 	if err := validateListeners(s.Listeners); err != nil {
+		return nil, err
+	}
+	if err := validateWAF(s.WAF); err != nil {
 		return nil, err
 	}
 
@@ -111,6 +116,7 @@ func normalize(s Server) ([]site, error) {
 			}
 			hostKeys[key] = i
 		}
+		v.waf = s.WAF != nil
 		out = append(out, v)
 	}
 	if err := checkFolderListeners(s.Listeners, s.Sites); err != nil {
@@ -326,6 +332,9 @@ func validateSite(field string, in Site, workers int) (site, error) {
 		return site{}, err
 	}
 	if err := checkApp(field, in.App); err != nil {
+		return site{}, err
+	}
+	if err := validateSiteWAF(field, in.WAF); err != nil {
 		return site{}, err
 	}
 	return v, nil

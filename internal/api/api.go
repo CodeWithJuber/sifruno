@@ -241,6 +241,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsitePHPSettings(api, o)
 	registerWebsiteProtection(api, o)
 	registerWebsiteMalware(api, o)
+	registerFirewall(api, o)
 	registerPHPLimits(api, o)
 	registerWebsiteWordPressUpdates(api, o)
 	registerWebsiteWordPressLogin(api, o)

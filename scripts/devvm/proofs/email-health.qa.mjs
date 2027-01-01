@@ -92,9 +92,9 @@ try {
   console.log(`  ${ptr}`);
   check("the reverse name's line comes first and says why", (await by("mail-health-problems").innerText()).startsWith("This server's address has a matching name"), ptr);
   check("the page says that the answers came from this server's resolver", await by("mail-health-fallback").isVisible());
-  await by("mail-health-ok").locator("summary").click();
+  await by("mail-health-ok").locator(":scope > summary").click();
   await shoot("in-place");
-  await by("mail-health-ok").locator("summary").click();
+  await by("mail-health-ok").locator(":scope > summary").click();
 
   guest("remove-dmarc");
   await until("dmarc", "fix", 90, "after the DMARC record is deleted, Check again says it needs fixing");

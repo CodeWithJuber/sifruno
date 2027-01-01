@@ -1,0 +1,56 @@
+{
+  "listeners": [
+    {"name": "http", "address": "*", "port": 80}
+  ],
+  "waf": {"mode": "block"},
+  "sites": [
+    {
+      "name": "blog",
+      "username": "blogowner",
+      "group": "blogowner",
+      "domains": ["example.com", "www.example.com"],
+      "doc_root": "/home/blogowner/public_html",
+      "php_version": "8.3",
+      "limits": {},
+      "isolation": {},
+      "tls": {},
+      "waf": {"wordpress": true, "rules_off": [920420, 942100]}
+    },
+    {
+      "name": "shop",
+      "username": "shopowner",
+      "group": "shopowner",
+      "domains": ["shop.example.net"],
+      "doc_root": "/home/shopowner/public_html",
+      "php_version": "8.3",
+      "limits": {},
+      "isolation": {},
+      "tls": {},
+      "waf": {"off": true}
+    },
+    {
+      "name": "plain",
+      "username": "plainowner",
+      "group": "plainowner",
+      "domains": ["plain.example.org"],
+      "doc_root": "/home/plainowner/public_html",
+      "php_version": "8.3",
+      "limits": {},
+      "isolation": {},
+      "tls": {}
+    },
+    {
+      "name": "gone",
+      "username": "goneowner",
+      "group": "goneowner",
+      "domains": ["gone.example.org"],
+      "doc_root": "/home/goneowner/public_html",
+      "php_version": "8.3",
+      "suspended": true,
+      "limits": {},
+      "isolation": {},
+      "tls": {},
+      "waf": {"off": true}
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+# 2027-01-01 dev VM run at 757a889c (this pull request's firewall with the fixes from the first run): 56 passed, 0 failed
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:45561 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. The firewall is installed as install.sh --waf does it
+  Installed:
+  ols-modsecurity-1.9.6-2.el9.x86_64
+
+Relabeled /etc/sifruno/waf/coreruleset-4.32.0 from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:etc_t:s0
+Relabeled /etc/sifruno/waf/coreruleset-4.32.0/crs-setup.conf.example from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:etc_t:s0
+Relabeled /etc/sifruno/waf/coreruleset-4.32.0/crs-linter.toml from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:etc_t:s0
+Relabeled /etc/sifruno/waf/coreruleset-4.32.0/rules from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:etc_t:s0
+Relabeled /etc/sifruno/waf/coreruleset-4.32.0/rules/RESPONSE-980-CORRELATION.conf from unconfined_u:object_r:user_tmp_t:s0 to unconfined_u:object_r:etc_t:s0
+and 107 more like these
+web application firewall: rules in /etc/sifruno/waf, off until an admin turns it on in Security
+openlitespeed-1.9.6-2.el9.x86_64 ols-modsecurity-1.9.6-2.el9.x86_64, rules: coreruleset-4.32.0 wordpress-rule-exclusions-plugin-1.2.0 , added by this proof: package,rules,log,logrotate
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the panel finds it set up and ready, off, in Detect only
+PASS  the web server's config has no module block yet
+
+## 2. A WordPress website, a PHP website and a customer
+PASS  both websites are made
+PASS  the PHP website has a page of its own that answers a POST too
+PASS  the WordPress website has the WordPress exclusions on by default, the PHP one not
+PASS  the admin makes a login for the WordPress website's customer
+PASS  off: the attacks reach both websites
+  the query attack at one address on the WordPress website, asked twice: 200 cache=miss, 200 cache=hit
+
+## 3. Security: the admin turns the firewall on, in Detect only
+PASS  the admin signs in
+PASS  the Security page shows the firewall off
+PASS  security-off: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  it says it is on, in Detect only
+PASS  the web server's module block reads DetectionOnly
+PASS  Detect only refuses nothing
+  200 let-through GET 942100 949110
+  200 let-through POST 942100 949110
+  200 let-through POST 942100 949110
+  200 let-through POST 942100 949110
+PASS  and the log has the four requests, let through by rule 942100
+PASS  Security lists them for the WordPress website, marked let through
+
+## 4. Block: the attacks are refused, WordPress works
+PASS  the web server's module block reads On
+PASS  WordPress: SQL injection in the query, in a form's body, in a JSON body, in a multipart body gets 403
+PASS  PHP: SQL injection in the query, in a form's body, in a JSON body, in a multipart body gets 403
+  that address asked again: 200 cache=hit
+PASS  a visitor's ordinary pages, search and form still get 200 on both
+  signin 302 to=http://cl17196.proof.test/wp-admin/
+  editor 200 nonce=yes
+  save 201 link=yes through=/index.php
+  view 200 shown=yes
+PASS  WordPress: the administrator signs in
+PASS  opens the editor
+PASS  publishes a post with a heading, a link with a query, quotes and a list
+PASS  and a visitor reads it
+PASS  a 1.3 MB JSON body reaches WordPress, and one with an attack at its end is refused
+PASS  the log has the refused requests, and none of the sign-in or the post
+PASS  the log's folder is root's alone, and the log holds no cookie or credential header
+PASS  Security lists the refused requests
+PASS  security-block: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 5. A rule switched off for one website stops firing there only
+PASS  a score rule is refused at the field, before anything is sent
+PASS  the PHP website's config leaves rule 942100 out
+PASS  there the four attacks get through
+PASS  on the WordPress website they are still refused
+PASS  site-rule-off: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  switched on again, it refuses them there too
+
+## 6. The customer sees and changes only their own website's part
+PASS  the customer's list has their website's requests only
+PASS  the server's setting and its list of every website are refused to the customer
+PASS  the other website's list and setting are not theirs
+PASS  customer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the customer turns the firewall off for their website: the attacks reach it
+PASS  and the PHP website is still protected
+PASS  turned on again, it refuses them
+PASS  with customers' changes off, their Protection page is read-only and says so
+PASS  and a change from their session is refused (403) with a plain message
+PASS  customer-locked: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 7. What Activity says
+PASS  Activity has the server's and the websites' changes, the customer's among them
+PASS  no page reports a script error
+PASS  the admin turns the firewall off at the end
+  Removed:
+  ols-modsecurity-1.9.6-2.el9.x86_64
+
+what this proof added is gone
+
+all checks passed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

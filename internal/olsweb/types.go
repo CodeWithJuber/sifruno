@@ -117,6 +117,9 @@ type Server struct {
 	// secure listener is rendered for it even with no secured site. A name a
 	// site already serves, or its www. form, stays with the site.
 	WebmailHost string `json:"webmail_host,omitempty"`
+	// WAF turns the web application firewall on for the server (waf.go);
+	// nil leaves it off and renders no site's WAF settings.
+	WAF *WAF `json:"waf,omitempty"`
 }
 
 // Listener is one Sifruno-owned listener. Plain listeners map every site; a
@@ -201,6 +204,9 @@ type Site struct {
 	// rendered as one context each for an active site only, and only for
 	// a folder the broker found there.
 	PHPFolders []PHPFolder `json:"php_folders,omitempty"`
+	// WAF is the website's firewall settings (waf.go), rendered only while
+	// Server.WAF is set, and not for a suspended site.
+	WAF SiteWAF `json:"waf,omitzero"`
 }
 
 // Redirect answers requests with a 301 or 302 to Target. Exactly one of

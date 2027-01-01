@@ -201,7 +201,9 @@ var activityVariants = map[string][]string{
 	"send-test-email":     {"not-sent", "unknown"},
 	"email-setup-link":    {"not-sent", "unknown"},
 	"deploy-website-git":  {"stopped"},
-	"save-ai-help":        {"on", "off"},
+	// What of a test copy goes live: all of it, or its files.
+	"put-website-copy-live": {"both", "files"},
+	"save-ai-help":          {"on", "off"},
 	// Emails to customers about disk space.
 	"save-customer-emails": {"on", "off"},
 	"send-ai-help":         {"not-answered"},

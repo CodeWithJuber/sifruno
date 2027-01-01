@@ -394,6 +394,9 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
     const label = key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);
     out.push({ kind: "named", label: label || named[key], value });
   }
+  // The record keeps a name of plain letters and digits only. WordPress also
+  // takes spaces and other alphabets: its number then says who.
+  if (!e.ids.wordpress_user && e.ids.wordpress_user_id) out.push({ kind: "named", label: "WordPress user ID", value: e.ids.wordpress_user_id });
   // A limit AI help raised: which, and from what to what.
   if (e.ids.setting && e.ids.from && e.ids.to) out.push({ kind: "named", label: e.ids.setting, value: `from ${e.ids.from} to ${e.ids.to}` });
   // Saved with it: the memory_limit was above the website's memory.

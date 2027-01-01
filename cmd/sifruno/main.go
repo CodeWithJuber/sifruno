@@ -44,6 +44,7 @@ import (
 	"sifruno/internal/migrateverify"
 	"sifruno/internal/operator"
 	"sifruno/internal/outmail"
+	"sifruno/internal/owncert"
 	"sifruno/internal/panelcert"
 	"sifruno/internal/panelstate"
 	"sifruno/internal/phplimits"
@@ -195,6 +196,12 @@ func run() error {
 	}
 	// The admin's notes of websites, which no customer sees.
 	notes, err := adminnote.Open(filepath.Join(dir, "admin-notes"))
+	if err != nil {
+		return err
+	}
+	// Which installed certificate is a website's own, so the certificate
+	// manager leaves it alone (internal/owncert).
+	ownCertificates, err := owncert.Open(filepath.Join(dir, "own-certificates"))
 	if err != nil {
 		return err
 	}
@@ -389,7 +396,7 @@ func run() error {
 			if installer := certificateInstaller(broker); installer == nil {
 				fmt.Fprintln(os.Stderr, "Website certificates are off: the account broker client has no certificate operation, so new websites use http")
 			} else {
-				m, aerr := acme.New(acme.Config{Email: *acmeEmail, Directory: *acmeDirectory, CAFile: *acmeCAFile, StateDir: filepath.Join(dir, "acme"), TestProbeLoopback: *acmeTestProbeLoopback}, installer, brokerSites{broker})
+				m, aerr := acme.New(acme.Config{Email: *acmeEmail, Directory: *acmeDirectory, CAFile: *acmeCAFile, StateDir: filepath.Join(dir, "acme"), TestProbeLoopback: *acmeTestProbeLoopback}, installer, brokerSites{Service: broker, own: ownCertificates})
 				if aerr != nil {
 					return aerr
 				}
@@ -598,7 +605,7 @@ func run() error {
 		alertAccounts = accounts
 		if websiteJobs != nil {
 			alertJobs = websiteJobs
-			alertWebsites = alerts.AccountWebsites{Accounts: accounts, Jobs: websiteJobs}
+			alertWebsites = alerts.AccountWebsites{Accounts: accounts, Jobs: websiteJobs, Own: ownCertificates}
 			if usage, ok := accounts.(hostaccounts.SiteToolsService); ok {
 				alertUsage = usage
 			}
@@ -767,7 +774,7 @@ func run() error {
 			return err
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, CustomerNotice: customerNotice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, MalwareWeekly: malwareWeekly, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, OwnCertificates: ownCertificates, MalwareWeekly: malwareWeekly, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, CustomerNotice: customerNotice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -1000,17 +1007,36 @@ func (b brokerInstaller) revision(ctx context.Context, accountID string) uint64 
 	return 0
 }
 
-// brokerSites lists the broker's accounts for the certificate renewal loop.
-type brokerSites struct{ hostaccounts.Service }
+// brokerSites lists the broker's accounts for the certificate renewal loop,
+// each marked when its certificate is its owner's own (own, the panel's
+// record; nil: none is).
+type brokerSites struct {
+	hostaccounts.Service
+	own *owncert.Store
+}
 
+// Sites answers the list. A record of own certificates that cannot be read
+// fails the whole list, so the renewal check asks for nothing until it can
+// tell an owner's certificate from the panel's: renewals start 30 days
+// before a certificate ends, so a short outage costs none.
 func (b brokerSites) Sites(ctx context.Context) ([]acme.Site, error) {
 	accounts, err := b.List(ctx)
 	if err != nil {
 		return nil, err
 	}
+	var own map[string][]owncert.Record
+	if b.own != nil {
+		if own, err = b.own.All(); err != nil {
+			return nil, fmt.Errorf("%w; fix or move aside %s", err, b.own.Path())
+		}
+	}
 	sites := make([]acme.Site, 0, len(accounts))
 	for _, a := range accounts {
-		sites = append(sites, certificateSite(a))
+		s := certificateSite(a)
+		if r, ok := owncert.Find(own[a.ID], a.Certificate.Fingerprint); ok {
+			s.Own, s.Replace = r.FreeAskedAt.IsZero(), !r.FreeAskedAt.IsZero()
+		}
+		sites = append(sites, s)
 	}
 	return sites, nil
 }

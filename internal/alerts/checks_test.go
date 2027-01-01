@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/owncert"
 	"sifruno/internal/plans"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
@@ -156,6 +157,36 @@ func TestCertificateCheckAdvice(t *testing.T) {
 		}
 	}
 }
+
+// A website's own certificate is not the panel's to renew: the alert says
+// so, and what the owner can do, in place of the renewal advice.
+func TestCertificateCheckOwnCertificateAdvice(t *testing.T) {
+	src := AccountWebsites{Accounts: fakeAccounts{list: []hostaccounts.Account{
+		{ID: "a1", Domain: "own.example.com", State: "active", Certificate: hostaccounts.CertificateState{NotAfter: now.Add(time.Hour).Unix(), Fingerprint: strings.Repeat("a", 64)}},
+		{ID: "a2", Domain: "free.example.com", State: "active", Certificate: hostaccounts.CertificateState{NotAfter: now.Add(time.Hour).Unix(), Fingerprint: strings.Repeat("b", 64)}},
+	}}, Jobs: fakeJobs{"a1", "a2"}, Own: fakeOwn{"a1": {{Fingerprint: strings.Repeat("a", 64)}}, "a2": {{Fingerprint: strings.Repeat("c", 64)}}}}
+	for _, off := range []bool{false, true} {
+		got, err := (CertificateCheck{Websites: src, CertificatesOff: off}).Run(context.Background(), now)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("certificates off=%t: %+v %v", off, got, err)
+		}
+		own, free := got[0].Detail, got[1].Detail
+		if !strings.Contains(own, "website's own certificate, which the panel does not renew") || strings.Contains(own, "30 days") || strings.Contains(own, "Certificates are not set up") {
+			t.Errorf("own, off=%t: %s", off, own)
+		}
+		if strings.Contains(own, "go back to a free certificate") == off {
+			t.Errorf("own, off=%t: %s", off, own)
+		}
+		// A record of another certificate marks nothing.
+		if strings.Contains(free, "own certificate") {
+			t.Errorf("free, off=%t: %s", off, free)
+		}
+	}
+}
+
+type fakeOwn map[string][]owncert.Record
+
+func (f fakeOwn) All() (map[string][]owncert.Record, error) { return f, nil }
 
 func TestCertificateCheckChangedFolderAdvice(t *testing.T) {
 	src := AccountWebsites{Accounts: fakeAccounts{list: []hostaccounts.Account{

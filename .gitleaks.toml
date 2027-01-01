@@ -47,4 +47,8 @@ regexes = [
   '''^\s*\{ key: "[a-z0-9.-]+", site: [A-Z],''',
   # The two made-up mailbox passwords in internal/hostaccounts/email_store_test.go.
   '''"(Correct-horse-77-staple|Third-horse-55-candle)"''',
+  # The panel's hint for the own-certificate key box, in the translation
+  # catalogues (web/src/locales/*.json): the English sentence and its
+  # translation on one line each name the PEM header, with no key between.
+  '''"Paste the private key in PEM form: the text that starts with -----BEGIN PRIVATE KEY----- or a similar line\.":''',
 ]

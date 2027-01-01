@@ -601,6 +601,17 @@ On a website's **Domains** page, **Add domain** makes another domain show the sa
 
 For one website the panel asks at most once an hour, because Let's Encrypt limits how often a server may ask. A domain you add within an hour of the last request gets its certificate when that hour is over. Until then `https://` on that domain gives the browser's certificate warning; no server can show a page of its own there without a certificate for the name. To avoid the wait, add all domains at once. If the panel restarts during that hour, the certificate comes with a later check, within 12 hours. `journalctl -u sifruno | grep acme:` says what the panel asked for and when it asks again.
 
+### A website's own certificate
+
+On a website's **Domains and SSL** page, **Use your own certificate** installs a certificate you bought elsewhere or made with your own authority. The website's admin and its customer can do it. Paste the certificate and its private key, or choose the files: the certificate first, then the intermediate certificates of your provider (the CA bundle), and the key as PEM without a password. RSA keys of 2048 to 4096 bits and ECDSA keys on P-256 or P-384 work.
+
+- The panel checks it before the web server gets it, and says in plain words what is wrong: a key that is not the certificate's, a chain that is not complete, a certificate that has ended or is not valid yet, a name that is not one of the website's domains, or the website's main domain missing. A certificate for `*.example.com` is refused for now. Nothing changes on the website until a certificate is accepted.
+- The key goes to the panel helper, which installs it with the certificate for the web server. The panel does not keep it, write it to a log or Activity, or show it again, and forgets it as soon as the helper has answered. The panel keeps only the certificate's fingerprint, its issuer, who installed it and when, in `own-certificates/own-certificates.json` in its private folder (mode 0600).
+- While it is in use the panel does not ask Let's Encrypt for this website, not even when it is about to end. The page shows what it names, who issued it and when it ends; the Certificates page lists the website as using its own certificate, and the alert for a certificate that ends soon says it is yours to renew. To renew it, install the new one the same way.
+- A domain added later that the certificate does not name works over `http://`, and the page says it is not in your certificate. Install a certificate that names it, or go back to a free one.
+- **Go back to a free certificate** asks Let's Encrypt for one for every domain of the website at once. Your certificate stays in use until the free one is installed, usually within minutes once the domains point to this server. Without `--acme-email` there is no free certificate to go back to.
+- If the panel's private folder is lost, the panel no longer knows the certificate is yours and replaces it with a free one when it is about to end.
+
 ### A password for a folder, and blocked addresses
 
 On a website's **Protection** page, **Protect a folder** asks every visitor for a user name and a password before the folder opens, and for all that lies in it, PHP included, on every domain of the website. **Block an address** gives the visitors of an IPv4 address or network an error page (403) on the whole website. Both hold within seconds, and the web server goes on answering meanwhile. Customers have the page when their plan has **More domains, redirects and protection**.

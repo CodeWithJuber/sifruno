@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 
 	"sifruno/internal/acme"
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/owncert"
 )
 
 // The renewal loop sees a site's aliases and what its certificate names,
@@ -118,5 +121,50 @@ func TestACertificateGoesOnAWebsiteChangedDuringItsOrder(t *testing.T) {
 		if !errors.Is(err, c.want) || errors.Is(err, acme.ErrNotNow) != c.notNow || !slices.Equal(b.asked, c.asked) {
 			t.Errorf("%s: %v, asked at %v", name, err, b.asked)
 		}
+	}
+}
+
+type listBroker struct {
+	hostaccounts.Service
+	accounts []hostaccounts.Account
+}
+
+func (b listBroker) List(context.Context) ([]hostaccounts.Account, error) { return b.accounts, nil }
+
+// The renewal loop's list marks a website whose installed certificate is
+// its owner's own, or one whose owner asked to go back to a free one; a
+// record of another certificate marks nothing. A record that cannot be
+// read fails the list, so the loop replaces no certificate it cannot tell
+// apart.
+func TestBrokerSitesMarkOwnCertificates(t *testing.T) {
+	fp := func(c string) string { return strings.Repeat(c, 64) }
+	ids := []string{strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32)}
+	b := listBroker{accounts: []hostaccounts.Account{
+		{ID: ids[0], Domain: "own.example.test", State: "active", Certificate: hostaccounts.CertificateState{NotAfter: 1, Fingerprint: fp("a")}},
+		{ID: ids[1], Domain: "free.example.test", State: "active", Certificate: hostaccounts.CertificateState{NotAfter: 1, Fingerprint: fp("b")}},
+		{ID: ids[2], Domain: "replaced.example.test", State: "active", Certificate: hostaccounts.CertificateState{NotAfter: 1, Fingerprint: fp("c")}},
+	}}
+	dir := filepath.Join(t.TempDir(), "own")
+	store, err := owncert.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	_ = store.Add(ids[0], "", owncert.Record{Fingerprint: fp("a"), InstalledAt: now})
+	_ = store.Add(ids[1], "", owncert.Record{Fingerprint: fp("b"), InstalledAt: now})
+	_ = store.AskFree(ids[1], fp("b"), now)
+	_ = store.Add(ids[2], "", owncert.Record{Fingerprint: fp("d"), InstalledAt: now})
+	sites, err := brokerSites{Service: b, own: store}.Sites(context.Background())
+	if err != nil || len(sites) != 3 {
+		t.Fatalf("%+v %v", sites, err)
+	}
+	if !sites[0].Own || sites[0].Replace || sites[1].Own || !sites[1].Replace || sites[2].Own || sites[2].Replace {
+		t.Fatalf("sites %+v", sites)
+	}
+	if err := os.WriteFile(store.Path(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (brokerSites{Service: b, own: store}).Sites(context.Background()); err == nil || !strings.Contains(err.Error(), store.Path()) {
+		t.Fatalf("an unreadable record: %v", err)
 	}
 }

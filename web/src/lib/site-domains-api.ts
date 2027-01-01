@@ -1,7 +1,8 @@
 import { certificatesOffFor, certificatesSetUp, customerServer, folderBack, parsePointTo } from "./dns-help";
 import type { InstallerStep, PointTo } from "./dns-help";
 import { validSession } from "./sites-api";
-import { dayLabel } from "./websites-api";
+import { dayLabel, parseOwnCertificate } from "./websites-api";
+import type { WebsiteOwnCertificate } from "./websites-api";
 import { hostLabel, onlyYourHostCan } from "./your-host";
 
 // Client for a website's Domains page: its other domains (aliases, which
@@ -15,8 +16,9 @@ import { hostLabel, onlyYourHostCan } from "./your-host";
 // on: the site's certificate covers the domain. waiting_for_dns: the last
 // certificate request left it out, because it does not reach this server
 // yet. pending: no certificate covers it yet. off: certificates are not set
-// up on this server.
-export type AliasHttps = "on" | "waiting_for_dns" | "pending" | "off";
+// up on this server. not_in_certificate: the website uses its own
+// certificate, which does not name it, so it is served over http.
+export type AliasHttps = "on" | "waiting_for_dns" | "pending" | "off" | "not_in_certificate";
 export interface WebsiteAlias { name: string; https: AliasHttps }
 export interface WebsiteRedirect { from: string; to: string; status: 301 | 302 }
 export interface SiteDomains {
@@ -32,10 +34,12 @@ export interface SiteDomains {
   // account service takes no new certificate for the website.
   site_folder_changed: boolean;
   // source "copied": the certificate in force is the one copied from the
-  // old server when the website moved here.
+  // old server when the website moved here. "own": the website's own
+  // certificate (own, lib/own-certificate.ts), which the panel neither
+  // renews nor replaces.
   // temporary: no certificate, and https answers with a temporary one that
   // browsers warn about (on stays false).
-  https: { on: boolean; not_after: string; source?: "copied"; temporary?: true };
+  https: { on: boolean; not_after: string; source?: "copied" | "own"; own?: WebsiteOwnCertificate; temporary?: true };
   // Always use HTTPS: true unless the site's owner turned it off. It sends
   // plain http to https only while a valid certificate is in force.
   always_https: boolean;
@@ -171,6 +175,7 @@ export function aliasHttps(https: AliasHttps, admin = false, hostName?: string):
     case "on": return { label: "https", detail: "The website's certificate covers this domain.", tone: "on" };
     case "waiting_for_dns": return { label: "http only", detail: "This domain did not reach the server at the last check. Check the DNS record below and point the domain at this server.", tone: "waiting" };
     case "pending": return { label: "http for now", detail: "No certificate covers this domain yet. Reload the page later to check its status.", tone: "waiting" };
+    case "not_in_certificate": return { label: "http only", detail: "The website's own certificate does not name this domain, so it is served over http. Install a certificate that names it, or go back to a free certificate, under Certificate and HTTPS.", tone: "waiting" };
     default: return { label: "http", tone: "off", detail: admin
       ? "Certificates are not set up on this server. Set up certificates to enable HTTPS for this domain."
       : `Certificates are not set up for this domain. Contact ${hostLabel(hostName)} to enable HTTPS.` };
@@ -259,6 +264,10 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
       ? `Point ${site.domain} at this server as shown above, and keep port 80 open to the internet: the certificate authority checks the domain there. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
       : `Get a certificate on this page first: point ${site.domain} at this server as shown above. If no certificate comes within a day, contact ${hostLabel(hostName)}.` };
   }
+  if (site.https.source === "own") {
+    return { kind, why: `${why} It is the website's own certificate, which the panel does not renew.`,
+      next: "Install a new one under Use your own certificate below, or go back to a free certificate there." };
+  }
   const check = `Check on this page that ${site.domain} still points at this server as shown above.`;
   return { kind, why, next: admin
     ? `${check} Check the renewal log on the server: journalctl -u sifruno | grep acme`
@@ -275,7 +284,7 @@ export function alwaysHttpsOutcome(next: Pick<SiteDomains, "domain" | "state" | 
 
 // ---- Reading the server's answers -----------------------------------------------
 
-const httpsValues: readonly AliasHttps[] = ["on", "waiting_for_dns", "pending", "off"];
+const httpsValues: readonly AliasHttps[] = ["on", "waiting_for_dns", "pending", "off", "not_in_certificate"];
 
 export function parseAliases(v: unknown): WebsiteAlias[] | undefined {
   if (!Array.isArray(v) || v.length > maxAliases) return undefined;
@@ -303,7 +312,8 @@ export function parseSiteDomains(v: unknown): SiteDomains | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !text(v.domain) || !validDomain(v.domain) || !text(v.username) || !text(v.state) || !/^[a-z_]{1,40}$/.test(v.state)) return undefined;
   if (!Number.isSafeInteger(v.revision) || (v.revision as number) < 1 || typeof v.site_folder_changed !== "boolean") return undefined;
   const https = v.https;
-  if (!object(https) || typeof https.on !== "boolean" || !text(https.not_after) || !(https.source === undefined || https.source === "copied") || !(https.temporary === undefined || typeof https.temporary === "boolean")) return undefined;
+  if (!object(https) || typeof https.on !== "boolean" || !text(https.not_after) || !(https.source === undefined || https.source === "copied" || https.source === "own") || !(https.temporary === undefined || typeof https.temporary === "boolean")) return undefined;
+  const own = https.source === "own" ? parseOwnCertificate(https.own) : undefined;
   const aliases = parseAliases(v.aliases);
   const redirects = parseRedirects(v.redirects);
   const count = v.redirect_count;
@@ -314,7 +324,7 @@ export function parseSiteDomains(v: unknown): SiteDomains | undefined {
   if (v.point_to !== undefined && !pointTo) return undefined;
   return {
     account_id: v.account_id, domain: v.domain, username: v.username, state: v.state, revision: v.revision as number, site_folder_changed: v.site_folder_changed,
-    https: { on: https.on, not_after: https.not_after, ...(https.source === "copied" ? { source: "copied" as const } : {}), ...(https.temporary === true ? { temporary: true as const } : {}) }, always_https: v.always_https,
+    https: { on: https.on, not_after: https.not_after, ...(https.source === "copied" ? { source: "copied" as const } : {}), ...(own ? { source: "own" as const, own } : {}), ...(https.temporary === true ? { temporary: true as const } : {}) }, always_https: v.always_https,
     ...(typeof v.certificates_set_up === "boolean" ? { certificates_set_up: v.certificates_set_up } : {}), aliases, redirect_count: count as number, redirects,
     ...(pointTo ? { point_to: pointTo } : {}),
   };
@@ -322,7 +332,7 @@ export function parseSiteDomains(v: unknown): SiteDomains | undefined {
 
 // ---- Errors -------------------------------------------------------------------
 
-export type Operation = "read" | "addDomain" | "removeDomain" | "addRedirect" | "removeRedirect" | "setAlwaysHttps";
+export type Operation = "read" | "addDomain" | "removeDomain" | "addRedirect" | "removeRedirect" | "setAlwaysHttps" | "installOwnCertificate" | "freeCertificate";
 
 export const whatFailed: Record<Operation, string> = {
   read: "This website's domains could not be loaded.",
@@ -331,6 +341,8 @@ export const whatFailed: Record<Operation, string> = {
   addRedirect: "The redirect was not added.",
   removeRedirect: "The redirect was not removed.",
   setAlwaysHttps: "Always use HTTPS did not change.",
+  installOwnCertificate: "Your certificate was not installed.",
+  freeCertificate: "The website did not go back to a free certificate.",
 };
 const notConfirmed = "The panel could not confirm the change.";
 const seeItNow = "Reload the page to see the website as it is now before you try again.";
@@ -376,7 +388,12 @@ function explain(operation: Operation, status: number, detail: string): { why: s
         ? { why: detail, next: reread }
         : { why: "The website changed after the page read it, or another change to it was still running, so nothing changed.", next: `${reread} Check the switch, then try again if you still want the change.` }
       : { why: detail || "The website changed or was busy.", next: seeItNow };
-    case 422: return { why: detail || "The server did not accept the request.", next: "Change what you entered, then try again." };
+    // A certificate the server refused: its sentence says what is wrong and
+    // what to do; the website keeps the certificate it had.
+    case 422: return operation === "installOwnCertificate" && detail
+      ? { why: detail, next: "Nothing was installed, and the website keeps the certificate it had." }
+      : { why: detail || "The server did not accept the request.", next: "Change what you entered, then try again." };
+    case 413: return { why: detail || "What you sent is larger than the server takes.", next: "Check that you chose the certificate and key files, not another file, then try again." };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
     case 503: return {
       why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }),
@@ -460,7 +477,7 @@ async function csrfToken(operation: Operation, signal?: AbortSignal): Promise<st
   return value.csrf_token;
 }
 
-type Action = "domain-add" | "domain-remove" | "redirect-add" | "redirect-remove" | "always-https";
+type Action = "domain-add" | "domain-remove" | "redirect-add" | "redirect-remove" | "always-https" | "own-certificate" | "free-certificate";
 
 async function change(operation: Operation, site: SiteDomains, action: Action, body: Record<string, string | number | boolean>, signal?: AbortSignal): Promise<SiteDomains> {
   if (!validAccountId(site.account_id)) throw new SiteDomainsApiError(404, whatFailed[operation], "This page does not point to a website.", "Go back to Websites and choose the website there.", "account id is not 32 lowercase hex characters; nothing was sent");
@@ -482,3 +499,10 @@ export const removeRedirect = (site: SiteDomains, from: string, options: { signa
   change("removeRedirect", site, "redirect-remove", { from }, options.signal);
 export const setAlwaysHttps = (site: SiteDomains, on: boolean, options: { signal?: AbortSignal } = {}) =>
   change("setAlwaysHttps", site, "always-https", { always_https: on }, options.signal);
+// The website's own certificate, and its key, go to this server once; the
+// form forgets both when the server has answered. Nothing of the key comes
+// back.
+export const installOwnCertificate = (site: SiteDomains, certificate: string, privateKey: string, options: { signal?: AbortSignal } = {}) =>
+  change("installOwnCertificate", site, "own-certificate", { certificate, private_key: privateKey }, options.signal);
+export const goBackToFreeCertificate = (site: SiteDomains, options: { signal?: AbortSignal } = {}) =>
+  change("freeCertificate", site, "free-certificate", {}, options.signal);

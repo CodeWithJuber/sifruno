@@ -100,6 +100,9 @@ var wizardFields = map[string][]wizardField{
 	"redirect-add":    {{name: "from"}, {name: "to"}, {name: "status", whole: true}, {name: "expected_revision", whole: true}},
 	"redirect-remove": {{name: "from"}, {name: "expected_revision", whole: true}},
 	"always-https":    {{name: "always_https", flag: true}, {name: "expected_revision", whole: true}},
+	// A website's own certificate (own_certificate.go).
+	"own-certificate":  {{name: "certificate"}, {name: "private_key"}, {name: "expected_revision", whole: true}},
+	"free-certificate": {{name: "expected_revision", whole: true}},
 	// Protected folders and blocked addresses (website_protection.go).
 	"protection": {{name: "change"}, {name: "expected_revision", whole: true}, {name: "folder", optional: true}, {name: "user", optional: true}, {name: "password", optional: true}, {name: "address", optional: true}, {name: "note", optional: true}, {name: "confirm_own_address", flag: true, optional: true}},
 	// The web application firewall (firewall.go): the server's, and one
@@ -288,6 +291,10 @@ func prepareWizardJSON(w http.ResponseWriter, r *http.Request) bool {
 	if route == "note" {
 		return prepareStrictJSONWithin(w, r, wizardFields[route], maxNoteBody)
 	}
+	if route == ownCertificateAction {
+		// A certificate chain and its key are larger than the other bodies.
+		return prepareStrictJSONWithin(w, r, wizardFields[route], maxOwnCertificateBody)
+	}
 	return prepareStrictJSON(w, r, wizardFields[route])
 }
 
@@ -315,7 +322,10 @@ func prepareStrictJSONWithin(w http.ResponseWriter, r *http.Request, fields []wi
 	// A file's text takes longer to arrive than a form's few fields.
 	wait, size := 5*time.Second, strconv.FormatInt(limit>>10, 10)+" KB"
 	if limit > 64<<10 {
-		wait, size = 30*time.Second, strconv.FormatInt(limit>>20, 10)+" MB"
+		wait = 30 * time.Second
+	}
+	if limit >= 1<<20 {
+		size = strconv.FormatInt(limit>>20, 10) + " MB"
 	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(wait))
 	defer http.NewResponseController(w).SetReadDeadline(time.Time{})

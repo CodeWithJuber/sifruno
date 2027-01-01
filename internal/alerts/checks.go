@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/owncert"
 	"sifruno/internal/plans"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
@@ -151,6 +152,10 @@ type Website struct {
 	// website has none (no certificate is not this check's finding: the
 	// Domains tab says why one is missing).
 	CertificateEnds time.Time
+	// OwnCertificate: the certificate in force is the website's own,
+	// installed on its page, which the panel does not renew
+	// (internal/owncert).
+	OwnCertificate bool
 }
 
 // Websites lists the live websites.
@@ -174,6 +179,16 @@ type Jobs interface {
 type AccountWebsites struct {
 	Accounts Accounts
 	Jobs     Jobs
+	// Own says which installed certificates are websites' own; nil: none
+	// is. One it cannot read marks none, and the alert then says what it
+	// says of any certificate.
+	Own OwnCertificates
+}
+
+// OwnCertificates is the panel's record of websites' own certificates
+// (owncert.Store).
+type OwnCertificates interface {
+	All() (map[string][]owncert.Record, error)
 }
 
 func (s AccountWebsites) Websites(ctx context.Context) ([]Website, error) {
@@ -190,6 +205,10 @@ func (s AccountWebsites) Websites(ctx context.Context) ([]Website, error) {
 			made[j.Result.AccountID] = true
 		}
 	}
+	var own map[string][]owncert.Record
+	if s.Own != nil {
+		own, _ = s.Own.All()
+	}
 	var out []Website
 	for _, a := range accounts {
 		if !made[a.ID] || a.State != "active" && a.State != "suspended" {
@@ -198,6 +217,7 @@ func (s AccountWebsites) Websites(ctx context.Context) ([]Website, error) {
 		w := Website{ID: a.ID, Domain: a.Domain, Suspended: a.State == "suspended", SiteFolderChanged: a.SiteFolderChanged, Plan: a.Plan}
 		if a.Certificate.NotAfter > 0 {
 			w.CertificateEnds = time.Unix(a.Certificate.NotAfter, 0).UTC()
+			_, w.OwnCertificate = owncert.Find(own[a.ID], a.Certificate.Fingerprint)
 		}
 		out = append(out, w)
 	}
@@ -237,11 +257,18 @@ func (c CertificateCheck) Run(ctx context.Context, now time.Time) ([]Finding, er
 			left := int(math.Ceil(w.CertificateEnds.Sub(now).Hours() / 24))
 			f.Title = fmt.Sprintf("The certificate of %s expires in %d %s", w.Domain, left, plural(left, "day", "days"))
 			f.Detail = fmt.Sprintf("It ends on %s (UTC).", day)
-			if !c.CertificatesOff {
+			if !c.CertificatesOff && !w.OwnCertificate {
 				f.Detail += " The panel renews certificates 30 days before they end, so this one is not renewing."
 			}
 		}
-		if c.CertificatesOff {
+		if w.OwnCertificate {
+			f.Detail += " It is the website's own certificate, which the panel does not renew. Get a new one from the certificate provider and install it on the website's Domains and SSL page"
+			if c.CertificatesOff {
+				f.Detail += "."
+			} else {
+				f.Detail += ", or go back to a free certificate there."
+			}
+		} else if c.CertificatesOff {
 			f.Detail += " Certificates are not set up on this server, so the panel cannot renew this certificate. Open the website's Domains and SSL page for setup instructions."
 		} else if w.SiteFolderChanged {
 			f.Detail += " The website's folder, public_html, changed, so the panel cannot install a new certificate. Fix the folder on the website's Settings page."

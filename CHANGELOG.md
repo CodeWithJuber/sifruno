@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Mail queue.** Under **Server**, **Mail queue**, an admin sees the messages
+  that wait to leave the server: from, to, whose mailbox or website, size, since
+  when, the next try, and in plain words why each was not delivered yet. Who
+  sends most is at the top, so a mailbox somebody broke into is found without
+  SSH. An admin can have messages tried now or removed, one or many at once, and
+  open the website's Email page to give the mailbox a new password. Subjects and
+  texts are never read. On a server that hosts email, the update gives Sifruno
+  the right to manage the queue.
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

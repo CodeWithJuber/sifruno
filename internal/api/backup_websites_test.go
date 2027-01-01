@@ -622,7 +622,7 @@ func TestBackupNextStepForEveryStep(t *testing.T) {
 		{"", "context deadline exceeded", "Back up the website again"},
 		{"later", "a step this panel does not know", "Back up the website again"},
 	} {
-		got := backupNextStep(c.step, c.detail)
+		got := backupNextStep(c.step, c.detail, false)
 		if !strings.Contains(got, c.want) || !strings.HasSuffix(got, ".") {
 			t.Errorf("%s %q: %q, want it to hold %q", c.step, c.detail, got, c.want)
 		}
@@ -732,4 +732,16 @@ func anyStrings(v any) []string {
 		out = append(out, s)
 	}
 	return out
+}
+
+// On storage this server can only add to, a backup that did not get there
+// takes more than a key that is installed.
+func TestNextStepOnAddOnlyStorage(t *testing.T) {
+	plain, addOnly := backupNextStep("connect", "Connection refused", false), backupNextStep("connect", "Connection refused", true)
+	if strings.Contains(plain, "rclone") || !strings.Contains(addOnly, "/usr/bin/rclone") || !strings.Contains(addOnly, "the line this page shows") {
+		t.Fatalf("plain %q, add-only %q", plain, addOnly)
+	}
+	if backupNextStep("space", "", false) != backupNextStep("space", "", true) {
+		t.Fatal("another step's words differ")
+	}
 }

@@ -31,7 +31,7 @@ func registerOldWebsites(a huma.API, o Options, op func(id, method, path string,
 			return nil, huma.Error409Conflict(backupStorageBusy, errors.New("account service: "+err.Error()))
 		}
 		if err != nil {
-			return nil, backupError(err, storageKind("open", b.AppendOnly), backupOpenRule)
+			return nil, backupError(err, openKind(b.AppendOnly), backupOpenRule)
 		}
 		return &backupStorageOutput{Body: page(ctx, status)}, nil
 	})

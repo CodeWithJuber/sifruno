@@ -57,29 +57,38 @@ func storageTarget(t *hostaccounts.BackupTarget) *BackupStorageTarget {
 // "locked" means that every attempt to delete or change a file there was
 // refused; a check that failed is "unknown".
 type BackupStorageLock struct {
-	State     string                     `json:"state" enum:"locked,not_locked,unknown"`
-	Message   string                     `json:"message" doc:"What was found, why, and what to do next, in plain words."`
-	Technical string                     `json:"technical,omitempty" doc:"The storage server's words, for Technical details."`
-	CheckedAt *time.Time                 `json:"checked_at" doc:"When the last check ended. Null before the first."`
-	LockedAt  *time.Time                 `json:"locked_at" doc:"The last check that found it locked. Null when none did."`
-	Stored    *hostaccounts.BackupStored `json:"stored" doc:"How much the storage held when it was last read. overdue counts the backups that the clean-up on the storage server would have removed more than a week ago. Null until it was read."`
+	State       string                     `json:"state" enum:"locked,not_locked,unknown"`
+	Message     string                     `json:"message" doc:"What was found, why, and what to do next, in plain words."`
+	Technical   string                     `json:"technical,omitempty" doc:"The storage server's words, for Technical details."`
+	CheckedAt   *time.Time                 `json:"checked_at" doc:"When the last check ended. Null before the first."`
+	LockedAt    *time.Time                 `json:"locked_at" doc:"The last check that found it locked. Null when none did."`
+	NotLockedAt *time.Time                 `json:"not_locked_at" doc:"The last check that found it not locked, when none since has found it locked. Null otherwise. An unknown state with this set still needs work."`
+	Stored      *hostaccounts.BackupStored `json:"stored" doc:"How much the storage held when it was last read. overdue counts the backups that the clean-up on the storage server would have removed more than a week ago. Null until it was read."`
 }
 
 func storageLock(l *hostaccounts.BackupLock) *BackupStorageLock {
 	if l == nil {
 		return nil
 	}
-	out := &BackupStorageLock{State: l.State, CheckedAt: l.CheckedAt, LockedAt: l.LockedAt, Stored: l.Stored}
+	out := &BackupStorageLock{State: l.State, CheckedAt: l.CheckedAt, LockedAt: l.LockedAt, NotLockedAt: l.NotLockedAt, Stored: l.Stored}
 	out.Message, out.Technical = sitebackups.ExplainLock(*l)
 	return out
 }
 
-// storageKind is a kind for sitebackups.Explain, of the storage in a body.
-func storageKind(kind string, appendOnly bool) string {
+// storageKind is the kind for sitebackups.Explain of storage being set up.
+func storageKind(appendOnly bool) string {
 	if appendOnly {
-		return kind + sitebackups.AddOnly
+		return "storage" + sitebackups.AddOnly
 	}
-	return kind
+	return "backup"
+}
+
+// openKind is the same for storage that already holds backups.
+func openKind(appendOnly bool) string {
+	if appendOnly {
+		return "open" + sitebackups.AddOnly
+	}
+	return "open"
 }
 
 // BackupStorageBody sets the storage server. The middleware has already
@@ -331,7 +340,7 @@ func registerSiteBackups(a huma.API, o Options) {
 		server := o.Backups.Server()
 		out := BackupStorage{Ready: status.Ready, PublicKey: status.PublicKey, Configured: status.Configured, PasswordSaved: status.PasswordSaved, NightlyAt: server.NightlyAt, Timezone: server.Timezone, LastNightlyStartedAt: server.LastNightlyStartedAt, LastDrill: server.LastDrill, LastPrune: server.LastPrune, ServerCopies: server.ServerCopies}
 		out.Target, out.Lock = storageTarget(status.Target), storageLock(status.Lock)
-		out.Websites, out.WebsitesError, out.WebsitesErrorTechnical = lastBackups(ctx, o)
+		out.Websites, out.WebsitesError, out.WebsitesErrorTechnical = lastBackups(ctx, o, status.Target != nil && status.Target.AppendOnly)
 		return out
 	}
 	storage := func(ctx context.Context) (BackupStorage, error) {
@@ -363,7 +372,7 @@ func registerSiteBackups(a huma.API, o Options) {
 			return nil, huma.Error409Conflict(backupStorageBusy, errors.New("account service: "+err.Error()))
 		}
 		if err != nil {
-			return nil, backupError(err, storageKind("backup", b.AppendOnly), backupStorageRule)
+			return nil, backupError(err, storageKind(b.AppendOnly), backupStorageRule)
 		}
 		out, err := storage(ctx)
 		if err != nil {

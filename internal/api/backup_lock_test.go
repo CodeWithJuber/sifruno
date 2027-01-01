@@ -50,13 +50,22 @@ func TestBackupStorageLockAnswers(t *testing.T) {
 		t.Fatalf("add-only storage %+v %+v", got.Target, got.Lock)
 	}
 	keep("locked", "GET", storage, nil)
-	b.lock = &hostaccounts.BackupLock{State: hostaccounts.NotLocked, Why: "sftp", Detail: "the storage server gave this server's key SFTP", CheckedAt: &at, LockedAt: &before}
+	b.lock = &hostaccounts.BackupLock{State: hostaccounts.NotLocked, Why: "sftp", Detail: "the storage server gave this server's key SFTP", CheckedAt: &at, LockedAt: &before, NotLockedAt: &at}
 	if got := keep("not_locked", "POST", check, map[string]any{}); got.Lock.State != "not_locked" || !strings.Contains(got.Lock.Message, "opens SFTP") || got.Lock.Technical == "" {
 		t.Fatalf("not locked %+v", got.Lock)
 	}
 	b.lock = &hostaccounts.BackupLock{State: hostaccounts.LockUnknown, Why: "connect", Detail: "ssh: connect to host backup.example.test port 22: Connection refused", CheckedAt: &at, LockedAt: &before}
 	if got := keep("unknown", "POST", check, map[string]any{}); got.Lock.State != "unknown" || !strings.Contains(got.Lock.Message, "could not be reached") {
 		t.Fatalf("not known %+v", got.Lock)
+	}
+	// Found not locked before, and the last check did not get through.
+	b.lock = &hostaccounts.BackupLock{State: hostaccounts.LockUnknown, Why: "timeout", CheckedAt: &at, NotLockedAt: &before}
+	if got := keep("unknown_after_not_locked", "POST", check, map[string]any{}); got.Lock.NotLockedAt == nil || got.Lock.LockedAt != nil {
+		t.Fatalf("not known after not locked %+v", got.Lock)
+	}
+	b.lock = &hostaccounts.BackupLock{State: hostaccounts.NotLocked, Why: "home", Detail: "the storage has the login file /srv/restic/.profile", CheckedAt: &at, NotLockedAt: &at}
+	if got := keep("home", "POST", check, map[string]any{}); got.Lock.State != "not_locked" || !strings.Contains(got.Lock.Message, "a folder that holds only the backups") {
+		t.Fatalf("a home %+v", got.Lock)
 	}
 	b.lock = &hostaccounts.BackupLock{State: hostaccounts.LockUnknown, Why: "never"}
 	if got := keep("never", "GET", storage, nil); got.Lock.CheckedAt != nil || got.Lock.LockedAt != nil || got.Lock.Stored != nil {
@@ -68,7 +77,7 @@ func TestBackupStorageLockAnswers(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"storage_cleans_up":true`) || strings.Contains(w.Body.String(), "backup.example.test") {
 		t.Fatalf("a website on add-only storage: %d %s", w.Code, w.Body)
 	}
-	if b.checks != 2 {
+	if b.checks != 4 {
 		t.Fatalf("checks asked for: %d", b.checks)
 	}
 

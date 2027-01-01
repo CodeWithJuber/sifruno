@@ -448,7 +448,8 @@ func (s adviceSources) backups(ctx context.Context) (securityadvice.Check, error
 		}
 		sites = append(sites, site)
 	}
-	notLocked := status.Lock != nil && status.Lock.State == hostaccounts.NotLocked
+	// Once found not locked, it stays so until a check finds it locked.
+	notLocked := status.Lock != nil && status.Lock.CanDelete()
 	return securityadvice.CheckBackups(true, notLocked, sites, s.now), nil
 }
 

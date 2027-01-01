@@ -83,7 +83,7 @@ func ExplainList(err error) (reason, details string) {
 // keeps under Technical details, for a list and for a finished job alike.
 const (
 	adminSetUpStorage = "set up backup storage under Backups, then try again"
-	adminConnect      = "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user"
+	adminConnect      = "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user (on storage this server can only add to, with the line Backups shows)"
 	adminPassword     = "the storage folder holds a restic repository this server's password does not open: choose an empty folder under Backups, or the folder this server's own backups are in"
 	adminRepository   = "restic could not open the repository in the storage folder; restic's message:"
 	adminFreeSpace    = "free up disk space on the server, then try again"
@@ -349,15 +349,20 @@ func jobFailure(err error, kind string) (reason, details string) {
 	}
 }
 
+// notDone is what a failed kind did not do.
+func notDone(kind string) string {
+	if done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed", "old": "the old websites cannot be listed", "server": "nothing was copied"}[kind]; done != "" {
+		return done
+	}
+	return "nothing changed"
+}
+
 func stepMessage(step, detail, kind string) string {
 	if message, ok := addOnlyStep(step, detail, kind); ok {
 		return message
 	}
 	kind = strings.TrimSuffix(kind, AddOnly)
-	done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed", "old": "the old websites cannot be listed", "server": "nothing was copied"}[kind]
-	if done == "" {
-		done = "nothing changed"
-	}
+	done := notDone(kind)
 	person := human(detail)
 	if kind == "open" {
 		switch step {

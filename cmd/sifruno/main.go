@@ -212,6 +212,9 @@ func run() error {
 	// last deferred step: after every listener has stopped, so a restart
 	// does not sign people out.
 	access.StartSaving(func(line string) { fmt.Fprintln(os.Stderr, line) })
+	// A failed sign-in is one line in the journal with its time and address,
+	// which fail2ban's sifruno-panel filter counts when sign-in blocking is on.
+	access.LogFailedSignIns(func(line string) { fmt.Fprintln(os.Stderr, line) })
 	defer func() {
 		if e := access.Close(); e != nil {
 			fmt.Fprintln(os.Stderr, e)

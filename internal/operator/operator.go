@@ -122,8 +122,11 @@ type Manager struct {
 	cookies *sessions.CookieStore
 	limiter *rate.Limiter
 	now     func() time.Time
-	mu      sync.Mutex
-	active  map[string]activeSession
+	// signInLog gets the line of each failed sign-in (signin_log.go); nil
+	// writes none.
+	signInLog atomic.Pointer[func(string)]
+	mu        sync.Mutex
+	active    map[string]activeSession
 	// seen holds, by session ID under mu, the last request that counted as
 	// activity. It is kept outside activeSession because authorizingSessionLocked
 	// compares whole entries: one request's activity must not make a parallel
@@ -679,7 +682,7 @@ func (m *Manager) Register(mux interface {
 		pattern string
 		handler http.HandlerFunc
 	}{
-		{"POST /api/v1/session/login", m.login},
+		{"POST /api/v1/session/login", m.signInAttempt(m.login)},
 		{"GET /api/v1/session", m.getSession},
 		{"POST /api/v1/session/logout", m.logout},
 		{"GET /api/v1/session/sessions", m.getSessions},
@@ -731,7 +734,7 @@ func (m *Manager) Register(mux interface {
 		{"POST /api/v1/session/passkeys/{id}/remove", m.removePasskey},
 		{"GET /api/v1/session/passkey-login", m.getPasskeyLogin},
 		{"POST /api/v1/session/passkey-login/begin", m.beginPasskeyLogin},
-		{"POST /api/v1/session/passkey-login/finish", m.finishPasskeyLogin},
+		{"POST /api/v1/session/passkey-login/finish", m.signInAttempt(m.finishPasskeyLogin)},
 	} {
 		mux.HandleFunc(route.pattern, sessionOnly(route.handler))
 	}

@@ -433,7 +433,7 @@ try {
   for (const [who, name, theirs] of outsiders) {
     await who.page.goto(`${base}/websites/sites/${theirs.account_id}`);
     await shows(who.page, "site-tab-overview");
-    check(`${name}: has no Terminal tab`, await who.page.getByTestId("site-tab-terminal").count() === 0);
+    check(`${name}: has no Terminal page`, await who.page.getByTestId("site-tab-terminal").count() === 0);
     await refused(name, (...route) => send(who.page, ...route), 403, "customer_not_allowed");
   }
   await refused("an API token with full access", (...route) => new Client(token).call(...route), 403, "token_not_allowed");
@@ -452,7 +452,7 @@ try {
   await refused("an admin who views the panel as a customer", (...route) => send(b.page, ...route), 403, "customer_not_allowed");
   await b.page.goto(`${base}/websites/sites/${site.account_id}`);
   await shows(b.page, "site-tab-overview");
-  check("and has no Terminal tab meanwhile", await b.page.getByTestId("site-tab-terminal").count() === 0);
+  check("and has no Terminal page meanwhile", await b.page.getByTestId("site-tab-terminal").count() === 0);
   await send(b.page, "POST", "/api/v1/session/view-as/end");
   // The HTTPS listener gives an answer 120 seconds; a terminal's goes on.
   await sleep(Math.max(0, openedAt + 200_000 - Date.now()));

@@ -71,7 +71,7 @@ export function keptPlan(value: string, plans: readonly Plan[] | undefined, fail
 // is either changed or not. stopped is asked before each: from then on none
 // is sent. It resolves to how many were changed.
 export type Applied = { state: "working" | "done" | "skipped" } | { state: "failed"; error: unknown };
-export async function applyPlan(websites: readonly PlanWebsite[], put: (website: PlanWebsite) => Promise<unknown>, stopped: () => boolean, set: (accountId: string, outcome: Applied) => void): Promise<number> {
+export async function applyPlan<T extends { account_id: string }>(websites: readonly T[], put: (website: T) => Promise<unknown>, stopped: () => boolean, set: (accountId: string, outcome: Applied) => void): Promise<number> {
   let done = 0;
   for (const website of websites) {
     if (stopped()) { set(website.account_id, { state: "skipped" }); continue; }

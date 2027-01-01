@@ -11,11 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import type { CustomerLogin } from "@/lib/customers-api";
 import {
-  againHint, againLabel, againTicks, alreadyHeading, changedNext, changedNow, confirmLabel, dialogDescription, dialogTitle, defaultTicks, offersFor, otherNote,
+  againHint, againLabel, againTicks, alreadyHeading, changedNext, changedNow, confirmLabel, dialogDescription, dialogTitle, defaultTicks, offersFor, offersOf, otherNote,
   outcomeOf, planFor, planProblem, progressLine, reasonsDiffer, reasonsDifferWords, reportTitle, runSteps, runSummary, runTone, settleEnd, sharedNote, signInLine, suspendedSince, tallyOf, tickable, tickedLine,
   unknownNext, unknownNow,
 } from "@/lib/customer-websites";
-import type { Job, Offer, Result, RunEnd, Step } from "@/lib/customer-websites";
+import type { Job, Offer, Result, RunEnd, Step, Whose } from "@/lib/customer-websites";
 import { formatDateTime } from "@/lib/format";
 import { noReasonGiven, reasonCount, reasonHint, reasonLabel, reasonProblem } from "@/lib/suspend-reason";
 import { stateFact } from "@/lib/website-view";
@@ -24,12 +24,14 @@ import type { Website } from "@/lib/websites-api";
 import { SuspensionReason } from "@/websites/SuspensionReason";
 import { problemFrom } from "@/websites/state";
 
-// Suspend or resume all of one customer's websites, from the Customers
-// page: the question (which websites, one reason), then the run (one
-// request per website, with Stop), then the report. The logic and every
+// Suspend or resume several websites: all of one customer's, from the
+// Customers page, or the ones ticked in the Websites list. The question
+// (which websites, one reason), then the run (one request per website, with
+// Stop), then the report. The logic and every
 // sentence are in lib/customer-websites.ts; this file lays them out.
 
-export interface CustomerWebsitesJob { job: Job; login: CustomerLogin }
+// login: whose websites; ids: the ticked ones, which may be anyone's.
+export type CustomerWebsitesJob = { job: Job; login: CustomerLogin; ids?: undefined } | { job: Job; ids: readonly string[]; login?: undefined };
 export interface JobOutcome { summary: string; tone: "done" | "partial" | "none" }
 
 interface RunState { steps: Step[]; index: number; results: Result[]; stopping: boolean; end?: RunEnd }
@@ -57,7 +59,7 @@ export function CustomerWebsitesDialog({ asked, open, logins, siteOf, onOpenChan
   // before is not a read, so it settles nothing.
   const siteOfNow = useRef(siteOf);
   siteOfNow.current = siteOf;
-  const finished = useRef<{ job: Job; username: string; total: number; end: RunEnd; seen: Map<string, Website | undefined> }>(undefined);
+  const finished = useRef<{ job: Job; username: Whose; total: number; end: RunEnd; seen: Map<string, Website | undefined> }>(undefined);
   useEffect(() => {
     const last = finished.current;
     if (!last) return;
@@ -69,7 +71,7 @@ export function CustomerWebsitesDialog({ asked, open, logins, siteOf, onOpenChan
     onFinished(outcomeOf(last.job, last.username, next, last.total));
   }, [siteOf, onFinished]);
 
-  const start = async (job: Job, login: CustomerLogin, steps: Step[]) => {
+  const start = async (job: Job, username: Whose, steps: Step[]) => {
     stop.current = false;
     finished.current = undefined;
     setRun({ steps, index: 0, results: [], stopping: false });
@@ -88,29 +90,30 @@ export function CustomerWebsitesDialog({ asked, open, logins, siteOf, onOpenChan
       onResult: (results, site) => { if (site) onChanged(site); setRun((now) => now && { ...now, results: [...results] }); },
     });
     setRun((now) => now && { ...now, results: end.results, end, stopping: false });
-    finished.current = { job, username: login.username, total: steps.length, end, seen: new Map(end.results.map((r) => [r.id, siteOfNow.current(r.id)])) };
-    onFinished(outcomeOf(job, login.username, end, steps.length));
+    finished.current = { job, username, total: steps.length, end, seen: new Map(end.results.map((r) => [r.id, siteOfNow.current(r.id)])) };
+    onFinished(outcomeOf(job, username, end, steps.length));
   };
 
   return <Dialog open={open} disablePointerDismissal={Boolean(run)} onOpenChange={(next) => { if (!next && running) return; onOpenChange(next); }}>
     <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="customer-websites-dialog" data-job={asked?.job} finalFocus={() => returnFocus() ?? true}>
       {asked && (run
-        ? <RunView job={asked.job} username={asked.login.username} run={run} onStop={() => { stop.current = true; setRun((now) => now && { ...now, stopping: true }); }} onClose={() => onOpenChange(false)} />
-        : <Question key={round} job={asked.job} login={asked.login} logins={logins} siteOf={siteOf} onCancel={() => onOpenChange(false)} onStart={(steps) => void start(asked.job, asked.login, steps)} />)}
+        ? <RunView job={asked.job} username={asked.login?.username} run={run} onStop={() => { stop.current = true; setRun((now) => now && { ...now, stopping: true }); }} onClose={() => onOpenChange(false)} />
+        : <Question key={round} asked={asked} logins={logins} siteOf={siteOf} onCancel={() => onOpenChange(false)} onStart={(steps) => void start(asked.job, asked.login?.username, steps)} />)}
     </DialogContent>
   </Dialog>;
 }
 
 // ---- The question ----------------------------------------------------------------
 
-function Question({ job, login, logins, siteOf, onCancel, onStart }: {
-  job: Job; login: CustomerLogin; logins: readonly CustomerLogin[]; siteOf: (id: string) => Website | undefined;
+function Question({ asked, logins, siteOf, onCancel, onStart }: {
+  asked: CustomerWebsitesJob; logins: readonly CustomerLogin[]; siteOf: (id: string) => Website | undefined;
   onCancel: () => void; onStart: (steps: Step[]) => void;
 }) {
   const ids = useId();
+  const { job, login } = asked;
   // The websites as they were when the dialog opened; a list read again
   // meanwhile does not move a box under the admin's pointer.
-  const [{ offers, missing }] = useState(() => offersFor(job, login.username, logins, siteOf));
+  const [{ offers, missing }] = useState(() => asked.login ? offersFor(job, asked.login.username, logins, siteOf) : offersOf(job, asked.ids, siteOf));
   const [ticked, setTicked] = useState<Set<string>>(() => defaultTicks(job, offers));
   const [reason, setReason] = useState("");
   const [again, setAgain] = useState(false);
@@ -142,12 +145,13 @@ function Question({ job, login, logins, siteOf, onCancel, onStart }: {
     onStart(steps);
   };
   const listed = offers.length + missing;
+  const signIn = signInLine(job, login?.username, Boolean(login?.disabled));
   return <form className="grid min-w-0 gap-4" onSubmit={submit} noValidate data-testid="customer-websites-form">
     <DialogHeader>
-      <DialogTitle className="leading-snug wrap-anywhere" data-testid="customer-websites-title">{dialogTitle(job, login.username, listed)}</DialogTitle>
+      <DialogTitle className="leading-snug wrap-anywhere" data-testid="customer-websites-title">{dialogTitle(job, login?.username, listed)}</DialogTitle>
       <DialogDescription className="text-start">{dialogDescription(job)}</DialogDescription>
     </DialogHeader>
-    <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="customer-websites-signin">{signInLine(job, login.username, login.disabled)}</div>
+    {signIn && <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="customer-websites-signin">{signIn}</div>}
     {job === "suspend" && <Field data-invalid={reasonWrong ? true : undefined} className="min-w-0">
       <FieldLabel htmlFor={`${ids}-reason`}>{reasonLabel}</FieldLabel>
       <Input id={`${ids}-reason`} ref={reasonRef} type="text" dir="auto" autoComplete="off" enterKeyHint="done" value={reason} onChange={(event) => setReason(event.target.value)} autoFocus
@@ -216,7 +220,7 @@ function OfferRow({ job, offer, checked, enabled, onChange }: { job: Job; offer:
 
 // ---- The run and its report -----------------------------------------------------------
 
-function RunView({ job, username, run, onStop, onClose }: { job: Job; username: string; run: RunState; onStop: () => void; onClose: () => void }) {
+function RunView({ job, username, run, onStop, onClose }: { job: Job; username: Whose; run: RunState; onStop: () => void; onClose: () => void }) {
   const total = run.steps.length;
   const actionRef = useRef<HTMLButtonElement>(null);
   const finished = Boolean(run.end);
@@ -230,7 +234,7 @@ function RunView({ job, username, run, onStop, onClose }: { job: Job; username: 
   const past = job === "suspend" ? "suspended" : "resumed";
   if (!run.end) return <div className="flex min-w-0 flex-col gap-4" data-testid="customer-websites-run" data-state="running">
     <DialogHeader>
-      <DialogTitle className="wrap-anywhere">{job === "suspend" ? "Suspending" : "Resuming"} <bdi translate="no">{username}</bdi>'s websites</DialogTitle>
+      <DialogTitle className="wrap-anywhere">{job === "suspend" ? "Suspending" : "Resuming"} {username === undefined ? "the websites" : <><bdi translate="no">{username}</bdi>'s websites</>}</DialogTitle>
       <DialogDescription>One at a time. Stop finishes the website being {past} and sends no more.</DialogDescription>
     </DialogHeader>
     <Progress value={run.results.length} max={total} aria-label={line} />
@@ -281,7 +285,7 @@ function RunView({ job, username, run, onStop, onClose }: { job: Job; username: 
       <ul role="list" className="m-0 flex max-h-40 list-none flex-col gap-1 overflow-y-auto p-0 text-muted-foreground">
         {run.end.untried.map((step) => <li key={step.id} className="wrap-anywhere" data-testid="customer-websites-untried-item"><bdi translate="no">{step.domain}</bdi></li>)}
       </ul>
-      <span className="text-muted-foreground">To change them, open the same menu again: it lists the websites as they are now.</span>
+      <span className="text-muted-foreground">{username === undefined ? "They are still ticked in the list." : "To change them, open the same menu again: it lists the websites as they are now."}</span>
     </div>}
     <DialogFooter>
       <Button ref={actionRef} key="run-action" type="button" autoFocus onClick={onClose} data-testid="customer-websites-close">Close</Button>
@@ -290,10 +294,10 @@ function RunView({ job, username, run, onStop, onClose }: { job: Job; username: 
 }
 
 // The page's line after the dialog closes: a done mark only when all was done.
-export function JobNotice({ outcome }: { outcome: JobOutcome }) {
+export function JobNotice({ outcome, next = "Open the same menu again to see each website as it is now." }: { outcome: JobOutcome; next?: string }) {
   return <Alert variant={outcome.tone === "done" ? "success" : "warning"} role="status" data-testid="customer-websites-notice" data-tone={outcome.tone}>
     {outcome.tone === "done" ? <CircleCheck aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
     <AlertTitle className="wrap-anywhere">{outcome.summary}</AlertTitle>
-    {outcome.tone !== "done" && <AlertDescription>Open the same menu again to see each website as it is now.</AlertDescription>}
+    {outcome.tone !== "done" && <AlertDescription>{next}</AlertDescription>}
   </Alert>;
 }

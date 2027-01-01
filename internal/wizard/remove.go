@@ -22,7 +22,7 @@ const (
 	removeLimit   = 10 * time.Minute
 	removeReason  = "Deleted from the website's page"
 	suspendReason = "Suspended to delete it from the website's page: its processes kept running"
-	turnOffDNS    = "Turn off DNS hosting on the website's Domains and SSL tab, then delete the website again."
+	turnOffDNS    = "Turn off DNS hosting on the website's Domains and SSL page, then delete the website again."
 	turnOffEmail  = "Turn off email for this website on the Email page, which deletes its mailboxes and mail, then delete the website again."
 )
 

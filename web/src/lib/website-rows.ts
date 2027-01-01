@@ -72,13 +72,14 @@ export function rowStateChange(state: string): "suspend" | "resume" | undefined 
   return undefined;
 }
 
-// The entries of one row, in their groups: Open (the website's pages and
-// the website itself), Customer, Change.
+// The entries of one row's menu, in their groups: Open (the website itself
+// and two of its pages), Customer, Change. Its panel is the button beside
+// the menu, so the menu does not repeat it: a partly deleted website's menu
+// can be empty, and is then left out.
 export function rowEntries(site: RowWebsite, access: RowAccess, customers: RowCustomers): RowEntry[] {
   const params = { accountId: site.account_id };
   const gone = site.state === "partly_deleted";
   const entries: RowEntry[] = [
-    { id: "manage", label: "Manage website", group: "Open", to: "/websites/sites/$accountId", params, testId: "website-details-link" },
     ...(!gone ? [{ id: "open-site", label: "Open website", group: "Open" as const, href: site.url, testId: "open-site" }] : []),
     ...(!gone && site.kind !== "php" ? [{ id: "open-admin", label: site.kind === "app" ? "Open admin" : "WordPress admin", group: "Open" as const, href: site.admin_url, testId: "open-admin" }] : []),
     ...(!gone ? [

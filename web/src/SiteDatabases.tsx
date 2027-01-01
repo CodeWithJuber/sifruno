@@ -6,6 +6,7 @@ import { InstallerSteps } from "@/components/command-line";
 import { CopyButton } from "@/BackupParts";
 import { Disclosure } from "@/components/disclosure";
 import { PanelTrustNote } from "@/components/panel-trust-note";
+import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
 import { ShowSecret } from "@/components/show-secret";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -360,7 +361,6 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   const domain = d.data?.site.domain;
   useEffect(() => {
     if (!domain) return;
-    headingRef.current?.focus();
     document.title = `Databases · ${domain} · Sifruno`;
   }, [domain]);
 
@@ -399,17 +399,15 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
 
   return <div className="flex w-full flex-col gap-4" data-testid="site-databases" data-account-id={site.account_id}>
     {d.problem && <ProblemAlert problem={{ ...d.problem, next: `${d.problem.next} The lists are from the last successful read.` }} onRetry={d.reload} testId="databases-problem" />}
+    <PageActions>
+      {hasDatabases && <BusyButton variant="outline" busy={d.busy === "phpmyadmin"} busyLabel="Opening phpMyAdmin…" onClick={() => { setPair(""); void d.openPhpMyAdmin(); }} data-testid="open-phpmyadmin">
+        <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />Open phpMyAdmin<span className="sr-only"> (opens in a new tab)</span>
+      </BusyButton>}
+      <Button onClick={() => { reset(); setCreating(true); }} data-testid="open-new-database"><Plus data-icon="inline-start" aria-hidden="true" />New database</Button>
+    </PageActions>
     <div className={`${panel} divide-y divide-border px-4 md:px-6`}>
-      <section className={part} aria-labelledby="databases-list-heading">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <h2 id="databases-list-heading" ref={headingRef} tabIndex={-1} className="outline-none" data-testid="databases-heading">Databases</h2>
-          <div className="flex flex-wrap items-center gap-2" data-testid="phpmyadmin">
-            <Button onClick={() => { reset(); setCreating(true); }} data-testid="open-new-database"><Plus data-icon="inline-start" aria-hidden="true" />New database</Button>
-            {hasDatabases && <BusyButton variant="outline" busy={d.busy === "phpmyadmin"} busyLabel="Opening phpMyAdmin…" onClick={() => { setPair(""); void d.openPhpMyAdmin(); }} data-testid="open-phpmyadmin">
-              <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />Open phpMyAdmin<span className="sr-only"> (opens in a new tab)</span>
-            </BusyButton>}
-          </div>
-        </div>
+      <section id="database-list" className={`${part} scroll-mt-20`} aria-labelledby="databases-list-heading">
+        <h2 id="databases-list-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="databases-heading">This website's databases</h2>
         {d.blocked && <Alert variant="warning" role="status" data-testid="phpmyadmin-blocked">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Your browser did not open a new tab</AlertTitle>
@@ -447,13 +445,13 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
       </section>
 
       {hasDatabases && <section className={part} aria-labelledby="connect-heading" data-testid="connection-details">
-        <h3 id="connect-heading">Connect an app</h3>
+        <h2 id="connect-heading" className="text-base">Connect an app</h2>
         <ConnectionDetails key={accountId} databases={list.databases} wanted={wanted} onWanted={setWanted} />
       </section>}
 
-      {(hasDatabases || list.users.length > 0) && <section className={part} aria-labelledby="users-list-heading">
+      {(hasDatabases || list.users.length > 0) && <section id="database-users" className={`${part} scroll-mt-20`} aria-labelledby="users-list-heading">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <h3 id="users-list-heading" ref={usersHeading} tabIndex={-1} className="outline-none">Database users</h3>
+          <h2 id="users-list-heading" ref={usersHeading} tabIndex={-1} className="text-base outline-none">Database users</h2>
           {hasDatabases && <Button variant="outline" size="sm" onClick={() => openUser()} data-testid="open-new-user"><Plus data-icon="inline-start" aria-hidden="true" />New user</Button>}
         </div>
         {list.users.length === 0

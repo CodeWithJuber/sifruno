@@ -184,7 +184,7 @@ const (
 	backupNotFound    = "That backup was not found among this site's backups. It may have been removed by the weekly clean-up. Reload the page to see the backups there are now."
 	backupStorageRule = "Check the fields: the host is a DNS name or IP address, the port 1 to 65535, the user lowercase letters, digits, _ . or -, the folder an absolute path of letters, digits and . _ - /, and the host key one or more lines from ssh-keyscan for that host."
 	backupOpenRule    = "Check the fields: the password is the 43 characters the panel showed when those backups were set up. " + backupStorageRule
-	oldWebsiteGone    = "That backup was not found among the old websites' backups, so nothing was restored. The weekly clean-up may have removed it, or its website is on this server now and has it on its own Backups tab. Reload the page to see the backups there are now."
+	oldWebsiteGone    = "That backup was not found among the old websites' backups, so nothing was restored. The weekly clean-up may have removed it, or its website is on this server now and has it on its own Backups page. Reload the page to see the backups there are now."
 	backupBadSnapshot = "snapshot must be a backup's id as the list gives it: 64 lowercase hexadecimal characters."
 	backupWholeFolder = "The home folder and public_html are restored whole: use Restore beside the backup and choose Files. Everything inside public_html can be restored by itself, except the web server's own .lsns folder. Nothing was restored."
 	backupCopyName    = "That name cannot be used for the copy, so nothing was restored. Use another name than the file or folder has, of at most 255 bytes, without / or control characters."
@@ -418,7 +418,7 @@ func registerSiteBackups(a huma.API, o Options) {
 			if err != nil {
 				out.SnapshotsError, out.SnapshotsErrorTechnical = sitebackups.ExplainList(err)
 			} else if items != nil {
-				// The Backups tab requires a list, so none stays [].
+				// The Backups page requires a list, so none stays [].
 				out.Snapshots = items
 			}
 		}

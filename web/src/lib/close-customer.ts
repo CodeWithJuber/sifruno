@@ -347,7 +347,7 @@ export const readFailuresAllowed = 3;
 
 const watchStopped = (domain: string): Problem => ({
   what: `The panel stopped following the backup of ${domain}.`,
-  why: "You pressed Stop while it ran. A backup already started keeps running on the server; its result shows on the website's Backups tab.",
+  why: "You pressed Stop while it ran. A backup already started keeps running on the server; its result shows on the website's Backups page.",
   next: "", technical: "", status: 0,
 });
 

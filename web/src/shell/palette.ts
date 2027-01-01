@@ -1,5 +1,5 @@
 import type { MenuSection, Page } from "./pages";
-import { adminWebsiteTools, customerSearchTools, settingsSections, tabSegment, toolExternal, toolHref, toolNameWords, toolSearchText } from "./tools";
+import { adminWebsiteTools, customerSearchTools, settingsSections, tabSegment, toolExternal, toolHref, toolNameWords, toolSearchText, toolSection } from "./tools";
 import type { Tool } from "./tools";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -26,6 +26,9 @@ export interface PaletteCommand {
   toSearch?: Record<string, string>;
   // A part of the page to land on (/settings#alerts).
   toHash?: string;
+  // Listed after the pages though its name says what is typed: the server
+  // has that reading of its own (tools.ts serverToo).
+  after?: true;
   href?: string;
   run?: "theme" | "refresh" | "sign-out";
   // A change the shell starts the way the buttons do (PaletteAction.tsx).
@@ -208,12 +211,23 @@ export function labelNames(label: string, query: string): boolean {
   return words.every((word) => own.some((w) => w.startsWith(word) || (word.length > 3 && word.endsWith("s") && w === word.slice(0, -1))));
 }
 
-// Tools with the ones whose name says what is typed first, each keeping
-// its place among its kind: "php" lists PHP settings before Databases,
-// found by "phpmyadmin". The sidebar's filter shows them in this order too.
+// The same, with every typed word a whole word of the label, singular or
+// plural alike: "php" is a word of PHP settings and only the start of
+// phpMyAdmin.
+function labelSays(label: string, query: string): boolean {
+  const one = (word: string) => word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word;
+  const words = wordsOf(query);
+  const own = new Set(label.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(Boolean).map(one));
+  return words.length > 0 && words.every((word) => own.has(one(word)));
+}
+
+// Tools with the ones whose name says what is typed first, whole words
+// before the start of one, each keeping its place among its kind: "php"
+// lists PHP settings, then phpMyAdmin, then a tool found by its search words
+// only. The sidebar's filter shows them in this order too.
 export function rankTools<T extends Pick<PaletteCommand, "label">>(tools: readonly T[], query: string): T[] {
-  const named = tools.filter((tool) => labelNames(tool.label, query));
-  return [...named, ...tools.filter((tool) => !named.includes(tool))];
+  const rank = (tool: T) => labelSays(tool.label, query) ? 0 : labelNames(tool.label, query) ? 1 : 2;
+  return [0, 1, 2].flatMap((n) => tools.filter((tool) => rank(tool) === n));
 }
 
 // A website's names, its domain and its aliases.
@@ -224,10 +238,12 @@ const byDomain = (a: PaletteWebsite, b: PaletteWebsite) => a.domain.localeCompar
 // page (and the part of it, toHash), or the website itself and
 // WordPress's admin, which leave the panel (href).
 function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) => string): Pick<PaletteCommand, "to" | "toHash" | "href"> | undefined {
+  // A part that is there only while the website runs (WordPress updates).
+  if (tool.activeOnly && site.state !== "active") return undefined;
   const to = toolHref(tool, { account_id: site.account_id, kind: site.kind ?? "", url: site.url ?? "", admin_url: site.admin_url ?? "" }, segment);
   if (!to) return undefined;
   if (toolExternal(tool)) return { href: to };
-  const section = tool.target.kind === "tab" ? tool.target.section : undefined;
+  const section = toolSection(tool);
   return section ? { to, toHash: section } : { to };
 }
 
@@ -239,13 +255,13 @@ function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) =
 // typing another website's domain lists that one's own Files and Backups.
 // A tool this login may not open, or one with no place for the website
 // (WordPress admin on a PHP website), is left out. Password and security
-// is the login's own and needs no website. After the Home's tools come the
-// parts of the website's Settings tab a customer has: its PHP settings.
-export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAccess): PaletteCommand[] {
+// is the login's own and needs no website. A website panel's menu filters
+// that one website's tools; tools is then the viewer's own list of them.
+export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAccess, tools: readonly Tool[] = customerSearchTools): PaletteCommand[] {
   const usable = websites.filter((site) => site.state !== "partly_deleted").sort(byDomain);
   const first = usable[0];
   const several = usable.length > 1;
-  return customerSearchTools.flatMap((tool): PaletteCommand[] => {
+  return tools.flatMap((tool): PaletteCommand[] => {
     if (!access.opens(tool)) return [];
     const base = { id: `tool-${tool.id}`, label: tool.label, hint: "Tool", search: toolSearchText(tool) };
     if (tool.target.kind === "account") return [{ ...base, to: "/account" }];
@@ -259,9 +275,9 @@ export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAc
 }
 
 // The admin's search for a website's tools (shell/tools.ts adminWebsiteTools),
-// once something is typed: each website's tab or part of its Settings tab
+// once something is typed: each website's tab or part of its Settings page
 // whose name or search words hold a typed word, every other typed word
-// naming the website ("shop ssl" finds "shop.example.com › Domains and SSL";
+// naming the website ("shop ssl" finds "shop.example.com › HTTPS certificate";
 // "shop" alone is the website, which the Websites group lists). Those whose
 // name says the typed words that do not name the website come first
 // ("www.shop.example.com limits" opens Limits, not the Overview whose
@@ -277,8 +293,7 @@ export function adminToolCommands(websites: readonly PaletteWebsite[], query: st
     return { tool, own, hits: words.map((word) => wordIn(own, word)) };
   }).filter((t) => t.hits.some(Boolean));
   if (tools.length === 0) return [];
-  const named: PaletteCommand[] = [];
-  const others: PaletteCommand[] = [];
+  const found: [PaletteCommand[], PaletteCommand[], PaletteCommand[]] = [[], [], []];
   for (const site of websites.filter((s) => s.state !== "partly_deleted").sort(byDomain)) {
     const names = siteNames(site).join(" ");
     const lower = names.toLowerCase();
@@ -288,11 +303,11 @@ export function adminToolCommands(websites: readonly PaletteWebsite[], query: st
       if (!words.every((_, i) => hits[i] || inNames[i])) continue;
       const place = toolPlace(tool, site, tabSegment);
       if (!place) continue;
-      const entry = { id: `tool-${site.account_id}-${tool.id}`, label: `${site.domain} › ${tool.label}`, hint: "Tool", search: `${names} ${own}`, ...place };
-      (labelNames(tool.label, toolWords) ? named : others).push(entry);
+      const entry = { id: `tool-${site.account_id}-${tool.id}`, label: `${site.domain} › ${tool.label}`, hint: "Tool", search: `${names} ${own}`, ...place, ...(tool.serverToo ? { after: true as const } : {}) };
+      found[labelSays(tool.label, toolWords) ? 0 : labelNames(tool.label, toolWords) ? 1 : 2].push(entry);
     }
   }
-  return [...named, ...others].slice(0, toolLimit);
+  return found.flat().slice(0, toolLimit);
 }
 
 // What is typed asks for hosting plans or packages: where nothing matches
@@ -307,7 +322,7 @@ export function asksForPlans(query: string): boolean {
 export function plansHelp(restricted: boolean, hostCan: string): string {
   return restricted
     ? `Your website’s plan and limits are on its Overview. ${hostCan}`
-    : "Plans are under Customers, Plans. A website’s own plan and limits are on its Settings tab, under Limits. Type the website’s domain and “limits” to open them.";
+    : "Plans are under Customers, Plans. A website’s own plan and limits are on its Settings page, under Plan and limits. Type the website’s domain and “limits” to open them.";
 }
 
 // The admin's Settings by its parts, one entry each: "Settings › Alerts".
@@ -372,12 +387,13 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   const services = input.services.map((s) => ({ id: `service-${s.id}`, label: s.display_name || s.name, hint: "Service", search: `${s.name} ${s.display_name} service`, to: "/server" }));
   // A customer comes to use a tool, so its tools lead. The admin's lead
   // when one is named by what is typed and nothing else shown is ("ssl",
-  // "php", "limits", "cron"); otherwise they follow the pages, ahead of the
+  // "php", "limits", "cron"), unless the server has the same reading ("disk",
+  // "memory"); otherwise they follow the pages, ahead of the
   // server's services, which run the tools rather than open them ("cron"
   // is the website's Cron jobs before the cron service).
   const shown = (c: PaletteCommand) => paletteMatch(c.search, typed);
   const toolsLead = tools.length > 0 && (Boolean(input.tools)
-    || (tools.some((c) => labelNames(c.label, typed)) && ![...actions, ...sites, ...customers, ...settings, ...pageCommands].some((c) => shown(c) && labelNames(c.label, typed))));
+    || (tools.some((c) => !c.after && labelNames(c.label, typed)) && ![...actions, ...sites, ...customers, ...settings, ...pageCommands].some((c) => shown(c) && labelNames(c.label, typed))));
   const toolGroup = tools.length ? [{ value: "Tools", items: tools }] : [];
   const groups: PaletteGroup[] = [
     ...(toolsLead ? toolGroup : []),

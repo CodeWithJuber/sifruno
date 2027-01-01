@@ -19,7 +19,7 @@ import { problemFrom } from "@/websites/state";
 // server's address and a Copy button on each value a person types
 // elsewhere, then the short email check with the Email page for the steps.
 // The words are lib/dns-help.ts. Shown folded under the domain that needs
-// it: a website's Domains and SSL tab, and the end of New website. The
+// it: a website's Domains and SSL page, and the end of New website. The
 // caller's summary carries the card's title (dnsTitle).
 //
 // With check, the card also offers "Check now" (the Main domain's card,
@@ -114,7 +114,7 @@ function CheckedLine({ name, pointTo, admin, hostName, testId }: { name: Checked
   </div>;
 }
 
-export function DnsHelp({ id, domain, names, address, admin, hostName, check }: { id: string; domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string; check?: { accountId: string } }) {
+export function DnsHelp({ id, domain, names, address, admin, hostName, check, accountId }: { id: string; domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string; check?: { accountId: string }; accountId?: string }) {
   const view = dnsHelp({ domain, names, address, admin, hostName });
   // Offered only with an address to compare with.
   const offer = check !== undefined && address.state === "known";
@@ -171,7 +171,8 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check }: 
     {/* A check's answer says the same, beside what it found. */}
     {!dns.check && <p className="text-muted-foreground" data-testid="dns-help-timing">{view.timing}</p>}
     <p className="text-foreground" data-testid="dns-help-email">{view.email.text}{" "}
-      <Link to="/email" hash={view.email.hash} className="font-medium text-primary underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-email-link">{view.email.link}</Link>
+      {/* The email page of the website this stands on, when there is one. */}
+      <Link {...(accountId ? { to: "/websites/sites/$accountId/email", params: { accountId } } : { to: "/email" })} hash={view.email.hash} className="font-medium text-primary underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-email-link">{view.email.link}</Link>
     </p>
   </div>;
 }

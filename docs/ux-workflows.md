@@ -33,7 +33,7 @@ The audits' ten problems, and where each was fixed. The proofs are pictures and 
 | No "New customer" job | One flow: who, which websites or a new one, then the setup link, to copy or to send by email | `web/src/Customers.tsx`; [proof](proofs/ux-admin-jobs/u02-new-customer) |
 | A customer was only a username | A name and an email address, kept by the Admin | `web/src/lib/customers-api.ts`; [proof](proofs/ux-own-account) |
 | Suspending was split, without a reason | Suspend or resume all of a customer's websites with one reason, which the customer reads | `web/src/customers/CustomerWebsites.tsx`, `internal/suspendnote`; [proof](proofs/ux-customer-jobs/u02-customer-websites) |
-| Limits were a dead end | Disk, processes, memory, CPU and disk speed on a website's Settings tab, or a named plan | `web/src/websites/LimitsSection.tsx`, `web/src/Plans.tsx`; [limits](proofs/ux-admin-jobs/u01-site-limits), [plans](proofs/README.md#plans-for-websites-on-the-dev-vm) |
+| Limits were a dead end | Disk, processes, memory, CPU and disk speed on a website's Settings page, or a named plan | `web/src/websites/LimitsSection.tsx`, `web/src/Plans.tsx`; [limits](proofs/ux-admin-jobs/u01-site-limits), [plans](proofs/README.md#plans-for-websites-on-the-dev-vm) |
 | The host had no name | The Admin sets a name and contact in Settings, and customers read it | `web/src/shell/HostContact.tsx`; [proof](proofs/ux-daily-tools/u03-your-host) |
 | Nothing was ever sent | Alerts by webhook or email, and setup links by email, through an SMTP account of the Admin's | `internal/alerts`, `internal/outmail`; [webhook](proofs/ux-alerts/u01-alerts), [email](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
 | Activity listed file checkpoints | Who changed what, on which website, and how it ended, with a tab for sign-ins | `internal/activitylog`; [proof](proofs/ux-activity/u03-activity-log) |
@@ -57,13 +57,23 @@ The audits proposed one owner for each website. That is not built: see "Still op
 
 A Reseller that an Admin lets make websites, up to a number in all and on the Plans the Admin chose for it, has New website: for itself or for one of its customers. A Reseller that suspends, deletes or moves websites, changes their Plan, or shows its own name to its customers would need the maintainer's decision first. [The roadmap](roadmap.md) keeps track.
 
+## Two panels
+
+What an Admin does for the whole server and what is done on one Website are in two places, so neither menu is long and nobody has to guess whose thing a page shows:
+
+- **The server panel**, with the dark menu, is the Admin's: the list of Websites, the Customers, and everything about the Server and the Panel. It changes no website's files, databases or email.
+- **A website panel**, with the light menu, is one Website's: its files, databases, domains, email and the rest. Its first page, Overview, lists every tool under its own heading, and its menu has the pages. The Admin and the Customer open the same panel; each sees only the tools they may use.
+
+The address decides which one is shown: everything under `/websites/sites/ID` is that website's panel. The Admin goes there with **Open panel** in the list of Websites, and back with **Back to the server panel** at the top of the menu. The website's name there is also the switch to another one.
+
+A Customer with one website is always in its panel, from signing in on. One with several starts at Home, which lists them with what needs attention.
+
 ## The Admin's menu and jobs
 
 ```
 Home
 Websites and customers
-  Websites    New website, Move a website here
-  Files
+  Websites    New website, Move a website here; Open panel on each
   Customers   Plans
 Server
   Backups
@@ -84,36 +94,55 @@ Account       at the foot
 | Whose website is this | The Customer column and filter on Websites, and the website's page |
 | Suspend for non-payment | Customers > the row's menu: suspend the websites, with a reason. The customer still signs in and reads it |
 | Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |
-| Help a customer | View as customer, from Customers or the website's page |
+| Work on a website's files, databases, domains or email | Websites > **Open panel** |
+| Help a customer | View as customer, from Customers or the website's panel; **Back to admin view** returns to where it began |
 | Close a customer | Customers > the row's menu > Close customer: keep or delete each website, a last backup, one typed confirmation, the login last |
 | Install Joomla or Nextcloud | New website > **Another app** |
 | Run an app in Node.js, Python or another language | A PHP website's **App in a container**: name its image. The server needs `install.sh --containers` first |
-| Look around as the website's own user | The website's **Terminal** tab, once **Terminals on websites** is on in Settings |
+| Look around as the website's own user | The website's **Terminal** page, once **Terminals on websites** is on in Settings |
 | Find out why a website fails | The website's Logs, and **AI help** there once it is on in Settings: the Admin reads what is sent before it goes |
 | Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
+| Suspend, resume or change the plan of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
+| Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
+| Give the list to someone | Websites > **Download this list (CSV)** |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
 | Who did that | Activity |
 
 ## The Customer's menu and jobs
 
+A website's panel:
+
 ```
-Home        what needs your attention, your websites, your tools, your host
-Websites    the list; each opens the website's page
-Files       the file manager of the only website, or the last one used
-Email       mailboxes, forwarders, the catch-all and webmail, where the server hosts email; where it does not, who to ask
-Customers   only for a Reseller
-Account     password, authenticator app, passkeys, sessions, people who can sign in
+Overview          what needs attention, every tool, use of disk and traffic, CPU and memory
+Files             the file manager, SFTP access, deploy from Git
+Databases         databases, their users, phpMyAdmin
+Domains and SSL   domains, redirects, the certificate, and the DNS records when the zone is here
+Email             mailboxes, forwarders, the catch-all and webmail, where the server hosts email; where it does not, who to ask
+Backups           what is kept, and a restore
+Cron jobs
+Logs
+Settings          PHP, as far as the host allows
+Account           at the foot: password, authenticator app, passkeys, sessions, people who can sign in
 ```
 
-A website's page has its tabs for the rest: Domains and SSL (with the DNS records, when the zone is here), Files (with SFTP and deploy from Git), Databases, Backups with a restore, Cron jobs, Logs, and Settings with PHP as far as the host allows. There is no Terminal tab and no AI help for a Customer. Where the website runs an app in a container, the Customer sees whether it runs and its last lines; the Admin sets it up.
+Above it, for a Customer with several websites and for a Reseller:
+
+```
+Home        what needs your attention, your websites, your host
+Websites    the list; each opens its panel
+Customers   only for a Reseller
+Account     at the foot
+```
+
+There is no Terminal page and no AI help for a Customer. Where the website runs an app in a container, the Customer sees whether it runs and its last lines; the Admin sets it up.
 
 Principles:
 
 - The customer sees its own websites, never the server.
 - Every place where only the Admin can act says so in one phrase, **your host**, and never names a screen the customer cannot open.
-- One website gets the shortest path. Several get an overview first, and a switcher.
+- One website gets the shortest path: its panel, with nothing above it. Several get an overview first, and a switcher.
 - Usage and limits are shown in plain words, with a warning from 80%.
 
 ## Words

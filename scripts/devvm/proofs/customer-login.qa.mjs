@@ -78,9 +78,11 @@ async function backupsUntil(page, accountId, what, fn) {
   return last;
 }
 
+// The menu of a website's panel, for a customer.
+const websiteMenu = "Overview,Files,Databases,Domains and SSL,Email,Backups,Cron jobs,Logs,Settings";
 // The controls only an admin may use, counted on the pages that carry them:
 // Websites (with Move a website here since eb09a4b), one website's
-// Settings tab and its Backups tab.
+// Settings page and its Backups page.
 async function controlsOn(page, base, accountId) {
   const counts = {};
   const count = async (...ids) => { for (const id of ids) counts[id] = await page.getByTestId(id).count(); };
@@ -238,22 +240,28 @@ try {
   await cust.locator("#customer-code").fill(totp(customerSecret, used));
   await cust.getByTestId("customer-setup-submit").click();
   // Setup ends on a welcome that says where to sign in next time; its
-  // first button opens Websites.
+  // first button opens Home, which for a login with one website is that
+  // website's own panel.
   await cust.getByTestId("customer-setup-welcome").waitFor({ timeout: 180_000 });
   check("setup signs the customer in and ends on the welcome", path(cust) === "/setup");
   await cust.getByTestId("setup-welcome-websites").click();
-  await cust.waitForURL((url) => url.pathname === "/websites", { timeout: 60_000 });
-  await shows(cust, cust.getByTestId("websites-count").filter({ hasText: "website" }));
-  check("the welcome's first button opens Websites", path(cust) === "/websites");
+  await cust.waitForURL((url) => url.pathname === `/websites/sites/${siteA.account_id}`, { timeout: 60_000 });
+  await shows(cust, "website-tools");
+  check("the welcome's first button opens the panel of its one website", path(cust) === `/websites/sites/${siteA.account_id}`);
   const again = await call(cust, "POST", "/api/v1/session/customer-setup/begin", { token: linkPath.split("#")[1] });
   check("the setup link works only once", again.status === 404, `HTTP ${again.status}`);
 
   console.log("## Customer: what it sees");
-  // Since e3c28a4 Account sits at the sidebar's foot, and a customer's menu
-  // also has Files (its websites' files); nothing is folded under More.
+  // A customer with one website has that website's pages for its menu, with
+  // Account at the sidebar's foot and nothing folded under More.
   const menu = await cust.locator('[data-slot="sidebar-menu-button"]').evaluateAll((items) => items.map((i) => i.textContent.trim()));
-  check("the customer's menu is Home, Websites, Files and Email, with Account at its foot", menu.join(",") === "Home,Websites,Files,Email"
+  check("the customer's menu is its website's pages, with Account at its foot", menu.join(",") === websiteMenu
     && (await cust.getByTestId("nav-account").count()) === 1 && (await cust.getByTestId("menu-more").count()) === 0, menu.join(","));
+  const offeredTools = await cust.locator('[data-testid="website-tools"] a').evaluateAll((links) => links.map((a) => a.dataset.testid.replace("website-tool-", "")));
+  check("its Overview has the tools of a customer and none of the host's", ["files", "backups", "certificate", "dns", "databases", "cron", "account"].every((t) => offeredTools.includes(t)) && !["php-version", "terminal", "plan", "limits", "suspend"].some((t) => offeredTools.includes(t)), offeredTools.join(","));
+  await cust.screenshot({ path: join(outDir, "1440-customer-panel.png"), fullPage: true });
+  await cust.goto(customerOrigin + "/websites");
+  await shows(cust, cust.getByTestId("websites-count").filter({ hasText: "website" }));
   check("the customer sees one website", (await cust.getByTestId("websites-count").innerText()).trim() === "1 website");
   check(`the customer's list shows ${siteA.domain} and not ${siteB.domain}`, (await cust.getByText(siteA.domain).count()) > 0 && (await cust.getByText(siteB.domain).count()) === 0);
   await cust.screenshot({ path: join(outDir, "1440-customer-websites.png") });
@@ -628,19 +636,32 @@ try {
   check("the new password signs in", (await fresh.page.getByTestId("signed-in-as").innerText()).includes(customer));
 
   console.log("## Admin: view as the customer");
-  await admin.goto(origin + "/customers");
+  await admin.goto(origin + `/customers?q=${customer}`);
+  await shows(admin, "customers");
   await row.getByTestId("view-as").click();
   await admin.getByTestId("view-as-banner").waitFor();
   const banner = await admin.getByTestId("view-as-banner").innerText();
   check("viewing as the customer shows a banner naming whose account it is", banner.includes(customer) && banner.includes("recorded as yours"), banner);
+  await shows(admin, "website-tools");
+  check("viewing opens the customer's Home, the panel of its one website", path(admin) === `/websites/sites/${siteA.account_id}`);
+  await admin.screenshot({ path: join(outDir, "1440-admin-view-as-panel.png") });
+  await admin.goto(origin + "/websites");
   await shows(admin, admin.getByTestId("websites-count").filter({ hasText: "website" }));
   check("while viewing, the admin sees only the customer's website", (await admin.getByTestId("websites-count").innerText()).trim() === "1 website");
   check("while viewing, New website is not offered", (await admin.getByTestId("new-website-link").count()) === 0);
+  // The menu reads the websites on its own, apart from the page.
+  await shows(admin, "menu-panel");
   const adminMenu = await admin.locator('[data-slot="sidebar-menu-button"]').evaluateAll((items) => items.map((i) => i.textContent.trim()));
-  check("while viewing, the menu is the customer's", adminMenu.join(",") === "Home,Websites,Files,Email" && (await admin.getByTestId("menu-more").count()) === 0, adminMenu.join(","));
+  check("while viewing, the menu is the customer's", adminMenu.join(",") === websiteMenu && (await admin.getByTestId("menu-more").count()) === 0, adminMenu.join(","));
   const viewing = await call(admin, "GET", `/api/v1/websites/sites/${siteB.account_id}`);
   check("while viewing, the other website is refused", viewing.status === 404, `HTTP ${viewing.status}`);
   await admin.screenshot({ path: join(outDir, "1440-admin-view-as.png") });
+  await admin.goto(`${origin}/websites/sites/${siteB.account_id}`);
+  await shows(admin, "website-missing-back");
+  check("at the other website's address the menu leads back to the customer's own", (await admin.getByTestId("menu-back").innerText()).trim() === "Back to your website");
+  await admin.getByTestId("menu-back").click();
+  await shows(admin, "website-tools");
+  check("and that opens it", path(admin) === `/websites/sites/${siteA.account_id}`);
   const phoneAdmin = await context({ width: 390, height: 844 });
   await phoneAdmin.ctx.addCookies(await admin.context().cookies());
   await phoneAdmin.page.goto(origin + "/websites", { waitUntil: "domcontentloaded", timeout: 60_000 });
@@ -650,6 +671,7 @@ try {
   await admin.getByTestId("end-view-as").click();
   await shows(admin, "customers");
   check("Back to admin view ends viewing and returns to Customers", (await admin.getByTestId("view-as-banner").count()) === 0 && path(admin) === "/customers");
+  check("with the search it began with", new URL(admin.url()).searchParams.get("q") === customer, admin.url());
   const both = JSON.parse((await call(admin, "GET", "/api/v1/websites/sites")).text).sites.length;
   check("the admin sees every website again", both >= 2, String(both));
 

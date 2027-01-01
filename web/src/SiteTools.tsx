@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useLocation } from "@tanstack/react-router";
 import { Clock, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
+import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
 import { RowItem, RowMenu } from "@/components/row-menu";
 import { Button } from "@/components/ui/button";
@@ -26,8 +28,8 @@ import { ExplainErrors } from "@/websites/ExplainErrors";
 import type { Changes } from "@/websites/SuggestedChange";
 import "./new-website.css";
 
-// A website's disk gauge (header, Overview, the list), its Cron jobs tab and
-// its Logs tab. Each tab reads on its own, so one that fails leaves the
+// A website's disk gauge (header, Overview, the list), its Cron jobs page and
+// its Logs page. Each tab reads on its own, so one that fails leaves the
 // others usable.
 
 const panel = "rounded-lg border border-border bg-card";
@@ -72,13 +74,9 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
   };
 
   return <section className={`${panel} @container flex flex-col gap-4 p-4 md:p-6`} aria-labelledby={`${ids}-heading`} data-testid="site-cron" data-busy={cron.busy ?? ""}>
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 flex-col gap-1">
-        <h2 ref={headingRef} id={`${ids}-heading`} tabIndex={-1} className="outline-none">Cron jobs</h2>
-        <div className="text-sm text-muted-foreground">Run as <code translate="no">{site.username}</code>.{zone ? ` Times are on the server's clock (${zone}).` : ""}</div>
-      </div>
-      {cron.cron && !cron.full && <Button onClick={() => { cron.reset(); setAdding(true); }} data-testid="cron-open-add"><Plus data-icon="inline-start" aria-hidden="true" />Add cron job</Button>}
-    </div>
+    <PageActions>{cron.cron && !cron.full && <Button onClick={() => { cron.reset(); setAdding(true); }} data-testid="cron-open-add"><Plus data-icon="inline-start" aria-hidden="true" />Add cron job</Button>}</PageActions>
+    <h2 ref={headingRef} id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">This website's cron jobs</h2>
+    <div className="text-sm text-muted-foreground">Run as <code translate="no">{site.username}</code>.{zone ? ` Times are on the server's clock (${zone}).` : ""}</div>
     {site.state === "suspended" && <div className="flex items-center gap-2 text-sm text-foreground" data-testid="cron-suspended"><Clock className="size-4 text-muted-foreground" aria-hidden="true" />Suspended: its cron jobs do not run until it is resumed.{viewer.restricted ? ` ${onlyYourHostCan("resume it", hostName)}` : ""}</div>}
     {cron.problem && <ProblemAlert problem={cron.problem} onRetry={cron.retry} testId="cron-problem" />}
     {!cron.cron && cron.loading && <div aria-busy="true"><span className="sr-only">Loading cron jobs</span><Skeleton className="h-16 w-full" /></div>}
@@ -238,12 +236,15 @@ function CronTable({ cron, headingId, zone, busy, onRemove }: { cron: WebsiteCro
 const logNames: Record<LogKind, string> = { access: "Access log", error: "Error log" };
 
 export function SiteLogsSection({ site, changes }: { site: Website; changes: Changes }) {
-  const ids = useId();
-  const [kind, setKind] = useState<LogKind>("access");
-  return <section className={`${panel} overflow-hidden`} aria-labelledby={`${ids}-heading`} data-testid="site-logs">
+  // A tool's link names the log it opens (shell/tools.ts).
+  const hash = useLocation({ select: (location) => location.hash });
+  const asked: LogKind | undefined = hash === "error-log" ? "error" : hash === "access-log" ? "access" : undefined;
+  const [kind, setKind] = useState<LogKind>(asked ?? "access");
+  useEffect(() => { if (asked) setKind(asked); }, [asked]);
+  return <section id={`${kind}-log`} className={`${panel} scroll-mt-20 overflow-hidden`} aria-label={logNames[kind]} data-testid="site-logs">
     <Tabs value={kind} onValueChange={(value) => setKind(value as LogKind)} className="gap-0">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 md:px-6 md:pt-5">
-        <h2 id={`${ids}-heading`} tabIndex={-1} className="outline-none">Logs</h2>
+        <h2 className="text-base">Last lines</h2>
         <TabsList>
           <TabsTrigger value="access" data-testid="log-tab-access">{logNames.access}</TabsTrigger>
           <TabsTrigger value="error" data-testid="log-tab-error">{logNames.error}</TabsTrigger>

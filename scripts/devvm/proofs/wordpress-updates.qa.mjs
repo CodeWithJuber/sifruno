@@ -251,7 +251,7 @@ try {
   const failed = await updateAll("failed-update");
   check("the page says the update failed while updating the plugins, and to restore if the website does not work",
     failed.status === "failed" && failed.words.includes("The update stopped while updating the plugins.") && failed.words.includes("restore the backup taken just before the update"), failed.words);
-  check("it says where that backup is", oneLine(await by("wordpress-update-restore").innerText()).includes("listed first on the Backups tab"));
+  check("it says where that backup is", oneLine(await by("wordpress-update-restore").innerText()).includes("listed first on the Backups page"));
   check("WordPress's own words are under Technical details", /download/i.test(failed.all), failed.all);
   await shoot("failed");
   guest("unblock");

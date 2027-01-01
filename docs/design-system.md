@@ -138,11 +138,11 @@ Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`),
 
 ### Table (`ui/table.tsx`)
 
-Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give column headers `scope="col"`. The container scrolls sideways on a phone instead of the page. Put row actions in the last cell, `text-end`, as `sm` outline or ghost buttons. A selected row uses `data-state="selected"`. Cells wrap by default, so a long domain does not widen the table; add `whitespace-nowrap` to a cell that must stay on one line (a date, a size, a row of buttons).
+Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give column headers `scope="col"`. The container scrolls sideways on a phone instead of the page. Put row actions in the last cell, `text-end`, as `sm` outline or ghost buttons. A selected row uses `data-state="selected"`. Where several rows can be changed at once, each has a `Checkbox` in its first cell, the head has one over them all, and what can be done with them is a bar that sticks to the foot of the screen under the list (`websites/SeveralWebsites.tsx`): it says how many are ticked and how many of those the list does not show, offers only what changes one of them, and goes with the last tick. Cells wrap by default, so a long domain does not widen the table; add `whitespace-nowrap` to a cell that must stay on one line (a date, a size, a row of buttons).
 
 ### Tabs (`ui/tabs.tsx`)
 
-`default` is a segmented control on a muted track; the selected tab is a raised card with a border. `line` underlines the selected tab in teal or mint; use it for page-level sections such as a website's tabs.
+`default` is a segmented control on a muted track; the selected tab is a raised card with a border. `line` underlines the selected tab in teal or mint; use it for page-level sections. A website's pages are not tabs: they are the menu of its panel.
 
 ### Dialog and Sheet (`ui/dialog.tsx`, `ui/sheet.tsx`)
 
@@ -188,6 +188,8 @@ A sheet is for a side panel (the phone menu); it is square to its edge and has a
 The person came to do one job. The screen shows its state and the way to do it, and leaves the rest one click away.
 
 - **The heading row is the shell's.** The page's name, "Updated 10:00", Refresh, and at the end the page's own buttons through `PageActions` (`components/page-actions.tsx`). Beside the sidebar there is no top bar; only a phone has one. The line under the name (`subtitle` in `shell/pages.ts`) says something the name does not, or is left out.
+- **Two menus tell where the person is.** The server panel's menu is dark (`--sidebar` is ink); a website panel's, and every menu a customer has, is light (`.website-panel` in `index.css` gives the same sidebar tokens the card's colours). The shell sets the class from the address, so a screen never does.
+- **A website's tools are a grid of names with one icon each**, under headings, on its Overview (`websites/WebsiteTools.tsx`, listed in `shell/tools.ts`). A tool opens the part of the page it names. It carries no status and no badge: what is wrong stands above the grid.
 - **One page width.** The shell sets it (1152px at most), and a list or a table fills it, so its end lines up with the buttons in the heading row. A form, or a page that is read, keeps to `max-w-3xl` from the start edge.
 - **A link inside a sentence is underlined**, so colour is not all that marks it. A link that stands alone (a name in a list, "Change limits") is teal and underlined under the pointer.
 - **One primary button on a screen**, for what most people came to do. The rest are `outline`; the way out of a row in a list is a text link with a chevron; rare actions go into the row's menu. A dialog has its own one primary button.
@@ -249,6 +251,10 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | light | Sidebar text | `sidebar-foreground` on `sidebar` | #F4F8F7 on #142F35 | 13.19 | 4.5:1 | pass |
 | light | Sidebar muted text (group labels) | `sidebar-muted-foreground` on `sidebar` | #BDD0CD on #142F35 | 8.78 | 4.5:1 | pass |
 | light | Sidebar active item | `sidebar-accent-foreground` on `sidebar-accent` | #FFFFFF on #2B484B | 9.85 | 4.5:1 | pass |
+| light | Website panel's menu, text | `foreground` on `card` | #142F35 on #FFFFFF | 14.12 | 4.5:1 | pass |
+| light | Website panel's menu, muted text | `muted-foreground` on `card` | #52666B on #FFFFFF | 6.05 | 4.5:1 | pass |
+| light | Website panel's menu, active item | `foreground` on `secondary` | #142F35 on #EAF7F2 | 12.85 | 4.5:1 | pass |
+| light | Website panel's menu, focus ring on the active item | `ring` on `secondary` | #087F6F on #EAF7F2 | 4.47 | 3:1 | pass |
 | light | Focus ring on the page | `ring` on `background` | #087F6F on #F4F8F7 | 4.59 | 3:1 | pass |
 | light | Focus ring on a card | `ring` on `card` | #087F6F on #FFFFFF | 4.91 | 3:1 | pass |
 | light | Focus ring on muted | `ring` on `muted` | #087F6F on #EBF0EF | 4.27 | 3:1 | pass |
@@ -293,6 +299,10 @@ Normal text is graded at AA 4.5:1; focus rings, control borders and other UI par
 | dark | Sidebar text | `sidebar-foreground` on `sidebar` | #F4F8F7 on #0E2125 | 15.53 | 4.5:1 | pass |
 | dark | Sidebar muted text (group labels) | `sidebar-muted-foreground` on `sidebar` | #BDD0CD on #0E2125 | 10.35 | 4.5:1 | pass |
 | dark | Sidebar active item | `sidebar-accent-foreground` on `sidebar-accent` | #FFFFFF on #2B484B | 9.85 | 4.5:1 | pass |
+| dark | Website panel's menu, text | `foreground` on `card` | #F4F8F7 on #1D3B41 | 11.18 | 4.5:1 | pass |
+| dark | Website panel's menu, muted text | `muted-foreground` on `card` | #BDD0CD on #1D3B41 | 7.45 | 4.5:1 | pass |
+| dark | Website panel's menu, active item | `foreground` on `secondary` | #F4F8F7 on #365659 | 7.44 | 4.5:1 | pass |
+| dark | Website panel's menu, focus ring on the active item | `ring` on `secondary` | #B9E5D5 on #365659 | 5.78 | 3:1 | pass |
 | dark | Focus ring on the page | `ring` on `background` | #B9E5D5 on #142F35 | 10.24 | 3:1 | pass |
 | dark | Focus ring on a card | `ring` on `card` | #B9E5D5 on #1D3B41 | 8.68 | 3:1 | pass |
 | dark | Focus ring on muted | `ring` on `muted` | #B9E5D5 on #19363C | 9.32 | 3:1 | pass |

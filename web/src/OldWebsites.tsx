@@ -142,7 +142,7 @@ export function OldWebsites({ configured, round, open, openButton }: { configure
     {started && <Alert variant="success" role="status" data-testid="old-restore-started">
       <CircleCheck aria-hidden="true" />
       <AlertTitle className="wrap-anywhere">The restore into {started.domain} has started</AlertTitle>
-      <AlertDescription><span><Link to="/websites/sites/$accountId/backups" params={{ accountId: started.account_id }} className={linkClass}>Its Backups tab</Link> says when it has finished, and what is left to do.</span></AlertDescription>
+      <AlertDescription><span><Link to="/websites/sites/$accountId/backups" params={{ accountId: started.account_id }} className={linkClass}>Its Backups page</Link> says when it has finished, and what is left to do.</span></AlertDescription>
     </Alert>}
     {items.length > 0 && <ul role="list" className="rounded-lg border border-border bg-card">
       {items.map((old) => <li key={old.account_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3 last:border-b-0" data-testid="old-website" data-account-id={old.account_id}>

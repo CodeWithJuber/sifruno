@@ -238,11 +238,11 @@ func (c CertificateCheck) Run(ctx context.Context, now time.Time) ([]Finding, er
 			}
 		}
 		if c.CertificatesOff {
-			f.Detail += " Certificates are not set up on this server, so the panel cannot renew this certificate. Open the website's Domains and SSL tab for setup instructions."
+			f.Detail += " Certificates are not set up on this server, so the panel cannot renew this certificate. Open the website's Domains and SSL page for setup instructions."
 		} else if w.SiteFolderChanged {
-			f.Detail += " The website's folder, public_html, changed, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab."
+			f.Detail += " The website's folder, public_html, changed, so the panel cannot install a new certificate. Fix the folder on the website's Settings page."
 		} else {
-			f.Detail += " Open the website's Domains and SSL tab and check that its domains still point at this server."
+			f.Detail += " Open the website's Domains and SSL page and check that its domains still point at this server."
 		}
 		out = append(out, f)
 	}
@@ -303,7 +303,7 @@ func (c BackupCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
 		out = append(out, Finding{
 			Key: KindBackup + ":" + w.ID, Kind: KindBackup, Website: w.ID,
 			Title:  fmt.Sprintf("The last backup of %s failed", w.Domain),
-			Detail: detail + " Open the website's Backups tab to see why, then back it up again.",
+			Detail: detail + " Open the website's Backups page to see why, then back it up again.",
 		})
 	}
 	if c.Copies == nil {
@@ -355,7 +355,7 @@ type WebsiteDiskCheck struct {
 func (WebsiteDiskCheck) Kind() string { return KindWebsiteDisk }
 
 // Files remains an option even at the maximum disk limit.
-const websiteDiskNext = " In the website's Settings tab, increase the limit under Disk space if available, or delete unneeded files in the Files tab."
+const websiteDiskNext = " On the website's Settings page, increase the limit under Disk space if available, or delete unneeded files on the Files page."
 
 func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
 	if c.Websites == nil || c.Usage == nil {
@@ -450,7 +450,7 @@ const recoveryHolds = "Until it is checked, the server refuses every change to e
 const (
 	recoveryWebsiteNext = " Backups and Files of the other websites go on; this website's own Files and backups wait too. " +
 		"Check the hosting account on the server: journalctl -u sifruno-broker names the operation and the step that stopped. " +
-		"If an older version flagged only a changed folder, check that public_html holds the website before choosing Use current public_html on its Settings tab."
+		"If an older version flagged only a changed folder, check that public_html holds the website before choosing Use current public_html on its Settings page."
 	recoveryAccountNext = " Backups and Files of the websites go on. " +
 		"Check the hosting account on the server: journalctl -u sifruno-broker names the operation and the step that stopped."
 )

@@ -693,7 +693,7 @@ func (s *store) migrationSites(ctx context.Context, id string) ([]MigrationSite,
 func serverNotCarried(x sitesource.ServerSite) []sitemodel.Item {
 	items := []sitemodel.Item{{Part: "mail", Text: "Email, DNS and FTP accounts stay on the old server; this moves the website's files, its database and its jobs."}}
 	if len(x.Aliases) > 0 {
-		items = append(items, sitemodel.Item{Part: "domain", Text: "The site's other domains (" + strings.Join(x.Aliases, ", ") + ") are not added; this version moves the main domain. Add them on the website's Domains and SSL tab.", Where: x.Where})
+		items = append(items, sitemodel.Item{Part: "domain", Text: "The site's other domains (" + strings.Join(x.Aliases, ", ") + ") are not added; this version moves the main domain. Add them on the website's Domains and SSL page.", Where: x.Where})
 	}
 	switch x.Server {
 	case "nginx":
@@ -779,7 +779,7 @@ func (s *store) planServer(ctx context.Context, m migrationRecord, in MigrationP
 			Grants: []cpsource.Grant{{Database: d.name, Privileges: []string{"ALL PRIVILEGES"}}}})
 		plan.NotCarried = append(plan.NotCarried, typedDatabaseItem(d))
 	} else {
-		plan.NotCarried = append(plan.NotCarried, sitemodel.Item{Part: "database", Text: "The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. If it has one, move the website again and type the database's name, its user and the user's password, as the website's configuration gives them, or copy it by hand (the Databases tab makes one here)."})
+		plan.NotCarried = append(plan.NotCarried, sitemodel.Item{Part: "database", Text: "The site has no wp-config.php, so Sifruno cannot tell which database it uses, and none is copied. If it has one, move the website again and type the database's name, its user and the user's password, as the website's configuration gives them, or copy it by hand (the Databases page makes one here)."})
 	}
 	if x.owner.UID > 0 {
 		if err := s.serverCron(ctx, m, x.owner, &plan); err != nil {

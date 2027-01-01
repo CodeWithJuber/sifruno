@@ -402,8 +402,8 @@ test("the cPanel backup file's state is read strictly", () => {
   // Email is hosted elsewhere; the DNS zone may be hosted here, so the line
   // says where its page is and that no backup holds it.
   assert.ok(api.exportLeaves.includes("Email accounts and mail: this file holds none. Mailboxes stay where they are now, on this server or with their email provider."));
-  assert.ok(api.exportLeaves.includes("The DNS zone: no backup holds it yet. If this server hosts it, its records are on the website's Domains and SSL tab, under DNS zone; if not, they are with the domain's DNS provider."));
-  assert.match(readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8"), />DNS zone<\/h3>/);
+  assert.ok(api.exportLeaves.includes("The DNS zone: no backup holds it yet. If this server hosts it, its records are on the website's Domains and SSL page, under DNS zone; if not, they are with the domain's DNS provider."));
+  assert.match(readFileSync(new URL("../websites/DnsZoneSection.tsx", import.meta.url), "utf8"), />DNS zone<\/h2>/);
   // GLOSSARY: SSH key, not SFTP key.
   assert.ok(api.exportLeaves.some((line) => /SSH keys/.test(line)) && !api.exportLeaves.some((line) => /SFTP keys?/i.test(line)));
   assert.equal(api.exportDownloadURL(accountId), `/api/v1/websites/sites/${accountId}/backups/export/download`);
@@ -526,7 +526,7 @@ test("a failed backup or restore: the reason for both readers, a step for each, 
   assert.equal(old.adminNext, "Open Technical details to see what to check, then restore the backup again from Server, Backups, Find old websites.");
   assert.equal(old.customerNext, "Ask your host for help.");
   const config = api.jobFailure({ ...read.last_restore, old: true, step: "config" });
-  assert.match(config.adminNext, /^On the Databases tab, change the password/);
+  assert.match(config.adminNext, /^On the Databases page, change the password/);
   assert.doesNotMatch(`${config.adminNext} ${config.customerNext}`, /again/);
   // What a person reads first names no internal part and no step only an
   // admin can take; the admin's step and the server's words are technical.

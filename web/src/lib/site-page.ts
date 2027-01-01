@@ -11,7 +11,7 @@ import type { JobResult, SiteBackups } from "./site-backups-api";
 // ---- Tabs ---------------------------------------------------------------------
 
 export type ViewMode = "simple" | "advanced";
-export type SiteTabId = "overview" | "domains" | "files" | "databases" | "backups" | "cron" | "logs" | "terminal" | "settings";
+export type SiteTabId = "overview" | "files" | "databases" | "domains" | "email" | "backups" | "cron" | "logs" | "terminal" | "settings";
 
 export interface SiteTab {
   id: SiteTabId;
@@ -34,10 +34,13 @@ const siteRead = "GET /api/v1/websites/sites/{account_id}";
 
 export const siteTabs: readonly SiteTab[] = [
   { id: "overview", label: "Overview", segment: "", needs: [siteRead, `${siteRead}/usage`, `${siteRead}/backups`] },
-  { id: "domains", label: "Domains and SSL", segment: "domains", needs: [siteRead] },
   { id: "files", label: "Files", segment: "files", needs: [siteRead, `${siteRead}/files`] },
   // The panel's certificate state, for the note beside Open phpMyAdmin.
   { id: "databases", label: "Databases", segment: "databases", needs: [siteRead, `${siteRead}/databases`, "GET /api/v1/session/passkey-login"] },
+  { id: "domains", label: "Domains and SSL", segment: "domains", needs: [siteRead] },
+  // The website's mailboxes, or, where the server hosts no email, where its
+  // email lives.
+  { id: "email", label: "Email", segment: "email", needs: [siteRead, `${siteRead}/email`] },
   { id: "backups", label: "Backups", segment: "backups", needs: [`${siteRead}/backups`] },
   { id: "cron", label: "Cron jobs", segment: "cron", advancedOnly: true, needs: [siteRead, `${siteRead}/cron`] },
   { id: "logs", label: "Logs", segment: "logs", advancedOnly: true, needs: [siteRead, `${siteRead}/logs/{kind}`] },
@@ -70,7 +73,7 @@ export function tabFromPath(pathname: string): SiteTabId | undefined {
 // Advanced tab opened by its address in Simple view stays in the bar while it
 // is the current page, so a shared link opens what was shared. siteActions is
 // false for a viewer who may not change PHP, suspend or delete (a customer's
-// login): its Settings tab then holds only Simple view's cron jobs and logs,
+// login): its Settings page then holds only Simple view's cron jobs and logs,
 // and is left out where it would be empty, unless it is the current page.
 // admin: whether the viewer has the adminOnly tabs.
 export function tabsFor(mode: ViewMode, state: string, current?: SiteTabId, siteActions = true, admin = false): SiteTab[] {
@@ -279,7 +282,7 @@ const renewal = {
   // No certificate, or an expired one, while certificates are not set up:
   // none comes, so the line says why (certificatesOffNone and
   // certificatesOffCause in dns-help.ts) and who sets them up. The admin's
-  // Domains and SSL tab shows the installer's command (alwaysHttps).
+  // Domains and SSL page shows the installer's command (alwaysHttps).
   offNone: (restricted: boolean) => `Certificates are not set up on ${restricted ? "your website's server" : "this server"}, so the panel cannot get one.`,
   offNoneStep: "Set up certificates on this server; websites then get certificates by themselves.",
   offExpiredStep: "Set up certificates on this server; the panel then gets a new one by itself.",
@@ -287,18 +290,18 @@ const renewal = {
   // internal/acme/acme.go): no try was made, and none is until it runs.
   suspended: {
     cause: "The website is suspended, and the panel renews certificates only for websites that are running.",
-    step: "Resume the website on its Settings tab before then.", host: "resume it",
+    step: "Resume the website on its Settings page before then.", host: "resume it",
     after: "Once it runs again, the panel tries to renew it by itself.",
   },
   needsCheck: {
     cause: "The hosting account needs a check, and until then the panel does not renew the website's certificate.",
-    step: "Check the hosting account before then; the website's Settings tab says what it needs.", host: "run that check",
+    step: "Check the hosting account before then; the website's Settings page says what it needs.", host: "run that check",
     after: "Once it is checked, the panel tries to renew it by itself.",
   },
   folderCause: (restricted: boolean) => restricted
     ? "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate."
     : "The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate.",
-  folderStep: "Fix the folder on the website's Settings tab.",
+  folderStep: "Fix the folder on the website's Settings page.",
   folderRetry: "Then the panel tries again by itself, within a week.",
 };
 
@@ -399,7 +402,7 @@ export function lastBackupAt(backups: Pick<SiteBackups, "snapshots" | "last_back
   return valid.length ? Math.max(...valid) : undefined;
 }
 
-// An admin acts on the Backups tab (Back up now, the link to Backup
+// An admin acts on the Backups page (Back up now, the link to Backup
 // storage). A customer's login can only read the backups there, so where
 // only a backup or a repair helps, the line names the host instead.
 // createdAt is when the website was made, for a website with no backup
@@ -408,7 +411,7 @@ export function lastBackupAt(backups: Pick<SiteBackups, "snapshots" | "last_back
 // nightly backup and refused by Back up now (TakesNightly in
 // internal/sitebackups/manager.go, backupReadySite in
 // internal/api/backups.go): its line promises no nightly backup, and the
-// step is that check, on its Settings tab or by its host.
+// step is that check, on its Settings page or by its host.
 function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean, createdAt?: string, state?: string): HealthLine {
   const line = (state: HealthState, detail: string, act?: Act): HealthLine => ({ id: "backups", label: "Recent backup", state, detail, ...(act ?? (state === "attention" || state === "problem" ? (restricted ? { host: "run a backup now" } : { fix: "backups" as const }) : {})) });
   const data = backups.data;
@@ -418,11 +421,11 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
   const last = lastBackupAt(data);
   const failed = data.last_backup?.status === "failed" ? Date.parse(data.last_backup.finished_at) : NaN;
   if (Number.isFinite(failed) && (last === undefined || failed > last)) {
-    // The Backups tab shows what the failed backup said, to both readers.
+    // The Backups page shows what the failed backup said, to both readers.
     return line("problem", `The last backup failed, ${formatWhen(data.last_backup!.finished_at, data.timezone)}.`, restricted ? { fix: "backups", host: "run a backup now" } : { fix: "backups" });
   }
   const skipped = state === "recovery_required";
-  const nightly = skipped ? `The nightly backup skips this website until its hosting account is checked.${restricted ? "" : " Its Settings tab says what to do."}` : `Backups run every night at ${data.nightly_at || "02:30"}.`;
+  const nightly = skipped ? `The nightly backup skips this website until its hosting account is checked.${restricted ? "" : " Its Settings page says what to do."}` : `Backups run every night at ${data.nightly_at || "02:30"}.`;
   const act: Act | undefined = skipped ? (restricted ? { host: "run that check" } : { fix: "settings" }) : undefined;
   // The backup storage could not list the backups, so whether there are
   // any is not known: the reason, in words for both readers.

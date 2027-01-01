@@ -19,7 +19,7 @@ import (
 	"sifruno/internal/operator"
 )
 
-// A website's SFTP access, on its Files tab: where to connect, and the
+// A website's SFTP access, on its Files page: where to connect, and the
 // public keys that open it. The hosting account service (the root broker)
 // writes the key file, behind its own SFTP-only options; the panel checks
 // each key with the broker's own rules first, so a refusal names the key

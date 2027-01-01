@@ -33,7 +33,7 @@ func cpanelSite(plan hostaccounts.MigrationPlan, source, php string, exact bool)
 		s.Users = append(s.Users, sitemodel.User{Name: u.Name, HasHash: u.Hash != "", Grants: u.Grants})
 	}
 	if len(plan.Aliases) > 0 {
-		s.Skip("domain", "The site's other domains ("+strings.Join(plan.Aliases, ", ")+") were not added; this version moves the main domain. Add them on the website's Domains and SSL tab.", "")
+		s.Skip("domain", "The site's other domains ("+strings.Join(plan.Aliases, ", ")+") were not added; this version moves the main domain. Add them on the website's Domains and SSL page.", "")
 	}
 	for _, g := range plan.GrantsSkipped {
 		s.Skip("database", "A database grant was not copied: "+g+".", "")
@@ -103,7 +103,7 @@ func (j *run) renamedTaken(ctx context.Context, w *hostaccounts.ArchiveWordPress
 			return &stepError{why: "The database server did not answer, so the database's new name could not be checked. Nothing was created here.", next: "Check that MariaDB is running, then move the website again.", technical: j.technical(err)}
 		}
 		if taken {
-			return &stepError{why: named + ", and a database or database user of that name is on this server already. Nothing was created here.", next: "Remove it on the Databases tab of the website that has it, if nothing uses it, then move this website again."}
+			return &stepError{why: named + ", and a database or database user of that name is on this server already. Nothing was created here.", next: "Remove it on the Databases page of the website that has it, if nothing uses it, then move this website again."}
 		}
 	}
 	return nil

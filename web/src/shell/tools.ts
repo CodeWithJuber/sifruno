@@ -1,31 +1,34 @@
-import { Archive, Clock, Code, Container, Cpu, Database, ExternalLink, Folder, Gauge, GitBranch, Globe, LayoutDashboard, ScrollText, SlidersHorizontal, SquareTerminal, UserRound } from "lucide-react";
+import { Activity, Archive, ArrowRightLeft, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, TableProperties, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
-// A customer's tools: one list drives the customer Home's and the search that finds a tool by its
-// name or by the words people use for it ("ftp" finds File manager, "ssl"
-// finds Domains and SSL). Each tool opens one place for one website: a tab
-// of its page, the website itself, WordPress's own admin, or the login's
-// Account. Only tools this panel really has are listed; a tool a customer's
-// session may not open is the caller's to leave out (customer-routes.json,
-// through site-page.ts's needs). Below them: the parts of a website's
-// Settings tab that search also finds (websiteSettingsTools), and the
-// admin's list of a website's tools (adminWebsiteTools).
+// A website's tools, by the names people look for. One list drives the tools
+// on a website panel's Overview (websiteToolGroups), the filter at the top
+// of its menu, and the search that finds a tool by its name or by the words
+// people use for it ("ftp" finds File manager, "ssl" finds HTTPS
+// certificate). Each tool opens one place for one website: a page of its
+// panel or a part of one, the website itself, WordPress's own admin, or the
+// login's Account. Only tools this panel really has are listed; a tool a
+// customer's session may not open is the caller's to leave out
+// (customer-routes.json, through site-page.ts's needs).
 
-export type ToolGroupId = "website" | "files" | "databases" | "domains" | "backups" | "advanced" | "account";
+export type ToolGroupId = "files" | "domains" | "email" | "databases" | "software" | "statistics" | "host" | "website" | "account";
 
-// A tool is also found by its group's name.
+// In the order the Overview shows them. A tool is also found by its group's name.
 export const toolGroups: readonly { id: ToolGroupId; label: string }[] = [
-  { id: "website", label: "Website" },
-  { id: "files", label: "Files" },
-  { id: "databases", label: "Databases" },
+  { id: "files", label: "Files and backups" },
   { id: "domains", label: "Domains and SSL" },
-  { id: "backups", label: "Backups" },
-  { id: "advanced", label: "Advanced" },
+  { id: "email", label: "Email" },
+  { id: "databases", label: "Databases" },
+  { id: "software", label: "Software and scripts" },
+  { id: "statistics", label: "Statistics and logs" },
+  // What only an admin does to a website: its plan, its limits, its customer.
+  { id: "host", label: "For you as the host" },
+  { id: "website", label: "Website" },
   { id: "account", label: "Your login" },
 ];
 
-// A tab tool may open one part of its tab: section is that part's id on
+// A tab tool may open one part of its page: section is that part's id on
 // the page and the address's hash (/websites/sites/…/settings#limits).
 export type ToolTarget =
   | { kind: "tab"; tab: SiteTabId; section?: string }
@@ -43,62 +46,85 @@ export interface Tool {
   // Other words people search for this tool with.
   keywords: string;
   target: ToolTarget;
-  // Only an admin's search lists it: a customer's login does not have the
-  // part it opens (a website's PHP version and Limits on its Settings tab).
+  // Only an admin in its own view has it: a customer's login does not have
+  // the part it opens (a website's PHP version and Limits on Settings).
   adminOnly?: true;
+  // Only websites of this type have it.
+  kind?: "wordpress" | "php";
+  // Its part of the page is there only while the website runs.
+  activeOnly?: true;
+  // The server has this reading of its own (Health, Storage), which an admin
+  // who types only the word looks for first.
+  serverToo?: true;
+  // Found by search only: the Overview has it as a button, or is the page itself.
+  searchOnly?: true;
 }
 
-export const customerTools: readonly Tool[] = [
-  { id: "visit", label: "Visit website", description: "Open the website as its visitors see it.", group: "website", icon: ExternalLink, keywords: "open view site browse", target: { kind: "visit" } },
-  { id: "wordpress-admin", label: "WordPress admin", description: "Sign in to WordPress's own dashboard.", group: "website", icon: Gauge, keywords: "wp-admin wp admin dashboard plugins themes posts", target: { kind: "wordpress-admin" } },
-  { id: "overview", label: "Overview", description: "State, disk space, traffic and recent activity.", group: "website", icon: LayoutDashboard, keywords: "status usage disk space quota traffic bandwidth limits", target: { kind: "tab", tab: "overview" } },
-  { id: "files", label: "File manager", description: "Upload, edit and delete files.", group: "files", icon: Folder, keywords: "files upload edit download public_html ftp sftp", target: { kind: "tab", tab: "files" } },
-  { id: "databases", label: "Databases", description: "Databases, their users and phpMyAdmin.", group: "databases", icon: Database, keywords: "mysql mariadb phpmyadmin sql database user", target: { kind: "tab", tab: "databases" } },
-  { id: "domains", label: "Domains and SSL", description: "Domains, redirects and the HTTPS certificate.", group: "domains", icon: Globe, keywords: "domain alias addon parked redirect ssl https certificate tls dns", target: { kind: "tab", tab: "domains" } },
-  { id: "backups", label: "Backups", description: "Get an earlier version back, or download a copy.", group: "backups", icon: Archive, keywords: "backup restore download snapshot", target: { kind: "tab", tab: "backups" } },
-  { id: "cron", label: "Cron jobs", description: "Commands the server runs on a schedule.", group: "advanced", icon: Clock, keywords: "cron schedule scheduled task job crontab", target: { kind: "tab", tab: "cron" } },
-  { id: "logs", label: "Logs", description: "Who visited, and what went wrong.", group: "advanced", icon: ScrollText, keywords: "error log access log visitors 500 errors", target: { kind: "tab", tab: "logs" } },
-  { id: "account", label: "Password and security", description: "Your password, authenticator app and passkeys.", group: "account", icon: UserRound, keywords: "password two-factor 2fa authenticator passkey login sign in", target: { kind: "account" } },
-];
-
-// ---- Parts of a website's page ------------------------------------------------------
-//
-// Search also opens a website's Settings tab at one of its parts, as it opens
-// the panel's Settings at one of its sections: "upload size" finds the
-// website's PHP settings. Found by search only; the customer's Home shows no
-// tile for them. section is the part's id on the tab: PHP settings is
-// websites/PhpSettingsSection.tsx phpSettingsAnchor, Limits is
-// lib/site-limits.ts limitsAnchor (palette.test.mjs holds them equal). Deploy
-// from Git is a part of the Files tab, websites/SiteGit.tsx gitAnchor. PHP
-// version is the tab's first part, so it opens the tab's top. Terminal is an
-// admin's own tab, so it is here and not among the customer's tools. A customer's
-// Settings tab shows its PHP settings, which it may change as far as an
-// admin allows; the PHP version and the limits are an admin's to change.
+// The parts of a website's pages that a tool opens: each is the id of the
+// part on its page. Those with a constant of their own elsewhere are held
+// equal by palette.test.mjs: PHP settings (websites/PhpSettingsSection.tsx
+// phpSettingsAnchor), Limits (lib/site-limits.ts limitsAnchor), Deploy from
+// Git (websites/SiteGit.tsx gitAnchor), App in a container
+// (ContainerSection.tsx containerAnchor), SFTP access (SiteFiles.tsx sftpAnchor).
 export const phpSettingsSection = "php-settings";
 export const limitsSection = "limits";
 export const gitSection = "git";
 export const containerSection = "container";
+export const sftpSection = "sftp-access";
 
-export const websiteSettingsTools: readonly Tool[] = [
-  { id: "terminal", label: "Terminal", description: "A command line as the website's own user.", group: "advanced", icon: SquareTerminal, keywords: "terminal shell ssh command line console bash wp-cli composer", target: { kind: "tab", tab: "terminal" }, adminOnly: true },
-  { id: "git", label: "Deploy from Git", description: "Put the files of a Git repository on the website.", group: "files", icon: GitBranch, keywords: "git github gitlab bitbucket repository branch push deploy key", target: { kind: "tab", tab: "files", section: gitSection } },
-  { id: "php-version", label: "PHP version", description: "Change the PHP version the website runs.", group: "advanced", icon: Code, keywords: "php version change upgrade downgrade install", target: { kind: "tab", tab: "settings" }, adminOnly: true },
-  { id: "php-settings", label: "PHP settings", description: "The limits PHP applies to each request to the website.", group: "advanced", icon: SlidersHorizontal,
+const tab = (id: SiteTabId, section?: string): ToolTarget => ({ kind: "tab", tab: id, ...(section ? { section } : {}) });
+
+export const websiteTools: readonly Tool[] = [
+  { id: "files", label: "File manager", description: "Upload, edit and delete files.", group: "files", icon: Folder, keywords: "files upload edit download public_html ftp sftp", target: tab("files") },
+  { id: "sftp", label: "SFTP access", description: "Copy files with a program such as FileZilla.", group: "files", icon: KeyRound, keywords: "sftp ftp filezilla ssh key winscp cyberduck", target: tab("files", sftpSection) },
+  { id: "git", label: "Deploy from Git", description: "Put the files of a Git repository on the website.", group: "files", icon: GitBranch, keywords: "git github gitlab bitbucket repository branch push deploy key", target: tab("files", gitSection) },
+  { id: "backups", label: "Backups", description: "Get an earlier version back, or download a copy.", group: "files", icon: Archive, keywords: "backup restore download snapshot", target: tab("backups") },
+
+  { id: "domains", label: "Domains", description: "The website's domain and its other names.", group: "domains", icon: Globe, keywords: "domain alias addon parked subdomain", target: tab("domains", "domain-list") },
+  { id: "redirects", label: "Redirects", description: "Send visitors from one address to another.", group: "domains", icon: ArrowRightLeft, keywords: "redirect 301 302 forward address", target: tab("domains", "redirects") },
+  { id: "certificate", label: "HTTPS certificate", description: "Whether browsers open the website without a warning.", group: "domains", icon: LockKeyhole, keywords: "ssl https certificate tls lets encrypt force secure", target: tab("domains", "certificate") },
+  { id: "dns", label: "DNS records", description: "Where the domain's names point.", group: "domains", icon: Network, keywords: "dns zone editor records a mx txt cname nameserver dnssec", target: tab("domains", "dns") },
+
+  { id: "mailboxes", label: "Mailboxes", description: "Make a mailbox, change its password or size.", group: "email", icon: Mails, keywords: "email mail mailbox account webmail inbox imap smtp roundcube", target: tab("email", "email-mailboxes") },
+  { id: "forwarders", label: "Forwarders", description: "Pass mail on to another address.", group: "email", icon: Forward, keywords: "email forward forwarder catch-all default address", target: tab("email", "email-forwarders") },
+  { id: "mail-records", label: "Mail DNS records", description: "What makes your mail arrive and be trusted.", group: "email", icon: MailCheck, keywords: "email mx spf dkim dmarc deliverability spam", target: tab("email", "email-records") },
+
+  { id: "databases", label: "Databases", description: "Make, size up and delete databases.", group: "databases", icon: Database, keywords: "mysql mariadb sql database", target: tab("databases") },
+  { id: "database-users", label: "Database users", description: "The names and passwords programs connect with.", group: "databases", icon: Users, keywords: "mysql mariadb database user password", target: tab("databases", "database-users") },
+  { id: "phpmyadmin", label: "phpMyAdmin", description: "See and change the tables of a database.", group: "databases", icon: TableProperties, keywords: "phpmyadmin sql tables import export query", target: tab("databases", "database-list") },
+
+  { id: "wordpress-admin", label: "WordPress admin", description: "Sign in to WordPress's own dashboard.", group: "software", icon: Gauge, keywords: "wp-admin wp admin dashboard plugins themes posts", target: { kind: "wordpress-admin" }, searchOnly: true },
+  { id: "wordpress-updates", label: "WordPress updates", description: "Update WordPress, its plugins and its themes.", group: "software", icon: CircleArrowUp, keywords: "wordpress update plugin theme core version", target: tab("overview", "wordpress-updates"), adminOnly: true, activeOnly: true, kind: "wordpress", serverToo: true },
+  { id: "php-version", label: "PHP version", description: "Change the PHP version the website runs.", group: "software", icon: Code, keywords: "php version change upgrade downgrade install multiphp", target: tab("settings", "php-version"), adminOnly: true },
+  { id: "php-settings", label: "PHP settings", description: "The limits PHP applies to each request to the website.", group: "software", icon: SlidersHorizontal,
     keywords: "php.ini ini memory_limit upload_max_filesize post_max_size max_execution_time max_input_time max_input_vars upload size largest upload memory per request run time timeout form fields",
-    target: { kind: "tab", tab: "settings", section: phpSettingsSection } },
-  { id: "container", label: "App in a container", description: "Show a program from a container image on the website's domain.", group: "advanced", icon: Container, keywords: "container docker podman image node nodejs python go golang ruby java app port environment variables", target: { kind: "tab", tab: "settings", section: containerSection }, adminOnly: true },
-  { id: "limits", label: "Limits", description: "How many processes, how much memory and CPU, and how much disk speed the website may use.", group: "advanced", icon: Cpu, keywords: "limit resources processes memory ram cpu disk speed io iops", target: { kind: "tab", tab: "settings", section: limitsSection }, adminOnly: true },
+    target: tab("settings", phpSettingsSection) },
+  { id: "container", label: "App in a container", description: "Show a program from a container image on the website's domain.", group: "software", icon: Container, keywords: "container docker podman image node nodejs python go golang ruby java app port environment variables", target: tab("settings", containerSection), adminOnly: true, kind: "php" },
+
+  { id: "resource-use", label: "CPU and memory", description: "What the website used over the last day and week.", group: "statistics", icon: Activity, keywords: "cpu memory ram load usage resource processes graph chart", target: tab("overview", "cpu-memory"), serverToo: true },
+  { id: "logs", label: "Access log", description: "Who visited, and which pages.", group: "statistics", icon: ScrollText, keywords: "logs access log visitors raw traffic", target: tab("logs", "access-log") },
+  { id: "error-log", label: "Error log", description: "What went wrong, in the server's words.", group: "statistics", icon: FileWarning, keywords: "logs error log errors 500 php warning fatal", target: tab("logs", "error-log") },
+
+  { id: "cron", label: "Cron jobs", description: "Commands the server runs on a schedule.", group: "software", icon: Clock, keywords: "cron schedule scheduled task job crontab", target: tab("cron") },
+  { id: "terminal", label: "Terminal", description: "A command line as the website's own user.", group: "software", icon: SquareTerminal, keywords: "terminal shell ssh command line console bash wp-cli composer", target: tab("terminal"), adminOnly: true },
+
+  { id: "plan", label: "Plan and disk space", description: "Which plan the website is on, and how much disk it may use.", group: "host", icon: Package, keywords: "plan package quota disk space size upgrade", target: tab("settings", "plan"), adminOnly: true, serverToo: true },
+  { id: "limits", label: "Limits", description: "How many processes, how much memory and CPU, and how much disk speed the website may use.", group: "host", icon: Cpu, keywords: "limit resources processes memory ram cpu disk speed io iops", target: tab("settings", limitsSection), adminOnly: true },
+  { id: "suspend", label: "Suspend or delete", description: "Take the website offline, or remove it.", group: "host", icon: CirclePause, keywords: "suspend unsuspend resume terminate delete remove account", target: tab("settings", "suspend-or-delete"), adminOnly: true },
+
+  { id: "visit", label: "Visit website", description: "Open the website as its visitors see it.", group: "website", icon: ExternalLink, keywords: "open view site browse", target: { kind: "visit" }, searchOnly: true },
+  { id: "overview", label: "Overview", description: "State, disk space, traffic and every tool.", group: "website", icon: LayoutDashboard, keywords: "status usage disk space quota traffic bandwidth limits statistics", target: tab("overview"), searchOnly: true },
+  { id: "account", label: "Password and security", description: "Your password, authenticator app and passkeys.", group: "account", icon: UserRound, keywords: "password two-factor 2fa authenticator passkey login sign in", target: { kind: "account" } },
 ];
 
-// The tools a customer's search finds: its Home's tools, then the parts of
-// a website's Settings tab its login has.
-export const customerSearchTools: readonly Tool[] = [...customerTools, ...websiteSettingsTools.filter((tool) => !tool.adminOnly)];
+// The tools a customer's search finds.
+export const customerSearchTools: readonly Tool[] = websiteTools.filter((tool) => !tool.adminOnly);
 
 // The tools the admin's search finds for each website, by name ("ssl" finds
-// "shop.example.com › Domains and SSL"): its page's tabs and the parts of its
-// Settings tab. The website itself and WordPress's admin open outside the
-// panel, and Password and security is a customer's own, so they are not here.
-export const adminWebsiteTools: readonly Tool[] = [...customerTools.filter((tool) => tool.target.kind === "tab"), ...websiteSettingsTools];
+// "shop.example.com › HTTPS certificate"). The website itself and
+// WordPress's admin open outside the panel, and Password and security is a
+// customer's own, so they are not here.
+export const adminWebsiteTools: readonly Tool[] = websiteTools.filter((tool) => tool.target.kind === "tab");
 
 // What the admin's search finds a website's tool by: its name and the words
 // people use for it, not its line ("website" is in every line).
@@ -106,22 +132,25 @@ export function toolNameWords(tool: Tool): string {
   return `${tool.label} ${tool.keywords}`;
 }
 
-// A tab's address segment, for the admin's search, which has no session
-// rules to read it from: the tab's id, and "" for Overview, the website's
+// A page's address segment, for the admin's search, which has no session
+// rules to read it from: the page's id, and "" for Overview, the website's
 // own address. site-page.ts siteTab(tab).segment is the source (a test holds
 // the two equal).
 export function tabSegment(tab: SiteTabId): string {
   return tab === "overview" ? "" : tab;
 }
 
-// The website a tool opens: its page's id, and for Visit website and
-// WordPress admin its own addresses (admin_url is empty for a PHP website).
+// The website a tool opens: its page's id, its type, and for Visit website
+// and WordPress admin its own addresses (admin_url is empty for a PHP website).
 export interface ToolSite { account_id: string; kind: string; url: string; admin_url: string }
 
 // Where a tool goes for one website, or undefined where it has no place
-// (WordPress admin on a PHP website). A tab's address is the website page's
-// address and the tab's segment, as site-page.ts names it.
+// (WordPress admin on a PHP website). A page's address is the website's
+// address and the page's segment, as site-page.ts names it; the part of the
+// page (toolSection) is the address's hash.
 export function toolHref(tool: Tool, site: ToolSite, segment: (tab: SiteTabId) => string): string | undefined {
+  // Only a PHP website can show an app in a container (WebsitesPage.tsx).
+  if (tool.kind && tool.kind !== site.kind) return undefined;
   const base = `/websites/sites/${site.account_id}`;
   switch (tool.target.kind) {
     case "visit":
@@ -131,12 +160,15 @@ export function toolHref(tool: Tool, site: ToolSite, segment: (tab: SiteTabId) =
     case "account":
       return "/account";
     case "tab": {
-      // Only a PHP website can show an app in a container (WebsitesPage.tsx).
-      if (tool.target.section === containerSection && site.kind !== "php") return undefined;
       const part = segment(tool.target.tab);
       return part ? `${base}/${part}` : base;
     }
   }
+}
+
+// The part of its page a tool opens, if it names one.
+export function toolSection(tool: Tool): string | undefined {
+  return tool.target.kind === "tab" ? tool.target.section : undefined;
 }
 
 // Whether a tool leaves the panel (opens in a new tab): the website itself
@@ -145,66 +177,58 @@ export function toolExternal(tool: Tool): boolean {
   return tool.target.kind === "visit" || tool.target.kind === "wordpress-admin";
 }
 
-// What a tool is searched by: its label, its group's label, its line and
-// its keywords.
+// What a tool is searched by: its label, its line and its keywords. Not its
+// heading: "backup" would find everything under "Files and backups".
 export function toolSearchText(tool: Tool): string {
-  const group = toolGroups.find((g) => g.id === tool.group)?.label ?? "";
-  return `${tool.label} ${group} ${tool.description} ${tool.keywords}`;
+  return `${tool.label} ${tool.description} ${tool.keywords}`;
 }
 
-// ---- The customer Home's tools --------------------------------------------------
+// ---- The tools on a website's Overview -------------------------------------------
 //
-// A customer's Home lists its tools for one website, each with where it
-// goes. The website itself and WordPress's admin are buttons on the
-// website's own row there, so they are not in the list. Pure, so the rules
-// are tested without a browser (customer-tools.test.mjs).
+// Pure, so the rules are tested without a browser (customer-tools.test.mjs).
 
-// The website the tools open, with its state: a partly deleted website (no
-// hosting account left) only has its Overview.
+// The website, with its state: a partly deleted website has no hosting
+// account left, so it has no tools.
 export interface ToolListSite extends ToolSite { state: string }
 
-export interface ToolTile { tool: Tool; href: string }
+export interface ToolTile { tool: Tool; href: string; section?: string; external: boolean }
+export interface ToolTileGroup { id: ToolGroupId; label: string; tiles: ToolTile[] }
 
 export interface ToolListInput {
   site: ToolListSite;
+  // An admin in its own view: it has the adminOnly tools, and its own login
+  // is not one of the website's tools.
+  admin: boolean;
   // viewer.can: whether this login may use a route of the server's customer table.
   can: (route: string) => boolean;
-  // The routes each place reads to show itself: a tab's (site-page.ts
-  // siteTab(tab).needs) and Account's (pages.ts). A tool whose place needs a
-  // route this login may not use is left out.
-  tabNeeds: (tab: SiteTabId) => readonly string[];
+  // Whether this login has the page, as the website panel's menu lists it
+  // (website-view.ts websiteSections) and by the routes the page reads.
+  opensTab: (tab: SiteTabId) => boolean;
+  // The routes Account reads (pages.ts); without them it is left out.
   accountNeeds: readonly string[];
-  // A tab's address segment (site-page.ts siteTab(tab).segment).
+  // A page's address segment (site-page.ts siteTab(tab).segment).
   segment: (tab: SiteTabId) => string;
 }
 
-// The tools this login can open for this website, in customerTools' order.
-export function customerToolList(input: ToolListInput): ToolTile[] {
+// The tools this login can open for this website, in websiteTools' order.
+export function websiteToolTiles(input: ToolListInput): ToolTile[] {
   const opens = (tool: Tool): boolean => {
-    if (tool.target.kind === "account") return input.accountNeeds.every(input.can);
-    if (tool.target.kind !== "tab") return false;
-    return (input.site.state !== "partly_deleted" || tool.target.tab === "overview") && input.tabNeeds(tool.target.tab).every(input.can);
+    if (tool.searchOnly || (tool.adminOnly && !input.admin)) return false;
+    if (tool.target.kind === "account") return !input.admin && input.accountNeeds.every(input.can);
+    if (input.site.state === "partly_deleted" || (tool.activeOnly && input.site.state !== "active")) return false;
+    return tool.target.kind !== "tab" || input.opensTab(tool.target.tab);
   };
-  return customerTools.flatMap((tool): ToolTile[] => {
+  return websiteTools.flatMap((tool): ToolTile[] => {
     const href = opens(tool) ? toolHref(tool, input.site, input.segment) : undefined;
-    return href ? [{ tool, href }] : [];
+    const section = toolSection(tool);
+    return href ? [{ tool, href, external: toolExternal(tool), ...(section ? { section } : {}) }] : [];
   });
 }
 
-// ---- The website the tools open ---------------------------------------------------
-//
-// With several websites, the customer picks the one the tools open; this
-// browser remembers the pick for each login.
-
-// The browser storage key of a login's pick.
-export function workingSiteKey(username: string): string {
-  return `sifruno-home-website:${username}`;
-}
-
-// The website the tools open: the remembered one while the login still has
-// it, otherwise the first in the list.
-export function pickWorkingSite(ids: readonly string[], stored: string | null | undefined): string | undefined {
-  return stored && ids.includes(stored) ? stored : ids[0];
+// The same under their headings, a heading with no tools left out.
+export function websiteToolGroups(input: ToolListInput): ToolTileGroup[] {
+  const tiles = websiteToolTiles(input);
+  return toolGroups.map((group) => ({ id: group.id, label: group.label, tiles: tiles.filter((tile) => tile.tool.group === group.id) })).filter((group) => group.tiles.length > 0);
 }
 
 // ---- The admin's Settings, by its parts -------------------------------------------

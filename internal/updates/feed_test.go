@@ -135,3 +135,24 @@ func TestLatestKeepsAProblemForAMinute(t *testing.T) {
 		t.Fatalf("asked %d times", asked.Load())
 	}
 }
+
+// Known never asks, and keeps its answer past the time Latest asks again.
+func TestKnownAsksNobody(t *testing.T) {
+	srv, asked := stand(t, 200, releaseJSON, nil)
+	f := New(srv.URL, nil)
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	f.now = func() time.Time { return now }
+	if _, ok := f.Known(); ok || asked.Load() != 0 {
+		t.Fatalf("before anyone asked: %t, %d questions", ok, asked.Load())
+	}
+	f.Latest(context.Background(), false)
+	now = now.Add(time.Hour)
+	if latest, ok := f.Known(); !ok || latest.Tag != "v1.4.0" || !latest.CheckedAt.Equal(now.Add(-time.Hour)) || asked.Load() != 1 {
+		t.Fatalf("an hour later: %t %+v, %d questions", ok, latest, asked.Load())
+	}
+	f.mu.Lock()
+	if _, ok := f.Known(); ok {
+		t.Fatal("it waited for a question, or answered during it")
+	}
+	f.mu.Unlock()
+}

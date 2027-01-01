@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 var testServer = Server{Name: "sifruno", Title: "Sifruno", Version: "v1.2.3", Instructions: "Ask about the websites."}
@@ -314,5 +315,21 @@ func TestToolErrors(t *testing.T) {
 	Fail(w, http.StatusTooManyRequests, "Wait.")
 	if a := read(t, w); w.Code != 429 || a.Error.Code != 429 || a.ID != nil {
 		t.Errorf("Fail: %s", w.Body)
+	}
+}
+
+func TestSchema(t *testing.T) {
+	type inner struct {
+		Size *uint64 `json:"size,omitempty" doc:"Bytes."`
+	}
+	got := Schema(struct {
+		Name  string    `json:"name"`
+		On    bool      `json:"on"`
+		Part  float64   `json:"part"`
+		Ends  time.Time `json:"ends,omitzero"`
+		Items []inner   `json:"items"`
+	}{})
+	if want := `{"additionalProperties":false,"properties":{"ends":{"format":"date-time","type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"size":{"description":"Bytes.","type":"integer"}},"required":[],"type":"object"},"type":"array"},"name":{"type":"string"},"on":{"type":"boolean"},"part":{"type":"number"}},"required":["name","on","part","items"],"type":"object"}`; string(got) != want {
+		t.Fatalf("%s", got)
 	}
 }

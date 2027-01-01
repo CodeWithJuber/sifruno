@@ -116,6 +116,16 @@ func (f *Feed) Latest(ctx context.Context, refresh bool) Latest {
 	return f.last
 }
 
+// Known is the kept answer, however old it is (CheckedAt says so), and never
+// asks. ok is false when there is none, or while the panel asks.
+func (f *Feed) Known() (latest Latest, ok bool) {
+	if !f.mu.TryLock() {
+		return Latest{}, false
+	}
+	defer f.mu.Unlock()
+	return f.last, !f.asked.IsZero()
+}
+
 // release is the part of GitHub's release object the panel reads.
 type release struct {
 	TagName     string `json:"tag_name"`

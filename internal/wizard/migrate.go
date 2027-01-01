@@ -169,7 +169,9 @@ type TableDifference struct {
 	Copy     int64  `json:"copy"`
 }
 
-// VerifySummary is the last verify run, reduced for the job record.
+// VerifySummary is the last verify run, reduced for the job record. It takes
+// no new field: an older panel refuses a job file with one, and would start
+// with no websites. Why names the pages that did not answer in time.
 type VerifySummary struct {
 	Running        bool     `json:"running"`
 	Ran            bool     `json:"ran"`
@@ -1274,7 +1276,8 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 			Next: "Check that " + job.Domain + " still points at the old server and that the web server runs on this server, then press Compare again."}
 	}
 	s := VerifySummary{Ran: true, CutoverAllowed: report.CutoverAllowed, Verdict: report.Verdict, PagesCompared: report.Counts.PagesCompared, PagesPass: report.Counts.PagesPass,
-		PagesWarn: report.Counts.PagesWarn, PagesFail: report.Counts.PagesFail, ProbesPass: report.Counts.ProbesPass, ProbesFail: report.Counts.ProbesFail, Problems: []string{}, Lines: []string{}, FinishedAt: now}
+		PagesWarn: report.Counts.PagesWarn, PagesFail: report.Counts.PagesFail, ProbesPass: report.Counts.ProbesPass, ProbesFail: report.Counts.ProbesFail,
+		Problems: []string{}, Lines: []string{}, FinishedAt: now}
 	// Critical ones first, as in the lines.
 	for _, critical := range []bool{true, false} {
 		for _, p := range report.Probes {
@@ -1286,8 +1289,23 @@ func (r *Runner) runVerify(ctx context.Context, job Job) VerifySummary {
 	if !report.CutoverAllowed {
 		// Counts.Warnings holds the page warnings and the report's own (a
 		// home page verify does not follow, a page limit reached).
-		s.Why = fmt.Sprintf("The copy is not the same as the old site yet: %d page(s) differ, %d to check, %d closed URL(s) answer differently. The old site may have changed during the copy, or part of it did not move.", report.Counts.PagesFail, report.Counts.Warnings, report.Counts.ProbesFail)
+		c := report.Counts
+		late := c.PagesTimedOut + c.ProbesTimedOut
+		slow := fmt.Sprintf("%d page(s) or closed URL(s) did not answer in time, on the old site or here, so they were not compared.", late)
+		s.Why = fmt.Sprintf("The copy is not the same as the old site yet: %d page(s) differ, %d to check, %d closed URL(s) answer differently. The old site may have changed during the copy, or part of it did not move.", c.PagesFail-c.PagesTimedOut, c.Warnings, c.ProbesFail-c.ProbesTimedOut)
 		s.Next = "Check each line below and fix it on this server or on the old site, then press Compare again. If a difference is expected, accept the red lines with a reason."
+		switch {
+		case late > 0 && late == c.PagesFail+c.ProbesFail && c.Warnings == 0:
+			// Nothing is known to differ: a page is often slow the first time
+			// after a move, when PHP starts for it.
+			s.Why = slow
+			if c.PagesPass+c.ProbesPass > 0 {
+				s.Why += " No difference was found in the others."
+			}
+			s.Next = "Press Compare again: the first answers after a move are often the slowest. If the same lines stay, open those pages on both sites; if they are right and only slow, accept the red lines with a reason."
+		case late > 0:
+			s.Why += " " + slow
+		}
 		// The comparison followed the old home page to https, where a copy on
 		// temporary https fails the certificate check, as it should: say that
 		// this is why, since comparing again would not change it.

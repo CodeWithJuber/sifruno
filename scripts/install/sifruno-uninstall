@@ -1,0 +1,254 @@
+#!/usr/bin/bash
+# Takes Sifruno's panel off this server and leaves what it hosts: websites,
+# databases, mail, DNS zones and backups go on, and the records a later
+# installation takes up again stay. Without --yes it only says what would
+# happen. Every path here is fixed; nothing is read from a manifest.
+readonly UN_LIB=/usr/local/lib/sifruno
+readonly UN_BIN="$UN_LIB/bin" UN_UI="$UN_LIB/ui"
+readonly UN_PANEL=sifruno.service UN_BROKER=sifruno-broker.service
+readonly UN_UNITS=/etc/systemd/system
+readonly UN_STORE=/var/lib/sifruno-rollback
+readonly UN_MAILFILE=/var/lib/sifruno-mailfile
+readonly UN_MOVES=/var/lib/sifruno-broker/migrate UN_EXPORTS=/var/lib/sifruno-broker/export
+readonly UN_RESTORES=/var/lib/sifruno-restore
+readonly UN_WEBMAIL="$UN_LIB/webmail"
+readonly UN_OPTIONS=/etc/sifruno/install-options
+readonly UN_CERTS=/etc/sifruno/tls UN_MAIL_CERT=/etc/stalwart/tls/mail.pem
+readonly UN_CGROUPS=/sys/fs/cgroup
+readonly UN_DOCS=https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md
+# Units of their own for work the panel helper started: an update, the copy
+# of a mailbox's mail, an app's download, a step inside a website, and a
+# terminal somebody has open.
+readonly UN_WORK=(sifruno-update.service 'sifruno-mailcopy-*.service' 'sifruno-app-pull-*.service'
+  'sifruno-site-*.scope' 'sifruno-terminal-*.scope')
+
+un_fail() {
+  printf 'sifruno-uninstall: %s\n  Why: %s\n  What to do: %s\n' "$@" >&2
+  exit 1
+}
+
+un_active() { /usr/bin/systemctl is-active --quiet "$1"; }
+un_holds() { [[ -d $1 && -n $(/usr/bin/ls -A -- "$1") ]]; } # a folder with something in it
+
+# The installer and sifruno-rollback hold the same lock.
+un_lock() {
+  [[ -e $UN_STORE || -L $UN_STORE ]] || /usr/bin/mkdir -m 0700 -- "$UN_STORE"
+  [[ ! -L $UN_STORE && -d $UN_STORE && $(/usr/bin/stat -c '%u:%g:%a' "$UN_STORE") == 0:0:700 ]] ||
+    un_fail "Cannot start." "$UN_STORE is not a private folder of root's." "Check its owner and that its mode is 0700."
+  exec 9<"$UN_STORE"
+  /usr/bin/flock -n 9 || un_fail "Cannot start." "The installer, an update or sifruno-rollback is running." "Wait for it to finish, then try again."
+}
+
+# un_working prints what still runs for the panel, or nothing. The panel
+# helper runs backups, restores and copies as programs of its own, so more
+# than one process in its group means that one runs.
+un_working() {
+  local units group procs
+  units="$(/usr/bin/systemctl list-units --all --plain --no-legend --state=active,activating,deactivating,reloading "${UN_WORK[@]}")" ||
+    { echo "systemd did not say what runs"; return; }
+  if [[ -n $units ]]; then
+    /usr/bin/awk '{print $1}' <<<"$units"
+    return
+  fi
+  un_active "$UN_BROKER" || return 0
+  # A restore or a copy keeps what it reads there until it ends, also between
+  # two programs.
+  if un_holds "$UN_RESTORES"; then echo "a restore or a copy of a website ($UN_RESTORES)"; return; fi
+  group="$(/usr/bin/systemctl show --property=ControlGroup --value -- "$UN_BROKER")" || group=
+  [[ -n $group && -r $UN_CGROUPS$group/cgroup.procs ]] || { echo "systemd did not say what $UN_BROKER runs"; return; }
+  mapfile -t procs < "$UN_CGROUPS$group/cgroup.procs"
+  (( ${#procs[@]} <= 1 )) || echo "a backup, a restore or another change ($UN_BROKER)"
+}
+
+# A look at the disk's use ends in a moment; a backup does not, but it has
+# moments between two programs. So three quiet looks in a row count.
+un_idle() {
+  local attempt quiet=0 found=""
+  for ((attempt=0; attempt<12; attempt++)); do
+    found="$(un_working)"
+    if [[ -n $found ]]; then quiet=0; else quiet=$((quiet + 1)); fi
+    (( quiet < 3 )) || return 0
+    /usr/bin/sleep 1
+  done
+  printf '%s\n' "$found"
+  return 1
+}
+
+un_refuse_work() {
+  un_fail "Nothing was changed: Sifruno is still working." "This runs: ${1//$'\n'/, }." "Wait for it to finish on the panel's pages, then try again. If they show nothing that runs, something was cut off: run systemctl restart $UN_BROKER and try again. What a folder named here still holds after that is nobody's; delete it."
+}
+
+# Only the panel helper clears these folders, so it must run to do it.
+un_helper_down() {
+  un_active "$UN_BROKER" || un_fail "Nothing was changed: unfinished work is still in $1." \
+    "$UN_BROKER does not run, and only it can end that work." \
+    "Start it with systemctl start $UN_BROKER, wait a minute and try again. If it does not start, delete what is in that folder yourself.${2:+ $2}"
+}
+
+un_check() {
+  local found
+  found="$(un_idle)" || un_refuse_work "$found"
+  if un_holds "$UN_RESTORES"; then un_helper_down "$UN_RESTORES"; fi
+  if un_holds "$UN_MOVES"; then
+    un_helper_down "$UN_MOVES" "First take the line that ends in sifruno-migration-NAME, NAME being the folder's name there, out of /root/.ssh/authorized_keys on the old server."
+    un_fail "Nothing was changed: a move of a website or its mail is not finished." \
+      "The old server may still let this one in with a key, and only the panel helper takes that key off it ($UN_MOVES)." \
+      "Finish or stop each move: under Move a website, and with Finish or Disconnect on a website's Email page. One that nobody ends is ended by itself 24 hours after it began. Then try again."
+  fi
+  if un_holds "$UN_MAILFILE"; then
+    un_helper_down "$UN_MAILFILE"
+    un_fail "Nothing was changed: an uploaded backup file is still here." \
+      "$UN_MAILFILE holds a website's files, mail or password hashes out of it, and nothing deletes them once the panel is gone." \
+      "Finish or stop the move that uses it, or press Finish or Disconnect on that website's Email page. Then try again."
+  fi
+  if un_holds "$UN_EXPORTS"; then
+    un_helper_down "$UN_EXPORTS"
+    un_fail "Nothing was changed: a copy of a website is being made, or waits to be downloaded." \
+      "$UN_EXPORTS holds the website's files, databases and password hashes, and nothing deletes them once the panel is gone." \
+      "On that website's Backups page, download the copy and delete it there. One that nobody deletes goes by itself 24 hours after it was made. Then try again."
+  fi
+}
+
+un_first_certificate() { # the one that runs out first: "YYYY-MM-DD FILE"
+  local file end
+  for file in "$UN_CERTS"/*/cert.pem "$UN_MAIL_CERT"; do
+    [[ -f $file ]] || continue
+    end="$(/usr/bin/openssl x509 -in "$file" -noout -enddate 2>/dev/null)" || continue
+    printf '%s %s\n' "$(/usr/bin/date -u -d "${end#notAfter=}" +%F)" "$file"
+  done | LC_ALL=C /usr/bin/sort | /usr/bin/sed -n 1p # reads to the end, as head does not
+}
+
+un_apps() { # the apps in containers, one unit a line
+  /usr/bin/systemctl list-units --plain --no-legend --state=active 'sifruno-app-[0-9]*.service' | /usr/bin/awk '{print $1}'
+}
+
+un_plan() {
+  local first apps
+  first="$(un_first_certificate)"
+  apps="$(un_apps)" || apps=
+  echo "Goes:"
+  echo "  $UN_PANEL and $UN_BROKER"
+  echo "  the programs in $UN_BIN and the panel's pages in $UN_UI"
+  echo "  the short-lived database users of open phpMyAdmin windows"
+  echo "Goes on without the panel:"
+  echo "  websites with their files, databases, cron jobs and SFTP sign-ins"
+  if un_active stalwart.service; then
+    echo "  the mail server and its nightly copies"
+    if [[ -d $UN_WEBMAIL ]]; then echo "  webmail"; fi
+  fi
+  if un_active pdns.service; then echo "  the DNS zones (PowerDNS)"; fi
+  if [[ -n $apps ]]; then echo "  apps in containers: ${apps//$'\n'/, }"; fi
+  echo "Stops:"
+  echo "  backups, alerts, automatic updates from Git and copying old mail"
+  if [[ -n $first ]]; then
+    echo "  renewing certificates. The first runs out on ${first%% *}: ${first#* }"
+  else
+    echo "  renewing certificates"
+  fi
+  echo "    A website set to always use https still sends its visitors there after that day, and their browsers warn them"
+  echo "  taking up changed .htaccess files: a folder closed later stays open, and changed rewrite rules wait for the web server's next restart"
+  echo "Stays, for when Sifruno is installed again:"
+  echo "  /etc/sifruno and Sifruno's folders in /var/lib: accounts, settings, certificates and kept releases, with private keys"
+  echo "  the settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB"
+}
+
+# The options of the last installation as install.sh takes them; the
+# characters are the ones sifruno-update accepts. It fails if one of them, or
+# all of them, cannot be told.
+un_options() {
+  local line key value known=0
+  [[ -f $UN_OPTIONS && ! -L $UN_OPTIONS ]] || return 1
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ ! $line =~ ^([a-z_0-9]+)=([A-Za-z0-9._+@:,-]{1,253})$ ]]; then
+      [[ -z $line || $line == '#'* ]] || known=1
+      continue
+    fi
+    key="${BASH_REMATCH[1]//_/-}"
+    value="${BASH_REMATCH[2]}"
+    case $value in
+      yes) printf ' --%s' "$key" ;;
+      no) printf ' --no-%s' "$key" ;;
+      *) printf ' --%s %s' "$key" "$value" ;;
+    esac
+  done < "$UN_OPTIONS"
+  return "$known"
+}
+
+un_after() {
+  local options words="with the same options:"
+  options="$(un_options)" || words="(not every option of the last installation is known: add those you used, such as --panel-host):"
+  echo "To install it again $words"
+  echo "  curl -fsSL https://get.hostlelo.com | sudo bash${options:+ -s --$options}"
+  echo "To put the server's own settings back as well: \"Roll back\" in $UN_DOCS"
+}
+
+# The panel deletes these within the hour, while it runs. Without it nobody
+# signs in with them; a server whose MariaDB is down is still uninstalled.
+un_phpmyadmin() {
+  local drops
+  drops="$(/usr/bin/mysql --protocol=socket -uroot -N -B -e \
+    "SELECT CONCAT('DROP USER ', QUOTE(User), '@', QUOTE(Host), ';') FROM mysql.user WHERE User REGEXP '^SifrunoPMA_[a-f0-9]{20}\$'")" &&
+    { [[ -z $drops ]] || /usr/bin/mysql --protocol=socket -uroot <<<"$drops"; } ||
+    echo "Note: MariaDB did not delete the phpMyAdmin windows' database users (SifrunoPMA_...). The error is above. Delete them by hand."
+}
+
+un_interrupted() {
+  echo "sifruno-uninstall: it stopped before the end. If an error is above, put it right. Then run $UN_BIN/sifruno-uninstall --yes again, or install Sifruno again. Websites and data were not touched." >&2
+}
+
+un_remove() {
+  local unit
+  # The panel finishes a new website first, and gives no new work after it.
+  # Until something is removed, an end here starts it again.
+  if un_active "$UN_PANEL"; then
+    trap '/usr/bin/systemctl start "$UN_PANEL"' EXIT
+    /usr/bin/systemctl stop "$UN_PANEL"
+  fi
+  # Again, for what began meanwhile.
+  un_check
+  trap un_interrupted EXIT
+  # First, because the installer takes a server with this program and without
+  # the units for one it must not touch.
+  /usr/bin/rm -f -- "$UN_BIN/sifruno"
+  for unit in "$UN_PANEL" "$UN_BROKER"; do
+    # A run that was interrupted may have removed one already.
+    [[ -e $UN_UNITS/$unit ]] || continue
+    /usr/bin/systemctl disable --now "$unit"
+    /usr/bin/rm -f -- "$UN_UNITS/$unit"
+  done
+  /usr/bin/systemctl daemon-reload
+  un_phpmyadmin
+  /usr/bin/rm -rf -- "$UN_UI"
+  # Last, because this command is in it.
+  /usr/bin/rm -rf -- "$UN_BIN"
+  trap - EXIT
+}
+
+un_main() {
+  local version yes=no
+  case "$#:${1:-}" in
+    0:) ;;
+    1:--yes) yes=yes ;;
+    *) echo "Usage: sifruno-uninstall [--yes]   Without --yes it only says what would happen." >&2; exit 2 ;;
+  esac
+  [[ $EUID -eq 0 ]] || un_fail "Permission denied." "It stops services and removes root's files." "Run it as root."
+  version="$("$UN_BIN/sifruno" --version 2>/dev/null)" || version=Sifruno
+  echo "Take $version off this server and keep what it hosts."
+  un_plan
+  if [[ $yes == no ]]; then
+    echo "Nothing was changed. To do it: $UN_BIN/sifruno-uninstall --yes"
+    un_after
+    return
+  fi
+  un_lock
+  un_check
+  un_remove
+  echo "Sifruno's panel is off this server. Websites, databases, mail and backups were not touched."
+  un_after
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  set -euo pipefail
+  umask 077
+  un_main "$@"
+fi

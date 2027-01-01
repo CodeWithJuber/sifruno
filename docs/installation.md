@@ -374,6 +374,20 @@ To go back to a pair with a date in its names, put those names in the second and
 
 The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer-DATE`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
 
+**Going back to the older mail server.** Going back to an older Sifruno release (`sifruno-rollback`) leaves the mail server as it is: the older release works with the newer Stalwart, but its installer refuses to run with `--email` ("The mail server here is Stalwart 1.4.0, newer than this release's 1.3.2"). To go back with the mail server too, first go back with `sifruno-rollback`, then as root:
+
+```bash
+systemctl stop stalwart
+mv /var/lib/stalwart /var/lib/stalwart.newer
+cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart
+install -o root -g root -m 0755 /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart
+restorecon -R /var/lib/stalwart /usr/local/lib/sifruno/stalwart
+truncate -s 0 /etc/sifruno/mail/setup
+systemctl start stalwart
+```
+
+The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
+
 ### Webmail
 
 With `--email` the installer also sets up webmail: Roundcube 1.7.7 at the mail host's own name, such as `https://mail.example.com/`. Anyone with a mailbox on this server signs in there with the whole email address and the mailbox's password. Nobody else can: it talks to this server's mail server only. It needs no other port than the websites' 80 and 443, and the mail host's certificate is used for it too.
@@ -773,9 +787,31 @@ Run the commands as root, on the new server:
 
 ### Uninstall Sifruno and keep the data
 
-1. Back up the server and verify that you can sign in over SSH without the panel. Wait for updates, backups and restores to finish. Finish or stop each move of a website that came as a backup file. On each website's Email page that is connected with a backup file press **Disconnect**, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: once the services are gone, nothing deletes the backup files, the mail and the password hashes there.
-2. As root, follow **step 1 only** of [Roll back](#roll-back) to disable and remove the two units. Check that neither service is active with `systemctl is-active sifruno.service sifruno-broker.service`.
-3. Remove only the panel programs and UI: `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Leave `/home`, `/var/lib`, `/etc/sifruno`, backup repositories, accounts and the web and database services in place. Websites, databases, homes, backups and private recovery copies stay. Panel-managed jobs such as certificate renewal stop; arrange replacements. An app in a container runs on, as a systemd unit of its own; press **Back to PHP** first if it should not. With `--email` the mail server and webmail run on as well.
+`sifruno-uninstall` takes the panel off the server and leaves what it hosts. Without an option it only says what goes, what goes on, what stops and what stays:
+
+```bash
+/usr/local/lib/sifruno/bin/sifruno-uninstall
+```
+
+1. Back up the server, and verify that you can sign in over SSH without the panel. An app in a container runs on, as a systemd unit of its own; press **Back to PHP** first if it should not.
+2. Read what the command says. Once the panel is gone, certificates are no longer renewed and backups no longer made, so arrange replacements before the date it names. Changed `.htaccess` files are no longer taken up either: a folder closed later stays open, and changed rewrite rules wait for the web server's next restart.
+3. As root, run it with `--yes`:
+
+   ```bash
+   /usr/local/lib/sifruno/bin/sifruno-uninstall --yes
+   ```
+
+It removes the two units, the programs, the panel's pages and the database users of open phpMyAdmin windows. Websites, databases, homes, mail, DNS zones, backup repositories and kept releases stay, and so do `/etc/sifruno` and Sifruno's folders in `/var/lib`, with private keys and account records in them. A suspended website stays suspended.
+
+It refuses, with nothing changed, while an update, a backup, a restore, a mail copy or an open terminal runs. It also refuses while a move of a website or its mail is not finished (`/var/lib/sifruno-broker/migrate`), an uploaded backup file is still there (`/var/lib/sifruno-mailfile`), or a website's **Download a copy** is being made or waits (`/var/lib/sifruno-broker/export`): only the panel takes its key off the old server, and only the panel deletes those files and the password hashes in them. Finish or stop each move, press **Finish** or **Disconnect** on the Email page of a website that is connected with an old server or a backup file, and download and delete each copy.
+
+If it is cut off halfway, run it again, or install Sifruno again.
+
+To have the panel back, install Sifruno again with the options the command prints at its end. The installer takes up the accounts, settings and sign-ins that stayed.
+
+A release without this command: follow **step 1 only** of [Roll back](#roll-back), then remove the programs and the panel's pages with `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Look into `/var/lib/sifruno-mailfile` first, as above.
+
+The settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB stay. Steps 2 to 12 below put each of them back.
 
 ### Roll back
 

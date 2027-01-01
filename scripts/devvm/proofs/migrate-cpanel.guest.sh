@@ -895,8 +895,21 @@ archive_tools() {
   }
   # Every difference is a page that took too long, and there is one. Go words
   # the same 20 s in two ways, whichever of its two timers rings first.
+  # The same line names what the copy answered meanwhile. Only an answer that
+  # the page or the rule allows counts as slow: a copy that opens a closed file
+  # or fails is a difference.
   archive_only_slow() {
-    test "$(json "$WORK/job.json" "(lambda f: bool(f) and all(l.endswith(('context deadline exceeded', 'net/http: timeout awaiting response headers')) for l in f))([l for l in d['job']['migration']['verify']['lines'] if l.startswith('FAIL')])")" = True
+    python3 -I - "$WORK/job.json" <<'PY'
+import json, re, sys
+slow = r"(context deadline exceeded|net/http: timeout awaiting response headers)"
+said = r"( \(the new site answered (%s)\))?$"
+kinds = [r"^FAIL page .*" + slow + said % r"[23]\d\d",
+         r"^FAIL closed URL \S+ \(allow\) .*" + slow + said % "200",
+         r"^FAIL closed URL \S+ \((?!allow\))\S+\) .*" + slow + said % "401|403"]
+lines = json.load(open(sys.argv[1]))["job"]["migration"]["verify"]["lines"]
+fails = [line for line in lines if line.startswith("FAIL")]
+sys.exit(not (fails and all(any(re.search(kind, line) for kind in kinds) for line in fails)))
+PY
   }
   python3 -c "import json,sys; print(json.dumps({'access_key': open(sys.argv[1]).read().strip()}))" "$DIR/state/operator/access.key" > "$WORK/login.json"
   CSRF=""

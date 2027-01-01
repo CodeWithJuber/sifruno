@@ -19,7 +19,7 @@ Two rules shape the rest:
 | `sifruno-mailcopy` | a user that exists only while it runs | Started by the broker to add a mailbox's old mail. It reaches `127.0.0.1` only |
 | `hostsetup` | root, by hand or from the installer | Prepares the folders the broker insists on, and checks them |
 | `panelctl` | whoever runs it | The command line. It talks to the panel on the server itself, or works on files |
-| `sifruno-update`, `sifruno-rollback` | root | Install a release, and put the one before back |
+| `sifruno-update`, `sifruno-rollback`, `sifruno-uninstall` | root | Install a release, put the one before back, and take the panel off and keep the data |
 
 The services beside them come from their own projects: OpenLiteSpeed with LSPHP, MariaDB, and restic, which is a program the broker starts, not a service. phpMyAdmin and Roundcube are PHP programs that OpenLiteSpeed runs, each as a system user of its own that no website and no other program shares. PowerDNS and Stalwart are there only on a server installed with `--dns` or `--email`, and Roundcube, the webmail, comes with Stalwart. A server installed with `--dns-second` has one more machine beside it, a [second name server](installation.md#second-name-server) that runs PowerDNS only and copies the zones with a key.
 
@@ -200,5 +200,7 @@ These parts are read line by line by a person before a merge, and their commits 
 - **permissions:** `internal/api/customer_routes.go` and `plan_tools.go` (what a website's plan leaves out), and the token rules in `internal/api/sites.go`;
 - **credentials:** the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`;
 - **the switch of a moved website:** `internal/migrateverify` and `internal/wizard/migrate.go`.
+
+[Reading guide for a reviewer](review-guide.md) puts the whole code in an order to read, with what must hold at each stop.
 
 Questions worth asking of a new broker operation: can a website's own user change what root is about to open? Is every value checked before the journal? What is left when it is stopped in the middle? Does the refusal say what to do?

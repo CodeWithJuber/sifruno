@@ -7,6 +7,7 @@ To use it:
 To understand it:
 
 - [architecture.md](architecture.md): the parts and what each may do, the way of a change, who reaches what, where state is kept, and which folder holds what.
+- [review-guide.md](review-guide.md): in which order to read the code that a person must review, and what must hold at each stop.
 - [roadmap.md](roadmap.md): what is done and with which proof, what is built and not yet run on the dev VM, what waits for a decision, and what is not planned.
 - [GLOSSARY.md](../GLOSSARY.md): the words the panel and these guides use, and the ones they avoid.
 - [migration-design.md](migration-design.md): how a website moves in, from cPanel and from another Linux server.

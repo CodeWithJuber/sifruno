@@ -6,16 +6,20 @@ import { CircleAlertIcon } from "lucide-react"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 
+// Inside a div of its own: Safari counts the legend's height twice in a
+// fieldset that is itself a flex item, and leaves a gap at the end of the form.
 function FieldSet({ className, ...props }: React.ComponentProps<"fieldset">) {
   return (
-    <fieldset
-      data-slot="field-set"
-      className={cn(
-        "flex flex-col gap-4 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3",
-        className
-      )}
-      {...props}
-    />
+    <div className="min-w-0">
+      <fieldset
+        data-slot="field-set"
+        className={cn(
+          "flex flex-col gap-4 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3",
+          className
+        )}
+        {...props}
+      />
+    </div>
   )
 }
 

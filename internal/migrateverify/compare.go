@@ -46,7 +46,7 @@ func isClosed(status int) bool { return status == 401 || status == 403 }
 // boilerplate, so size and title are judged on 2xx responses only.
 func judgePage(was, now Response, tol sizeTolerance) (Result, bool, string) {
 	if was.Error != "" {
-		return Fail, false, "old site request failed: " + was.Error
+		return Fail, false, oldFailed(was, now)
 	}
 	if now.Error != "" {
 		return Fail, false, "new site request failed: " + now.Error
@@ -122,14 +122,47 @@ func expectedStatus(kind ProbeKind) int {
 	return 403
 }
 
+// latePage says that a page's failure is only that a site did not answer in
+// time: neither site failed in another way, what is known of both is the
+// same, and the copy did not answer with an error of its own.
+func latePage(was, now Response) bool {
+	if !late(was, now) || (now.Error == "" && now.Status >= 400) {
+		return false
+	}
+	return was.Status == 0 || now.Status == 0 || (was.Status == now.Status && was.ContentType == now.ContentType && was.Location == now.Location)
+}
+
+// lateProbe is latePage for a closed URL: a site that did answer gave what
+// the rule gives.
+func lateProbe(was, now Response, oldWant, newWant int) bool {
+	return late(was, now) && (was.Error != "" || was.Status == oldWant) && (now.Error != "" || now.Status == newWant)
+}
+
+// late: at least one site did not answer in time, and neither failed in
+// another way.
+func late(was, now Response) bool {
+	return (was.TimedOut || now.TimedOut) && (was.Error == "" || was.TimedOut) && (now.Error == "" || now.TimedOut)
+}
+
+// oldFailed is the reason when the old site could not be read. It names the
+// copy's own answer, which would be lost otherwise.
+func oldFailed(was, now Response) string {
+	reason := "old site request failed: " + was.Error
+	if now.Error == "" {
+		reason += fmt.Sprintf(" (the new site answered %d)", now.Status)
+	}
+	return reason
+}
+
 // judgeProbe applies the closed-URL rules. new_open is checked before the old
 // status is judged: a URL that is closed on the old site and open on the new
 // one is the critical case even when the probe expected the other closed status.
 func judgeProbe(p Probe, was, now Response) ProbeResult {
 	r := ProbeResult{Path: p.Path, Kind: p.Kind, Result: Fail, ExpectedStatus: expectedStatus(p.Kind), OldStatus: was.Status, NewStatus: now.Status, OldAuthScheme: was.AuthScheme, NewAuthScheme: now.AuthScheme}
+	r.TimedOut = lateProbe(was, now, r.ExpectedStatus, r.ExpectedStatus)
 	switch {
 	case was.Error != "":
-		r.Code, r.Reason = CodeRequestFailed, "old site request failed: "+was.Error
+		r.Code, r.Reason = CodeRequestFailed, oldFailed(was, now)
 	case now.Error != "":
 		r.Code, r.Reason = CodeRequestFailed, "new site request failed: "+now.Error
 	case p.Kind == ProbeAllow && was.Status != 200:
@@ -214,9 +247,10 @@ func judgeHosts(p Probe, was, now Response, oldClient, newClient netip.Addr) Pro
 		return r
 	}
 	r.ExpectedStatus, r.ExpectedNewStatus = hostsStatus(p, oldClient), hostsStatus(p, newClient)
+	r.TimedOut = lateProbe(was, now, r.ExpectedStatus, r.ExpectedNewStatus)
 	switch {
 	case was.Error != "":
-		r.Code, r.Reason = CodeRequestFailed, "old site request failed: "+was.Error
+		r.Code, r.Reason = CodeRequestFailed, oldFailed(was, now)
 		r.Message = folder + "The old site could not be read there, so its rule was not checked. Compare again; if it still fails, check " + p.Path + " from an address it allows, then accept."
 	case now.Error != "":
 		r.Code, r.Reason = CodeRequestFailed, "new site request failed: "+now.Error

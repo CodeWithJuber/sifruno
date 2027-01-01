@@ -30,6 +30,14 @@
 - **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
   pointed the wrong way and a switch that was on lost its knob, because the
   browser was told to lay out Roman Urdu from right to left like Urdu script.
+- **A second press on Update follows the update that runs.** The **Updates** page
+  showed an error when an update was started again while one was running, or when
+  the page was opened in the middle of one. It now shows the running update and
+  its result.
+- **A new website on a very busy server.** When the server was too slow to start
+  making the account, the panel said the details were invalid and to check them.
+  It now says that the Panel helper did not answer in time, and to look whether
+  the website is there before trying again.
 
 ## [0.9.7] - 2027-01-01
 

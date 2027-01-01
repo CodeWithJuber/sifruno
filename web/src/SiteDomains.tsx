@@ -346,7 +346,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       <AlertTitle>{site.state === "suspended" ? "Suspended: domains show an error page" : "Domains cannot change now"}</AlertTitle>
       {/* An admin resumes or checks it; a customer is told who can. */}
       <AlertDescription>{site.state === "suspended"
-        ? nextStepFor(viewer.restricted, "Resume the website in its Settings page to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
+        ? nextStepFor(viewer.restricted, "Resume the website on its Settings page to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
         : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings page says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
     {/* Home lists certificates of live websites only, as here. */}

@@ -232,7 +232,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, path, round]);
 
-  // Arriving from the website's tab bar: start at the heading, as Domains,
+  // Arriving from the website's menu: start at the heading, as Domains,
   // Databases and Backups do, so focus is not left on the page's body. A
   // link to SFTP access or to Git starts there instead.
   const domain = site?.domain;
@@ -426,7 +426,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
       <AlertTitle>{site.state === "suspended" ? "Suspended: files are read-only" : "Files are read-only for now"}</AlertTitle>
       {/* An admin resumes or checks it; a customer is told who can. */}
       <AlertDescription>{site.state === "suspended"
-        ? nextStepFor(viewer.restricted, "Resume the website in its Settings page to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
+        ? nextStepFor(viewer.restricted, "Resume the website on its Settings page to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
         : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings page says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
 

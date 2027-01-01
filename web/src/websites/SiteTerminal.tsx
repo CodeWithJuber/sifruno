@@ -18,7 +18,7 @@ import { problemFrom, useRead } from "./state";
 import type { Problem } from "./state";
 import type { TerminalScreen } from "./terminal-screen";
 
-// Terminal, an admin's tab of a website: a shell as the website's own Linux
+// Terminal, an admin's page of a website: a shell as the website's own Linux
 // user. The requests and the words are lib/terminal-api.ts, the order of what
 // is typed lib/terminal-wire.ts, the screen terminal-screen.ts, which is loaded
 // when a terminal is opened. This file is the page around them.

@@ -224,7 +224,7 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
   if (site.state !== "active") {
     if (site.state === "suspended") {
       return admin
-        ? { kind: "not-live", why: "This website is suspended, so its domains answer with an error page.", next: "Resume the website in its Settings page to change this." }
+        ? { kind: "not-live", why: "This website is suspended, so its domains answer with an error page.", next: "Resume the website on its Settings page to change this." }
         : { kind: "not-live", why: `This website was suspended by ${hostLabel(hostName)}, so its domains answer with an error page.`, next: onlyYourHostCan("resume it", hostName) };
     }
     return admin

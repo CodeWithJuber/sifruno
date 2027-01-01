@@ -391,7 +391,7 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
   for (const state of states(false)) assert.equal(state.install, undefined, state.kind);
   assert.match(forAdmin[2].next, /Hosting accounts, under Advanced/);
   assert.equal(forAdmin[3].why, "This website is suspended, so its domains answer with an error page.");
-  assert.equal(forAdmin[3].next, "Resume the website in its Settings page to change this.");
+  assert.equal(forAdmin[3].next, "Resume the website on its Settings page to change this.");
 
   assert.match(api.alwaysHttpsOutcome(site, now), /is on\. Visitors on http:\/\/ now go to https:\/\//);
   assert.match(api.alwaysHttpsOutcome({ ...site, https: { on: false, not_after: "" } }, now), /starts once a valid certificate is in force/);

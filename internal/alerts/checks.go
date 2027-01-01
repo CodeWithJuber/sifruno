@@ -355,7 +355,7 @@ type WebsiteDiskCheck struct {
 func (WebsiteDiskCheck) Kind() string { return KindWebsiteDisk }
 
 // Files remains an option even at the maximum disk limit.
-const websiteDiskNext = " In the website's Settings page, increase the limit under Disk space if available, or delete unneeded files in the Files page."
+const websiteDiskNext = " On the website's Settings page, increase the limit under Disk space if available, or delete unneeded files on the Files page."
 
 func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
 	if c.Websites == nil || c.Usage == nil {

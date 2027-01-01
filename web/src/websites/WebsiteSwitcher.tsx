@@ -18,12 +18,12 @@ import { RetryButton } from "@/components/retry-button";
 import { useRetry } from "@/hooks/use-retry";
 
 // The website's name at the top of its panel's menu. Pressed, it lists the
-// viewer's other websites,
-// filtered by domain as it types; choosing one opens the same tab of that
-// website (its Overview when it has no such tab). The list is the Websites
+// viewer's other websites, filtered by domain as it types; choosing one opens
+// the same page of that website (its Overview when it has no such page). The
+// list is the Websites
 // list's own read (GET /api/v1/websites/sites), which answers a customer,
 // and an admin viewing as one, with its own websites only. One read is kept
-// for the page's life in this module, so moving between tabs and websites
+// for the page's life in this module, so moving between pages and websites
 // does not read it again; the shell's refresh, another viewer, or a read
 // older than a minute when the switcher opens, does.
 
@@ -32,7 +32,7 @@ const listRoute = "GET /api/v1/websites/sites";
 let kept: { cache: SwitchCache; sites: readonly Website[] } | undefined;
 
 // The website just switched to, so its page can say its name once it has
-// read it: a tab that puts focus on its own heading (Files) would otherwise
+// read it: a page that puts focus on its own heading (Files) would otherwise
 // leave the new name unsaid.
 let switchedTo: string | undefined;
 export const switchedHere = (accountId: string): boolean => switchedTo === accountId;

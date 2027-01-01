@@ -18,7 +18,7 @@ const cert = { key: `certificate:${siteId}`, kind: "certificate", title: "The ce
 // The three kinds the server added (internal/alerts/checks.go), in its words.
 const otherId = "b".repeat(32);
 const since = "2026-12-11T12:00:00Z";
-const diskNext = "In the website's Settings page, increase the limit under Disk space if available, or delete unneeded files in the Files page.";
+const diskNext = "On the website's Settings page, increase the limit under Disk space if available, or delete unneeded files on the Files page.";
 const usageNear = { key: `website-disk:${siteId}:near`, kind: "website-disk", title: "shop.example.com has used 84% of its disk space", detail: `It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save. ${diskNext}`, since, website: siteId };
 const usageFull = { ...usageNear, key: `website-disk:${siteId}:full`, title: "shop.example.com has used all of its disk space", detail: `It uses 1.0 GB of its 1.0 GB disk limit, so it cannot take uploads, and new files fail to save. ${diskNext}` };
 const recovery = { key: `recovery:${siteId}`, kind: "recovery", title: "The hosting account of shop.example.com needs a check", detail: "Until it is checked, the server refuses every change to every hosting account. New websites and moves … all wait.", since, website: siteId };

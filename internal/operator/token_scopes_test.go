@@ -112,6 +112,41 @@ func TestSignInTokenAddsOnlyTheSignInLinkAndCustomerLogin(t *testing.T) {
 	}
 }
 
+// Every token may connect an assistant, by one method at one path, and that
+// opens nothing else to it.
+func TestAssistantRouteForEveryScope(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	m, h, cookie, s := tokenFixture(t, &now)
+	mux := http.NewServeMux()
+	var seen Principal
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := m.AuthorizePrincipal(w, r, true); ok {
+			seen = p
+		}
+	})
+	sites, backups := "/api/v1/websites/sites", "/api/v1/websites/sites/"+scopeAccount+"/backups"
+	for scope, may := range map[string]struct{ look, sites, backups bool }{
+		scopeAdmin: {true, true, true}, scopeWebsites: {false, true, false}, scopeWebsitesSignIn: {false, true, false}, scopeLook: {true, false, false},
+	} {
+		for _, route := range []struct{ method, path string }{{"GET", "/mcp"}, {"DELETE", "/mcp"}, {"POST", "/mcp/"}, {"POST", "/mcp/x"}, {"POST", "//mcp"}, {"POST", "/MCP"}} {
+			if scope != scopeAdmin && scopeAllows(scope, route.method, route.path) {
+				t.Errorf("%s %s allowed for %s", route.method, route.path, scope)
+			}
+		}
+		token := createToken(t, h, cookie, s.CSRFToken, `{"name":"`+scope+`","scope":"`+scope+`"}`)
+		seen = Principal{}
+		if w := bearer(mux, "POST", "/mcp", token.Token); w.Code != 200 || seen.TokenID != token.ID {
+			t.Fatalf("%s at /mcp: %d %s", scope, w.Code, w.Body.String())
+		}
+		if seen.TokenMay("GET", "/api/v1/look") != may.look || seen.TokenMay("GET", sites) != may.sites || seen.TokenMay("GET", backups) != may.backups {
+			t.Errorf("%s: what it may do is not what its scope says", scope)
+		}
+	}
+	if scopeAllows("unknown", "POST", "/mcp") || (Principal{Admin: "ana"}).TokenMay("GET", sites) || (Principal{TokenID: "x"}).TokenMay("GET", sites) {
+		t.Error("something without a known scope may use a route")
+	}
+}
+
 func TestSignInTokenThroughTheGuard(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	m, h, cookie, s := tokenFixture(t, &now)

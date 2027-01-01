@@ -93,6 +93,9 @@ The website's own user can read and change that file, and could catch the secret
 | API token "Websites and client sign-in" | The same, and a sign-in link for a website's customer | An admin |
 | API token "Full admin access" | The hosting parts of the API. Not: sessions, logins, settings, backup storage, restores, moves, Git, or changing a website's files | An admin |
 | API token "Look only" | One reading for another Sifruno's Servers page: name, version, disk, memory, and each website's domain and state. Nothing else | An admin |
+| Anyone, without signing in | The sign-in page and its brand, a setup or sign-in link they were given, and, while an admin has it on, the status page: `GET /api/v1/status-page`, shown at `/status` | Nobody |
+
+The status page's route is the only reading of the server that is open. The gate in `internal/api/api.go` answers it before it asks who is there (`status_page_public.go`), from memory, with a limit for each address. While the page is off the gate does not know the address.
 
 The access key opens the panel on the server itself only: for the first admin, and to get back in. An admin can view the panel as a customer; it then has that customer's rights, and Activity names both.
 
@@ -148,7 +151,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `brand/` (the name, logo, support link and accent colour that customers see: the server's, and each reseller's own), `customer-notice/`, `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `brand/` (the name, logo, support link and accent colour that customers see: the server's, and each reseller's own), `customer-notice/`, `status-page/` (whether the status page is on, and its messages), `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), `apps/`: each app in a container, with its variables in a file of their own, and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
@@ -176,6 +179,7 @@ All of these are part of the panel, so they stop with it. The ones that need roo
 | CPU and memory of each website | Every minute |
 | Disk use and traffic of each website, written down by day and by month | Every 15 minutes |
 | Alerts | Every 5 minutes |
+| Look at the services for the status page, where an admin turned it on. It reads the panel's own list of services and asks the web server on this server for an answer; it does not ask the broker | Every 30 seconds |
 | Email customers whose website is almost full, where an admin turned that on | With the alerts |
 | Look for PHP limits that were hit, on websites where an admin let AI help raise them | With the alerts |
 | Copy the old mail of moved mailboxes | Until nothing is left |
@@ -214,7 +218,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/servers` | Asking your other Sifruno servers for what the **Servers** page shows |
 | `internal/alerts`, `outmail`, `spacemail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the emails to customers whose website is almost full; the rule for which addresses the panel may connect to; the activity record |
 | `internal/aihelp`, `aiauto`, `logclean` | AI help: its settings, the connection to the chosen service and the form of a suggested change; the record of where it raises PHP limits by itself, which log lines are new and how often it may; taking secrets, addresses and names out of log lines |
-| `internal/plans`, `phplimits`, `hostcontact`, `brand`, `customernotice`, `suspendnote`, `adminnote`, `securityadvice`, `siteuse`, `usagedays`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; the brand customers see; the notice to customers; suspend reasons; the admin's own notes of websites; the security checks and those set aside; CPU and memory; disk use and traffic by day and by month; the server's readings |
+| `internal/plans`, `phplimits`, `hostcontact`, `brand`, `customernotice`, `statuspage`, `suspendnote`, `adminnote`, `securityadvice`, `siteuse`, `usagedays`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; the brand customers see; the notice to customers; the status page and the watch of its services; suspend reasons; the admin's own notes of websites; the security checks and those set aside; CPU and memory; disk use and traffic by day and by month; the server's readings |
 | `internal/updates`, `version`, `securestate` | Releases on GitHub; which version this is; private files on disk |
 | [`web/`](../web/README.md) | The panel's pages |
 | [`integrations/`](../integrations) | The WHMCS module and the FOSSBilling server manager |
@@ -226,7 +230,7 @@ These parts are read line by line by a person before a merge, and their commits 
 
 - **the root broker:** `cmd/hostbroker` and `internal/hostaccounts`. Start at `http.go`, then follow one operation to its `store_….go` file and from there to the program it runs;
 - **sign-in:** `internal/operator`;
-- **permissions:** `internal/api/customer_routes.go` and `plan_tools.go` (what a website's plan leaves out), and the token rules in `internal/api/sites.go`;
+- **permissions:** `internal/api/customer_routes.go` and `plan_tools.go` (what a website's plan leaves out), `status_page_public.go` (what anyone may read), and the token rules in `internal/api/sites.go`;
 - **credentials:** the mail server's two keys and their rights in `scripts/install/email/stalwart-setup.py`, the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`;
 - **the switch of a moved website:** `internal/migrateverify` and `internal/wizard/migrate.go`.
 

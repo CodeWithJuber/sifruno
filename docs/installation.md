@@ -718,6 +718,19 @@ The first card on the **Security** page is a checklist with a score, for admins 
 
 It is not an audit: it cannot see a weak password, a website's own plugins or a firewall at your provider.
 
+### The status page
+
+A customer whose website is slow can look at one page before writing to you. It is off until an admin turns it on under **Settings**, **Status page**. Then anyone can open `/status` at the panel's address, such as `https://panel.example.com:8443/status`, without signing in.
+
+- It lists what this server offers, in words a customer knows: Websites, Databases and Control panel, Email when this server hosts it, and DNS when it has name servers. Each **Works**, **Has a problem** or is **Not known**, and says since when, if the panel saw it change. That time is forgotten when the panel restarts.
+- The panel looks every 30 seconds, at the same services as the alerts, and asks the web server on this server for an answer. A reading that failed, or is older than 3 minutes, is **Not known**. So is a service that is starting; when that takes longer than 2 minutes, it has a problem. It does not open your customers' websites, so one website can be broken while Websites works.
+- Under **Write a message** you say what customers should know: a problem, or planned maintenance with its start and end. Add updates as you go, and close it when it is over. Maintenance is over by itself at its end. What is over stays on the page for 7 days. **Remove** takes away what was written by mistake. Messages are plain text, up to 1000 letters, and you can write one before you turn the page on. The panel does not translate them.
+- The page shows your brand when you have set one, and otherwise names nobody. It is in English, Hindi or Roman Urdu, as the visitor's browser asks or the visitor chooses.
+- It gives away no version, program, host name, address, website, customer or number. Visitors get what the panel has in memory, so they cause no work on the server, and one address gets 60 requests at once and 2 a second after that. It is a page of the panel: who can open it can open the sign-in page too, and the source of both, like every page of the panel, carries Sifruno's name.
+- While it is off, the address answers as one that does not exist. Only an admin can change it, and Activity records each change without the words. It is kept in `status-page/` in the panel's state folder.
+
+**It runs on the server it speaks for.** When the whole server, its network or the panel is down, the page is down too, and it cannot say so. For that you need something outside: an uptime checker at another company or on another server that asks for one of your websites every minute or so and tells you when it does not answer. If customers should read about an outage of the whole server, keep a page there too, and give them that address.
+
 ### Websites with Joomla or Nextcloud
 
 Under **Websites > New website**, **Another app** installs one of two apps from a fixed list: Joomla (a website with pages and menus) or Nextcloud (files, calendars and contacts). Each is published by its own project, not by you and not by Sifruno. The server downloads the release from the project's own address and installs it only when its SHA-512 is the one Sifruno lists. You choose the domain, the admin's name, email and password, and for Joomla the site name; the last page has **Open** and **Open admin**. An app goes only into a new website, and `panelctl websites create` and the billing modules do not make one.
@@ -901,7 +914,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact brand customer-notice security-advice php-limits terminals alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
+   for name in operator host-contact brand customer-notice status-page security-advice php-limits terminals alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

@@ -49,6 +49,8 @@ panel is translated, `--strict` becomes the rule.
 - The Websites list: filters, sorting, columns, empty states and the row menu.
 - The Language setting and the action names in search.
 - "How safe is this server" on the Security page.
+- The status page that visitors read at `/status`, by the browser's language or the
+  one chosen there.
 
 ## What is still in English
 
@@ -76,4 +78,6 @@ These were written without a native reader's review:
 - "Band karo" and "Chalu karo" for "Suspend" and "Resume".
 - "Alag rakho" / "अलग रखें" for "Set aside", and "mashkook files" / "संदिग्ध
   फ़ाइलें" for suspicious files.
+- "Server ka haal" / "सर्वर की स्थिति" for "Server status", and "रखरखाव" for
+  maintenance.
 - The search words in `synonyms.ts`.

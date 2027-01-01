@@ -13,6 +13,15 @@
   read is "Not known" and counts neither way. An admin can set a check aside
   with a reason, and bring it back. Nothing new is asked of the server or of
   the internet for it.
+- **A status page.** Under **Settings**, **Status page**, an admin turns on a
+  page that anyone can open at `/status` without signing in. It says whether
+  websites, email, databases, DNS and the control panel work now, have a problem
+  or are not known, and shows what the admin writes about a problem or planned
+  maintenance, with updates; what is over stays for 7 days. It carries your
+  brand, in English, Hindi or Roman Urdu, and names no program, address, website
+  or customer. It is off until you turn it on. It runs on the same server, so it
+  is down when the whole server is; the installation guide says what to put
+  outside.
 - **Your own brand.** Under **Settings**, **Brand customers see**, an admin sets
   a name, a PNG or WebP logo, where customers get help and an accent colour.
   Customers and the sign-in page then show it in place of Sifruno, and the

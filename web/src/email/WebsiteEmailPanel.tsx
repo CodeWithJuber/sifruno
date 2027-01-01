@@ -17,6 +17,7 @@ import { actorWords, address, changeForwarder, createForwarder, createMailbox, d
 import type { Forwarder, Mailbox, WebsiteEmail } from "@/lib/website-email-api";
 import { useShell } from "@/shell/context";
 import { Outcome } from "@/WebsitesPage";
+import { usePlanRoom } from "@/websites/plan-tools";
 import { useAnnouncer, useChange, useHostName } from "@/websites/state";
 import { AllowanceDialog, CatchAllDialog, DeleteForwarderDialog, DeleteMailboxDialog, DisableDialog, ForwarderDialog, NewMailboxDialog, PasswordDialog, SizeDialog } from "./dialogs";
 import { CatchAll, Forwarders, MissingAddresses } from "./forwarders";
@@ -55,6 +56,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
   const [moving, setMoving] = useState(false);
   const underWay = useCallback(() => setMoving(true), []);
   const busy = Boolean(change.busy);
+  const room = usePlanRoom("max_mailboxes", email.mailboxes.length);
   const allows = (action: string) => viewer.can(route(action));
   const show = (next: Open) => {
     change.reset(); setSeen(email.version); setOpen(next);
@@ -92,6 +94,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
     {!off && <section id="email-mailboxes" aria-labelledby="email-mailboxes-heading" className={panel}>
       <SectionHeader id="email-mailboxes-heading" title="Mailboxes" tabIndex={-1}>
         <p data-testid="email-allowance">{sizeOf(given)} of the {sizeOf(email.allowance_mb)} allowance is given to mailboxes.</p>
+        {room && <p data-testid="plan-room">{room.words}</p>}
       </SectionHeader>
       {email.mailboxes.length === 0
         ? <p className="text-sm" data-testid="no-mailboxes">No mailboxes yet. Make one before you point the MX record here: mail to an address without a mailbox or forwarder is refused.</p>
@@ -133,7 +136,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
     <div aria-live="polite" className="sr-only">{announcement}</div>
     {!off && <PageActions>
       {webmail && <a href={webmail} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline" })} data-testid="open-webmail"><ExternalLink aria-hidden="true" />Open webmail<span className="sr-only"> (opens in a new tab)</span></a>}
-      {email.live && allows("mailboxes") && <Button disabled={busy || email.mailboxes.length >= maxMailboxes} onClick={() => show({ kind: "create" })} data-testid="open-new-mailbox"><Plus aria-hidden="true" />New mailbox</Button>}
+      {email.live && allows("mailboxes") && <Button disabled={busy || room?.full || email.mailboxes.length >= maxMailboxes} onClick={() => show({ kind: "create" })} data-testid="open-new-mailbox"><Plus aria-hidden="true" />New mailbox</Button>}
     </PageActions>}
     {!email.live && <Alert variant="warning" data-testid="email-not-live">
       <AlertTitle>This website is suspended or not set up yet</AlertTitle>

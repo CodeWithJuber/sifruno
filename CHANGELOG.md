@@ -4,6 +4,12 @@
 
 ### Added
 
+- **A plan can say how many mailboxes, databases and extra domains** its customers
+  can have on a website, as WHM's packages do. Set them in the plan's form; an
+  empty field is no limit, and the plans you have now have none. It counts at once
+  for every website on the plan: the customer's Email, Databases and Domains pages
+  say "3 of the 5 mailboxes", and when the plan is full, what to do. Admins can
+  always add more, and a website that already has more keeps them.
 - **Restart a service from the panel.** Server health has **Restart…** beside the
   web server, databases, email, DNS and cron jobs, and says first what stops for
   those seconds. A service that is stopped has **Start…**. While a backup, a copy or

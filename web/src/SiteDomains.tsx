@@ -22,9 +22,10 @@ import { addressFrom, recordNames, renewalMissed, renewalNotice, startsOpen } fr
 import { siteTab } from "@/lib/site-page";
 import { aliasFact, certificateFact } from "@/lib/website-view";
 import { dayLabel } from "@/lib/websites-api";
+import { extraDomains } from "@/lib/plan-counts";
 import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
-import { usePlanToolsOff } from "@/websites/plan-tools";
+import { usePlanRoom, usePlanToolsOff } from "@/websites/plan-tools";
 import { useHostName } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { DnsZoneSection } from "@/websites/DnsZoneSection";
@@ -305,6 +306,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   // goes to the list's heading.
   const after = useRef<HTMLElement | null>(null);
   const site = d.site;
+  const room = usePlanRoom("max_domains", site ? extraDomains(site.domain, site.aliases.map((alias) => alias.name)) : 0);
 
   const domain = site?.domain;
   useEffect(() => {
@@ -366,6 +368,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         {live && mayChange && (site.aliases.length + 1 < maxAliases + 1
           ? <Button onClick={() => open("domain")} data-testid="open-add-domain"><Plus aria-hidden="true" />Add domain</Button>
           : <span className="text-sm text-muted-foreground" data-testid="domains-full">The most a website can have; remove one to add another</span>)}
+        {mayChange && room && <p className="w-full text-sm text-muted-foreground wrap-anywhere" data-testid="plan-room">{room.words}</p>}
       </div>
       <ul role="list" className="flex flex-col divide-y divide-border border-t border-border" data-testid="domains-list">
         <li className={`flex items-center gap-3 ${rowPad}`} data-testid="domain-row" data-domain={site.domain}>

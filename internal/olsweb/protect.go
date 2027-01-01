@@ -22,7 +22,10 @@ import (
 //   - The context is matched on the decoded, cleaned path (HttpReq::parseURI,
 //     GPath::clean), so /a/%62/, /a//b/ and /a/c/../b/ are all /a/b/. The
 //     comparison tells capitals apart, and so does the disk: /A/b/ is another
-//     folder or none.
+//     folder or none. An address of the folder that its context does not
+//     match is closed, and so is one that still spells the folder in percent
+//     codes once it is decoded (writeFolderContext). Somebody who knows the
+//     password gets 403 there as well.
 //   - The vhost's own rules run before the context is chosen
 //     (HSPS_VHOST_REWRITE, then HSPS_CONTEXT_MAP): a redirect made in the
 //     panel still answers first, with a 301 or 302 and nothing of the folder.
@@ -167,21 +170,23 @@ func protectedAt(protected []ProtectedFolder, path string) (int, bool) {
 // groups, which match nothing and change nothing, before the expression, and
 // the context with more of them comes first.
 const (
+	leadCoded     = 4 // addresses that spell a folder in codes, closed
 	leadDenied    = 3 // names closed to everyone
 	leadInside    = 2 // a converted folder inside a protected one
 	leadProtected = 1 // the protected folder
 	leadAround    = 0 // every other converted folder, one around it included
 )
 
-// folderLead is what a context's expression starts with. A site without
-// protected folders has none that lie in each other, and its config stays as
-// it was before there were any.
+// folderLead is what a folder's expression starts with. A site without
+// protected folders has none that lie in each other, and needs no order.
 func folderLead(v site, order int) string {
 	if len(v.Protected) == 0 {
 		return ""
 	}
-	return strings.Repeat("(?:)", order)
+	return leadingGroups(order)
 }
+
+func leadingGroups(n int) string { return strings.Repeat("(?:)", n) }
 
 func ownRealm(i int) string { return fmt.Sprintf("%sown%d", NamePrefix, i+1) }
 

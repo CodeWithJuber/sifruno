@@ -14,22 +14,34 @@ func own(path string) ProtectedFolder {
 	return ProtectedFolder{Path: path, UserFile: OwnRealmFile("blog", path, []byte("ann:$2b$08$x\n"))}
 }
 
-// context is one "context exp:" block of a vhost.
+// context is one "context exp:" block of a vhost: it answers what match
+// matches and not, when there is one, does not.
 type context struct {
 	name, body string
-	match      *regexp.Regexp
+	match, not *regexp.Regexp
 }
 
+func (c context) answers(path string) bool {
+	return c.match.MatchString(path) && (c.not == nil || !c.not.MatchString(path))
+}
+
+var startsNotWith = regexp.MustCompile(`\^\(\?!([^()]+)\)`)
+
 // contexts returns a vhost's regex contexts as OpenLiteSpeed tries them:
-// sorted by name. Go's regexp has no lookahead; the one a closed name ends
-// with, "nothing follows", it writes as \z.
+// sorted by name. Go's regexp has no lookahead: "nothing follows" it writes
+// as \z, and the folder a coded address must not start with is asked apart.
 func contexts(t *testing.T, conf string) []context {
 	t.Helper()
 	var out []context
 	for _, part := range strings.Split(conf, "\ncontext exp:")[1:] {
 		name, body, _ := strings.Cut(part, " {\n")
 		body, _, _ = strings.Cut(body, "\n}\n")
-		out = append(out, context{name, body, regexp.MustCompile(strings.Replace(name, `(?!.)`, `\z`, 1))})
+		c, pattern := context{name: name, body: body}, strings.Replace(name, `(?!.)`, `\z`, 1)
+		if m := startsNotWith.FindStringSubmatch(pattern); m != nil {
+			c.not, pattern = regexp.MustCompile("^"+m[1]), strings.Replace(pattern, m[0], "^", 1)
+		}
+		c.match = regexp.MustCompile(pattern)
+		out = append(out, c)
 	}
 	slices.SortFunc(out, func(a, b context) int { return strings.Compare(a.name, b.name) })
 	return out
@@ -39,7 +51,7 @@ func contexts(t *testing.T, conf string) []context {
 func answering(t *testing.T, conf, path string) string {
 	t.Helper()
 	for _, c := range contexts(t, conf) {
-		if c.match.MatchString(path) {
+		if c.answers(path) {
 			return c.body
 		}
 	}
@@ -125,8 +137,89 @@ func TestProtectedFolderBesideConvertedOnes(t *testing.T) {
 	}
 	// Without protected folders nothing of the converted ones changes.
 	s.Sites[0].Protected = nil
-	if got := vhost(t, s); got != before || strings.Contains(got, "(?:)") || strings.Contains(got, "noCacheUrl") {
+	if got := vhost(t, s); got != before || strings.Contains(got, "\ncontext exp:(?:)(?s)") || strings.Contains(got, "noCacheUrl") {
 		t.Error("the converted folders are written another way than before")
+	}
+}
+
+const closedBody = "  location                /var/lib/sifruno-suspended/\n  allowBrowse             0\n  rewrite  {\n    enable                0\n  }"
+
+// rulesOfEachKind is a site with one folder of each kind, and its protected
+// folders beside and around them.
+func rulesOfEachKind() (converted []Folder, protected []ProtectedFolder) {
+	realm := func(i int) *FolderRealm { return &FolderRealm{Name: "Old", UserFile: RealmFile("blog", i)} }
+	return []Folder{
+		{Path: "/closed/", Hosts: HostsNone},
+		{Path: "/except/", Hosts: HostsExcept, Networks: []string{"192.0.2.0/24"}},
+		{Path: "/names/", Hosts: HostsAll, Deny: &DenyNames{Names: []string{"secret.txt"}}},
+		{Path: "/only/", Hosts: HostsOnly, Networks: []string{"192.0.2.0/24"}},
+		{Path: "/own/old/", Hosts: HostsOnly, Networks: []string{"192.0.2.0/24"}},
+		{Path: "/password/", Hosts: HostsAll, Realm: realm(6)},
+	}, []ProtectedFolder{own("/closed/in/"), own("/members.area/"), own("/own/"), own("/password/in/")}
+}
+
+// Whatever a folder's context does not match, the closed one directly after
+// it does.
+func TestFolderRuleIsFollowedByAClosedContext(t *testing.T) {
+	s := baseServer()
+	converted, protected := rulesOfEachKind()
+	for name, own := range map[string][]ProtectedFolder{"converted": nil, "converted and protected": protected} {
+		s.Sites[0].Folders, s.Sites[0].Protected = converted, own
+		all := contexts(t, vhost(t, s))
+		withRule := 0
+		for i, c := range all {
+			closed := strings.Contains(c.body, "\n  location ") || strings.HasPrefix(c.body, "  location ")
+			switch {
+			case closed && c.body != closedBody:
+				t.Errorf("%s: a context with a location that is not closed: %s\n%s", name, c.name, c.body)
+			case closed:
+				if slices.ContainsFunc(all, func(o context) bool { return o.name == c.name+"(?:)" }) {
+					t.Errorf("%s: a closed context has another one behind it: %s", name, c.name)
+				}
+			default:
+				withRule++
+				if i+1 == len(all) || all[i+1].name != c.name+"(?:)" || all[i+1].body != closedBody {
+					t.Errorf("%s: no closed context directly after %s", name, c.name)
+				}
+			}
+		}
+		// Every folder but the closed ones and the one with names only.
+		if want := 4 + len(own) - min(len(own), 1); withRule != want {
+			t.Errorf("%s: %d contexts with a rule, want %d", name, withRule, want)
+		}
+	}
+}
+
+// An address that spells a folder in percent codes, still after it has been
+// decoded, is closed; every other one with a percent sign is left alone.
+func TestCodedAddressesAreClosed(t *testing.T) {
+	s := baseServer()
+	s.Sites[0].Folders, s.Sites[0].Protected = rulesOfEachKind()
+	conf := vhost(t, s)
+	for _, path := range []string{
+		"/%6dembers.area/", "/%6Dembers.area/a.txt", "/members%2earea/a.txt", "/members%2Earea/a/b", "/members.area%2fa.txt", "/%2Fmembers.area/a.txt", "/%6d%65%6d%62%65%72%73%2e%61%72%65%61%2f",
+		"/%2e/members.area/a.txt", "/free/%2e%2e/members.area/a.txt", "/free/.%2e/members.area/a.txt", "/free/%2E./members.area/", "/free%2f..%2fmembers.area/a.txt", "/own/old/%2e%2e/a.txt", "/free/%2e%2e",
+		"/exc%65pt/a.txt", "/onl%79/a.txt", "/p%61ssword/a.txt",
+		// The inner folder's rule is not the outer one's.
+		"/own/%6fld/a.txt", "/password/%69n/a.txt", "/password%2fin/a.txt",
+	} {
+		if got := answering(t, conf, path); got != closedBody {
+			t.Errorf("%s is not closed:\n%s", path, got)
+		}
+	}
+	for path, want := range map[string]string{
+		"/members.area/50%25/a%20b.txt": "sifruno-own2", "/members.area/%6d.txt": "sifruno-own2", "/password/%61.txt": "sifruno-realm6", "/own/old/%61.txt": "192.0.2.0/24",
+		"/free/caf%C3%A9.jpg": "", "/free/100%": "", "/free/members.area%2fa.txt": "", "/%6dembersXarea/": "", "/%6dembers.area": "", "/free/...%2f": "", "/free/a.%2f": "",
+		"/.well-known/acme-challenge/token": "",
+	} {
+		if got := answering(t, conf, path); (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("%s: want %q:\n%s", path, want, got)
+		}
+	}
+	// A site whose folders let nobody in, or have closed names only, needs none.
+	s.Sites[0].Folders, s.Sites[0].Protected = []Folder{{Path: "/closed/", Hosts: HostsNone}, {Path: "/names/", Hosts: HostsAll, Deny: &DenyNames{Names: []string{"secret.txt"}}}}, nil
+	if got := contexts(t, vhost(t, s)); len(got) != 2 {
+		t.Errorf("%d contexts, want 2", len(got))
 	}
 }
 

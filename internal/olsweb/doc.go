@@ -74,9 +74,11 @@
 //     outside every home, and one "context exp:" regex context per folder,
 //     with allowBrowse 0 for a folder closed to all (its <Files> names left
 //     out of the regex), or accessControl lists and the realm, and always a
-//     rewrite block with enable 0; before them, one more regex context with
-//     allowBrowse 0 per folder that closes file names (Folder.Deny), which
-//     may be the site root. The redirect and ErrorDocument lines of the
+//     rewrite block with enable 0; one with lists or a realm is followed by
+//     closed ones, for whatever it does not match and for addresses that
+//     spell the folder in percent codes; before them, one more regex context
+//     with allowBrowse 0 per folder that closes file names (Folder.Deny),
+//     which may be the site root. The redirect and ErrorDocument lines of the
 //     migrated site's root .htaccess (moved.go) follow the https rules in
 //     the rewrite block and are errorPage blocks. A suspended site renders
 //     none of them.
@@ -366,25 +368,32 @@
 //     line, looked for in the decoded address after rewriting, and a match
 //     is neither looked up nor stored (isUrlExclude, bypassUrimapHook).
 //
+// Seen 2027-01-01 with the program of the official 1.9.6 package, on the
+// vhosts Render wrote, with a FastCGI program in the place of lsphp: the
+// config test passes, and protected and converted folders, in each other
+// too, answer 401, 403 and 200 as access.go and protect.go expect, for
+// addresses up to 32 KB, for index files and scripts, and for the names
+// closed below a protected folder. The empty groups before an expression
+// change nothing but the order. A page cached before a folder was protected
+// is not served from the cache afterwards. A blocked address is refused for
+// every length of address, and the challenge path answers.
+//
 // # Unverified
 //
 // Not confirmed on an official page or by running a server:
 //
-//   - That OpenLiteSpeed loads the protected-folder contexts and realms
-//     without a warning, matches the regexes as PCRE does, serves index
-//     files and PHP through a realm's regex context, and answers 403, 401
-//     and 200 as access.go expects; the migrate-cpanel dev VM proof runs
-//     them. When the config loads, OpenLiteSpeed stats the regex context's
-//     location template, "$DOC_ROOT$0", as root: a tenant who makes a "$0"
+//   - That OpenLiteSpeed loads the contexts and realms of every protected
+//     folder without a warning, with lsphp behind them; the migrate-cpanel
+//     and folder-guard dev VM proofs run them. When the config loads,
+//     OpenLiteSpeed stats the regex context's location template,
+//     "$DOC_ROOT$0", as root: a tenant who makes a "$0"
 //     folder in its public_html can turn its own protected files into 404s,
 //     never open them. For a folder with a realm or an address list it also
 //     reads "$DOC_ROOT$0.htaccess" as root if the tenant made one, as it
 //     already reads public_html/.htaccess (HttpContext::config); the
 //     context's rewriting is off, so no rule from it runs. A closed
-//     folder's location is SuspendedDocRoot, so neither happens for it.
-//   - That the empty groups before a protected folder's expression, its
-//     noCacheUrl lines, and the access lists of an app's context do what
-//     protect.go says: the folder-guard dev VM proof runs them.
+//     context's location is SuspendedDocRoot, so neither happens for it.
+//   - That the access lists of an app's context do what protect.go says.
 //   - The exact bytes Render produces have not been loaded by OpenLiteSpeed
 //     from this package's tests; the tests check them against the grammar
 //     above, not against a server.

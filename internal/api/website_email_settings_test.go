@@ -313,3 +313,13 @@ func TestWebsiteMailboxReplyStaysOutOfTheRecords(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+// The page shows 300 characters of an error's technical part
+// (website-email-api.ts), and what to run is at its end.
+func TestWebsiteMailboxSettingsStepsAreShownWhole(t *testing.T) {
+	for err, step := range map[error]string{hostaccounts.ErrMailSettingsOff: emailSettingsStep, hostaccounts.ErrExchangeOn: emailExchangeStep} {
+		if said := err.Error() + "; " + step; len(said) > 300 {
+			t.Errorf("%d characters: %s", len(said), said)
+		}
+	}
+}

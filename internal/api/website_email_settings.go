@@ -71,7 +71,7 @@ const (
 	// What an admin can do about emailSettingsOff, under Technical details.
 	emailSettingsStep = "to add them, run install.sh again on the server, as root, with the options it was installed with, --email and --mail-host NAME among them; mailboxes and their mail stay"
 	// And about emailExchangeOn.
-	emailExchangeStep = "run install.sh again on the server, as root, with the options it was installed with, --email and --mail-host NAME among them; it turns Exchange off, and mailboxes and their mail stay"
+	emailExchangeStep = "to turn it off, run install.sh again as root with the options it was installed with, --email and --mail-host NAME among them"
 )
 
 // Two full lists of addresses, and a reply's text with every letter written

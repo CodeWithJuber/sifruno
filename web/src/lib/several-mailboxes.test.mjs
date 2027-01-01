@@ -66,6 +66,9 @@ test("the whole list: how many fit, by the server's limit or the plan's, and the
   assert.match(list.listProblem(of(100), email, sizeOf), /^The list has 100 mailboxes, and 99 more fit: this website has 1 of the 100/);
   assert.match(list.listProblem(of(3), email, sizeOf, 2), /and 1 more fits: this website has 1 of the 2/);
   assert.match(list.listProblem(of(1), email, sizeOf, 1), /no more fit/);
+  assert.equal(list.listProblem(of(31, 1), { ...email, mailboxes: [] }, sizeOf), undefined);
+  assert.equal(list.listProblem(of(30, 1), { ...email, mailboxes: [] }, sizeOf, undefined, true), undefined);
+  assert.equal(list.listProblem(of(31, 1), { ...email, mailboxes: [] }, sizeOf, undefined, true), "The list has 31 mailboxes, and 30 changes to a website's email can be made in 10 minutes. Make the first 30 now and the others after 10 minutes.");
   assert.match(list.listProblem(of(2, 600), email, sizeOf), /^These mailboxes need 1200 MB, and 1024 MB of the website's 2048 MB is left/);
 });
 

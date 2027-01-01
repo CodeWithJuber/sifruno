@@ -13,6 +13,7 @@ import { countListed, linesLeft, listProblem, madeText, mailboxesCount, maxListB
 import type { ListProblem } from "@/lib/several-mailboxes";
 import { address, checkSize, createMailbox, givenMb, mayHaveChanged, sizeFields, startingMb } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
+import { useShell } from "@/shell/context";
 import { usePlanMost } from "@/websites/plan-tools";
 import { useProblemFrom } from "@/websites/state";
 import { SizeField, sizeOf } from "./parts";
@@ -27,6 +28,7 @@ const shownProblems = 8;
 
 export function SeveralMailboxesDialog({ email, onMade, onFailed, onClose }: { email: WebsiteEmail; onMade: (next: WebsiteEmail) => void; onFailed: () => void; onClose: () => void }) {
   const ids = useId();
+  const { viewer } = useShell();
   const most = usePlanMost("max_mailboxes");
   const problemOf = useProblemFrom();
   const [text, setText] = useState("");
@@ -62,7 +64,7 @@ export function SeveralMailboxesDialog({ email, onMade, onFailed, onClose }: { e
     const each = checkSize(size.value, size.unit);
     setSizeError("problem" in each ? each.problem : undefined);
     const list = "problem" in each ? undefined : readMailboxList(text, email, each.mb);
-    const whole = !list || list.problems.length ? undefined : list.mailboxes.length === 0 ? "Enter at least one name." : listProblem(list.mailboxes, email, sizeOf, most);
+    const whole = !list || list.problems.length ? undefined : list.mailboxes.length === 0 ? "Enter at least one name." : listProblem(list.mailboxes, email, sizeOf, most, viewer.restricted);
     setWrong({ whole, lines: list?.problems ?? [] });
     if (!list || whole || list.problems.length) return;
     stop.current = false;

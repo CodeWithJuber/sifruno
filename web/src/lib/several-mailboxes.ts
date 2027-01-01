@@ -64,9 +64,15 @@ export function readMailboxList(text: string, email: Pick<WebsiteEmail, "domain"
   return { mailboxes, problems };
 }
 
+// How many changes to a website's email a customer may make in ten minutes
+// (dnsChangeCount and dnsChangeWindow in internal/api/website_dns.go).
+export const customerChanges = 30;
+
 // What the whole list runs into, before anything is made. most is how many
-// mailboxes the website's plan allows its customers, when that holds here.
-export function listProblem(list: readonly Pick<ListedMailbox, "mb">[], email: Pick<WebsiteEmail, "mailboxes" | "allowance_mb">, sizeOf: (mb: number) => string, most?: number): string | undefined {
+// mailboxes the website's plan allows its customers, when that holds here;
+// customer: the server holds the viewer to customerChanges.
+export function listProblem(list: readonly Pick<ListedMailbox, "mb">[], email: Pick<WebsiteEmail, "mailboxes" | "allowance_mb">, sizeOf: (mb: number) => string, most?: number, customer = false): string | undefined {
+  if (customer && list.length > customerChanges) return `The list has ${list.length} mailboxes, and ${customerChanges} changes to a website's email can be made in 10 minutes. Make the first ${customerChanges} now and the others after 10 minutes.`;
   const has = email.mailboxes.length, limit = Math.min(maxMailboxes, most ?? maxMailboxes), room = Math.max(0, limit - has);
   if (list.length > room) return `The list has ${list.length} mailboxes, and ${room === 0 ? "no more fit" : `${room} more fit${room === 1 ? "s" : ""}`}: this website has ${has} of the ${limit} it may have. Take some lines out.`;
   const wanted = list.reduce((sum, m) => sum + m.mb, 0), left = Math.max(0, email.allowance_mb - givenMb(email.mailboxes));

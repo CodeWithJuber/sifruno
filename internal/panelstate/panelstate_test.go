@@ -152,6 +152,7 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		"whmapi-sessions.json":                          "open sign-ins",
 		"phpmyadmin/logins.json":                        "temporary database users",
 		"resource-use/0123456789abcdef0123456789abcdef": "CPU and memory history",
+		"usage-days/0123456789abcdef0123456789abcdef":   "disk use and traffic by day",
 		"packages.json.tmp":                             "half a file",
 		"packages.json.lock":                            "",
 		"wizard/.jobs.json.tmp-12":                      "half a file",
@@ -225,7 +226,7 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		}
 	}
 	for _, name := range names {
-		if strings.Contains(name, "sessions.json") || strings.Contains(name, "phpmyadmin") || strings.Contains(name, "resource-use") || strings.Contains(name, ".tmp") || strings.HasSuffix(name, ".lock") || strings.Contains(name, hostaccounts.PanelCopyName) || name == "link" {
+		if strings.Contains(name, "sessions.json") || strings.Contains(name, "phpmyadmin") || strings.Contains(name, "resource-use") || strings.Contains(name, "usage-days") || strings.Contains(name, ".tmp") || strings.HasSuffix(name, ".lock") || strings.Contains(name, hostaccounts.PanelCopyName) || name == "link" {
 			t.Errorf("%s is in the copy", name)
 		}
 	}

@@ -40,6 +40,7 @@ import (
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
+	"sifruno/internal/usagedays"
 	"sifruno/internal/version"
 	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
@@ -163,6 +164,9 @@ type Options struct {
 	// ResourceUse keeps each account's CPU and memory use (resource_use.go).
 	// Nil answers 503 on its route.
 	ResourceUse *siteuse.Monitor
+	// UsageHistory keeps each website's disk use and traffic by day and by
+	// month (usage_history.go). The page says so when it is nil.
+	UsageHistory *usagedays.Recorder
 	// GitAuto deploys new commits by itself for the websites that ask for it
 	// (website_git.go). Nil: it cannot be turned on.
 	GitAuto *gitauto.Runner
@@ -233,6 +237,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerSiteExport(mux, api, o)
 	registerSiteTools(api, o)
 	registerResourceUse(api, o)
+	registerUsageHistory(api, o)
 	registerSFTPKeys(api, o)
 	registerWebsiteFiles(mux, api, o)
 	registerWebsiteGit(api, o)

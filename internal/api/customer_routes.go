@@ -268,6 +268,7 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/sites/{account_id}/logs/{kind}":       ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/usage":             ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/resource-use":      ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/usage-history":     ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/backups":           ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/backups":          adminOnly,
 	// A customer's restore backs the website up as it is first, and waits

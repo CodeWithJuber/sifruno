@@ -89,6 +89,7 @@
   "GET /api/v1/websites/sites/{account_id}/sftp-keys": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/output": "adminOnly",
   "GET /api/v1/websites/sites/{account_id}/usage": "ownWebsite",
+  "GET /api/v1/websites/sites/{account_id}/usage-history": "ownWebsite",
   "GET /api/v1/websites/sites/{account_id}/wordpress-updates": "adminOnly",
   "GET /api/v1/websites/terminals": "adminOnly",
   "GET /openapi-3.0.json": "adminOnly",

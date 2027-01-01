@@ -33,6 +33,7 @@ var planTools = map[string]string{
 	"GET /api/v1/websites/sites/{account_id}/container/log":  "",
 	"GET /api/v1/websites/sites/{account_id}/usage":          "",
 	"GET /api/v1/websites/sites/{account_id}/resource-use":   "",
+	"GET /api/v1/websites/sites/{account_id}/usage-history":  "",
 	"GET /api/v1/websites/sites/{account_id}/backups":        "",
 	"POST /api/v1/websites/sites/{account_id}/domain-add":    plans.ToolDomains,
 	"POST /api/v1/websites/sites/{account_id}/domain-remove": plans.ToolDomains,

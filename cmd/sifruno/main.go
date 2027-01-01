@@ -59,6 +59,7 @@ import (
 	"sifruno/internal/tlshost"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
+	"sifruno/internal/usagedays"
 	"sifruno/internal/version"
 	"sifruno/internal/whmapi"
 	"sifruno/internal/whmsource"
@@ -687,6 +688,16 @@ func run() error {
 			fmt.Fprintln(os.Stderr, "CPU and memory record: the history cannot be kept, so only current use is shown:", recordErr)
 		}
 	}
+	// Each website's disk use and traffic by day and by month. As with the
+	// record above, the panel runs without it.
+	var usageHistory *usagedays.Recorder
+	if *accountsSocket != "" {
+		var recordErr error
+		usageHistory, recordErr = usagedays.Open(usagedays.Config{Dir: filepath.Join(dir, "usage-days"), Usage: hostaccounts.NewClient(*accountsSocket).(hostaccounts.SiteToolsService), Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
+		if recordErr != nil {
+			fmt.Fprintln(os.Stderr, "disk and traffic record: off, a website's page shows only current use:", recordErr)
+		}
+	}
 	// Websites that deploy new commits from Git by themselves. A list that
 	// cannot be read leaves them to the page's button, never the panel off.
 	var gitDeploys *gitauto.Runner
@@ -704,7 +715,7 @@ func run() error {
 			return err
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, CustomerNotice: customerNotice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, CustomerNotice: customerNotice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -784,6 +795,10 @@ func run() error {
 		autoDone := make(chan struct{})
 		go func() { defer close(autoDone); aiHelpAuto.Run(ctx) }()
 		defer func() { stop(); <-autoDone }()
+	}
+	if usageHistory != nil {
+		// Each reading is written down at once, so nothing waits for its end.
+		go usageHistory.Run(ctx)
 	}
 	if resourceUse != nil {
 		useDone := make(chan struct{})

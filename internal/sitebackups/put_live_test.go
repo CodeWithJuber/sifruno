@@ -32,6 +32,8 @@ type liveBroker struct {
 	kept     bool
 	stateErr error
 	open     bool
+	// tells, when set, is the state whatever the website is.
+	tells *hostaccounts.WordPressLiveState
 	// stop, when set, is closed as the filling starts, which then hangs.
 	stop    chan struct{}
 	release chan struct{}
@@ -84,11 +86,23 @@ func (b *liveBroker) UndoWordPressLive(_ context.Context, id string, in hostacco
 	return b.undone, nil
 }
 
+func (b *liveBroker) RestoreAccount(ctx context.Context, id string, in hostaccounts.RestoreInput, actor string) (hostaccounts.RestoreResult, error) {
+	b.mu.Lock()
+	if in.Files && b.website == "half" {
+		b.website = "live as it was"
+	}
+	b.mu.Unlock()
+	return b.fakeBroker.RestoreAccount(ctx, id, in, actor)
+}
+
 func (b *liveBroker) WordPressLiveState(_ context.Context, id string, in hostaccounts.WordPressLiveStateInput, _ string) (hostaccounts.WordPressLiveState, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.stateErr != nil {
 		return hostaccounts.WordPressLiveState{}, b.stateErr
+	}
+	if b.tells != nil {
+		return *b.tells, nil
 	}
 	result := &hostaccounts.WordPressLiveResult{Version: "6.9", Rules: true}
 	switch b.website {
@@ -245,8 +259,8 @@ func TestPutLiveOverAWebsiteThatWasDown(t *testing.T) {
 // When going back fails too, the page says so and names the backup, no other
 // copy starts, and restoring a backup ends it.
 func TestPutLiveCannotGoBack(t *testing.T) {
-	full := &hostaccounts.BackupError{Step: "restore", Detail: "disk full"}
-	b := &liveBroker{fakeBroker: &fakeBroker{configured: true}, putErr: &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyFiles}, undoErrs: []error{full, full, full, full}}
+	full := &hostaccounts.BackupError{Step: "space", Detail: "disk full"}
+	b := &liveBroker{fakeBroker: &fakeBroker{configured: true}, putErr: &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyFiles}, undoErrs: slices.Repeat([]error{full}, 9)}
 	home, _ := homes(200)
 	m, live, from := liveManager(t, b, home)
 	if _, err := m.PutLive(live, from, "admin"); err != nil {
@@ -254,13 +268,13 @@ func TestPutLiveCannotGoBack(t *testing.T) {
 	}
 	m.Wait()
 	r := m.Live(live.ID).Last
-	if r == nil || r.Website != LiveClosed || r.Snapshot != snapE || !strings.Contains(r.Message, "could not be put back") || !strings.Contains(r.Message, snapE[:8]) || !strings.Contains(r.Next, "Files and database") || !strings.Contains(r.Detail, "disk full") || len(b.undoIn) != liveUndoSame {
+	if r == nil || r.Website != LiveClosed || r.Snapshot != snapE || !strings.Contains(r.Message, "could not be put back") || !strings.Contains(r.Next, snapE[:8]) || !strings.Contains(r.Next, "Files and database") || !strings.Contains(r.Detail, "disk full") || len(b.undoIn) != liveUndoSame {
 		t.Fatalf("%d tries: %+v", len(b.undoIn), r)
 	}
 	if _, err := m.PutLive(live, from, "admin"); !errors.Is(err, ErrStillClosed) {
 		t.Fatalf("another one: %v", err)
 	}
-	// A panel that starts again knows it, and does not try by itself.
+	// A panel that starts again knows it, and leaves it to LiveDue.
 	again := openLive(t, m.path, b, home)
 	again.ResumeLive()
 	again.Wait()
@@ -458,7 +472,7 @@ func TestPutLiveSaysWhatIsLost(t *testing.T) {
 
 // A website that could not be put back is called closed only when it is.
 func TestPutLiveCallsAnOpenWebsiteOpen(t *testing.T) {
-	full := &hostaccounts.BackupError{Step: "restore", Detail: "disk full"}
+	full := &hostaccounts.BackupError{Step: "space", Detail: "disk full"}
 	for name, tc := range map[string]struct {
 		set     func(*liveBroker)
 		website string
@@ -466,11 +480,11 @@ func TestPutLiveCallsAnOpenWebsiteOpen(t *testing.T) {
 		not     string
 	}{
 		"nothing was replaced": {func(b *liveBroker) { b.putNothing = true }, LiveUnchanged, "visitors can open it", "being updated"},
-		"it is half another":   {func(b *liveBroker) { b.open = true }, LivePut, "It is open", "being updated"},
-		"it is closed":         {func(b *liveBroker) {}, LiveClosed, "visitors still read that it is being updated", "It is open"},
+		"it is half another":   {func(b *liveBroker) { b.open = true }, LivePut, "is open, but has files of", "being updated"},
+		"it is closed":         {func(b *liveBroker) {}, LiveClosed, "visitors still read that it is being updated", "is open"},
 		"nobody knows":         {func(b *liveBroker) { b.stateErr = hostaccounts.ErrUnavailable }, LiveClosed, "does not say whether visitors can open it", "still read"},
 	} {
-		b := &liveBroker{fakeBroker: &fakeBroker{configured: true}, putErr: &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyClose, Live: true}, undoErrs: []error{full, full, full}}
+		b := &liveBroker{fakeBroker: &fakeBroker{configured: true}, putErr: &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyClose, Live: true}, undoErrs: slices.Repeat([]error{full}, 9)}
 		tc.set(b)
 		home, _ := homes(200)
 		m, live, from := liveManager(t, b, home)
@@ -478,7 +492,7 @@ func TestPutLiveCallsAnOpenWebsiteOpen(t *testing.T) {
 		if r.Status != "failed" || r.Website != tc.website || !strings.Contains(r.Message, tc.says) || strings.Contains(r.Message, tc.not) || r.Next == "" || !strings.Contains(r.Detail, "disk full") {
 			t.Errorf("%s: %+v", name, r)
 		}
-		if (m.st.Sites[live.ID].Live != nil) != (tc.website == LiveClosed) {
+		if (m.st.Sites[live.ID].Live != nil) != (tc.website != LiveUnchanged) || r.PutBack != (tc.website != LiveUnchanged) {
 			t.Errorf("%s: whether another copy may start: %+v", name, m.st.Sites[live.ID].Live)
 		}
 	}

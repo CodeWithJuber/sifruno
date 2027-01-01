@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | try-again | git-deploy | terminal | container | folder-guard | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -404,6 +404,19 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 VM, which this proof does. A program of the website's own that
                 holds the app with ptrace stops neither a suspend nor a
                 delete, and nothing is left of it. The VM needs the internet.
+  folder-guard  Protected folders and blocked addresses, on customer-login's
+                panel and broker. In a browser an admin protects a folder of a
+                PHP website, adds a user, changes a password, removes a user
+                and blocks addresses, each way after refusals. Two visitors
+                with addresses of their own ask with curl: 401 without the
+                password and 200 with it for a text file, PHP pages and a page
+                that was in the page cache before, in 32 spellings of the
+                path, and 403 from a blocked address; the path for
+                certificates stays open to both. It holds over a restart of
+                the web server, without the panel and its helper, after their
+                start and after a suspension. Passwords are looked for on the
+                whole server. A plan without the tool takes it from the
+                customer, not the protection from the website.
   installer-sshd
                 The installer's sshd pre-checks: on copies of the VM's sshd
                 configuration, someone must still be able to sign in with a
@@ -1963,7 +1976,7 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  customer-login | customer-people | customer-resellers | reseller-websites | several-websites | website-use | try-again | git-deploy | terminal | container)
+  customer-login | customer-people | customer-resellers | reseller-websites | several-websites | website-use | try-again | git-deploy | terminal | container | folder-guard)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
@@ -2018,12 +2031,12 @@ GUEST
       build "$stage/sifruno-files" ./cmd/sifruno-files
       "$HERE/vm.sh" put "$stage/sifruno-files" /opt/sifruno-proof/sifruno-files
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
-    elif [ "$proof" = terminal ]; then
-      script="terminal.guest.sh"
+    elif [ "$proof" = terminal ] || [ "$proof" = folder-guard ]; then
+      script="$proof.guest.sh"
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
     fi
     "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh /opt/sifruno-proof/$script; restorecon -R /opt/sifruno-proof"
-    if [ "$proof" = terminal ]; then finish="/opt/sifruno-proof/$script finish"; fi
+    if [ "$proof" = terminal ] || [ "$proof" = folder-guard ]; then finish="/opt/sifruno-proof/$script finish"; fi
     cat > "$stage/guest" <<GUEST
 #!/usr/bin/env bash
 # restart: the panel as customer-login.guest.sh started it.
@@ -2052,6 +2065,7 @@ case "\$1" in
   broker-runs) exec "$HERE/vm.sh" ssh 'if pgrep -x hostbroker >/dev/null || pgrep -x sifruno >/dev/null; then echo yes; else echo no; fi' ;;
   panel) exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh again $guest $port $tls_port $broker_option" ;;
   secret) set -- secret "\$2" "$guest" ;;
+  passwords) set -- passwords "$guest" ;;
 esac
 exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/$script\$(printf ' %q' "\$@")"
 GUEST

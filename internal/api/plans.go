@@ -182,7 +182,7 @@ func plansError(o Options, err error, saving bool) error {
 	case errors.Is(err, plans.ErrFull):
 		return huma.Error409Conflict(plansFull)
 	case errors.Is(err, plans.ErrUnreadable):
-		message := "The plans could not be read: the file that keeps them is damaged. Nothing was changed, and every website runs as before. Until this is put right, a customer whose website is on a plan cannot use its files, email or other tools, because the panel cannot tell which the plan has. Move the file named under Technical details out of the way, then make the plans again."
+		message := "The plans could not be read: the file that keeps them is damaged. Nothing was changed, and every website runs as before. Until this is put right, a customer whose website is on a plan cannot use its files, email or other tools, because the panel cannot tell which the plan has. Move the file named under Technical details out of the way, then make the plans again: until then every customer has every tool."
 		return huma.Error503ServiceUnavailable(message, errors.New(o.Plans.Path()+": "+err.Error()))
 	case saving:
 		return huma.Error503ServiceUnavailable(plansUnwritable, errors.New("plans: "+err.Error()))

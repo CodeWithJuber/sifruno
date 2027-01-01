@@ -19,10 +19,17 @@ export type Next = "" | "again" | "refused";
 export interface EmailDelivery extends TestResult { address: string; next: Next }
 export interface AlertEmail { enabled: boolean; recipients: string[]; deliveries: EmailDelivery[]; account_set: boolean; revision: number }
 
+// Emails to customers whose website runs out of disk space. checked: false
+// until the first check after the panel started, when websites and reachable
+// say nothing. sent: the last email about one website to one address each.
+export interface CustomerEmail extends TestResult { domain: string; address: string; full: boolean; again: boolean }
+export interface CustomerEmails { enabled: boolean; account_set: boolean; percent: number; checked: boolean; websites: number; reachable: number; sent: CustomerEmail[]; revision: number }
+
 export const accountURL = "/api/v1/outgoing-email";
 export const testURL = "/api/v1/outgoing-email/test";
 export const setupLinkEmailURL = "/api/v1/outgoing-email/setup-link";
 export const alertEmailURL = "/api/v1/alerts/email";
+export const customerEmailsURL = "/api/v1/alerts/customers";
 export const readAccountRoute = "GET /api/v1/outgoing-email";
 
 export const maxRecipients = 5;
@@ -105,6 +112,38 @@ export function recipientsState(state: Pick<AlertEmail, "enabled" | "recipients"
   if (!state.enabled || !first) return "Off";
   if (!accountSet) return "Off: no email account is set up yet.";
   return `On, to ${first}${more.length ? ` and ${more.length} more` : ""}`;
+}
+
+// How the emails to customers are set now.
+export function customersState(state: Pick<CustomerEmails, "enabled">, accountSet: boolean): string {
+  if (!state.enabled) return "Off";
+  return accountSet ? "On" : "On, but nothing is sent: no email account is set up yet.";
+}
+
+// Whom the emails reach now. on: they are turned on already.
+export function customersNow(state: Pick<CustomerEmails, "checked" | "websites" | "reachable" | "percent" | "sent">, on: boolean): string {
+  if (!state.checked) return "The panel has not looked at the websites' disk space yet. It looks every 5 minutes.";
+  const one = state.websites === 1, missing = state.websites - state.reachable;
+  if (state.websites === 0) return `No website has used ${state.percent}% of its disk space now.`;
+  const full = `${state.websites} ${one ? "website has" : "websites have"} used ${state.percent}% or more of ${one ? "its" : "their"} disk space now.`;
+  if (state.reachable <= 0) return `${full} ${one ? "It has" : "They have"} no customer with an email address, so nobody is told.`;
+  const without = missing > 0 ? `${missing} of them ${missing === 1 ? "has" : "have"} no customer with an email address.` : "";
+  if (on) return without ? `${full} ${without}` : full;
+  const who = one ? "Its customer is" : missing > 0 ? `The ${state.reachable === 1 ? "customer" : "customers"} of ${state.reachable} of them ${state.reachable === 1 ? "is" : "are"}` : "Their customers are";
+  return `${full} ${who} emailed as soon as you turn this on${state.sent.length > 0 ? ", unless they were told before" : ""}.${without ? ` ${without}` : ""}`;
+}
+
+// The last emails to customers, in words. What was not sent needs a look, so
+// it comes first; the rest is for who wants to know.
+export function customerEntries(list: readonly CustomerEmail[], when: (at: string) => string): { failed: DeliveryEntry[]; sent: string[] } {
+  const failed: DeliveryEntry[] = [], sent: string[] = [];
+  for (const e of list) {
+    const what = `${e.domain} ${e.full ? "is full" : "is almost full"}: to ${e.address}, ${when(e.at)}`;
+    if (e.delivered) sent.push(`${what}.`);
+    else failed.push({ delivered: false, headline: `${what}: ${e.unknown ? "it is not known whether it arrived" : "not sent"}.`, reason: e.reason, technical: e.technical,
+      next: e.again ? "The panel tries again by itself, less often each time, up to once an hour." : e.unknown ? "The panel does not send it again." : "" });
+  }
+  return { failed, sent };
 }
 
 // What a test came to, in one line; its reason follows.
@@ -213,6 +252,23 @@ export function parseAlertEmail(v: unknown): AlertEmail | undefined {
   return { enabled: v.enabled, recipients: v.recipients as string[], deliveries, account_set: v.account_set, revision: v.revision as number };
 }
 
+function parseCustomerEmail(v: unknown): CustomerEmail | undefined {
+  if (!object(v)) return undefined;
+  const { domain, address, full, again, ...rest } = v;
+  const result = parseTest(rest);
+  if (!result || !text(domain, 253) || !text(address, 254) || typeof full !== "boolean" || typeof again !== "boolean") return undefined;
+  return { domain, address, full, again, ...result };
+}
+
+export function parseCustomerEmails(v: unknown): CustomerEmails | undefined {
+  if (!object(v) || !keysWithin(v, ["enabled", "account_set", "percent", "checked", "websites", "reachable", "sent", "revision"])) return undefined;
+  if (typeof v.enabled !== "boolean" || typeof v.account_set !== "boolean" || typeof v.checked !== "boolean" || !count(v.percent) || !count(v.websites) || !count(v.reachable) || !count(v.revision)) return undefined;
+  if (!Array.isArray(v.sent) || v.sent.length > 100) return undefined;
+  const sent = v.sent.map(parseCustomerEmail);
+  if (!sent.every((e) => e !== undefined)) return undefined;
+  return { enabled: v.enabled, account_set: v.account_set, percent: v.percent as number, checked: v.checked, websites: v.websites as number, reachable: v.reachable as number, sent, revision: v.revision as number };
+}
+
 // ---- Errors and requests --------------------------------------------------------
 
 export const whatFailed = {
@@ -222,6 +278,7 @@ export const whatFailed = {
   test: "The test email was not sent",
   link: "The setup link was not emailed",
   recipients: "Who gets alerts was not saved",
+  customers: "The emails to customers were not changed",
 } as const;
 export type Operation = keyof typeof whatFailed;
 
@@ -232,6 +289,7 @@ const unconfirmed: Record<Operation, string> = {
   test: "It is not known whether the test email was sent",
   link: "It is not known whether the setup link was emailed",
   recipients: "The panel could not confirm that the addresses were saved",
+  customers: "The panel could not confirm whether the emails to customers were changed",
 };
 
 // message is what happened; why and next are shown under it; technical goes
@@ -329,3 +387,5 @@ export const sendTest = (to: string, csrf: string) => request("test", parseTest,
 export const emailSetupLink = (username: string, token: string, to: string, csrf: string) => request("link", parseTest, { url: setupLinkEmailURL, body: { username, token, to: to.trim() }, csrf });
 export const saveAlertEmail = (enabled: boolean, recipients: readonly string[], revision: number, csrf: string) =>
   request("recipients", parseAlertEmail, { url: alertEmailURL, body: { enabled, recipients: recipients.map((address) => ({ address })), expected_revision: revision }, csrf });
+export const getCustomerEmails = (options: { signal?: AbortSignal } = {}) => request("read", parseCustomerEmails, { url: customerEmailsURL, signal: options.signal });
+export const saveCustomerEmails = (enabled: boolean, revision: number, csrf: string) => request("customers", parseCustomerEmails, { url: customerEmailsURL, body: { enabled, expected_revision: revision }, csrf });

@@ -350,6 +350,20 @@ type Usage interface {
 type WebsiteDiskCheck struct {
 	Websites Websites
 	Usage    Usage
+	// Seen, when set, is given every website that is near or full each time
+	// the check ran, none included: the email to its customer goes by it
+	// (internal/spacemail). It must not block. A run that failed says
+	// nothing.
+	Seen func([]WebsiteSpace)
+}
+
+// WebsiteSpace is a website that is near its disk limit or has reached it.
+type WebsiteSpace struct {
+	ID, Domain string
+	// Used and Limit are in words, such as 4.2 GB. Percent is at most 100.
+	Used, Limit string
+	Percent     int
+	Full        bool
 }
 
 func (WebsiteDiskCheck) Kind() string { return KindWebsiteDisk }
@@ -371,7 +385,11 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 			live = append(live, w)
 		}
 	}
+	var near []WebsiteSpace
 	if len(live) == 0 {
+		if c.Seen != nil {
+			c.Seen(near)
+		}
 		return nil, nil
 	}
 	items, err := c.Usage.UsageAll(ctx)
@@ -395,21 +413,25 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 			continue
 		}
 		used, limit := size(uint64(u.DiskUsedKiB)<<10), size(uint64(u.DiskLimitKiB)<<10)
+		// The percent the website's own page and Home show for it
+		// (diskUse in web/src/lib/site-tools-api.ts: rounded, at most
+		// 100), so the two never disagree about one website.
+		percent := min(100, int(math.Round(float64(u.DiskUsedKiB)/float64(u.DiskLimitKiB)*100)))
+		near = append(near, WebsiteSpace{ID: w.ID, Domain: w.Domain, Used: used, Limit: limit, Percent: percent, Full: full})
 		f := Finding{Kind: KindWebsiteDisk, Website: w.ID}
 		if full {
 			f.Key = KindWebsiteDisk + ":" + w.ID + ":full"
 			f.Title = w.Domain + " has used all of its disk space"
 			f.Detail = fmt.Sprintf("It uses %s of its %s disk limit, so it cannot take uploads, and new files fail to save.", used, limit) + websiteDiskNext
 		} else {
-			// The percent the website's own page and Home show for it
-			// (diskUse in web/src/lib/site-tools-api.ts: rounded, at most
-			// 100), so the two never disagree about one website.
-			percent := min(100, int(math.Round(float64(u.DiskUsedKiB)/float64(u.DiskLimitKiB)*100)))
 			f.Key = KindWebsiteDisk + ":" + w.ID + ":near"
 			f.Title = fmt.Sprintf("%s has used %d%% of its disk space", w.Domain, percent)
 			f.Detail = fmt.Sprintf("It uses %s of its %s disk limit. When it is full, it cannot take uploads, and new files fail to save.", used, limit) + websiteDiskNext
 		}
 		out = append(out, f)
+	}
+	if c.Seen != nil {
+		c.Seen(near)
 	}
 	return out, nil
 }

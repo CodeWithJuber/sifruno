@@ -695,7 +695,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 
 | What | How it comes back |
 |---|---|
-| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs, automatic Git deploys and app in a container | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page. An app in a container is not in it: its files come back in `app-data`, and you enter its image, port, command and variables again |
@@ -728,7 +728,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact customer-notice php-limits terminals alerts outmail ai-help ai-help-automatic servers plans activity packages.json; do
+   for name in operator host-contact customer-notice php-limits terminals alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

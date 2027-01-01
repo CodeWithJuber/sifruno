@@ -137,3 +137,55 @@ test("an address is sent to in plain letters", () => {
   assert.equal(om.plainAddress("j\u00fcrgen@example.com"), undefined);
   for (const domain of ["\u00fc b.example", "\u00fc/c.example", "\u00fc:25", "\u00fc?x.example", "\u00fc#.example", "\u00fc%2ex"]) assert.equal(om.plainAddress(`name@${domain}`), undefined, domain);
 });
+
+const customers = (over = {}) => ({ enabled: false, account_set: true, percent: 80, checked: true, websites: 0, reachable: 0, sent: [], revision: 0, ...over });
+const told = (over = {}) => ({ at: "2026-01-01T00:00:00Z", domain: "shop.example.test", address: "a@example.test", full: false, delivered: true, unknown: false, again: false, reason: "Sent.", technical: "", ...over });
+
+test("the emails to customers are read strictly", () => {
+  const whole = customers({ enabled: true, websites: 2, reachable: 1, sent: [told(), told({ full: true, delivered: false, again: true, reason: "Not sent.", technical: "421 later" })], revision: 3 });
+  assert.deepEqual(om.parseCustomerEmails(whole), whole);
+  assert.deepEqual(om.parseCustomerEmails({ ...whole, $schema: "x" }), whole);
+  for (const bad of [null, [], customers({ enabled: "yes" }), customers({ websites: -1 }), customers({ sent: null }), customers({ password: "x" }), customers({ checked: undefined }),
+    customers({ sent: [told({ full: 1 })] }), customers({ sent: [told({ domain: "x".repeat(300) })] }), customers({ sent: [told({ username: "x" })] }), customers({ sent: Array.from({ length: 101 }, () => told()) })]) {
+    assert.equal(om.parseCustomerEmails(bad), undefined, JSON.stringify(bad)?.slice(0, 120));
+  }
+});
+
+test("how the emails to customers are set, and whom they reach", () => {
+  assert.equal(om.customersState({ enabled: false }, true), "Off");
+  assert.equal(om.customersState({ enabled: true }, true), "On");
+  assert.match(om.customersState({ enabled: true }, false), /nothing is sent: no email account/);
+  const now = (over, on = false) => om.customersNow(customers(over), on);
+  assert.match(now({ checked: false, websites: 3 }), /has not looked .* yet/);
+  assert.equal(now({}), "No website has used 80% of its disk space now.");
+  assert.equal(now({ websites: 1, reachable: 1 }), "1 website has used 80% or more of its disk space now. Its customer is emailed as soon as you turn this on.");
+  assert.equal(now({ websites: 1 }), "1 website has used 80% or more of its disk space now. It has no customer with an email address, so nobody is told.");
+  assert.equal(now({ websites: 3 }, true), "3 websites have used 80% or more of their disk space now. They have no customer with an email address, so nobody is told.");
+  assert.equal(now({ websites: 3, reachable: 3, sent: [told()] }), "3 websites have used 80% or more of their disk space now. Their customers are emailed as soon as you turn this on, unless they were told before.");
+  assert.equal(now({ websites: 3, reachable: 2 }), "3 websites have used 80% or more of their disk space now. The customers of 2 of them are emailed as soon as you turn this on. 1 of them has no customer with an email address.");
+  assert.equal(now({ websites: 3, reachable: 1 }), "3 websites have used 80% or more of their disk space now. The customer of 1 of them is emailed as soon as you turn this on. 2 of them have no customer with an email address.");
+  assert.equal(now({ websites: 3, reachable: 3 }, true), "3 websites have used 80% or more of their disk space now.");
+  assert.equal(now({ websites: 3, reachable: 2 }, true), "3 websites have used 80% or more of their disk space now. 1 of them has no customer with an email address.");
+});
+
+test("what the last emails to customers came to: what was not sent is told apart", () => {
+  const when = () => "today";
+  const { failed, sent } = om.customerEntries([
+    told(), told({ domain: "blog.example.test", full: true }),
+    told({ delivered: false, again: true, reason: "Not sent: no answer." }), told({ delivered: false, unknown: true, reason: "No answer after it." }), told({ delivered: false, reason: "Refused." }),
+  ], when);
+  assert.deepEqual(sent, ["shop.example.test is almost full: to a@example.test, today.", "blog.example.test is full: to a@example.test, today."]);
+  assert.deepEqual(failed.map((e) => e.headline), ["shop.example.test is almost full: to a@example.test, today: not sent.", "shop.example.test is almost full: to a@example.test, today: it is not known whether it arrived.", "shop.example.test is almost full: to a@example.test, today: not sent."]);
+  assert.match(failed[0].next, /tries again/); assert.match(failed[1].next, /does not send it again/); assert.equal(failed[2].next, "");
+});
+
+test("turning the emails to customers on names the revision, and a lost answer is not claimed either way", async () => {
+  await withFetch(async (url, init) => {
+    assert.equal(url, "/api/v1/alerts/customers"); assert.equal(init.method, "POST"); assert.equal(init.headers["X-CSRF-Token"], csrf);
+    assert.deepEqual(JSON.parse(init.body), { enabled: true, expected_revision: 4 });
+    return json(customers({ enabled: true, revision: 5 }));
+  }, async () => assert.equal((await om.saveCustomerEmails(true, 4, csrf)).revision, 5));
+  await withFetch(async () => { throw new TypeError("network"); }, () => assert.rejects(om.saveCustomerEmails(false, 5, csrf), (e) => /could not confirm whether/.test(e.message) && /Reload the page/.test(e.next)));
+  await withFetch(async () => json({ detail: "x" }, 409), () => assert.rejects(om.saveCustomerEmails(false, 5, csrf), (e) => e.stale && e.message === "The emails to customers were not changed"));
+  await withFetch(async (url, init) => { assert.equal(url, "/api/v1/alerts/customers"); assert.equal(init.method, "GET"); return json(customers()); }, async () => assert.equal((await om.getCustomerEmails()).enabled, false));
+});

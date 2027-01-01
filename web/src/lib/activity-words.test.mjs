@@ -42,7 +42,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 223);
+  assert.equal(Object.keys(aw.sentences).length, 226);
   const note = entry({ operation: "set-website-note", route: "/api/v1/websites/sites/{account_id}/note" });
   assert.equal(aw.what(note), "Changed the admin's note of a website");
   assert.deepEqual(aw.targets(note, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);

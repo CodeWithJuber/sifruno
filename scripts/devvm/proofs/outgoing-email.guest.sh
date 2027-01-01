@@ -3,6 +3,7 @@
 #   outgoing-email.guest.sh start DIR PORT    make the website and mailboxes, start the panel
 #   outgoing-email.guest.sh restart DIR PORT  restart the panel
 #   outgoing-email.guest.sh link DIR          print the setup link that arrived
+#   outgoing-email.guest.sh fill DIR MIB      write MIB into the customer's website, or up to its limit
 #   outgoing-email.guest.sh check DIR         check what arrived and what was kept
 #   outgoing-email.guest.sh finish DIR        put the server back, remove DIR
 # Run proof.sh email first: it installs Stalwart for mail.proof.test. The
@@ -58,7 +59,7 @@ start_panel() { # start_panel DIR PORT
 }
 
 dir="${2:-}"
-[ -n "$dir" ] || { echo "usage: outgoing-email.guest.sh start|restart DIR PORT | link|check|finish DIR" >&2; exit 2; }
+[ -n "$dir" ] || { echo "usage: outgoing-email.guest.sh start|restart DIR PORT | fill DIR MIB | link|check|finish DIR" >&2; exit 2; }
 case "${1:-}" in
   start)
     port="$3"
@@ -139,6 +140,17 @@ case "${1:-}" in
     done
     exit 1
     ;;
+  fill) # as the website's own user, so that its disk limit counts
+    read -r _ _ domain <"$dir/website"
+    made="$(drive list | python3 -c 'import json,sys
+for a in json.load(sys.stdin):
+    if a["domain"] == "made-" + sys.argv[1]: print(a["username"])' "$domain")"
+    [ -n "$made" ] || exit 1
+    file="$(mktemp -u "/home/$made/fill-XXXXXX")"
+    runuser -u "$made" -- head -c "$(($3 << 20))" /dev/zero 2>/dev/null | runuser -u "$made" -- sh -c "cat >'$file'" 2>/dev/null
+    sync "$file"
+    test -s "$file"
+    ;;
   check)
     read -r _ _ domain <"$dir/website"
     # "1 thing needs attention", "2 things need attention": a stopped broker
@@ -152,7 +164,11 @@ case "${1:-}" in
     done
     check "the test message is in the admin's mailbox" grep -qF 'Test email from Sifruno' <<<"$listed"
     check "and the alert" grep -qE "$alert" <<<"$listed"
-    for file in outmail/settings.json alerts/email.json; do
+    # Each of the two once: the panel looked at the full website twice.
+    for what in "has used [0-9]*% of its disk space" "has used all of its disk space"; do
+      check "one email to the customer: its website $what" test "$(grep -cE "made-$domain $what" <<<"$listed")" = 1
+    done
+    for file in outmail/settings.json alerts/email.json customer-mail/space.json; do
       check "$file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$dir/state/$file" 2>/dev/null)" = "sifpanel 600"
     done
     check "the mail password is in no log of the panel" bash -c "! grep -qFf '$dir/mail.password' '$dir/panel.log'"
@@ -201,7 +217,7 @@ for a in json.load(sys.stdin):
     exit "$fails"
     ;;
   *)
-    echo "usage: outgoing-email.guest.sh start|restart DIR PORT | link|check|finish DIR" >&2
+    echo "usage: outgoing-email.guest.sh start|restart DIR PORT | fill DIR MIB | link|check|finish DIR" >&2
     exit 2
     ;;
 esac

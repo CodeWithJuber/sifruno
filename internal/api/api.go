@@ -37,6 +37,7 @@ import (
 	"sifruno/internal/sites"
 	"sifruno/internal/siteterminal"
 	"sifruno/internal/siteuse"
+	"sifruno/internal/spacemail"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
@@ -139,6 +140,9 @@ type Options struct {
 	// Outmail sends email through the admin's account (outgoing_email.go).
 	// Nil answers 503 on its routes.
 	Outmail *outmail.Mailer
+	// SpaceMail writes to customers whose website runs out of disk space
+	// (space_mail.go). Nil answers 503 on its routes.
+	SpaceMail *spacemail.Sender
 	// AIHelp keeps the service that explains error logs (ai_help.go); off
 	// until an admin turns it on. Nil answers 503 on its routes.
 	// AIHelpClient makes the requests; nil is a client with no more limits
@@ -217,6 +221,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerCustomerNotice(api, o)
 	registerPlans(api, o)
 	registerAlerts(api, o)
+	registerSpaceMail(api, o)
 	registerOutgoingEmail(api, o)
 	registerAIHelp(api, o)
 	registerActivity(api, o)

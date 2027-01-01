@@ -242,6 +242,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "email-setup-link:not-sent": "Tried to email a setup link, which was not sent",
   "email-setup-link:unknown": "Emailed a setup link, which may not have arrived",
   "save-alert-emails": "Changed who is emailed alerts",
+  "save-customer-emails": "Changed the emails to customers about disk space",
+  "save-customer-emails:on": "Turned on emails to customers about disk space",
+  "save-customer-emails:off": "Turned off emails to customers about disk space",
   // AI help
   "save-ai-help": "Changed the AI help settings",
   "save-ai-help:on": "Turned AI help on",

@@ -71,6 +71,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A plan says which tools its websites' customers can use | Built, not yet run on the dev VM |
 | A notice from the admin that every customer reads in its panel, with an end | Built, not yet run on the dev VM |
 | Disk use and traffic of each website by day and by month | Built, not yet run on the dev VM |
+| An email to the customer whose website is almost full, off until the admin turns it on | Built, not yet run on the dev VM |
 
 ## Phase 3: tools for developers
 

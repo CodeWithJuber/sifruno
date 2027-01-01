@@ -297,7 +297,7 @@ function ProfileFields({ id, mine, profile, errors, onChange, onErrors, nameRef,
     </Field>
     <Field data-invalid={errors.email ? true : undefined}>
       <FieldLabel htmlFor={`${id}-email`}>Contact email (optional)</FieldLabel>
-      <FieldDescription id={`${id}-email-hint`} className="text-start">{mine ? "For your records. Your host can see it; your customer cannot." : "For your records. The panel writes to it only when you email a setup link."}</FieldDescription>
+      <FieldDescription id={`${id}-email-hint`} className="text-start">{mine ? "For your records. Your host can see it; your customer cannot." : "For your records. The panel writes to it when you email a setup link, and about disk space if you turn that on in Settings, Alerts."}</FieldDescription>
       {/* type="text": an email field would change an address with a non-Latin domain before it is saved. */}
       <Input id={`${id}-email`} name="email" type="text" inputMode="email" ref={emailRef} value={profile.email} autoComplete="off" autoCapitalize="none" spellCheck={false} translate="no"
         aria-invalid={errors.email ? true : undefined} aria-describedby={errors.email ? `${id}-email-hint ${id}-email-error` : `${id}-email-hint`}

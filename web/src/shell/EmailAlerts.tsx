@@ -15,13 +15,14 @@ import { when } from "@/lib/alerts-api";
 import { accountProblems, accountState, deliveryEntries, emailLine, getAccount, getAlertEmail, maxRecipients, OutmailError, passwordNeeded, readAccountRoute, recipientList, recipientsState, recipientsProblem, removeAccount, saveAccount, saveAlertEmail, securityChoices, sendTest, testHeadline, valuesOf, whatFailed, withSecurity } from "@/lib/outmail-api";
 import type { Account, AccountField, AccountValues, AlertEmail, Security, TestResult } from "@/lib/outmail-api";
 import { useShell } from "@/shell/context";
+import { CustomerEmails } from "@/shell/CustomerEmails";
 import { SavedLine, useRowForm } from "@/shell/SettingsNav";
 import { useChange, useRead } from "@/websites/state";
 
-// Settings, Alerts, by email: two rows, the account the panel sends through
-// (with a test message) and who gets alerts. The wording, the checks and the requests are
-// lib/outmail-api.ts; this file is layout. The password is only ever typed:
-// it is cleared once saved.
+// Settings, Alerts, by email: the account the panel sends through (with a
+// test message), who gets alerts, and customers (CustomerEmails.tsx). The
+// wording, the checks and the requests are lib/outmail-api.ts; this file is
+// layout. The password is only ever typed: it is cleared once saved.
 
 const textFields: readonly { key: keyof AccountValues; field: AccountField; label: string; hint: string; type?: string; autoComplete?: string; ltr?: boolean }[] = [
   { key: "server", field: "server", label: "Server name", hint: "From your mail service, such as smtp.example.com.", ltr: true },
@@ -36,7 +37,7 @@ type Form = "save" | "remove" | "test" | "recipients";
 
 const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />;
 
-export type EmailForm = "account" | "test" | "recipients";
+export type EmailForm = "account" | "test" | "recipients" | "customers";
 
 // onSaved tells Alerts to read again: its own lines say whether email is on.
 // open says which form of the section is open; onOpen opens one or closes
@@ -272,5 +273,6 @@ export function EmailAlerts({ onSaved, open, onOpen }: { onSaved: () => void; op
     </>}>
       {open !== "recipients" && <Button ref={recipientsFocus.button} type="button" variant="outline" onClick={() => { if (!listChanged) { change.reset(); setStale(false); } onOpen("recipients"); }} data-testid="change-alerts-recipients">{email.data.enabled || email.data.recipients.length > 0 ? "Change" : "Set up"}<span className="sr-only"> alerts by email</span></Button>}
     </SettingRow>}
+    <CustomerEmails accountSet={saved?.set} open={open === "customers"} onOpen={(on) => onOpen(on ? "customers" : undefined)} />
   </div>;
 }

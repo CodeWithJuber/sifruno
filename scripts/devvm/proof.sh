@@ -1120,7 +1120,8 @@ GUEST
       (cd "$REPO" && node scripts/devvm/proofs/outgoing-email.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" \
         mail.proof.test 587 starttls "$username" "$stage/mail.password" "$recipient" \
         "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh restart $guest $port")" \
-        "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh link $guest")" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+        "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh link $guest")" \
+        "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh fill $guest")" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh check $guest" || touch "$stage/failed"
       # Here and not only in the trap, so that the transcript says what was
       # left behind and the proof fails for it.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -391,7 +392,9 @@ func TestWebsiteDiskCheck(t *testing.T) {
 		{AccountID: edge, DiskUsedKiB: 800, DiskLimitKiB: 1000},
 		{AccountID: brim, DiskUsedKiB: 9996, DiskLimitKiB: 10000},
 	}}
-	c := WebsiteDiskCheck{Websites: websites, Usage: usage}
+	var seen []WebsiteSpace
+	runs := 0
+	c := WebsiteDiskCheck{Websites: websites, Usage: usage, Seen: func(near []WebsiteSpace) { seen, runs = near, runs+1 }}
 	if c.Kind() != KindWebsiteDisk || KindWebsiteDisk != "website-disk" || WebsiteDiskNearPercent != 80 {
 		t.Fatalf("kind %q, near %d", c.Kind(), WebsiteDiskNearPercent)
 	}
@@ -419,10 +422,22 @@ func TestWebsiteDiskCheck(t *testing.T) {
 	if b.Key != "website-disk:"+brim+":near" || b.Title != "brim.example.com has used 100% of its disk space" {
 		t.Fatalf("99.96%%: %+v", b)
 	}
+	// The same websites go to whoever writes to their customers.
+	if want := []WebsiteSpace{
+		{ID: near, Domain: "shop.example.com", Used: "870 MB", Limit: "1.0 GB", Percent: 85},
+		{ID: full, Domain: "blog.example.com", Used: "1.0 GB", Limit: "1.0 GB", Percent: 100, Full: true},
+		{ID: edge, Domain: "edge.example.com", Used: "0 MB", Limit: "0 MB", Percent: 80},
+		{ID: brim, Domain: "brim.example.com", Used: "9 MB", Limit: "9 MB", Percent: 100},
+	}; runs != 1 || !slices.Equal(seen, want) {
+		t.Fatalf("seen in %d runs: %+v", runs, seen)
+	}
 	// Space freed: nothing.
 	usage.items = []hostaccounts.SiteUsage{{AccountID: full, DiskUsedKiB: gibKiB / 2, DiskLimitKiB: gibKiB}}
 	if got, err := c.Run(context.Background(), now); err != nil || len(got) != 0 {
 		t.Fatalf("freed: %+v %v", got, err)
+	}
+	if runs != 2 || len(seen) != 0 {
+		t.Fatalf("freed, seen in %d runs: %+v", runs, seen)
 	}
 	// A failing usage read is an error, which keeps the earlier findings.
 	usage.err = errors.New("the account service did not answer")
@@ -433,11 +448,17 @@ func TestWebsiteDiskCheck(t *testing.T) {
 	if _, err := c.Run(context.Background(), now); err == nil {
 		t.Fatal("a failing website list is not an empty one")
 	}
+	if runs != 2 {
+		t.Fatal("a run that failed said that no website is near its limit")
+	}
 	// No live website: the usage is not read at all.
 	calls := usage.calls
 	websites.err, websites.sites = nil, []Website{{ID: paused, Domain: "paused.example.com", Suspended: true}}
 	if got, err := c.Run(context.Background(), now); err != nil || len(got) != 0 || usage.calls != calls {
 		t.Fatalf("only a suspended website: %+v %v, %d reads", got, err, usage.calls-calls)
+	}
+	if runs != 3 || len(seen) != 0 {
+		t.Fatalf("only a suspended website, seen in %d runs: %+v", runs, seen)
 	}
 	for _, unset := range []WebsiteDiskCheck{{}, {Websites: websites}, {Usage: usage}} {
 		if _, err := unset.Run(context.Background(), now); !errors.Is(err, ErrUnavailable) {

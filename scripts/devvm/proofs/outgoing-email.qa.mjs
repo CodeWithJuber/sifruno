@@ -6,18 +6,19 @@
 // and right-to-left. The admin's password and authenticator key exist only in
 // this process; the mail password is read from a file and never printed.
 //   node outgoing-email.qa.mjs <origin> <key-file> <out-dir> <mail-server> <port> <starttls|tls>
-//       <username> <password-file> <recipient> <restart-command> <link-command> [chrome-executable]
+//       <username> <password-file> <recipient> <restart-command> <link-command> <fill-command> [chrome-executable]
 // The restart command restarts the panel, whose checks run 30 seconds after
 // it starts, so the proof does not wait 5 minutes for an alert. Something
 // must need attention on the server, or no alert is sent. The link command
-// prints the setup link that arrived; it is compared here, never printed.
+// prints the setup link that arrived; it is compared here, never printed. The
+// fill command, with a number of MiB, writes that much into the website.
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
-const [origin, keyFile, outDir, server, port, security, username, passwordFile, recipient, restart, readLink, chrome] = process.argv.slice(2);
+const [origin, keyFile, outDir, server, port, security, username, passwordFile, recipient, restart, readLink, fill, chrome] = process.argv.slice(2);
 mkdirSync(outDir, { recursive: true });
 const key = readFileSync(keyFile, "utf8").trim();
 const password = readFileSync(passwordFile, "utf8").trim();
@@ -241,6 +242,45 @@ async function emailedLink() {
   check("and holds neither the link nor the address", !activity.includes(link.split("#")[1]) && !activity.includes(recipient));
   return link.split("#")[1];
 }
+// The customer with the website that the panel made is emailed when its disk
+// is almost full, and once more when it is full.
+async function diskEmails() {
+  const domain = `made-${recipient.split("@")[1]}`;
+  execFileSync("bash", ["-c", `${fill} 900`], { stdio: "ignore" }); // of 1024
+  await alertsPage();
+  const state = page.getByTestId("customer-emails-state");
+  check("emails to customers are off at first", await state.innerText() === "Off", await state.innerText());
+  await page.getByTestId("change-customer-emails").click();
+  await shot("1440-customer-emails", 1440);
+  await page.getByTestId("customer-emails-on").click();
+  await page.getByTestId("customer-emails-off").waitFor();
+  const told = async (n, words) => {
+    execFileSync("bash", ["-c", restart], { stdio: "ignore" });
+    for (let i = 0; i < 60; i++) { try { if ((await fetch(origin)).ok) break; } catch {} await sleep(1000); }
+    let lines = [];
+    for (let i = 0; i < 24 && lines.length < n; i++) {
+      await sleep(5000);
+      await alertsPage();
+      await state.waitFor();
+      lines = await page.getByTestId("customer-emails-sent").locator("li").allTextContents();
+    }
+    check(words, lines.length === n && lines.every((line) => line.startsWith(`${domain} is `) && line.includes(` to ${recipient}, `)) && /almost full/.test(lines.at(-1)) && (n === 1 || / is full:/.test(lines[0])), lines.join(" | "));
+    check("and nothing failed", await page.getByTestId("customer-emails-failed").count() === 0, (await page.getByTestId("customer-emails-failed").allInnerTexts()).join(" | "));
+  };
+  await told(1, "a website almost full: its customer is emailed once");
+  await shot("390-customer-emails", 390);
+  execFileSync("bash", ["-c", `${fill} 200`], { stdio: "ignore" }); // more than is left
+  await told(2, "the website is full: its customer is emailed once more");
+  // Longer than one more check after a start, which finds it full again.
+  execFileSync("bash", ["-c", restart], { stdio: "ignore" });
+  await sleep(60_000);
+  await alertsPage();
+  await state.waitFor();
+  check("and not again while it stays full", await page.getByTestId("customer-emails-sent").locator("li").count() === 2);
+  await page.getByTestId("customer-emails-off").click();
+  await page.getByTestId("change-customer-emails").waitFor();
+  check("turned off again", await state.innerText() === "Off");
+}
 async function shot(name, width, { dark = false, rtl = false, mask = [] } = {}) {
   await page.setViewportSize({ width, height: 900 });
   await page.evaluate(({ dark, rtl }) => {
@@ -299,6 +339,7 @@ try {
   await shot("1280-dark-rtl", 1280, { dark: true, rtl: true });
   await shot("390-rtl", 390, { rtl: true });
   await emailedLink();
+  await diskEmails();
   const all = (await Promise.all(answers)).join("\n") + (await page.content());
   if (unread.length) console.log(`  not read, the page had moved on: ${[...new Set(unread)].join(", ")}`);
   check("no answer and no page holds a mail password", !all.includes(password) && !all.includes(wrong));

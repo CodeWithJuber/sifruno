@@ -15,6 +15,7 @@ import { AlertsError, checkedSummary, deliveryLine, findingTone, fixLink, getAle
 import type { AlertsState, Finding } from "@/lib/alerts-api";
 import { useShell } from "@/shell/context";
 import { EmailAlerts } from "@/shell/EmailAlerts";
+import type { EmailForm } from "@/shell/EmailAlerts";
 import { SavedLine, useRowForm } from "@/shell/SettingsNav";
 import { useChange, useRead } from "@/websites/state";
 
@@ -88,8 +89,8 @@ export function AlertsSettings() {
   const [stale, setStale] = useState(false);
   const change = useChange<"save" | "test">();
   const input = useRef<HTMLInputElement | null>(null);
-  // Which row's form is open: the webhook's, or one of the two by email.
-  const [open, setOpen] = useState<"webhook" | "account" | "test" | "recipients">();
+  // Which row's form is open: the webhook's, or one of those by email.
+  const [open, setOpen] = useState<"webhook" | EmailForm>();
   const focus = useRowForm(open === "webhook");
   // The form takes what is saved when it loads and after a save, and a save
   // names that revision: what is read again since (the header's refresh, a

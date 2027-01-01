@@ -47,6 +47,14 @@
   month began, and for the days only from then on. What a website sends after the
   server was last asked in a month is missing: minutes as a rule, more if the
   panel was off then.
+- **An email to the customer whose website is almost full.** Turn it on in
+  Settings, under Alerts: **Emails to customers about disk space**. A website at
+  80% of its disk space brings its customer one email, and a full one brings one
+  more; a reseller gets those of its customers' websites. Nobody is written to
+  again until the website was below that, and then no sooner than a week later, or
+  a day for a full one. It is off until an admin turns it on, and it says first
+  whom it will write to. It goes through the email account that sends the alerts.
+  The page shows the last emails and any that failed.
 - **A plan says what its customers can use.** Untick Files and SFTP, Deploy from
   Git, Backups, more domains and redirects, DNS records, Email, Databases, Cron
   jobs or Logs in the plan's form, and its websites' customers no longer find them

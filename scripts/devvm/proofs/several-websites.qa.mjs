@@ -101,6 +101,7 @@ try {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   for (const [name, values] of [["Small", { disk: "1", processes: "60", memory: "1", cpu: "1" }], ["Large", { disk: "6", processes: "150", memory: "2", cpu: "2" }]]) {
     await by("new-plan").click();
+    await by("plan-form").getByText("More limits").click(); // Processes is under it
     for (const [field, value] of Object.entries({ name, ...values })) await by(`plan-${field}`).fill(value);
     await by("save-plan").click();
     await page.locator(`[data-testid="plan"][data-plan="${name}"]`).waitFor();

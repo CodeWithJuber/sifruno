@@ -57,6 +57,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | The panel in Roman Urdu and Hindi: sign-in, menus, the customer's Home, the Websites list ([translations](translations.md)) | Built, not yet run on the dev VM (`proof.sh translations`) |
 | WordPress "Check for updates" and "Update all" | Done: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm) |
 | Webmail, at the mail server's own name | Done: [run](proofs/README.md#webmail-on-the-dev-vm). Not shown: mail to and from the internet |
+| Mail health on a website's Email page: MX, SPF, DKIM, DMARC and the reverse name, with the way to fix each | Built, not yet run on the dev VM (`proof.sh email-health`) |
 
 ## Phase 2: run a hosting business
 

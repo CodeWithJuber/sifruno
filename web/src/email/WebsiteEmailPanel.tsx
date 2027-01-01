@@ -23,6 +23,7 @@ import { usePlanRoom } from "@/websites/plan-tools";
 import { useAnnouncer, useChange, useHostName } from "@/websites/state";
 import { AllowanceDialog, CatchAllDialog, DeleteForwarderDialog, DeleteMailboxDialog, DisableDialog, ForwarderDialog, NewMailboxDialog, PasswordDialog, SizeDialog } from "./dialogs";
 import { CatchAll, Forwarders, MissingAddresses } from "./forwarders";
+import { MailHealth } from "./MailHealth";
 import { MailMoveCard } from "./MailMoveCard";
 import { linkedTo, panel, sizeOf } from "./parts";
 import { SeveralMailboxesDialog } from "./SeveralMailboxes";
@@ -58,6 +59,10 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
   const [seen, setSeen] = useState("");
   const offHeading = useRef<HTMLHeadingElement>(null);
   const [moving, setMoving] = useState(false);
+  // The dialog that writes the DNS records, and how many writes went
+  // through: Mail health checks again after each.
+  const [asking, setAsking] = useState(false);
+  const [written, setWritten] = useState(0);
   const underWay = useCallback(() => setMoving(true), []);
   const busy = Boolean(change.busy);
   const room = usePlanRoom("max_mailboxes", email.mailboxes.length);
@@ -212,8 +217,14 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
       {websiteEmail[view].step} In an SMTP plugin, enter the server's name, port and login that the mailbox's provider gives.
     </WebsiteSends></SettingRows>}
 
-    {!off && <MailRecords email={email} canWrite={email.live && allows("dns")} busy={change.busy === "dns"} disabled={busy} problem={change.failed("dns")} onOpen={change.reset}
-      onWrite={() => apply("dns", "The DNS records were not all written.", () => writeEmailDns(email), "Wrote the email records into the DNS zone.")} />}
+    {/* Reads DNS again before the dialog opens: Mail health may have found
+        a record gone since the page was read. */}
+    {!off && viewer.can("GET /api/v1/websites/sites/{account_id}/email/health") && <MailHealth accountId={email.account_id} written={written} busy={busy}
+      reader={{ customer: view === "customer", hostName, canWrite: email.live && allows("dns") }}
+      onWrite={() => { change.reset(); reload(); setAsking(true); }} />}
+
+    {!off && <MailRecords email={email} canWrite={email.live && allows("dns")} busy={change.busy === "dns"} disabled={busy} problem={change.failed("dns")} onOpen={change.reset} asking={asking} setAsking={setAsking}
+      onWrite={() => apply("dns", "The DNS records were not all written.", () => writeEmailDns(email), "Wrote the email records into the DNS zone.").then((ok) => { if (ok) setWritten((n) => n + 1); return ok; })} />}
 
     {!off && admin && <SettingRows label="For you as the host" testId="email-admin">
       <SettingRow title="Allowance" level={2} state={`${sizeOf(email.allowance_mb)} for all this website's mailboxes.`}>

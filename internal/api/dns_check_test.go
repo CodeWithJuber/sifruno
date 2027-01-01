@@ -49,6 +49,7 @@ type fakeDNS struct {
 type fakeAnswer struct {
 	addrs []string
 	names []string
+	cname string
 	ds    []string
 	ttl   uint32
 	err   error
@@ -127,6 +128,55 @@ func (f *fakeDNS) LookupDS(ctx context.Context, name string) (dsRecords, error) 
 			panic(parseErr)
 		}
 		out.records = append(out.records, rr.(*mdns.DS))
+	}
+	return out, err
+}
+
+// LookupTXT answers "txt example.com." from names, one TXT record each.
+func (f *fakeDNS) LookupTXT(ctx context.Context, name string) ([]string, error) {
+	answer, err := f.answer(ctx, "txt", name)
+	return answer.names, err
+}
+
+// LookupAddr answers "ptr 203.0.113.10" from names.
+func (f *fakeDNS) LookupAddr(ctx context.Context, addr string) ([]string, error) {
+	answer, err := f.answer(ctx, "ptr", addr)
+	return answer.names, err
+}
+
+// LookupAt answers "at 192.0.2.1 TXT example.com." for a name server, and
+// "at - A ns1.example.net." for this server's resolvers: A records from
+// addrs, TXT records from names, one each, MX records from names as
+// "10 mail.example.com.", and the name as a CNAME record to cname.
+func (f *fakeDNS) LookupAt(ctx context.Context, at netip.Addr, name string, qtype uint16) ([]mdns.RR, error) {
+	server := "-"
+	if at.IsValid() {
+		server = at.String()
+	}
+	answer, err := f.answer(ctx, "at "+server+" "+mdns.TypeToString[qtype], name)
+	header := func(t uint16) mdns.RR_Header {
+		return mdns.RR_Header{Name: name, Rrtype: t, Class: mdns.ClassINET, Ttl: 300}
+	}
+	var out []mdns.RR
+	if answer.cname != "" {
+		out = append(out, &mdns.CNAME{Hdr: header(mdns.TypeCNAME), Target: answer.cname})
+	}
+	for _, a := range answer.addrs {
+		out = append(out, &mdns.A{Hdr: header(mdns.TypeA), A: net.ParseIP(a)})
+	}
+	for _, n := range answer.names {
+		switch qtype {
+		case mdns.TypeTXT:
+			out = append(out, &mdns.TXT{Hdr: header(mdns.TypeTXT), Txt: []string{n}})
+		case mdns.TypeMX:
+			r := &mdns.MX{Hdr: header(mdns.TypeMX)}
+			if _, scanErr := fmt.Sscan(n, &r.Preference, &r.Mx); scanErr != nil {
+				panic(scanErr)
+			}
+			out = append(out, r)
+		case mdns.TypePTR:
+			out = append(out, &mdns.PTR{Hdr: header(mdns.TypePTR), Ptr: n})
+		}
 	}
 	return out, err
 }
@@ -870,6 +920,11 @@ func (secondLookup) LookupNS(context.Context, string) ([]*net.NS, error) { retur
 func (secondLookup) LookupMX(context.Context, string) ([]*net.MX, error) { return nil, nil }
 func (secondLookup) LookupDS(context.Context, string) (dsRecords, error) {
 	return dsRecords{}, nil
+}
+func (secondLookup) LookupTXT(context.Context, string) ([]string, error)  { return nil, nil }
+func (secondLookup) LookupAddr(context.Context, string) ([]string, error) { return nil, nil }
+func (secondLookup) LookupAt(context.Context, netip.Addr, string, uint16) ([]mdns.RR, error) {
+	return nil, nil
 }
 
 // The second name server's name is compared with that server's address.

@@ -64,15 +64,15 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Resellers: a customer with customers of its own | Done: [run](proofs/README.md#resellers-on-the-dev-vm) |
 | Alerts by email and setup links by email, through your SMTP account | Done: [run](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
 | A reseller makes websites for its customers | Done: [run](proofs/README.md#a-reseller-makes-websites-on-the-dev-vm) |
-| A panel for each website, with all its tools on one page, apart from the admin's server panel. The admin and the customer open the same one | Built, not yet run on the dev VM |
-| Several websites at once in the Websites list: suspend, resume, another plan or PHP version; its order, and the list as a file | Built, not yet run on the dev VM |
-| A DNS page for the server: its name servers, and every website's zone in one list | Built, not yet run on the dev VM |
-| A Certificates page for the server: every website's certificate, when it ends and why one is missing | Built, not yet run on the dev VM |
-| An admin's own note of a website, which no customer or reseller is sent | Built, not yet run on the dev VM |
-| A plan says which tools its websites' customers can use | Built, not yet run on the dev VM |
-| A notice from the admin that every customer reads in its panel, with an end | Built, not yet run on the dev VM |
-| Disk use and traffic of each website by day and by month | Built, not yet run on the dev VM |
-| An email to the customer whose website is almost full, off until the admin turns it on | Built, not yet run on the dev VM |
+| A panel for each website, with all its tools on one page, apart from the admin's server panel. The admin and the customer open the same one | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| Several websites at once in the Websites list: suspend, resume, another plan or PHP version; its order, and the list as a file | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| A DNS page for the server: its name servers, and every website's zone in one list | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| A Certificates page for the server: every website's certificate, when it ends and why one is missing | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| An admin's own note of a website, which no customer or reseller is sent | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| A plan says which tools its websites' customers can use | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| A notice from the admin that every customer reads in its panel, with an end | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| Disk use and traffic of each website by day and by month | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 
 ## Phase 3: tools for developers
 

@@ -1,0 +1,106 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:56391 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Two plans, and a reseller that may have two websites, on one of them
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl80096.proof.test is made
+PASS  the website cafe-cl80096.proof.test is made
+PASS  the admin makes the login agency8d2q
+PASS  the admin makes the login cafe8d2q
+PASS  the admin signs in
+PASS  with no plan on the server the dialog says to make one first
+PASS  make-reseller-no-plan: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the admin makes two plans
+PASS  websites without a plan are refused at the plans
+PASS  make-reseller: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the admin makes it a reseller
+PASS  its row says so
+PASS  the server keeps two websites and one plan
+
+## 2. The reseller makes a website for its customer
+PASS  the reseller has a customer
+PASS  the form says how many it has
+PASS  it offers no other plan, no limit of its own, and names no website or customer of others
+PASS  a name under another customer's domain is refused
+  shown: The name cannot be used for a website of yours, so none was started: this server uses it already, or a name above or below it that is not yours. Choose another domain, or ask your host.
+PASS  the reason is at the domain, and does not say whose the other is
+PASS  new-website-refused: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  new-website: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the reseller starts its website
+PASS  job-running: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the page is there again after a reload, and names the customer it is for
+PASS  the website is made
+PASS  the page says whose it is
+PASS  job-ready: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  it is on the reseller's list, and on its customer's
+
+## 3. The website answers, within the plan's limits; the customer works on it
+PASS  the website answers on the server with its first page, which PHP wrote
+  CPUQuotaPerSecUSec=1s; MemoryMax=1073741824; TasksMax=50; disk 1024 MiB
+PASS  it runs within the plan's processes, memory and CPU
+PASS  and the plan's disk
+PASS  the customer signs in and makes a file on it
+PASS  which the website serves
+PASS  the customer makes no website: no button, and the server refuses it
+PASS  customer-websites: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 4. What the reseller may not do
+PASS  at its number the button's place says how many it has, and to ask the host
+PASS  websites-at-the-limit: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  new-website-full: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the server refuses a third website, and says how many it has
+PASS  the admin raises its number to three
+PASS  it is refused the other plan, at that field and with a reason
+  This plan is not one of yours, so no website was started. Choose one from the list.
+PASS  it is refused no plan, at that field and with a reason
+  Choose one of your plans: a website you make takes its limits from one. No website was started.
+PASS  it is refused a disk limit of its own beside the plan, with a reason
+  Give a plan or a disk limit, not both: the plan has its own disk limit. Nothing was started.
+PASS  it is refused a limit no form has, with a reason
+  The request has a field this form does not use. Send only domain, php_version, database and database_password, optionally with quota_mib, plan, customer.
+PASS  it is refused a name under another customer's domain, at that field and with a reason
+  a.b.cafe-cl80096.proof.test cannot be used for a website of yours, so none was started: this server uses it already, or a name above or below it that is not yours. Choose another domain, or ask your host.
+PASS  it is refused another customer's domain, at that field and with a reason
+  cafe-cl80096.proof.test cannot be used for a website of yours, so none was started: this server uses it already, or a name above or below it that is not yours. Choose another domain, or ask your host.
+PASS  it is refused a name above everybody's, at that field and with a reason
+  proof.test cannot be used for a website of yours, so none was started: this server uses it already, or a name above or below it that is not yours. Choose another domain, or ask your host.
+PASS  it is refused a customer that is not its own, at that field and with a reason
+  That customer is not on your list. It may have been removed. No website was started. Reload the page and choose again.
+PASS  nothing of that was started
+PASS  another's setup answers it like one that does not exist
+PASS  it lists its own setup and no other
+PASS  its plans are its own, and name no website
+PASS  it cannot suspend a website it made
+
+## 5. The panel is stopped and started while a website is being made
+PASS  the reseller starts another, for nobody yet
+  panel 165558 then 167522, told to stop at 1798780202461
+PASS  the panel was stopped, and another one runs
+PASS  everybody's browser is back
+PASS  the reseller signs out, and in again at the setup's address
+PASS  the website was still being made when the panel was told to stop
+PASS  the website is made all the same
+PASS  and is on the reseller's list, not on its customer's
+
+## 6. Then it gives it to its customer
+PASS  job-ready-for-nobody: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  Change websites opens for the customer, with this one chosen
+PASS  give-to-customer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the reseller gives it
+PASS  the customer reaches it
+PASS  the admin's row counts them
+PASS  admin-customers: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  a number below what it has is allowed, and the dialog says what that does
+PASS  Activity names the reseller for the two websites it made
+PASS  the other customer's website and login are as they were
+PASS  no page error and no unexpected message in any browser
+PASS  no secret in those messages
+
+All checks passed.
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

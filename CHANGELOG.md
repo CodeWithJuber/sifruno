@@ -14,6 +14,23 @@
   with a reason, and bring it back. Nothing new is asked of the server or of
   the internet for it.
 
+### Fixed
+
+- **The firewall turns on on a fresh AlmaLinux 9.9.** `install.sh
+  --protect-signins`, and **Turn on** under **Security**, **Firewall**, stopped
+  with "did not list its zones" where firewalld had never run: its list there
+  does not mark the default zone. Sifruno now asks firewalld for that zone by
+  name. Nothing had been changed on a server where this stopped.
+- **Sign-in blocking starts on a stock AlmaLinux 9.9.** In 0.9.7 the panel could
+  not read which ports SSH uses there, because one of AlmaLinux's own files that
+  the SSH settings include has two names on the disk. So sign-in blocking did not
+  turn on, neither with `--protect-signins` nor on the **Firewall** page, and
+  failed sign-ins were not blocked. If you turned it on in 0.9.7, look at
+  **Security**, **Firewall** after this update to see that it is on.
+- **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
+  pointed the wrong way and a switch that was on lost its knob, because the
+  browser was told to lay out Roman Urdu from right to left like Urdu script.
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

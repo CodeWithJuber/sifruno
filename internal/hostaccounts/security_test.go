@@ -222,7 +222,7 @@ func TestFail2banAnswersAreRead(t *testing.T) {
 }
 
 func TestFirewalldZonesAreRead(t *testing.T) {
-	zones, err := firewallZones(securitySample(t, "firewall-list-all-zones-alma9.txt"))
+	zones, err := firewallZones(securitySample(t, "firewall-list-all-zones-alma9.txt"), "")
 	if err != nil || len(zones) != 6 {
 		t.Fatalf("%+v %v", zones, err)
 	}
@@ -242,13 +242,31 @@ func TestFirewalldZonesAreRead(t *testing.T) {
 	}
 	// Before firewalld starts: no zone is active, and the ones in use are
 	// the default and those an interface or a source is bound to.
-	saved, err := firewallZones(securitySample(t, "firewall-offline-list-all-zones-alma9.txt"))
+	saved, err := firewallZones(securitySample(t, "firewall-offline-list-all-zones-alma9.txt"), "public")
 	if err != nil || len(zonesInUse(saved)) != 2 || saved[2].active || !saved[2].bound {
 		t.Fatalf("%+v %v", saved, err)
 	}
+	// firewalld 1.3.4 on AlmaLinux 9.9, before it first starts: the offline
+	// client marks no zone, so the default is the one --get-default-zone
+	// names, and only it is in use.
+	fresh := securitySample(t, "firewall-offline-list-all-zones-alma9.9.txt")
+	if saved, err = firewallZones(fresh, "public"); err != nil || len(saved) != 10 {
+		t.Fatalf("%+v %v", saved, err)
+	}
+	if shown := zonesInUse(saved); len(shown) != 1 || shown[0].Name != "public" || !shown[0].Default || !slices.Equal(shown[0].Services, []string{"cockpit", "dhcpv6-client", "ssh"}) {
+		t.Fatalf("%+v", shown)
+	}
+	for name, zone := range map[string]string{"no zone named": "", "a zone not in the list": "home2", "a strange name": "public; reboot"} {
+		if _, err := firewallZones(fresh, zone); err == nil {
+			t.Errorf("%s: read", name)
+		}
+	}
+	if _, err := firewallZones(securitySample(t, "firewall-offline-list-all-zones-alma9.txt"), "internal"); err == nil {
+		t.Error("a default that differs from the marked one was read")
+	}
 	// firewalld 2.x adds lines; a tab starts a rich rule or a forward port.
 	two := "public (default, active)\n  target: default\n  ingress-priority: 0\n  egress-priority: 0\n  interfaces: eth0\n  sources: \n  services: ssh\n  ports: 2222/tcp 8443/tcp\n  forward-ports: \n\tport=80:proto=tcp:toport=8080:toaddr=\n  rich rules: \n\trule family=\"ipv4\" service name=\"http\" accept\n"
-	if zones, err = firewallZones([]byte(two)); err != nil || len(zones) != 1 || !slices.Equal(zones[0].ports, []string{"2222/tcp", "8443/tcp"}) {
+	if zones, err = firewallZones([]byte(two), ""); err != nil || len(zones) != 1 || !slices.Equal(zones[0].ports, []string{"2222/tcp", "8443/tcp"}) {
 		t.Fatalf("%+v %v", zones, err)
 	}
 	for name, bad := range map[string]string{
@@ -259,7 +277,7 @@ func TestFirewalldZonesAreRead(t *testing.T) {
 		"no services":     "public (default)\n  ports: 22/tcp\n",
 		"empty":           "",
 	} {
-		if _, err := firewallZones([]byte(bad)); err == nil {
+		if _, err := firewallZones([]byte(bad), ""); err == nil {
 			t.Errorf("%s was read", name)
 		}
 	}

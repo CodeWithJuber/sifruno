@@ -4,13 +4,16 @@
 // 10.89.0.2 from SSH. The admin finds the page under Security, sees the
 // firewall, sign-in blocking and the blocked address, and unblocks it after
 // the confirmation. It signs in with the operator access key through the
-// SSH tunnel and prints no key or cookie.
-//   node security-ban.qa.mjs <origin> <key-file> <out-dir> [chrome-executable]
+// SSH tunnel and prints no key or cookie. The installed panel takes changes
+// only from its own address, so the browser opens that address, and its
+// connections to it go to the tunnel.
+//   node security-ban.qa.mjs <tunnel> <key-file> <out-dir> [chrome-executable]
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
-const [origin, keyFile, outDir, chrome] = process.argv.slice(2);
+const [tunnel, keyFile, outDir, chrome] = process.argv.slice(2);
+const origin = "http://127.0.0.1:8080";
 mkdirSync(outDir, { recursive: true });
 const blockedAddress = "10.89.0.2";
 let failed = 0;
@@ -21,7 +24,7 @@ const errors = [];
 class Client {
   constructor() { this.cookie = ""; this.csrf = ""; }
   async call(method, path, body) {
-    const response = await fetch(origin + path, { method, headers: { "Content-Type": "application/json", Origin: origin, ...(this.cookie ? { Cookie: this.cookie, "X-CSRF-Token": this.csrf } : {}) },
+    const response = await fetch(tunnel + path, { method, headers: { "Content-Type": "application/json", Origin: origin, ...(this.cookie ? { Cookie: this.cookie, "X-CSRF-Token": this.csrf } : {}) },
       body: method === "GET" ? undefined : JSON.stringify(body ?? {}) });
     const cookie = response.headers.get("set-cookie");
     if (cookie) this.cookie = cookie.split(";")[0];
@@ -48,7 +51,7 @@ async function shoot(page, name) {
   check(`${name}: nothing runs out at the side at 1440 and 390 px, light and dark, both directions`, wide.length === 0, wide.join(", "));
 }
 
-const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), args: ["--no-proxy-server"] });
+const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), args: ["--no-proxy-server", `--host-resolver-rules=MAP ${new URL(origin).host} ${new URL(tunnel).host}`] });
 try {
   step("1. The admin opens Security, Firewall");
   const admin = new Client();

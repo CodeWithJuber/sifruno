@@ -4,14 +4,19 @@
 // copy; both are changed, and the admin puts the copy live in the browser:
 // everything, back again from the backup the page leads to, then the files only.
 // What the website holds is read on the server and as a visitor, which is asked
-// for its page every second. Then the Panel helper is restarted in the middle,
-// and the panel is killed in the middle: the website is put back by itself.
-// It deletes its websites however it ends, and stops itself after 90 minutes.
+// for its page every second. Both have a folder of their own that is closed to
+// visitors, and an uploads folder that is a link is refused with the files only.
+// Then the Panel helper is restarted in the middle, while visitors go on ordering,
+// and the panel is killed in the middle: the website is put back by itself, with
+// every order it took. Last it answers on https only, and a copy whose pages fail
+// there does not stay live.
+// It deletes its websites however it ends, and stops itself after 150 minutes.
 // It prints no password, key, link or code.
 //   node copy-live.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
@@ -20,7 +25,7 @@ mkdirSync(outDir, { recursive: true });
 const copyDomain = `test.${domain}`;
 const customer = `client${Date.now().toString(36).slice(-4)}`;
 const title = "Sifruno copy live proof";
-const deadline = Date.now() + 90 * 60 * 1000;
+const deadline = Date.now() + 150 * 60 * 1000;
 // What is left of the run, at most `ms`: no wait outlasts the run.
 const within = (ms) => Math.max(1000, Math.min(ms, deadline - Date.now()));
 const checks = [], errors = [];
@@ -58,7 +63,7 @@ const admins = page.context();
 // gone, the step that needs it fails, and the end of the run cleans up.
 const stop = (why) => { console.log(`  stopped: ${why}`); void page.close(); };
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(signal));
-const watchdog = setTimeout(() => stop("90 minutes are over"), within(Infinity));
+const watchdog = setTimeout(() => stop("150 minutes are over"), within(Infinity));
 process.stdout.on("error", () => {});
 const by = (id) => page.getByTestId(id);
 
@@ -123,6 +128,32 @@ async function visit(name, path = "", words = title) {
     await sleep(3000);
   }
   return { ok: status === "200" && body.includes(words), status, body };
+}
+// A folder's page answers 403: its .htaccess counts. The web server reads a new
+// one after a few seconds.
+async function closes(name, folder) {
+  let status = "";
+  for (let tries = 0; tries < 40 && Date.now() < deadline; tries++) {
+    status = guest("page", name, `${folder}/list.txt`).split("\n")[0];
+    if (status === "403") break;
+    await sleep(3000);
+  }
+  return status === "403";
+}
+// A certificate for the website of an authority nobody trusts, as one that made
+// its own has. It answers the chain and the key, and keeps neither.
+function certificateFor(name) {
+  const work = mkdtempSync(join(tmpdir(), "sifruno-copy-live-"));
+  const openssl = (...args) => execFileSync("openssl", args, { cwd: work, stdio: "ignore" });
+  const key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes"];
+  try {
+    openssl("req", "-x509", ...key, "-keyout", "ca.key", "-out", "ca.pem", "-days", "60", "-subj", "/CN=Sifruno Proof CA", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign");
+    openssl("req", "-new", ...key, "-keyout", "site.key", "-out", "site.csr", "-subj", `/CN=${name}`);
+    writeFileSync(join(work, "site.ext"), `subjectAltName=DNS:${name}\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n`);
+    openssl("x509", "-req", "-in", "site.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "60", "-extfile", "site.ext", "-out", "site.pem");
+    const read = (file) => readFileSync(join(work, file), "utf8");
+    return { certificate: read("site.pem") + read("ca.pem"), private_key: read("site.key") };
+  } finally { rmSync(work, { recursive: true, force: true }); }
 }
 // A page's addresses under a name, however they are written.
 const addressesOf = (body, name) => (body.match(/(?:\/\/|\\\/\\\/|%2F%2F)[a-z0-9.-]+/gi) ?? []).filter((address) => address.replace(/^.*(?:\/|%2F)/i, "") === name).length;
@@ -216,6 +247,10 @@ try {
   guest("post", copy.username, "Changed on the copy");
   guest("mark", copy.username);
   guest("post", user, "Written on the website since");
+  // The web server has read the website's folders before the copy's come.
+  guest("close-folder", copy.username, "theirs");
+  guest("close-folder", user, "mine");
+  need("each has a folder that is closed to visitors", await closes(copyDomain, "theirs") && await closes(domain, "mine"));
   const was = values(guest("state", user)), kept = guest("kept", user);
   await openDialog(copy.account_id);
   await by("put-live-lost").waitFor();
@@ -241,6 +276,7 @@ try {
   await shoot("done");
   check("visitors got the page, or 503 while it was filled, and the page at the end", watched.answers === "200 503" && watched.last === "200", JSON.stringify(watched));
   let now = values(guest("state", user)), named = values(guest("names", user, copyDomain, copy.username)), marks = values(guest("marked", user));
+  check("the folder that only the copy closed is closed here too", guest("page", domain, "theirs/list.txt").split("\n")[0] === "403");
   check("it has what was changed on the copy", now.posts.includes("Changed on the copy") && marks.mark === "1", now.posts);
   check("and not what came to it since", !now.posts.includes("Written on the website since"), now.posts);
   check("it keeps its address, its search engine setting and its timed jobs", ["home", "siteurl", "blog_public", "cron_off", "setting"].every((key) => now[key] === was[key]), JSON.stringify(now));
@@ -276,23 +312,62 @@ try {
   check("the copy's change to a file is there", values(guest("marked", user)).mark === "1" && filesAfter[0] !== filesBefore[0]);
   check("so are the website's uploads", values(guest("state", user)).pictures === was.pictures && (await visit(domain)).ok);
 
-  for (const [what, words] of [["restart-broker", "The Panel helper is restarted in the middle"], ["restart-panel", "The panel is killed in the middle"]]) {
+  console.log("## The files only, with an uploads folder that is a link");
+  guest("link-uploads", user);
+  const linked = guest("digest", user);
+  need("it starts", await start(id, "files") === 202);
+  const refusedLink = await result(id);
+  check("it is refused, and the page names the link", refusedLink?.website === "unchanged" && refusedLink.message.includes("is a link that leads elsewhere: wp-content/uploads"), JSON.stringify(refusedLink));
+  check("nothing of the website is gone", guest("digest", user) === linked && (await visit(domain)).ok);
+  guest("unlink-uploads", user);
+
+  for (const [what, words] of [["restart-broker", "The Panel helper is restarted in the middle, and visitors order meanwhile"], ["restart-panel", "The panel is killed in the middle"]]) {
     console.log(`## ${words}`);
+    const orders = what === "restart-broker";
     guest("post", user, `Before ${what}`);
-    const before = guest("digest", user);
+    if (orders) guest("order-start", user, domain);
+    const before = guest("digest", user).split("\n");
     need("it starts", await start(copy.account_id, "both") === 202);
     need("the website is being filled", await reaches(id, "filling"));
-    await sleep(3000);
+    if (orders) need("its database and files are being replaced", guest("order-wait", user) === "replaced");
+    else await sleep(3000);
     check("it stops and starts again", guest(what) === "restarted");
     const broken = await result(id);
     check("the website is put back by itself", broken?.website === "restored", `${JSON.stringify(broken)}; a copy that was live before is no proof, so run it again`);
     console.log(`  the page says: ${broken?.message} ${broken?.next ?? ""}`);
-    check("its files and its database are as they were", guest("digest", user) === before);
+    if (orders) {
+      const backup = (await call("GET", `/api/v1/websites/sites/${id}/backups`)).json?.last_backup;
+      const files = guest("digest", user).split("\n")[0];
+      const taken = values(guest("order-stop", user, String(Math.ceil(Date.parse(backup?.finished_at) / 1000) || 0)));
+      console.log(`  orders: ${taken.taken} taken, ${taken.late} of them after the backup and before it was closed, ${taken.refused} refused while it was`);
+      check("orders were taken between the backup and the closing", Number(taken.late) > 0, JSON.stringify(taken));
+      check("every order that was taken is there", taken.lost === "0" && Number(taken.refused) > 0, JSON.stringify(taken));
+      check("the page says that nothing is lost", broken?.message.includes("nothing of it is lost"), broken?.message);
+      check("its files are as they were", files === before[0]);
+    } else check("its files and its database are as they were", guest("digest", user) === before.join("\n"));
     check("it answers", (await visit(domain)).ok);
     await page.goto(`${origin}/websites/sites/${id}#test-copy`);
     await shows("put-live-result");
     await shoot(what);
   }
+
+  console.log("## The website answers on https, and the copy's pages fail there");
+  site = await siteOf(domain);
+  const installed = await call("POST", `/api/v1/websites/sites/${id}/own-certificate`, { ...certificateFor(domain), expected_revision: site.revision });
+  need("it gets a certificate of its own", installed.status === 200, `HTTP ${installed.status} ${installed.json?.detail ?? ""}`);
+  let first80 = "";
+  for (let tries = 0; tries < 20 && first80 !== "301"; tries++) { first80 = guest("plain", domain); if (first80 !== "301") await sleep(3000); }
+  need("plain http leads to https, where it answers", first80 === "301" && (await visit(domain)).ok, first80);
+  guest("break-https", copy.username);
+  const beforeHTTPS = guest("digest", user);
+  need("it starts", await start(copy.account_id, "files") === 202);
+  const failing = await result(id);
+  check("the copy does not stay live", failing?.website === "restored" && /home page/.test(failing.message), JSON.stringify(failing));
+  check("the website is as it was, and answers", guest("digest", user) === beforeHTTPS && (await visit(domain)).ok);
+  guest("mend-https", copy.username);
+  need("it starts again, with the copy put right", await start(copy.account_id, "files") === 202);
+  const mended = await result(id);
+  check("now the files are live, under a certificate no browser trusts", mended?.website === "live" && mended.status === "succeeded" && (await visit(domain)).ok, JSON.stringify(mended));
 
   console.log("## A customer who has the website and not the copy");
   const login = await call("POST", "/api/v1/session/customers", { username: customer, websites: [id] });

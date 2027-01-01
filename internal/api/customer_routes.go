@@ -418,9 +418,11 @@ var customerRoutes = map[string]customerAccess{
 	// Alerts (alerts.go): what needs attention names every website on the
 	// server, and the settings hold the webhook address, a secret. Admin
 	// only, reading included.
-	"GET /api/v1/alerts":       adminOnly,
-	"POST /api/v1/alerts":      adminOnly,
-	"POST /api/v1/alerts/test": adminOnly,
+	"GET /api/v1/alerts":         adminOnly,
+	"POST /api/v1/alerts":        adminOnly,
+	"POST /api/v1/alerts/test":   adminOnly,
+	"GET /api/v1/alerts/limits":  adminOnly,
+	"POST /api/v1/alerts/limits": adminOnly,
 
 	// Outgoing email and alerts by email (outgoing_email.go): the account
 	// holds a password. Admin only, reading included.

@@ -111,4 +111,3 @@ all checks passed
 PASS  customers.json is the panel's and private (0600)
 PASS  it keeps an Argon2id hash, never a password or a setup link
 PASS  the panel log holds no setup link
-Transcript: /tmp/claude-0/s/278235485943/scratchpad/proof-out/n5/services-20270101T115047Z.txt (screenshots in /tmp/claude-0/s/278235485943/scratchpad/proof-out/n5/services-20270101T115047Z/)

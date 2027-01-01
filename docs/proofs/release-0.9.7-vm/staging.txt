@@ -1,0 +1,139 @@
+# 2027-01-01 dev VM run at 5c945285 (main at 511497e1 with the proof's wait after a failed copy): 98 passed, 0 failed
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+# openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+LSCache stores folder: root 711 /var/lib/sifruno-lscache
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:42417 as sifpanel
+## The admin signs in
+PASS  the admin is signed in
+## The wizard makes a WordPress website on a plan, and it is filled
+PASS  the admin makes a plan
+PASS  the wizard starts
+PASS  stag17601.proof.test is made
+Success: Created post 5.
+Installing Classic Editor (1.7.0)
+Downloading installation package from https://downloads.wordpress.org/plugin/classic-editor.1.7.0.zip...
+Unpacking the package...
+Installing the plugin...
+Plugin installed successfully.
+Activating 'classic-editor'...
+Plugin 'classic-editor' activated.
+Success: Installed 1 of 1 plugins.
+Success: Updated 'proof_setting' option.
+Success: Scheduled event with hook 'proof_due_job' for 2027-01-01 14:08:52 GMT.
+PASS  the website gets a post with a picture, a user, a plugin and a setting with its address
+PASS  the website holds them
+PASS  its database is full of its own address
+PASS  it answers, and its page holds its address
+## A reseller that may have two websites has it
+PASS  the admin makes the login
+PASS  and makes it a reseller that may have two
+## An address that a copy cannot have
+PASS  the form suggests a subdomain of the website's own
+PASS  the form says that mail is held, what can still go out, and that there is no way to put it live yet
+PASS  dialog fits at 390 px, rtl
+PASS  dialog fits at 390 px, ltr
+PASS  dialog fits at 1440 px, rtl
+PASS  dialog fits at 1440 px, ltr
+PASS  the website's own other address is refused
+  the page says: www.stag17601.proof.test and stag17601.proof.test are one address, which the website has already. Use another domain for the test copy, such as test.stag17601.proof.test.
+PASS  dialog-refused fits at 390 px, rtl
+PASS  dialog-refused fits at 390 px, ltr
+PASS  dialog-refused fits at 1440 px, rtl
+PASS  dialog-refused fits at 1440 px, ltr
+## The test copy is made, while the website is asked for its page every second
+PASS  the copy starts
+PASS  job-running fits at 390 px, rtl
+PASS  job-running fits at 390 px, ltr
+PASS  job-running fits at 1440 px, rtl
+PASS  job-running fits at 1440 px, ltr
+PASS  test.stag17601.proof.test is made
+  Check the website and create the hosting account: Created the hosting account test on the plan Small.
+  Put the site live with PHP: The site is live with PHP 8.3.
+  Turn on HTTPS: Certificates are not set up on this server.
+  Create the copy's database: Created the database test_wp and its user.
+  Copy the website: Copied WordPress 7.2 with its pages, pictures, plugins, themes and users. Addresses changed to test.stag17601.proof.test in the database, with how many places had each: stag17601.proof.test (13).
+PASS  the job names what was changed in the database, and how often
+  the website was asked 38 times meanwhile
+PASS  the website answered every time meanwhile
+PASS  nothing in the website's files or database changed
+PASS  job-ready fits at 390 px, rtl
+PASS  job-ready fits at 390 px, ltr
+PASS  job-ready fits at 1440 px, rtl
+PASS  job-ready fits at 1440 px, ltr
+## What the copy holds
+PASS  it is a website of its own: another account, on the same plan
+PASS  with the same posts, users, plugins and pictures
+PASS  its WordPress has the copy's address
+PASS  so has the setting, which is still whole
+PASS  no address and no folder of the website is left in its database or files
+PASS  no password or key of the website is the copy's too
+PASS  every file is the copy's user's
+PASS  search engines are asked to stay away, and timed jobs do not run
+PASS  mail is held
+## What a visitor gets
+PASS  the copy answers
+PASS  its page holds its own address and none of the website's
+PASS  and asks search engines to stay away
+PASS  so does its post
+PASS  whose picture answers on the copy
+PASS  the website answers as before, open to search engines
+## A change on one is not on the other
+PASS  a post on the copy is not on the website
+PASS  nor the other way round
+PASS  visitors see each where it was written
+## Both say what they are to each other
+PASS  in the list
+PASS  list fits at 390 px, rtl
+PASS  list fits at 390 px, ltr
+PASS  list fits at 1440 px, rtl
+PASS  list fits at 1440 px, ltr
+PASS  on the copy's page
+PASS  copy fits at 390 px, rtl
+PASS  copy fits at 390 px, ltr
+PASS  copy fits at 1440 px, rtl
+PASS  copy fits at 1440 px, ltr
+PASS  on the website's page
+## The number of websites a reseller may have
+PASS  the copy is on the list of the customer who has the website
+PASS  with two of its two the form starts none
+PASS  nor does the server
+## An address that is taken, and too little space
+PASS  the form suggests the next name
+PASS  an address that another website has is refused
+PASS  the website gets more disk than its plan gives
+PASS  a copy of a website with more files than the plan gives starts
+  the page says: No test copy was made. The files of stag17601.proof.test take 1.6 GB, and the copy's disk limit is 1 GB. Delete files the website does not need, such as old backups in wp-content, or put it on a plan with more disk. Then make the test copy again.
+PASS  and is refused for its size, at the first step
+PASS  nothing was made for it
+PASS  too-large fits at 390 px, rtl
+PASS  too-large fits at 390 px, ltr
+PASS  too-large fits at 1440 px, rtl
+PASS  too-large fits at 1440 px, ltr
+## After a copy failed, the next copy of that website waits
+PASS  another copy right away is refused, and says when to try again
+PASS  and nothing was made for it
+  waiting 302 s for the wait after a failed copy to end
+## The Panel helper is restarted in the middle of a copy
+PASS  another copy starts
+PASS  its files and database are being copied
+PASS  the Panel helper stops and starts again
+PASS  the job ends, and did not finish before the restart
+  the page says: No test copy was made. The Panel helper did not answer. Check that the Panel helper (sifruno-broker) is running, then make the test copy again.
+PASS  it says why and what to do next
+PASS  no half copy stays: no account, folder, database, database user or web server entry
+PASS  nor is it on the list
+PASS  restarted fits at 390 px, rtl
+PASS  restarted fits at 390 px, ltr
+PASS  restarted fits at 1440 px, rtl
+PASS  restarted fits at 1440 px, ltr
+PASS  the page leads back to the website
+PASS  the website and its first copy still answer
+## The website is deleted, and its copy stays
+PASS  the website is deleted
+PASS  its copy answers as before, with its pictures
+PASS  and says what it was a copy of
+PASS  no page errors
+## The websites are deleted
+PASS  no website of this run is left
+96 passed, 0 failed

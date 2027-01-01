@@ -204,4 +204,3 @@ PASS  the customer has its website again, and none of the lost ids
 PASS  ps05054.proof.test is deleted
 PASS  no unexpected browser errors
 167 passed, 0 failed
-Transcript: /tmp/claude-0/s/278235485943/scratchpad/proof-out/n5/panel-screens-20270101T120256Z.txt (screenshots in /tmp/claude-0/s/278235485943/scratchpad/proof-out/n5/panel-screens-20270101T120256Z/)

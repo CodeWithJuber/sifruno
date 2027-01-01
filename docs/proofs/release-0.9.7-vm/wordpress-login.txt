@@ -91,4 +91,3 @@ PASS  no page errors
 PASS  wplogin7358.proof.test is deleted
 PASS  wpother7358.proof.test is deleted
 75 passed, 0 failed
-Transcript: /tmp/claude-0/s/278235485943/scratchpad/proof-out/n1/wordpress-login-20270101T094512Z.txt (screenshots in /tmp/claude-0/s/278235485943/scratchpad/proof-out/n1/wordpress-login-20270101T094512Z/)

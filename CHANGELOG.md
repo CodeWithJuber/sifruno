@@ -14,6 +14,12 @@
 
 ### Fixed
 
+- **Updates waits for the Panel helper instead of giving up.** When the helper
+  did not answer once, the page said that the state of an update could not be
+  read, stopped asking, and offered Update now again, also while an update ran.
+  Now it asks again by itself, keeps showing the update that runs, and lets you
+  update as soon as the helper answers. After three minutes it says what to look
+  at on the server. An update from 0.9.6 to this release still shows the old page.
 - **A move no longer calls a slow page different.** When a page does not answer in
   time, on the old server or here, the comparison says that it was not compared,
   and what to do: press Compare again. The website is still not ready to switch

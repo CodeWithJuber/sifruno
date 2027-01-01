@@ -121,6 +121,40 @@ test("the running or last update: progress, success, failure in the panel's erro
   assert.deepEqual(api.runView(parse({ installed: { version: "v1.3.0", release: true }, update_available: false, run: { state: "failed", tag: "v1.3.0", exit_status: 1 } }), now), { kind: "quiet" });
 });
 
+test("a Panel helper that does not answer does not end an update the page watches", () => {
+  const parse = (change) => api.parseUpdatesReport(report(change));
+  const silent = parse({ run_problem: "The Panel helper did not answer." });
+  const running = parse({ run: { state: "running", tag: "v1.3.0", started_at: "2026-12-09T09:01:00Z" } });
+  const done = parse({ installed: { version: "v1.3.0", release: true }, update_available: false, run: { state: "succeeded", tag: "v1.3.0", finished_at: "2026-12-09T09:03:00Z" } });
+  assert.equal(api.helperSilent(silent), true);
+  assert.equal(api.helperSilent(running), false);
+  assert.equal(api.helperSilent(undefined), false);
+  assert.equal(api.watching(silent), true, "the page asks again by itself");
+  const kept = api.keepRun(running, silent);
+  assert.deepEqual(kept.run, running.run);
+  assert.equal(api.runView(kept).kind, "running");
+  assert.deepEqual(api.keepRun(kept, silent).run, running.run, "for as long as the helper does not answer");
+  assert.equal(api.keepRun(kept, done), done, "the helper's own answer counts");
+  assert.equal(api.keepRun(undefined, silent), silent);
+  assert.equal(api.keepRun(done, silent), silent, "an update that is over is not brought back");
+  // A panel that never has a helper: nothing to wait for.
+  const without = parse({ can_update: false, run_problem: "The panel does not run with the Panel helper here." });
+  assert.equal(api.helperSilent(without), false);
+  assert.equal(api.watching(without), false);
+});
+
+test("a page that waited long enough for the Panel helper says what to do", () => {
+  const since = new Date("2026-12-09T09:00:00Z");
+  const silent = api.parseUpdatesReport(report({ run_problem: "The Panel helper did not answer." }));
+  const problem = api.helperProblem(silent, since);
+  assert.equal(problem.what, "The Panel helper does not answer");
+  assert.match(problem.next, /command under Technical details, then press Ask again/);
+  assert.match(problem.technical, /^systemctl status sifruno-broker\nGET \/api\/v1\/updates: .*2026-12-09T09:00:00/);
+  const updating = api.helperProblem({ ...silent, run: { state: "running", tag: "v1.3.0" } }, since);
+  assert.equal(updating.what, "The Panel helper has not answered for 10 minutes");
+  assert.match(updating.next, /update\.log, then press Ask again/);
+});
+
 test("reading asks the updates route, again on Check again", async () => {
   const { calls, mock } = server(() => json(report()));
   await withFetch(mock, async () => {

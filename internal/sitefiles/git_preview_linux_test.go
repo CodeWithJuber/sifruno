@@ -204,8 +204,10 @@ func TestGitPullsRefusesAListItCannotTrust(t *testing.T) {
 	connectGit(t, home, source("public_html", ""))
 	program := gitProgram
 	t.Cleanup(func() { gitProgram = program })
+	// A little more than what is kept: had the bound no effect, the answer
+	// would be another refusal, and the test no danger to the machine.
 	long := filepath.Join(t.TempDir(), "git")
-	write(t, long, "#!/bin/sh\ncase \"$*\" in *' ls-remote '*) exec yes refs;; esac\nexec "+program+" \"$@\"\n", 0o755)
+	write(t, long, "#!/bin/sh\ncase \"$*\" in *' ls-remote '*) yes refs | head -c 50000000; exit 0;; esac\nexec "+program+" \"$@\"\n", 0o755)
 	gitProgram = long
 	a, _ := call(t, home, Request{Op: OpGitPulls}, nil)
 	wantError(t, a, ErrGitTooManyRefs)

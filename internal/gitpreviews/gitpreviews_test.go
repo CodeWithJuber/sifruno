@@ -632,6 +632,19 @@ func TestPreviewsFollowTheirWebsite(t *testing.T) {
 			}
 		}
 	})
+	t.Run("suspended for longer than a preview's age", func(t *testing.T) {
+		f := start(t)
+		state(f, "suspended")
+		f.settle(t)
+		f.later(t, MaxAge+day)
+		state(f, "active")
+		f.settle(t)
+		f.has(t, "a", "b")
+		f.later(t, MaxAge-Interval)
+		f.has(t, "a", "b")
+		f.later(t, Interval)
+		f.has(t)
+	})
 	t.Run("suspended before the preview is made", func(t *testing.T) {
 		f := newFixture(t)
 		f.on(t, siteID)
@@ -861,6 +874,72 @@ func TestASecondBranchAtTheCommitTakesNothingOver(t *testing.T) {
 	f.has(t, "a-copy", "feature")
 }
 
+// Two branches were at the pull request's commit at the first look, and the one
+// it is not for was taken.
+func TestAPreviewMovesToItsPullRequestsBranch(t *testing.T) {
+	start := func(t *testing.T, more ...hostaccounts.GitPull) (*fixture, string) {
+		f := newFixture(t)
+		f.on(t, siteID)
+		f.server.open[siteID] = append([]hostaccounts.GitPull{beside(7, "a-copy", 1, "feature")}, more...)
+		f.settle(t)
+		return f, f.Get(siteID).Previews[0].Domain
+	}
+	for name, at := range map[string]int{"the other branch goes": 1, "both move on": 2} {
+		t.Run(name, func(t *testing.T) {
+			f, domain := start(t)
+			f.server.open[siteID] = []hostaccounts.GitPull{pull(7, "feature", at)}
+			for range 3 {
+				f.later(t, Interval)
+				f.has(t, "feature")
+			}
+			if p := f.Get(siteID).Previews[0]; p.Domain != domain || p.Commit != commit(at) || p.Missed != 0 || f.server.made != 1 {
+				t.Fatalf("preview %+v, was at %s", p, domain)
+			}
+		})
+	}
+	t.Run("not to a branch with a preview", func(t *testing.T) {
+		f, domain := start(t, pull(6, "menu", 2))
+		f.server.open[siteID] = []hostaccounts.GitPull{pull(7, "menu", 2)}
+		f.later(t, Interval)
+		f.later(t, Interval)
+		f.has(t, "menu")
+		if f.Get(siteID).Previews[0].Domain == domain {
+			t.Fatal("the preview of another branch was replaced")
+		}
+	})
+	t.Run("not to the website's own branch", func(t *testing.T) {
+		f, _ := start(t)
+		f.server.open[siteID] = []hostaccounts.GitPull{pull(7, source.Branch, 1)}
+		f.later(t, Interval)
+		if got := f.branches(siteID); !slices.Contains(got, "a-copy") {
+			t.Fatalf("previews %v", got)
+		}
+	})
+}
+
+// The page said that the next commit brings the preview back, and another name
+// for the same commit is none.
+func TestAnEndedPreviewStaysSoUnderAnotherBranch(t *testing.T) {
+	f := newFixture(t)
+	f.on(t, siteID)
+	f.server.open[siteID] = []hostaccounts.GitPull{beside(7, "a-copy", 1, "feature")}
+	f.settle(t)
+	f.server.accounts = slices.DeleteFunc(f.server.accounts, func(a hostaccounts.Account) bool { return a.Domain == f.Get(siteID).Previews[0].Domain })
+	f.later(t, Interval)
+	f.has(t)
+	f.server.open[siteID] = []hostaccounts.GitPull{pull(7, "feature", 1)}
+	for range 3 {
+		f.later(t, Interval)
+		f.has(t)
+	}
+	if ended := f.Get(siteID).Ended; len(ended) != 1 || ended["feature"] != (Ended{Number: 7, Commit: commit(1), Why: EndedByHand}) {
+		t.Fatalf("ended %+v", ended)
+	}
+	f.server.open[siteID][0].Commit = commit(2)
+	f.later(t, Interval)
+	f.has(t, "feature")
+}
+
 // slowList has something happen while the account list is on its way.
 type slowList struct {
 	*server
@@ -994,6 +1073,39 @@ func TestSuspendingIsWrittenDownFirst(t *testing.T) {
 	f.settle(t)
 	if state := f.server.previews()[0].State; state != "active" {
 		t.Fatalf("the preview is %s", state)
+	}
+}
+
+// Without the note the panel would take its own suspension for one by hand, and
+// never resume the preview.
+func TestNothingIsSuspendedWithoutItsNote(t *testing.T) {
+	f := newFixture(t)
+	f.on(t, siteID)
+	f.server.open[siteID] = []hostaccounts.GitPull{pull(7, "a", 1)}
+	f.settle(t)
+	a, _ := f.server.at(siteID, 0)
+	a.State = "suspended"
+	f.server.calls = nil
+	kept := f.path() + ".kept"
+	if err := errors.Join(os.Rename(f.path(), kept), os.Mkdir(f.path(), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	f.Look(siteID)
+	f.settle(t)
+	if len(f.server.calls) != 0 || f.Get(siteID).Previews[0].Suspended {
+		t.Fatalf("calls %q, preview %+v", f.server.calls, f.Get(siteID).Previews[0])
+	}
+	if err := errors.Join(os.Remove(f.path()), os.Rename(kept, f.path())); err != nil {
+		t.Fatal(err)
+	}
+	f.later(t, Interval)
+	if state := f.server.previews()[0].State; state != "suspended" {
+		t.Fatalf("once it can be written the preview is %s", state)
+	}
+	a.State = "active"
+	f.later(t, Interval)
+	if state := f.server.previews()[0].State; state != "active" {
+		t.Fatalf("with its website the preview is %s", state)
 	}
 }
 

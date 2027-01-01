@@ -651,8 +651,8 @@ func (r *Runner) follow(ctx context.Context, e *entry, parent hostaccounts.Accou
 			continue
 		}
 		suspended := there && a.State == "suspended"
-		if parent.State == "suspended" && !p.Suspended && !suspended {
-			r.change(func() { p.Suspended = true })
+		if parent.State == "suspended" && !p.Suspended && !suspended && !r.noteSuspended(p) {
+			return false
 		}
 		r.mu.Lock()
 		p.held = suspended && !p.Suspended
@@ -670,8 +670,24 @@ func (r *Runner) follow(ctx context.Context, e *entry, parent hostaccounts.Accou
 			}
 		}
 		if parent.State == "active" && p.Suspended {
-			r.change(func() { p.Suspended = false })
+			// The time it was suspended does not count toward its age: the same
+			// look would take away what it just resumed.
+			r.change(func() { p.Suspended, p.Moved = false, r.now() })
 		}
+	}
+	return true
+}
+
+// noteSuspended writes down that the panel suspends p. False when that could
+// not be written, and then nothing is suspended.
+func (r *Runner) noteSuspended(p *preview) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p.Suspended = true
+	if err := r.write(); err != nil {
+		p.Suspended = false
+		r.config.Log("Git previews: " + p.Username + " was not suspended with its website, since that could not be written down: " + err.Error())
+		return false
 	}
 	return true
 }
@@ -704,7 +720,9 @@ func (r *Runner) reconcile(e *entry, source hostaccounts.GitSource, found hostac
 	// Several branches can be at a pull request's commit, and a preview is for
 	// any of them.
 	open, lowest := map[string]hostaccounts.GitPull{}, 0
+	numbers, commits := map[int]hostaccounts.GitPull{}, map[string]hostaccounts.GitPull{}
 	for _, pull := range found.Open {
+		numbers[pull.Number], commits[pull.Commit] = pull, pull
 		for _, branch := range branches(pull) {
 			if _, there := open[branch]; !there {
 				open[branch] = pull
@@ -717,19 +735,46 @@ func (r *Runner) reconcile(e *entry, source hostaccounts.GitSource, found hostac
 	// An answer that is cut short has the newest pull requests: one that is
 	// older than all of them can still be there.
 	cut := func(number int) bool { return found.More && (lowest == 0 || number < lowest) }
-	ended := map[string]Ended{}
-	for branch, was := range e.Ended {
-		if pull, there := open[branch]; there && pull.Commit == was.Commit || !there && cut(was.Number) {
-			ended[branch] = was
-		}
-	}
 	taken := map[string]bool{}
 	for _, p := range e.previews {
 		taken[p.Branch] = true
+	}
+	ended := map[string]Ended{}
+	for branch, was := range e.Ended {
+		pull, there := open[branch]
+		if there && pull.Commit == was.Commit {
+			ended[branch] = was
+		}
+		if there {
+			continue
+		}
+		if pull, there = commits[was.Commit]; !there {
+			if cut(was.Number) {
+				ended[branch] = was
+			}
+			continue
+		}
+		// The branch went, and another is at its commit: still no new commit.
+		if !slices.ContainsFunc(branches(pull), func(b string) bool { return taken[b] || e.Ended[b].Commit == was.Commit }) {
+			ended[pull.Branch] = Ended{Number: pull.Number, Commit: was.Commit, Why: was.Why}
+		}
+	}
+	for _, p := range e.previews {
 		if p.Removing != "" {
 			continue
 		}
 		pull, there := open[p.Branch]
+		if !there {
+			// Several branches were at the pull request's commit, and the preview
+			// was made for one that it is not for.
+			free := func(b string) bool { return b != source.Branch && !taken[b] && ended[b].Commit == "" }
+			if same, listed := numbers[p.Number]; listed {
+				if i := slices.IndexFunc(branches(same), free); i >= 0 {
+					p.Branch = branches(same)[i]
+					pull, there, taken[p.Branch] = same, true, true
+				}
+			}
+		}
 		if !there && !cut(p.Number) {
 			if p.Missed++; p.Missed >= missesToRemove {
 				p.end(RemovingGone)

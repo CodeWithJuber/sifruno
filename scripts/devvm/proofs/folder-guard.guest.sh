@@ -11,7 +11,8 @@
 #                                                its status, whether WORD came, and the path
 #   folder-guard.guest.sh kept FROM URL          asks until the page comes from the page cache
 #   folder-guard.guest.sh steady start URL...    a visitor of the server's own keeps asking
-#   folder-guard.guest.sh steady stop            and how often it got something else than 200
+#   folder-guard.guest.sh steady stop            how often it got something else than 200, and
+#                                                how often a cut connection made it ask again
 #   folder-guard.guest.sh challenge NAME TEXT    a file folder-guard-NAME as the panel puts it there for Let's Encrypt
 #   folder-guard.guest.sh realms ACCOUNT USER    the folder's password files, and whether the
 #                                                website's own user USER can read one
@@ -65,8 +66,19 @@ case "${1:-}" in
       ip -n "$NETNS" link set lo up
       for address in "${VISITORS[@]}"; do ip -n "$NETNS" addr add "$address/28" dev sifguard1; done
       ip -n "$NETNS" link set sifguard1 up
-    ) || { echo "the visitors' network could not be made"; exit 1; }
-    echo "visitors ${VISITORS[*]}, this server $SERVER, $(rpm -q openlitespeed)"
+    ) || { echo "the visitors' network could not be made" >&2; exit 1; }
+    # Nobody gave the visitors' network a zone, so firewalld has it in its
+    # default one and drops what that one does not let in.
+    wall="firewalld does not run"
+    if systemctl is-active --quiet firewalld; then
+      zone="$(firewall-cmd --get-zone-of-interface=sifguard0 2>/dev/null)" || zone="$(firewall-cmd --get-default-zone)"
+      if [ "$zone" != trusted ] && ! firewall-cmd --quiet --zone="$zone" --query-service=http && ! firewall-cmd --quiet --zone="$zone" --query-port=80/tcp; then
+        echo "firewalld runs, and its zone $zone, where the visitors' network is, does not let http in, so no visitor can reach a website. Open it, then run the proof again: firewall-cmd --zone=$zone --add-service=http" >&2
+        exit 1
+      fi
+      wall="firewalld lets http in, in its zone $zone"
+    fi
+    echo "visitors ${VISITORS[*]}, this server $SERVER, $(rpm -q openlitespeed), $wall"
     ;;
   finish) take_away ;;
   ask)
@@ -104,19 +116,35 @@ case "${1:-}" in
     rm -rf -- "$work"
     ;;
   steady)
+    if [ "$2" = run ]; then
+      while :; do
+        for url in "${@:3}"; do
+          for try in 1 2; do
+            code="$(one server "$(host_of "$url")" -o /dev/null -w '%{http_code}' "$url")"
+            failure=$?
+            [ "$failure" = 0 ] || code="$code, curl $failure"
+            # 52, 55 and 56: the connection was there and was cut before the
+            # answer was whole. A browser asks again, and so does this one, once.
+            if [ "$try" = 2 ] || [[ ! "$failure" =~ ^5[256]$ ]]; then break; fi
+            echo "$code" >> "$STEADY/cut"
+          done
+          echo "$code" >> "$STEADY/log"
+          sleep 0.2
+        done
+      done
+    fi
     if [ "$2" = stop ]; then
       [ -s "$STEADY/log" ] || { echo "no steady visitor was there"; exit 1; }
       sleep 1
       kill "$(cat "$STEADY/pid")" 2>/dev/null
-      echo "answers $(wc -l < "$STEADY/log"), not 200: $(grep -vc '^200$' "$STEADY/log") ($(grep -v '^200$' "$STEADY/log" | sort | uniq -c | paste -sd, | tr -s ' '))"
+      echo "answers $(wc -l < "$STEADY/log"), not 200: $(grep -vc '^200$' "$STEADY/log") ($(grep -v '^200$' "$STEADY/log" | sort | uniq -c | paste -sd, | tr -s ' ')), connections cut and asked again: $(wc -l < "$STEADY/cut")"
       rm -rf -- "$STEADY"
       exit 0
     fi
     end_steady
     install -d -m 0700 "$STEADY"
-    # shellcheck disable=SC2016 # expanded by the inner shell
-    setsid nohup bash -c 'log="$1"; shift; while :; do for url in "$@"; do host="${url#http://}"; host="${host%%/*}"; code="$(curl -s --noproxy "*" --max-time 60 -o /dev/null -w "%{http_code}" --resolve "$host:80:127.0.0.1" "$url")"; echo "$code" >> "$log"; sleep 0.2; done; done' \
-      steady "$STEADY/log" "${@:3}" > /dev/null 2>&1 < /dev/null &
+    : > "$STEADY/cut"
+    setsid nohup "$0" steady run "${@:3}" > /dev/null 2>&1 < /dev/null &
     echo "$!" > "$STEADY/pid"
     echo started
     ;;

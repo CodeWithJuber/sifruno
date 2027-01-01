@@ -312,7 +312,7 @@
   "{used} of {limit} ({percent}%)": "استُخدم {used} من {limit} ({percent}%)",
   "Your username is {username}.": "اسم المستخدم الخاص بك هو {username}.",
   "Need help?": "هل تحتاج إلى مساعدة؟",
-  "Open {page}": "فتح {page}",
+  "Open {page}": "فتح «{page}»",
   "{domain} is suspended": "الموقع {domain} موقوف",
   "Visitors see an error page instead of the website.": "يرى الزوار صفحة خطأ بدلًا من الموقع.",
   "{domain} needs a check": "الموقع {domain} يحتاج إلى فحص",

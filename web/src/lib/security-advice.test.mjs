@@ -50,7 +50,7 @@ test("the checks and their findings are the server's", () => {
 });
 
 test("every finding has a sentence, in each language", () => {
-  for (const code of ["en", "hi", "ur-Latn"]) {
+  for (const code of ["en", "hi", "ur-Latn", "ar"]) {
     i18n.setCatalog(code, code === "en" ? {} : JSON.parse(read(`../locales/${code}.json`)));
     for (const id of sa.checkIds) for (const f of sa.findingCodes(id)) for (const count of [1, 3]) {
       const c = check(id, f.state, f.code, { count, total: 4, version: "7.4" });

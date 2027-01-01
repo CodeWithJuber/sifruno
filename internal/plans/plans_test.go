@@ -26,20 +26,20 @@ func TestCreateUpdateDelete(t *testing.T) {
 	if err != nil || empty.Revision != 0 || empty.Plans == nil || len(empty.Plans) != 0 {
 		t.Fatalf("empty = %+v, %v", empty, err)
 	}
-	p, saved, err := s.Create("Starter", starter, nil, 0)
+	p, saved, err := s.Create("Starter", starter, nil, Counts{}, 0)
 	if err != nil || saved.Revision != 1 || !isID(p.ID) {
 		t.Fatalf("create = %+v %+v %v", p, saved, err)
 	}
-	if _, _, err := s.Create("Big", starter, nil, 0); !errors.Is(err, ErrStale) {
+	if _, _, err := s.Create("Big", starter, nil, Counts{}, 0); !errors.Is(err, ErrStale) {
 		t.Fatalf("stale create: %v", err)
 	}
 	var field *FieldError
-	if _, _, err := s.Create("STARTER", starter, nil, 1); !errors.As(err, &field) || field.Field != "name" {
+	if _, _, err := s.Create("STARTER", starter, nil, Counts{}, 1); !errors.As(err, &field) || field.Field != "name" {
 		t.Fatalf("same name in another case: %v", err)
 	}
 	bigger := starter
 	bigger.MemoryMiB = 2048
-	q, saved, err := s.Update(p.ID, "Basic", bigger, nil, 1)
+	q, saved, err := s.Update(p.ID, "Basic", bigger, nil, CountsChange{}, 1)
 	if err != nil || q.Name != "Basic" || q.ID != p.ID || saved.Revision != 2 || len(q.Earlier) != 1 || q.Earlier[0] != starter {
 		t.Fatalf("update = %+v %v", q, err)
 	}
@@ -48,7 +48,7 @@ func TestCreateUpdateDelete(t *testing.T) {
 	if got, ok := Named(saved.Plans, "starter"); !ok || got.ID != p.ID {
 		t.Fatal("the former name lost the plan")
 	}
-	if _, _, err := s.Create("Starter", starter, nil, 2); !errors.As(err, &field) {
+	if _, _, err := s.Create("Starter", starter, nil, Counts{}, 2); !errors.As(err, &field) {
 		t.Fatalf("former name taken by another: %v", err)
 	}
 	if _, err := s.Delete("00000000000000000000000000000000", 2); !errors.Is(err, ErrNotFound) {
@@ -94,23 +94,23 @@ func TestRefusals(t *testing.T) {
 
 func TestToolsOff(t *testing.T) {
 	s := open(t)
-	p, _, err := s.Create("Starter", starter, []string{ToolCron, ToolFiles, ToolCron}, 0)
+	p, _, err := s.Create("Starter", starter, []string{ToolCron, ToolFiles, ToolCron}, Counts{}, 0)
 	if err != nil || !slices.Equal(p.ToolsOff, []string{ToolFiles, ToolCron}) || !p.Without(ToolCron) || p.Without(ToolEmail) {
 		t.Fatalf("create = %+v %v", p, err)
 	}
 	// Left out, a save keeps them; named, it replaces them.
-	if p, _, err = s.Update(p.ID, "Starter", starter, nil, 1); err != nil || !slices.Equal(p.ToolsOff, []string{ToolFiles, ToolCron}) {
+	if p, _, err = s.Update(p.ID, "Starter", starter, nil, CountsChange{}, 1); err != nil || !slices.Equal(p.ToolsOff, []string{ToolFiles, ToolCron}) {
 		t.Fatalf("update without tools = %+v %v", p, err)
 	}
-	if p, _, err = s.Update(p.ID, "Starter", starter, &[]string{ToolLogs}, 2); err != nil || !slices.Equal(p.ToolsOff, []string{ToolLogs}) {
+	if p, _, err = s.Update(p.ID, "Starter", starter, &[]string{ToolLogs}, CountsChange{}, 2); err != nil || !slices.Equal(p.ToolsOff, []string{ToolLogs}) {
 		t.Fatalf("update = %+v %v", p, err)
 	}
 	var field *FieldError
 	for _, bad := range []string{"", "Cron", "terminal"} {
-		if _, _, err := s.Update(p.ID, "Starter", starter, &[]string{ToolCron, bad}, 3); !errors.As(err, &field) || field.Field != "tools_off" {
+		if _, _, err := s.Update(p.ID, "Starter", starter, &[]string{ToolCron, bad}, CountsChange{}, 3); !errors.As(err, &field) || field.Field != "tools_off" {
 			t.Errorf("%q: %v", bad, err)
 		}
-		if _, _, err := s.Create("Other", starter, []string{bad}, 3); !errors.As(err, &field) || field.Field != "tools_off" {
+		if _, _, err := s.Create("Other", starter, []string{bad}, Counts{}, 3); !errors.As(err, &field) || field.Field != "tools_off" {
 			t.Errorf("create %q: %v", bad, err)
 		}
 	}
@@ -119,7 +119,7 @@ func TestToolsOff(t *testing.T) {
 		t.Fatalf("read = %+v %v", saved, err)
 	}
 	// With every tool on, the file is as it was before there were tools.
-	if _, _, err = s.Update(p.ID, "Starter", starter, &[]string{}, 3); err != nil {
+	if _, _, err = s.Update(p.ID, "Starter", starter, &[]string{}, CountsChange{}, 3); err != nil {
 		t.Fatal(err)
 	}
 	if raw, err := os.ReadFile(s.Path()); err != nil || strings.Contains(string(raw), "tools_off") {
@@ -127,14 +127,42 @@ func TestToolsOff(t *testing.T) {
 	}
 }
 
+func TestCounts(t *testing.T) {
+	s := open(t)
+	p, _, err := s.Create("Starter", starter, nil, Counts{Mailboxes: 5, Domains: MaxCount}, 0)
+	if err != nil || p.Most != (Counts{Mailboxes: 5, Domains: MaxCount}) {
+		t.Fatalf("create = %+v %v", p, err)
+	}
+	n := func(v int) *int { return &v }
+	if p, _, err = s.Update(p.ID, "Starter", starter, nil, CountsChange{Databases: n(2), Domains: n(0), TrafficGiB: n(500)}, 1); err != nil || p.Most != (Counts{Mailboxes: 5, Databases: 2, TrafficGiB: 500}) {
+		t.Fatalf("update = %+v %v", p, err)
+	}
+	var field *FieldError
+	for name, bad := range map[string]Counts{"max_mailboxes": {Mailboxes: -1}, "max_databases": {Databases: MaxCount + 1}, "max_domains": {Domains: -5}, "traffic_gib": {TrafficGiB: MaxTrafficGiB + 1}} {
+		if _, _, err := s.Create("Other", starter, nil, bad, 2); !errors.As(err, &field) || field.Field != name {
+			t.Errorf("%+v: %v", bad, err)
+		}
+	}
+	if saved, err := s.Read(); err != nil || saved.Revision != 2 || saved.Plans[0].Most != p.Most {
+		t.Fatalf("read = %+v %v", saved, err)
+	}
+	// With no number, the file is as it was before a plan could name one.
+	if _, _, err = s.Update(p.ID, "Starter", starter, nil, CountsChange{n(0), n(0), n(0), n(0)}, 2); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(s.Path()); err != nil || strings.Contains(string(raw), "most") {
+		t.Fatalf("%s %v", raw, err)
+	}
+}
+
 func TestTheListIsBounded(t *testing.T) {
 	s := open(t)
 	for i := range MaxPlans {
-		if _, _, err := s.Create("Plan "+strings.Repeat("x", i+1), starter, nil, uint64(i)); err != nil {
+		if _, _, err := s.Create("Plan "+strings.Repeat("x", i+1), starter, nil, Counts{}, uint64(i)); err != nil {
 			t.Fatal(i, err)
 		}
 	}
-	if _, _, err := s.Create("One more", starter, nil, MaxPlans); !errors.Is(err, ErrFull) {
+	if _, _, err := s.Create("One more", starter, nil, Counts{}, MaxPlans); !errors.Is(err, ErrFull) {
 		t.Fatalf("past the bound: %v", err)
 	}
 }
@@ -149,7 +177,7 @@ func TestADamagedFileIsKept(t *testing.T) {
 		if _, err := s.Read(); !errors.Is(err, ErrUnreadable) {
 			t.Errorf("%s: %v", raw, err)
 		}
-		if _, _, err := s.Create("Starter", starter, nil, 0); !errors.Is(err, ErrUnreadable) {
+		if _, _, err := s.Create("Starter", starter, nil, Counts{}, 0); !errors.Is(err, ErrUnreadable) {
 			t.Errorf("%s: create %v", raw, err)
 		}
 		if got, _ := os.ReadFile(s.Path()); string(got) != raw {

@@ -170,8 +170,12 @@ func webSites(items []record, except string, access map[string]siteAccess) []ols
 		// .htaccess files, while it uses the public_html they came from
 		// (access.go).
 		folders := protection.Folders
+		// The folders and addresses set from the site's page; a protection
+		// change in flight counts as done (protection.go).
+		own := recordOwnProtection(r)
+		protected, _ := own.render(siteName(r.Account.ID))
 		if checked, ok := access[r.Account.ID]; ok && checked.Public == r.Ownership.Public {
-			folders, _, _ = accessFolders(siteName(r.Account.ID), folders, checked.Rules)
+			folders, _, _ = accessFolders(siteName(r.Account.ID), folders, checked.Rules, len(protected))
 		}
 		site := olsweb.Site{
 			Name:              siteName(r.Account.ID),
@@ -180,6 +184,8 @@ func webSites(items []record, except string, access map[string]siteAccess) []ols
 			Domains:           append([]string{r.Account.Domain}, extra.Aliases...),
 			Redirects:         olswebRedirects(extra.Redirects),
 			Folders:           folders,
+			Protected:         protected,
+			Blocked:           own.blocked(),
 			HtaccessRedirects: protection.Redirects,
 			ErrorPages:        protection.ErrorPages,
 			PHPSettings:       sitePHP(php, limits.MemoryMiB),

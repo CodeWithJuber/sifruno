@@ -72,8 +72,12 @@ type serverCopyAccount struct {
 	PlainHTTP  bool           `json:"plain_http,omitempty"`
 	Aliases    []string       `json:"aliases,omitempty"`
 	Redirects  []SiteRedirect `json:"redirects,omitempty"`
-	SSHKeys    []string       `json:"ssh_keys,omitempty"`
-	Cron       []CronJob      `json:"cron,omitempty"`
+	// Protected are the folders with a password, whose users get new ones on
+	// the new server, and Blocked the addresses the website refuses.
+	Protected []ProtectedFolder `json:"protected_folders,omitempty"`
+	Blocked   []BlockedNetwork  `json:"blocked_addresses,omitempty"`
+	SSHKeys   []string          `json:"ssh_keys,omitempty"`
+	Cron      []CronJob         `json:"cron,omitempty"`
 }
 
 // serverState is what the store gives a copy.

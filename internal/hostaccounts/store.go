@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -114,6 +115,14 @@ type record struct {
 	// them), durable before the config changes.
 	PHPSettings     string `json:"php_settings,omitempty"`
 	PHPSettingsNext string `json:"php_settings_next,omitempty"`
+	// Protection is the protected folders, with their users' password hashes,
+	// and the blocked addresses set from the site's page, apart from the rules
+	// of the website's own files, in canonical form (empty: none; see
+	// encodeProtection in protection.go). ProtectionNext is what an unfinished
+	// protection operation installs (empty also when it clears them), durable
+	// before the config changes.
+	Protection     string `json:"protection,omitempty"`
+	ProtectionNext string `json:"protection_next,omitempty"`
 	// UserRemoval marks a pending delete whose native removal has begun: it
 	// is durable before the account's user can go, so the next start
 	// finishes the delete from the journal without verifying the account
@@ -128,9 +137,9 @@ type record struct {
 
 // maxRecordBytes bounds one stored record: the account, the SFTP keys, two
 // sets of site domains (the recorded one and one being installed), two sets
-// of protected folders and two sets of PHP settings from the site's page;
-// only one operation is pending at a time.
-const maxRecordBytes = 224 << 10
+// of protected folders, two sets of PHP settings and two of the protection
+// from the site's page; only one operation is pending at a time.
+const maxRecordBytes = 224<<10 + 2*maxProtectionBytes
 
 type nativeSystem interface {
 	// siteToolsSystem writes crontabs and reads logs, quotas and traffic
@@ -188,6 +197,10 @@ type nativeSystem interface {
 	// UpdateWordPress updates the parts named in the live site as the
 	// account's user (runWordPressUpdate).
 	UpdateWordPress(context.Context, record, UpdateWordPressInput) (UpdateWordPressResult, error)
+	// WordPressAdministrators reads WordPress's own address and its
+	// administrators in the live site as the account's user
+	// (readWordPressLogin). What it answers is the site's claim.
+	WordPressAdministrators(context.Context, record) (wordPressFound, error)
 	// ApplyWeb sets the account's quota and installs the full site list:
 	// written, tested, reloaded. A failed test restores the old files and
 	// the previous quota and returns ErrWebRejected. It must be safe to
@@ -260,9 +273,15 @@ type nativeSystem interface {
 	RemoveSiteVhost(ctx context.Context, id string) error
 	RemoveSiteLogs(ctx context.Context, id string) error
 	// WriteSiteRealms makes the site's directory in olsweb.RealmRoot hold
-	// exactly these realm user files (path: bytes), root's own and readable
-	// by the web server user alone, written without following a link.
+	// exactly these realm user files of converted folders (path: bytes),
+	// root's own and readable by the web server user alone, written without
+	// following a link. The files of the page's protected folders stay.
 	WriteSiteRealms(ctx context.Context, site string, files map[string][]byte) error
+	// WriteOwnRealms adds the user files of the page's protected folders
+	// (path: bytes) the same way, beside every file that is there, and
+	// KeepOwnRealms removes the ones it is not given.
+	WriteOwnRealms(ctx context.Context, site string, files map[string][]byte) error
+	KeepOwnRealms(ctx context.Context, site string, files map[string][]byte) error
 	// GrantSiteRealms lets the web server's user of now read the site's
 	// realm files, as WriteSiteRealms does for new ones. None there is no
 	// error.
@@ -322,6 +341,11 @@ type store struct {
 	// always sets it). updateRun lets one start run at a time, outside mu.
 	update    updateSystem
 	updateRun sync.Mutex
+	// services starts the services websites run on again and reads their
+	// logs (services.go; nil: off; the broker always sets it). servicesRun
+	// lets one restart run at a time, outside mu.
+	services    servicesSystem
+	servicesRun sync.Mutex
 	// dns is PowerDNS's API (dns.go; nil: off; the broker always sets it).
 	// dnsMu lets one zone change run at a time, outside mu, so its checks
 	// hold until PowerDNS has made it.
@@ -371,10 +395,16 @@ type store struct {
 	// exports writes websites as cPanel backup files (store_export.go;
 	// nil engine: off).
 	exports exportState
+	// wordPressLogins makes one-time sign-ins to websites' WordPress
+	// (store_wordpress_login.go); what it keeps is in wordPressLoginBucket.
+	wordPressLogins wordPressLoginState
 	// certRoots are the authorities a certificate copied from an old
 	// server must chain to; nil is this system's trust store. Tests set
 	// their own.
 	certRoots *x509.CertPool
+	// interfaces reads this server's own addresses, which no website may
+	// block (protection.go); nil is net.InterfaceAddrs. Tests set their own.
+	interfaces func() ([]net.Addr, error)
 	// usageMu lets one usage read run at a time, outside mu: it reads logs,
 	// which takes a moment, and keeps each site's traffic counter.
 	usageMu sync.Mutex
@@ -559,12 +589,12 @@ func (s *store) records() ([]record, error) {
 				return ErrRecovery
 			}
 			var r record
-			if json.Unmarshal(value, &r) != nil || r.Version != 1 || !idPattern.MatchString(r.Account.ID) || string(key) != r.Account.ID || !validUsername(r.Account.Username) || !validDomain(r.Account.Domain) || r.Account.UID < firstAccountID || r.Account.UID > lastAccountID || r.Account.GID != r.Account.UID || r.Account.Revision == 0 || r.Tag != "sifruno-managed-"+r.Account.ID || r.Account.Home != filepath.Join(s.opts.HomesDir, r.Account.Username) || r.Account.PublicHTML != filepath.Join(r.Account.Home, "public_html") || r.Account.CreatedAt.IsZero() || r.Account.UpdatedAt.IsZero() || (r.Account.State != "active" && r.Account.State != "suspended" && r.Account.State != "recovery_required") {
+			if json.Unmarshal(value, &r) != nil || r.Version != r.version() || !idPattern.MatchString(r.Account.ID) || string(key) != r.Account.ID || !validUsername(r.Account.Username) || !validDomain(r.Account.Domain) || r.Account.UID < firstAccountID || r.Account.UID > lastAccountID || r.Account.GID != r.Account.UID || r.Account.Revision == 0 || r.Tag != "sifruno-managed-"+r.Account.ID || r.Account.Home != filepath.Join(s.opts.HomesDir, r.Account.Username) || r.Account.PublicHTML != filepath.Join(r.Account.Home, "public_html") || r.Account.CreatedAt.IsZero() || r.Account.UpdatedAt.IsZero() || (r.Account.State != "active" && r.Account.State != "suspended" && r.Account.State != "recovery_required") {
 				return ErrRecovery
 			}
 			failed = r
 			if r.Pending != nil {
-				validAction := r.Pending.Action == "create" || r.Pending.Action == "state" || r.Pending.Action == "conflict" || r.Pending.Action == "plan" || r.Pending.Action == "delete" || r.Pending.Action == "ssh_keys" || r.Pending.Action == "web" || r.Pending.Action == "certificate" || r.Pending.Action == "adopt" || r.Pending.Action == "cron" || r.Pending.Action == "domains" || r.Pending.Action == "folders" || r.Pending.Action == "https" || r.Pending.Action == "php_settings"
+				validAction := r.Pending.Action == "create" || r.Pending.Action == "state" || r.Pending.Action == "conflict" || r.Pending.Action == "plan" || r.Pending.Action == "delete" || r.Pending.Action == "ssh_keys" || r.Pending.Action == "web" || r.Pending.Action == "certificate" || r.Pending.Action == "adopt" || r.Pending.Action == "cron" || r.Pending.Action == "domains" || r.Pending.Action == "folders" || r.Pending.Action == "https" || r.Pending.Action == "php_settings" || r.Pending.Action == "protection"
 				validTarget := false
 				switch r.Pending.Action {
 				case "create", "state", "conflict":
@@ -592,6 +622,9 @@ func (s *store) records() ([]record, error) {
 				case "php_settings":
 					// The set being installed may be empty: it clears them.
 					validTarget = phpSettingsDigestPattern.MatchString(r.Pending.Target) && validStoredPanelPHP(r.PHPSettingsNext) && r.Pending.Target == phpSettingsDigest(r.PHPSettingsNext)
+				case "protection":
+					// The last folder or address taken away leaves an empty set.
+					validTarget = protectionDigestPattern.MatchString(r.Pending.Target) && validStoredProtection(r.Account.ID, r.ProtectionNext) && r.Pending.Target == protectionDigest(r.ProtectionNext)
 				}
 				if !idPattern.MatchString(r.Pending.OperationID) || !validText(r.Pending.Actor, 120) || !validText(r.Pending.Reason, 500) || !validAction || !validTarget {
 					return ErrRecovery
@@ -621,6 +654,9 @@ func (s *store) records() ([]record, error) {
 				return ErrRecovery
 			}
 			if !validStoredPanelPHP(r.PHPSettings) || (r.PHPSettingsNext != "" && (r.Pending == nil || r.Pending.Action != "php_settings")) {
+				return ErrRecovery
+			}
+			if !validStoredProtection(r.Account.ID, r.Protection) || (r.ProtectionNext != "" && (r.Pending == nil || r.Pending.Action != "protection")) {
 				return ErrRecovery
 			}
 			// A start finishes a flagged delete without verifying the account
@@ -825,6 +861,11 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 				continue
 			} else if r.Pending.Action == "php_settings" {
 				if s.finishPHPSettings(ctx, items, r) != nil {
+					return ErrRecovery
+				}
+				continue
+			} else if r.Pending.Action == "protection" {
+				if s.finishProtection(ctx, items, r) != nil {
 					return ErrRecovery
 				}
 				continue

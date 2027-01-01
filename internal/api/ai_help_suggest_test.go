@@ -114,7 +114,7 @@ func TestAIHelpSuggestRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := planStore.Create("Small", plans.Limits{DiskMiB: 1024, Processes: 40, MemoryMiB: 256, CPUPercent: 100, IOMiBPerSecond: 10, IOPS: 500}, nil, 0); err != nil {
+	if _, _, err := planStore.Create("Small", plans.Limits{DiskMiB: 1024, Processes: 40, MemoryMiB: 256, CPUPercent: 100, IOMiBPerSecond: 10, IOPS: 500}, nil, plans.Counts{}, 0); err != nil {
 		t.Fatal(err)
 	}
 	set := func(edit func(a *hostaccounts.Account)) {

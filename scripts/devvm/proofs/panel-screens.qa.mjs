@@ -302,6 +302,36 @@ try {
     check("and the SPF record", spf.includes("v=spf1"), spf);
     const read = guestReads(mailPassword, "mail", `info@${domain}`);
     check("a message from outside is read with the password the page made", read.includes("from outside"), read);
+    console.log("## Several mailboxes at once, from a list");
+    const emailUrl = `/api/v1/websites/sites/${id}/email`;
+    await by("open-several-mailboxes").click();
+    await by("several-mailboxes-list").fill(`anna\nben@${domain}, ben-typed-password-42, 60\ninfo`);
+    await by("several-mailboxes-size").fill("50");
+    await by("several-mailboxes-size-unit").selectOption("MB");
+    await by("several-mailboxes-confirm").click();
+    const wrongLine = await by("several-mailboxes-error").innerText();
+    check("a name that exists already is found before anything is made", wrongLine.includes(`Line 3: info@${domain} exists already`) && (await call("GET", emailUrl)).json.mailboxes.length === 1, wrongLine);
+    await by("several-mailboxes-list").fill(`Email,Password,Size\nanna\nben@${domain}, ben-typed-password-42, 60`);
+    await by("several-mailboxes-confirm").click();
+    await by("several-mailboxes-result").getByText("Made 2 mailboxes.").waitFor({ timeout: 120_000 });
+    const annaPassword = await page.locator('[data-testid="several-mailboxes-password"][data-name="anna"] code').innerText();
+    check("the panel shows the password it made for anna, and not the one the list gave ben", annaPassword.length === 20 && (await by("several-mailboxes-password").count()) === 1, annaPassword.length);
+    await shoot("email-several-mailboxes");
+    await by("several-mailboxes-close").click();
+    const sizes = (await call("GET", emailUrl)).json.mailboxes.map((m) => `${m.name} ${m.quota_mb}`).sort().join();
+    check("both are on the mail server, each with its size", sizes === "anna 50,ben 60,info 1024", sizes);
+    const annaRead = guestReads(annaPassword, "mail", `anna@${domain}`);
+    check("a message to anna is read with the password the panel made", annaRead.includes("from outside"), annaRead);
+    const benRead = guestReads("ben-typed-password-42", "mail", `ben@${domain}`);
+    check("and one to ben with the password from the list", benRead.includes("from outside"), benRead);
+    // The rest of this proof works with one mailbox.
+    for (const name of ["anna", "ben"]) {
+      const now = (await call("GET", emailUrl)).json;
+      const gone = await call("POST", `${emailUrl}/mailboxes/delete`, { expected_revision: now.revision, expected_version: now.version, name });
+      check(`${name} is deleted again`, gone.status === 200, `HTTP ${gone.status} ${gone.text.slice(0, 200)}`);
+    }
+    await page.reload();
+    await page.locator('[data-testid="mailbox"][data-name="info"]').waitFor();
     const webmailHost = guest("webmail-host");
     if (webmailHost) {
       const opens = await by("open-webmail").getAttribute("href"), signIn = await by("open-webmail-mailbox").getAttribute("href");

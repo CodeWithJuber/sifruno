@@ -5,6 +5,8 @@
 
 import { defaultLimits, limitBounds, readDraft, draftOf } from "./site-limits";
 import type { LimitField, LimitsDraft } from "./site-limits";
+import { noPlanCounts, planCounts, planCountsSentence, planCountText, maxPlanCount, maxPlanTraffic, readPlanCount } from "./plan-counts";
+import type { PlanCount, PlanCounts } from "./plan-counts";
 import { actionTimeoutMs, diskSpeedSummary, limitsSummary, parseWebsiteDetail, validAccountId } from "./websites-api";
 import type { WebsiteDetail } from "./websites-api";
 
@@ -14,7 +16,8 @@ export interface PlanLimits { disk_mib: number; processes: number; memory_mib: n
 export type Standing = "same" | "earlier" | "own";
 export interface PlanWebsite { account_id: string; domain: string; state: string; revision: number; standing: Standing; limits: PlanLimits }
 // tools_off: what the customers of its websites cannot use, by planTools' ids.
-export interface Plan { id: string; name: string; limits: PlanLimits; tools_off: string[]; websites: PlanWebsite[]; other_accounts: string[] }
+// The max_ numbers: how many of a thing they can have; 0 names no number.
+export interface Plan extends PlanCounts { id: string; name: string; limits: PlanLimits; tools_off: string[]; websites: PlanWebsite[]; other_accounts: string[] }
 export interface PlanList { revision: number; plans: Plan[]; websites_known: boolean }
 
 export const plansURL = "/api/v1/websites/plans";
@@ -50,12 +53,13 @@ export const planTools: readonly { id: string; label: string; detail?: string }[
   { id: "files", label: "Files and SFTP", detail: "The file manager and the SFTP keys." },
   { id: "git", label: "Deploy from Git" },
   { id: "backups", label: "Backups", detail: "Restoring and downloading them. Backups are made either way." },
-  { id: "domains", label: "More domains and redirects", detail: "Adding and removing them." },
+  { id: "domains", label: "More domains, redirects and protection", detail: "Adding and removing them. Protection is folders with a password, and blocked addresses." },
   { id: "dns", label: "DNS records" },
   { id: "email", label: "Email" },
   { id: "databases", label: "Databases", detail: "An open phpMyAdmin stays open for up to an hour." },
   { id: "cron", label: "Cron jobs" },
   { id: "logs", label: "Logs" },
+  { id: "wordpress", label: "WordPress admin sign-in", detail: "One press, without the WordPress password. The password works either way." },
 ];
 
 // "Not included: Deploy from Git, Cron jobs." and "" when nothing is left
@@ -67,8 +71,9 @@ export function leftOutSentence(toolsOff: readonly string[] | undefined, lead = 
   return `${lead}: ${[...known, ...toolsOff.filter((id) => !planTools.some((tool) => tool.id === id))].join(", ")}.`;
 }
 
-// A plan where it is chosen: its limits, then what it leaves out.
-export const planWords = (plan: Pick<Plan, "limits" | "tools_off">): string => [planSummary(plan.limits), leftOutSentence(plan.tools_off)].filter(Boolean).join(" ");
+// A plan where it is chosen: its limits, how many of a thing its customers
+// can have, then what it leaves out.
+export const planWords = (plan: Pick<Plan, "limits" | "tools_off" | PlanCount>): string => [planSummary(plan.limits), planCountsSentence(plan, plan.tools_off), leftOutSentence(plan.tools_off)].filter(Boolean).join(" ");
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const websitesCount = (n: number) => count(n, "website");
@@ -149,16 +154,20 @@ export function planRunRest(run: PlanRun): string {
 
 // ---- The form ---------------------------------------------------------------
 
-export type PlanField = "name" | "disk" | LimitField;
-export interface PlanDraft extends LimitsDraft { name: string; disk: string }
+export type PlanField = "name" | "disk" | LimitField | keyof PlanCounts;
+export interface PlanDraft extends LimitsDraft, Record<keyof PlanCounts, string> { name: string; disk: string }
 
-export const planDraft = (name: string, limits: PlanLimits): PlanDraft => ({ name, disk: decimal(limits.disk_mib / 1024), ...draftOf(limits), speed: String(limits.io_mib_per_second), operations: String(limits.iops) });
+export const planDraft = (name: string, limits: PlanLimits, counts: PlanCounts = noPlanCounts): PlanDraft => ({
+  name, disk: decimal(limits.disk_mib / 1024), ...draftOf(limits), speed: String(limits.io_mib_per_second), operations: String(limits.iops),
+  max_mailboxes: planCountText(counts.max_mailboxes), max_databases: planCountText(counts.max_databases), max_domains: planCountText(counts.max_domains), traffic_gib: planCountText(counts.traffic_gib),
+});
 
 // What a plan's form starts from, read once when it opens. The revision goes
 // with the values: sent together, a save made from an older list is refused
 // instead of undoing another admin's change.
-export interface PlanFormStart { name: string; limits: PlanLimits; toolsOff: readonly string[]; revision: number }
-export const planFormStart = (list: PlanList, plan?: Plan): PlanFormStart => ({ name: plan?.name ?? "", limits: plan?.limits ?? newPlanLimits, toolsOff: plan?.tools_off ?? [], revision: list.revision });
+export interface PlanFormStart { name: string; limits: PlanLimits; counts: PlanCounts; toolsOff: readonly string[]; revision: number }
+const countsOf = ({ max_mailboxes, max_databases, max_domains, traffic_gib }: PlanCounts): PlanCounts => ({ max_mailboxes, max_databases, max_domains, traffic_gib });
+export const planFormStart = (list: PlanList, plan?: Plan): PlanFormStart => ({ name: plan?.name ?? "", limits: plan?.limits ?? newPlanLimits, counts: countsOf(plan ?? noPlanCounts), toolsOff: plan?.tools_off ?? [], revision: list.revision });
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
@@ -171,7 +180,7 @@ export function planNameProblem(name: string): string | undefined {
   return undefined;
 }
 
-export function readPlanDraft(draft: PlanDraft, start: PlanLimits): { name: string; limits?: PlanLimits; errors: Partial<Record<PlanField, string>> } {
+export function readPlanDraft(draft: PlanDraft, start: PlanLimits): { name: string; limits?: PlanLimits; counts?: PlanCounts; errors: Partial<Record<PlanField, string>> } {
   const errors: Partial<Record<PlanField, string>> = {};
   const name = draft.name.trim();
   const nameError = planNameProblem(draft.name);
@@ -183,9 +192,18 @@ export function readPlanDraft(draft: PlanDraft, start: PlanLimits): { name: stri
   if (disk === undefined || disk < diskBounds.min || disk > diskBounds.max) errors.disk = "Enter from 1 GB to 1024 GB of disk.";
   const read = readDraft(draft, start);
   Object.assign(errors, read.errors);
+  const counts = { ...noPlanCounts };
+  for (const { id, label, tool } of planCounts) {
+    const n = readPlanCount(draft[id]);
+    if (n === undefined) errors[id] = `Enter a whole number from 1 to ${maxPlanCount}, or leave it empty. For none at all, untick “${planTools.find((t) => t.id === tool)?.label ?? label}” below.`;
+    else counts[id] = n;
+  }
+  const traffic = readPlanCount(draft.traffic_gib, maxPlanTraffic);
+  if (traffic === undefined) errors.traffic_gib = `Enter a whole number of GB from 1 to ${maxPlanTraffic.toLocaleString("en")}, or leave it empty.`;
+  else counts.traffic_gib = traffic;
   if (!read.limits || disk === undefined || Object.keys(errors).length > 0) return { name, errors };
   const { processes, memory_mib, cpu_percent, io_mib_per_second = 0, iops = 0 } = read.limits;
-  return { name, errors, limits: { disk_mib: disk, processes, memory_mib, cpu_percent, io_mib_per_second, iops } };
+  return { name, errors, counts, limits: { disk_mib: disk, processes, memory_mib, cpu_percent, io_mib_per_second, iops } };
 }
 
 export { limitBounds };
@@ -217,10 +235,11 @@ export function parsePlanList(v: unknown): PlanList | undefined {
   for (const p of v.plans) {
     if (!object(p) || !text(p.id) || !/^[0-9a-f]{32}$/.test(p.id) || !text(p.name) || !p.name || !Array.isArray(p.websites) || !Array.isArray(p.other_accounts) || !p.other_accounts.every(text)) return undefined;
     if (!Array.isArray(p.tools_off) || !p.tools_off.every(text)) return undefined;
+    if (!whole(p.max_mailboxes) || !whole(p.max_databases) || !whole(p.max_domains) || !whole(p.traffic_gib)) return undefined;
     const limits = parseLimits(p.limits);
     const websites = p.websites.map(parsePlanWebsite);
     if (!limits || websites.some((w) => !w)) return undefined;
-    plans.push({ id: p.id, name: p.name, limits, tools_off: p.tools_off, websites: websites as PlanWebsite[], other_accounts: p.other_accounts as string[] });
+    plans.push({ id: p.id, name: p.name, limits, tools_off: p.tools_off, max_mailboxes: p.max_mailboxes, max_databases: p.max_databases, max_domains: p.max_domains, traffic_gib: p.traffic_gib, websites: websites as PlanWebsite[], other_accounts: p.other_accounts as string[] });
   }
   return { revision: v.revision, plans, websites_known: v.websites_known };
 }
@@ -324,9 +343,9 @@ function needCSRF(operation: PlanOperation, csrf: string) {
 export const getPlans = (options: { signal?: AbortSignal } = {}) => list("read", plansURL, options);
 
 // Creates a plan, or with an id changes it. revision is the list's.
-export async function savePlan(id: string | undefined, name: string, limits: PlanLimits, toolsOff: readonly string[], revision: number, csrf: string): Promise<PlanList> {
+export async function savePlan(id: string | undefined, name: string, limits: PlanLimits, counts: PlanCounts, toolsOff: readonly string[], revision: number, csrf: string): Promise<PlanList> {
   needCSRF("save", csrf);
-  return list("save", id ? `${plansURL}/${id}` : plansURL, { body: { name, ...limits, tools_off: toolsOff, expected_revision: revision }, csrf });
+  return list("save", id ? `${plansURL}/${id}` : plansURL, { body: { name, ...limits, ...counts, tools_off: toolsOff, expected_revision: revision }, csrf });
 }
 
 export async function deletePlan(id: string, revision: number, csrf: string): Promise<PlanList> {

@@ -234,6 +234,19 @@ export function monthLabel(month: string, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1)));
 }
 
+// A month's traffic, beside what the website's plan names for a month when it
+// names any (gib). Nothing is cut off when it is used up. near is the line of
+// the alert (internal/alerts, WebsiteTrafficNearPercent).
+export const trafficNearPercent = 80;
+export interface TrafficUse { words: string; limit: number; near: boolean; over: boolean }
+export function trafficUse(usage: WebsiteUsage, gib = 0): TrafficUse {
+  const limit = gib * 1024 ** 3;
+  return {
+    words: `${formatBytes(usage.traffic_bytes)}${limit ? ` of ${formatBytes(limit)}` : ""} in ${monthLabel(usage.traffic_month)}${usage.traffic_complete ? "" : " so far"}`,
+    limit, near: limit > 0 && usage.traffic_bytes * 100 >= limit * trafficNearPercent, over: limit > 0 && usage.traffic_bytes >= limit,
+  };
+}
+
 // ---- Reading the server's answers ----------------------------------------------
 
 type ObjectValue = Record<string, unknown>;

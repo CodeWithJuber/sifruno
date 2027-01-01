@@ -86,7 +86,7 @@ var wizardFields = map[string][]wizardField{
 	"disk":      {{name: "quota_mib", whole: true}, {name: "expected_revision", whole: true}},
 	// Named plans (plans.go).
 	"plan":        {{name: "plan"}, {name: "expected_revision", whole: true}, {name: "expected_plans_revision", whole: true}},
-	"plan-save":   {{name: "name"}, {name: "disk_mib", whole: true}, {name: "processes", whole: true}, {name: "memory_mib", whole: true}, {name: "cpu_percent", whole: true}, {name: "io_mib_per_second", whole: true}, {name: "iops", whole: true}, {name: "tools_off", texts: true, optional: true}, {name: "expected_revision", whole: true}},
+	"plan-save":   {{name: "name"}, {name: "disk_mib", whole: true}, {name: "processes", whole: true}, {name: "memory_mib", whole: true}, {name: "cpu_percent", whole: true}, {name: "io_mib_per_second", whole: true}, {name: "iops", whole: true}, {name: "tools_off", texts: true, optional: true}, {name: "max_mailboxes", whole: true, optional: true}, {name: "max_databases", whole: true, optional: true}, {name: "max_domains", whole: true, optional: true}, {name: "traffic_gib", whole: true, optional: true}, {name: "expected_revision", whole: true}},
 	"plan-delete": {{name: "expected_revision", whole: true}},
 	"state":       {{name: "state"}, {name: "expected_revision", whole: true}, {name: "reason"}},
 	"folder":      {{name: "expected_revision", whole: true}},
@@ -98,6 +98,8 @@ var wizardFields = map[string][]wizardField{
 	"redirect-add":    {{name: "from"}, {name: "to"}, {name: "status", whole: true}, {name: "expected_revision", whole: true}},
 	"redirect-remove": {{name: "from"}, {name: "expected_revision", whole: true}},
 	"always-https":    {{name: "always_https", flag: true}, {name: "expected_revision", whole: true}},
+	// Protected folders and blocked addresses (website_protection.go).
+	"protection": {{name: "change"}, {name: "expected_revision", whole: true}, {name: "folder", optional: true}, {name: "user", optional: true}, {name: "password", optional: true}, {name: "address", optional: true}, {name: "note", optional: true}, {name: "confirm_own_address", flag: true, optional: true}},
 	// A one-time sign-in link for the website's customer (website_sign_in.go).
 	"sign-in-link": {},
 	// The customer login a website's client signs in with (website_login.go).

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -120,6 +121,29 @@ func (f *fakeNative) WriteSiteRealms(_ context.Context, site string, files map[s
 	f.realms[site] = files
 	return nil
 }
+func (f *fakeNative) WriteOwnRealms(_ context.Context, site string, files map[string][]byte) error {
+	if !siteDirPattern.MatchString(site) || len(files) == 0 {
+		return ErrInvalid
+	}
+	if f.failure == "realms-write" {
+		return ErrUnavailable
+	}
+	if f.ownRealms == nil {
+		f.ownRealms = map[string]map[string][]byte{}
+	}
+	if f.ownRealms[site] == nil {
+		f.ownRealms[site] = map[string][]byte{}
+	}
+	maps.Copy(f.ownRealms[site], files)
+	return nil
+}
+func (f *fakeNative) KeepOwnRealms(_ context.Context, site string, files map[string][]byte) error {
+	if !siteDirPattern.MatchString(site) {
+		return ErrInvalid
+	}
+	maps.DeleteFunc(f.ownRealms[site], func(path string, _ []byte) bool { _, keep := files[path]; return !keep })
+	return nil
+}
 func (f *fakeNative) GrantSiteRealms(_ context.Context, site string) error {
 	if !siteDirPattern.MatchString(site) {
 		return ErrInvalid
@@ -132,6 +156,7 @@ func (f *fakeNative) RemoveSiteRealms(_ context.Context, site string) error {
 		return ErrInvalid
 	}
 	delete(f.realms, site)
+	delete(f.ownRealms, site)
 	f.realmsRemoved = append(f.realmsRemoved, site)
 	return nil
 }

@@ -1036,9 +1036,11 @@ Run 2026-12-29 from the published 0.9.3 to a build of the code of 0.9.4, before 
 
 Run 2026-12-30 from the published 0.9.4 to a build of 0.9.5 before its last change, on another new VM. DNS, the mail server and the app answered all 85 times each during the update. 124 checks passed and one failed: [transcript](update-release-vm/transcript-services-0.9.5.txt). On the slow VM the start of the app was given up half way, and the panel said that it could not tell whether the app had changed. `5aa23e36` mended that before 0.9.5 was released, and `container`, which stops and starts an app and then the whole server, passed with it; this update was not run again.
 
+Run 2027-01-01 from the published 0.9.5 to a build of 0.9.6 before its web packages were brought up to date, on another new VM. This update brings a newer mail server, Stalwart 1.4.0 in place of 1.3.2. Email did not answer for about 25 seconds, in one stretch, and the older program and its data were kept. DNS and the app answered all 57 times each, and the websites all 136 requests. Back on 0.9.5 the newer mail server went on working, and everything was as before. Then the older mail server and its data were put back as well: the installer of 0.9.5 had refused the newer one first, and the update to 0.9.6 went through once more from there. 190 checks passed, none failed: [transcript](update-release-vm/transcript-services-0.9.6.txt).
+
 These releases set the mail server up only on a server that has Sifruno already ([why](#the-installer-dns-email-and-containers-on-a-new-server)), so the runs install them without email and then again with it. A trial run on a VM that was not new had four failed checks, all faults of the script: it asked for a mailbox smaller than the panel allows, and it did not know a harmless SELinux line about PowerDNS.
 
-Not run: an update from a release older than 0.4.0, and one that brings a newer version of the mail server or webmail, because all releases from 0.6.0 to 0.9.4 carry the same ones.
+Not run: an update from a release older than 0.4.0, one that brings a newer webmail, and the published file of 0.9.6 itself.
 
 ## phpMyAdmin for customers, on the dev VM
 
@@ -1312,6 +1314,21 @@ The proofs of what the changed code also does ran again, and none had a failed c
 Earlier runs failed. One showed a fault of the panel, corrected in `d83b1136`: on a busy VM, a website's page that had just been read took the focus out of the open "Switch website" list, so what was typed next was lost. The scripts caused others: one looked for a field that had moved behind "More limits", one looked at the focus before the dialog had closed, one waited for a record that its open page reads only when Refresh is pressed, and one took an answer that is right in a panel without the broker for an error. `servers`, `plans` and `website-use` each also ran out of time once while the host ran other tests, and passed later.
 
 Not run: a browser other than Chromium, certificates from the real Let's Encrypt (the Certificates page was shown on a server where certificates are not set up), and a month of real days: the record by day was written by one day's use.
+
+## The newer mail server of 0.9.6, on the dev VM
+
+Run 2027-01-01 on AlmaLinux 9.9 with SELinux enforcing, with the code of the released 0.9.6. That release brings Stalwart 1.4.0, so everything that touches mail ran again, with OpenLiteSpeed 1.9.6, MariaDB 10.11.19 and Roundcube 1.7.7. A new WordPress website gets LiteSpeed Cache 7.9.6.
+
+| What ran | Proof | Checks |
+| --- | --- | --- |
+| Email on the server: the installer, mailboxes, forwarders, real mail in and out | `email` | 143 passed, 0 failed: [transcript](release-0.9.6-vm/email.txt) |
+| Webmail: sign-in, mail, contacts, the limit on wrong passwords, in English and Arabic | `webmail` | 186 passed, 0 failed: [transcript](release-0.9.6-vm/webmail.txt) |
+| Alerts, setup links and disk space emails to customers | `outgoing-email` | 70 passed, 0 failed: [transcript](release-0.9.6-vm/outgoing-email.txt) |
+| New website: WordPress, from the form to the finished site | `wordpress-wizard` | 102 passed, 0 failed: [transcript](release-0.9.6-vm/wordpress-wizard.txt) |
+
+What the update to it does on a server with email is [above](#a-release-in-use-is-updated-on-a-new-dev-vm).
+
+Not finished: `migrate-mail`, the mail of a moved website. It passed 93 checks with none failed and was then stopped by a time limit of the computer that runs the VM, before its last parts.
 
 ## Folders with notes of their own
 

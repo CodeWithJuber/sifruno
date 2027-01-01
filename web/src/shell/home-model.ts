@@ -9,7 +9,7 @@ import { certificatesOffCause, certificatesOffContact, certificatesOffNone, cert
 import type { InstallerStep } from "../lib/dns-help";
 import { formatWhen } from "../lib/site-backups-api";
 import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab, tabLeftOut, toolsOffFor } from "../lib/site-page";
-import { diskUse, monthLabel } from "../lib/site-tools-api";
+import { diskUse, trafficUse } from "../lib/site-tools-api";
 import type { ApiToken, TokenList } from "../lib/tokens-api";
 import { limitsSummary, websiteKindName } from "../lib/websites-api";
 import type { Website, WebsiteUsage } from "../lib/websites-api";
@@ -545,6 +545,8 @@ export interface CustomerSite {
   // The website itself and WordPress's own admin, in a new tab, while it runs.
   visit?: string;
   admin?: string;
+  // With admin, on a WordPress website: what opening it signed in needs to know.
+  signIn?: Pick<Website, "account_id" | "domain" | "kind" | "state" | "plan">;
   // The PHP version the list reports ("8.3"), for the website's card. Left
   // out when the list reports none.
   php?: string;
@@ -670,7 +672,7 @@ function customerUsage(site: Website): CustomerUsage {
   const base = { id: site.account_id, domain: site.domain, ...(limits ? { limits } : {}) };
   const usage = site.usage;
   if (!usage) return { ...base, tone: "neutral", word: "Not measured", disk: "Not measured right now", traffic: "" };
-  const traffic = `${formatBytes(usage.traffic_bytes)} in ${monthLabel(usage.traffic_month)}${usage.traffic_complete ? "" : " so far"}`;
+  const traffic = trafficUse(usage, site.plan?.traffic_gib).words;
   const disk = diskUse(usage);
   if (disk.percent === undefined) return { ...base, tone: "neutral", word: "No limit set", disk: `${disk.used}, no limit set`, traffic, usage };
   const share = quotaShare(usage);
@@ -838,7 +840,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
       // A partly deleted website has no hosting account, so no files, databases, backups or domains.
       links: site.state === "partly_deleted" ? [] : jobs.filter((job) => has(site, job)).map((job) => ({ id: job, label: siteTab(job).label, to: sitePage(site, siteTab(job).segment) })),
       ...(running && site.url ? { visit: site.url } : {}),
-      ...(running && site.kind !== "php" && site.admin_url ? { admin: site.admin_url } : {}),
+      ...(running && site.kind !== "php" && site.admin_url ? { admin: site.admin_url, signIn: site } : {}),
       ...(site.php_version ? { php: site.php_version } : {}),
     };
   });

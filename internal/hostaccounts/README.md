@@ -26,8 +26,10 @@ paths: /usr/sbin/groupadd, useradd, usermod, userdel, groupdel (abandoning a
 create, below), nologin; /usr/bin/passwd,
 chage, kill (which runs only as an account's own user, see Processes),
 systemctl (`daemon-reload` and `list-units` of one slice, see Resource
-limits, `kill` of a site run's own scope, and `show` of the updater's unit,
-see Updates), systemd-run, setpriv and env (a site run's transient scope,
+limits, `kill` of a site run's own scope, `show` of the updater's unit, see
+Updates, and `show`, `reset-failed` and `restart` of a service of the fixed
+list, see Services), journalctl (the last lines of such a service, see
+Services), systemd-run, setpriv and env (a site run's transient scope,
 its drop to the account's user and its environment, see WordPress; and the
 updater's unit, see Updates).
 Arguments are fixed typed options and validated account identity. Subprocesses
@@ -995,6 +997,75 @@ docs/migration-design.md, PHP versions.
   from what the broker recorded"`) and held up every account until LSPHP
   8.2 was installed by hand and the broker restarted, which finished it.
 
+## Services
+
+The panel's admin sees the services the websites run on, starts one again,
+and reads the end of its log (services.go, services_linux.go). Which
+services there are is a fixed list in the code; a request names one by its
+word, never a unit, a path or a program:
+
+| Word | Unit | Started again | Its log |
+| --- | --- | --- | --- |
+| `web` | lsws.service | yes | /usr/local/lsws/logs/error.log |
+| `database` | mariadb.service | yes | /var/log/mariadb/mariadb.log |
+| `email` | stalwart.service | yes | the journal, with what each row is about |
+| `dns` | pdns.service | yes | the journal |
+| `cron` | crond.service | yes | the journal |
+| `ssh` | sshd.service | no: one that does not start locks the admin out | the journal |
+| `panel` | sifruno.service | no: it answers the request | the journal |
+| `helper` | sifruno-broker.service | no: it is this broker | the journal |
+
+There is no operation that stops a service, turns one on or off, or changes
+its settings.
+
+- `GET /v1/services` answers each service this server has (installed, and
+  either on at the start of the server or not simply off): `running`,
+  `starting`, `stopping`, `stopped` or `failed`, since when it runs, and the
+  newest 16 journal rows. It runs `systemctl show --timestamp=unix
+  --property=Id,LoadState,ActiveState,UnitFileState,ActiveEnterTimestamp --`
+  and the eight units.
+- `POST /v1/services/restart` (`service`, `even_if_busy`, `reason`, actor)
+  runs `systemctl reset-failed -- UNIT`, which clears systemd's count of
+  failed starts, then `systemctl restart -- UNIT`, and looks two seconds
+  later whether it still runs. It has three minutes, on its own limit, and
+  one restart runs at a time. Before that:
+  - An update of Sifruno that runs, or another restart, answers 409
+    `service_busy` (`update`, `restart`), which nothing overrides.
+  - Work of this broker that needs the service answers 409 `service_busy`
+    with what it is: a backup or a website being made (`backup`, `website`)
+    for the databases, a change or a copy of old mail (`email`,
+    `mail_copy`) for email, a zone change (`dns`) for DNS. `even_if_busy`
+    restarts all the same, and that work then fails as it does when the
+    service goes away by itself. While the restart runs, its lock keeps new
+    work of that kind waiting; for the web server that is the lock every
+    change of a website's settings is made under.
+  - A web server that runs is tested first (`openlitespeed -t`, judged as
+    for every website's change): with an error in its settings it would stop
+    and not start, so it is left running and the answer is 422
+    `service_failed` with the step `config`.
+
+  A failed restart answers 422 `service_failed` with the step (`restart`:
+  systemd could not start it; `after`: it ended within two seconds) and the
+  end of what systemctl said.
+- `GET /v1/services/WORD/log` answers the last 300 lines, oldest first, each
+  with its time, its level (`error`, `warning` or none) and its text, at
+  most 2000 bytes with no control character; `more` says that there are
+  older ones. `GET /v1/services/WORD/problems` answers the last 300 that are
+  a warning or worse, and with the word `server` those of every program on
+  the server. The journal is read with `journalctl --no-pager --quiet
+  --output=json --lines=301`, `--unit=UNIT`, and for problems
+  `--priority=warning`. A log file is opened without following a link, and
+  only as a plain file with one name in a folder that is root's or the
+  file's owner's: MariaDB's folder belongs to its own user. Its last 512 KiB
+  are read, 4 MiB for problems.
+- The journal of restarts is its own bucket (`hostbroker-services-v1`, the
+  newest 64 rows): `requested` before systemctl runs, then `restarted`, or
+  `failed` with what it said, each with the operation ID, the service, the
+  actor and the reason. Reading a log is not journaled.
+
+A log can name mail addresses, visitors' addresses and websites' errors, so
+the panel gives it to an admin's own session only.
+
 ## Updates
 
 The panel's admin updates the server to one Sifruno release. The release's
@@ -1250,6 +1321,66 @@ Limits for now:
 - The panel lets an admin change them, and a customer as far as an admin
   allows (`internal/phplimits`): the panel holds a customer's change to
   that before it calls this operation, which checks only the ranges above.
+
+## Protected folders and blocked addresses
+
+A live site's page sets two kinds of rules, apart from the ones in the
+website's own files (see "Access rules from .htaccess" and Migration):
+
+- a folder that asks for a user name and a password, with everything below
+  it, PHP included;
+- an IPv4 address or network (at least a /8) that gets 403 on the whole
+  website, with an optional note.
+
+`ChangeProtection` (`POST /v1/accounts/{id}/protection`) makes one change:
+`protect_folder`, `add_user`, `set_password`, `remove_user`,
+`unprotect_folder`, `block_address` or `unblock_address`, each with exactly
+its own fields. `CheckProtectionInput` is the one check, the panel's and the
+broker's. What a person types becomes a path or a network in
+`ProtectedFolderPath` and `BlockedNetworkOf` and nowhere else; the broker
+takes only what they return. The path is refused, not repaired, when it
+holds `..`, `.`, `//`, `%`, `\`, a space or a name that starts with a dot.
+How OpenLiteSpeed matches a request against it is in `olsweb/protect.go`.
+
+The folder must be there: the site helper looks as the website's own user
+and goes through no link. An address that a program only makes up, such as
+WordPress's `/shop/`, is refused, since the same page has other addresses.
+Capitals count, as on the disk.
+
+The record keeps the set (`protection`, canonical JSON, empty for none) and
+the one being installed (`protection_next`), as the PHP settings do. A
+password is hashed here with bcrypt and kept as the hash alone, in the record
+and in a user file in `olsweb.RealmRoot`, root's, which the web server user
+may read. It is in no log, error, journal row or answer. A user file is named
+after its content, so a change writes a new one beside the one in use; the
+old one goes when the config names the new one. Each start makes the files
+again from the record and removes the ones no set names.
+
+`Protection` (`GET /v1/accounts/{id}/protection`) answers the revision, the
+folders with their users' names, the blocked networks, the rules of the
+website's own files to read (`file_rules`), whether an app in a container
+answers (`container`) and how many more of each fit.
+
+A change that is well formed but cannot be made here answers 409
+`protection_refused` with a `reason` (the `Refused...` constants in
+`protection.go`) and the folder, user or address it is about in `detail`.
+Two are worth knowing: a network that holds one of this server's own
+addresses, or 127.0.0.0/8, is refused, because the jobs and programs here
+open their own website; and a folder inside one that the website's files
+close to everyone stays closed. Otherwise the checks, the journal (action
+`protection`, target `protection=<sha256 of the set>`), the config test, the
+rollback and the finish at the next start are those of a PHP settings change.
+
+Bounds: 32 folders with the converted ones (`olsweb.MaxFoldersPerSite`), 64
+users of all folders together, 64 blocked networks. A rule of an `.htaccess`
+file that comes later takes the room that is left, and is listed under "not
+applied" when there is none.
+
+A suspended website keeps its set and gets it back. A website's backup does
+not hold it, and a restore leaves the one in force. `accounts.json` of a
+server copy lists the folders, the users' names and the addresses, without
+the hashes. In a website whose app runs in a container the app answers every
+path: a folder cannot be protected there, blocked addresses hold.
 
 ## Certificates
 
@@ -1564,6 +1695,53 @@ the broker does not.
 - Nothing is journaled: WP-CLI changes only the tenant's files, with the
   tenant's rights. The `.htaccess` rules are read again afterwards, as after
   the install, because plugins ship their own.
+
+## WordPress sign-in
+
+`WordPressLogin` (`POST /v1/accounts/{id}/wordpress-login`, input
+`expected_revision`, `secret_sha256` and `user_id`, which may be left out)
+makes one sign-in to a live site's wp-admin. The panel makes a random secret
+and gives it to the browser; the broker only ever gets its SHA-256. No
+WordPress password is read, made or changed, and no plugin is installed.
+
+- It counts as a file operation of the account, so it is refused (409) for a
+  suspended website and while an install, an update or a restore runs. The
+  account's record does not change. A website whose domain an app in a
+  container answers is refused before any of its code runs.
+- One WP-CLI run, a script fixed in code (`wordPressLoginScript`), asks
+  WordPress for its own address and its administrators, as the account's user,
+  with `--skip-plugins --skip-themes`, 45 seconds and 64 KiB of output. It runs
+  with the account's own domain as the request's host name (`--exec`), for a
+  wp-config.php that builds the address from that; `--url` would also pick the
+  site of a multisite, and the main one is meant. What it prints is the site's
+  claim: the address must be http or https on the site's own domain or an
+  alias, each with or without `www.` (one name to OpenLiteSpeed and to
+  `domainTaken`), with no port, path or user, or nothing is made; a name that
+  cannot be shown is left out.
+- With several administrators and no `user_id` the answer is the list (at most
+  100, `more` when there are others) and nothing is made.
+- Else the file helper writes `public_html/sifruno-login-<32 hex>.php` as a new
+  file: never through a link, never over something that is there. It is
+  `wordpress_login.php` with one line of JSON after `__halt_compiler()`: the
+  hash, the end (one minute) and the user's ID. The answer is its address.
+- The page takes the secret from the part of the link after `#`, which a
+  browser sends to no server, and posts it to itself. The first POST, right or
+  wrong, empties the file under a lock before anything is checked, so a link
+  works once. It then loads WordPress without plugins and theme
+  (`WP_INSTALLING`), checks that the user is an administrator, and lets
+  WordPress set its own cookies: the secure one when the request is https or
+  WordPress wants https for wp-admin, as wp-admin itself decides, so that a
+  website with https at a proxy works. What the site's code prints is never sent. A
+  used, ended or wrong link gets a plain page that says to press the button
+  again.
+- `hostbroker-wordpress-login-v1` in the state file holds a record of each file
+  before it is written. A sweep at the broker's start and every minute removes
+  the file three minutes after it was made, used or not, also from a suspended
+  website; until then it is what answers a second use. A link that the site's
+  user put at its name is not followed. At most 20 are kept for a website.
+- A failure answers 422 `wordpress_login_failed` with a `reason`
+  (`wordPressLoginReasons`) and a `detail`; no WordPress answers 409
+  `not_wordpress`.
 
 ## Apps
 
@@ -2185,8 +2363,9 @@ server is lost. One snapshot, tagged `server-state`, of one folder:
   broker runs (`Tx.WriteTo`, under the broker lock, to local disk), and the
   marker files.
 - `accounts.json`: each website's user name, address, plan, limits, PHP
-  version, other addresses, redirects, SFTP keys and scheduled jobs, for a
-  person to read.
+  version, other addresses, redirects, protected folders with their users'
+  names, blocked addresses, SFTP keys and scheduled jobs, for a person to
+  read.
 - `install-options`: the installer's, when it saved any.
 
 The folder, `<state>/backup/server/<id>` (root, 0700), is made for the copy,

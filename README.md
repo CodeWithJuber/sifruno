@@ -103,8 +103,10 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 **Websites**
 
 - **New website wizard.** It makes a WordPress site, installed and ready to sign in to, a Joomla or Nextcloud site, or an empty PHP site, with a Let's Encrypt certificate. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
-- **A page per website.** Tabs for Overview, Domains and SSL, Files, Databases, Backups, Cron jobs, Logs, Terminal and Settings.
+- **A page per website.** Tabs for Overview, Domains and SSL, Protection, Files, Databases, Backups, Cron jobs, Logs, Terminal and Settings.
 - **Domains and PHP:** other domains and redirects, "Always use HTTPS", and the PHP version and settings of each website.
+- **WordPress admin in one press:** wp-admin opens in a new tab, signed in, for the admin and the website's customer, with no WordPress password.
+- **Protection:** a user name and a password for a folder of a website, and addresses whose visitors are refused.
 - **WordPress updates:** which core, plugin and theme updates there are, and "Update all" after a backup.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
 - **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now, or by itself within minutes of a new commit.
@@ -197,13 +199,7 @@ More screenshots, at desktop and phone widths in light and dark, are with the [s
 
 Websites and databases stay as they are. A saved upgrade run is in [docs/proofs/phase1-upgrade-install.txt](docs/proofs/phase1-upgrade-install.txt).
 
-**Uninstall.** There is no uninstall command yet. At the end of every run, the installer prints the rollback steps for that server; [Roll back](docs/installation.md#roll-back) lists them. They do three things:
-
-- stop and remove Sifruno's services;
-- put back the system files it changed, from their backups;
-- close the ports it opened.
-
-Packages, the `sifpanel` user, websites and databases stay until you remove them by hand.
+**Uninstall.** `/usr/local/lib/sifruno/bin/sifruno-uninstall` says what it would do; with `--yes` it removes Sifruno's services, programs and pages. Websites, databases, mail and backups stay, and go on without the panel. Certificates are then no longer renewed, backups no longer made, and a folder that `.htaccess` closes later stays open. [Uninstall Sifruno and keep the data](docs/installation.md#uninstall-sifruno-and-keep-the-data) has the steps, and [Roll back](docs/installation.md#roll-back) puts the server's own settings back as well.
 
 ## Develop from source
 

@@ -408,6 +408,10 @@ export class EmailApiError extends Error {
   }
 }
 
+// The change may have been made all the same: the answer did not come, or
+// did not say.
+export const mayHaveChanged = (error: unknown): boolean => error instanceof EmailApiError && error.message === notConfirmed;
+
 function serverText(v: unknown, limit = 900): string {
   return text(v) ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
 }

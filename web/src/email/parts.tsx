@@ -16,15 +16,16 @@ export const panel = "flex scroll-mt-20 flex-col gap-3 rounded-lg border border-
 export const sizeOf = (mb: number) => formatBytes(mb * 1024 * 1024);
 
 // A password typed or generated, shown on request, with a Copy button: the
-// panel cannot show it again once it is set.
-export function PasswordField({ value, onChange, error }: { value: string; onChange: (value: string) => void; error?: string }) {
+// panel cannot show it again once it is set. A mailbox's, and with an id of
+// its own a protected folder's (SiteProtection.tsx).
+export function PasswordField({ id = "mailbox-password", value, onChange, error }: { id?: string; value: string; onChange: (value: string) => void; error?: string }) {
   const [shown, setShown] = useState(false);
   return <Field data-invalid={error ? true : undefined}>
-    <FieldLabel htmlFor="mailbox-password">Password</FieldLabel>
+    <FieldLabel htmlFor={id}>Password</FieldLabel>
     <div className="flex gap-2">
-      <Input id="mailbox-password" type={shown ? "text" : "password"} dir="ltr" value={value} autoComplete="new-password" spellCheck={false} autoCapitalize="none" className="font-mono"
-        aria-describedby="mailbox-password-hint" aria-invalid={error ? true : undefined} onChange={(e) => onChange(e.target.value)} data-testid="mailbox-password" />
-      <ShowSecret shown={shown} onToggle={setShown} controls="mailbox-password" testId="show-password" />
+      <Input id={id} type={shown ? "text" : "password"} dir="ltr" value={value} autoComplete="new-password" spellCheck={false} autoCapitalize="none" className="font-mono"
+        aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`} aria-invalid={error ? true : undefined} onChange={(e) => onChange(e.target.value)} data-testid={id} />
+      <ShowSecret shown={shown} onToggle={setShown} controls={id} testId="show-password" />
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" className="pointer-coarse:min-h-11" onClick={() => { onChange(generatePassword()); setShown(true); }} data-testid="generate-password">
@@ -32,8 +33,8 @@ export function PasswordField({ value, onChange, error }: { value: string; onCha
       </Button>
     </div>
     {shown && value && <CopyValue value={value} label="password" testId="password-value" />}
-    <FieldDescription id="mailbox-password-hint">At least 8 characters. Keep it somewhere safe: the panel does not show it again.</FieldDescription>
-    {error && <FieldError data-testid="mailbox-password-error">{error}</FieldError>}
+    <FieldDescription id={`${id}-hint`}>At least 8 characters. Keep it somewhere safe: the panel does not show it again.</FieldDescription>
+    {error && <FieldError id={`${id}-error`} data-testid={`${id}-error`}>{error}</FieldError>}
   </Field>;
 }
 

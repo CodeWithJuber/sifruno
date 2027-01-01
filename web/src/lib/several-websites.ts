@@ -123,7 +123,7 @@ export const phpRunText = (run: PlanRun, total: number, version: string, leftOut
 // ---- The list as a file ------------------------------------------------------------
 
 interface FileSite extends ListedSite {
-  kind: string; app?: { name: string }; php_version: string; created_at: string; aliases: readonly { name: string }[];
+  username?: string; kind: string; app?: { name: string }; php_version: string; created_at: string; aliases: readonly { name: string }[];
   usage?: { disk_used_bytes: number; disk_limit_bytes: number; traffic_bytes: number; traffic_month: string };
   note?: { text: string }; note_unknown?: true;
 }
@@ -144,9 +144,9 @@ const mb = (bytes: number): number => Math.round(bytes / (1024 * 1024));
 export function websitesFile(sites: readonly FileSite[], customers: ReadonlyMap<string, readonly string[]> | "none" | "unknown"): string {
   const whose = (values: string[]) => customers === "none" ? [] : values;
   const lines: (string | number)[][] = [
-    ["Domain", "Other domains", "Status", ...whose(["Customers"]), "Plan", "Type", "PHP version", "Disk used (MB)", "Disk limit (MB)", "Traffic (MB)", "Traffic month", "Created", ...whose(["Note"])],
+    ["Domain", "Hosting account", "Other domains", "Status", ...whose(["Customers"]), "Plan", "Type", "PHP version", "Disk used (MB)", "Disk limit (MB)", "Traffic (MB)", "Traffic month", "Created", ...whose(["Note"])],
     ...sites.map((site) => [
-      site.domain, site.aliases.map((alias) => alias.name).join(" "), stateFact(site.state).text,
+      site.domain, site.username ?? "", site.aliases.map((alias) => alias.name).join(" "), stateFact(site.state).text,
       ...whose([typeof customers === "string" ? "Not known" : (customers.get(site.account_id) ?? []).join(" ")]),
       planNow(site), site.kind === "php" ? "PHP" : site.app?.name ?? "WordPress", site.php_version,
       site.usage ? mb(site.usage.disk_used_bytes) : "", site.usage?.disk_limit_bytes ? mb(site.usage.disk_limit_bytes) : "",

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -187,7 +186,9 @@ func updatesReport(ctx context.Context, o Options, refresh bool) UpdatesReport {
 		out.CanUpdate = false
 		out.RunProblem = noAccountService
 	case err != nil:
-		out.RunProblem = "The Panel helper did not answer, so the state of an update could not be read: " + strings.TrimPrefix(err.Error(), "hostaccounts: ") + "."
+		// The page asks again by itself (web/src/Updates.tsx); a page of an
+		// earlier release shows these words as they are.
+		out.RunProblem = "The Panel helper did not answer, so the panel cannot tell whether an update is running. It may be restarting: reload the page in a minute."
 	case status.State != "none":
 		out.Run = &UpdateRun{State: status.State, Tag: status.Tag, StartedAt: status.StartedAt, FinishedAt: status.FinishedAt, ExitStatus: status.ExitStatus, Log: status.Log}
 	}

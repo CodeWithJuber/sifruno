@@ -895,8 +895,21 @@ archive_tools() {
   }
   # Every difference is a page that took too long, and there is one. Go words
   # the same 20 s in two ways, whichever of its two timers rings first.
+  # The same line names what the copy answered meanwhile. Only an answer that
+  # the page or the rule allows counts as slow: a copy that opens a closed file
+  # or fails is a difference.
   archive_only_slow() {
-    test "$(json "$WORK/job.json" "(lambda f: bool(f) and all(l.endswith(('context deadline exceeded', 'net/http: timeout awaiting response headers')) for l in f))([l for l in d['job']['migration']['verify']['lines'] if l.startswith('FAIL')])")" = True
+    python3 -I - "$WORK/job.json" <<'PY'
+import json, re, sys
+slow = r"(context deadline exceeded|net/http: timeout awaiting response headers)"
+said = r"( \(the new site answered (%s)\))?$"
+kinds = [r"^FAIL page .*" + slow + said % r"[23]\d\d",
+         r"^FAIL closed URL \S+ \(allow\) .*" + slow + said % "200",
+         r"^FAIL closed URL \S+ \((?!allow\))\S+\) .*" + slow + said % "401|403"]
+lines = json.load(open(sys.argv[1]))["job"]["migration"]["verify"]["lines"]
+fails = [line for line in lines if line.startswith("FAIL")]
+sys.exit(not (fails and all(any(re.search(kind, line) for kind in kinds) for line in fails)))
+PY
   }
   python3 -c "import json,sys; print(json.dumps({'access_key': open(sys.argv[1]).read().strip()}))" "$DIR/state/operator/access.key" > "$WORK/login.json"
   CSRF=""
@@ -2196,6 +2209,20 @@ check "verify allows cutover only if the copy answers /private/sub/ 401, /lobby/
 check "a folder the copy answers against its address list is named in verify's plain problems" bash -c "[ '$lobby_ok' = yes ] || grep -qF '/lobby/' <<<\"\$1\"" _ "$(m "['verify'].get('problems')")"
 check "with the copy right, verify passes all five folder checks" bash -c "[ '$sub_ok $lobby_ok $office_ok' != 'yes yes yes' ] || [ '$(m "['verify']['probes_pass']") $(m "['verify']['probes_fail']")' = '5 0' ]"
 check "the key is removed after the move" in_ctr "! grep -q 'sifruno-migration-$SRC' /root/.ssh/authorized_keys"
+# The password folder came with the website and stays, whatever happens to
+# its .htaccess here. A file name that an .htaccess below it closes later is
+# closed to everyone, also to people who know the folder's password.
+staff_private="/home/$STAFF/public_html/private"
+runuser -u "$STAFF" -- bash -c "umask 022; echo Salaries > '$staff_private/sub/salaries.txt' && rm -f '$staff_private/.htaccess'"
+check "the password opens a new file in /private/sub/ (200)" test "$(new "$STAFF_DOMAIN" /private/sub/salaries.txt -u "staff:$HT_PW")" = 200
+runuser -u "$STAFF" -- bash -c "umask 022; printf '<Files \"salaries.txt\">\nRequire all denied\n</Files>\n' > '$staff_private/sub/.htaccess'"
+# The panel helper reads a changed .htaccess by itself (htaccess-reload).
+for _ in $(seq 1 90); do
+  [ "$(new "$STAFF_DOMAIN" /private/sub/salaries.txt -u "staff:$HT_PW")" = 403 ] && break
+  sleep 2
+done
+check "its .htaccess closes that name later, with the password too (403)" test "$(new "$STAFF_DOMAIN" /private/sub/salaries.txt -u "staff:$HT_PW")" = 403 -a "$(new "$STAFF_DOMAIN" /private/sub/salaries.txt)" = 403
+check "the rest of /private/ still asks for its password (401 and 200)" test "$(new "$STAFF_DOMAIN" /private/)" = 401 -a "$(new "$STAFF_DOMAIN" /private/sub/)" = 401 -a "$(new "$STAFF_DOMAIN" /private/sub/ -u "staff:$HT_PW")" = 200
 
 echo
 echo "## 5b. $ODD_DOMAIN: a directive the converter does not know is refused"

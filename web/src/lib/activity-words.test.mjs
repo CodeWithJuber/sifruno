@@ -42,7 +42,9 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 226);
+  assert.equal(Object.keys(aw.sentences).length, 237);
+  const restart = entry({ operation: "restart-hosting-service", route: "/api/v1/hosting-services/{service}/restart", ids: { service: "database" } });
+  assert.deepEqual(aw.targets(restart, domains), [{ kind: "named", label: "Service", value: "database" }]);
   const note = entry({ operation: "set-website-note", route: "/api/v1/websites/sites/{account_id}/note" });
   assert.equal(aw.what(note), "Changed the admin's note of a website");
   assert.deepEqual(aw.targets(note, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
@@ -95,6 +97,10 @@ test("what a change was about: a website by its domain, a deleted one, named ids
   assert.deepEqual(aw.targets(entry({ route: "/api/v1/websites/wordpress", ids: { domain: "bakery.example.com" } }), domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
   assert.deepEqual(aw.targets(entry({ route: "/api/v1/websites/wordpress", ids: { domain: "new.example.com" } }), domains).map(aw.targetText), ["new.example.com"]);
   assert.ok(aw.matches(entry({ ids: { account_id: gone, domain: "old.example.com" } }), "old.example", domains));
+  // WordPress opened as somebody: by name, or by number when the record could not keep the name ("bo b", "عالم").
+  const opened = (ids) => aw.targets(entry({ route: "/api/v1/websites/sites/{account_id}/wordpress-login", ids: { account_id: siteId, ...ids } }), domains).map(aw.targetText);
+  assert.deepEqual(opened({ wordpress_user: "ada", wordpress_user_id: "1" }), ["bakery.example.com", "WordPress user ada"]);
+  assert.deepEqual(opened({ wordpress_user_id: "2" }), ["bakery.example.com", "WordPress user ID 2"]);
   // The list could not be read: not called deleted.
   assert.deepEqual(aw.targets(entry(), undefined), [{ kind: "unlisted", accountId: siteId }]);
   assert.deepEqual(aw.targets(entry({ route: "/api/v1/accounts/{id}/state", ids: { id: siteId } }), domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);

@@ -453,6 +453,10 @@ func (s *store) setSiteFolders(ctx context.Context, id string, p SiteProtection,
 	if r.Folders != "" || r.Account.Revision == ^uint64(0) || !historyRoom(r, operationRows, false) {
 		return ErrConflict
 	}
+	own, _ := recordOwnProtection(r).render(siteName(id))
+	if olsweb.CheckProtected(siteName(id), want.Folders, own) != nil {
+		return ErrConflict
+	}
 	if s.native.Verify(ctx, r) != nil {
 		return ErrConflict
 	}
@@ -489,7 +493,9 @@ func (s *store) setSiteFolders(ctx context.Context, id string, p SiteProtection,
 		if _, e := s.resultEvent(r, operation, "rejected"); e != nil {
 			return ErrRecovery
 		}
-		_ = s.native.RemoveSiteRealms(applyCtx, siteName(id))
+		if len(own) == 0 {
+			_ = s.native.RemoveSiteRealms(applyCtx, siteName(id))
+		}
 		return ErrWebRejected
 	case e != nil:
 		s.recoveryRequired(r, *r.Pending, "site list", e)
@@ -523,7 +529,9 @@ func (s *store) finishFolders(ctx context.Context, items []record, r record) err
 		if _, e := s.resultEvent(r, operation, "rejected"); e != nil {
 			return ErrRecovery
 		}
-		s.removeSiteRealms(ctx, r.Account.ID)
+		if len(recordOwnProtection(r).Folders) == 0 {
+			s.removeSiteRealms(ctx, r.Account.ID)
+		}
 		return nil
 	case e != nil:
 		logRecovery(operation.Action, r, "finish at start", e)

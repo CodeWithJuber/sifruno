@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, LockKeyhole, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, Signpost, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, LockKeyhole, Mail, Network, Package, Plus, ScrollText, Server, Settings, Shield, ShieldCheck, ShieldUser, Signpost, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -18,7 +18,7 @@ import type { SiteTabId } from "../lib/site-page";
 // person's Account is at the foot. testId keeps the ids the browser QA
 // scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "dns" | "certificates";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "dns" | "certificates";
 
 export interface Page {
   id: PageId;
@@ -85,6 +85,7 @@ export const pages: readonly Page[] = [
   { id: "site-databases", path: "/websites/sites/$accountId/databases", label: "Databases", title: "", subtitle: "", icon: Database, testId: "nav-site-databases", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/databases$/ },
   { id: "site-backups", path: "/websites/sites/$accountId/backups", label: "Backups", title: "", subtitle: "", icon: ArchiveRestore, testId: "nav-site-backups", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/backups$/ },
   { id: "site-domains", path: "/websites/sites/$accountId/domains", label: "Domains and SSL", title: "", subtitle: "", icon: Globe, testId: "nav-site-domains", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/domains$/ },
+  { id: "site-protection", path: "/websites/sites/$accountId/protection", label: "Protection", title: "", subtitle: "", icon: Shield, testId: "nav-site-protection", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/protection$/ },
   { id: "site-email", path: "/websites/sites/$accountId/email", label: "Email", title: "", subtitle: "", icon: Mail, testId: "nav-site-email", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/email$/ },
   { id: "site-files", path: "/websites/sites/$accountId/files", label: "Files", title: "", subtitle: "", icon: Folder, testId: "nav-site-files", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/files$/ },
   { id: "site-cron", path: "/websites/sites/$accountId/cron", label: "Cron jobs", title: "", subtitle: "", icon: Clock, testId: "nav-site-cron", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/cron$/ },
@@ -110,9 +111,12 @@ export const pages: readonly Page[] = [
   // server again, and the page's heading is Server health, so the menu
   // entry, the browser tab and the page agree. Other screens' "the Server
   // page" is the page under the Server heading.
-  { id: "server", path: "/server", label: "Health", title: "Server health", subtitle: "", icon: Server, testId: "nav-services", menu: "main", group: "server", keywords: "server services health status cpu memory uptime" },
+  { id: "server", path: "/server", label: "Health", title: "Server health", subtitle: "", icon: Server, testId: "nav-services", menu: "main", group: "server", keywords: "server services health status cpu memory uptime restart start service" },
   { id: "storage", path: "/server/storage", label: "Storage", title: "Server health", subtitle: "", icon: HardDrive, testId: "nav-storage", parent: "server", keywords: "disk space usage volumes full" },
   { id: "network", path: "/server/network", label: "Network", title: "Server health", subtitle: "", icon: Network, testId: "nav-network", parent: "server", keywords: "traffic bandwidth" },
+  // The logs of the services websites run on (ServerLogs.tsx); a website's
+  // own logs are in its panel.
+  { id: "server-logs", path: "/server/logs", label: "Logs", title: "Server health", subtitle: "", icon: ScrollText, testId: "nav-server-logs", parent: "server", keywords: "server logs log errors journal web server mail database mysql dns ssh problems" },
   // An admin's other Sifruno servers. The sidebar lists it once there is one
   // (sidebarMenu); before that it is reached from Settings and from search.
   { id: "servers", path: "/servers", label: "Servers", title: "Servers", subtitle: "Your other Sifruno servers, to look at. Nothing is changed on them from here.", icon: Network, testId: "nav-servers", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
@@ -139,7 +143,7 @@ export const pages: readonly Page[] = [
   { id: "sign-in", path: "/sign-in", label: "Signing in", title: "Signing you in", subtitle: "Opening your website from the control panel.", icon: ShieldCheck, testId: "nav-sign-in", pattern: /^\/sign-in$/ },
 ];
 
-export const serverTabs: readonly PageId[] = ["server", "storage", "network"];
+export const serverTabs: readonly PageId[] = ["server", "storage", "network", "server-logs"];
 
 export function pageById(id: PageId): Page {
   const page = pages.find((p) => p.id === id);

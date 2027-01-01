@@ -680,7 +680,10 @@ func dnsWriteFailed(err error, what, domain string, written, rest []emailDNSSet)
 // else, no answer first of all, may have come after the change was made.
 func websiteEmailError(err error, over, invalid string) error {
 	technical := errors.New(err.Error())
+	var said huma.StatusError
 	switch {
+	case errors.As(err, &said):
+		return err // the panel's own refusal, in its words already
 	case errors.Is(err, hostaccounts.ErrEmailOff):
 		return huma.Error409Conflict(emailOff, errors.New(err.Error()+"; "+emailOffStep))
 	case errors.Is(err, hostaccounts.ErrEmailNotHosted):
@@ -945,6 +948,13 @@ func registerWebsiteEmail(mux *routeMux, a huma.API, o Options) {
 		func(ctx context.Context, in *websiteEmailInput[WebsiteMailboxBody]) (*websiteEmailOutput, error) {
 			b := in.Body
 			return change(ctx, in.AccountID, b.ExpectedRevision, false, true, emailOverNew, emailBadMailbox, func(account hostaccounts.Account, s emailService) (hostaccounts.EmailDomain, error) {
+				err := planRoom(ctx, o, account, planMailboxes, func() (int, error) {
+					e, err := s.Email(ctx, account.ID)
+					return len(e.Mailboxes), err
+				})
+				if err != nil {
+					return hostaccounts.EmailDomain{}, err
+				}
 				return s.CreateMailbox(ctx, account.ID, hostaccounts.CreateMailboxInput{ExpectedRevision: account.Revision, Name: b.Name, Password: b.Password, QuotaMB: b.QuotaMB}, siteActor(ctx))
 			})
 		})

@@ -1,0 +1,94 @@
+# 2027-01-01 dev VM run at a2f05635 (the code of this pull request's WordPress sign-in): 77 passed, 0 failed
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+# openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+LSCache stores folder: root 711 /var/lib/sifruno-lscache
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:40257 as sifpanel
+## The admin signs in
+PASS  the admin is signed in
+## A WordPress website, and a PHP website beside it
+PASS  the wizard starts for wplogin7358.proof.test
+PASS  wplogin7358.proof.test is made
+PASS  the wizard starts for wpother7358.proof.test
+PASS  wpother7358.proof.test is made
+PASS  the website's own state can be read
+## One press on the website's page
+PASS  the button keeps WordPress's own address
+PASS  the panel answers with a link on the website's own address
+PASS  one press: wp-admin is open in the new tab, signed in as proofadmin
+PASS  the used link signs nobody in
+PASS  the browser gets a plain page that says to press the button again
+PASS  the website holds one page of a sign-in, its own user's, and nothing waits in it
+PASS  no dialog was in the way
+PASS  the tab cannot reach the panel
+PASS  the tab's history holds no secret
+PASS  it may do what an administrator may: it lists the users
+## What a visitor gets
+PASS  what waits is the secret's digest, its end and the user, and not the secret
+PASS  opening the address without the secret signs nobody in and is never kept by a cache
+PASS  the other website does not know the link
+PASS  a changed secret is refused
+PASS  and the link is used up by that, also for the right one
+PASS  of two at once exactly one is signed in
+PASS  after its minute the link is refused
+## Several administrators
+PASS  the panel asks who, and lists the administrators and not the editor
+PASS  the tab that waited is closed
+PASS  who-to-sign-in-as fits at 390 px
+PASS  who-to-sign-in-as fits at 1440 px
+PASS  the second administrator, from the list of websites: wp-admin is open in the new tab, signed in as second
+PASS  the editor cannot be asked for
+## The address WordPress has
+PASS  at www., which is not listed as a domain of the website
+PASS  at https that ends before this server: wp-admin gets the secure cookie it asks for
+PASS  at the address that wp-config.php takes from the request
+## What the panel says when it cannot
+PASS  WordPress that breaks between the press and the sign-in: a plain page says so, and nobody is signed in
+PASS  WordPress that does not start: the panel says so
+PASS  wordpress-broken fits at 390 px
+PASS  wordpress-broken fits at 1440 px
+PASS  WordPress that hangs: the panel says it did not answer in time
+PASS  nothing of the attempt that hung still runs
+PASS  WordPress with an address that is not this website's: nobody is sent there
+PASS  a website without WordPress is told so
+## A customer, and a plan without it
+PASS  the website has a customer
+PASS  customer fits at 390 px
+PASS  customer fits at 1440 px
+PASS  the website's customer: wp-admin is open in the new tab, signed in as proofadmin
+PASS  the customer was asked the same question
+PASS  another website's is not the customer's to open
+PASS  a plan without it is saved
+PASS  the website is on it
+PASS  the server refuses the customer, in the plan's words
+PASS  the customer's button opens WordPress's own sign-in page
+## Suspended, with a link that nobody used, and the Panel helper restarted
+PASS  the website is suspended
+PASS  the link made before that signs nobody in
+PASS  the unused page is still there
+PASS  the Panel helper is another process now
+PASS  it takes the unused page away, and every other one
+PASS  a suspended website: the panel says so, and who can resume it
+PASS  suspended fits at 390 px
+PASS  suspended fits at 1440 px
+PASS  the website is resumed
+## What is left
+PASS  after all of it: wp-admin is open in the new tab, signed in as proofadmin
+PASS  the first tab of that press is closed
+PASS  its page goes too
+PASS  no plugin came or went, no file is left, and every file is the website's user's
+PASS  no WP-CLI and no unit is left
+PASS  no WordPress password changed since the second administrator came
+PASS  the WordPress password from before still signs in
+PASS  the access log has the visits to the one-time pages
+PASS  none of the 12 links' secrets is in a log of the website, the web server, the panel or the Panel helper
+PASS  Activity says who opened it and as which WordPress user
+PASS  and holds no secret
+PASS  activity fits at 390 px
+PASS  activity fits at 1440 px
+PASS  no page errors
+## Both websites are deleted
+PASS  wplogin7358.proof.test is deleted
+PASS  wpother7358.proof.test is deleted
+75 passed, 0 failed
+Transcript: /tmp/claude-0/s/278235485943/scratchpad/proof-out/n1/wordpress-login-20270101T094512Z.txt (screenshots in /tmp/claude-0/s/278235485943/scratchpad/proof-out/n1/wordpress-login-20270101T094512Z/)

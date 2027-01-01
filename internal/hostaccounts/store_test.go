@@ -29,10 +29,17 @@ type fakeNative struct {
 	// counts them (wordpress_update_test.go).
 	wpUpdated UpdateWordPressInput
 	wpUpdates int
+	// wpFound is what the site's WordPress says of itself, and wpReads
+	// counts the times it was asked (wordpress_login_test.go).
+	wpFound wordPressFound
+	wpReads int
 	// realms holds each site's realm user files as WriteSiteRealms left
 	// them; realmsRemoved lists the sites RemoveSiteRealms emptied.
 	realms        map[string]map[string][]byte
 	realmsRemoved []string
+	// ownRealms are the user files of the page's protected folders
+	// (protection_test.go).
+	ownRealms map[string]map[string][]byte
 	// webGranted and realmGrants list, in order, the usernames
 	// GrantWebAccess and the sites GrantSiteRealms were called for;
 	// grantRefused is a username GrantWebAccess fails for.

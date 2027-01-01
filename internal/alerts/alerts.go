@@ -29,6 +29,7 @@ const (
 	KindCertificate     = "certificate"
 	KindBackup          = "backup"
 	KindWebsiteDisk     = "website-disk"
+	KindWebsiteTraffic  = "website-traffic"
 	KindRecovery        = "recovery"
 	KindRestoreTest     = "restore-test"
 	KindWebService      = "web-service"
@@ -46,11 +47,13 @@ const (
 // The thresholds, as the Settings page states them. WebsiteDiskNearPercent
 // is the panel's own line for a website's disk: usageWarningPercent in
 // web/src/lib/site-tools-api.ts, where the website's disk gauge turns and
-// its Overview says it is getting full. Keep the two equal.
+// its Overview says it is getting full. WebsiteTrafficNearPercent is
+// trafficNearPercent in web/src/lib/plan-counts.ts. Keep each two equal.
 const (
-	DiskFullPercent        = 85
-	CertificateDays        = 14
-	WebsiteDiskNearPercent = 80
+	DiskFullPercent           = 85
+	CertificateDays           = 14
+	WebsiteDiskNearPercent    = 80
+	WebsiteTrafficNearPercent = 80
 )
 
 // Interval is how often the checks run; FirstRun is how long after the
@@ -62,7 +65,8 @@ const (
 
 // Finding is one thing that needs attention. Key is stable while the same
 // thing needs attention ("disk:disk-1", "certificate:<website id>",
-// "website-disk:<website id>:near", "recovery:<account id>",
+// "website-disk:<website id>:near", "website-traffic:<website id>:over",
+// "recovery:<account id>",
 // "restore-test:<website id>"), so the same problem is reported once.
 // Title and Detail are plain words a person reads. Since is when the panel
 // first saw it. Website is the website's id for a website's finding, so

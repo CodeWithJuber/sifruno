@@ -40,6 +40,8 @@ var planTools = map[string]string{
 
 	"POST /api/v1/websites/sites/{account_id}/redirect-add":    plans.ToolDomains,
 	"POST /api/v1/websites/sites/{account_id}/redirect-remove": plans.ToolDomains,
+	"GET /api/v1/websites/sites/{account_id}/protection":       plans.ToolDomains,
+	"POST /api/v1/websites/sites/{account_id}/protection":      plans.ToolDomains,
 
 	"GET /api/v1/websites/sites/{account_id}/dns":                 plans.ToolDNS,
 	"POST /api/v1/websites/sites/{account_id}/dns/records":        plans.ToolDNS,
@@ -81,6 +83,8 @@ var planTools = map[string]string{
 	"POST /api/v1/websites/sites/{account_id}/files/copy":     plans.ToolFiles,
 	"GET /api/v1/websites/sites/{account_id}/sftp-keys":       plans.ToolFiles,
 	"PUT /api/v1/websites/sites/{account_id}/sftp-keys":       plans.ToolFiles,
+
+	"POST /api/v1/websites/sites/{account_id}/wordpress-login": plans.ToolWordPress,
 
 	"GET /api/v1/websites/sites/{account_id}/git":             plans.ToolGit,
 	"POST /api/v1/websites/sites/{account_id}/git/connect":    plans.ToolGit,

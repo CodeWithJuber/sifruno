@@ -19,7 +19,7 @@ import { problemFrom, useAnnouncer, useRead } from "./state";
 import type { Problem } from "./state";
 
 // The shell's page for each tab.
-export const tabPages: Record<SiteTabId, PageId> = { overview: "website", domains: "site-domains", email: "site-email", files: "site-files", databases: "site-databases", backups: "site-backups", cron: "site-cron", logs: "site-logs", terminal: "site-terminal", settings: "site-settings" };
+export const tabPages: Record<SiteTabId, PageId> = { overview: "website", domains: "site-domains", protection: "site-protection", email: "site-email", files: "site-files", databases: "site-databases", backups: "site-backups", cron: "site-cron", logs: "site-logs", terminal: "site-terminal", settings: "site-settings" };
 
 // One website's panel: the website, and on its Overview its usage, its
 // backups and whose website it is (for an admin); the sections it has for

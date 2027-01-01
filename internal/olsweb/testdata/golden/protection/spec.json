@@ -1,0 +1,34 @@
+{
+  "listeners": [
+    {"name": "http", "address": "*", "port": 80}
+  ],
+  "sites": [
+    {
+      "name": "blog", "username": "blogowner", "group": "blogowner",
+      "domains": ["example.com", "www.example.com"],
+      "doc_root": "/home/blogowner/public_html", "php_version": "8.3",
+      "limits": {"php_children": 4}, "isolation": {"namespace": true, "cgroups": true},
+      "redirects": [{"path": "/old", "target": "https://example.com/new", "status": 301}],
+      "folders": [
+        {"path": "/members/addresses/", "hosts": "only", "networks": ["192.0.2.0/24"]},
+        {"path": "/members/names/", "hosts": "all", "deny": {"names": ["config.ini"]}},
+        {"path": "/old-server/", "hosts": "all",
+         "realm": {"name": "Staff", "user_file": "/var/lib/sifruno-realms/blog/realm3.htpasswd"}}
+      ],
+      "php_folders": [{"path": "/members/", "settings": [{"name": "memory_limit", "value": "128M"}]}],
+      "protected": [
+        {"path": "/drafts/", "user_file": "/var/lib/sifruno-realms/blog/own-0123456789abcdef0123456789abcdef.htpasswd"},
+        {"path": "/members/", "user_file": "/var/lib/sifruno-realms/blog/own-fedcba9876543210fedcba9876543210.htpasswd"}
+      ],
+      "blocked": ["198.51.100.0/24", "203.0.113.64/26", "203.0.113.7/32"]
+    },
+    {
+      "name": "shop", "username": "shopowner", "group": "shopowner",
+      "domains": ["shop.example.com"],
+      "doc_root": "/home/shopowner/public_html", "php_version": "8.3",
+      "limits": {}, "isolation": {}, "tls": {},
+      "app": {"name": "0123456789abcdef0123456789abcdef", "socket": "/run/sifruno-apps/20000.sock"},
+      "blocked": ["203.0.113.7/32"]
+    }
+  ]
+}

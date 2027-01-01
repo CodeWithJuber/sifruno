@@ -205,12 +205,13 @@
 //     static file"), and a folder name without a dot cannot be a script, so
 //     "/folder/script.php/allowed.css" stays closed.
 //   - <Files> sections that close names in a folder not closed to everyone
-//     (FolderRule.Deny) become one regex context per rule, written ahead of
-//     every folder's: HttpContext::match (src/http/httpcontext.cpp) tries
-//     the regex contexts in the order of the config and takes the first
-//     that matches. It answers 403 for a path part with one of the names
-//     or endings, and for everything below that part, which covers a
-//     script's path info (/xmlrpc.php/x); the certificate challenge path is
+//     (FolderRule.Deny) become one regex context per rule, tried ahead of
+//     every folder's: OpenLiteSpeed sorts the contexts by name
+//     (src/http/httpvhost.cpp configVHContextList), HttpContext::match
+//     (src/http/httpcontext.cpp) takes the first that matches, and olsweb
+//     names them in that order. It answers 403 for a path part with one of
+//     the names or endings, and for everything below that part, which covers
+//     a script's path info (/xmlrpc.php/x); the certificate challenge path is
 //     left out. Names that include an index file close the folder's own
 //     addresses too, which OpenLiteSpeed would answer with that file. The
 //     regex sees the decoded, cleaned path (src/http/httpreq.cpp

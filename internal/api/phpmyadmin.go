@@ -22,10 +22,11 @@ type PhpMyAdmin interface {
 }
 
 // requestHost is the host name a request came to, as the outer handler
-// checked it, and whether it came over the network.
+// checked it, whether it came over the network, and the address it came from.
 type requestHost struct {
 	name   string
 	remote bool
+	from   string
 }
 type requestHostKey struct{}
 

@@ -1,0 +1,88 @@
+# 2027-01-01 dev VM run at 994956e9 (main at 511497e1 with the proof's admin on loopback): 80 passed, 0 failed
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:44739 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+## Admin: first-run setup
+## Two websites and a customer login for them
+PASS  the site a.cl14162.proof.test is made
+PASS  the site b.cl14162.proof.test is made
+PASS  the customer login is made
+## Admin: Roman Urdu
+PASS  admin: ur-Latn is still chosen after a reload
+PASS  ur-Latn 1440 light admin-account-menu: no English that has a translation
+PASS  ur-Latn 1440 light admin-account-menu: nothing scrolls sideways
+PASS  ur-Latn 1440 dark admin-account-menu: no English that has a translation
+PASS  ur-Latn 1440 dark admin-account-menu: nothing scrolls sideways
+PASS  ur-Latn 390 light admin-account-menu: no English that has a translation
+PASS  ur-Latn 390 light admin-account-menu: nothing scrolls sideways
+PASS  ur-Latn 390 dark admin-account-menu: no English that has a translation
+PASS  ur-Latn 390 dark admin-account-menu: nothing scrolls sideways
+PASS  ur-Latn 1440 light admin-websites: no English that has a translation
+PASS  ur-Latn 1440 light admin-websites: nothing scrolls sideways
+PASS  ur-Latn 1440 dark admin-websites: no English that has a translation
+PASS  ur-Latn 1440 dark admin-websites: nothing scrolls sideways
+PASS  ur-Latn 390 light admin-websites: no English that has a translation
+PASS  ur-Latn 390 light admin-websites: nothing scrolls sideways
+PASS  ur-Latn 390 dark admin-websites: no English that has a translation
+PASS  ur-Latn 390 dark admin-websites: nothing scrolls sideways
+PASS  ur-Latn 1440 light admin-row-menu: no English that has a translation
+PASS  ur-Latn 1440 light admin-row-menu: nothing scrolls sideways
+PASS  ur-Latn 1440 dark admin-row-menu: no English that has a translation
+PASS  ur-Latn 1440 dark admin-row-menu: nothing scrolls sideways
+PASS  ur-Latn 390 light admin-row-menu: no English that has a translation
+PASS  ur-Latn 390 light admin-row-menu: nothing scrolls sideways
+PASS  ur-Latn 390 dark admin-row-menu: no English that has a translation
+PASS  ur-Latn 390 dark admin-row-menu: nothing scrolls sideways
+PASS  admin, Roman Urdu: search finds "website banao"
+PASS  admin, Roman Urdu: search finds "वेबसाइट बनाओ"
+PASS  admin, Roman Urdu: search finds "New website"
+PASS  ur-Latn 1440 light sign-in: no English that has a translation
+PASS  ur-Latn 1440 light sign-in: nothing scrolls sideways
+PASS  ur-Latn 1440 dark sign-in: no English that has a translation
+PASS  ur-Latn 1440 dark sign-in: nothing scrolls sideways
+PASS  ur-Latn 390 light sign-in: no English that has a translation
+PASS  ur-Latn 390 light sign-in: nothing scrolls sideways
+PASS  ur-Latn 390 dark sign-in: no English that has a translation
+PASS  ur-Latn 390 dark sign-in: nothing scrolls sideways
+## Customer: Hindi
+PASS  the customer is signed in
+PASS  customer: hi is still chosen after a reload
+PASS  hi 1440 light customer-account-menu: no English that has a translation
+PASS  hi 1440 light customer-account-menu: nothing scrolls sideways
+PASS  hi 1440 dark customer-account-menu: no English that has a translation
+PASS  hi 1440 dark customer-account-menu: nothing scrolls sideways
+PASS  hi 390 light customer-account-menu: no English that has a translation
+PASS  hi 390 light customer-account-menu: nothing scrolls sideways
+PASS  hi 390 dark customer-account-menu: no English that has a translation
+PASS  hi 390 dark customer-account-menu: nothing scrolls sideways
+PASS  hi 1440 light customer-home: no English that has a translation
+PASS  hi 1440 light customer-home: nothing scrolls sideways
+PASS  hi 1440 dark customer-home: no English that has a translation
+PASS  hi 1440 dark customer-home: nothing scrolls sideways
+PASS  hi 390 light customer-home: no English that has a translation
+PASS  hi 390 light customer-home: nothing scrolls sideways
+PASS  hi 390 dark customer-home: no English that has a translation
+PASS  hi 390 dark customer-home: nothing scrolls sideways
+PASS  hi 1440 light customer-websites: no English that has a translation
+PASS  hi 1440 light customer-websites: nothing scrolls sideways
+PASS  hi 1440 dark customer-websites: no English that has a translation
+PASS  hi 1440 dark customer-websites: nothing scrolls sideways
+PASS  hi 390 light customer-websites: no English that has a translation
+PASS  hi 390 light customer-websites: nothing scrolls sideways
+PASS  hi 390 dark customer-websites: no English that has a translation
+PASS  hi 390 dark customer-websites: nothing scrolls sideways
+PASS  customer, Hindi: search finds "backup wapas"
+PASS  back to English restores the words
+PASS  a language the panel does not have reads as English
+PASS  no page error
+
+0 failed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link
+PASS  the ur-Latn catalog is a file of its own
+PASS  the hi catalog is a file of its own
+PASS  the Hindi words are not in the first script
+PASS  a visitor is refused the websites (401)

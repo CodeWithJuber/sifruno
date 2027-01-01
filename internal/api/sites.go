@@ -362,6 +362,16 @@ func tokenRefusedOldSiteBackup(p string) bool {
 	return len(parts) >= 4 && parts[1] == "backups" && parts[3] == "download"
 }
 
+// tokenRefusedMalwareFile is true on the routes that move, keep or put back
+// a file a malware scan found (website_malware.go): an API token may not
+// use them, as it may not change a website's files (tokenRefusedSiteFile).
+// A scan and its report stay open to tokens.
+func tokenRefusedMalwareFile(p string) bool {
+	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
+	parts := strings.Split(rest, "/")
+	return ok && len(parts) == 2 && (parts[1] == "malware-quarantine" || parts[1] == "malware-keep" || parts[1] == "malware-put-back")
+}
+
 func tokenArea(p string) bool {
 	if path.Clean(p) != p {
 		return false
@@ -374,7 +384,7 @@ func tokenArea(p string) bool {
 			return false
 		}
 	}
-	if tokenRefusedSiteBackup(p) || tokenRefusedOldSiteBackup(p) || tokenRefusedSiteFile(p) || tokenRefusedSiteGit(p) || tokenRefusedTerminal(p) || tokenRefusedSiteContainer(p) || tokenRefusedNote(p) || tokenRefusedSiteDatabase(p) || tokenRefusedWordPressLogin(p) || isAbandonCreatePath(p) || isFinishDeletePath(p) || isPlanPath(p) {
+	if tokenRefusedSiteBackup(p) || tokenRefusedOldSiteBackup(p) || tokenRefusedSiteFile(p) || tokenRefusedMalwareFile(p) || tokenRefusedSiteGit(p) || tokenRefusedTerminal(p) || tokenRefusedSiteContainer(p) || tokenRefusedNote(p) || tokenRefusedSiteDatabase(p) || tokenRefusedWordPressLogin(p) || isAbandonCreatePath(p) || isFinishDeletePath(p) || isPlanPath(p) {
 		return false
 	}
 	for _, area := range tokenAreas {

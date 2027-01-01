@@ -258,6 +258,10 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-revoke-api-token": "Revoked an API token",
   // This panel
   "save-host-contact": "Changed your business name and contact",
+  "save-server-brand": "Changed the brand customers see",
+  "reset-server-brand": "Removed the brand customers see",
+  "save-my-brand": "Changed their own brand, for their customers",
+  "reset-my-brand": "Removed their own brand",
   "save-customer-notice": "Changed the notice to customers",
   "save-alerts": "Changed the alert settings",
   "send-test-alert": "Sent a test alert",
@@ -292,6 +296,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "remove-server": "Removed a server from the Servers page",
   "start-update": "Started updating Sifruno",
   "restart-hosting-service": "Restarted a service of the server",
+  "retry-mail-queue": "Tried messages in the mail queue again",
+  "remove-mail-queue": "Removed messages from the mail queue",
   "install-security": "Started installing fail2ban and firewalld",
   "set-signin-blocking": "Turned sign-in blocking on or off",
   "unblock-address": "Unblocked an address blocked from signing in",
@@ -405,7 +411,7 @@ export type Target =
   | { kind: "unlisted"; accountId: string }
   | { kind: "named"; label: string; value: string };
 
-const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service", copy_domain: "Test copy" };
+const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service", copy_domain: "Test copy", messages: "Messages" };
 
 export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
   const out: Target[] = [];
@@ -425,7 +431,7 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
   }
   // A security check's id, such as signin_blocking, in words.
   if (e.ids.check) out.push({ kind: "named", label: "Check", value: e.ids.check.replaceAll("_", " ") });
-  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service", "copy_domain"]) {
+  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service", "copy_domain", "messages"]) {
     const value = e.ids[key];
     if (!value) continue;
     const label = key === "service" && e.route.startsWith("/api/v1/hosting-services/") ? "Service" : key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);

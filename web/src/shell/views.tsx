@@ -20,6 +20,7 @@ import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
 import { CustomerNoticeSettings } from "@/shell/CustomerNotice";
+import { BrandSettings } from "@/shell/Brand";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
 import { SecondNameServer, useSecondNameServer } from "@/shell/SecondNameServer";
@@ -45,6 +46,7 @@ const TerminalsSwitch = lazy(() => import("@/shell/Terminals").then((m) => ({ de
 const ServerLogs = lazy(() => import("@/shell/ServerLogs").then((m) => ({ default: m.ServerLogs })));
 const Servers = lazy(() => import("@/Servers").then((m) => ({ default: m.Servers })));
 const DnsZonesPage = lazy(() => import("@/DnsZones").then((m) => ({ default: m.DnsZonesPage })));
+const MailQueuePage = lazy(() => import("@/MailQueue").then((m) => ({ default: m.MailQueuePage })));
 const CertificatesPage = lazy(() => import("@/Certificates").then((m) => ({ default: m.CertificatesPage })));
 const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
 const NewWebsite = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.NewWebsite })));
@@ -198,7 +200,7 @@ function Spending({ report }: { report: BudgetReport }) {
   </>;
 }
 
-// Settings: Your business, Alerts, AI help, What customers may change,
+// Settings: Your business, Brand customers see, Alerts, AI help, What customers may change,
 // Terminals, Panel address, AI spending and Other settings, with the list of
 // them beside (SettingsNav). Each section has the id its address names
 // (/settings#alerts) and a heading that can take focus.
@@ -212,6 +214,7 @@ export function SettingsView() {
     <SettingsNav sections={sections} current={current} />
     <div className="flex w-full max-w-3xl min-w-0 flex-col gap-8">
       <YourBusiness />
+      {sections.some((section) => section.id === "brand") && <BrandSettings owner="server" />}
       <CustomerNoticeSettings />
       <AlertsSettings />
       <AIHelpSettings />
@@ -311,6 +314,10 @@ export function DnsView() {
 
 export function CertificatesView() {
   return <CertificatesPage />;
+}
+
+export function MailQueueView() {
+  return <MailQueuePage />;
 }
 
 export function ServersView() {

@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -241,26 +240,7 @@ func serviceState(active, sub string) (string, bool) {
 // serviceLine makes a line fit to show: valid UTF-8, no control character,
 // at most maxServiceLogText bytes. What it says stays as it was written.
 func serviceLine(line ServiceLogLine) ServiceLogLine {
-	clean := func(s string, limit int) string {
-		s = strings.Map(func(r rune) rune {
-			switch {
-			case r == '\t' || r == '\n':
-				return ' '
-			case r < 0x20 || r == 0x7f || r >= 0x80 && r < 0xa0:
-				return -1
-			}
-			return r
-		}, strings.ToValidUTF8(s, "\uFFFD"))
-		if len(s) <= limit {
-			return s
-		}
-		s = s[:limit-len("…")]
-		for !utf8.ValidString(s) {
-			s = s[:len(s)-1]
-		}
-		return s + "…"
-	}
-	line.Text, line.Program = clean(line.Text, maxServiceLogText), clean(line.Program, 64)
+	line.Text, line.Program = shownText(line.Text, maxServiceLogText), shownText(line.Program, 64)
 	return line
 }
 

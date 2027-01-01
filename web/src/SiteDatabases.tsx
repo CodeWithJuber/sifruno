@@ -21,6 +21,7 @@ import { checkConfirmName, checkConnectionLimit, checkDatabaseChoice, checkPassw
 import type { MadeFor, NameKind, NewDatabaseUser, SiteDatabase } from "@/lib/databases-api";
 import { panelNameSetUp } from "@/lib/dns-help";
 import { hostLabel } from "@/lib/your-host";
+import { usePageTitle } from "@/hooks/use-product-name";
 import { useShell } from "@/shell/context";
 import { usePlanRoom } from "@/websites/plan-tools";
 import { useHostName } from "@/websites/state";
@@ -361,10 +362,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   const usersHeading = useRef<HTMLHeadingElement>(null);
 
   const domain = d.data?.site.domain;
-  useEffect(() => {
-    if (!domain) return;
-    document.title = `Databases · ${domain} · Sifruno`;
-  }, [domain]);
+  usePageTitle("Databases", domain);
 
   if (!d.data) return <div className="flex w-full flex-col gap-4" data-testid="site-databases">
     {d.problem

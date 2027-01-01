@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { checkReply, checkSpam, dayWords, getMailboxSettings, maxSenders, replyDraft, replyEnded, senderList } from "@/lib/mailbox-settings";
 import type { AutomaticReply, MailboxSettings, ReplyProblems, SpamFolder, SpamSettings } from "@/lib/mailbox-settings";
+import { isBranded } from "@/lib/product";
 import { address, whatFailed } from "@/lib/website-email-api";
 import type { Mailbox, WebsiteEmail } from "@/lib/website-email-api";
 import { useRead } from "@/websites/state";
@@ -26,7 +27,7 @@ interface Common { email: WebsiteEmail; mailbox: Mailbox; busy: boolean; problem
 // host's name for a customer, undefined for the host itself.
 export function SettingsOff({ host }: { host?: string }) {
   return <div className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground" data-testid="settings-off">
-    <p>This server's mail server has no automatic replies and spam settings yet. Everything else here works as before. {host ? `Ask ${host} to update Sifruno.` : "Run the installer again on the server to add them."}</p>
+    <p>This server's mail server has no automatic replies and spam settings yet. Everything else here works as before. {host ? `Ask ${host} to update ${isBranded() ? "this panel" : "Sifruno"}.` : "Run the installer again on the server to add them."}</p>
     {!host && <Disclosure label="Technical details">
       <p className="wrap-anywhere">Run install.sh as root with the options it was installed with, --email and --mail-host NAME among them; /etc/sifruno/install-options lists them. It makes a second key for the mail server, which can set these two things and read no mail, and stops the mail server for a moment.</p>
     </Disclosure>}

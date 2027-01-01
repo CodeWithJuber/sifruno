@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, ChevronDown, ExternalLink, LogOut, Moon, Search, Sun, Wrench, X } from "lucide-react";
+import { AccentLine, BrandLogo, homeLabel } from "@/components/brand-mark";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,6 +11,7 @@ import type { AuthSession } from "@/lib/auth-api";
 import type { HostContact } from "@/lib/host-contact";
 import { tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
+import type { ShownBrand } from "@/shell/context";
 import { SidebarHostContact } from "@/shell/HostContact";
 import { litEntry, sidebarActions, sidebarMenu, sidebarSections, websitePageOf } from "@/shell/pages";
 import type { MenuRole, Page } from "@/shell/pages";
@@ -21,6 +23,7 @@ import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 import { WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { cn } from "cn";
 import { useLanguage } from "@/hooks/use-language";
+import { useProductName } from "@/hooks/use-product-name";
 import { t, tn, tx } from "@/lib/i18n";
 import { synonymsOf } from "@/shell/synonyms";
 
@@ -101,13 +104,16 @@ export interface PanelSidebarProps {
   // The host's name and contact, for a restricted viewer only; shown at
   // the menu's foot when the admin set it.
   hostContact?: HostContact;
+  // The brand in place of Sifruno, for a restricted viewer only.
+  brand: ShownBrand;
   // Whether another server is saved, so that Servers is in the menu.
   otherServers: boolean;
 }
 
-export function PanelSidebar({ direction, page, website, reading, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, otherServers }: PanelSidebarProps) {
+export function PanelSidebar({ direction, page, website, reading, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, brand, otherServers }: PanelSidebarProps) {
   const { setOpenMobile } = useSidebar();
   useLanguage();
+  useProductName();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // A new page closes the phone menu and empties the filter, so the whole
   // menu is back.
@@ -166,8 +172,9 @@ export function PanelSidebar({ direction, page, website, reading, role, makes, t
     }
   };
   return <Sidebar side={direction === "rtl" ? "right" : "left"} dir={direction}>
-    <SidebarHeader className="gap-4 px-4 pt-5 pb-2">
-      <Link to="/" activeOptions={{ exact: true }} onClick={closeMobile} aria-label={t("Sifruno home")} className="w-fit"><img src={`/brand/logos/sifruno-logo-${theme === "dark" || (role === "admin" && !website) ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="120" height="34" className="block h-auto w-30" /></Link>
+    <SidebarHeader className="relative gap-4 px-4 pt-5 pb-2">
+      <AccentLine brand={brand} />
+      <Link to="/" activeOptions={{ exact: true }} onClick={closeMobile} aria-label={homeLabel()} className="w-fit max-w-full"><BrandLogo brand={brand} dark={theme === "dark" || (role === "admin" && !website)} size="sidebar" /></Link>
       {website && <div className="-mx-2 flex flex-col gap-2" data-testid="menu-panel" data-account-id={website.accountId}>
         {website.back && <Link to={website.back.to} onClick={closeMobile} data-testid="menu-back"
           className="flex min-h-8 w-fit items-center gap-2 rounded-lg px-2 text-sm text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground pointer-coarse:min-h-11">

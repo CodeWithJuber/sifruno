@@ -218,7 +218,7 @@ try {
   await page.goto(`${base}/activity`);
   const done = page.getByTestId("activity-entry").filter({ hasText: "Restarted a service of the server" });
   await done.first().waitFor();
-  check("Activity has each of them, with who did it and which service", await done.count() === services.length && /admin/.test(await done.first().innerText()), `${await done.count()} ${await done.first().innerText()}`);
+  check("Activity has each of them, with who did it and which service", await done.count() === services.length && /\badmin\b/i.test(await done.first().innerText()), `${await done.count()} ${await done.first().innerText()}`);
 
   step("4. The logs");
   for (const [id, file] of [["web", "/usr/local/lsws/logs/error.log"], ["database", "/var/log/mariadb/mariadb.log"]]) {
@@ -360,6 +360,13 @@ try {
   inGuest("finish");
   for (let n = 0; site && n < 20; n++) {
     const at = (await admin.call("GET", "/api/v1/websites/sites")).value.sites?.find((s) => s.account_id === site.account_id);
+    // The proof turned DNS hosting on, and a hosted zone keeps the website.
+    const zone = at && (await admin.call("GET", `/api/v1/websites/sites/${at.account_id}/dns`)).value;
+    if (zone?.hosted) {
+      const off = await admin.call("POST", `/api/v1/websites/sites/${at.account_id}/dns/disable`, { expected_revision: at.revision, expected_serial: zone.serial });
+      if (off.status < 300) continue;
+      console.log(`  turning DNS hosting off answered HTTP ${off.status} ${JSON.stringify(off.value).slice(0, 200)}`);
+    }
     const gone = at ? await admin.call("POST", `/api/v1/websites/sites/${at.account_id}/delete`, { confirm_domain: at.domain, expected_revision: at.revision }) : { status: 0 };
     if (gone.status >= 200 && gone.status < 300) { check("the proof's website is deleted", true); break; }
     if (n === 19) check("the proof's website is deleted", false, `${gone.status} ${JSON.stringify(gone.value).slice(0, 200)}`);

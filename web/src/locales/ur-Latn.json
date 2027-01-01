@@ -685,6 +685,8 @@
   "No alert email or webhook is set up.": "Alerts ke liye koi email ya webhook set up nahi hai.",
   "From {start} to {end}": "{start} se {end} tak",
   "over since {when}": "{when} se khatam",
+  "called off {when}": "{when} ko mansookh",
+  "Times are by the clock of your own device.": "Waqt aap ke apne device ki ghari ke hisab se hai.",
   "This page could not reach the server": "Yeh page server tak nahi pohanch saka",
   "The whole server may be down, or this device may be offline. This page runs on the same server, so it is down when the server is.": "Ho sakta hai poora server band ho, ya yeh device offline ho. Yeh page usi server par chalta hai, is liye server band ho to yeh bhi band rehta hai.",
   "This page was not loaded": "Yeh page load nahi hua",

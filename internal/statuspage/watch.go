@@ -34,9 +34,10 @@ const (
 	lookEvery = 30 * time.Second
 	// readingLasts is how long a reading counts. Then every group is unknown.
 	readingLasts = 3 * time.Minute
-	// startingLasts is how long a service may take to start before that is a
-	// problem: one that fails and is started again over and over never runs,
-	// and its list entry says "pending" each time.
+	// startingLasts is how long a service may take to start, or a web server
+	// that runs may go without an answer, before that is a problem: one that
+	// fails and is started again over and over never runs, and its list entry
+	// says "pending" each time.
 	startingLasts = 2 * time.Minute
 	// answerWait is how long the web server may take to answer.
 	answerWait = 5 * time.Second
@@ -88,7 +89,8 @@ type reading struct {
 	// one missed reading does not make an old problem a new one.
 	known      string
 	knownSince time.Time
-	// starting is when the services were first seen starting.
+	// starting is when the services were first seen starting, or running
+	// without an answer.
 	starting time.Time
 }
 
@@ -218,9 +220,14 @@ func (p *Page) Look(ctx context.Context) {
 	seen := make([]string, len(p.config.Groups))
 	for i, group := range p.config.Groups {
 		seen[i] = unitState(group.Units, list)
-		// A web server that runs but does not answer is not known to work.
-		if group.ID == GroupWebsites && seen[i] == StateWorks && (p.config.WebAnswers == nil || !p.config.WebAnswers(ctx)) {
-			seen[i] = StateUnknown
+		// A web server that runs but does not answer is as one that starts:
+		// not known at first, and a problem when that goes on.
+		if group.ID == GroupWebsites && seen[i] == StateWorks {
+			if p.config.WebAnswers == nil {
+				seen[i] = StateUnknown
+			} else if !p.config.WebAnswers(ctx) {
+				seen[i] = "pending"
+			}
 		}
 	}
 	p.mu.Lock()

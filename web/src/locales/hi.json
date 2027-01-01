@@ -685,6 +685,8 @@
   "No alert email or webhook is set up.": "अलर्ट के लिए कोई Email या webhook सेट नहीं है।",
   "From {start} to {end}": "{start} से {end} तक",
   "over since {when}": "{when} से ख़त्म",
+  "called off {when}": "{when} को रद्द",
+  "Times are by the clock of your own device.": "समय आपके अपने डिवाइस की घड़ी के हिसाब से है।",
   "This page could not reach the server": "यह पेज सर्वर तक नहीं पहुँच सका",
   "The whole server may be down, or this device may be offline. This page runs on the same server, so it is down when the server is.": "हो सकता है पूरा सर्वर बंद हो, या यह डिवाइस ऑफ़लाइन हो। यह पेज उसी सर्वर पर चलता है, इसलिए सर्वर बंद हो तो यह भी बंद रहता है।",
   "This page was not loaded": "यह पेज लोड नहीं हुआ",

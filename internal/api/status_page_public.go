@@ -21,11 +21,12 @@ import (
 // and the admin's words. A visit reads no file, asks no service and starts
 // nothing.
 
-// The requests one address may make: a person's page asks once a minute, so
-// this is room for a whole office behind one address, and none for a flood.
+// The requests one address may make: an open page asks once a minute, so this
+// is room for 600 of them behind one address, as a mobile network may have in
+// an outage, and none for a flood.
 const (
-	statusVisitsBurst     = 60
-	statusVisitsPerSecond = 2
+	statusVisitsBurst     = 240
+	statusVisitsPerSecond = 10
 	statusVisitBuckets    = 4096
 )
 

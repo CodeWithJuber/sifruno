@@ -12,7 +12,7 @@ import type { Brand } from "@/lib/brand";
 import { formatDateTime } from "@/lib/format";
 import { t, tx } from "@/lib/i18n";
 import { chooseLanguage, languages } from "@/lib/languages";
-import { groupNames, isFinished, messageTitle, newestFirst, noneKnown, readStatus, refreshMs, stateTones, stateWords, summaryOf } from "@/lib/status-page";
+import { calledOff, groupNames, isFinished, messageTitle, newestFirst, noneKnown, readStatus, refreshMs, stateTones, stateWords, summaryOf } from "@/lib/status-page";
 import type { Message, StatusRead, StatusView } from "@/lib/status-page";
 
 // The status page (/status), which anyone can open: whether this server's
@@ -69,7 +69,7 @@ function OpenMessage({ message }: { message: Message }) {
 
 function FinishedMessage({ message }: { message: Message }) {
   return <li className="flex min-w-0 flex-col gap-2 py-4" data-testid="status-message" data-state={message.state}>
-    <h3 className="text-sm font-medium">{t(messageTitle(message))} <span className="font-normal text-muted-foreground">· {tx("over since {when}", { when: time(message.closed_at ?? message.ends ?? "") })}</span></h3>
+    <h3 className="text-sm font-medium">{t(messageTitle(message))} <span className="font-normal text-muted-foreground">· {calledOff(message) ? tx("called off {when}", { when: time(message.closed_at ?? "") }) : tx("over since {when}", { when: time(message.closed_at ?? message.ends ?? "") })}</span></h3>
     <When message={message} />
     <div className="text-sm"><Texts message={message} /></div>
   </li>;
@@ -173,6 +173,7 @@ export default function StatusPage({ first, onOff }: { first: StatusRead; onOff:
 
       <div className="flex max-w-prose flex-col gap-2 text-sm text-muted-foreground">
         {allWork && <p>{t("Your website can still have a problem of its own that this page does not know about.")}</p>}
+        <p>{t("Times are by the clock of your own device.")}</p>
         <p>{t("This page runs on the same server as the services, so it is down too when the whole server is.")}</p>
         {support && <p>{t("Need help?")} <a href={support.href} {...(support.mail ? {} : { target: "_blank", rel: "noopener noreferrer" })} className="text-primary underline-offset-4 wrap-anywhere hover:underline" data-testid="status-support"><bdi translate="no">{support.text}</bdi>{!support.mail && <span className="sr-only"> {t("(opens in a new tab)")}</span>}</a></p>}
       </div>

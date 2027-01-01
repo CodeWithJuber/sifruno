@@ -163,3 +163,10 @@ test("a visitor's language: the one chosen here, else the browser's, else Englis
   globalThis.localStorage = { getItem: () => "hi" };
   try { assert.equal(visitorLanguage(["ur"]), "hi"); } finally { delete globalThis.localStorage; }
 });
+
+test("maintenance closed before it began was called off, not done", () => {
+  const m = { kind: "maintenance", state: "closed", starts: "2027-01-03T08:00:00Z", ends: "2027-01-03T10:00:00Z", texts: [] };
+  const early = { ...m, closed_at: "2027-01-02T08:00:00Z" }, late = { ...m, closed_at: "2027-01-03T08:30:00Z" };
+  assert.deepEqual([early, late].map((v) => [sp.calledOff(v), sp.messageTitle(v)]), [[true, "Planned maintenance"], [false, "Maintenance"]]);
+  assert.equal(sp.calledOff({ kind: "problem", state: "closed", closed_at: "2027-01-02T08:00:00Z", texts: [] }), false);
+});

@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
 import { noteCount } from "@/lib/website-note";
-import { closeMessage, draftProblems, fieldTime, firstTimes, getStatusSettings, isFinished, localField, messageTitle, newestFirst, pageAddress, pagePath, readRoute, removeMessage, StatusPageError, summaryOf, switchStatusPage, textProblem, timeProblems, updateMessage, whatFailed, writeMessage } from "@/lib/status-page";
+import { calledOff, closeMessage, draftProblems, fieldTime, firstTimes, getStatusSettings, isFinished, localField, messageTitle, newestFirst, pageAddress, pagePath, readRoute, removeMessage, StatusPageError, summaryOf, switchStatusPage, textProblem, timeProblems, updateMessage, whatFailed, writeMessage } from "@/lib/status-page";
 import type { Draft, DraftField, Message, MessageKind, StatusSettings } from "@/lib/status-page";
 import { useShell } from "@/shell/context";
 import { SavedLine, useRowForm } from "@/shell/SettingsNav";
@@ -36,7 +36,7 @@ function messageState(m: Message): string {
     case "planned": return `${times}. Not begun yet.`;
     case "now": return `${times}. Under way.`;
     case "over": return `${times}. Its time is over; it goes away after 7 days.`;
-    case "closed": return `${times ? `${times}. ` : ""}Closed ${when(m.closed_at)}; it goes away after 7 days.`;
+    case "closed": return `${times ? `${times}. ` : ""}${calledOff(m) ? "Called off" : "Closed"} ${when(m.closed_at)}; it goes away after 7 days.`;
     default: return "Open, at the top of the page.";
   }
 }
@@ -210,6 +210,14 @@ export function StatusPageSettings() {
   const load = useCallback((signal: AbortSignal) => getStatusSettings({ signal }), []);
   const { data, problem, loading, retry, replace } = useRead<StatusSettings>(undefined, load, whatFailed.read, allowed);
   const change = useChange<string>();
+  // Just turned on, the page has no reading yet: ask again until it has.
+  const awaiting = Boolean(data?.enabled && !data.checked_at && !change.busy && !problem);
+  useEffect(() => {
+    if (!awaiting) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => void load(controller.signal).then((read) => { if (!controller.signal.aborted) replace(read); }, () => { /* The next one may answer. */ }), 3000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [awaiting, load, replace]);
   const [stale, setStale] = useState(false);
   const [writing, setWriting] = useState(false);
   const write = useRef<HTMLButtonElement>(null);

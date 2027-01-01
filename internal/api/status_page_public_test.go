@@ -300,7 +300,7 @@ func TestStatusPageAnswersFile(t *testing.T) {
 	change("refused, a field", statusPageMessagesPath, map[string]any{"kind": "maintenance", "text": "a", "starts": at(2 * time.Hour), "ends": at(time.Hour), "expected_revision": 5})
 	change("refused, stale", statusPageSettingsPath, map[string]any{"enabled": false, "expected_revision": 1})
 	change("refused, gone", statusPageRemovePath, map[string]any{"id": "gone", "expected_revision": 5})
-	for range statusVisitsBurst + 20 {
+	for range statusVisitsBurst + 100 {
 		w := visit(r.handler, "GET", statusPagePath, visitor)
 		if w.Code != 200 {
 			keep("public, too many", w)

@@ -276,6 +276,33 @@ func TestSince(t *testing.T) {
 	}
 }
 
+// A web server that hangs: every website is down, though its service runs.
+func TestWebServerThatStaysSilent(t *testing.T) {
+	r := newRig(t)
+	r.turn(t, true)
+	r.answers = false
+	websites := func() string {
+		r.Look(t.Context())
+		view, _ := r.Public()
+		return view.Groups[0].State
+	}
+	if got := websites(); got != StateUnknown {
+		t.Fatalf("at first: %s", got)
+	}
+	r.now = r.now.Add(startingLasts - time.Second)
+	if got := websites(); got != StateUnknown {
+		t.Fatalf("before two minutes: %s", got)
+	}
+	r.now = r.now.Add(time.Second)
+	if got := websites(); got != StateProblem {
+		t.Fatalf("after two minutes: %s", got)
+	}
+	r.answers = true
+	if got := websites(); got != StateWorks {
+		t.Fatalf("it answers again: %s", got)
+	}
+}
+
 func TestOffered(t *testing.T) {
 	ids := func(groups []Group) string {
 		var out []string

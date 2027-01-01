@@ -48,8 +48,10 @@ export function summaryOf(groups: readonly Group[]): { state: GroupState; words:
 export const messageTitles: Readonly<Record<MessageState, string>> = {
   open: msg("Problem"), planned: msg("Planned maintenance"), now: msg("Maintenance now"), over: msg("Maintenance"), closed: msg("Maintenance"),
 };
-export const messageTitle = (m: Message): string => m.kind === "problem" ? messageTitles.open : messageTitles[m.state];
+export const messageTitle = (m: Message): string => m.kind === "problem" ? messageTitles.open : messageTitles[calledOff(m) ? "planned" : m.state];
 export const isFinished = (m: Message): boolean => m.state === "closed" || m.state === "over";
+// Maintenance that was closed before it began did not take place.
+export const calledOff = (m: Message): boolean => m.kind === "maintenance" && m.state === "closed" && Boolean(m.closed_at && m.starts) && Date.parse(m.closed_at!) < Date.parse(m.starts!);
 export const newestFirst = (m: Message): MessageText[] => [...m.texts].reverse();
 
 // The groups when the last request failed: what was known is no longer.

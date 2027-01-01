@@ -262,6 +262,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "change-server": "Changed a server on the Servers page",
   "remove-server": "Removed a server from the Servers page",
   "start-update": "Started updating Sifruno",
+  "restart-hosting-service": "Restarted a service of the server",
   // Static sites (old)
   "create-site": "Created a static site",
   "import-site-archive": "Imported a static site from a ZIP file",
@@ -389,7 +390,7 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
   for (const key of ["username", "name", "user", "lines", "service"]) {
     const value = e.ids[key];
     if (!value) continue;
-    const label = key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);
+    const label = key === "service" && e.route.startsWith("/api/v1/hosting-services/") ? "Service" : key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);
     out.push({ kind: "named", label: label || named[key], value });
   }
   // A limit AI help raised: which, and from what to what.

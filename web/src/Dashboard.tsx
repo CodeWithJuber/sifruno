@@ -5,6 +5,7 @@ import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { ChevronDown, Info, Search, Server } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
+import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -13,7 +14,10 @@ import { useChartWidth } from "@/hooks/use-chart-width";
 import type { ServerReport, ServerSample, ServiceItem, ServicesReport } from "@/lib/api";
 import { dateLabel } from "@/lib/api";
 import { formatBytes, formatDateTime, formatDuration, formatPercent } from "@/lib/format";
+import { lastRestart, restartWords } from "@/lib/hosting-services";
 import type { Tone } from "@/shell/home-model";
+import { RestartDialog, ServiceActions, useHostingServices } from "@/shell/HostingServices";
+import type { HostingServicesModel } from "@/shell/HostingServices";
 import { meter, serviceReading, splitServices, uptimeReading, verdict } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 
@@ -211,22 +215,34 @@ const managerName = (manager: ServicesReport["manager"]) => manager === "windows
 const startMode = (mode: ServiceItem["start_type"]) => ({ automatic: "Starts with the server", manual: "Starts when asked", disabled: "Turned off", unknown: "Not reported" })[mode];
 
 // One service: the row is the button that opens its facts.
-function ServiceRow({ item, title, software, hosting, open, onToggle, sampledAt, manager }: { item: ServiceItem; title: string; software?: string; hosting: boolean; open: boolean; onToggle: () => void; sampledAt: string; manager: ServicesReport["manager"] }) {
+// model: what an admin can do with it, for a service the Panel helper knows.
+function ServiceRow({ item, title, software, hosting, open, onToggle, sampledAt, manager, model }: { item: ServiceItem; title: string; software?: string; hosting: boolean; open: boolean; onToggle: () => void; sampledAt: string; manager: ServicesReport["manager"]; model?: HostingServicesModel }) {
   const detailId = useId();
   const state = serviceReading(item.status, hosting);
+  const known = model?.data?.items.find((service) => service.unit === item.name);
+  const last = known && model?.data && lastRestart(model.data, known.id);
+  const facts: [string, ReactNode][] = [
+    ["Unit", <span translate="no" className="font-mono">{item.name}</span>], ["Start", startMode(item.start_type)],
+    ...(known?.since ? [["Running since", dateLabel(known.since)] as [string, ReactNode]] : []),
+    ...(last ? [["Last restart from the panel", restartWords(last, dateLabel(last.at))] as [string, ReactNode]] : []),
+    ["Read", <>{dateLabel(sampledAt)} from {managerName(manager)}</>],
+  ];
   return <li className="min-w-0 border-t border-border" data-testid={hosting ? "hosting-service" : "service-row"} data-state={item.status}>
-    <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={detailId}
-      className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2 text-start text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 pointer-coarse:min-h-11 md:px-6">
-      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <span className="font-medium wrap-break-word text-foreground">{hosting ? title : breakable(title)}</span>
-        {software && <span className="text-xs text-muted-foreground" translate="no">{software}</span>}
-      </span>
-      {state.tone === "warning" || state.tone === "danger" ? <StatusLight tone={state.tone} label={state.word} /> : <span className="text-muted-foreground">{state.word}</span>}
-      <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
-    </button>
+    <div className="flex min-w-0 items-center">
+      <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={detailId}
+        className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-2 text-start text-sm transition-colors hover:bg-muted focus-visible:relative focus-visible:-outline-offset-2 pointer-coarse:min-h-11 md:px-6">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <span className="font-medium wrap-break-word text-foreground">{hosting ? title : breakable(title)}</span>
+          {software && <span className="text-xs text-muted-foreground" translate="no">{software}</span>}
+        </span>
+        {state.tone === "warning" || state.tone === "danger" ? <StatusLight tone={state.tone} label={state.word} /> : <span className="text-muted-foreground">{state.word}</span>}
+        <ChevronDown className={`size-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      </button>
+      {model && known && <ServiceActions service={known} model={model} />}
+    </div>
     <div id={detailId} hidden={!open} className="px-4 pb-3 md:px-6">
       <dl className="grid grid-cols-1 gap-3 rounded-lg bg-muted p-3 @sm:grid-cols-3" aria-label={`Facts for ${title}`}>
-        {([["Unit", <span translate="no" className="font-mono">{item.name}</span>], ["Start", startMode(item.start_type)], ["Read", <>{dateLabel(sampledAt)} from {managerName(manager)}</>]] as const).map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-1">
+        {facts.map(([label, value]) => <div key={label} className="flex min-w-0 flex-col gap-1">
           <dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm wrap-anywhere text-foreground">{value}</dd>
         </div>)}
       </dl>
@@ -234,14 +250,13 @@ function ServiceRow({ item, title, software, hosting, open, onToggle, sampledAt,
   </li>;
 }
 
-// The hosting services lead; every other unit the service manager lists
-// folds under "Other services", with a search and a state filter that live
-// in the address (?q=, ?state=).
+// The services websites run on, then every other unit of the server.
 export function ServiceInventory({ report, query, setQuery, filter, setFilter }: { report: ServicesReport; query: string; setQuery: (q: string) => void; filter: string; setFilter: (f: string) => void }) {
   const [open, setOpen] = useState<string>();
   const [page, setPage] = useState(0);
   const { hosting, other } = splitServices(report.items);
   const toggle = (id: string) => setOpen((current) => current === id ? undefined : id);
+  const model = useHostingServices();
   const filtered = other.filter((s) => (filter === "all" || s.status === filter) && `${s.name} ${s.display_name}`.toLowerCase().includes(query.toLowerCase().trim()));
   const pageSize = 25;
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -259,10 +274,14 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
   return <div className="@container flex min-w-0 flex-col gap-4" data-testid="service-inventory" data-sampled-at={report.sampled_at}>
     <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="hosting-services-heading">
       <h2 id="hosting-services-heading" className="px-4 py-3 md:px-6">Hosting services</h2>
+      {model.change.notice && <div className="px-4 pb-3 md:px-6"><span data-testid="service-outcome"><StatusLight tone="success" label={model.change.notice} /></span></div>}
       {hosting.length ? <ul role="list">
-        {hosting.map((h) => <ServiceRow key={h.item.id} item={h.item} title={h.title} software={h.software} hosting open={open === h.item.id} onToggle={() => toggle(h.item.id)} sampledAt={report.sampled_at} manager={report.manager} />)}
+        {hosting.map((h) => <ServiceRow key={h.item.id} item={h.item} title={h.title} software={h.software} hosting open={open === h.item.id} onToggle={() => toggle(h.item.id)} sampledAt={report.sampled_at} manager={report.manager} model={model} />)}
       </ul> : <div className="border-t border-border px-4 py-3 text-sm text-muted-foreground md:px-6">None of the usual hosting services is in the list.</div>}
+      {model.problem && <div className="border-t border-border p-4 md:px-6"><ProblemAlert problem={model.problem} onRetry={model.retry} testId="hosting-services-problem" /></div>}
     </section>
+    <RestartDialog model={model} />
+    <div aria-live="polite" className="sr-only">{model.change.notice}</div>
     <Disclosure open={searching || undefined} className={`${panel} overflow-hidden [&>summary]:ms-0 [&>summary]:px-4 [&>summary]:py-3 md:[&>summary]:px-6`} bodyClassName="mt-0 max-w-none gap-0 ps-0 text-foreground"
       label={<h2 className="inline text-base text-foreground">Other services <span className="font-normal text-muted-foreground tabular-nums">{other.length.toLocaleString()}</span></h2>}>
       <div className="flex flex-wrap items-center gap-3 border-t border-border p-4 md:px-6">

@@ -400,9 +400,11 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   // "memory"); otherwise they follow the pages, ahead of the
   // server's services, which run the tools rather than open them ("cron"
   // is the website's Cron jobs before the cron service).
+  // "logs" means a website's before the server's own Logs, which are found
+  // under it, and first by "server logs".
   const shown = (c: PaletteCommand) => paletteMatch(c.search, typed);
   const toolsLead = tools.length > 0 && (Boolean(input.tools)
-    || (tools.some((c) => !c.after && labelNames(c.label, typed)) && ![...actions, ...sites, ...customers, ...settings, ...pageCommands].some((c) => shown(c) && labelNames(c.label, typed))));
+    || (tools.some((c) => !c.after && labelNames(c.label, typed)) && ![...actions, ...sites, ...customers, ...settings, ...pageCommands.filter((c) => c.id !== "page-server-logs")].some((c) => shown(c) && labelNames(c.label, typed))));
   const toolGroup = tools.length ? [{ value: "Tools", items: tools }] : [];
   const groups: PaletteGroup[] = [
     ...(toolsLead ? toolGroup : []),

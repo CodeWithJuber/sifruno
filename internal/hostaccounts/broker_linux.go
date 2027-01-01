@@ -202,6 +202,9 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	// Updates: the broker starts the installer's updater for one release in
 	// a transient unit and reads its state (update.go); it waits on nothing.
 	s.update = newLinuxUpdater()
+	// The services websites run on (services.go): each restart and each look
+	// at a log is one command of its own, so it waits on nothing either.
+	s.services = newLinuxServices()
 	// DNS zones: PowerDNS's API on loopback, with the installer's key
 	// (dns.go); without --dns there is no key and zones answer off.
 	s.dns = newLinuxDNS()
@@ -295,6 +298,10 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	// every 30 minutes (store_export.go).
 	s.exports.engine = newExporter(s.opts.StateDir, engine, system.tlsDir)
 	go s.expireExports(ctx, 30*time.Minute)
+	// A WordPress sign-in's file leaves its website a few minutes after it
+	// was made, used or not, and after a broker that stopped meanwhile
+	// (store_wordpress_login.go).
+	go s.expireWordPressLogins(ctx, time.Minute)
 	// Every account's limits go to its slice drop-in before the socket
 	// accepts requests: accounts made before limits were recorded get the
 	// defaults, and a deleted account's leftover goes. A failure does not

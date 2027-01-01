@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -676,5 +677,56 @@ func TestRootOnlyRealmFilesFollowTheWebUser(t *testing.T) {
 	}
 	if e := grantRealms(root, site, now); e == nil || acl(target) != nil {
 		t.Fatal("a link in the site's directory was followed")
+	}
+}
+
+// The user files of a person's protected folders stand in the same directory
+// as a move's, each side leaving the other's alone, and one that no set names
+// goes, a half written one too.
+func TestOwnRealmFilesKeepToThemselves(t *testing.T) {
+	base := t.TempDir()
+	root, e := os.Open(base)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer root.Close()
+	const site = "u" + "0123456789abcdef0123456789abcde"
+	if e := keepOwnRealms(context.Background(), root, site, nil); e != nil {
+		t.Fatalf("a site without user files: %v", e)
+	}
+	path := filepath.Join(base, site)
+	if os.Mkdir(path, 0750) != nil {
+		t.Fatal("fixture")
+	}
+	name := func(folder string) string {
+		return filepath.Base(olsweb.OwnRealmFile(site, folder, []byte("user:hash\n")))
+	}
+	kept, old := name("/members/"), name("/old/")
+	for _, file := range []string{"realm1.htpasswd", kept, old, old + ".tmp-1"} {
+		if os.WriteFile(filepath.Join(path, file), []byte("user:hash\n"), 0600) != nil {
+			t.Fatal("fixture")
+		}
+	}
+	if e := keepOwnRealms(context.Background(), root, site, map[string][]byte{kept: nil}); e != nil {
+		t.Fatal(e)
+	}
+	left := func() []string {
+		names, _ := filepath.Glob(filepath.Join(path, "*"))
+		for i := range names {
+			names[i] = filepath.Base(names[i])
+		}
+		return names
+	}
+	if got := left(); !slices.Equal(got, []string{kept, "realm1.htpasswd"}) {
+		t.Fatalf("left %v", got)
+	}
+	if e := keepOwnRealms(context.Background(), root, site, nil); e != nil || !slices.Equal(left(), []string{"realm1.htpasswd"}) {
+		t.Fatalf("left %v, %v", left(), e)
+	}
+	if os.Remove(filepath.Join(path, "realm1.htpasswd")) != nil || keepOwnRealms(context.Background(), root, site, nil) != nil {
+		t.Fatal("an empty directory")
+	}
+	if _, e := os.Lstat(path); !errors.Is(e, os.ErrNotExist) {
+		t.Fatalf("an empty directory stays: %v", e)
 	}
 }

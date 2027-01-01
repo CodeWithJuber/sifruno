@@ -29,11 +29,13 @@
 //     root .htaccess as a phpIniOverride block (phpini.go), namespace 2 and
 //     cgroups 2 when an active site asks for
 //     them, a static context that maps /.well-known/acme-challenge/ to
-//     ACMEChallengeDir, an active site's protected folders (access.go), one
+//     ACMEChallengeDir, an active site's protected folders, converted
+//     (access.go) and made in the panel (protect.go), one
 //     plain static context with its own phpIniOverride for each PHP folder
 //     a migration carried that no protected folder covers (phpfolders.go),
 //     a "module cache" block, and a rewrite
-//     block with .htaccess autoload plus vhost-level deny rules, then the
+//     block with .htaccess autoload plus one rule that refuses the site's
+//     blocked addresses (protect.go) and the vhost-level deny rules, then the
 //     site's redirects (redirect.go: a domain redirect is two RewriteCond
 //     lines, on the Host header and leaving the challenge path alone, and a
 //     RewriteRule; a path redirect is one RewriteRule; each [R=301|302,L]),
@@ -72,9 +74,11 @@
 //     outside every home, and one "context exp:" regex context per folder,
 //     with allowBrowse 0 for a folder closed to all (its <Files> names left
 //     out of the regex), or accessControl lists and the realm, and always a
-//     rewrite block with enable 0; before them, one more regex context with
-//     allowBrowse 0 per folder that closes file names (Folder.Deny), which
-//     may be the site root. The redirect and ErrorDocument lines of the
+//     rewrite block with enable 0; one with lists or a realm is followed by
+//     closed ones, for whatever it does not match and for addresses that
+//     spell the folder in percent codes; before them, one more regex context
+//     with allowBrowse 0 per folder that closes file names (Folder.Deny),
+//     which may be the site root. The redirect and ErrorDocument lines of the
 //     migrated site's root .htaccess (moved.go) follow the https rules in
 //     the rewrite block and are errorPage blocks. A suspended site renders
 //     none of them.
@@ -245,9 +249,11 @@
 //     module blocks are parsed at vhost level over the server's; ls_enabled
 //     0 turns the module's hooks off for that vhost.
 //   - src/modules/cache/cache.cpp: the keys and their ranges; purges act on
-//     the config's own store; a POST is never cached; the lookup runs when
-//     the request headers arrive (checkAssignHandler at
-//     LSI_HKPT_RCVD_REQ_HEADER), before rewrite rules.
+//     the config's own store; a POST is never cached; the lookup runs after
+//     the vhost's rewrite rules and the choice of the context
+//     (checkAssignHandler at LSI_HKPT_URI_MAP; the earlier
+//     LSI_HKPT_RCVD_REQ_HEADER is compiled only with
+//     USE_RECV_REQ_HEADER_HOOK, which the source leaves out).
 //   - src/http/httpcgitool.cpp: every LSAPI request gets X-LSCACHE
 //     "on,crawler", which the WordPress plugin reads as LSCache being there.
 //   - openlitespeed-1.9.4-3.el9.x86_64.rpm (rpms.litespeedtech.com, unpacked,
@@ -339,22 +345,67 @@
 //     default, parseNetmask refuses /32 and /128); src/lsr/ls_pcreg.c
 //     ls_pcresub_compile (a location template never fails to compile).
 //
+// Read 2027-01-01, tag v1.9.6, for the panel's protected folders and blocked
+// addresses; the files named here say the same in v1.9.4 where the notes
+// above name it:
+//
+//   - src/http/httpsession.cpp smProcessReq: the order of a request, the
+//     vhost's rewrite rules, the context, the context's rules, the modules'
+//     URI_MAP hook, the file, the access check and the handler; an address
+//     changed on the way goes back to the choice of the context.
+//   - src/http/httpvhost.cpp configVHContextList and compareContext: the
+//     contexts are sorted by name before they are read, whatever their order
+//     in the file, so the name carries the order (leadingGroups).
+//   - src/http/httpreq.cpp processNewReqData: the vhost's accessControl is
+//     asked before the address is known, the challenge path included, and
+//     contexts of the challenge path skip rewriting (SKIP_REWRITE).
+//   - src/http/httpsession.cpp, WebSocket: an upgrade is handed on once its
+//     context's access check has passed, without the rewrite rules.
+//   - src/http/requestvars.cpp: REMOTE_ADDR is the session's peer address
+//     (getPeerAddrString), which useIpInProxyHeader has replaced by the
+//     visitor's when the connection is a trusted proxy's, as for the log.
+//   - src/modules/cache/cache.cpp: the lookup runs at the URI_MAP hook here
+//     too; noCacheUrl is read at server and vhost level, one part of an
+//     address a line, looked for in the decoded address after rewriting, and
+//     a match is neither looked up nor stored (isUrlExclude,
+//     bypassUrimapHook). A module takes 300 settings
+//     (src/lsiapi/modulemanager.h MAX_MODULE_CONFIG_LINES).
+//   - src/http/httpsession.cpp processContextAuth: every request passes its
+//     context's access check, one that the cache answers too.
+//     src/main/configctx.cpp configSecurity: the allowed list is read before
+//     the denied one, ALL has the value read last, and a list without an
+//     allowed one is a warning, with which the config test fails.
+//
+// Seen 2027-01-01 with the program of the official 1.9.6 package, on the
+// vhosts Render wrote, with a FastCGI program in the place of lsphp: the
+// config test passes, and protected and converted folders, in each other
+// too, answer 401, 403 and 200 as access.go and protect.go expect, for
+// addresses up to 32 KB, for index files and scripts, and for the names
+// closed below a folder with a rule, protected or converted. The empty groups
+// before an expression change nothing but the order. Pages cached while no folder had a rule meet
+// the rules afterwards: 403 in a folder closed to everyone, for a closed name
+// and behind a folder's own context, 401 without the password, 403 for an
+// address outside the list, and never an answer from the cache in a folder
+// whose rule covers it; with 32 folders of 200-byte paths too. A blocked
+// address is refused for every length of address and for a cached page, and
+// the challenge path answers.
+//
 // # Unverified
 //
 // Not confirmed on an official page or by running a server:
 //
-//   - That OpenLiteSpeed loads the protected-folder contexts and realms
-//     without a warning, matches the regexes as PCRE does, serves index
-//     files and PHP through a realm's regex context, and answers 403, 401
-//     and 200 as access.go expects; the migrate-cpanel dev VM proof runs
-//     them. When the config loads, OpenLiteSpeed stats the regex context's
-//     location template, "$DOC_ROOT$0", as root: a tenant who makes a "$0"
+//   - That OpenLiteSpeed loads the contexts and realms of every protected
+//     folder without a warning, with lsphp behind them; the migrate-cpanel
+//     and folder-guard dev VM proofs run them. When the config loads,
+//     OpenLiteSpeed stats the regex context's location template,
+//     "$DOC_ROOT$0", as root: a tenant who makes a "$0"
 //     folder in its public_html can turn its own protected files into 404s,
 //     never open them. For a folder with a realm or an address list it also
 //     reads "$DOC_ROOT$0.htaccess" as root if the tenant made one, as it
 //     already reads public_html/.htaccess (HttpContext::config); the
 //     context's rewriting is off, so no rule from it runs. A closed
-//     folder's location is SuspendedDocRoot, so neither happens for it.
+//     context's location is SuspendedDocRoot, so neither happens for it.
+//   - That the access lists of an app's context do what protect.go says.
 //   - The exact bytes Render produces have not been loaded by OpenLiteSpeed
 //     from this package's tests; the tests check them against the grammar
 //     above, not against a server.

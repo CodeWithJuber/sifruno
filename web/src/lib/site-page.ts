@@ -11,7 +11,7 @@ import type { JobResult, SiteBackups } from "./site-backups-api";
 // ---- Tabs ---------------------------------------------------------------------
 
 export type ViewMode = "simple" | "advanced";
-export type SiteTabId = "overview" | "files" | "databases" | "domains" | "email" | "backups" | "cron" | "logs" | "terminal" | "settings";
+export type SiteTabId = "overview" | "files" | "databases" | "domains" | "protection" | "email" | "backups" | "cron" | "logs" | "terminal" | "settings";
 
 export interface SiteTab {
   id: SiteTabId;
@@ -42,6 +42,8 @@ export const siteTabs: readonly SiteTab[] = [
   // The panel's certificate state, for the note beside Open phpMyAdmin.
   { id: "databases", label: "Databases", segment: "databases", needs: [siteRead, `${siteRead}/databases`, "GET /api/v1/session/passkey-login"], tools: ["databases"] },
   { id: "domains", label: "Domains and SSL", segment: "domains", needs: [siteRead] },
+  // Folders that ask for a password, and blocked addresses.
+  { id: "protection", label: "Protection", segment: "protection", needs: [siteRead, `${siteRead}/protection`], tools: ["domains"] },
   // The website's mailboxes, or, where the server hosts no email, where its
   // email lives.
   { id: "email", label: "Email", segment: "email", needs: [siteRead, `${siteRead}/email`], tools: ["email"] },

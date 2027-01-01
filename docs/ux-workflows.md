@@ -97,6 +97,7 @@ Account       at the foot
 | Suspend for non-payment | Customers > the row's menu: suspend the websites, with a reason. The customer still signs in and reads it |
 | Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |
 | Work on a website's files, databases, domains or email | Websites > **Open panel** |
+| Get into a website's WordPress | **WordPress admin**, beside the website's name or in its row's menu: wp-admin opens in a new tab, signed in. With several administrators the panel asks which one |
 | Help a customer | View as customer, from Customers or the website's panel; **Back to admin view** returns to where it began |
 | Close a customer | Customers > the row's menu > Close customer: keep or delete each website, a last backup, one typed confirmation, the login last |
 | Install Joomla or Nextcloud | New website > **Another app** |
@@ -108,9 +109,13 @@ Account       at the foot
 | Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
 | Leave a tool out for some customers, such as Email or Cron jobs | Customers, Plans: the plan's form, **What its customers can use** |
+| Say how many mailboxes, databases and extra domains a customer can have on a website | Customers, Plans: the plan's form, **How many its customers can have on a website** |
+| Know which websites serve more than their plan is meant for | Customers, Plans: the plan's form, **Traffic a month, in GB**. Alerts tell at 80% and when it is used up; nothing is cut off |
 | Suspend, resume or change the plan or PHP version of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
 | Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
 | Tell a customer before its website is full | Settings, **Alerts**, **Emails to customers about disk space**: turn it on once. The panel emails each customer at 80% and when it is full |
+| Find the websites that serve the most | Websites, in the order **Most traffic this month**: each row then says its traffic |
+| Make the mailboxes of a whole office | The website's Email > **Make several**: a name a line, or a CSV file with name, password and size in MB. The panel makes the passwords that are left out and shows them once |
 | Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version** |
 | Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |
 | Write down something about a website for the other admins | Websites > the row's menu > **Add a note**, or the website's Settings. The list's search finds it. No customer or reseller sees it |
@@ -144,6 +149,8 @@ Websites    the list; each opens its panel
 Customers   only for a Reseller
 Account     at the foot
 ```
+
+Beside the website's name, **Visit website** and, for WordPress, **WordPress admin**: one press opens wp-admin in a new tab, signed in. Where the plan leaves that out, it opens WordPress's own sign-in page.
 
 There is no Terminal page and no AI help for a Customer. Where the website runs an app in a container, the Customer sees whether it runs and its last lines; the Admin sets it up.
 

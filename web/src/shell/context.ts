@@ -5,6 +5,7 @@ import type { HostContact } from "@/lib/host-contact";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
 import type { Website } from "@/lib/websites-api";
 import type { PageId } from "@/shell/pages";
+import type { WordPressAdmin } from "@/shell/use-wordpress-admin";
 
 export interface SiteHandoff { requestId: number; siteId: string; siteName: string; restore?: RestoreHandoff }
 
@@ -43,6 +44,9 @@ export interface Shell {
   viewAs: (username: string, website?: string) => Promise<void>;
   endViewAs: () => Promise<void>;
   signOut: () => void;
+  // Opens a website's WordPress admin in a new tab, signed in
+  // (use-wordpress-admin.tsx; links use useWordPressAdminClick).
+  wordPressAdmin: WordPressAdmin;
   // A sign-in made on a page (a customer's setup) hands its session here.
   setSession: (session: AuthSession) => void;
   // Shows the sign-in form in place of the page, for a page that opens

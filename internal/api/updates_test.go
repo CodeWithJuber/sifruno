@@ -198,7 +198,7 @@ func TestUpdatesShowsTheLastUpdateAndWhatCouldNotBeRead(t *testing.T) {
 	}
 	updateStatusErr = hostaccounts.ErrUnavailable
 	got = readUpdates(t, websiteRequest(f.handler, "GET", "/api/v1/updates", nil, cookie, ""))
-	if got.Run != nil || !strings.Contains(got.RunProblem, "did not answer") || got.Latest.State != updates.Found {
+	if got.Run != nil || !strings.Contains(got.RunProblem, "did not answer") || strings.Contains(got.RunProblem, "account service") || got.Latest.State != updates.Found {
 		t.Fatalf("%+v", got)
 	}
 }

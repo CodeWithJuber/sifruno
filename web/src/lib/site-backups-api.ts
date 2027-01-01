@@ -997,6 +997,9 @@ export const exportLeaves = [
   // The zone is PowerDNS's (internal/hostaccounts/dns.go), outside the
   // website's backups; its page is DnsZoneSection on Domains and SSL.
   "The DNS zone: no backup holds it yet. If this server hosts it, its records are on the website's Domains and SSL page, under DNS zone; if not, they are with the domain's DNS provider.",
+  // The panel helper's own record (internal/hostaccounts/protection.go), with
+  // no place in cPanel's format.
+  "Its protected folders and blocked addresses from the Protection page. Set them again on the new server.",
   "Its SSH keys, backups and logs on this server.",
 ];
 

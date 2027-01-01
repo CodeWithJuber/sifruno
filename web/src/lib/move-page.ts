@@ -66,8 +66,10 @@ export function comparisonResult(v: VerifySummary | null, gate: Gate, comparing 
   if (!v.ran) return { tone: "warning", title: "The comparison could not run.", counts: "" };
   const closed = v.probes_pass + v.probes_fail;
   const counts = [`${plural(v.pages_compared, "page")} compared`, closed ? `${plural(closed, "closed URL")} checked` : ""].filter(Boolean).join(", ");
-  const differ = [v.pages_fail ? plural(v.pages_fail, "page") : "", v.probes_fail ? plural(v.probes_fail, "closed URL") : ""].filter(Boolean);
-  if (differ.length) return { tone: "warning", title: `${differ.join(" and ")} ${v.pages_fail + v.probes_fail === 1 ? "differs" : "differ"} from the old website.`, counts };
+  // The server's Why, shown under this, says which: it counts a page that did
+  // not answer in time as failed too, and that one is not known to differ.
+  const failed = [v.pages_fail ? plural(v.pages_fail, "page") : "", v.probes_fail ? plural(v.probes_fail, "closed URL") : ""].filter(Boolean).join(" and ");
+  if (failed) return { tone: "warning", title: `${failed} ${v.pages_fail + v.probes_fail === 1 ? "differs" : "differ"} from the old website, or could not be compared.`, counts };
   if (v.pages_compared === 0) return { tone: "warning", title: "No page could be compared.", counts };
   if (!v.cutover_allowed) return { tone: "warning", title: v.pages_warn ? `${plural(v.pages_warn, "page")} to check by hand.` : "Some checks need a look before cutover.", counts };
   // The pages match, but the gate is shut by the move's own notes or a

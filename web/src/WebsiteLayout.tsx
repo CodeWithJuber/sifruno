@@ -25,7 +25,7 @@ import { limitsAnchor } from "@/lib/site-limits";
 import { standingWords } from "@/lib/plans-api";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabLeftOut, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
-import { diskUse } from "@/lib/site-tools-api";
+import { diskUse, trafficUse } from "@/lib/site-tools-api";
 import { deletedSummary, diskSpeedSummary, limitsSummary } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { usageHistoryRoute } from "@/lib/usage-history";
@@ -35,6 +35,7 @@ import { hostLabel, onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
 import { noteSaved } from "@/lib/website-note";
 import { useShell } from "@/shell/context";
+import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 import { CustomerNotice } from "@/shell/CustomerNotice";
 import { HomeHostContact } from "@/shell/HostContact";
 import { containerSection, gitSection, limitsSection, phpSettingsSection, sftpSection } from "@/shell/tools";
@@ -47,7 +48,7 @@ import type { ResourceRead } from "@/websites/ResourceUseSection";
 import { UsageHistorySection } from "@/websites/UsageHistorySection";
 import { ChangeCustomersDialog } from "@/websites/ChangeCustomersDialog";
 import { NoteDialog, noteRoute, NoteText } from "@/websites/NoteDialog";
-import { PlanToolsOff, usePlanToolsOff } from "@/websites/plan-tools";
+import { PlanOfWebsite, PlanToolsOff, usePlanToolsOff } from "@/websites/plan-tools";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
@@ -55,7 +56,7 @@ import type { Announcer } from "@/websites/state";
 import { SiteTerminal } from "@/websites/SiteTerminal";
 import { switchedHere, takeSwitched } from "@/websites/WebsiteSwitcher";
 import { WebsiteTools } from "@/websites/WebsiteTools";
-import { SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
+import { SiteCronSection, SiteLogsSection } from "./SiteTools";
 import { linkButton, panel, SiteActions, SiteLink, StatusLight, SuspensionReason } from "./WebsitesPage";
 import { RetryButton } from "@/components/retry-button";
 
@@ -187,7 +188,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   const shown = w.sections.some((t) => t.id === tab);
   const website: Website = { site, sections: w.sections, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, replace: w.replace, patch: w.patch, reload: w.retry, reloadUsage: w.retryUsage, reloadBackups: w.retryBackups, announcer: w.announcer, onDeleted: w.onDeleted };
 
-  return <WebsiteContext.Provider value={website}><PlanToolsOff.Provider value={w.toolsOff}>
+  return <WebsiteContext.Provider value={website}><PlanOfWebsite.Provider value={site.plan}><PlanToolsOff.Provider value={w.toolsOff}>
     <div className="flex w-full min-w-0 flex-col gap-6" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
       {w.problem && <ProblemAlert problem={{ ...w.problem, next: `${w.problem.next} What is shown is from the last successful read.` }} onRetry={w.retry} testId="websites-problem" />}
       {tab === "overview"
@@ -204,7 +205,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
       </Suspense>
       {announcer}
     </div>
-  </PlanToolsOff.Provider></WebsiteContext.Provider>;
+  </PlanToolsOff.Provider></PlanOfWebsite.Provider></WebsiteContext.Provider>;
 }
 
 // The website as an object: its name, its lights and the way to open it, on
@@ -213,13 +214,14 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 // screen reader only.
 function WebsiteHeader({ site, facts, customers, headingRef }: { site: WebsiteDetail; facts: Fact[]; customers?: WebsiteCustomers; headingRef: Ref<HTMLHeadingElement> }) {
   const partly = site.state === "partly_deleted";
+  const wordPressClick = useWordPressAdminClick();
   return <header className="flex flex-col gap-3" data-testid="website-header">
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <h1 id="page-title" ref={headingRef} tabIndex={-1} className="min-w-0 wrap-anywhere outline-none" translate="no" data-testid="website-domain">{site.domain}</h1>
       {/* A partly deleted website no longer serves, so it has nothing to open. */}
       {!partly && <div className="flex flex-wrap gap-2">
         <SiteLink href={site.url} label="Visit website" domain={site.domain} variant="outline" size="sm" testId="open-site" />
-        {site.kind !== "php" && <SiteLink href={site.admin_url} label={site.app ? "Open admin" : "WordPress admin"} domain={site.domain} variant="outline" size="sm" testId="open-admin" />}
+        {site.kind !== "php" && <SiteLink href={site.admin_url} label={site.app ? "Open admin" : "WordPress admin"} domain={site.domain} variant="outline" size="sm" testId="open-admin" onClick={wordPressClick(site, site.admin_url)} />}
       </div>}
     </div>
     <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-testid="website-facts">
@@ -444,6 +446,7 @@ function UsageSection({ resources, canResources }: { resources: ResourceRead; ca
   const { viewer } = useShell();
   const ids = useId();
   const disk = usage ? diskUse(usage) : undefined;
+  const traffic = usage && trafficUse(usage, site.plan?.traffic_gib);
   const diskSpeed = site.limits && diskSpeedSummary(site.limits);
   // Whoever may change the limits gets a link beside them.
   const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
@@ -463,7 +466,9 @@ function UsageSection({ resources, canResources }: { resources: ResourceRead; ca
         </UseRow>
         : <UseRow label="Disk" testId="usage-disk" words={<span className="text-muted-foreground" aria-busy={!usageFailed}>{usageFailed ? "Could not be read" : "Reading…"}</span>} />}
       {live && <LiveUse read={resources} />}
-      {usage && <UseRow label="Traffic" testId="usage-traffic" words={trafficText(usage)} />}
+      {usage && traffic && <UseRow label="Traffic" testId="usage-traffic" data-level={traffic.over ? "over" : traffic.near ? "near" : "ok"} words={traffic.words} value={traffic.limit ? usage.traffic_bytes : undefined} limit={traffic.limit || undefined}>
+        {traffic.near && <StatusLight fact={{ tone: "attention", text: traffic.over ? "All of the plan’s traffic for this month is used. Nothing is cut off" : "Most of the plan’s traffic for this month is used" }} className="@min-[24rem]:ps-[5.75rem]" testId="usage-traffic-warning" />}
+      </UseRow>}
     </dl>
     {!live && site.limits && <div className="border-t border-border pt-3 text-sm text-muted-foreground">
       <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</span>

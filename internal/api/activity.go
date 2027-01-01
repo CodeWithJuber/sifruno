@@ -36,7 +36,8 @@ import (
 // routes) or as a create
 // accepted it, so an entry still names a website that was deleted since;
 // "account_id" for the account a create made; "name" and "user" for the
-// database or database user a create made. Never a body, query string,
+// database or database user a create made; "wordpress_user" and
+// "wordpress_user_id" for who a website's WordPress was opened as. Never a body, query string,
 // header, cookie or CSRF value; so never a password, setup link, webhook
 // address, file content or a file's path inside a website.
 
@@ -210,7 +211,10 @@ var activityVariants = map[string][]string{
 	"set-website-ai-help-automatic": {"on", "off", "stopped"},
 	"set-website-php-settings":      {"raised"},
 	"save-website-terminals":        {"on", "off"},
-	"close-website-terminal":        terminalEndWords(),
+	// Nobody was signed in yet: WordPress has several administrators.
+	"open-website-wordpress":    {"choice"},
+	"change-website-protection": {"protect-folder", "add-user", "set-password", "remove-user", "unprotect-folder", "block-address", "unblock-address"},
+	"close-website-terminal":    terminalEndWords(),
 }
 
 // noteActivityID adds to the change's entry an id its address does not

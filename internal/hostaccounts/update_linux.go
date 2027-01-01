@@ -101,8 +101,22 @@ func (u *linuxUpdater) UpdateFiles() ([]byte, []byte, error) {
 
 // readUpdateFile reads at most limit bytes of path: its start, or its end
 // with tail. A file that is not there is nil; one larger than limit
-// without tail is ErrUnavailable.
+// without tail is ErrUnavailable. The updater replaces its status file with
+// a rename, so a file that is another one by the time it is open is read
+// again, a few times at most.
 func readUpdateFile(path string, limit int64, tail bool) ([]byte, error) {
+	for range 3 {
+		b, e := readUpdateFileOnce(path, limit, tail)
+		if !errors.Is(e, errUpdateFileReplaced) {
+			return b, e
+		}
+	}
+	return nil, ErrUnavailable
+}
+
+var errUpdateFileReplaced = errors.New("hostaccounts: the file was replaced while it was opened")
+
+func readUpdateFileOnce(path string, limit int64, tail bool) ([]byte, error) {
 	if _, e := os.Lstat(path); errors.Is(e, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -117,16 +131,28 @@ func readUpdateFile(path string, limit int64, tail bool) ([]byte, error) {
 	f := os.NewFile(uintptr(fd), path)
 	defer f.Close()
 	held, e := f.Stat()
-	if e != nil || !os.SameFile(info, held) || !held.Mode().IsRegular() {
+	if e != nil || !held.Mode().IsRegular() {
 		return nil, ErrUnavailable
 	}
-	if tail && held.Size() > limit {
-		if _, e = f.Seek(held.Size()-limit, io.SeekStart); e != nil {
-			return nil, ErrUnavailable
-		}
+	if !os.SameFile(info, held) {
+		return nil, errUpdateFileReplaced
+	}
+	if tail {
+		return updateFileEnd(f, held.Size(), limit)
 	}
 	b, e := io.ReadAll(io.LimitReader(f, limit+1))
 	if e != nil || int64(len(b)) > limit {
+		return nil, ErrUnavailable
+	}
+	return b, nil
+}
+
+// updateFileEnd reads the last limit bytes of the first size bytes of f.
+// size is what f held a moment ago: the updater writes on while this reads,
+// and what it adds meanwhile waits for the next read.
+func updateFileEnd(f io.ReaderAt, size, limit int64) ([]byte, error) {
+	b, e := io.ReadAll(io.NewSectionReader(f, max(0, size-limit), min(size, limit)))
+	if e != nil {
 		return nil, ErrUnavailable
 	}
 	return b, nil

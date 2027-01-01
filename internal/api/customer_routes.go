@@ -18,7 +18,9 @@ import (
 // without a decision, or an entry names a route that does not exist.
 //
 // A customer may list and open its websites, change their domains,
-// redirects and Always use HTTPS, databases (phpMyAdmin included), files,
+// redirects, Always use HTTPS, protected folders and blocked addresses,
+// databases (phpMyAdmin included), open its WordPress admin signed in
+// (website_wordpress_login.go), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
 // and change their PHP settings, read their logs, usage and CPU and memory use,
 // check where their domains point, read
@@ -173,6 +175,8 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/redirect-add":    ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/redirect-remove": ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/always-https":    ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/protection":       ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/protection":      ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/dns-check":        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/php":             adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/disk":            adminOnly,
@@ -195,6 +199,7 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/sites/{account_id}/wordpress-updates":                adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/dns":                              ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/wordpress-updates":               adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/wordpress-login":                 ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/dns/enable":                      adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/records":                     ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/dns/import/old":                   ownWebsite,
@@ -320,6 +325,12 @@ var customerRoutes = map[string]customerAccess{
 	// Updating Sifruno on the server (updates.go).
 	"GET /api/v1/updates":  adminOnly,
 	"POST /api/v1/updates": adminOnly,
+
+	// The services websites run on, their logs and a restart
+	// (hosting_services.go): the whole server's.
+	"GET /api/v1/hosting-services":                    adminOnly,
+	"GET /api/v1/hosting-services/{service}/log":      adminOnly,
+	"POST /api/v1/hosting-services/{service}/restart": adminOnly,
 
 	// The host's name and support contact (host_contact.go): every customer
 	// reads it, since it names who runs the server and how to reach them;

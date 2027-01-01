@@ -2,6 +2,95 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Make several mailboxes at once.** On a website's Email page, **Make several**
+  takes a list with a name on each line, typed, pasted or opened from a CSV file,
+  as cPanel's Address Importer does. A line can also give a password and a size
+  in MB. Every wrong line is said before anything is made; the panel makes a
+  password for each line without one and shows them until you have saved them.
+  If a mailbox cannot be made, the ones after it wait in the box for another try.
+- **Websites in the order of this month's traffic.** The Websites list has the
+  order **Most traffic this month**, and each row then says its traffic.
+- **The Websites list names each website's hosting account**, as WHM's list of
+  accounts does, finds a website by it, and has it in the downloaded list.
+- **A plan can say how many mailboxes, databases and extra domains** its customers
+  can have on a website, as WHM's packages do. Set them in the plan's form; an
+  empty field is no limit, and the plans you have now have none. It counts at once
+  for every website on the plan: the customer's Email, Databases and Domains pages
+  say "3 of the 5 mailboxes", and when the plan is full, what to do. Admins can
+  always add more, and a website that already has more keeps them.
+- **A plan can name the traffic of a website for a month.** Set **Traffic a month**
+  in the plan's form, and each website's page shows "42 GB of 50 GB in January".
+  Nothing is cut off when it is used up: the alerts tell the admins at 80% and at
+  100%, so you can offer a larger plan.
+- **Restart a service from the panel.** Server health has **Restart…** beside the
+  web server, databases, email, DNS and cron jobs, and says first what stops for
+  those seconds. A service that is stopped has **Start…**. While a backup, a copy or
+  another change needs the service, nothing is restarted unless you choose
+  **Restart anyway**, and a web server whose settings have an error is left
+  running.
+- **The server's logs in the panel**, on the new **Logs** tab of Server health: the
+  last 300 lines of the web server, databases, email, DNS, cron, SSH, the panel or
+  the Panel helper, or the warnings and errors of every program on the server.
+  Find a word in them, or copy them. Only admins see them: a log can name mail
+  addresses and visitors' IP addresses.
+- **`sifruno-uninstall` takes the panel off a server and keeps what it hosts.**
+  Without an option it only says what goes, what goes on working, what stops
+  (such as certificate renewals, with the date of the first that ends) and what
+  stays. With `--yes` it removes the panel and its two services; while work runs
+  or a move is not finished it refuses. Websites, databases, mail and backups
+  stay, and the command it prints at the end installs the panel again with them.
+- **WordPress admin opens signed in.** Press **WordPress admin** on a website and a
+  new tab opens its wp-admin, signed in as its administrator, with no WordPress
+  password. With more than one administrator the panel asks which one. Admins, the
+  website's customer and its reseller can use it. The link works once and for a
+  minute, no WordPress password is changed and no plugin stays behind. Activity
+  says who opened it and as which WordPress user. When WordPress is broken, too
+  slow or uses an address that is not the website's, the panel says so and what to
+  do. Every plan has it, also the ones you have now: untick **WordPress admin
+  sign-in** in a plan's form to take it away from its customers, whose button then
+  opens WordPress's own sign-in page. WordPress has to be in the website's
+  public_html folder, not in a folder below it.
+- **Protected folders.** On a website's new **Protection** page, name a folder of
+  it and a user name and password, and the browser asks every visitor for them
+  before it opens the folder or anything in it, PHP included. Add more users, give
+  one a new password, remove one, or take the protection off again. cPanel calls
+  it Directory Privacy.
+- **Blocked addresses.** On the same page, block an IPv4 address or a network such
+  as `203.0.113.0/24`, with a note if you like: its visitors get an error page
+  (403) on the whole website. Behind Cloudflare too, it is the visitor's own
+  address that counts. The panel asks before you block yourself, and refuses this
+  server's own addresses. cPanel calls it IP Blocker. Customers have both where
+  their plan has more domains and redirects. The page also lists the rules that
+  came with a website's `.htaccess` files, to read only.
+- **The Websites list can show one plan only**, or the websites without a plan, and
+  a plan on the Plans page leads to its websites there, where several can be changed
+  at once or downloaded as a list.
+- **A reading guide for a person who reviews the code** (`docs/review-guide.md`).
+
+### Fixed
+
+- **Updates waits for the Panel helper instead of giving up.** When the helper
+  did not answer once, the page said that the state of an update could not be
+  read, stopped asking, and offered Update now again, also while an update ran.
+  Now it asks again by itself, keeps showing the update that runs, and lets you
+  update as soon as the helper answers. After three minutes it says what to look
+  at on the server. An update from 0.9.6 to this release still shows the old page.
+- **A move no longer calls a slow page different.** When a page does not answer in
+  time, on the old server or here, the comparison says that it was not compared,
+  and what to do: press Compare again. The website is still not ready to switch
+  until every page was compared and is equal.
+- **Forms look the same in Safari as in Chrome.** Safari left an empty stretch
+  above some groups of fields. The status dot stays with the first line of its
+  words, and the Copy button of a command sits next to its heading on a phone.
+- **Folders that a website's own `.htaccess` closes or protects hold more
+  firmly.** Their rule now holds however the address is written, their pages are
+  kept out of the page cache, and a file name closed in a subfolder stays closed
+  inside a folder with a password or an address list. This came with websites
+  moved from another panel. Existing websites get it when the Panel helper starts
+  after the update.
+
 ## [0.9.6] - 2027-01-01
 
 A panel for each website, apart from the server's, and a newer mail server.

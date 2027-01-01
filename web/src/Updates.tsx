@@ -9,7 +9,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime, formatRelative } from "@/lib/format";
-import { getUpdates, installedSentence, pollIntervalMs, problemFrom, releaseView, restartPatienceMs, runView, startUpdate, updateDocs, updateLogPath, UpdatesApiError, watching } from "@/lib/updates-api";
+import { getUpdates, helperPatienceMs, helperProblem, helperSilent, installedSentence, keepRun, pollIntervalMs, problemFrom, releaseView, restartPatienceMs, runView, startUpdate, updateDocs, updateLogPath, UpdatesApiError, watching } from "@/lib/updates-api";
 import type { Problem, UpdatesReport } from "@/lib/updates-api";
 import { useShell } from "@/shell/context";
 
@@ -17,8 +17,10 @@ import { useShell } from "@/shell/context";
 // GitHub, and Update now. The server starts the update in a service of its
 // own, which outlives the panel: the installer restarts the panel on the
 // way, so while an update runs the page keeps asking, says when the panel
-// does not answer, and says how it went once the panel is back. Admins
-// only; the server refuses customers and API tokens.
+// does not answer, and says how it went once the panel is back. It also
+// keeps asking while the Panel helper cannot say whether one runs, and
+// offers Update now when it can. Admins only; the server refuses customers
+// and API tokens.
 
 const panel = "rounded-lg border border-border bg-card";
 
@@ -41,7 +43,7 @@ function useUpdates() {
   const [startProblem, setStartProblem] = useState<Problem>();
   // This page saw the update run, so it announces how it ended.
   const [watched, setWatched] = useState(false);
-  // While an update runs: since when the panel has not answered.
+  // While the page waits: since when the panel, or its helper, has not answered.
   const [silentSince, setSilentSince] = useState<number>();
   const [announcement, setAnnouncement] = useState("");
   // The version this page was loaded from; a panel back on another one
@@ -50,7 +52,8 @@ function useUpdates() {
 
   const took = useCallback((value: UpdatesReport) => {
     loadedVersion.current ??= value.installed.version;
-    setReport(value); setProblem(undefined); setLoadedAt(new Date()); setSilentSince(undefined);
+    setReport((before) => keepRun(before, value)); setProblem(undefined); setLoadedAt(new Date());
+    setSilentSince((since) => helperSilent(value) ? since ?? Date.now() : undefined);
   }, []);
 
   useEffect(() => {
@@ -68,12 +71,13 @@ function useUpdates() {
     setPageResource("updates", { data: report, loading, error: problem?.what, loadedAt });
   }, [report, loading, problem, loadedAt, setPageResource]);
 
-  // While an update runs, ask every few seconds. No answer means the panel
-  // is restarting; a page that waited too long says so and stops asking.
-  const running = watching(report);
-  const gaveUp = silentSince !== undefined && Date.now() - silentSince > restartPatienceMs;
+  // While an update runs, or the helper cannot say, ask every few seconds. No
+  // answer means the panel is restarting; a page that waited too long says so
+  // and stops asking.
+  const waiting = watching(report);
+  const gaveUp = silentSince !== undefined && Date.now() - silentSince > (report?.run?.state === "running" ? restartPatienceMs : helperPatienceMs);
   useEffect(() => {
-    if (!running || gaveUp) return;
+    if (!waiting || gaveUp) return;
     let live = true;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -92,7 +96,7 @@ function useUpdates() {
       );
     }, pollIntervalMs);
     return () => { live = false; window.clearTimeout(timer); controller.abort(); };
-  }, [running, gaveUp, report, loadedAt, took]);
+  }, [waiting, gaveUp, report, loadedAt, took]);
 
   // Say the turns aloud: started, restarting, done.
   const run = report?.run;
@@ -144,8 +148,13 @@ export function Updates() {
   const run = runView(report, new Date(), model.watched);
   const latest = report.latest;
   const running = run.kind === "running";
+  // No update on the page, and the helper cannot say whether one runs: Update
+  // now waits for it. A page that gave up offers it again, as the way out when
+  // only the record of the last update cannot be read.
+  const unsure = helperSilent(report) && !running;
+  const asking = unsure && !model.gaveUp;
   const tag = release.kind === "available" || release.kind === "replaceable" ? release.tag : "";
-  const canStart = (release.kind === "available" || release.kind === "replaceable") && report.can_update && !running;
+  const canStart = (release.kind === "available" || release.kind === "replaceable") && report.can_update && !running && !asking;
   const lastRun = report.run && run.kind === "quiet" ? report.run : null;
   // Just updated to the latest release: the success says both.
   const replacing = confirming === "replace";
@@ -172,7 +181,7 @@ export function Updates() {
         </>}
       </div>
 
-      {run.kind === "running" && <UpdateProgress tag={run.tag} startedAt={run.startedAt} silentSince={model.silentSince} gaveUp={model.gaveUp} panelChanged={model.panelChanged} onAskAgain={model.reload} />}
+      {run.kind === "running" && <UpdateProgress tag={run.tag} startedAt={run.startedAt} silentSince={model.silentSince} helper={helperSilent(report) ? report : undefined} gaveUp={model.gaveUp} panelChanged={model.panelChanged} onAskAgain={model.reload} />}
       {run.kind === "succeeded" && <Alert variant="success" role="status" data-testid="update-succeeded">
         <CircleCheck aria-hidden="true" />
         <AlertTitle>Sifruno {run.tag} is installed</AlertTitle>
@@ -190,11 +199,12 @@ export function Updates() {
         <ProblemAlert problem={run.problem} testId="update-failed" />
         {recoveryGuide}
       </div>}
-      {report.run_problem && report.can_update && <Alert variant="warning" role="status" data-testid="update-run-problem">
-        <TriangleAlert aria-hidden="true" />
-        <AlertTitle>The state of an update could not be read</AlertTitle>
-        <AlertDescription>{report.run_problem}</AlertDescription>
+      {asking && <Alert variant="info" role="status" data-testid="update-helper-waiting">
+        <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
+        <AlertTitle>Waiting for the Panel helper</AlertTitle>
+        <AlertDescription>It does not answer yet, so the panel cannot tell whether an update is running. It may still be starting. This page asks again by itself, and you can update once it answers.</AlertDescription>
       </Alert>}
+      {unsure && model.gaveUp && <ProblemAlert problem={helperProblem(report, new Date(model.silentSince ?? Date.now()))} onRetry={model.reload} retrying={model.checking} retryLabel="Ask again" testId="update-helper-silent" />}
 
       {!running && !justUpdated && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} />}
       {model.startProblem && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
@@ -331,7 +341,7 @@ function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate 
 
 // An update on its way: the steps this page can see. The server does not
 // report the installer's own steps, so the bar counts these.
-function UpdateProgress({ tag, startedAt, silentSince, gaveUp, panelChanged, onAskAgain }: { tag: string; startedAt?: string; silentSince?: number; gaveUp: boolean; panelChanged: boolean; onAskAgain: () => void }) {
+function UpdateProgress({ tag, startedAt, silentSince, helper, gaveUp, panelChanged, onAskAgain }: { tag: string; startedAt?: string; silentSince?: number; helper?: UpdatesReport; gaveUp: boolean; panelChanged: boolean; onAskAgain: () => void }) {
   const restarting = silentSince !== undefined;
   const steps = [
     { label: `Update started${startedAt ? ` ${formatDateTime(startedAt, "auto")}` : ""}`, done: true },
@@ -341,6 +351,7 @@ function UpdateProgress({ tag, startedAt, silentSince, gaveUp, panelChanged, onA
   ];
   const done = steps.filter((step) => step.done).length;
   const current = steps.findIndex((step) => !step.done);
+  if (gaveUp && helper) return <ProblemAlert problem={helperProblem(helper, new Date(silentSince ?? Date.now()))} onReload={onAskAgain} retryLabel="Ask again" testId="update-silent" />;
   if (gaveUp) return <ProblemAlert problem={{
     what: "The panel has not answered for 10 minutes",
     why: `The update to Sifruno ${tag} restarted the panel, and it has not come back.`,

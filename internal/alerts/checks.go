@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/plans"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/wizard"
@@ -143,6 +144,9 @@ type Website struct {
 	// still backs it up (sitebackups' liveSites).
 	Suspended         bool
 	SiteFolderChanged bool
+	// Plan is the name of its plan as the account carries it, which may be
+	// one the plan had before; empty or "default" for none.
+	Plan string
 	// CertificateEnds is when the certificate in force ends; zero when the
 	// website has none (no certificate is not this check's finding: the
 	// Domains tab says why one is missing).
@@ -191,7 +195,7 @@ func (s AccountWebsites) Websites(ctx context.Context) ([]Website, error) {
 		if !made[a.ID] || a.State != "active" && a.State != "suspended" {
 			continue
 		}
-		w := Website{ID: a.ID, Domain: a.Domain, Suspended: a.State == "suspended", SiteFolderChanged: a.SiteFolderChanged}
+		w := Website{ID: a.ID, Domain: a.Domain, Suspended: a.State == "suspended", SiteFolderChanged: a.SiteFolderChanged, Plan: a.Plan}
 		if a.Certificate.NotAfter > 0 {
 			w.CertificateEnds = time.Unix(a.Certificate.NotAfter, 0).UTC()
 		}
@@ -445,6 +449,90 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 	}
 	if c.Seen != nil {
 		c.Seen(read)
+	}
+	return out, nil
+}
+
+// ---- Website traffic --------------------------------------------------------
+
+// Plans is the list of plans (plans.Store).
+type Plans interface {
+	Read() (plans.Saved, error)
+}
+
+// WebsiteTrafficCheck finds each website that has served
+// WebsiteTrafficNearPercent or more of the traffic its plan names for a month
+// (near), or all of it (over). Nothing is cut off: it is for the admins to
+// offer a larger plan. The count starts again with each month, and the finding
+// goes with it. A suspended website is left out, as it serves nothing. The
+// usage is read only when a website's plan names a number.
+type WebsiteTrafficCheck struct {
+	Websites Websites
+	Usage    Usage
+	Plans    Plans
+}
+
+func (WebsiteTrafficCheck) Kind() string { return KindWebsiteTraffic }
+
+func (c WebsiteTrafficCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
+	if c.Websites == nil || c.Usage == nil || c.Plans == nil {
+		return nil, ErrUnavailable
+	}
+	saved, err := c.Plans.Read()
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(saved.Plans, func(p plans.Plan) bool { return p.Most.TrafficGiB > 0 }) {
+		return nil, nil
+	}
+	sites, err := c.Websites.Websites(ctx)
+	if err != nil {
+		return nil, err
+	}
+	type held struct {
+		site Website
+		plan plans.Plan
+	}
+	var counted []held
+	for _, w := range sites {
+		if w.Suspended || w.Plan == "" || w.Plan == "default" {
+			continue
+		}
+		if plan, ok := plans.Named(saved.Plans, w.Plan); ok && plan.Most.TrafficGiB > 0 {
+			counted = append(counted, held{w, plan})
+		}
+	}
+	if len(counted) == 0 {
+		return nil, nil
+	}
+	items, err := c.Usage.UsageAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	served := make(map[string]int64, len(items))
+	for _, u := range items {
+		served[u.AccountID] = u.TrafficBytes
+	}
+	var out []Finding
+	for _, h := range counted {
+		// One the read does not name has served nothing that is known.
+		bytes, most := served[h.site.ID], int64(h.plan.Most.TrafficGiB)<<30
+		if bytes < most/100*WebsiteTrafficNearPercent {
+			continue
+		}
+		f := Finding{Kind: KindWebsiteTraffic, Website: h.site.ID}
+		what := fmt.Sprintf("It served %s of the %s a month in its plan, %s.", size(uint64(bytes)), size(uint64(most)), h.plan.Name)
+		const next = " Nothing is cut off. Put it on a larger plan on its Settings page, or change the number in the plan's form under Customers, Plans."
+		if bytes >= most {
+			f.Key = KindWebsiteTraffic + ":" + h.site.ID + ":over"
+			f.Title = h.site.Domain + " has used all of its plan's traffic for this month"
+		} else {
+			f.Key = KindWebsiteTraffic + ":" + h.site.ID + ":near"
+			// 100% only when it is all used, as on the website's own page.
+			f.Title = fmt.Sprintf("%s has used %d%% of its plan's traffic for this month", h.site.Domain, min(99, int(math.Round(float64(bytes)/float64(most)*100))))
+		}
+		f.Detail = what + next
+		out = append(out, f)
 	}
 	return out, nil
 }

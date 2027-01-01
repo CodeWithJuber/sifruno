@@ -1,4 +1,4 @@
-import { Activity, Archive, ArrowRightLeft, ChartColumn, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, StickyNote, TableProperties, UserRound, Users } from "lucide-react";
+import { Activity, Archive, ArrowRightLeft, Ban, ChartColumn, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, FolderLock, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, StickyNote, TableProperties, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -88,6 +88,8 @@ export const websiteTools: readonly Tool[] = [
   { id: "redirects", label: "Redirects", description: "Send visitors from one address to another.", group: "domains", icon: ArrowRightLeft, keywords: "redirect 301 302 forward address", target: tab("domains", "redirects"), plan: "domains" },
   { id: "certificate", label: "HTTPS certificate", description: "Whether browsers open the website without a warning.", group: "domains", icon: LockKeyhole, keywords: "ssl https certificate tls lets encrypt force secure", target: tab("domains", "certificate") },
   { id: "dns", label: "DNS records", description: "Where the domain's names point.", group: "domains", icon: Network, keywords: "dns zone editor records a mx txt cname nameserver dnssec", target: tab("domains", "dns"), plan: "dns" },
+  { id: "protected-folders", label: "Protected folders", description: "Ask visitors of a folder for a user name and a password.", group: "domains", icon: FolderLock, keywords: "password protect folder directory privacy htpasswd htaccess basic auth private members lock", target: tab("protection", "protected-folders"), plan: "domains" },
+  { id: "blocked-addresses", label: "Blocked addresses", description: "Keep visitors from an IP address or network out.", group: "domains", icon: Ban, keywords: "ip blocker block deny ban address network range cidr hacker bot firewall", target: tab("protection", "blocked-addresses"), plan: "domains" },
 
   { id: "mailboxes", label: "Mailboxes", description: "Make a mailbox, change its password or size.", group: "email", icon: Mails, keywords: "email mail mailbox account webmail inbox imap smtp roundcube", target: tab("email", "email-mailboxes"), plan: "email" },
   { id: "forwarders", label: "Forwarders", description: "Pass mail on to another address.", group: "email", icon: Forward, keywords: "email forward forwarder catch-all default address", target: tab("email", "email-forwarders"), plan: "email" },

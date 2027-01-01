@@ -20,6 +20,9 @@ export const startTimeoutMs = 60000;
 // on the way, and the page keeps asking for this long before it says so.
 export const pollIntervalMs = 3000;
 export const restartPatienceMs = 10 * 60 * 1000;
+// With no update on the page, how long it waits for a Panel helper that does
+// not answer before it says so and stops asking by itself.
+export const helperPatienceMs = 3 * 60 * 1000;
 // A finished update is announced for this long after it ended; later it is
 // a line under the release.
 export const recentMs = 60 * 60 * 1000;
@@ -173,8 +176,30 @@ export function runView(report: UpdatesReport, now: Date = new Date(), watched =
   }
 }
 
-// Whether the page asks again by itself: while an update runs.
-export const watching = (report: UpdatesReport | undefined) => report?.run?.state === "running";
+// The panel answered, but the Panel helper did not tell it whether an update
+// runs: an update restarts the helper, and after the server itself restarts
+// the panel is there before the helper.
+export const helperSilent = (report: UpdatesReport | undefined) => report !== undefined && report.can_update && report.run_problem !== undefined;
+
+// Whether the page asks again by itself: while an update runs, and while it
+// cannot tell.
+export const watching = (report: UpdatesReport | undefined) => report?.run?.state === "running" || helperSilent(report);
+
+// What the page goes on with: an answer that cannot tell how the update goes
+// does not end the one the page is watching.
+export const keepRun = (before: UpdatesReport | undefined, now: UpdatesReport): UpdatesReport =>
+  helperSilent(now) && before?.run?.state === "running" ? { ...now, run: before.run } : now;
+
+// What the page says once it has waited long enough for the helper.
+export function helperProblem(report: UpdatesReport, since: Date): Problem {
+  const updating = report.run?.state === "running";
+  return {
+    what: updating ? "The Panel helper has not answered for 10 minutes" : "The Panel helper does not answer",
+    why: updating ? "The update restarted it, and it has not come back, so the panel cannot tell how the update went." : "The panel needs it to update the server and to tell whether an update is running.",
+    next: updating ? `On the server, look at the Panel helper with the command under Technical details and read ${updateLogPath}, then press Ask again.` : "On the server, look at the Panel helper with the command under Technical details, then press Ask again.",
+    technical: `systemctl status sifruno-broker\nGET ${updatesURL}: no answer from the Panel helper since ${since.toISOString()}`, status: 0,
+  };
+}
 
 // ---- Errors -----------------------------------------------------------------
 

@@ -209,7 +209,7 @@ func TestNamesContextsComeFirst(t *testing.T) {
 			contexts = append(contexts, line)
 		}
 	}
-	if len(contexts) != 3 || !strings.Contains(contexts[0], "wp-config") || !strings.Contains(contexts[1], "secret") || !strings.HasPrefix(contexts[2], "context exp:(?s)^/a/.*") {
+	if len(contexts) != 6 || !strings.Contains(contexts[0], codedDots) || !strings.Contains(contexts[1], "wp-config") || !strings.Contains(contexts[2], "secret") || contexts[3] != "context exp:(?s)^/a/.* {" || contexts[4] != "context exp:(?s)^/a/.*(?:) {" || !strings.Contains(contexts[5], codedPattern("/a/")) {
 		t.Fatalf("contexts %q", contexts)
 	}
 	if _, err := confShape(files[VhostConfigPath("blog")]); err != nil {

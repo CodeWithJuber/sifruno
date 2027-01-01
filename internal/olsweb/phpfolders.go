@@ -126,9 +126,25 @@ func coveringFolder(folders []Folder, path string) (Folder, bool) {
 	return Folder{}, false
 }
 
+// ruledBy returns the folder whose regex context takes path, a converted
+// (coveringFolder) or a protected one (protect.go), or "". Where one of them
+// lies in the other, the inner one's context comes first (leadingGroups).
+// closed says that the context lets nobody in.
+func ruledBy(s Site, path string) (at string, closed bool) {
+	f, converted := coveringFolder(s.Folders, path)
+	if converted {
+		at, closed = f.Path, f.Hosts == HostsNone
+	}
+	if i, ok := protectedAt(s.Protected, path); ok && len(s.Protected[i].Path) > len(at) {
+		at = s.Protected[i].Path // in a closed folder it stays closed
+	}
+	return at, closed
+}
+
 // ShadowedPHPFolders lists the paths of an active site's PHP folders whose
 // settings the render does not write anywhere: a folder strictly inside a
-// protected folder, whose single regex context cannot vary below itself,
+// protected folder (converted or the panel's), whose single regex context
+// cannot vary below itself,
 // and a folder that is a protected folder closed to every client, where no
 // PHP runs. The broker tells the person about them.
 func ShadowedPHPFolders(s Site) []string {
@@ -137,7 +153,7 @@ func ShadowedPHPFolders(s Site) []string {
 		return out
 	}
 	for _, p := range s.PHPFolders {
-		if f, ok := coveringFolder(s.Folders, p.Path); ok && (f.Path != p.Path || f.Hosts == HostsNone) {
+		if at, closed := ruledBy(s, p.Path); at != "" && (at != p.Path || closed) {
 			out = append(out, p.Path)
 		}
 	}
@@ -180,7 +196,7 @@ func mergedPHPSettings(folders []PHPFolder, path string) []PHPSetting {
 // (ShadowedPHPFolders).
 func renderPHPFolders(b *bytes.Buffer, v site) {
 	for _, p := range v.PHPFolders {
-		if _, ok := coveringFolder(v.Folders, p.Path); ok {
+		if at, _ := ruledBy(v.Site, p.Path); at != "" {
 			continue
 		}
 		b.WriteString("\ncontext " + p.Path + " {\n")

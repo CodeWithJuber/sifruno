@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/dbhost"
+	"sifruno/internal/hostaccounts"
 )
 
 // Databases is the part of dbhost a site's Databases page uses; dbhost's
@@ -197,6 +198,7 @@ func registerSiteDatabases(a huma.API, o Options) {
 	op := func(id, method, path string, status int) huma.Operation {
 		return huma.Operation{OperationID: id, Method: method, Path: path, DefaultStatus: status, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
+	var creating oneByOne
 	named := func(name string) *siteDatabaseNameOutput {
 		return &siteDatabaseNameOutput{Body: siteDatabaseNameBody{Name: name}}
 	}
@@ -223,11 +225,23 @@ func registerSiteDatabases(a huma.API, o Options) {
 	huma.Register(a, op("create-site-database", http.MethodPost, base, http.StatusCreated), func(ctx context.Context, in *siteDatabaseCreateInput) (*siteDatabaseNameOutput, error) {
 		ctx, cancel := context.WithTimeout(ctx, databaseWait)
 		defer cancel()
-		owner, others, err := siteDatabaseOwners(ctx, o, in.AccountID)
+		account, others, err := siteDatabaseAccount(ctx, o, in.AccountID)
 		if err != nil {
 			return nil, err
 		}
+		owner := account.Username
 		name, err := newDatabaseName("database", owner, in.Body.NameSuffix, dbhost.MaxDatabaseLen, others, mayNameOthers(ctx))
+		if err != nil {
+			return nil, err
+		}
+		defer creating.hold(account.ID)()
+		err = planRoom(ctx, o, account, planDatabases, func() (int, error) {
+			databases, _, err := ownDatabases(ctx, o.Databases, owner)
+			if err != nil {
+				return 0, databaseFailure(ctx, err)
+			}
+			return len(databases), nil
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -258,10 +272,11 @@ func registerSiteDatabases(a huma.API, o Options) {
 		}
 		ctx, cancel := context.WithTimeout(ctx, databaseWait)
 		defer cancel()
-		owner, others, err := siteDatabaseOwners(ctx, o, in.AccountID)
+		account, others, err := siteDatabaseAccount(ctx, o, in.AccountID)
 		if err != nil {
 			return nil, err
 		}
+		owner := account.Username
 		name, err := newDatabaseName("user", owner, in.Body.NameSuffix, dbhost.MaxUserLen, others, mayNameOthers(ctx))
 		if err != nil {
 			return nil, err
@@ -367,22 +382,23 @@ func registerSiteDatabases(a huma.API, o Options) {
 // owner. dbhost reads an empty owner as "every account", so a username the
 // broker's own rule would refuse is never passed on.
 func siteDatabaseOwner(ctx context.Context, o Options, accountID string) (string, error) {
-	owner, _, err := siteDatabaseOwners(ctx, o, accountID)
-	return owner, err
+	account, _, err := siteDatabaseAccount(ctx, o, accountID)
+	return account.Username, err
 }
 
-// siteDatabaseOwners is siteDatabaseOwner that also returns the usernames
-// of the broker's other accounts, which a create needs.
-func siteDatabaseOwners(ctx context.Context, o Options, accountID string) (owner string, others []string, err error) {
+// siteDatabaseAccount is the account whose username siteDatabaseOwner
+// answers, with the usernames of the broker's other accounts, which a create
+// needs.
+func siteDatabaseAccount(ctx context.Context, o Options, accountID string) (account hostaccounts.Account, others []string, err error) {
 	if o.Databases == nil || o.Accounts == nil {
-		return "", nil, huma.Error503ServiceUnavailable(databasesNotSetUp, errors.New("the panel runs without the Panel helper or the database service, which databases need"))
+		return hostaccounts.Account{}, nil, huma.Error503ServiceUnavailable(databasesNotSetUp, errors.New("the panel runs without the Panel helper or the database service, which databases need"))
 	}
 	if !websiteAccountID.MatchString(accountID) {
-		return "", nil, huma.Error404NotFound(databaseSiteNotFound)
+		return hostaccounts.Account{}, nil, huma.Error404NotFound(databaseSiteNotFound)
 	}
 	accounts, err := o.Accounts.List(ctx)
 	if err != nil {
-		return "", nil, huma.Error503ServiceUnavailable(databasesNoBroker, errors.New("account service: "+err.Error()))
+		return hostaccounts.Account{}, nil, huma.Error503ServiceUnavailable(databasesNoBroker, errors.New("account service: "+err.Error()))
 	}
 	found := false
 	for _, a := range accounts {
@@ -391,14 +407,14 @@ func siteDatabaseOwners(ctx context.Context, o Options, accountID string) (owner
 			continue
 		}
 		if !databaseOwner.MatchString(a.Username) {
-			return "", nil, huma.Error503ServiceUnavailable(databaseOwnerUnknown, errors.New("account service: the account's username does not match "+databaseOwner.String()))
+			return hostaccounts.Account{}, nil, huma.Error503ServiceUnavailable(databaseOwnerUnknown, errors.New("account service: the account's username does not match "+databaseOwner.String()))
 		}
-		owner, found = a.Username, true
+		account, found = a, true
 	}
 	if !found {
-		return "", nil, huma.Error404NotFound(databaseSiteNotFound)
+		return hostaccounts.Account{}, nil, huma.Error404NotFound(databaseSiteNotFound)
 	}
-	return owner, others, nil
+	return account, others, nil
 }
 
 // newDatabaseName builds <owner>_<suffix> for a create. The suffix is always

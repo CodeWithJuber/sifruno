@@ -29,6 +29,7 @@ import { MakerGate } from "@/websites/MakeWebsites";
 import type { Maker } from "@/websites/MakeWebsites";
 import { OwnPlanChoice, PlanChoice } from "@/websites/PlanChoice";
 import { useShell } from "@/shell/context";
+import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 import { useNewSitePhp } from "@/websites/use-new-site-php";
 import { useHostName, useRead } from "@/websites/state";
 import { PlanToolsOff, usePlanToolsOff, useReadToolsOff } from "@/websites/plan-tools";
@@ -501,8 +502,8 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
             <FieldProblem name="customer" message={errors.customer} />
           </Field>}
           {maker?.unread && <ProblemAlert problem={maker.unread.problem} onRetry={maker.unread.retry} retrying={maker.unread.retrying} testId="for-customer-unread" />}
-          {signsIn && <FieldSet className="gap-6 border-t border-border pt-4">
-            <FieldLegend className="float-start mb-0 w-full">{signsIn} sign-in</FieldLegend>
+          {signsIn && <div className="border-t border-border pt-4"><FieldSet className="gap-6">
+            <FieldLegend className="mb-6">{signsIn} sign-in</FieldLegend>
             <Field data-invalid={errors.admin_user ? true : undefined}>
               <FieldLabel htmlFor={fieldId("admin_user")}>{labels.admin_user}</FieldLabel>
               <Input {...bind("admin_user")} className="user-invalid:border-destructive" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={60} required
@@ -528,7 +529,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
               </div>
               <FieldProblem name="admin_password" message={errors.admin_password} />
             </Field>
-          </FieldSet>}
+          </FieldSet></div>}
           {/* A reseller with no PHP version to choose has to see why, and anyone that the installed ones could not be checked. */}
           <Disclosure testId="new-website-more" open={phpChoices.length === 0 || php.checkFailed || undefined} bodyClassName="max-w-full gap-6 ps-0 pt-2 text-foreground"
             label={<>More options <span className="text-muted-foreground">({rare})</span></>}>
@@ -676,6 +677,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   const [signIn, setSignIn] = useState<{ jobId: string; user: string }>();
   const { attempt, retry, settle } = useRetry();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const wordPressClick = useWordPressAdminClick();
   const toolsOff = useReadToolsOff(reseller ? job?.result?.account_id : undefined);
 
   // Poll every 2 s while the job runs and stop once it has ended. A failed
@@ -836,7 +838,8 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         <AlertDescription className="wrap-anywhere">{job.for.why}</AlertDescription>
       </Alert>}
       <div className="flex flex-wrap gap-2">
-        {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton(lead === "admin" ? "default" : "outline")} data-testid="open-admin">
+        {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton(lead === "admin" ? "default" : "outline")} data-testid="open-admin"
+          onClick={result.account_id ? wordPressClick({ account_id: result.account_id, domain: job.domain, kind: job.kind, plan: { tools_off: toolsOff } }, result.admin_url) : undefined}>
           {app ? "Open admin" : "WordPress admin"}<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>}
         {upload && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} search={{ path: "public_html" }} className={linkButton(lead === "files" ? "default" : "outline")} data-testid="open-files">Upload files</Link>}

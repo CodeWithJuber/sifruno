@@ -217,6 +217,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsiteLogin(api, o)
 	registerPHPVersions(api, o)
 	registerUpdates(api, o)
+	registerHostingServices(api, o)
 	registerHostContact(api, o)
 	registerCustomerNotice(api, o)
 	registerPlans(api, o)
@@ -231,8 +232,10 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsiteDomains(api, o)
 	registerDNSCheck(api, o)
 	registerWebsitePHPSettings(api, o)
+	registerWebsiteProtection(api, o)
 	registerPHPLimits(api, o)
 	registerWebsiteWordPressUpdates(api, o)
+	registerWebsiteWordPressLogin(api, o)
 	registerWebsiteDNS(api, o)
 	registerDNSZones(api, o)
 	registerWebsiteEmail(mux, api, o)
@@ -418,7 +421,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -465,7 +468,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedCustomerNoticeMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedWordPressLoginMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostingServicesMutation(r) || allowedHostContactMutation(r) || allowedCustomerNoticeMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -475,7 +478,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -553,6 +556,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				if allowedWordPressUpdateMutation(r) {
 					prepare = prepareWordPressUpdateJSON
 				}
+				if allowedWordPressLoginMutation(r) {
+					prepare = prepareWordPressLoginJSON
+				}
 				if allowedDNSMutation(r) {
 					prepare = prepareDNSJSON
 				}
@@ -609,6 +615,9 @@ func build(o Options) (http.Handler, *routeMux) {
 			if isWordPressUpdatesRead(r) {
 				wait = wordPressUpdatesWait
 			}
+			if allowedWordPressLoginMutation(r) {
+				wait = wordPressLoginWait
+			}
 			if isBackupListRead(r) {
 				wait = backupListAnswerWait
 			}
@@ -630,6 +639,25 @@ func build(o Options) (http.Handler, *routeMux) {
 				}
 			}
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(90 * time.Second))
+		}
+		if isHostingServicesPath(r.URL.Path) {
+			// An admin's session, as for Updates; a restart also needs Origin
+			// and CSRF and its one key, rechecked after the body is read. The
+			// customer table refuses a customer (adminOnly).
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			wait := hostingServicesWait
+			if mutation {
+				if !prepareStrictJSON(w, r, []wizardField{{name: "even_if_busy", flag: true}}) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+				wait = hostingServiceRestartWait
+			}
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(wait + 30*time.Second))
 		}
 		if isHostContactPath(r.URL.Path) {
 			// Any session reads it; the customer table lets a restricted one
@@ -743,8 +771,9 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		// The host name the request came to, already checked: a panel host
-		// name over HTTPS (operator.Remote), else loopback.
-		r = r.WithContext(context.WithValue(r.Context(), requestHostKey{}, requestHost{name: host, remote: remote}))
+		// name over HTTPS (operator.Remote), else loopback. And the address
+		// it came from.
+		r = r.WithContext(context.WithValue(r.Context(), requestHostKey{}, requestHost{name: host, remote: remote, from: requestFrom(r)}))
 		mux.ServeHTTP(w, r)
 	})
 	return handler, mux

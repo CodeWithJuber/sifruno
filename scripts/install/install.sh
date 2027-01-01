@@ -26,7 +26,7 @@ readonly UI_DIR="$PREFIX/ui"
 # the panel: the broker's update operation starts sifruno-update, which runs
 # this release's get.sh for the release the panel's admin chose. The broker
 # checks each of these the same way before it starts it.
-readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-mailcopy sifruno-update sifruno-rollback get.sh nameserver.sh)
+readonly PROGRAMS=(sifruno hostbroker hostsetup panelctl sifruno-files sifruno-mailcopy sifruno-update sifruno-rollback sifruno-uninstall get.sh nameserver.sh)
 readonly BROKER_STATE=/var/lib/sifruno-broker
 # The options this run was given, which an update from the panel passes to
 # the next release's install.sh, and sifruno-update's status and log.

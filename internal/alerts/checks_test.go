@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sifruno/internal/hostaccounts"
+	"sifruno/internal/plans"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/sitebackups"
 	"sifruno/internal/wizard"
@@ -624,5 +625,76 @@ func TestRestoreTestCheck(t *testing.T) {
 	}
 	if _, err := (RestoreTestCheck{}).Run(context.Background(), now); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("not set up: %v", err)
+	}
+}
+
+type fakePlans struct {
+	saved plans.Saved
+	err   error
+}
+
+func (f fakePlans) Read() (plans.Saved, error) { return f.saved, f.err }
+
+func TestWebsiteTrafficCheck(t *testing.T) {
+	const gib = int64(1) << 30
+	list := fakePlans{saved: plans.Saved{Plans: []plans.Plan{
+		{Name: "Starter", FormerNames: []string{"Small"}, Most: plans.Counts{TrafficGiB: 10}},
+		{Name: "Business"},
+	}}}
+	var sites []Website
+	usage := &fakeUsage{}
+	for _, w := range []struct {
+		id, plan  string
+		bytes     int64
+		suspended bool
+	}{
+		{"under", "Starter", 8*gib - gib/100, false},
+		{"near", "Starter", 8 * gib, false},
+		{"former", "small", 10*gib - 1, false},
+		{"over", "Starter", 12 * gib, false},
+		{"paused", "Starter", 12 * gib, true},
+		{"free", "Business", 900 * gib, false},
+		{"custom", "default", 900 * gib, false},
+		{"none", "", 900 * gib, false},
+		{"gone", "No such plan", 900 * gib, false},
+	} {
+		sites = append(sites, Website{ID: w.id, Domain: w.id + ".example.com", Plan: w.plan, Suspended: w.suspended})
+		usage.items = append(usage.items, hostaccounts.SiteUsage{AccountID: w.id, TrafficBytes: w.bytes})
+	}
+	sites = append(sites, Website{ID: "unread", Domain: "unread.example.com", Plan: "Starter"})
+	c := WebsiteTrafficCheck{Websites: &fakeWebsites{sites: sites}, Usage: usage, Plans: list}
+	got, err := c.Run(context.Background(), time.Now())
+	if err != nil || len(got) != 3 || c.Kind() != "website-traffic" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	const next = " Nothing is cut off. Put it on a larger plan on its Settings page, or change the number in the plan's form under Customers, Plans."
+	if f := got[0]; f.Key != "website-traffic:near:near" || f.Website != "near" || f.Title != "near.example.com has used 80% of its plan's traffic for this month" ||
+		f.Detail != "It served 8.0 GB of the 10.0 GB a month in its plan, Starter."+next {
+		t.Errorf("near: %+v", f)
+	}
+	if f := got[1]; f.Key != "website-traffic:former:near" || !strings.Contains(f.Title, " 99% ") {
+		t.Errorf("one byte short, on the plan's earlier name: %+v", f)
+	}
+	if f := got[2]; f.Key != "website-traffic:over:over" || f.Title != "over.example.com has used all of its plan's traffic for this month" {
+		t.Errorf("over: %+v", f)
+	}
+
+	// Without a plan that names a number nothing else is read.
+	c.Plans = fakePlans{saved: plans.Saved{Plans: list.saved.Plans[1:]}}
+	c.Websites, c.Usage = &fakeWebsites{err: errors.New("not asked")}, &fakeUsage{err: errors.New("not asked")}
+	if got, err := c.Run(context.Background(), time.Now()); err != nil || got != nil {
+		t.Errorf("no numbers: %+v %v", got, err)
+	}
+	// What cannot be read is no good news.
+	c = WebsiteTrafficCheck{Websites: &fakeWebsites{sites: sites}, Usage: usage, Plans: fakePlans{err: errors.New("unreadable")}}
+	if _, err := c.Run(context.Background(), time.Now()); err == nil {
+		t.Error("plans that cannot be read passed for none")
+	}
+	c.Plans, c.Usage = list, &fakeUsage{err: errors.New("no answer")}
+	if _, err := c.Run(context.Background(), time.Now()); err == nil {
+		t.Error("use that cannot be read passed for none")
+	}
+	if _, err := (WebsiteTrafficCheck{}).Run(context.Background(), time.Now()); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("without its sources: %v", err)
 	}
 }

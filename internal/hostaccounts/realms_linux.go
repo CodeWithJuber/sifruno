@@ -111,25 +111,11 @@ func (n *linuxSystem) WriteSiteRealms(ctx context.Context, site string, files ma
 		}
 		want[name] = data
 	}
-	root, e := openRealmRoot(true)
+	dir, e := n.openSiteRealms(site)
 	if e != nil {
 		return e
 	}
-	defer root.Close()
-	if e := unix.Mkdirat(int(root.Fd()), site, 0750); e != nil && !errors.Is(e, unix.EEXIST) {
-		return ErrUnavailable
-	}
-	dir, e := openDirectoryAt(int(root.Fd()), site)
-	if e != nil {
-		return ErrUnavailable
-	}
 	defer dir.Close()
-	if unix.Fchown(int(dir.Fd()), 0, 0) != nil || unix.Fchmod(int(dir.Fd()), 0750) != nil {
-		return ErrUnavailable
-	}
-	if unix.Fsetxattr(int(dir.Fd()), aclXattr, webACL(n.webUID, 5), 0) != nil {
-		return ErrUnavailable
-	}
 	// Only root writes here; anything else in the directory is an old file
 	// of this site or a temporary name a stopped write left.
 	names, e := dir.Readdirnames(-1)
@@ -137,7 +123,7 @@ func (n *linuxSystem) WriteSiteRealms(ctx context.Context, site string, files ma
 		return ErrUnavailable
 	}
 	for _, name := range names {
-		if _, keep := want[name]; !keep {
+		if _, keep := want[name]; !keep && !strings.HasPrefix(name, ownRealmPrefix) {
 			if e := removeTreeAt(ctx, int(dir.Fd()), name, 0); e != nil {
 				return e
 			}
@@ -147,6 +133,120 @@ func (n *linuxSystem) WriteSiteRealms(ctx context.Context, site string, files ma
 		if e := writeRealmFile(dir, name, data, n.webUID); e != nil {
 			return e
 		}
+	}
+	return nil
+}
+
+// openSiteRealms opens the site's directory for its user files, making what
+// is missing: root:root 0750, which the web server user may cross and list.
+func (n *linuxSystem) openSiteRealms(site string) (*os.File, error) {
+	root, e := openRealmRoot(true)
+	if e != nil {
+		return nil, e
+	}
+	defer root.Close()
+	if e := unix.Mkdirat(int(root.Fd()), site, 0750); e != nil && !errors.Is(e, unix.EEXIST) {
+		return nil, ErrUnavailable
+	}
+	dir, e := openDirectoryAt(int(root.Fd()), site)
+	if e != nil {
+		return nil, ErrUnavailable
+	}
+	if unix.Fchown(int(dir.Fd()), 0, 0) != nil || unix.Fchmod(int(dir.Fd()), 0750) != nil ||
+		unix.Fsetxattr(int(dir.Fd()), aclXattr, webACL(n.webUID, 5), 0) != nil {
+		dir.Close()
+		return nil, ErrUnavailable
+	}
+	return dir, nil
+}
+
+// ownRealmPrefix starts the name of each user file of a folder a person
+// protected on the site's page (olsweb.OwnRealmFile), and of the temporary
+// file it is written as. It sets them apart from a converted folder's.
+const ownRealmPrefix = "own-"
+
+// ownRealmNames are the files' names in the site's directory.
+func ownRealmNames(site string, files map[string][]byte) (map[string][]byte, bool) {
+	out := map[string][]byte{}
+	for path, data := range files {
+		name, ok := strings.CutPrefix(path, olsweb.RealmRoot+"/"+site+"/")
+		if !ok || !olsweb.IsOwnRealmName(name) || len(data) == 0 || len(data) > maxOLSFile {
+			return nil, false
+		}
+		out[name] = data
+	}
+	return out, siteDirPattern.MatchString(site) && len(files) <= olsweb.MaxFoldersPerSite
+}
+
+func (n *linuxSystem) WriteOwnRealms(ctx context.Context, site string, files map[string][]byte) error {
+	if ctx == nil || ctx.Err() != nil || n.webUID <= 0 {
+		return ErrUnavailable
+	}
+	want, ok := ownRealmNames(site, files)
+	if !ok || len(want) == 0 {
+		return ErrInvalid
+	}
+	dir, e := n.openSiteRealms(site)
+	if e != nil {
+		return e
+	}
+	defer dir.Close()
+	for name, data := range want {
+		if e := writeRealmFile(dir, name, data, n.webUID); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+func (n *linuxSystem) KeepOwnRealms(ctx context.Context, site string, files map[string][]byte) error {
+	if ctx == nil || ctx.Err() != nil {
+		return ErrUnavailable
+	}
+	want, ok := ownRealmNames(site, files)
+	if !ok {
+		return ErrInvalid
+	}
+	root, e := openRealmRoot(false)
+	if e != nil {
+		if errors.Is(e, ErrRecovery) {
+			return nil // no RealmRoot, as in RemoveSiteRealms
+		}
+		return e
+	}
+	defer root.Close()
+	return keepOwnRealms(ctx, root, site, want)
+}
+
+// keepOwnRealms is KeepOwnRealms below the open RealmRoot.
+func keepOwnRealms(ctx context.Context, root *os.File, site string, want map[string][]byte) error {
+	var st unix.Stat_t
+	if e := unix.Fstatat(int(root.Fd()), site, &st, unix.AT_SYMLINK_NOFOLLOW); errors.Is(e, unix.ENOENT) {
+		return nil
+	} else if e != nil {
+		return ErrUnavailable
+	}
+	dir, e := openDirectoryAt(int(root.Fd()), site)
+	if e != nil {
+		return ErrUnavailable
+	}
+	defer dir.Close()
+	names, e := dir.Readdirnames(-1)
+	if e != nil {
+		return ErrUnavailable
+	}
+	left := len(names)
+	for _, name := range names {
+		if _, keep := want[name]; keep || !strings.HasPrefix(name, ownRealmPrefix) {
+			continue
+		}
+		if e := removeTreeAt(ctx, int(dir.Fd()), name, 0); e != nil {
+			return e
+		}
+		left--
+	}
+	if left == 0 {
+		return removeTreeAt(ctx, int(root.Fd()), site, 0)
 	}
 	return nil
 }

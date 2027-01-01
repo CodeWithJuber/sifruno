@@ -948,6 +948,79 @@ func TestSlowResponseIsAFailureNotAHang(t *testing.T) {
 	if about := pageByPath(t, r, "/about/"); !strings.HasPrefix(about.Reason, "new site request failed: reading body: ") || about.New.Status != http.StatusOK {
 		t.Fatalf("a body that stops is not a failure: %+v", about)
 	}
+	// Too slow is not different: the counts say so, whatever Go calls it.
+	if r.Counts.PagesTimedOut != 3 {
+		t.Fatalf("slow pages are not named as slow: %+v %+v", r.Counts, r.Pages)
+	}
+}
+
+// A site that does not work, or that answers something else, is not a slow one.
+func TestOnlyALateAnswerCountsAsTimedOut(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	url := gone.URL
+	gone.Close()
+	r, err := run(context.Background(), Options{Old: serve(t, baseSite(), nil).URL, New: url, Probes: []Probe{{Path: "/backup.sql", Kind: ProbeDeny}}}, fastTuning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Counts.PagesFail == 0 || r.Counts.ProbesFail != 1 || r.Counts.PagesTimedOut != 0 || r.Counts.ProbesTimedOut != 0 {
+		t.Fatalf("a refused connection: %s %+v", r.Verdict, r.Counts)
+	}
+	late := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	t.Cleanup(late.Close)
+	tune := fastTuning
+	tune.requestTimeout = 200 * time.Millisecond
+	closed := baseSite()
+	closed["/backup.sql"] = page{status: http.StatusForbidden}
+	r, err = run(context.Background(), Options{Old: serve(t, closed, nil).URL, New: late.URL, Probes: []Probe{{Path: "/backup.sql", Kind: ProbeDeny}}}, tune)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Counts.ProbesFail != 1 || r.Counts.ProbesTimedOut != 1 || r.CutoverAllowed {
+		t.Fatalf("a closed URL that did not answer: %s %+v %+v", r.Verdict, r.Counts, r.Probes)
+	}
+}
+
+// One side that is late says nothing against the other. Another failure, an
+// error or a wrong answer of the side that did answer, or an answer that
+// differs before the late body, is known, and is not called slow.
+func TestLateIsCountedOnlyWhenNothingElseIsKnown(t *testing.T) {
+	html := func(status int) Response { return Response{Status: status, ContentType: "text/html"} }
+	ok, none, gone := html(200), Response{Error: "timeout", TimedOut: true}, Response{Error: "connection refused"}
+	body := func(r Response) Response { r.Error, r.TimedOut = "reading body: timeout", true; return r }
+	for _, c := range []struct {
+		was, now Response
+		want     bool
+	}{{ok, none, true}, {none, ok, true}, {none, none, true}, {ok, body(ok), true}, {none, gone, false}, {gone, none, false}, {ok, gone, false}, {ok, ok, false},
+		{ok, body(html(500)), false}, {none, html(500), false}, {none, html(404), false}, {html(404), none, true}, {ok, body(Response{Status: 200, ContentType: "text/plain"}), false}} {
+		if got := latePage(c.was, c.now); got != c.want {
+			t.Errorf("page %+v beside %+v: %v", c.was, c.now, got)
+		}
+	}
+	for _, c := range []struct {
+		was, now Response
+		want     bool
+	}{{none, html(403), true}, {html(403), none, true}, {none, none, true}, {none, ok, false}, {ok, none, false}, {none, gone, false}} {
+		if r := judgeProbe(Probe{Path: "/backup.sql", Kind: ProbeDeny}, c.was, c.now); r.Result != Fail || r.TimedOut != c.want {
+			t.Errorf("closed URL %+v beside %+v: %+v", c.was, c.now, r)
+		}
+	}
+	// What the copy did answer is in the line.
+	if r := judgeProbe(Probe{Path: "/backup.sql", Kind: ProbeDeny}, none, ok); !strings.HasSuffix(r.Reason, "(the new site answered 200)") {
+		t.Errorf("a file the copy serves: %q", r.Reason)
+	}
+	office := netip.MustParseAddr("192.0.2.7")
+	hosts := Probe{Path: "/office/", Kind: ProbeHosts, Hosts: HostsOnly, Networks: []string{"192.0.2.0/24"}}
+	if r := judgeHosts(hosts, ok, none, office, office); r.Result != Fail || !r.TimedOut {
+		t.Errorf("a folder open to some addresses that did not answer: %+v", r)
+	}
+	if r := judgeHosts(hosts, none, ok, office, netip.MustParseAddr("127.0.0.1")); r.TimedOut {
+		t.Errorf("a folder the copy opens to all: %+v", r)
+	}
+	// A firewall that drops this server's packets is not a slow page.
+	if timedOut(&net.OpError{Op: "dial", Err: context.DeadlineExceeded}) || !timedOut(&net.OpError{Op: "read", Err: context.DeadlineExceeded}) {
+		t.Error("no connection is called slow, or a late answer is not")
+	}
 }
 
 // A probe needs only the status and headers, so a copy that wrongly serves a

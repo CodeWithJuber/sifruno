@@ -495,13 +495,13 @@ func verifyHistory(tx *bolt.Tx, r record) error {
 					return ErrRecovery
 				}
 			} else {
-				if e.Before == nil || !sameAccount(*e.Before, lastSuccess.After) || e.Action != "state" && e.Action != "conflict" && e.Action != "plan" && e.Action != "delete" && e.Action != "ssh_keys" && e.Action != "web" && e.Action != "certificate" && e.Action != "adopt" && e.Action != "cron" && e.Action != "domains" && e.Action != "folders" && e.Action != "https" && e.Action != "php_settings" {
+				if e.Before == nil || !sameAccount(*e.Before, lastSuccess.After) || e.Action != "state" && e.Action != "conflict" && e.Action != "plan" && e.Action != "delete" && e.Action != "ssh_keys" && e.Action != "web" && e.Action != "certificate" && e.Action != "adopt" && e.Action != "cron" && e.Action != "domains" && e.Action != "folders" && e.Action != "https" && e.Action != "php_settings" && e.Action != "protection" {
 					return ErrRecovery
 				}
-				// Neither a cron, a domains, a folders, an https nor a
-				// php_settings change moves the account's state: the last four
-				// are made only for an active site.
-				if (e.Action == "cron" || e.Action == "domains" || e.Action == "folders" || e.Action == "https" || e.Action == "php_settings") && (e.After.Revision != e.Before.Revision+1 || e.After.State != e.Before.State) {
+				// Neither a cron, a domains, a folders, an https, a
+				// php_settings nor a protection change moves the account's
+				// state: the last five are made only for an active site.
+				if (e.Action == "cron" || e.Action == "domains" || e.Action == "folders" || e.Action == "https" || e.Action == "php_settings" || e.Action == "protection") && (e.After.Revision != e.Before.Revision+1 || e.After.State != e.Before.State) {
 					return ErrRecovery
 				}
 				// An https change turns "Always use HTTPS" over and changes
@@ -513,10 +513,10 @@ func verifyHistory(tx *bolt.Tx, r record) error {
 						return ErrRecovery
 					}
 				}
-				// A php_settings change is recorded beside the account (the
-				// record's PHPSettings), so the account changes its revision
-				// only.
-				if e.Action == "php_settings" {
+				// A php_settings or protection change is recorded beside the
+				// account (the record's PHPSettings and Protection), so the
+				// account changes its revision only.
+				if e.Action == "php_settings" || e.Action == "protection" {
 					want := *e.Before
 					want.Revision = e.After.Revision
 					if !sameAccount(e.After, want) {
@@ -554,10 +554,10 @@ func verifyHistory(tx *bolt.Tx, r record) error {
 				// its test: the old drop-in and site list went back. A cron
 				// change ends rejected when its crontab could not be written,
 				// which changes nothing: the rename is the write's last step.
-				// A domains, folders, https or php_settings change ends
-				// rejected when the site list with the new set or setting
+				// A domains, folders, https, php_settings or protection change
+				// ends rejected when the site list with the new set or setting
 				// failed its test.
-				if e.Action != "web" && e.Action != "delete" && e.Action != "certificate" && e.Action != "state" && e.Action != "plan" && e.Action != "cron" && e.Action != "domains" && e.Action != "folders" && e.Action != "https" && e.Action != "php_settings" || e.Before == nil || !sameAccount(e.After, *e.Before) {
+				if e.Action != "web" && e.Action != "delete" && e.Action != "certificate" && e.Action != "state" && e.Action != "plan" && e.Action != "cron" && e.Action != "domains" && e.Action != "folders" && e.Action != "https" && e.Action != "php_settings" && e.Action != "protection" || e.Before == nil || !sameAccount(e.After, *e.Before) {
 					return ErrRecovery
 				}
 				lastSuccess = e

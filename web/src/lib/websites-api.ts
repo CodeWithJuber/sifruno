@@ -37,7 +37,7 @@ export interface WebsiteApp { id: string; name: string; version: string }
 // A customer's answer has the name and what the plan leaves out. tools_off:
 // the tools the website's customers cannot use (planTools in plans-api.ts);
 // left out when they can use all.
-export interface WebsitePlan { id?: string; name: string; standing?: "same" | "earlier" | "own"; tools_off?: readonly string[] }
+export interface WebsitePlan { id?: string; name: string; standing?: "same" | "earlier" | "own"; tools_off?: readonly string[]; max_mailboxes?: number; max_databases?: number; max_domains?: number; traffic_gib?: number }
 // The admin's own note of a website; website-note.ts has its rules and words.
 export interface WebsiteNote {
   text: string;
@@ -344,7 +344,8 @@ function parseWebsitePlan(v: unknown): WebsitePlan | undefined {
   if (!object(v) || !shortText(v.name, 64) || !v.name) return undefined;
   const standing = v.standing === "same" || v.standing === "earlier" || v.standing === "own" ? v.standing : undefined;
   const off = Array.isArray(v.tools_off) ? v.tools_off.filter((tool): tool is string => shortText(tool, 32) && tool !== "") : [];
-  return { ...(text(v.id) && /^[0-9a-f]{32}$/.test(v.id) ? { id: v.id } : {}), name: v.name, ...(standing ? { standing } : {}), ...(off.length ? { tools_off: off } : {}) };
+  return { ...(text(v.id) && /^[0-9a-f]{32}$/.test(v.id) ? { id: v.id } : {}), name: v.name, ...(standing ? { standing } : {}), ...(off.length ? { tools_off: off } : {}),
+    ...(positive(v.max_mailboxes) ? { max_mailboxes: v.max_mailboxes } : {}), ...(positive(v.max_databases) ? { max_databases: v.max_databases } : {}), ...(positive(v.max_domains) ? { max_domains: v.max_domains } : {}), ...(positive(v.traffic_gib) ? { traffic_gib: v.traffic_gib } : {}) };
 }
 
 const positive = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;

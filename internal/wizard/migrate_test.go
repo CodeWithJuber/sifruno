@@ -553,6 +553,55 @@ func TestRedLinesKeepTheGateClosedUntilAccepted(t *testing.T) {
 	}
 }
 
+func TestASlowPageIsNotCalledDifferent(t *testing.T) {
+	f := newMigrationFixture(t)
+	slow := migrateverify.PageResult{Path: "/", Result: migrateverify.Fail, Reason: "new site request failed: net/http: timeout awaiting response headers", New: migrateverify.Response{TimedOut: true}}
+	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 2 failed check(s)", Pages: []migrateverify.PageResult{slow, slow},
+		Counts: migrateverify.Counts{PagesCompared: 3, PagesPass: 3, PagesFail: 2, PagesTimedOut: 2}}
+	v := f.migrate(t).Migration.Verify
+	if v.CutoverAllowed || strings.Contains(v.Why, "not the same") || !strings.Contains(v.Why, "2 page(s) or closed URL(s) did not answer in time") || !strings.HasSuffix(v.Why, "in the others.") || !strings.HasPrefix(v.Next, "Press Compare again") {
+		t.Fatalf("only slow pages: %+v", v)
+	}
+	f = newMigrationFixture(t)
+	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 2 failed check(s)", Pages: []migrateverify.PageResult{slow, {Path: "/shop/", Result: migrateverify.Fail, Reason: "status 200 → 500"}},
+		Counts: migrateverify.Counts{PagesCompared: 3, PagesPass: 2, PagesFail: 2, PagesTimedOut: 1}}
+	v = f.migrate(t).Migration.Verify
+	if !strings.Contains(v.Why, "not the same as the old site yet: 1 page(s) differ") || !strings.HasSuffix(v.Why, "so they were not compared.") || !strings.HasPrefix(v.Next, "Check each line") {
+		t.Fatalf("a slow page beside a different one: %+v", v)
+	}
+	f = newMigrationFixture(t)
+	f.verdict = migrateverify.Report{Verdict: "CUTOVER LOCKED: 2 failed check(s)", Pages: []migrateverify.PageResult{slow, slow}, Counts: migrateverify.Counts{PagesFail: 2, PagesTimedOut: 2}}
+	if v = f.migrate(t).Migration.Verify; strings.Contains(v.Why, "in the others") {
+		t.Fatalf("nothing was compared: %+v", v)
+	}
+}
+
+// 0.9.4 and earlier set a job file with a field they do not know aside and
+// start with no websites, so going back to one of them would lose the list.
+// Something new goes into a file beside it, as appsFile does.
+func TestAnOlderPanelReadsTheMovesInTheJobFile(t *testing.T) {
+	names := func(v any) string {
+		var out []string
+		for i, r := 0, reflect.TypeOf(v); i < r.NumField(); i++ {
+			name, _, _ := strings.Cut(r.Field(i).Tag.Get("json"), ",")
+			out = append(out, name)
+		}
+		return strings.Join(out, " ")
+	}
+	for _, c := range []struct {
+		record any
+		known  string
+	}{
+		{VerifySummary{}, "running ran cutover_allowed verdict pages_compared pages_pass pages_warn pages_fail probes_pass probes_fail lines finished_at problems why next"},
+		{MigrationCertificate{}, "copied not_after issuer why"},
+		{Migration{}, "source source_host source_user source_site via tier www php_source php_choice wordpress databases database_users tables notes converted probes verify gate accepted address dns key_removed activity client_address certificate"},
+	} {
+		if got := names(c.record); got != c.known {
+			t.Errorf("%T in the job file has other fields than 0.9.4 knows:\n%s\n%s", c.record, got, c.known)
+		}
+	}
+}
+
 func TestStartMigrationNeedsAConfirmedSource(t *testing.T) {
 	f := newMigrationFixture(t)
 	f.broker.pinned = false

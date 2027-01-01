@@ -30,6 +30,9 @@ export interface PaletteCommand {
   // has that reading of its own (tools.ts serverToo).
   after?: true;
   href?: string;
+  // With href, WordPress's admin: the website to open it signed in of
+  // (use-wordpress-admin.tsx), where the viewer may.
+  signIn?: PaletteWebsite;
   run?: "theme" | "refresh" | "sign-out";
   // A change the shell starts the way the buttons do (PaletteAction.tsx).
   act?: PaletteAct;
@@ -241,12 +244,12 @@ const byDomain = (a: PaletteWebsite, b: PaletteWebsite) => a.domain.localeCompar
 // Where a tool goes for one website, as a command's address: a tab of its
 // page (and the part of it, toHash), or the website itself and
 // WordPress's admin, which leave the panel (href).
-function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) => string): Pick<PaletteCommand, "to" | "toHash" | "href"> | undefined {
+function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) => string): Pick<PaletteCommand, "to" | "toHash" | "href" | "signIn"> | undefined {
   // A part that is there only while the website runs (WordPress updates).
   if (tool.activeOnly && site.state !== "active") return undefined;
   const to = toolHref(tool, { account_id: site.account_id, kind: site.kind ?? "", url: site.url ?? "", admin_url: site.admin_url ?? "" }, segment);
   if (!to) return undefined;
-  if (toolExternal(tool)) return { href: to };
+  if (toolExternal(tool)) return tool.target.kind === "wordpress-admin" ? { href: to, signIn: site } : { href: to };
   const section = toolSection(tool);
   return section ? { to, toHash: section } : { to };
 }
@@ -400,9 +403,11 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   // "memory"); otherwise they follow the pages, ahead of the
   // server's services, which run the tools rather than open them ("cron"
   // is the website's Cron jobs before the cron service).
+  // "logs" means a website's before the server's own Logs, which are found
+  // under it, and first by "server logs".
   const shown = (c: PaletteCommand) => paletteMatch(c.search, typed);
   const toolsLead = tools.length > 0 && (Boolean(input.tools)
-    || (tools.some((c) => !c.after && labelNames(c.label, typed)) && ![...actions, ...sites, ...customers, ...settings, ...pageCommands].some((c) => shown(c) && labelNames(c.label, typed))));
+    || (tools.some((c) => !c.after && labelNames(c.label, typed)) && ![...actions, ...sites, ...customers, ...settings, ...pageCommands.filter((c) => c.id !== "page-server-logs")].some((c) => shown(c) && labelNames(c.label, typed))));
   const toolGroup = tools.length ? [{ value: "Tools", items: tools }] : [];
   const groups: PaletteGroup[] = [
     ...(toolsLead ? toolGroup : []),

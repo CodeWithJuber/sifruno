@@ -176,6 +176,13 @@ type Site struct {
 	// rendered for an active site only: a suspended site refuses every
 	// request anyway.
 	Folders []Folder `json:"folders,omitempty"`
+	// Protected are the folders a person protected with a password in the
+	// panel (protect.go), sorted by path, rendered for an active site that
+	// serves its files: nothing of public_html is reached through an app.
+	Protected []ProtectedFolder `json:"protected,omitempty"`
+	// Blocked are the IPv4 networks that get 403 on the whole site, sorted,
+	// for an app's site too.
+	Blocked []string `json:"blocked,omitempty"`
 	// HtaccessRedirects and ErrorPages are the redirect and ErrorDocument
 	// lines a migration converted from the site's root .htaccess (moved.go),
 	// rendered for an active site only: the redirects in the file's order

@@ -234,7 +234,7 @@ func renderChallengeVhost() []byte {
 	kv(&b, "autoIndex", "0")
 	b.WriteString("}\n")
 	renderCache(&b, site{Site: Site{Suspended: true}})
-	renderACMEChallenge(&b)
+	renderACMEChallenge(&b, false)
 	b.WriteString("\nrewrite  {\n")
 	kv(&b, "enable", "1")
 	kv(&b, "autoLoadHtaccess", "0")
@@ -326,17 +326,19 @@ func renderVhost(v site) []byte {
 	autoLoad := "0"
 	switch {
 	case app:
-		renderApp(&b, v.App)
+		renderApp(&b, v.App, v.Blocked)
 		// What the panel itself sets for the domain holds for an app too. The
 		// deny rules are about files in public_html, which nobody reaches now.
-		rules = redirectRules(v.Redirects)
+		rules = append(blockedRules(v.Blocked), redirectRules(v.Redirects)...)
 		if v.AlwaysHTTPS {
 			rules = append(rules, httpsRules(securedDomains(v))...)
 		}
 	case !v.Suspended:
 		renderPHP(&b, v)
 		renderPHPIni(&b, v.PHPSettings)
-		rules = append(append([]string(nil), denyRules...), redirectRules(v.Redirects)...)
+		// A blocked visitor gets 403 for every address, a redirected one
+		// too, so this rule is first.
+		rules = append(append(blockedRules(v.Blocked), denyRules...), redirectRules(v.Redirects)...)
 		// After the site's own redirects, so a redirected domain or path
 		// takes one hop to its target, not two.
 		if v.AlwaysHTTPS {
@@ -349,7 +351,7 @@ func renderVhost(v site) []byte {
 		autoLoad = "1"
 	}
 	renderCache(&b, v)
-	renderACMEChallenge(&b)
+	renderACMEChallenge(&b, app && len(v.Blocked) > 0)
 	if !v.Suspended && !app {
 		renderFolders(&b, v)
 		renderPHPFolders(&b, v)
@@ -436,11 +438,13 @@ var cacheSettings = [][2]string{
 
 // renderCache writes the vhost's "module cache" block. An active site gets
 // the module with its own store in CacheRoot, so the purge headers its PHP
-// sends act on its own pages only. A suspended site gets the module off and
-// nothing to look up: the module serves a cached page when the request
-// headers arrive, before the vhost's rewrite rules, so a store left on
-// would keep serving the site's pages past its 403 rule. The same holds for a
-// site whose app answers: its store has the pages of its PHP.
+// sends act on its own pages only. The module looks a page up after the
+// vhost's rewrite rules and the choice of the context
+// (src/modules/cache/cache.cpp checkAssignHandler, at the URI_MAP hook), so
+// the 403 of a suspended site and of a blocked address, which are rewrite
+// rules, come first. A suspended site gets the module off and nothing to look
+// up all the same, so that its pages do not rest on that order alone. So does
+// a site whose app answers: its store has the pages of its PHP.
 func renderCache(b *bytes.Buffer, v site) {
 	b.WriteString("\nmodule cache {\n")
 	if v.Suspended || v.App != nil {
@@ -457,7 +461,32 @@ func renderCache(b *bytes.Buffer, v site) {
 	for _, s := range cacheSettings {
 		kv(b, s[0], s[1])
 	}
+	for _, path := range uncachedFolders(v) {
+		kv(b, "noCacheUrl", path)
+	}
 	b.WriteString("}\n")
+}
+
+// uncachedFolders are the folders whose pages are never kept and never looked
+// up, each once: the protected ones and every converted one whose rule covers
+// the folder, whatever the rule is. The module compares a part of the
+// address, so a folder's path takes everything below it out of the cache. A
+// name closed in a folder that is open otherwise is not listed, as its name
+// may be a part of many other addresses; its context's access check closes it
+// (writeClosedContext). MaxFoldersPerSite bounds the lines: the module takes
+// 300 settings (src/lsiapi/modulemanager.h MAX_MODULE_CONFIG_LINES).
+func uncachedFolders(v site) []string {
+	var paths []string
+	for _, f := range v.Folders {
+		if f.whole() {
+			paths = append(paths, f.Path)
+		}
+	}
+	for _, p := range v.Protected {
+		paths = append(paths, p.Path)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths)
 }
 
 // renderACMEChallenge maps the HTTP-01 path to ACMEChallengeDir as static
@@ -469,13 +498,19 @@ func renderCache(b *bytes.Buffer, v site) {
 // from running rules of a .htaccess in the challenge directory. The
 // vhost-level rules still run first: none of an active site's deny rules
 // matches this path, and a suspended site's rule refuses it like every other
-// path.
-func renderACMEChallenge(b *bytes.Buffer) {
+// path. everyone opens the context to every address: it lies below an app's
+// context, whose blocked networks it would take over.
+func renderACMEChallenge(b *bytes.Buffer, everyone bool) {
 	b.WriteString("\ncontext " + acmeChallengeURI + " {\n")
 	kv(b, "location", ACMEChallengeDir+"/")
 	kv(b, "allowBrowse", "1")
 	kv(b, "autoIndex", "0")
 	kv(b, "forceType", "text/plain")
+	if everyone {
+		b.WriteString("  accessControl  {\n")
+		fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
+		b.WriteString("  }\n")
+	}
 	b.WriteString("  rewrite  {\n")
 	fmt.Fprintf(b, "    %-21s %s\n", "enable", "0")
 	b.WriteString("  }\n")

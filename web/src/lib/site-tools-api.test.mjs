@@ -229,3 +229,11 @@ test("a customer's own step never names the server, and a step for the person's 
     });
   }
 });
+
+test("traffic stands beside what the plan names for a month", () => {
+  const gib = 1024 ** 3, usage = (bytes, complete = true) => ({ disk_used_bytes: 1, disk_limit_bytes: 0, traffic_month: "2026-11", traffic_bytes: bytes, traffic_complete: complete });
+  const plain = (use) => ({ ...use, words: use.words.replace(/\u00a0/g, " ") });
+  assert.deepEqual(plain(api.trafficUse(usage(3 * gib, false))), { words: "3 GB in November 2026 so far", limit: 0, near: false, over: false });
+  assert.deepEqual(plain(api.trafficUse(usage(3 * gib), 50)), { words: "3 GB of 50 GB in November 2026", limit: 50 * gib, near: false, over: false });
+  assert.deepEqual([40 * gib - 1, 40 * gib, 50 * gib - 1, 50 * gib].map((n) => { const u = api.trafficUse(usage(n), 50); return [u.near, u.over]; }), [[false, false], [true, false], [true, false], [true, true]]);
+});

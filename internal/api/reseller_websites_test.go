@@ -346,7 +346,7 @@ func TestAResellersPlanWithoutDatabases(t *testing.T) {
 	}
 	i := slices.IndexFunc(saved.Plans, func(p plans.Plan) bool { return p.ID == r.small })
 	small := saved.Plans[i]
-	if _, _, err := r.plans.Update(small.ID, small.Name, small.Limits, &[]string{plans.ToolDatabases}, saved.Revision); err != nil {
+	if _, _, err := r.plans.Update(small.ID, small.Name, small.Limits, &[]string{plans.ToolDatabases}, plans.CountsChange{}, saved.Revision); err != nil {
 		t.Fatal(err)
 	}
 	w := r.post(r.agency, makePHP, r.php("new.example", "database", "create", "database_password", "a long database password"))

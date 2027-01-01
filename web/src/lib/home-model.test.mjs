@@ -307,7 +307,7 @@ const tabs = (n) => ["files", "databases", "backups", "domains"].map((tab) => `/
 const addresses = (m) => [...m.sites.flatMap((s) => [s.to, ...s.links.map((l) => l.to)]), ...m.attention.map((a) => a.action?.to), m.primary?.to].filter(Boolean);
 const words = (m) => JSON.stringify([m.sites.map((s) => [s.state.word, s.https?.word, s.links.map((l) => l.label)]), m.attention.map((a) => [a.title, a.detail, a.next, a.action?.label]), m.usage.map((u) => [u.word, u.disk, u.traffic, u.limits]), m.primary?.label, m.help, m.problem]);
 // The panel's rule for a page a customer may open (shell/pages.ts): Home, Websites, Files, Account, and a website's own tabs.
-const customerMayOpen = (path) => pages.visiblePages("customer").some((p) => p.path === path) || /^\/websites\/sites\/[a-f0-9]{32}(\/(domains|files|databases|backups|cron|logs|settings))?$/.test(path);
+const customerMayOpen = (path) => pages.visiblePages("customer").some((p) => p.path === path) || /^\/websites\/sites\/[a-f0-9]{32}(\/(domains|protection|files|databases|backups|cron|logs|settings))?$/.test(path);
 const adminScreens = /\b(Settings|Server page|Customers|Security|New website|Move a website|Get started|This server|this server|whoever runs|hosting provider)\b/;
 
 test("a customer with two websites, one suspended: its websites, what needs attention and who can act", () => {
@@ -322,6 +322,7 @@ test("a customer with two websites, one suspended: its websites, what needs atte
     assert.equal(s.to, `/websites/sites/${id(n)}`);
   }
   // A website that does not run is not offered as a place to visit.
+  assert.deepEqual(m.sites.map((s) => s.signIn?.account_id), [undefined, id(1)]);
   assert.deepEqual(m.sites.map((s) => [s.visit, s.admin, s.https?.word.replace(/ until .*/, "")]), [[undefined, undefined, undefined], ["https://bakery.example.com/", "https://bakery.example.com/wp-admin/", "HTTPS"]]);
 
   // The suspended website leads. Only the host can resume it, so it says so and offers no button.

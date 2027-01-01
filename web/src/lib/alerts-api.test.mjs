@@ -35,6 +35,7 @@ test("the checks are stated with their thresholds", () => {
   assert.deepEqual([...al.whatIsChecked], [
     "A disk volume is 85% full or more.",
     "A website has used 80% or more of its disk space.",
+    "A website has used 80% or more of the traffic its plan names for a month.",
     "A website's certificate ends within 14 days, or has ended.",
     "A website's last backup failed, or the last copy of the server's own settings did.",
     "A hosting account needs a check, which holds up every change to every hosting account.",
@@ -175,10 +176,12 @@ test("the thresholds and kinds are the server's", () => {
   assert.equal(al.diskFullPercent, number("DiskFullPercent"));
   assert.equal(al.certificateDays, number("CertificateDays"));
   assert.equal(al.websiteDiskPercent, number("WebsiteDiskNearPercent"));
+  assert.equal(al.websiteTrafficPercent, number("WebsiteTrafficNearPercent"));
+  assert.equal(al.websiteTrafficPercent, Number(/export const trafficNearPercent = (\d+);/.exec(tools)[1]));
   assert.equal(al.websiteDiskPercent, Number(/export const usageWarningPercent = (\d+);/.exec(tools)[1]));
   const kinds = [...go.matchAll(/\bKind[A-Za-z]+\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...al.findingKinds].sort(), [...kinds].sort());
-  assert.equal(kinds.length, 13);
+  assert.equal(kinds.length, 14);
 });
 
 test("read: the answer, and a failure in the house form", async () => {

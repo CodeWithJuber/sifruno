@@ -42,8 +42,8 @@ test("the comparison's result is a sentence, never the tool's capitals", () => {
   // Every page matches but the move's notes keep the gate shut: never "matches" beside "locked".
   assert.deepEqual(page.comparisonResult(verify(), "closed"), { tone: "warning", title: "The pages match, but cutover waits for the notes below.", counts: "12 pages compared, 2 closed URLs checked" });
   assert.deepEqual(page.comparisonResult(verify({ cutover_allowed: false, verdict: "CUTOVER LOCKED: 3 failed check(s)", pages_pass: 10, pages_fail: 2, probes_pass: 1, probes_fail: 1 }), "closed"),
-    { tone: "warning", title: "2 pages and 1 closed URL differ from the old website.", counts: "12 pages compared, 2 closed URLs checked" });
-  assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_fail: 1, pages_pass: 11, probes_pass: 0, probes_fail: 0 }), "closed").title, "1 page differs from the old website.");
+    { tone: "warning", title: "2 pages and 1 closed URL differ from the old website, or could not be compared.", counts: "12 pages compared, 2 closed URLs checked" });
+  assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_fail: 1, pages_pass: 11, probes_pass: 0, probes_fail: 0 }), "closed").title, "1 page differs from the old website, or could not be compared.");
   assert.equal(page.comparisonResult(verify({ cutover_allowed: false, pages_warn: 1, pages_pass: 11 }), "closed").title, "1 page to check by hand.");
   // A warning that is not a page (a cut-short crawl) still keeps the gate shut, and says so.
   assert.equal(page.comparisonResult(verify({ cutover_allowed: false }), "closed").title, "Some checks need a look before cutover.");

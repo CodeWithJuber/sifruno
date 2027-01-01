@@ -416,6 +416,21 @@ def works(kept, a, word):
         services_work(kept, a, word)
 
 
+def health(a):
+    """The installed units: the panel lists and restarts services, and reads logs."""
+    status, out = a.call("GET", "/api/v1/hosting-services")
+    runs = {i["id"]: i["state"] for i in out.get("items") or []}
+    wanted = ["web", "database", *(["email", "dns"] if SERVICES else []), "cron", "ssh", "panel", "helper"]
+    check("the panel says that each service of the server runs", status == 200 and list(runs) == wanted and set(runs.values()) == {"running"}, (status, out.get("detail"), runs))
+    logs = {i: a.call("GET", f"/api/v1/hosting-services/{i}/log") for i in wanted}
+    check("and shows each one's log", all(s == 200 and o.get("lines") for s, o in logs.values()), {i: (s, o.get("detail"), len(o.get("lines") or [])) for i, (s, o) in logs.items()})
+    for service, unit in (("cron", "crond"), ("database", "mariadb"), ("web", "lsws")):
+        was = subprocess.run(["systemctl", "show", "-P", "MainPID", unit], capture_output=True, text=True).stdout
+        status, out = a.call("POST", f"/api/v1/hosting-services/{service}/restart", {}, 300)
+        now = subprocess.run(["systemctl", "show", "-P", "MainPID", unit], capture_output=True, text=True).stdout
+        check(f"{unit} is restarted from the panel", status == 200 and now not in (was, "0\n"), (status, out.get("detail"), was, now))
+
+
 def update(kept, tag):
     """Update now, as the admin presses it."""
     a, status, _ = login(kept["admin"])
@@ -449,6 +464,8 @@ elif PHASE == "after":
     works(kept, a, "after")
     status, out = a.call("GET", "/api/v1/websites/plans")
     check("the new release's plans open", status == 200, status)
+    health(a)
+    served(kept)
     make(a, "php", {"domain": "new.example.test", "php_version": "8.3", "database": "none"})
 elif PHASE == "updated":
     status, out = login(kept["admin"])[0].call("GET", "/api/v1/updates")

@@ -17,11 +17,13 @@ import { actorWords, address, changeForwarder, createForwarder, createMailbox, d
 import type { Forwarder, Mailbox, WebsiteEmail } from "@/lib/website-email-api";
 import { useShell } from "@/shell/context";
 import { Outcome } from "@/WebsitesPage";
+import { usePlanRoom } from "@/websites/plan-tools";
 import { useAnnouncer, useChange, useHostName } from "@/websites/state";
 import { AllowanceDialog, CatchAllDialog, DeleteForwarderDialog, DeleteMailboxDialog, DisableDialog, ForwarderDialog, NewMailboxDialog, PasswordDialog, SizeDialog } from "./dialogs";
 import { CatchAll, Forwarders, MissingAddresses } from "./forwarders";
 import { MailMoveCard } from "./MailMoveCard";
 import { linkedTo, panel, sizeOf } from "./parts";
+import { SeveralMailboxesDialog } from "./SeveralMailboxes";
 import { MailRecords } from "./records";
 
 // One website's email on a server that hosts it: how it stands in one line,
@@ -30,7 +32,7 @@ import { MailRecords } from "./records";
 // change answers with the email as it is now, which replaces the page's read.
 
 type Change = "enable" | "allowance" | "disable" | "create" | "password" | "quota" | "delete" | "forward" | "forward-change" | "forward-delete" | "catch-all" | "dns";
-type Open = { kind: "allowance" | "disable" | "create" | "forward" | "catch-all" } | { kind: "forward-change" | "forward-delete"; forwarder: Forwarder } | { kind: "password" | "quota" | "delete"; mailbox: Mailbox } | undefined;
+type Open = { kind: "allowance" | "disable" | "create" | "several" | "forward" | "catch-all" } | { kind: "forward-change" | "forward-delete"; forwarder: Forwarder } | { kind: "password" | "quota" | "delete"; mailbox: Mailbox } | undefined;
 
 const route = (action: string) => `POST /api/v1/websites/sites/{account_id}/email/${action}`;
 
@@ -55,6 +57,8 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
   const [moving, setMoving] = useState(false);
   const underWay = useCallback(() => setMoving(true), []);
   const busy = Boolean(change.busy);
+  const room = usePlanRoom("max_mailboxes", email.mailboxes.length);
+  const noMore = busy || room?.full || email.mailboxes.length >= maxMailboxes;
   const allows = (action: string) => viewer.can(route(action));
   const show = (next: Open) => {
     change.reset(); setSeen(email.version); setOpen(next);
@@ -90,8 +94,10 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
   // for it comes before them.
   const main = <Fragment key="main">
     {!off && <section id="email-mailboxes" aria-labelledby="email-mailboxes-heading" className={panel}>
-      <SectionHeader id="email-mailboxes-heading" title="Mailboxes" tabIndex={-1}>
+      <SectionHeader id="email-mailboxes-heading" title="Mailboxes" tabIndex={-1}
+        actions={email.live && allows("mailboxes") && <Button variant="outline" size="sm" disabled={noMore} onClick={() => show({ kind: "several" })} data-testid="open-several-mailboxes">Make several</Button>}>
         <p data-testid="email-allowance">{sizeOf(given)} of the {sizeOf(email.allowance_mb)} allowance is given to mailboxes.</p>
+        {room && <p data-testid="plan-room">{room.words}</p>}
       </SectionHeader>
       {email.mailboxes.length === 0
         ? <p className="text-sm" data-testid="no-mailboxes">No mailboxes yet. Make one before you point the MX record here: mail to an address without a mailbox or forwarder is refused.</p>
@@ -133,7 +139,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
     <div aria-live="polite" className="sr-only">{announcement}</div>
     {!off && <PageActions>
       {webmail && <a href={webmail} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline" })} data-testid="open-webmail"><ExternalLink aria-hidden="true" />Open webmail<span className="sr-only"> (opens in a new tab)</span></a>}
-      {email.live && allows("mailboxes") && <Button disabled={busy || email.mailboxes.length >= maxMailboxes} onClick={() => show({ kind: "create" })} data-testid="open-new-mailbox"><Plus aria-hidden="true" />New mailbox</Button>}
+      {email.live && allows("mailboxes") && <Button disabled={noMore} onClick={() => show({ kind: "create" })} data-testid="open-new-mailbox"><Plus aria-hidden="true" />New mailbox</Button>}
     </PageActions>}
     {!email.live && <Alert variant="warning" data-testid="email-not-live">
       <AlertTitle>This website is suspended or not set up yet</AlertTitle>
@@ -214,6 +220,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
 
     {open?.kind === "create" && <NewMailboxDialog email={email} busy={change.busy === "create"} problem={change.failed("create")} onClose={close}
       onSave={(name, password, quotaMb) => void apply("create", "The mailbox was not made.", () => createMailbox(email, name, password, quotaMb), "Made the mailbox.")} />}
+    {open?.kind === "several" && <SeveralMailboxesDialog email={email} onMade={replace} onFailed={reload} onClose={close} />}
     {open?.kind === "password" && <PasswordDialog email={email} mailbox={open.mailbox} busy={change.busy === "password"} problem={change.failed("password")} onClose={close}
       onSave={(password) => void apply("password", "The password was not changed.", () => setMailboxPassword(email, open.mailbox.name, password), `Set a new password for ${address(open.mailbox.name, email.domain)}.`)} />}
     {open?.kind === "quota" && <SizeDialog email={email} mailbox={open.mailbox} busy={change.busy === "quota"} problem={change.failed("quota")} onClose={close}

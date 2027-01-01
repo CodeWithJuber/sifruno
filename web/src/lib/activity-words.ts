@@ -66,6 +66,14 @@ export const sentences: Readonly<Record<string, string>> = {
   "add-website-redirect": "Added a redirect to a website",
   "remove-website-redirect": "Removed a redirect from a website",
   "set-website-always-https": "Changed Always use HTTPS on a website",
+  "change-website-protection": "Changed the protected folders or blocked addresses of a website",
+  "change-website-protection:protect-folder": "Set a password on a folder of a website",
+  "change-website-protection:add-user": "Added a user to a protected folder of a website",
+  "change-website-protection:set-password": "Changed the password of a protected folder's user",
+  "change-website-protection:remove-user": "Removed a user from a protected folder of a website",
+  "change-website-protection:unprotect-folder": "Took the password off a folder of a website",
+  "change-website-protection:block-address": "Blocked an address on a website",
+  "change-website-protection:unblock-address": "Unblocked an address on a website",
   "install-php-version": "Installed a PHP version on the server",
   // A website's files
   "save-website-file": "Saved a file in a website",
@@ -118,6 +126,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "delete-site-database-user": "Deleted a database user",
   "set-site-database-user-password": "Changed a database user's password",
   "open-site-phpmyadmin": "Opened phpMyAdmin",
+  "open-website-wordpress": "Opened WordPress admin, signed in",
+  "open-website-wordpress:choice": "Asked who can open WordPress admin",
   "create-website-sign-in-link": "Made a sign-in link for a website's customer",
   "ensure-website-customer-login": "Gave a website to its client's customer login",
   // DNS
@@ -262,6 +272,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "change-server": "Changed a server on the Servers page",
   "remove-server": "Removed a server from the Servers page",
   "start-update": "Started updating Sifruno",
+  "restart-hosting-service": "Restarted a service of the server",
   // Static sites (old)
   "create-site": "Created a static site",
   "import-site-archive": "Imported a static site from a ZIP file",
@@ -368,7 +379,7 @@ export type Target =
   | { kind: "unlisted"; accountId: string }
   | { kind: "named"; label: string; value: string };
 
-const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", lines: "Log lines", service: "AI service" };
+const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service" };
 
 export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
   const out: Target[] = [];
@@ -386,12 +397,15 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
     for (const [id, domain] of domains ?? []) if (domain === recorded) made = id;
     out.push(made ? { kind: "website", accountId: made, domain: recorded } : { kind: "domain", domain: recorded });
   }
-  for (const key of ["username", "name", "user", "lines", "service"]) {
+  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service"]) {
     const value = e.ids[key];
     if (!value) continue;
-    const label = key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);
+    const label = key === "service" && e.route.startsWith("/api/v1/hosting-services/") ? "Service" : key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);
     out.push({ kind: "named", label: label || named[key], value });
   }
+  // The record keeps a name of plain letters and digits only. WordPress also
+  // takes spaces and other alphabets: its number then says who.
+  if (!e.ids.wordpress_user && e.ids.wordpress_user_id) out.push({ kind: "named", label: "WordPress user ID", value: e.ids.wordpress_user_id });
   // A limit AI help raised: which, and from what to what.
   if (e.ids.setting && e.ids.from && e.ids.to) out.push({ kind: "named", label: e.ids.setting, value: `from ${e.ids.from} to ${e.ids.to}` });
   // Saved with it: the memory_limit was above the website's memory.

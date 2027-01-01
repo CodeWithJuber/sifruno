@@ -398,6 +398,9 @@ type store struct {
 	// wordPressLogins makes one-time sign-ins to websites' WordPress
 	// (store_wordpress_login.go); what it keeps is in wordPressLoginBucket.
 	wordPressLogins wordPressLoginState
+	// wordPressCopies runs the steps of a WordPress copy
+	// (store_wordpress_copy.go; nil: off).
+	wordPressCopies wordPressCopier
 	// certRoots are the authorities a certificate copied from an old
 	// server must chain to; nil is this system's trust store. Tests set
 	// their own.

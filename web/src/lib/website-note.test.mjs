@@ -16,6 +16,8 @@ const cases = [
   ["spaces around", " \n Pays by bank transfer \t\n", "Pays by bank transfer", ""],
   ["empty", "", "", ""],
   ["only spaces", " \t\r\n ", "", ""],
+  ["only letters nobody can see", "\u200b \u2060\n\ufeff", "", ""],
+  ["an emoji of several joined", "👩\u200d💻", "👩\u200d💻", ""],
   ["lines and a tab", "Plan\tStarter\n\nAsk before an update", "Plan\tStarter\n\nAsk before an update", ""],
   ["new lines from Windows", "one\r\ntwo\r\nthree", "one\ntwo\nthree", ""],
   ["every other new line", "a\rb\vc\fd\u0085e\u2028f\u2029g", "a\nb\nc\nd\ne\nf\ng", ""],

@@ -535,6 +535,12 @@ test("saving a note names the one the admin saw, and an empty one removes it", a
   await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", status: 409, detail: stale }, 409), async () => {
     await assert.rejects(api.setWebsiteNote(site({ note }), "x"), (error) => error.status === 409 && error.message === "The note was not saved." && error.why === stale && /expected note revision 12$/.test(error.technical));
   });
+  // Whatever went wrong on the way, the words are still in the dialog: no
+  // advice to reload the page, which would throw them away.
+  const lost = [() => { throw new TypeError("network"); }, () => json({ account_id: accountId, note: { text: "" } }), () => json({ status: 502 }, 502), () => json({ status: 409 }, 409)];
+  for (const answer of lost) await withFetch(async (url) => url === "/api/v1/session" ? json(session) : answer(), async () => {
+    await assert.rejects(api.setWebsiteNote(site({ note }), "x"), (error) => /^Save again here: if the first save went through, nothing changes twice\./.test(error.next) && !/Reload/.test(error.next));
+  });
   const damaged = "The notes could not be read: the file that keeps them is damaged. Nothing was changed.";
   await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Service Unavailable", status: 503, detail: damaged, errors: [{ message: "/srv/state/notes.json: damaged" }] }, 503), async () => {
     await assert.rejects(api.setWebsiteNote(site(), "x"), (error) => error.why === damaged && /^When that is put right, save the note again/.test(error.next) && error.technical.includes("notes.json"));

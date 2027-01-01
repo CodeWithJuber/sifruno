@@ -33,7 +33,7 @@ import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { containerRoutes } from "@/lib/website-container";
 import type { Website, WebsiteNote, WebsiteSuspension } from "@/lib/websites-api";
-import { noNote, noteChanged, noteNotKnown, notePreview, noteSaved, withNote } from "@/lib/website-note";
+import { noNote, noteChanged, noteNotKnown, notePreview, noteSaved, notesNotKnown, withNote } from "@/lib/website-note";
 import {
   certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, sortWebsites, stateFact, websiteFilterActive, websiteFilterWords,
   websiteListFilter, websiteListSearch, websitesCaption, websitesCountText, websiteSortOptions, websiteStatusOptions,
@@ -315,6 +315,7 @@ export function WebsitesList() {
       next: `${customers.problem.next} ${whose ? "The Customer column is from the last successful read." : `Every website is still listed${asked.customer === "none" ? ", so the No customer filter is not applied" : ""}.`}`,
     }} />}
     {readsMoves && sites && moves.problem && <ProblemAlert testId="website-moves-problem" problem={movesReadProblem(moves.problem)} onRetry={moves.retry} retrying={moves.loading} />}
+    {sites?.some((site) => site.note_unknown) && <p className="flex items-start gap-2 text-sm text-foreground" role="status" data-testid="websites-notes-unknown"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{notesNotKnown}</span></p>}
     {into.arriving.map((line) => <ArrivingMove key={line.id} line={line} />)}
     {(!sites && loading || sites && waiting) && <ListLoading />}
     {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} make={maker ? <MakeButton allowance={making.allowance} failed={making.failed} /> : undefined} />}

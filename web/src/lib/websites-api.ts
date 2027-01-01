@@ -534,6 +534,10 @@ const whatFailed: Record<Operation, string> = {
 };
 const notConfirmed = "The panel could not confirm the change.";
 const seeItNow = "Reload the page to see the website as it is now before you try again.";
+// A reload would throw away a note's words, and a second save is safe: it
+// names the note the admin saw, so it changes nothing twice.
+const saveAgain = "Save again here: if the first save went through, nothing changes twice. What you wrote stays here until you close it.";
+const afterUnknown = (operation: Operation): string => operation === "note" ? saveAgain : seeItNow;
 
 // message is what happened; why and next are shown under it; technical goes
 // under "Technical details".
@@ -576,20 +580,20 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 404: return operation === "list"
       ? { why: detail || "The server does not know this request.", next: versions }
       : { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
-    case 409: return { why: detail || "The website changed or was busy.", next: seeItNow };
+    case 409: return { why: detail || "The website changed or was busy.", next: afterUnknown(operation) };
     case 422: return { why: detail || "The server did not accept the request.", next: rejectedNext[operation] ?? versions };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
     // The server's sentence says what to put right; the dialog keeps the words.
     case 503: if (operation === "note" && detail) return { why: detail, next: "When that is put right, save the note again. What you wrote stays here until you close it." };
       return { why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service or the website setup service is not running" }), next: change ? `${seeItNow} If it keeps failing, check the Sifruno services on this server.` : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
-    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log." };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? afterUnknown(operation) : "Try again. If it keeps failing, check the Sifruno service log." };
   }
 }
 
 // After a change was sent, an answer the panel cannot read does not mean
 // nothing happened.
 const unexpected = (operation: Operation, where: string) => isChange(operation)
-  ? new WebsitesApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the websites contract`)
+  ? new WebsitesApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", afterUnknown(operation), `${where}: response did not match the websites contract`)
   : new WebsitesApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the websites contract`);
 
 // ---- Requests ---------------------------------------------------------------
@@ -626,10 +630,10 @@ async function request(operation: Operation, url: string, options: RequestOption
       });
     } catch {
       const what = sent ? notConfirmed : whatFailed[operation];
-      if (timedOut) throw new WebsitesApiError(0, what, `The server did not answer within ${waited(options.timeoutMs)}.`, sent ? seeItNow : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${Math.round(options.timeoutMs / 1000)} s${note}`);
+      if (timedOut) throw new WebsitesApiError(0, what, `The server did not answer within ${waited(options.timeoutMs)}.`, sent ? afterUnknown(operation) : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${Math.round(options.timeoutMs / 1000)} s${note}`);
       const cancelled = Boolean(options.signal?.aborted);
       const why = cancelled ? "The request was cancelled." : sent ? "The panel lost its connection to the server before it answered. The change may still finish." : "The panel could not reach its server.";
-      throw new WebsitesApiError(0, what, why, sent ? seeItNow : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}${note}`);
+      throw new WebsitesApiError(0, what, why, sent ? afterUnknown(operation) : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}${note}`);
     }
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {

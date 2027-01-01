@@ -141,6 +141,15 @@ try {
   await by("limits-operations").fill("500");
   await by("limits-note").fill("Proof of the limits form");
   await shoot("limits-form");
+  // The form reads the website's plan before it can save; on a busy server
+  // that read can fail, and the form then offers "Try again".
+  for (let tries = 0; tries < 5 && await by("save-limits").isDisabled(); tries++) {
+    await by("limits-plan-problem").waitFor({ timeout: 12_000 }).catch(() => {});
+    if (!await by("limits-plan-problem").isVisible()) continue;
+    console.log("  The website's plan could not be read in time. Pressing Try again.");
+    await by("limits-plan-problem").getByRole("button", { name: "Try again", exact: true }).click();
+    await by("limits-plan-problem").waitFor({ state: "hidden", timeout: 12_000 }).catch(() => {});
+  }
   await by("save-limits").click();
   await by("site-limits-outcome").waitFor();
   const limits = (await siteOf(id)).limits;

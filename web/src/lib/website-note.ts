@@ -17,6 +17,8 @@ export const noteWho = "Only the admins of this panel see it. The website's cust
 export const noteHint = "For example: pays by bank transfer; ask before an update.";
 export const noNote = "None. Write down what you want to remember about this website; its customer never sees it.";
 export const noteNotKnown = "The panel could not read its notes, so it does not know whether there is one. Saving one says what is wrong.";
+// Above the Websites list, where a row without a note would read as none.
+export const notesNotKnown = "The panel could not read your notes, so the list shows none and a search does not find their words. Saving a note says what is wrong.";
 
 // Every way a new line is written becomes one line feed, then Go's
 // unicode.IsSpace set is trimmed at both ends. Built from strings: a regular
@@ -25,8 +27,11 @@ export const noteNotKnown = "The panel could not read its notes, so it does not 
 const lineBreaks = new RegExp("\\r\\n|[\\r\\v\\f\\u0085\\u2028\\u2029]", "g");
 const spaces = "[\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+";
 const edges = new RegExp(`^${spaces}|${spaces}$`, "g");
+// Only letters nobody can see, such as a zero-width space, is no note.
+const seenLetter = new RegExp("[^\\s\\p{Cf}]", "u");
 export function cleanNote(raw: string): string {
-  return raw.replace(lineBreaks, "\n").replace(edges, "");
+  const note = raw.replace(lineBreaks, "\n").replace(edges, "");
+  return seenLetter.test(note) ? note : "";
 }
 
 // Letters in the note, as the limit counts them, in one pass.

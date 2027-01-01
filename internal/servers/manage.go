@@ -105,15 +105,29 @@ type JobStep struct{ Title, State, Message string }
 // JobFailure is what the other server says of a failed job.
 type JobFailure struct{ What, Why, Next, Technical string }
 
-// answered is the refusal in an answer that is not what was asked for. change
-// says that the request would have changed something.
-func answered(got answer, err error, status string, wait time.Duration, change bool) *Refusal {
+// asking is what a request would do there.
+type asking int
+
+const (
+	// reading changes nothing.
+	reading asking = iota
+	// changing changes a website before it is answered, so an error answer may
+	// come after the change.
+	changing
+	// starting starts a job. A panel answers 503 to it only when no job was
+	// started: each such answer comes before the job does.
+	starting
+)
+
+// answered is the refusal in an answer that is not what was asked for.
+func answered(got answer, err error, status string, wait time.Duration, ask asking) *Refusal {
 	code := problemCode(got.body)
 	technical := status + " answered " + strconv.Itoa(got.status)
 	if codeForm.MatchString(code) {
 		technical += " " + code
 	}
 	said := quote(problemDetail(got.body))
+	its := err == nil && panelFailure(got)
 	switch {
 	case got.status >= 300 && got.status < 400:
 		return notDone(problem("redirect", technical))
@@ -125,37 +139,70 @@ func answered(got answer, err error, status string, wait time.Duration, change b
 		return notDone(problem("busy", technical))
 	case got.status == http.StatusNotFound:
 		return &Refusal{Missing: true, ServerProblem: ServerProblem{Kind: "missing", What: "That server does not have it", Why: "It was deleted there, or never made.", Next: "Reload the page.", Technical: technical}}
+	case ask == starting && its && got.status == http.StatusServiceUnavailable:
+		return &Refusal{ServerProblem: ServerProblem{Kind: "refused", What: "That server did not start it", Why: itSaid(said), Technical: technical}}
 	case got.status == http.StatusRequestTimeout || got.status >= 500 || got.status < 300:
-		// The panel there answers 503 also when it cannot tell, and a web
-		// server in front of it answers for a panel that still works.
-		if change {
-			if said != "" {
-				technical += ": that server said “" + said + "”"
+		if ask != reading {
+			// The panel there answers 503 to a change also when it cannot
+			// tell, and a web server in front of it answers for a panel that
+			// still works.
+			why := "That server got the request, and its answer does not say."
+			if its {
+				why = "That server got the request. " + itSaid(said)
 			}
-			return unknown(technical)
+			return unknown(why, technical)
+		}
+		if its {
+			return notDone(failure(said, technical))
 		}
 		if err != nil {
 			return notDone(connectionProblem(err, wait))
 		}
 		return notDone(problem("answer", technical))
 	}
-	p := ServerProblem{Kind: "refused", What: "That server refused it", Why: "It gave no reason.", Next: "Open that server's panel to see the website there.", Technical: technical}
-	if said != "" {
-		p.Why, p.Next = "It said: “"+said+"”", ""
+	p := ServerProblem{Kind: "refused", What: "That server refused it", Why: itSaid(said), Technical: technical}
+	if said == "" {
+		p.Next = "Open that server's panel to see the website there."
 	}
 	return &Refusal{ServerProblem: p, Field: problemField(got.body)}
 }
 
-func unknown(technical string) *Refusal {
+// itSaid quotes that server; said is bounded already.
+func itSaid(said string) string {
+	if said == "" {
+		return "It gave no reason."
+	}
+	return "It said: “" + said + "”"
+}
+
+// failure is that server's own "it failed" to a read.
+func failure(said, technical string) *ServerProblem {
+	p := problem("failed", technical)
+	p.Why = itSaid(said)
+	return p
+}
+
+// panelFailure says whether an error answer is a panel's own, and not that of
+// something in front of it: a panel names the status twice over.
+func panelFailure(got answer) bool {
+	var p struct {
+		Title  string `json:"title"`
+		Status int    `json:"status"`
+		Detail string `json:"detail"`
+	}
+	return got.status >= 500 && json.Unmarshal(got.body, &p) == nil && p.Status == got.status && p.Title == http.StatusText(got.status) && p.Detail != ""
+}
+
+func unknown(why, technical string) *Refusal {
 	return &Refusal{Unknown: true, ServerProblem: ServerProblem{Kind: "unknown", What: "It is not known whether it was done",
-		Why: "That server got the request, and its answer did not arrive.", Next: "Look at the website there before you try again.", Technical: technical}}
+		Why: why, Next: "Look at the website there before you try again.", Technical: technical}}
 }
 
 // lost is the refusal for a request that got no answer.
-func lost(err error, reached bool, status string, wait time.Duration, change bool) *Refusal {
+func lost(err error, reached bool, status string, wait time.Duration, ask asking) *Refusal {
 	p := connectionProblem(err, wait)
-	if change && reached {
-		return unknown(status + ": " + p.Technical)
+	if ask != reading && reached {
+		return unknown("That server got the request, and its answer did not arrive.", status+": "+p.Technical)
 	}
 	return notDone(p)
 }
@@ -191,26 +238,36 @@ func problemField(body []byte) string {
 // letters, and nothing at all when a token is in it.
 func quote(s string) string { return bounded(s, 400) }
 
+// joiners are the two invisible characters that words are spelled with, in
+// Persian, Urdu and Hindi for example. Every other one is dropped, those that
+// turn the direction of text included.
+const joiners = "\u200c\u200d"
+
 func bounded(s string, most int) string {
-	if !utf8.ValidString(s) || strings.Contains(strings.ToLower(s), "sfr_") {
+	if !utf8.ValidString(s) {
 		return ""
 	}
-	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+	s = strings.Trim(strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) {
 			return ' '
 		}
-		if !unicode.IsPrint(r) {
+		if !unicode.IsPrint(r) && !strings.ContainsRune(joiners, r) {
 			return -1
 		}
 		return r
-	}, s))
+	}, s), " "+joiners)
+	// Looked for last, so that nothing invisible hides a token.
+	if strings.Contains(strings.ToLower(strings.NewReplacer("\u200c", "", "\u200d", "").Replace(s)), "sfr_") {
+		return ""
+	}
 	if letters := []rune(s); len(letters) > most {
 		s = strings.TrimSpace(string(letters[:most])) + "…"
 	}
 	return s
 }
 
-func validDomain(d string) bool { return len(d) <= 253 && domainForm.MatchString(d) }
+// ValidDomain says whether d is a domain as it is sent to another server.
+func ValidDomain(d string) bool { return len(d) <= 253 && domainForm.MatchString(d) }
 
 // wrong is a value this package does not send.
 func wrong(what string) *Refusal {
@@ -229,7 +286,7 @@ type siteAnswer struct {
 }
 
 func (a siteAnswer) site() (*Site, bool) {
-	if !idForm.MatchString(a.AccountID) || !validDomain(a.Domain) || !slices.Contains(states, a.State) {
+	if !idForm.MatchString(a.AccountID) || !ValidDomain(a.Domain) || !slices.Contains(states, a.State) {
 		return nil, false
 	}
 	out := &Site{ID: a.AccountID, Domain: a.Domain, State: a.State, Revision: a.Revision}
@@ -249,7 +306,7 @@ func (c *Client) ReadSite(ctx context.Context, m Managed, id string) (*Site, *Re
 	const status = "GET " + sitesPath + "/{id}"
 	got, reached, err := c.send(ctx, m.Address, m.Token, request{method: http.MethodGet, path: sitesPath + "/" + id, wait: ReadWait, most: maxSiteBytes})
 	if got.status == 0 {
-		return nil, lost(err, reached, status, ReadWait, false)
+		return nil, lost(err, reached, status, ReadWait, reading)
 	}
 	var in siteAnswer
 	if got.status == http.StatusOK && err == nil && json.Unmarshal(got.body, &in) == nil {
@@ -257,25 +314,25 @@ func (c *Client) ReadSite(ctx context.Context, m Managed, id string) (*Site, *Re
 			return site, nil
 		}
 	}
-	return nil, answered(got, err, status, ReadWait, false)
+	return nil, answered(got, err, status, ReadWait, reading)
 }
 
 // FindSite reads the website of that server whose main domain is domain, or
 // nil when it has none.
 func (c *Client) FindSite(ctx context.Context, m Managed, domain string) (*Site, *Refusal) {
-	if !validDomain(domain) {
+	if !ValidDomain(domain) {
 		return nil, wrong("the domain")
 	}
 	const status = "GET " + sitesPath
 	got, reached, err := c.send(ctx, m.Address, m.Token, request{method: http.MethodGet, path: sitesPath, wait: ReadWait, most: maxSitesBytes})
 	if got.status == 0 {
-		return nil, lost(err, reached, status, ReadWait, false)
+		return nil, lost(err, reached, status, ReadWait, reading)
 	}
 	var in struct {
 		Sites []siteAnswer `json:"sites"`
 	}
 	if got.status != http.StatusOK || err != nil || json.Unmarshal(got.body, &in) != nil || in.Sites == nil {
-		return nil, answered(got, err, status, ReadWait, false)
+		return nil, answered(got, err, status, ReadWait, reading)
 	}
 	for _, v := range in.Sites {
 		if v.Domain == domain {
@@ -295,8 +352,9 @@ func (c *Client) SetSiteState(ctx context.Context, m Managed, id, state, reason 
 	if !idForm.MatchString(id) || state != "active" && state != "suspended" || revision == 0 {
 		return nil, "", wrong("the change")
 	}
+	// A panel that cannot keep a reason refuses even an empty one.
 	body := map[string]any{"state": state, "expected_revision": revision}
-	if state == "suspended" {
+	if state == "suspended" && reason != "" {
 		body["reason"] = reason
 	}
 	sent, err := json.Marshal(body)
@@ -306,7 +364,7 @@ func (c *Client) SetSiteState(ctx context.Context, m Managed, id, state, reason 
 	const status = "POST " + sitesPath + "/{id}/state"
 	got, reached, err := c.send(ctx, m.Address, m.Token, request{method: http.MethodPost, path: sitesPath + "/" + id + "/state", body: sent, wait: StateWait, most: maxSiteBytes})
 	if got.status == 0 {
-		return nil, "", lost(err, reached, status, StateWait, true)
+		return nil, "", lost(err, reached, status, StateWait, changing)
 	}
 	var in siteAnswer
 	if got.status == http.StatusOK && err == nil && json.Unmarshal(got.body, &in) == nil {
@@ -314,14 +372,14 @@ func (c *Client) SetSiteState(ctx context.Context, m Managed, id, state, reason 
 			return site, quote(in.SuspensionWarning), nil
 		}
 	}
-	return nil, "", answered(got, err, status, StateWait, true)
+	return nil, "", answered(got, err, status, StateWait, changing)
 }
 
 // CreateWordPress asks that server to make a WordPress website and returns the
 // job that does. That server makes one website at a time and refuses a domain
 // it has or is making, so asking twice does not make two.
 func (c *Client) CreateWordPress(ctx context.Context, m Managed, w NewWordPress) (*Job, *Refusal) {
-	if !validDomain(w.Domain) {
+	if !ValidDomain(w.Domain) {
 		return nil, wrong("the domain")
 	}
 	sent, err := json.Marshal(map[string]string{"domain": w.Domain, "title": w.Title, "admin_user": w.AdminUser, "admin_email": w.AdminEmail, "admin_password": w.Password, "php_version": w.PHPVersion})
@@ -331,14 +389,14 @@ func (c *Client) CreateWordPress(ctx context.Context, m Managed, w NewWordPress)
 	const path = "/api/v1/websites/wordpress"
 	got, reached, err := c.send(ctx, m.Address, m.Token, request{method: http.MethodPost, path: path, body: sent, wait: CreateWait, most: maxSiteBytes})
 	if got.status == 0 {
-		return nil, lost(err, reached, "POST "+path, CreateWait, true)
+		return nil, lost(err, reached, "POST "+path, CreateWait, starting)
 	}
 	if got.status == http.StatusAccepted && err == nil {
 		if job, ok := readJob(got.body); ok && job.Domain == w.Domain {
 			return job, nil
 		}
 	}
-	return nil, answered(got, err, "POST "+path, CreateWait, true)
+	return nil, answered(got, err, "POST "+path, CreateWait, starting)
 }
 
 // ReadJob reads how far the making of a website is.
@@ -349,14 +407,14 @@ func (c *Client) ReadJob(ctx context.Context, m Managed, id string) (*Job, *Refu
 	const path, status = "/api/v1/websites/jobs/", "GET /api/v1/websites/jobs/{id}"
 	got, reached, err := c.send(ctx, m.Address, m.Token, request{method: http.MethodGet, path: path + id, wait: ReadWait, most: maxSiteBytes})
 	if got.status == 0 {
-		return nil, lost(err, reached, status, ReadWait, false)
+		return nil, lost(err, reached, status, ReadWait, reading)
 	}
 	if got.status == http.StatusOK && err == nil {
 		if job, ok := readJob(got.body); ok && job.ID == id {
 			return job, nil
 		}
 	}
-	return nil, answered(got, err, status, ReadWait, false)
+	return nil, answered(got, err, status, ReadWait, reading)
 }
 
 // readJob checks and bounds a job's words.
@@ -387,7 +445,7 @@ func readJob(body []byte) (*Job, bool) {
 		return nil, false
 	}
 	j := in.Job
-	if !idForm.MatchString(j.ID) || !validDomain(j.Domain) || !slices.Contains([]string{"running", "succeeded", "failed"}, j.State) {
+	if !idForm.MatchString(j.ID) || !ValidDomain(j.Domain) || !slices.Contains([]string{"running", "succeeded", "failed"}, j.State) {
 		return nil, false
 	}
 	out := &Job{ID: j.ID, Domain: j.Domain, State: j.State, Steps: []JobStep{}}

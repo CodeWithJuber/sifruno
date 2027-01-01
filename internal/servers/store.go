@@ -189,6 +189,8 @@ type file struct {
 type Store struct {
 	dir string
 	mu  sync.Mutex
+	// rename puts a written file in place. A test makes it fail.
+	rename func(from, to string) error
 }
 
 // Open makes or opens the store's private folder. The file is read on each
@@ -198,7 +200,7 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{dir: dir}
+	s := &Store{dir: dir, rename: os.Rename}
 	// What a stop in the middle of a write left behind: it holds tokens.
 	for _, name := range []string{fileName, manageFileName} {
 		left, _ := filepath.Glob(filepath.Join(dir, name) + ".tmp-*")
@@ -210,7 +212,7 @@ func Open(dir string) (*Store, error) {
 	// given it another address, and left its token. A file that cannot be read
 	// stays for the admin.
 	if saved, err := s.read(); err == nil {
-		_ = s.keepManage(saved.Servers)
+		_, _ = s.keepManage(saved.Servers)
 	}
 	return s, nil
 }
@@ -281,13 +283,20 @@ func (s *Store) update(expected uint64, change func([]Server) ([]Server, error))
 	stays := func(v Server) bool {
 		return slices.ContainsFunc(list, func(n Server) bool { return n.ID == v.ID && n.Address == v.Address })
 	}
+	dropped := false
 	if slices.ContainsFunc(before, func(v Server) bool { return !stays(v) }) {
-		if err := s.keepManage(list); err != nil {
+		if dropped, err = s.keepManage(list); err != nil {
 			return Saved{}, err
 		}
 	}
 	next := Saved{Revision: saved.Revision + 1, Servers: list}
-	return next, s.write(next)
+	if err := s.write(next); err != nil {
+		if dropped {
+			return Saved{}, ErrTokenDropped
+		}
+		return Saved{}, err
+	}
+	return next, nil
 }
 
 func (s *Store) write(saved Saved) error {
@@ -309,7 +318,7 @@ func (s *Store) replace(name string, body []byte) error {
 	if err = errors.Join(err, tmp.Close()); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(s.dir, name))
+	return s.rename(tmp.Name(), filepath.Join(s.dir, name))
 }
 
 // Add saves a new server.

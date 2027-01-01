@@ -124,6 +124,37 @@ func TestManageTokenGoesWithItsServer(t *testing.T) {
 
 // A damaged file is never read as there being no token. It stops what would
 // have to change it, and nothing else.
+// The second token goes first. When the list cannot be written after it, the
+// error says so: "nothing was changed" would be untrue.
+func TestADroppedTokenIsToldWhenTheListIsNotSaved(t *testing.T) {
+	s, saved := managedStore(t)
+	s.rename = func(from, to string) error {
+		if filepath.Base(to) == fileName {
+			return errors.New("no space")
+		}
+		return os.Rename(from, to)
+	}
+	one, two := saved.Servers[0], saved.Servers[1]
+	if _, err := s.Remove(two.ID, saved.Revision); err == nil || errors.Is(err, ErrTokenDropped) {
+		t.Errorf("a server without a second token: %v", err)
+	}
+	if _, err := s.Change(one.ID, Change{Name: "New name", Address: one.Address}, saved.Revision); err == nil || errors.Is(err, ErrTokenDropped) {
+		t.Errorf("the same address: %v", err)
+	}
+	if _, err := s.Managed(one.ID); err != nil {
+		t.Errorf("its token: %v", err)
+	}
+	if _, err := s.Remove(one.ID, saved.Revision); !errors.Is(err, ErrTokenDropped) {
+		t.Errorf("a server with one: %v", err)
+	}
+	if now, err := s.Read(); err != nil || len(now.Servers) != 2 || now.Revision != saved.Revision {
+		t.Errorf("%+v %v", now, err)
+	}
+	if _, err := s.Managed(one.ID); !errors.Is(err, ErrNoManage) {
+		t.Errorf("its token is still used: %v", err)
+	}
+}
+
 func TestDamagedManageFile(t *testing.T) {
 	s, saved := managedStore(t)
 	id := saved.Servers[0].ID

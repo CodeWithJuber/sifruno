@@ -44,7 +44,7 @@ type Client struct {
 // ServerProblem is why a server's answer is not shown: what happened, why, and
 // what to do next. It never holds the token or the server's own words.
 type ServerProblem struct {
-	Kind      string `json:"kind" enum:"timeout,unreachable,unknown_host,certificate,blocked,redirect,token,access,old,busy,answer"`
+	Kind      string `json:"kind" enum:"timeout,unreachable,unknown_host,certificate,blocked,redirect,token,access,old,busy,failed,answer"`
 	What      string `json:"what"`
 	Why       string `json:"why"`
 	Next      string `json:"next"`
@@ -72,6 +72,9 @@ func problem(kind, technical string) *ServerProblem {
 		p.What, p.Why, p.Next = "The token has the wrong access", "Only a Look only token is accepted, so that a token with more access is not kept here.", "On that server, create a token with Look only access, save it here with Change, and revoke the old one."
 	case "old":
 		p.What, p.Why, p.Next = "This server cannot be looked at yet", "It runs an older Sifruno without Look only access, or the address is not a Sifruno panel.", "Update that server, create a Look only token there and save it here with Change."
+	case "failed":
+		// Why is filled with that server's own words.
+		p.What = "This server could not do it"
 	case "busy":
 		p.What, p.Why, p.Next = "This server asked to wait", "It has had too many requests or refused tokens lately.", "Wait a few minutes, then reload this page."
 	default:
@@ -171,6 +174,8 @@ func (c *Client) Ask(ctx context.Context, address, token string) (*Look, *Server
 		return nil, problem("busy", status)
 	case got.status == http.StatusMisdirectedRequest:
 		return nil, problem("answer", status+": that panel does not answer for this host name")
+	case err == nil && panelFailure(got):
+		return nil, failure(quote(problemDetail(got.body)), status)
 	case got.status != http.StatusOK:
 		return nil, problem("answer", status)
 	case err != nil:

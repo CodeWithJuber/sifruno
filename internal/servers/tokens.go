@@ -28,6 +28,10 @@ const manageFileName = "manage.json"
 // the panel wrote.
 var ErrManageUnreadable = errors.New("servers: the tokens for managing websites cannot be read")
 
+// ErrTokenDropped: the list was not saved, and the second token of the server
+// that was to be changed or removed is gone already.
+var ErrTokenDropped = errors.New("servers: the list was not written, after the token for managing websites was dropped")
+
 // ErrNoManage: no second token is saved for that server.
 var ErrNoManage = errors.New("servers: no token for managing websites")
 
@@ -110,19 +114,19 @@ func (s *Store) writeManage(tokens []manageToken) error {
 }
 
 // keepManage drops the second tokens whose server is not in list, or has
-// another address there.
-func (s *Store) keepManage(list []Server) error {
+// another address there, and says whether there was one.
+func (s *Store) keepManage(list []Server) (dropped bool, err error) {
 	tokens, err := s.readManage()
 	if err != nil {
-		return err
+		return false, err
 	}
 	kept := slices.DeleteFunc(slices.Clone(tokens), func(t manageToken) bool {
 		return !slices.ContainsFunc(list, func(v Server) bool { return v.ID == t.ID && v.Address == t.Address })
 	})
 	if len(kept) == len(tokens) {
-		return nil
+		return false, nil
 	}
-	return s.writeManage(kept)
+	return true, s.writeManage(kept)
 }
 
 // ManagedIDs are the servers that have a usable second token.
@@ -272,5 +276,5 @@ func (c *Client) CheckToken(ctx context.Context, m Managed) *Refusal {
 	case got.status == http.StatusForbidden:
 		return access("That server does not say what the token can do. It may run an older Sifruno.", status+" "+code)
 	}
-	return answered(got, err, "GET "+lookPath, Wait, false)
+	return answered(got, err, "GET "+lookPath, Wait, reading)
 }

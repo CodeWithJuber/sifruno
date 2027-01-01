@@ -97,6 +97,7 @@ Account       at the foot
 | Suspend for non-payment | Customers > the row's menu: suspend the websites, with a reason. The customer still signs in and reads it |
 | Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |
 | Work on a website's files, databases, domains or email | Websites > **Open panel** |
+| Get into a website's WordPress | **WordPress admin**, beside the website's name or in its row's menu: wp-admin opens in a new tab, signed in. With several administrators the panel asks which one |
 | Help a customer | View as customer, from Customers or the website's panel; **Back to admin view** returns to where it began |
 | Close a customer | Customers > the row's menu > Close customer: keep or delete each website, a last backup, one typed confirmation, the login last |
 | Install Joomla or Nextcloud | New website > **Another app** |
@@ -144,6 +145,8 @@ Websites    the list; each opens its panel
 Customers   only for a Reseller
 Account     at the foot
 ```
+
+Beside the website's name, **Visit website** and, for WordPress, **WordPress admin**: one press opens wp-admin in a new tab, signed in. Where the plan leaves that out, it opens WordPress's own sign-in page.
 
 There is no Terminal page and no AI help for a Customer. Where the website runs an app in a container, the Customer sees whether it runs and its last lines; the Admin sets it up.
 

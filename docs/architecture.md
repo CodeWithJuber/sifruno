@@ -52,7 +52,7 @@ The code: [`internal/api/api.go`](../internal/api/api.go) is the gate, [`custome
 Read from its routes. Each takes typed values, never a command:
 
 - **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
-- **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
+- **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, one sign-in to WordPress, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
 - **Files:** the file manager, deploy from Git, both as the website's own user.
 - **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
@@ -72,6 +72,12 @@ The website's own programs can read such a terminal, and Sifruno does not claim 
 
 What a website's program prints is not trusted by the page either: it can draw on the terminal's screen, but not make a link, change the page's title or write to the clipboard.
 
+### WordPress admin, signed in
+
+The panel makes a secret of 32 random bytes and gives the broker only its SHA-256. The broker asks WordPress, through WP-CLI as the website's own user, for its address and its administrators, and checks that the address is one of the website's domains. Then it puts one PHP file with a random name into `public_html`, also as that user: [`wordpress_login.php`](../internal/hostaccounts/wordpress_login.php), with the SHA-256, the end of its minute and the WordPress user behind its last line. The browser opens that page with the secret behind a `#`, which no browser sends to a server, so it is in no access log and no Referer. The page takes it out of the address and posts it to itself. It takes those three away first, then compares, then starts WordPress without its theme and its ordinary plugins (those in `mu-plugins` still load) and lets WordPress make the session. The broker removes the file after three minutes, and one that it left behind when it stopped goes after it starts again.
+
+The website's own user can read and change that file, and could catch the secret when it arrives. It gains nothing by that: the secret opens only this one WordPress, where that user can change everything already, and nothing of the panel's session goes to the website.
+
 ## Who reaches what
 
 ![An admin runs the whole server; a reseller, a customer and a customer's people reach only the websites they were given; a billing system's token makes, suspends and deletes websites](diagrams/people.svg)
@@ -79,7 +85,7 @@ What a website's program prints is not trusted by the page either: it can draw o
 | Who | Reaches | Made by |
 | --- | --- | --- |
 | Admin, up to 16, all equal | Everything | The first one with the server's access key, the others by an admin |
-| Customer | Its own websites, 1 to 64 of them. Not: making, suspending or deleting them, plans, or turning DNS or email on. The website's plan can leave out more: Files and SFTP, Git, Backups, more domains, DNS records, Email, Databases, Cron jobs, Logs | An admin, or the billing system on a client's first sign-in |
+| Customer | Its own websites, 1 to 64 of them. Not: making, suspending or deleting them, plans, or turning DNS or email on. The website's plan can leave out more: Files and SFTP, Git, Backups, more domains, DNS records, Email, Databases, Cron jobs, Logs, the WordPress admin sign-in | An admin, or the billing system on a client's first sign-in |
 | Reseller | As a customer, and it gives logins to customers of its own, for some of its websites, and makes websites when an admin lets it | An admin, from a customer |
 | Person | The websites of the customer it belongs to. It adds nobody | The customer or an admin, up to 10 for each customer |
 | API token "Websites only" | The calls a billing module makes: list, make, suspend, resume, resize and delete websites | An admin |
@@ -152,7 +158,7 @@ All of these are part of the panel, so they stop with it. The ones that need roo
 | Copy the old mail of moved mailboxes | Until nothing is left |
 | Remove temporary phpMyAdmin logins | Every minute |
 
-The broker has three of its own: it applies the rules of changed `.htaccess` files, asks the mail server again when it could not turn a suspended website's mailboxes off or on, and gives webmail the mail server's certificate after each change. Stalwart's nightly copy is a systemd timer.
+The broker has four of its own: it removes the one-time pages of WordPress sign-ins, every minute, applies the rules of changed `.htaccess` files, asks the mail server again when it could not turn a suspended website's mailboxes off or on, and gives webmail the mail server's certificate after each change. Stalwart's nightly copy is a systemd timer.
 
 ## What is frozen or being replaced
 

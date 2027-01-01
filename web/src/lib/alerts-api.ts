@@ -11,7 +11,7 @@
 // The kinds of finding the server makes (internal/alerts/alerts.go). A
 // finding of a kind this page does not know, from a newer server, is kept
 // with its own words (parseFinding), so its kind is any plain word.
-export const findingKinds = ["disk", "website-disk", "certificate", "backup", "recovery", "restore-test", "web-service", "database-service", "broker-service", "dns-service", "mail-service", "second-name-server", "ai-help"] as const;
+export const findingKinds = ["disk", "website-disk", "website-traffic", "certificate", "backup", "recovery", "restore-test", "web-service", "database-service", "broker-service", "dns-service", "mail-service", "second-name-server", "ai-help"] as const;
 export type FindingKind = typeof findingKinds[number];
 export const knownKind = (kind: string): kind is FindingKind => (findingKinds as readonly string[]).includes(kind);
 export interface Finding { key: string; kind: FindingKind | (string & {}); title: string; detail: string; since: string; website?: string }
@@ -36,6 +36,7 @@ export const diskFullPercent = 85;
 // (usageWarningPercent in site-tools-api.ts, which this module cannot
 // import; alerts-api.test.mjs holds the three equal).
 export const websiteDiskPercent = 80;
+export const websiteTrafficPercent = 80;
 export const certificateDays = 14;
 export const checkMinutes = 5;
 
@@ -43,6 +44,7 @@ export const checkMinutes = 5;
 export const whatIsChecked: readonly string[] = [
   `A disk volume is ${diskFullPercent}% full or more.`,
   `A website has used ${websiteDiskPercent}% or more of its disk space.`,
+  `A website has used ${websiteTrafficPercent}% or more of the traffic its plan names for a month.`,
   `A website's certificate ends within ${certificateDays} days, or has ended.`,
   "A website's last backup failed, or the last copy of the server's own settings did.",
   "A hosting account needs a check, which holds up every change to every hosting account.",
@@ -86,7 +88,7 @@ export function fixLink(f: Pick<Finding, "kind" | "website"> & Partial<Pick<Find
   switch (f.kind) {
     case "web-service": case "database-service": case "broker-service": case "dns-service": case "mail-service": case "second-name-server": return { page: "server", label: "Open Server health" };
     case "disk": return { page: "storage", label: "Open Server, Storage" };
-    case "website-disk": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings page" } : undefined;
+    case "website-disk": case "website-traffic": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings page" } : undefined;
     case "ai-help": return f.website ? { page: "site-settings", accountId: f.website, label: "Open its Settings page" } : undefined;
     case "certificate": return f.website ? { page: "site-domains", accountId: f.website, label: "Open its Domains and SSL page" } : undefined;
     case "backup":

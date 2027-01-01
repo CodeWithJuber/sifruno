@@ -232,6 +232,7 @@ const fields: { name: PlanField; label: string; hint?: string; mode: "text" | "n
   { name: "disk", label: "Disk, in GB", mode: "decimal" },
   { name: "memory", label: "Memory, in GB", mode: "decimal" },
   { name: "cpu", label: "CPUs", hint: "1 is one CPU's full time.", mode: "decimal" },
+  { name: "traffic_gib", label: "Traffic a month, in GB", hint: "Empty is no number. Nothing is cut off: each website’s page shows what is used, and alerts tell you at 80% and when it is used up.", mode: "numeric" },
   { name: "processes", label: "Processes", mode: "numeric", group: "more" },
   { name: "speed", label: "Disk speed, in MB a second", mode: "numeric", group: "more" },
   { name: "operations", label: "Disk operations a second", mode: "numeric", group: "more" },

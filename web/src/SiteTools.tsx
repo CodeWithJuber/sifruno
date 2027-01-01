@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatBytes } from "@/lib/format";
-import { commandProblem, cronPresets, diskUse, getLog, logSummary, maxJobs, monthLabel, normalizeSchedule, scheduleProblem, scheduleWords, serverClock, serverZone } from "@/lib/site-tools-api";
+import { commandProblem, cronPresets, diskUse, getLog, logSummary, maxJobs, normalizeSchedule, scheduleProblem, scheduleWords, serverClock, serverZone } from "@/lib/site-tools-api";
 import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools-api";
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
 import { onlyYourHostCan } from "@/lib/your-host";
@@ -47,10 +47,6 @@ export function DiskMeter({ usage, labelledBy, wrap = false }: { usage: WebsiteU
     <Meter value={usage.disk_used_bytes} max={usage.disk_limit_bytes} aria-labelledby={labelledBy} />
     <span className="tabular-nums">{disk.used} of {disk.limit}{disk.full && <span className="text-destructive"> Full</span>}</span>
   </span>;
-}
-
-export function trafficText(usage: WebsiteUsage): string {
-  return `${formatBytes(usage.traffic_bytes)} in ${monthLabel(usage.traffic_month)}${usage.traffic_complete ? "" : " so far"}`;
 }
 
 // ---- Cron jobs ----------------------------------------------------------------

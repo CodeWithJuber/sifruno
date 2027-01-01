@@ -25,7 +25,7 @@ import { limitsAnchor } from "@/lib/site-limits";
 import { standingWords } from "@/lib/plans-api";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabLeftOut, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
-import { diskUse } from "@/lib/site-tools-api";
+import { diskUse, trafficUse } from "@/lib/site-tools-api";
 import { deletedSummary, diskSpeedSummary, limitsSummary } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { usageHistoryRoute } from "@/lib/usage-history";
@@ -56,7 +56,7 @@ import type { Announcer } from "@/websites/state";
 import { SiteTerminal } from "@/websites/SiteTerminal";
 import { switchedHere, takeSwitched } from "@/websites/WebsiteSwitcher";
 import { WebsiteTools } from "@/websites/WebsiteTools";
-import { SiteCronSection, SiteLogsSection, trafficText } from "./SiteTools";
+import { SiteCronSection, SiteLogsSection } from "./SiteTools";
 import { linkButton, panel, SiteActions, SiteLink, StatusLight, SuspensionReason } from "./WebsitesPage";
 import { RetryButton } from "@/components/retry-button";
 
@@ -446,6 +446,7 @@ function UsageSection({ resources, canResources }: { resources: ResourceRead; ca
   const { viewer } = useShell();
   const ids = useId();
   const disk = usage ? diskUse(usage) : undefined;
+  const traffic = usage && trafficUse(usage, site.plan?.traffic_gib);
   const diskSpeed = site.limits && diskSpeedSummary(site.limits);
   // Whoever may change the limits gets a link beside them.
   const canLimits = viewer.can("POST /api/v1/accounts/{id}/plan");
@@ -465,7 +466,9 @@ function UsageSection({ resources, canResources }: { resources: ResourceRead; ca
         </UseRow>
         : <UseRow label="Disk" testId="usage-disk" words={<span className="text-muted-foreground" aria-busy={!usageFailed}>{usageFailed ? "Could not be read" : "Reading…"}</span>} />}
       {live && <LiveUse read={resources} />}
-      {usage && <UseRow label="Traffic" testId="usage-traffic" words={trafficText(usage)} />}
+      {usage && traffic && <UseRow label="Traffic" testId="usage-traffic" data-level={traffic.over ? "over" : traffic.near ? "near" : "ok"} words={traffic.words} value={traffic.limit ? usage.traffic_bytes : undefined} limit={traffic.limit || undefined}>
+        {traffic.near && <StatusLight fact={{ tone: "attention", text: traffic.over ? "All of the plan’s traffic for this month is used. Nothing is cut off" : "Most of the plan’s traffic for this month is used" }} className="@min-[24rem]:ps-[5.75rem]" testId="usage-traffic-warning" />}
+      </UseRow>}
     </dl>
     {!live && site.limits && <div className="border-t border-border pt-3 text-sm text-muted-foreground">
       <span data-testid="usage-limits">{limitsSummary(site.limits)} at one time, shared by its PHP, SFTP sessions and cron jobs</span>

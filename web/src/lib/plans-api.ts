@@ -5,7 +5,7 @@
 
 import { defaultLimits, limitBounds, readDraft, draftOf } from "./site-limits";
 import type { LimitField, LimitsDraft } from "./site-limits";
-import { noPlanCounts, planCounts, planCountsSentence, planCountText, maxPlanCount, readPlanCount } from "./plan-counts";
+import { noPlanCounts, planCounts, planCountsSentence, planCountText, maxPlanCount, maxPlanTraffic, readPlanCount } from "./plan-counts";
 import type { PlanCount, PlanCounts } from "./plan-counts";
 import { actionTimeoutMs, diskSpeedSummary, limitsSummary, parseWebsiteDetail, validAccountId } from "./websites-api";
 import type { WebsiteDetail } from "./websites-api";
@@ -154,19 +154,19 @@ export function planRunRest(run: PlanRun): string {
 
 // ---- The form ---------------------------------------------------------------
 
-export type PlanField = "name" | "disk" | LimitField | PlanCount;
-export interface PlanDraft extends LimitsDraft, Record<PlanCount, string> { name: string; disk: string }
+export type PlanField = "name" | "disk" | LimitField | keyof PlanCounts;
+export interface PlanDraft extends LimitsDraft, Record<keyof PlanCounts, string> { name: string; disk: string }
 
 export const planDraft = (name: string, limits: PlanLimits, counts: PlanCounts = noPlanCounts): PlanDraft => ({
   name, disk: decimal(limits.disk_mib / 1024), ...draftOf(limits), speed: String(limits.io_mib_per_second), operations: String(limits.iops),
-  max_mailboxes: planCountText(counts.max_mailboxes), max_databases: planCountText(counts.max_databases), max_domains: planCountText(counts.max_domains),
+  max_mailboxes: planCountText(counts.max_mailboxes), max_databases: planCountText(counts.max_databases), max_domains: planCountText(counts.max_domains), traffic_gib: planCountText(counts.traffic_gib),
 });
 
 // What a plan's form starts from, read once when it opens. The revision goes
 // with the values: sent together, a save made from an older list is refused
 // instead of undoing another admin's change.
 export interface PlanFormStart { name: string; limits: PlanLimits; counts: PlanCounts; toolsOff: readonly string[]; revision: number }
-const countsOf = ({ max_mailboxes, max_databases, max_domains }: PlanCounts): PlanCounts => ({ max_mailboxes, max_databases, max_domains });
+const countsOf = ({ max_mailboxes, max_databases, max_domains, traffic_gib }: PlanCounts): PlanCounts => ({ max_mailboxes, max_databases, max_domains, traffic_gib });
 export const planFormStart = (list: PlanList, plan?: Plan): PlanFormStart => ({ name: plan?.name ?? "", limits: plan?.limits ?? newPlanLimits, counts: countsOf(plan ?? noPlanCounts), toolsOff: plan?.tools_off ?? [], revision: list.revision });
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -198,6 +198,9 @@ export function readPlanDraft(draft: PlanDraft, start: PlanLimits): { name: stri
     if (n === undefined) errors[id] = `Enter a whole number from 1 to ${maxPlanCount}, or leave it empty. For none at all, untick “${planTools.find((t) => t.id === tool)?.label ?? label}” below.`;
     else counts[id] = n;
   }
+  const traffic = readPlanCount(draft.traffic_gib, maxPlanTraffic);
+  if (traffic === undefined) errors.traffic_gib = `Enter a whole number of GB from 1 to ${maxPlanTraffic.toLocaleString("en")}, or leave it empty.`;
+  else counts.traffic_gib = traffic;
   if (!read.limits || disk === undefined || Object.keys(errors).length > 0) return { name, errors };
   const { processes, memory_mib, cpu_percent, io_mib_per_second = 0, iops = 0 } = read.limits;
   return { name, errors, counts, limits: { disk_mib: disk, processes, memory_mib, cpu_percent, io_mib_per_second, iops } };
@@ -232,11 +235,11 @@ export function parsePlanList(v: unknown): PlanList | undefined {
   for (const p of v.plans) {
     if (!object(p) || !text(p.id) || !/^[0-9a-f]{32}$/.test(p.id) || !text(p.name) || !p.name || !Array.isArray(p.websites) || !Array.isArray(p.other_accounts) || !p.other_accounts.every(text)) return undefined;
     if (!Array.isArray(p.tools_off) || !p.tools_off.every(text)) return undefined;
-    if (!whole(p.max_mailboxes) || !whole(p.max_databases) || !whole(p.max_domains)) return undefined;
+    if (!whole(p.max_mailboxes) || !whole(p.max_databases) || !whole(p.max_domains) || !whole(p.traffic_gib)) return undefined;
     const limits = parseLimits(p.limits);
     const websites = p.websites.map(parsePlanWebsite);
     if (!limits || websites.some((w) => !w)) return undefined;
-    plans.push({ id: p.id, name: p.name, limits, tools_off: p.tools_off, max_mailboxes: p.max_mailboxes, max_databases: p.max_databases, max_domains: p.max_domains, websites: websites as PlanWebsite[], other_accounts: p.other_accounts as string[] });
+    plans.push({ id: p.id, name: p.name, limits, tools_off: p.tools_off, max_mailboxes: p.max_mailboxes, max_databases: p.max_databases, max_domains: p.max_domains, traffic_gib: p.traffic_gib, websites: websites as PlanWebsite[], other_accounts: p.other_accounts as string[] });
   }
   return { revision: v.revision, plans, websites_known: v.websites_known };
 }

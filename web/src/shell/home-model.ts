@@ -9,7 +9,7 @@ import { certificatesOffCause, certificatesOffContact, certificatesOffNone, cert
 import type { InstallerStep } from "../lib/dns-help";
 import { formatWhen } from "../lib/site-backups-api";
 import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab, tabLeftOut, toolsOffFor } from "../lib/site-page";
-import { diskUse, monthLabel } from "../lib/site-tools-api";
+import { diskUse, trafficUse } from "../lib/site-tools-api";
 import type { ApiToken, TokenList } from "../lib/tokens-api";
 import { limitsSummary, websiteKindName } from "../lib/websites-api";
 import type { Website, WebsiteUsage } from "../lib/websites-api";
@@ -672,7 +672,7 @@ function customerUsage(site: Website): CustomerUsage {
   const base = { id: site.account_id, domain: site.domain, ...(limits ? { limits } : {}) };
   const usage = site.usage;
   if (!usage) return { ...base, tone: "neutral", word: "Not measured", disk: "Not measured right now", traffic: "" };
-  const traffic = `${formatBytes(usage.traffic_bytes)} in ${monthLabel(usage.traffic_month)}${usage.traffic_complete ? "" : " so far"}`;
+  const traffic = trafficUse(usage, site.plan?.traffic_gib).words;
   const disk = diskUse(usage);
   if (disk.percent === undefined) return { ...base, tone: "neutral", word: "No limit set", disk: `${disk.used}, no limit set`, traffic, usage };
   const share = quotaShare(usage);

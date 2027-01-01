@@ -70,6 +70,18 @@
   website on the plan; only a phpMyAdmin that is open already stays open for up to
   an hour. What is set up already keeps working, the nightly backups go on, and an
   admin keeps every tool. Plans you have now leave nothing out.
+- **Protected folders.** On a website's new **Protection** page, name a folder of
+  it and a user name and password, and the browser asks every visitor for them
+  before it opens the folder or anything in it, PHP included. Add more users, give
+  one a new password, remove one, or take the protection off again. cPanel calls
+  it Directory Privacy.
+- **Blocked addresses.** On the same page, block an IPv4 address or a network such
+  as `203.0.113.0/24`, with a note if you like: its visitors get an error page
+  (403) on the whole website. Behind Cloudflare too, it is the visitor's own
+  address that counts. The panel asks before you block yourself, and refuses this
+  server's own addresses. cPanel calls it IP Blocker. Customers have both where
+  their plan has more domains and redirects. The page also lists the rules that
+  came with a website's `.htaccess` files, to read only.
 
 ### Changed
 

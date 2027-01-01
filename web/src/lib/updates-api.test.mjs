@@ -143,6 +143,30 @@ test("a Panel helper that does not answer does not end an update the page watche
   assert.equal(api.watching(without), false);
 });
 
+test("Update now refused because an update already runs: the page follows that one until it shows", async () => {
+  const busy = { status: 409, title: "Conflict", detail: "An update is already running on this server, and one runs at a time, so nothing else was started.", error: "update_running", errors: [{ message: "account service: hostaccounts: conflict" }] };
+  const notLatest = { status: 409, title: "Conflict", detail: "Sifruno v1.3.0 is not the latest release the panel knows of, so nothing was started." };
+  for (const [answer, follows] of [[busy, true], [notLatest, false]]) {
+    const mock = async (url) => String(url).endsWith("/session") ? json(session) : json(answer, 409);
+    await withFetch(mock, async () => {
+      await assert.rejects(api.startUpdate("v1.3.0"), (e) => api.alreadyRunning(e) === follows);
+    });
+  }
+  assert.equal(api.alreadyRunning(new Error("x")), false);
+  const since = new Date("2026-12-09T09:05:00Z");
+  const parse = (change) => api.parseUpdatesReport(report(change));
+  assert.equal(api.followed(parse({}), since), false, "no update on the page yet");
+  assert.equal(api.followed(parse({ run_problem: "The Panel helper did not answer." }), since), false, "the helper does not say yet");
+  assert.equal(api.followed(parse({ run: { state: "running", tag: "v1.3.0" } }), since), true);
+  const ended = (at) => parse({ installed: { version: "v1.3.0", release: true }, update_available: false, run: { state: "succeeded", tag: "v1.3.0", finished_at: at } });
+  assert.equal(api.followed(ended("2026-12-09T09:06:00Z"), since), true, "it ended after the refusal");
+  assert.equal(api.followed(ended("2026-12-09T09:04:00Z"), since), true, "a clock a minute off still counts");
+  assert.equal(api.followed(ended("2026-12-08T09:00:00Z"), since), false, "yesterday's update is not the one that runs");
+  const problem = api.followProblem(since);
+  assert.match(problem.next, /systemctl status sifruno-update/);
+  assert.match(problem.technical, /HTTP 409 at 2026-12-09T09:05:00.000Z/);
+});
+
 test("a page that waited long enough for the Panel helper says what to do", () => {
   const since = new Date("2026-12-09T09:00:00Z");
   const silent = api.parseUpdatesReport(report({ run_problem: "The Panel helper did not answer." }));

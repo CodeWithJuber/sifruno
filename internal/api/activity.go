@@ -210,6 +210,7 @@ var activityVariants = map[string][]string{
 	"set-website-ai-help-automatic": {"on", "off", "stopped"},
 	"set-website-php-settings":      {"raised"},
 	"save-website-terminals":        {"on", "off"},
+	"change-website-protection":     {"protect-folder", "add-user", "set-password", "remove-user", "unprotect-folder", "block-address", "unblock-address"},
 	"close-website-terminal":        terminalEndWords(),
 }
 

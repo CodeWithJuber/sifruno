@@ -18,7 +18,8 @@ import (
 // without a decision, or an entry names a route that does not exist.
 //
 // A customer may list and open its websites, change their domains,
-// redirects and Always use HTTPS, databases (phpMyAdmin included), files,
+// redirects, Always use HTTPS, protected folders and blocked addresses,
+// databases (phpMyAdmin included), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
 // and change their PHP settings, read their logs, usage and CPU and memory use,
 // check where their domains point, read
@@ -173,6 +174,8 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/redirect-add":    ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/redirect-remove": ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/always-https":    ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/protection":       ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/protection":      ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/dns-check":        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/php":             adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/disk":            adminOnly,

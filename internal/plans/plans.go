@@ -80,7 +80,7 @@ const (
 	ToolFiles     = "files" // the file manager and the keys for SFTP
 	ToolGit       = "git"
 	ToolBackups   = "backups"   // restoring and downloading; the host's backups go on
-	ToolDomains   = "domains"   // more domains, and redirects
+	ToolDomains   = "domains"   // more domains, redirects, protected folders and blocked addresses
 	ToolDNS       = "dns"       // changing the records of its zone
 	ToolEmail     = "email"     // mailboxes and forwarders
 	ToolDatabases = "databases" // phpMyAdmin included

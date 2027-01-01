@@ -5,3 +5,6 @@ assets/brand/** -text
 internal/htaccess/testdata/*.htaccess -text -whitespace
 # PCM ledger logs are hash-deduped append-only sets - union merge is conflict-free (forge)
 .forge/ledger/*/*.log merge=union
+
+# firewalld's --list-all-zones output, byte for byte: it ends setting lines with a space.
+internal/hostaccounts/testdata/security/firewall-*.txt -whitespace

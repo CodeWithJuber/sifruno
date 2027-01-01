@@ -25,7 +25,7 @@ function fixture(t) {
   };
   const tool = (name, body) => write(`/${name}`, `#!/bin/bash\n${body}\n`, 0o755);
   const scratch = source
-    .replaceAll(/\/(var\/lib|usr\/local\/lib)\/sif|\/etc\/(systemd\/system|sifruno|stalwart|logrotate\.d)|\/sys\/fs\/cgroup|\/var\/log\/sifruno-waf|\/usr\/local\/lsws/g, path => root + path)
+    .replaceAll(/\/(var\/lib|usr\/local\/lib)\/sif|\/etc\/(systemd\/system|sifruno|stalwart|logrotate\.d|fail2ban)|\/sys\/fs\/cgroup|\/var\/log\/sifruno-waf|\/usr\/local\/lsws/g, path => root + path)
     .replaceAll(/\/usr\/bin\/(systemctl|mysql|openssl|sleep)\b/g, (_, name) => `${root}/${name}`)
     .replaceAll("$EUID", "0").replaceAll("0:0:700", `${process.getuid()}:${process.getgid()}:700`);
   write(`${bin}/sifruno-uninstall`, scratch, 0o755);
@@ -112,6 +112,29 @@ linux("the firewall's rules and log go when no website's config reads them, and 
   assert.ok(!existsSync(`${off.root}/etc/sifruno/waf`) && existsSync(off.root + module) && existsSync(off.root + kept[0]));
   // A server without it hears nothing of it.
   assert.doesNotMatch(fixture(t).run(), /web application firewall/);
+});
+
+linux("sign-in blocking's jails go, fail2ban reloads without them, and fail2ban and firewalld stay", t => {
+  const { root, write, run, calls } = fixture(t);
+  const jails = "/etc/fail2ban/jail.d/sifruno-signins.local", filter = "/etc/fail2ban/filter.d/sifruno-panel.conf", theirs = "/etc/fail2ban/jail.d/00-firewalld.conf";
+  for (const path of [jails, filter, theirs]) write(path, "[x]\n", 0o644);
+  write("/on-fail2ban.service", "");
+  const plan = run();
+  assert.match(plan, /^  sign-in blocking: Sifruno's fail2ban jails .*sifruno-signins\.local.*sifruno-panel\.conf/m);
+  assert.match(plan, /^  fail2ban and firewalld where they are installed, running as they are/m);
+  assert.ok(existsSync(root + jails));
+  run(["--yes"]);
+  assert.ok(!existsSync(root + jails) && !existsSync(root + filter));
+  assert.ok(existsSync(root + theirs), "fail2ban's own files stay");
+  assert.match(calls(), /^daemon-reload$.*^reload fail2ban\.service$/ms);
+  assert.doesNotMatch(calls(), /(stop|disable).*(fail2ban|firewalld)/);
+});
+
+linux("without sign-in blocking, fail2ban is not touched", t => {
+  const { run, calls } = fixture(t);
+  assert.doesNotMatch(run(), /sign-in blocking/);
+  run(["--yes"]);
+  assert.doesNotMatch(calls(), /fail2ban/);
 });
 
 linux("it gives the last installation's options, and no text that could be a command", t => {

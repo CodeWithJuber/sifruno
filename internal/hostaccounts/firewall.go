@@ -229,7 +229,7 @@ func validFirewallEvents(e FirewallEvents) bool {
 }
 
 func validFirewallEvent(v FirewallEvent) bool {
-	if v.At.IsZero() || !validFirewallHost(v.Host) || net.ParseIP(v.Address) == nil || v.Method != "" && !firewallWord(v.Method, 16) || !firewallText(v.URI, maxFirewallURI, false) || v.Status != 0 && (v.Status < 100 || v.Status > 599) || !firewallWord(v.ID, 64) || len(v.Rules) > maxFirewallEventRules {
+	if v.At.IsZero() || !validFirewallHost(v.Host) || net.ParseIP(v.Address) == nil || v.Method != "" && !wafWord(v.Method, 16) || !firewallText(v.URI, maxFirewallURI, false) || v.Status != 0 && (v.Status < 100 || v.Status > 599) || !wafWord(v.ID, 64) || len(v.Rules) > maxFirewallEventRules {
 		return false
 	}
 	if v.Summary != (len(v.Rules) == 0) {
@@ -248,7 +248,7 @@ func validFirewallHost(h string) bool {
 	})
 }
 
-func firewallWord(s string, max int) bool {
+func wafWord(s string, max int) bool {
 	return s != "" && len(s) <= max && !strings.ContainsFunc(s, func(r rune) bool {
 		return !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_')
 	})

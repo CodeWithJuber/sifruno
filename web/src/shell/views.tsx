@@ -34,6 +34,7 @@ const Trail = lazy(() => import("@/Tools").then((m) => ({ default: m.Trail })));
 const Access = lazy(() => import("@/Access"));
 const Admins = lazy(() => import("@/Admins").then((m) => ({ default: m.Admins })));
 const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.ApiTokens })));
+const FirewallPage = lazy(() => import("@/Firewall").then((m) => ({ default: m.FirewallPage })));
 const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.Storage })));
 const NetworkResources = lazy(() => import("@/HostResources").then((m) => ({ default: m.NetworkResources })));
 const TerminalsSwitch = lazy(() => import("@/shell/Terminals").then((m) => ({ default: m.TerminalsSwitch })));
@@ -300,6 +301,10 @@ export function ServersView() {
 
 export function ApiTokensView() {
   return <ApiTokens />;
+}
+
+export function FirewallView() {
+  return <FirewallPage />;
 }
 
 export function NewWebsiteView() {

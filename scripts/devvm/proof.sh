@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | security-waf | translations | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -638,6 +638,20 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 then removes the panel. The website answers without it, and
                 the same installer takes the account up again. It leaves
                 both units stopped.
+  security-ban  On a new VM (vm.sh destroy, create, start), which it changes
+                for good: installs the release in artifacts/release (or
+                SIFRUNO_RELEASE) with --protect-signins, and test addresses in
+                two network namespaces. Six failed SSH sign-ins and six
+                failed panel sign-ins block an address, which fail2ban
+                agrees with; the page lists it and Unblock lets it in again;
+                the admin's own address is never blocked; turning the
+                firewall on while it is off keeps SSH open; a customer and
+                an API token get 403 on every route. Needs Node and
+                Playwright's Chromium (or SIFRUNO_PROOF_CHROME). With
+                panel-install, on a new VM without firewalld: installs
+                without --protect-signins, runs Install on the page, and
+                checks that firewalld is then neither enabled at boot nor
+                running.
   update-release [--services] OLD.tar.gz vX.Y.Z|NEW.tar.gz
                 On a new VM (vm.sh destroy, create, start), which it changes
                 for good: installs an older published release, makes an admin,
@@ -1726,6 +1740,60 @@ RESET
     "$HERE/vm.sh" ssh /opt/sifruno-proof/uninstall.guest.sh | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
+    ;;
+  security-ban)
+    # The release to install: this checkout's, or SIFRUNO_RELEASE.
+    RELEASE="${SIFRUNO_RELEASE:-$REPO/artifacts/release/sifruno-linux-amd64.tar.gz}"
+    if [ ! -f "$RELEASE" ]; then
+      echo "proof.sh: no release at $RELEASE; build it with scripts/install/build-release.sh" >&2
+      exit 1
+    fi
+    stage="$(mktemp -d)"
+    tunnel_web=""
+    trap 'if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null || true; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/security-ban.guest.sh finish" >/dev/null 2>&1 || true; rm -rf -- "$stage"' EXIT
+    "$HERE/vm.sh" ssh 'test ! -e /usr/local/lib/sifruno || { echo "proof.sh: Sifruno is installed in this VM already. Make a new one: vm.sh destroy, create, start." >&2; exit 1; }; rm -rf /opt/sifruno-proof/release; install -d -m 0755 /opt/sifruno-proof /opt/sifruno-proof/release'
+    "$HERE/vm.sh" put "$RELEASE" /opt/sifruno-proof/release.tar.gz
+    "$HERE/vm.sh" put "$HERE/proofs/security-ban.guest.sh" /opt/sifruno-proof/security-ban.guest.sh
+    "$HERE/vm.sh" ssh 'tar -xzf /opt/sifruno-proof/release.tar.gz -C /opt/sifruno-proof/release --no-same-owner && chmod 0755 /opt/sifruno-proof/security-ban.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    run="$OUT/security-ban-$stamp"
+    transcript="$run.txt"
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    {
+      guest() { "$HERE/vm.sh" ssh "/opt/sifruno-proof/security-ban.guest.sh $1" || touch "$stage/failed"; }
+      if [ "${2:-}" = panel-install ]; then
+        echo "## Install fail2ban and firewalld from the page"
+        guest panel-install
+        guest finish
+        exit 0
+      fi
+      echo "## 1. Install with --protect-signins"
+      guest install
+      # The browser reaches the panel's loopback listener through SSH.
+      "$HERE/vm.sh" forward "$port" 8080 &
+      tunnel_web=$!
+      (umask 077; "$HERE/vm.sh" ssh "/opt/sifruno-proof/security-ban.guest.sh access-key" > "$stage/access.key")
+      echo "## 2. Six failed SSH sign-ins from a test address"
+      guest ssh-ban
+      echo "## 3. The page lists it; Unblock"
+      for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+      (cd "$REPO" && node scripts/devvm/proofs/security-ban.qa.mjs "http://127.0.0.1:$port" "$stage/access.key" "$run" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+      guest ssh-open
+      echo "## 4. Six failed panel sign-ins from a test address"
+      guest panel-ban
+      echo "## 5. The admin's own address is never blocked"
+      guest admin-safe
+      echo "## 6. Turn the firewall on while it is off"
+      guest firewall
+      # This command's own SSH is the proof that the host still gets in.
+      if "$HERE/vm.sh" ssh true; then echo "PASS  this computer still reaches the VM over SSH"; else echo "FAIL  this computer still reaches the VM over SSH"; touch "$stage/failed"; fi
+      echo "## 7. A customer and an API token"
+      guest customer
+      guest finish
+    } 2>&1 | tee "$transcript"
+    echo "Transcript: $transcript (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
     ;;
   update-release)
     # The older release's tarball, and what to update to: a published

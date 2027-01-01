@@ -174,7 +174,7 @@ func (r *auditRecord) event() (FirewallEvent, bool) {
 	at, err := time.Parse(auditTimeLayout, a[0][1:]+" "+strings.TrimSuffix(a[1], "]"))
 	address := net.ParseIP(a[3])
 	host := strings.ToLower(a[5])
-	if err != nil || address == nil || !firewallWord(a[2], 64) || !validFirewallHost(host) {
+	if err != nil || address == nil || !wafWord(a[2], 64) || !validFirewallHost(host) {
 		return FirewallEvent{}, false
 	}
 	v := FirewallEvent{At: at.UTC(), Host: host, Address: address.String(), ID: a[2], Detected: true, Rules: []FirewallRule{}}
@@ -193,7 +193,7 @@ func (r *auditRecord) event() (FirewallEvent, bool) {
 			// Sifruno's own: "METHOD STATUS URI".
 			method, rest, _ := strings.Cut(m.data, " ")
 			status, uri, _ := strings.Cut(rest, " ")
-			if n, err := strconv.Atoi(status); err == nil && n >= 100 && n <= 599 && firewallWord(method, 16) {
+			if n, err := strconv.Atoi(status); err == nil && n >= 100 && n <= 599 && wafWord(method, 16) {
 				v.Method, v.Status, v.URI = method, n, firewallClean(firewallHideQuery(uri), maxFirewallURI)
 			}
 			continue

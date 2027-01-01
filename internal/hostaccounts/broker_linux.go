@@ -205,6 +205,15 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	// The services websites run on (services.go): each restart and each look
 	// at a log is one command of its own, so it waits on nothing either.
 	s.services = newLinuxServices()
+	// Firewall and sign-in blocking (security.go): the jail files are made
+	// to match the store again, in the background, since fail2ban may still
+	// be starting with the server.
+	s.security = newLinuxSecurity()
+	go func() {
+		if e := s.securityAtStart(ctx, opts.ProtectSignins); e != nil {
+			fmt.Fprintln(os.Stderr, "sifruno broker: the firewall and sign-in blocking settings could not all be applied at start; the next change on the Security page tries again")
+		}
+	}()
 	// DNS zones: PowerDNS's API on loopback, with the installer's key
 	// (dns.go); without --dns there is no key and zones answer off.
 	s.dns = newLinuxDNS()

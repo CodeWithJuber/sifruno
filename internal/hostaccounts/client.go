@@ -922,6 +922,16 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 				return ErrUnavailable
 			}
 			return &ServiceRestartError{Step: failure.Step, Detail: installDetail([]byte(failure.Detail))}
+		case "security_refused":
+			if !slices.Contains(securityRefusals, failure.Reason) {
+				return ErrUnavailable
+			}
+			return &SecurityRefusedError{Reason: failure.Reason}
+		case "security_failed":
+			if !slices.Contains(securitySteps, failure.Step) {
+				return ErrUnavailable
+			}
+			return &SecurityFailedError{Step: failure.Step, Detail: installDetail([]byte(failure.Detail))}
 		case "certificate_rejected":
 			return ErrCertificateRejected
 		case "not_wordpress":

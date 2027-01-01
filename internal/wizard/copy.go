@@ -173,6 +173,10 @@ const (
 	// that is starting again, and for a step of it that is still ending.
 	copyClearLimit = 12 * time.Minute
 	copyPollEvery  = 2 * time.Second
+	// copyRestLimit is how long a website whose test copy failed waits before
+	// another copy of it can start: a copy holds the server's only slot for
+	// new websites, and runs the website's own code.
+	copyRestLimit = 5 * time.Minute
 	// makingLimit is how long after it was asked an account can still appear.
 	makingLimit = 5 * time.Minute
 	// copyRecordLimit: an unfinished job that was last saved longer ago than
@@ -246,6 +250,9 @@ func (r *Runner) readSource(in *Input, accounts []hostaccounts.Account) error {
 			return &Refusal{Reason: ErrConflict, Field: "domain", Detail: fmt.Sprintf("%s and %s are one address, which the website has already. Use another domain for the test copy, such as test.%s.", in.Domain, name, strings.TrimPrefix(name, "www."))}
 		}
 	}
+	if wait := r.restLeft(a.ID); wait > 0 {
+		return refuse(ErrConflict, "The last test copy of %s failed a moment ago, so no new one was started yet: a copy holds the server's only place for new websites while it runs. Open that job to see what went wrong and put it right, then try again after %s.", a.Domain, minutesText(wait))
+	}
 	in.Copy.account = a
 	in.PHPVersion = a.Web.PHPVersion
 	if in.Plan == nil {
@@ -256,6 +263,50 @@ func (r *Runner) readSource(in *Input, accounts []hostaccounts.Account) error {
 }
 
 func (j *run) copying() bool { return j.job.CopyOf != nil }
+
+// copyEnded notes how a copy of the website source ended: one that failed
+// keeps the next one waiting for copyRest, one that succeeded lets it start.
+func (r *Runner) copyEnded(source string, failed bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.resting == nil {
+		r.resting = map[string]time.Time{}
+	}
+	if !failed || r.copyRest <= 0 {
+		delete(r.resting, source)
+		return
+	}
+	r.resting[source] = time.Now().Add(r.copyRest)
+}
+
+// restLeft is how long another copy of the website source still waits.
+func (r *Runner) restLeft(source string) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	left := time.Until(r.resting[source])
+	if left <= 0 {
+		delete(r.resting, source)
+		return 0
+	}
+	return left
+}
+
+// hoursText is a limit in whole hours.
+func hoursText(d time.Duration) string {
+	if n := int(d / time.Hour); n != 1 {
+		return fmt.Sprintf("%d hours", n)
+	}
+	return "an hour"
+}
+
+// minutesText is a wait in whole minutes, rounded up.
+func minutesText(d time.Duration) string {
+	n := int((d + time.Minute - 1) / time.Minute)
+	if n <= 1 {
+		return "a minute"
+	}
+	return fmt.Sprintf("%d minutes", n)
+}
 
 // words puts a text that is written for a new website into words for a
 // copy.
@@ -523,6 +574,19 @@ func copyWhy(f *hostaccounts.WordPressCopyError, source string) (w *copyWords, o
 		return say("The copy's own wp-config.php, or the plugin that holds its mail, could not be written.", "Make the test copy again."), false
 	case hostaccounts.CopyAddresses:
 		return say("The addresses in the copy's database could not be changed.", "Open Technical details for the reason. Put it right, then make the test copy again."), false
+	case hostaccounts.CopySlowRun:
+		what := "changing the addresses in its database"
+		if f.Detail == "finish" {
+			what = "closing it to search engines and holding its mail"
+		}
+		return say("The copy's WordPress took longer than "+minutesText(hostaccounts.WordPressCopyRunTimeout)+" "+what+", so the copy was stopped. That step runs the must-use plugins and wp-config.php of "+source+", and code there can keep it from ending; so can a very large table.",
+			"Look in wp-content/mu-plugins and wp-config.php of "+source+" for code that waits or runs long, and empty large tables the website does not need, such as old logs. Then make the test copy again after a few minutes."), true
+	case hostaccounts.CopySlowDump:
+		return say("Reading the database of "+source+" stopped after "+minutesText(hostaccounts.WordPressCopyDumpStatement)+" on one table, so the copy was stopped: the website kept that table locked, or it took that long to read.",
+			"Try again after a few minutes, when the website is less busy. If it stops again, look for a plugin or a job of "+source+" that keeps a table of its database locked."), true
+	case hostaccounts.CopyTooLong:
+		return say("Copying "+source+" took longer than "+hoursText(hostaccounts.WordPressCopyTimeout)+", the most a test copy may take, so it was stopped.",
+			"Delete files the website does not need, such as old backups in wp-content, or try when the server is less busy. Then make the test copy again after a few minutes."), false
 	case hostaccounts.CopyCheck:
 		return say("The copy was made, but its WordPress did not answer as the copy: with its own address and database, closed to search engines and with its mail held.", "Open Technical details for what it answered. A plugin in wp-content/mu-plugins or code in wp-config.php can be the cause."), true
 	default:

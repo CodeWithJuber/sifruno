@@ -534,3 +534,63 @@ func TestACopyIsNotWaitedFor(t *testing.T) {
 	close(release)
 	f.runner.Wait()
 }
+
+// A copy that failed keeps the next copy of the same website waiting for a few
+// minutes, and says why; other websites are not kept waiting, and a copy that
+// succeeds lets the next one start at once.
+func TestAFailedCopyWaitsBeforeTheNext(t *testing.T) {
+	f, acc := copyFixture(t)
+	acc.copyErr = &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopySlowRun, Detail: "addresses"}
+	if done := f.runJob(t, copyInput("test.example.com")); done.State != StateFailed {
+		t.Fatalf("%+v", done)
+	}
+	acc.calls = nil
+	_, err := f.runner.Start(context.Background(), copyInput("test.example.com"), "local-operator")
+	var refused *Refusal
+	if !errors.As(err, &refused) || !errors.Is(refused.Reason, ErrConflict) || !strings.Contains(refused.Detail, "The last test copy of example.com failed") || !strings.Contains(refused.Detail, "after 5 minutes") {
+		t.Fatalf("a copy right after: %v", err)
+	}
+	for _, call := range acc.calls {
+		if call != "list" {
+			t.Errorf("%q was called", call)
+		}
+	}
+	if done := f.runJob(t, input("other.example")); done.State != StateSucceeded {
+		t.Fatalf("another website waits: %+v", done.Error)
+	}
+
+	// After the wait, and after a copy that succeeded, nothing waits.
+	f.runner.mu.Lock()
+	f.runner.resting[originalID] = time.Now().Add(-time.Second)
+	f.runner.mu.Unlock()
+	acc.copyErr = nil
+	if done := f.runJob(t, copyInput("test.example.com")); done.State != StateSucceeded {
+		t.Fatalf("after the wait: %+v", done.Error)
+	}
+	f.runner.copyEnded(originalID, true)
+	f.runner.copyEnded(originalID, false)
+	if left := f.runner.restLeft(originalID); left != 0 || len(f.runner.resting) != 0 {
+		t.Errorf("after a copy that succeeded: %s, %v", left, f.runner.resting)
+	}
+}
+
+// A copy that ran out of one of its limits says which, why, and what to do.
+func TestASlowCopySaysWhatToDo(t *testing.T) {
+	for _, tc := range []struct {
+		err  *hostaccounts.WordPressCopyError
+		says string
+	}{
+		{&hostaccounts.WordPressCopyError{Reason: hostaccounts.CopySlowRun, Detail: "addresses"}, "took longer than 15 minutes changing the addresses"},
+		{&hostaccounts.WordPressCopyError{Reason: hostaccounts.CopySlowRun, Detail: "finish"}, "took longer than 15 minutes closing it to search engines"},
+		{&hostaccounts.WordPressCopyError{Reason: hostaccounts.CopySlowDump, Detail: "max_statement_time exceeded"}, "stopped after 10 minutes on one table"},
+		{&hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyTooLong}, "took longer than 3 hours"},
+	} {
+		f, acc := copyFixture(t)
+		acc.copyErr = tc.err
+		done := f.runJob(t, copyInput("test.example.com"))
+		if done.State != StateFailed || !strings.Contains(done.Error.Why, tc.says) || !strings.Contains(done.Error.Next, "after a few minutes") || !strings.HasPrefix(done.Error.Technical, tc.err.Reason) {
+			t.Errorf("%s: %+v", tc.err.Reason, done.Error)
+		}
+		onlySource(t, f, acc)
+	}
+}

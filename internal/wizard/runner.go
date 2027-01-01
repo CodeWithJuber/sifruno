@@ -125,6 +125,11 @@ type Runner struct {
 	// copyClear how long at a time, and clearing whether ClearCopies runs.
 	copyPoll, copyClear time.Duration
 	clearing            bool
+	// copyRest is how long a website whose test copy failed waits before
+	// another copy of it can start, and resting when each may start again,
+	// by the website's account ID, under mu. It is kept in memory only.
+	copyRest time.Duration
+	resting  map[string]time.Time
 	// migrations is nil until EnableMigrations (migrate.go).
 	migrations *MigrationOptions
 }
@@ -133,7 +138,7 @@ type Runner struct {
 // the certificate service. certificates may be nil: the "ssl" step is then
 // skipped and sites use http.
 func New(accounts Accounts, databases Databases, store *Store, certificates Certificates) *Runner {
-	return &Runner{accounts: accounts, databases: databases, certificates: certificates, store: store, running: map[string]string{}, digits: randomDigits, limit: jobLimit, waits: map[string]time.Duration{StepWeb: webWait, StepSSL: sslWait, StepWordPress: installWait, StepPlaceholder: pageWait, StepApp: hostaccounts.AppTimeout + 2*time.Minute}, phpPoll: phpPollEvery, copyPoll: copyPollEvery, copyClear: copyClearLimit}
+	return &Runner{accounts: accounts, databases: databases, certificates: certificates, store: store, running: map[string]string{}, digits: randomDigits, limit: jobLimit, waits: map[string]time.Duration{StepWeb: webWait, StepSSL: sslWait, StepWordPress: installWait, StepPlaceholder: pageWait, StepApp: hostaccounts.AppTimeout + 2*time.Minute}, phpPoll: phpPollEvery, copyPoll: copyPollEvery, copyClear: copyClearLimit, copyRest: copyRestLimit, resting: map[string]time.Time{}}
 }
 
 // phpVersions is the broker's typed PHP versions operations
@@ -396,8 +401,11 @@ func (j *run) execute(ctx context.Context) {
 			if expired && !failure.ownTime {
 				failure.why = "It took longer than the panel waits for this step, so it stopped waiting."
 				failure.next = "Try again. If it is slow again, check the server's load and its connection to wordpress.org."
-				if j.in.Kind == KindPHP || j.copying() {
+				if j.in.Kind == KindPHP {
 					failure.next = "Try again. If it is slow again, check the server's load."
+				}
+				if j.copying() {
+					failure.next = "Make the test copy again after " + minutesText(j.runner.copyRest) + ". If it is slow again, check the server's load."
 				}
 				if j.in.Kind == KindApp {
 					failure.next = "Try again. If it is slow again, check the server's load and its connection to the app's project."
@@ -430,6 +438,9 @@ func (j *run) execute(ctx context.Context) {
 		scheme = "https://"
 	}
 	j.job.State = StateSucceeded
+	if j.copying() {
+		j.runner.copyEnded(j.job.CopyOf.AccountID, false)
+	}
 	switch j.in.Kind {
 	case KindPHP:
 		j.job.Result = &Result{URL: scheme + j.in.Domain + "/", AccountID: j.accountID}
@@ -1031,6 +1042,10 @@ func (j *run) fail(i int, f *stepError) {
 	}
 	j.job.State = StateFailed
 	j.touch()
+	if j.copying() {
+		// From when the running slot is free again, after the clearing.
+		j.runner.copyEnded(j.job.CopyOf.AccountID, true)
+	}
 	if j.job.unfinishedCopy() {
 		j.runner.ClearCopies()
 	}

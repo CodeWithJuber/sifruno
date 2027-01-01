@@ -595,6 +595,7 @@ On a WordPress website's **Overview**, **Make a test copy** makes a second websi
 - The copy has a database login and WordPress keys of its own, so a sign-in on one is none on the other. Usernames and passwords are the same. Other passwords and keys that the website keeps in its settings or in `wp-config.php`, such as a payment service's, are copied with them.
 - The website's addresses become the copy's in the whole database and in `wp-config.php`. An address inside a theme's or a plugin's own files is not changed.
 - Not copied: cron jobs, mailboxes, **Deploy from Git**, other databases, SFTP keys, and the website's other domains and redirects. Protected folders and blocked addresses are.
+- No `wp-config.php` in a folder below `public_html` is copied, nor an old one such as `wp-config.php.bak`, because they hold the website's database password. A second WordPress in such a folder comes without its settings.
 - Refused before anything is made, with the reason: a network of websites (multisite), a WordPress that does not start, one whose database or uploads are elsewhere, and a website with too little room for its copy on the server or in its plan.
 - One website is made at a time on a server, so another new website waits until a copy is ready. If the panel or the panel helper restarts meanwhile, the job says so and takes away what it had made; start it again.
 - Deleting a copy is deleting a website. Delete the website and its copy stays, and the other way round.

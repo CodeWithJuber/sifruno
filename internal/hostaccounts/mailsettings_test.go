@@ -388,6 +388,8 @@ func TestMailSettingsRefuseBadInput(t *testing.T) {
 		"no list":                {a.Revision, version, "info", SpamToJunk, nil, []string{}},
 		"a bare domain":          {a.Revision, version, "info", SpamToJunk, []string{"else.test"}, []string{}},
 		"a pattern":              {a.Revision, version, "info", SpamToJunk, []string{"@*.test"}, []string{}},
+		"a star for everyone":    {a.Revision, version, "info", SpamToJunk, []string{"*@else.test"}, []string{}},
+		"a star for some":        {a.Revision, version, "info", SpamToJunk, []string{}, []string{"news*@else.test"}},
 		"capitals":               {a.Revision, version, "info", SpamToJunk, []string{"Boss@else.test"}, []string{}},
 		"a quote":                {a.Revision, version, "info", SpamToJunk, []string{}, []string{"a\"b@else.test"}},
 		"one sender twice":       {a.Revision, version, "info", SpamToJunk, []string{"a@else.test", "a@else.test"}, []string{}},

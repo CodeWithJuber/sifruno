@@ -174,13 +174,14 @@ func (in ReplyInput) valid() bool {
 
 // validSender is a whole address, or @domain for all of a domain's, in the
 // lower case Stalwart keeps them in and in ASCII, as a message's From line
-// has them. In an address no character stands for others: Stalwart compares
-// it whole.
+// has them. In an address no character stands for others, as Stalwart
+// compares it whole. So one with a star is refused: an address may have one,
+// but whoever types it means a pattern, and that would match nobody.
 func validSender(sender string) bool {
 	if domain, whole := strings.CutPrefix(sender, "@"); whole {
 		return validDomain(domain)
 	}
-	return validForwardAddress(sender)
+	return !strings.Contains(sender, "*") && validForwardAddress(sender)
 }
 
 func validSenders(list []string) bool {

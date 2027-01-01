@@ -180,6 +180,8 @@ async function automaticReply() {
   await page.getByTestId("reply-last").fill(day(7));
   const notice = await save("reply");
   check("saved, the page says until when it replies", /^info@.* replies automatically.* until /.test(notice), notice);
+  // The list reads the mailboxes again after the notice; wait for that read.
+  await box("info").getByTestId("mailbox-replies").waitFor({ timeout: 60_000 }).catch(() => {});
   check("and so does the list", /^Replies automatically until /.test(await replies("info")) && await replies("quiet") === "", await replies("info"));
   await looks("reply-on");
   const want = { on: true, subject: typed.subject, text: typed.text, first_day: day(0), last_day: day(7) };

@@ -9,6 +9,7 @@
 // connections to it go to the tunnel.
 //   node security-ban.qa.mjs <tunnel> <key-file> <out-dir> [chrome-executable]
 import { mkdirSync, readFileSync } from "node:fs";
+import { request } from "node:http";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
@@ -23,14 +24,23 @@ const errors = [];
 
 class Client {
   constructor() { this.cookie = ""; this.csrf = ""; }
+  // The panel takes a change only with its own address as Host, which fetch
+  // does not let a caller set.
   async call(method, path, body) {
-    const response = await fetch(tunnel + path, { method, headers: { "Content-Type": "application/json", Origin: origin, ...(this.cookie ? { Cookie: this.cookie, "X-CSRF-Token": this.csrf } : {}) },
-      body: method === "GET" ? undefined : JSON.stringify(body ?? {}) });
-    const cookie = response.headers.get("set-cookie");
-    if (cookie) this.cookie = cookie.split(";")[0];
-    const value = await response.json().catch(() => ({}));
+    const to = new URL(tunnel + path);
+    const headers = { Host: new URL(origin).host, "Content-Type": "application/json", Origin: origin, ...(this.cookie ? { Cookie: this.cookie, "X-CSRF-Token": this.csrf } : {}) };
+    const { status, cookies, text } = await new Promise((resolve, reject) => {
+      const sent = request({ host: to.hostname, port: to.port, path: to.pathname + to.search, method, headers }, (answer) => {
+        let text = "";
+        answer.setEncoding("utf8").on("data", (part) => { text += part; }).on("error", reject).on("end", () => resolve({ status: answer.statusCode, cookies: answer.headers["set-cookie"] ?? [], text }));
+      });
+      sent.on("error", reject).end(method === "GET" ? undefined : JSON.stringify(body ?? {}));
+    });
+    if (cookies[0]) this.cookie = cookies[0].split(";")[0];
+    let value = {};
+    try { value = JSON.parse(text); } catch { /* no JSON: the status says enough */ }
     if (value?.csrf_token) this.csrf = value.csrf_token;
-    return { status: response.status, value };
+    return { status, value };
   }
 }
 

@@ -233,6 +233,7 @@ elif PHASE == "firewall":
     s = state(b)
     check("the page says the firewall is off", s.get("firewall", {}).get("installed") and not s.get("firewall", {}).get("running"), json.dumps(s.get("firewall")))
     check("it says what turning it on lets in, SSH's port with it", "22/tcp" in (s.get("opens") or []) and "https" in (s.get("opens") or []), s.get("opens"))
+    check("and the panel's own port, though the panel is opened by its IP address", "8443/tcp" in (s.get("opens") or []), s.get("opens"))
     status, out = b.call("POST", "/api/v1/security/firewall/start", {})
     check("Turn on answers with the firewall on", status == 200 and out.get("firewall", {}).get("running"), (status, out.get("detail")))
     check("sign-in blocking runs again with its jails", wait(30, lambda: sorted(state(b).get("blocking", {}).get("jails") or []) == ["sifruno-panel", "sifruno-sshd"]), json.dumps(state(b).get("blocking")))

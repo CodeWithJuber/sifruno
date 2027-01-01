@@ -38,7 +38,7 @@ type SecurityReport struct {
 	Blocked         []SecurityBlocked `json:"blocked" doc:"Every address blocked now, soonest end first."`
 	NeverBlock      []string          `json:"never_block" doc:"The admin's list of IPv4 addresses and networks that are never blocked."`
 	ServerAddresses []string          `json:"server_addresses" doc:"This server's own IPv4 addresses, which are never blocked either."`
-	SSHPorts        []int             `json:"ssh_ports" doc:"The ports sshd listens on, from sshd_config. Empty when it could not be read: then the firewall is not turned on."`
+	SSHPorts        []int             `json:"ssh_ports" doc:"The ports sshd listens on: those sshd_config names, and those the running sshd listens on. Empty when either could not be read: then the firewall is not turned on."`
 	Opens           []string          `json:"opens" doc:"What turning the firewall on lets in, in firewalld's words (a service such as http, or a port such as 8443/tcp)."`
 	Install         SecurityInstall   `json:"install"`
 	YourAddress     string            `json:"your_address" doc:"The address this request came from, as the panel sees it."`
@@ -212,7 +212,7 @@ func registerSecurity(a huma.API, o Options) {
 
 	huma.Register(a, huma.Operation{OperationID: "start-firewall", Method: http.MethodPost, Path: securityPath + "/firewall/start", MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true,
 		Summary:     "Turn the firewall on",
-		Description: "An admin's own session, with Origin and the CSRF header. Opens http, https, the panel's port, DNS and mail where this server has them, and always the SSH ports, then starts firewalld. 409 when sshd_config cannot be read, or firewalld runs already."},
+		Description: "An admin's own session, with Origin and the CSRF header. Opens http, https, the panel's port, DNS and mail where this server has them, and always the SSH ports, then starts firewalld. 409 when the SSH ports cannot be read, or firewalld runs already."},
 		func(ctx context.Context, _ *securityEmptyInput) (*securityOutput, error) {
 			return securityChange(ctx, o, func(work context.Context, service hostaccounts.SecurityService, actor string) (hostaccounts.SecurityState, error) {
 				return service.StartFirewall(work, actor)
@@ -260,7 +260,7 @@ func securityProblem(err error) error {
 	case errors.As(err, &refused) && refused.Reason == "firewall_on":
 		return problem(409, "firewall_on", "The firewall is already on, so nothing was changed. Reload this page to see what it lets in.")
 	case errors.As(err, &refused) && refused.Reason == "ssh_port_unknown":
-		return problem(409, "ssh_port_unknown", "The panel could not read which port SSH uses from /etc/ssh/sshd_config, so nothing was changed: turning the firewall on could lock you out of SSH. Check that the file and the files it includes are there and readable by root, then try again.")
+		return problem(409, "ssh_port_unknown", "The panel could not read which ports SSH uses, from /etc/ssh/sshd_config and the files it includes or from the running sshd, so nothing was changed: turning the firewall on could lock you out of SSH. Check that those files are there and that only root can change them, then try again.")
 	case errors.As(err, &refused) && refused.Reason == "busy":
 		return problem(409, "security_busy", "fail2ban and firewalld are being installed now, so nothing more was started. Wait until the install is over; this page shows when.")
 	case errors.As(err, &failed) && failed.Step == "verify":

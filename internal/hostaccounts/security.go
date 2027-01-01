@@ -120,8 +120,9 @@ type SecurityState struct {
 	// IPv4 addresses, which are never blocked either.
 	NeverBlock      []string `json:"never_block"`
 	ServerAddresses []string `json:"server_addresses"`
-	// SSHPorts are the ports sshd listens on, from sshd_config; empty when
-	// it could not be read, and then the firewall is not turned on.
+	// SSHPorts are the ports sshd listens on, from sshd_config and the
+	// running sshd; empty when either could not be read, and then the
+	// firewall is not turned on.
 	SSHPorts []int `json:"ssh_ports"`
 	// Opens is what turning the firewall on lets in, in firewalld's words
 	// ("http", "8443/tcp").
@@ -278,7 +279,8 @@ type firewallOpening struct {
 // securitySystem is the Linux side (security_linux.go); tests use a fake.
 type securitySystem interface {
 	Read(ctx context.Context) (securityHost, error)
-	// SSHPorts reads the ports sshd listens on from sshd_config.
+	// SSHPorts reads the ports sshd listens on: those sshd_config names
+	// and those the running sshd listens on.
 	SSHPorts() ([]int, error)
 	// Install runs dnf for fail2ban and firewalld, answering dnf's output
 	// on a failure.

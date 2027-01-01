@@ -3,8 +3,10 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -155,5 +157,66 @@ func TestKeepingFirewalldOffAtBootNeitherStartsNorStopsIt(t *testing.T) {
 	state = "garbage"
 	if _, err := l.FirewallPresent(context.Background()); err == nil {
 		t.Fatal("an unreadable answer was read")
+	}
+}
+
+// fakeProc is a /proc with the processes and sockets the test names.
+func fakeProc(t *testing.T, procs map[string][3]string, tcp, tcp6 string) string {
+	t.Helper()
+	proc := t.TempDir()
+	for pid, p := range procs { // comm, exe, uid; fd 3 is socket:[<pid>0]
+		dir := filepath.Join(proc, pid)
+		must(t, os.MkdirAll(filepath.Join(dir, "fd"), 0755))
+		must(t, os.WriteFile(filepath.Join(dir, "comm"), []byte(p[0]+"\n"), 0644))
+		must(t, os.Symlink(p[1], filepath.Join(dir, "exe")))
+		must(t, os.WriteFile(filepath.Join(dir, "status"), []byte("Name:\t"+p[0]+"\nUid:\t"+p[2]+"\t"+p[2]+"\t"+p[2]+"\t"+p[2]+"\n"), 0644))
+		must(t, os.Symlink("socket:["+pid+"0]", filepath.Join(dir, "fd", "3")))
+		must(t, os.Symlink("/dev/null", filepath.Join(dir, "fd", "0")))
+	}
+	must(t, os.MkdirAll(filepath.Join(proc, "net"), 0755))
+	head := "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+	must(t, os.WriteFile(filepath.Join(proc, "net", "tcp"), []byte(head+tcp), 0644))
+	if tcp6 != "" {
+		must(t, os.WriteFile(filepath.Join(proc, "net", "tcp6"), []byte(head+tcp6), 0644))
+	}
+	return proc
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSSHPortsComeFromTheRunningSshdToo(t *testing.T) {
+	procs := map[string][3]string{
+		"812":  {"sshd", "/usr/sbin/sshd", "0"},           // the server: 2222 (from -p), 22 on IPv6
+		"900":  {"sshd", "/home/site1/bin/sshd", "0"},     // another program named sshd
+		"901":  {"sshd", "/usr/sbin/sshd", "1001"},        // sshd, but not root's
+		"1000": {"bash", "/usr/bin/bash", "0"},            // listens, but is not sshd
+		"1200": {"sshd", "/usr/sbin/sshd (deleted)", "0"}, // after an update, before the restart
+	}
+	row := func(port, state, inode string) string {
+		return "   0: 00000000:" + port + " 00000000:0000 " + state + " 00000000:00000000 00:00000000 00000000     0        0 " + inode + " 1 0000000000000000 100 0 0 10 0\n"
+	}
+	tcp := row("08AE", "0A", "8120") + row("1F90", "0A", "9000") + row("0FA1", "0A", "9010") + row("0050", "0A", "10000") + row("0016", "01", "8120") + row("0BB8", "0A", "12000")
+	tcp6 := "   0: 00000000000000000000000000000000:0016 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 8120 1 0000000000000000 100 0 0 10 0\n"
+	got, err := sshdListening(fakeProc(t, procs, tcp, tcp6))
+	if err != nil || !slices.Equal(got, []int{22, 2222, 3000}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	// No sshd runs: none, and no error.
+	if got, err = sshdListening(fakeProc(t, map[string][3]string{"1000": {"bash", "/usr/bin/bash", "0"}}, tcp, "")); err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
+	}
+	// A socket table that cannot be read refuses the read.
+	proc := fakeProc(t, procs, "short line\n", "")
+	if got, err = sshdListening(proc); err == nil {
+		t.Fatalf("a broken table was read: %v", got)
+	}
+	os.Remove(filepath.Join(proc, "net", "tcp"))
+	if got, err = sshdListening(proc); err == nil {
+		t.Fatalf("a missing table was read: %v", got)
 	}
 }

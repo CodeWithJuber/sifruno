@@ -1,6 +1,7 @@
 package hostaccounts
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -43,6 +44,7 @@ const (
 	firewallOfflineCmd = "/usr/bin/firewall-offline-cmd"
 	fail2banClient     = "/usr/bin/fail2ban-client"
 	sshdConfigFile     = "/etc/ssh/sshd_config"
+	sshdProgram        = "/usr/sbin/sshd"
 	maxSecurityOutput  = 1 << 20
 )
 
@@ -66,10 +68,12 @@ type linuxSecurity struct {
 	// says whether a program is root's (rootProgram). Tests replace both.
 	run     func(*exec.Cmd) ([]byte, int)
 	program func(string) bool
+	// proc is where the running sshd is looked for: /proc, or a test's.
+	proc string
 }
 
 func newLinuxSecurity() *linuxSecurity {
-	return &linuxSecurity{zone: time.Local, run: securityRun, program: rootProgram}
+	return &linuxSecurity{zone: time.Local, run: securityRun, program: rootProgram, proc: "/proc"}
 }
 
 // securityRun runs one command and answers what it printed, at most
@@ -154,8 +158,127 @@ func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 	return host, nil
 }
 
+// SSHPorts is every port sshd_config names (sshConfigReader), and every
+// port the running sshd listens on (sshdListening), such as one a -p in
+// /etc/sysconfig/sshd or a unit drop-in added. Either read failing refuses
+// the whole read, so a port is never guessed.
 func (l *linuxSecurity) SSHPorts() ([]int, error) {
-	return sshConfigReader{read: readRootFile, glob: filepath.Glob}.ports(sshdConfigFile)
+	ports, err := sshConfigReader{read: readRootFile, glob: filepath.Glob}.ports(sshdConfigFile)
+	if err != nil {
+		return nil, err
+	}
+	live, err := sshdListening(l.proc)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range live {
+		if !slices.Contains(ports, p) {
+			ports = append(ports, p)
+		}
+	}
+	return ports, nil
+}
+
+// sshdListening reads the TCP ports the running sshd listens on: each
+// listening socket in proc/net/tcp and tcp6 that is an open file of a
+// process running sshdProgram as root (its comm, its exe link and its real
+// and effective user in status). A process named sshd that is not root's,
+// or runs another program, is not asked: a website's own program must not
+// get a port opened. No sshd running, or one socket activation started
+// (the socket is systemd's then), gives none. A socket table or a running
+// sshd's open files that cannot be read fail the read; a process that
+// ends meanwhile is skipped.
+func sshdListening(proc string) ([]int, error) {
+	entries, err := os.ReadDir(proc)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	inodes := map[string]bool{}
+	for _, e := range entries {
+		pid := e.Name()
+		if strings.Trim(pid, "0123456789") != "" {
+			continue
+		}
+		dir := filepath.Join(proc, pid)
+		comm, err := os.ReadFile(filepath.Join(dir, "comm"))
+		if err != nil || strings.TrimSpace(string(comm)) != "sshd" {
+			continue
+		}
+		exe, err := os.Readlink(filepath.Join(dir, "exe"))
+		if err != nil || strings.TrimSuffix(exe, " (deleted)") != sshdProgram || !rootProcess(dir) {
+			continue
+		}
+		fds, err := os.ReadDir(filepath.Join(dir, "fd"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return nil, ErrUnavailable
+		}
+		for _, fd := range fds {
+			target, err := os.Readlink(filepath.Join(dir, "fd", fd.Name()))
+			if inode, ok := strings.CutPrefix(target, "socket:["); err == nil && ok && strings.HasSuffix(inode, "]") {
+				inodes[strings.TrimSuffix(inode, "]")] = true
+			}
+		}
+	}
+	ports := []int{}
+	for _, name := range []string{"tcp", "tcp6"} {
+		f, err := os.Open(filepath.Join(proc, "net", name))
+		if name == "tcp6" && errors.Is(err, os.ErrNotExist) {
+			continue // IPv6 is off in this kernel
+		} else if err != nil {
+			return nil, ErrUnavailable
+		}
+		scan := bufio.NewScanner(f)
+		scan.Buffer(make([]byte, 4096), 4096)
+		header := true
+		for scan.Scan() {
+			fields := strings.Fields(scan.Text())
+			if header {
+				header = false
+				continue
+			}
+			if len(fields) < 10 {
+				f.Close()
+				return nil, ErrUnavailable
+			}
+			// "0A" is LISTEN; the local address is "HEX:PORT".
+			if fields[3] != "0A" || !inodes[fields[9]] {
+				continue
+			}
+			_, hex, _ := strings.Cut(fields[1], ":")
+			p, err := strconv.ParseUint(hex, 16, 16)
+			if err != nil || p == 0 {
+				f.Close()
+				return nil, ErrUnavailable
+			}
+			if !slices.Contains(ports, int(p)) {
+				ports = append(ports, int(p))
+			}
+		}
+		err = scan.Err()
+		f.Close()
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+	}
+	slices.Sort(ports)
+	return ports, nil
+}
+
+// rootProcess says whether the process's real and effective user are root.
+func rootProcess(dir string) bool {
+	status, err := os.ReadFile(filepath.Join(dir, "status"))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(status), "\n") {
+		if rest, ok := strings.CutPrefix(line, "Uid:"); ok {
+			ids := strings.Fields(rest)
+			return len(ids) >= 2 && ids[0] == "0" && ids[1] == "0"
+		}
+	}
+	return false
 }
 
 // readRootFile reads a file only root can change, in folders only root can

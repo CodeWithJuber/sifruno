@@ -362,9 +362,14 @@ func validWordPressCopy(in WordPressCopyInput, id string) bool {
 		validDatabaseName(in.DBName) && wpDBNamePattern.MatchString(in.DBUser) && len(in.DBUser) <= 47
 }
 
-// ownsCopyDatabase: the database and its user are the copy's account's.
-func ownsCopyDatabase(in WordPressCopyInput, username string) bool {
-	return strings.HasPrefix(in.DBName, username+"_") && len(in.DBName) > len(username)+1 && strings.HasPrefix(in.DBUser, username+"_") && len(in.DBUser) > len(username)+1
+// ownsCopyDatabase: the database and its user are the copy's account's, as
+// accountDatabases decides for the source's: they carry its username, and not
+// that of another account whose username begins with it and "_". names are
+// the usernames of every account.
+func ownsCopyDatabase(in WordPressCopyInput, username string, names []string) bool {
+	_, db := accountDatabases([]string{in.DBName}, username, names)
+	_, user := accountDatabases([]string{in.DBUser}, username, names)
+	return db && user
 }
 
 // wordPressCopyNeed is what the disk must have free at most: the files, and the

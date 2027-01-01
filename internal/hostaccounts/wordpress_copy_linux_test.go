@@ -371,6 +371,44 @@ func TestCopyWordPressNeedsAnEmptyWebsite(t *testing.T) {
 	if _, err := b.s.copyWordPress(ctx, b.to.ID, in, "test operator"); !errors.Is(err, ErrConflict) || len(b.s.installing) != 0 {
 		t.Errorf("a source that changed: %v", err)
 	}
+	// testacct_x_wp carries testacct's username, and is testacct_x's.
+	createFixtureNamed(t, b.s, "testacct_x", "x.fixture.test")
+	for name, change := range map[string]func(*WordPressCopyInput){
+		"into a neighbour's database":    func(in *WordPressCopyInput) { in.DBName = "testacct_x_wp" },
+		"as a neighbour's database user": func(in *WordPressCopyInput) { in.DBUser = "testacct_x_wp" },
+	} {
+		in := b.input()
+		change(&in)
+		if _, err := b.s.copyWordPress(ctx, b.to.ID, in, "test operator"); !errors.Is(err, ErrInvalid) || len(b.s.installing) != 0 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestOwnsCopyDatabase(t *testing.T) {
+	names := []string{"bob", "bob_x", "ann"}
+	for _, tc := range []struct {
+		db, user string
+		owns     bool
+	}{
+		{"bob_wp", "bob_wp", true},
+		{"bob_x_data", "bob_wp", false},
+		{"bob_wp", "bob_x_data", false},
+		{"ann_wp", "bob_wp", false},
+		{"bob_", "bob_wp", false},
+		{"bobwp", "bob_wp", false},
+	} {
+		if got := ownsCopyDatabase(WordPressCopyInput{DBName: tc.db, DBUser: tc.user}, "bob", names); got != tc.owns {
+			t.Errorf("bob owns %s and %s: %v, want %v", tc.db, tc.user, got, tc.owns)
+		}
+	}
+	// Whose it is cannot be told while bob is there, as for a source's.
+	if ownsCopyDatabase(WordPressCopyInput{DBName: "bob_x_data", DBUser: "bob_x_data"}, "bob_x", names) {
+		t.Error("bob_x owns a name that bob's could be")
+	}
+	if !ownsCopyDatabase(WordPressCopyInput{DBName: "bob_x_data", DBUser: "bob_x_data"}, "bob_x", []string{"bob_x", "ann"}) {
+		t.Error("bob_x does not own its own database")
+	}
 }
 
 // A copy that stops leaves nothing of root's, holds neither website, and says

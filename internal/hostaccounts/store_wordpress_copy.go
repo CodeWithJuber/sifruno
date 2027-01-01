@@ -177,7 +177,7 @@ func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyIn
 		}
 	}
 	defer release()
-	to, err := s.beginSiteRun(ctx, id, in.ExpectedRevision, actor, func(r record) bool { return ownsCopyDatabase(in, r.Account.Username) })
+	to, err := s.beginSiteRun(ctx, id, in.ExpectedRevision, actor, func(r record) bool { return ownsCopyDatabase(in, r.Account.Username, names) })
 	if err != nil {
 		return WordPressCopyResult{}, err
 	}

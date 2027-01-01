@@ -1716,8 +1716,10 @@ request and ends when the caller goes away; the panel then removes the account.
 - The source is an account ID, never a path. The database is the one its
   `wp-config.php` and its running WordPress both name, and only when it is one
   of that account's own on this server. The target's database and user must
-  carry the target's username; its public_html and database must be empty, so a
-  copy never writes over anything.
+  carry the target's username by the same rule (`accountDatabases`): a name
+  that also carries another account's username and `_`, such as `bob_x_data`
+  for `bob` while `bob_x` is there, is refused. Its public_html and database
+  must be empty, so a copy never writes over anything.
 - Both accounts are busy (as for an install); the source only until it has been
   read. Its record, files and database do not change.
 - Every step runs as one of the two users. WP-CLI, which loads the website's

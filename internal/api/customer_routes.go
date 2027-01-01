@@ -178,15 +178,25 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/sites/{account_id}/protection":       ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/protection":      ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/dns-check":        ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/php":             adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/disk":            adminOnly,
-	"POST /api/v1/websites/sites/{account_id}/plan":            adminOnly,
-	"GET /api/v1/websites/dns-zones":                           adminOnly,     // every website's
-	"GET /api/v1/websites/plans":                               resellerMakes, // its own plans
-	"POST /api/v1/websites/plans":                              adminOnly,
-	"POST /api/v1/websites/plans/{id}":                         adminOnly,
-	"POST /api/v1/websites/plans/{id}/delete":                  adminOnly,
-	"GET /api/v1/websites/sites/{account_id}/php-settings":     ownWebsite,
+	// The web application firewall (firewall.go): a customer turns it off
+	// for its own website, leaves rules out and sees what it matched there.
+	// The server's setting and every website's matched requests are the
+	// admin's.
+	"GET /api/v1/websites/sites/{account_id}/firewall":        ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/firewall":       ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/firewall/events": ownWebsite,
+	"GET /api/v1/websites/firewall":                           adminOnly,
+	"POST /api/v1/websites/firewall":                          adminOnly,
+	"GET /api/v1/websites/firewall/events":                    adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/php":            adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/disk":           adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/plan":           adminOnly,
+	"GET /api/v1/websites/dns-zones":                          adminOnly,     // every website's
+	"GET /api/v1/websites/plans":                              resellerMakes, // its own plans
+	"POST /api/v1/websites/plans":                             adminOnly,
+	"POST /api/v1/websites/plans/{id}":                        adminOnly,
+	"POST /api/v1/websites/plans/{id}/delete":                 adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/php-settings":    ownWebsite,
 	// A customer changes only the PHP settings an admin allows, up to the
 	// admin's limit for each (php_limits.go); until then none.
 	"POST /api/v1/websites/sites/{account_id}/php-settings":                    ownWebsite,

@@ -4,7 +4,7 @@
 // about them to an admin and to the website's customer. It prints no key,
 // link, password, code or token.
 //   node website-use.qa.mjs <origin> <key-file> <out-dir> <make:DOMAIN> [chrome-executable] [https-origin] <guest>
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -317,8 +317,11 @@ try {
     await a.page.waitForFunction((e) => e.getAttribute("aria-disabled") !== "true", await again.elementHandle(), { timeout: 30_000 });
     check("still no answer: the page says so and offers it again", await problem.isVisible() && await again.isEnabled() && reads === 1, `${reads} reads`);
     reads = 0;
+    // The way into a slow VM can take as long as the page waits, so the server
+    // is told to go on first and the press comes while it is still silent.
+    const resumed = new Promise((done) => execFile(guest, ["broker", "resume"], done));
     await again.click();
-    await sleep(1000);
+    await resumed;
   } finally {
     inGuest("broker", "resume");
   }

@@ -15,6 +15,10 @@ readonly UN_WEBMAIL="$UN_LIB/webmail"
 readonly UN_OPTIONS=/etc/sifruno/install-options
 readonly UN_CERTS=/etc/sifruno/tls UN_MAIL_CERT=/etc/stalwart/tls/mail.pem
 readonly UN_CGROUPS=/sys/fs/cgroup
+# The web application firewall's rules and log (install.sh --waf). The
+# ModSecurity module is a package of its own and stays.
+readonly UN_WAF=/etc/sifruno/waf UN_WAF_LOG=/var/log/sifruno-waf UN_WAF_ROTATE=/etc/logrotate.d/sifruno-waf
+readonly UN_LSWS_CONF=/usr/local/lsws/conf
 readonly UN_DOCS=https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md
 # Units of their own for work the panel helper started: an update, the copy
 # of a mailbox's mail, an app's download, a step inside a website, and a
@@ -122,6 +126,14 @@ un_apps() { # the apps in containers, one unit a line
   /usr/bin/systemctl list-units --plain --no-legend --state=active 'sifruno-app-[0-9]*.service' | /usr/bin/awk '{print $1}'
 }
 
+# un_waf prints how the firewall's files are: none, goes (no website's
+# config reads them), or on (the web server's config reads them, so they
+# stay, and the firewall goes on protecting the websites).
+un_waf() {
+  if [[ ! -d $UN_WAF ]]; then echo none; return; fi
+  if /usr/bin/grep -rqsF -- "$UN_WAF/" "$UN_LSWS_CONF"; then echo on; else echo goes; fi
+}
+
 un_plan() {
   local first apps
   first="$(un_first_certificate)"
@@ -130,6 +142,7 @@ un_plan() {
   echo "  $UN_PANEL and $UN_BROKER"
   echo "  the programs in $UN_BIN and the panel's pages in $UN_UI"
   echo "  the short-lived database users of open phpMyAdmin windows"
+  if [[ $(un_waf) == goes ]]; then echo "  the web application firewall's rules in $UN_WAF, its log in $UN_WAF_LOG and $UN_WAF_ROTATE (the ModSecurity module stays)"; fi
   echo "Goes on without the panel:"
   echo "  websites with their files, databases, cron jobs and SFTP sign-ins"
   if un_active stalwart.service; then
@@ -138,6 +151,7 @@ un_plan() {
   fi
   if un_active pdns.service; then echo "  the DNS zones (PowerDNS)"; fi
   if [[ -n $apps ]]; then echo "  apps in containers: ${apps//$'\n'/, }"; fi
+  if [[ $(un_waf) == on ]]; then echo "  the web application firewall, with its rules in $UN_WAF and its log in $UN_WAF_LOG: the web server's config reads them. Turn it off on the Security page first to have them removed"; fi
   echo "Stops:"
   echo "  backups, alerts, automatic updates from Git and copying old mail"
   if [[ -n $first ]]; then
@@ -218,6 +232,7 @@ un_remove() {
   done
   /usr/bin/systemctl daemon-reload
   un_phpmyadmin
+  if [[ $(un_waf) == goes ]]; then /usr/bin/rm -rf -- "$UN_WAF" "$UN_WAF_LOG" "$UN_WAF_ROTATE"; fi
   /usr/bin/rm -rf -- "$UN_UI"
   # Last, because this command is in it.
   /usr/bin/rm -rf -- "$UN_BIN"

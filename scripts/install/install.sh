@@ -71,6 +71,25 @@ readonly PACKAGES=(openlitespeed
 # --containers: rootless Podman for a website's app in a container, and
 # util-linux's nsenter and unshare, which the broker's units use with it.
 readonly CONTAINER_PACKAGES=(podman util-linux-core)
+# --waf: the web application firewall. OpenLiteSpeed's ModSecurity module
+# (libmodsecurity 3) from the LiteSpeed repository, and the OWASP Core Rule
+# Set with its WordPress exclusion plugin, each download checked against the
+# sha256 pinned here. To move to a new version:
+#   curl -fsSLO https://github.com/coreruleset/coreruleset/releases/download/v4.32.0/coreruleset-4.32.0-minimal.tar.gz
+#   curl -fsSL -o wordpress-rule-exclusions-plugin-1.2.0.tar.gz \
+#     https://github.com/coreruleset/wordpress-rule-exclusions-plugin/archive/refs/tags/v1.2.0.tar.gz
+#   sha256sum coreruleset-4.32.0-minimal.tar.gz wordpress-rule-exclusions-plugin-1.2.0.tar.gz
+# The plugin publishes no release file of its own, so its tag's archive is
+# pinned. waf/sifruno-waf.conf names both folders, with their versions.
+readonly WAF_PACKAGE=ols-modsecurity
+readonly WAF_MODULE=/usr/local/lsws/modules/mod_security.so
+readonly WAF_DIR=/etc/sifruno/waf
+readonly WAF_LOG_DIR=/var/log/sifruno-waf
+readonly WAF_LOGROTATE=/etc/logrotate.d/sifruno-waf
+readonly WAF_CRS_VERSION=4.32.0
+readonly WAF_CRS_SHA256=becbc0aee4c02ef34916127292805b6cc0fcb3f6335dbf1cfa82dbf8e0576f9c
+readonly WAF_WP_VERSION=1.2.0
+readonly WAF_WP_SHA256=8a1fc80dcf6030b13f856dcaa72dcac898b4375fe5a41689ed96d6e895929439
 # The broker runs this file only while its bytes match the sha512 pinned in
 # internal/hostaccounts/wordpress_linux.go (WP-CLI 3.0.1's published one).
 readonly WPCLI_VERSION=3.0.1
@@ -251,6 +270,7 @@ PDNS_BACKUP=""
 PDNS_CHANGE=unchanged
 PDNS_RESTART=no
 CONTAINERS=no
+WAF=no
 EMAIL=no
 MAIL_HOST=""
 STALWART_CHANGE=unchanged
@@ -263,7 +283,7 @@ FIREWALL_CHANGE=unchanged
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME [--dns-second ADDR]]] [--email --mail-host NAME] [--containers] [--no-start] [--no-firewall] [--dry-run]
+usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME [--dns-second ADDR]]] [--email --mail-host NAME] [--containers] [--waf] [--no-start] [--no-firewall] [--dry-run]
   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
                       host name or IP (several: comma-separated), and
                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
@@ -309,6 +329,11 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
                       from AlmaLinux's own repository. It runs as the
                       website's user, never as root, and nothing of it runs
                       until an app is set up on a website's page.
+  --waf               also install the web application firewall:
+                      OpenLiteSpeed's ModSecurity module and the OWASP Core
+                      Rule Set (paranoia level 1) with its WordPress
+                      exclusions. It stays off until an admin turns it on
+                      on the panel's Security page, in Detect only or Block.
   --no-start          install everything, but do not enable or start the two
                       Sifruno units.
   --no-firewall       leave firewalld as it is. Without it, when firewalld
@@ -389,6 +414,7 @@ parse_args() {
         shift 2
         ;;
       --containers) CONTAINERS=yes; shift ;;
+      --waf) WAF=yes; shift ;;
       --email) EMAIL=yes; shift ;;
       --mail-host)
         [ $# -ge 2 ] || { usage >&2; exit 2; }
@@ -915,6 +941,7 @@ preflight() {
   fi
   preflight_dns
   preflight_containers
+  preflight_waf
   preflight_email
   preflight_firewall
   preflight_panel_host
@@ -971,6 +998,17 @@ preflight_containers() {
     return 0
   fi
   echo "apps in containers: on, with Podman"
+}
+
+# preflight_waf says what --waf adds. Nothing of it needs a check before
+# the install: the module comes from the LiteSpeed repository the
+# installer adds, and the rule set is checked against its pin.
+preflight_waf() {
+  if [ "$WAF" = no ]; then
+    echo "web application firewall: not installed (it needs --waf)"
+    return 0
+  fi
+  echo "web application firewall: installed, off until an admin turns it on in Security"
 }
 
 # preflight_dns refuses a server where another program already listens on
@@ -1246,7 +1284,7 @@ verify_release() {
     "Every file the installer copies must be a verified one." \
     "Unpack the release tarball into an empty folder and run its install.sh."
   for name in "${PROGRAMS[@]/#/bin/}" ui/index.html phpmyadmin/config.inc.php phpmyadmin/sifruno-signon.php \
-    email/stalwart-setup.py email/stalwart-backups "${WEBMAIL_OWN_FILES[@]/#/webmail/}"; do
+    email/stalwart-setup.py email/stalwart-backups "${WEBMAIL_OWN_FILES[@]/#/webmail/}" waf/sifruno-waf.conf; do
     [ -f "$HERE/$name" ] || die "The release has no $name." \
       "The release is incomplete." \
       "Build it again with scripts/install/build-release.sh."
@@ -1389,6 +1427,7 @@ step_packages() {
   local package missing=() wanted=("${PACKAGES[@]}")
   [ "$DNS" = no ] || wanted+=("${PDNS_PACKAGES[@]}")
   [ "$CONTAINERS" = no ] || wanted+=("${CONTAINER_PACKAGES[@]}")
+  [ "$WAF" = no ] || wanted+=("$WAF_PACKAGE")
   for package in "${wanted[@]}"; do
     rpm -q "$package" >/dev/null 2>&1 || missing+=("$package")
   done
@@ -1402,6 +1441,7 @@ step_packages() {
   rpm -q openlitespeed lsphp83 mariadb-server httpd | sed 's/^/installed: /'
   [ "$DNS" = no ] || rpm -q "${PDNS_PACKAGES[@]}" | sed 's/^/installed: /'
   [ "$CONTAINERS" = no ] || rpm -q podman | sed 's/^/installed: /'
+  [ "$WAF" = no ] || rpm -q "$WAF_PACKAGE" | sed 's/^/installed: /'
 }
 
 step_host_folders() {
@@ -1951,6 +1991,89 @@ step_restic() {
   install -o root -g root -m 0755 "$work/restic" "$target"
   rm -rf -- "$work"
   changed "restic ${RESTIC_VERSION} installed at $target"
+}
+
+# ------------------------------------------------- web application firewall
+
+# waf_unpack URL SHA256 TOP WORK: downloads URL into WORK, checks it against
+# SHA256, and unpacks it in WORK/tree, where it must make the one folder TOP
+# of plain files and folders. Nothing is written outside WORK.
+waf_unpack() {
+  local url="$1" sum="$2" top="$3" work="$4" odd
+  curl -fsSL -o "$work/download.tar.gz" "$url" || die "The download of $top failed: $url" \
+    "The firewall's rules come from the OWASP Core Rule Set's releases on github.com." \
+    "Check the server's connection to github.com and run this again, or leave out --waf."
+  if [ "$(sha256sum "$work/download.tar.gz" | cut -d' ' -f1)" != "$sum" ]; then
+    die "The download of $top does not match its pinned sha256." \
+      "The firewall loads only the exact rules this release was built and tested with." \
+      "Check the server's connection to github.com and run this again; if it fails the same way, report it with the installer's output."
+  fi
+  mkdir -- "$work/tree"
+  tar -xzf "$work/download.tar.gz" -C "$work/tree" --no-same-owner --no-same-permissions
+  odd="$(find "$work/tree" -mindepth 1 ! -type f ! -type d -print -quit)"
+  if [ -n "$odd" ] || [ "$(ls -A -- "$work/tree")" != "$top" ]; then
+    die "The download of $top does not hold the folder the installer expects." \
+      "It matched its sha256, so the pin and the folder's name here disagree." \
+      "Report it with the installer's output; leave out --waf until then."
+  fi
+  find "$work/tree" -type d -exec chmod 0755 {} + && find "$work/tree" -type f -exec chmod 0644 {} +
+}
+
+# step_waf puts the rule set and its WordPress exclusions in WAF_DIR, each
+# in a folder named with its version, and the base file that reads them;
+# root's and read-only for the web server. The ModSecurity module came with
+# the packages. The firewall stays off until an admin turns it on: the
+# broker (--waf) writes the web server's module block then.
+step_waf() {
+  local crs="coreruleset-$WAF_CRS_VERSION" wp="wordpress-rule-exclusions-plugin-$WAF_WP_VERSION" work rotate
+  [ -f "$WAF_MODULE" ] || die "OpenLiteSpeed's ModSecurity module is not at $WAF_MODULE." \
+    "The package $WAF_PACKAGE puts it there, and the firewall needs it." \
+    "Run dnf install $WAF_PACKAGE and look at what it says, then run this again; or leave out --waf."
+  ensure_dir root root 0755 "$WAF_DIR"
+  if [ ! -f "$WAF_DIR/$crs/crs-setup.conf" ]; then
+    work="$(mktemp -d)"
+    waf_unpack "https://github.com/coreruleset/coreruleset/releases/download/v${WAF_CRS_VERSION}/coreruleset-${WAF_CRS_VERSION}-minimal.tar.gz" "$WAF_CRS_SHA256" "$crs" "$work"
+    # The rule set's settings, as it ships them: paranoia level 1,
+    # anomaly scoring.
+    cp -- "$work/tree/$crs/crs-setup.conf.example" "$work/tree/$crs/crs-setup.conf"
+    rm -rf -- "${WAF_DIR:?}/$crs"
+    mv -- "$work/tree/$crs" "$WAF_DIR/$crs"
+    rm -rf -- "$work"
+    changed "OWASP Core Rule Set $WAF_CRS_VERSION installed in $WAF_DIR/$crs"
+  fi
+  if [ ! -f "$WAF_DIR/$wp/plugins/wordpress-rule-exclusions-before.conf" ]; then
+    work="$(mktemp -d)"
+    waf_unpack "https://github.com/coreruleset/wordpress-rule-exclusions-plugin/archive/refs/tags/v${WAF_WP_VERSION}.tar.gz" "$WAF_WP_SHA256" "$wp" "$work"
+    rm -rf -- "${WAF_DIR:?}/$wp"
+    mv -- "$work/tree/$wp" "$WAF_DIR/$wp"
+    rm -rf -- "$work"
+    changed "the rule set's WordPress exclusions $WAF_WP_VERSION installed in $WAF_DIR/$wp"
+  fi
+  if put_file root root 0644 "$HERE/waf/sifruno-waf.conf" "$WAF_DIR/sifruno-waf.conf"; then
+    changed "the firewall's base file $WAF_DIR/sifruno-waf.conf written"
+  fi
+  # Only root enters the log's folder: the web server opens the log before
+  # it drops to its worker user, and the panel reads it through the broker.
+  ensure_dir root root 0700 "$WAF_LOG_DIR"
+  rotate="$(mktemp)"
+  cat > "$rotate" <<ROTATE
+# Written by the Sifruno installer (install.sh --waf); a new run rewrites it.
+# The web server keeps the log open, so it is copied and emptied in place.
+$WAF_LOG_DIR/audit.log {
+    weekly
+    rotate 4
+    maxsize 100M
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}
+ROTATE
+  if put_file root root 0644 "$rotate" "$WAF_LOGROTATE"; then changed "$WAF_LOGROTATE written"; fi
+  rm -f -- "$rotate"
+  relabel -R "$WAF_DIR" "$WAF_LOG_DIR"
+  echo "web application firewall: rules in $WAF_DIR, off until an admin turns it on in Security"
 }
 
 # ---------------------------------------------------------------- phpMyAdmin
@@ -4046,6 +4169,7 @@ broker_unit() { # broker_unit CONTROLLER_UID WEB_USER
     panel="$panel --dns-second $DNS_SECOND --dns-second-name $DNS_NS2"
   fi
   [ "$CONTAINERS" = no ] || panel="$panel --containers"
+  [ "$WAF" = no ] || panel="$panel --waf"
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
 [Unit]
@@ -4182,6 +4306,7 @@ install_options_text() {
   [ -z "$DNS_NS1" ] || printf 'dns_ns1=%s\ndns_ns2=%s\n' "$DNS_NS1" "$DNS_NS2"
   [ -z "$DNS_SECOND" ] || printf 'dns_second=%s\n' "$DNS_SECOND"
   [ "$CONTAINERS" = no ] || echo "containers=yes"
+  [ "$WAF" = no ] || echo "waf=yes"
   [ "$EMAIL" = no ] || printf 'email=yes\nmail_host=%s\n' "$MAIL_HOST"
 }
 
@@ -4635,6 +4760,21 @@ print_containers_rollback() {
 TEXT
 }
 
+print_waf_rollback() {
+  if [ "$WAF" = no ]; then
+    echo " 14. Web application firewall: not installed (it needs --waf)."
+    return 0
+  fi
+  cat <<TEXT
+ 14. Web application firewall: turn it off on the panel's Security page
+     first, so that no website's config reads its rules. Then run the
+     installer again without --waf, and remove its rules, its log and the
+     module if nothing else uses it:
+       rm -rf $WAF_DIR $WAF_LOG_DIR $WAF_LOGROTATE
+       dnf remove $WAF_PACKAGE
+TEXT
+}
+
 print_rollback() {
   if [ -n "$KEPT_RELEASE" ]; then
     echo "Previous release: $KEPT_RELEASE"
@@ -4708,6 +4848,7 @@ TEXT
   print_email_rollback
   print_webmail_rollback
   print_containers_rollback
+  print_waf_rollback
   cat <<TEXT
   Packages, the $PANEL_USER and $PMA_USER users (with --email also $STALWART_USER
   and $WEBMAIL_USER), websites and databases stay. Remove them by hand if you
@@ -4805,7 +4946,7 @@ main() {
   fi
   keep_previous_release
   step "Add the LiteSpeed, EPEL, CRB and Remi repositories$([ "$DNS" = no ] || printf ', and PowerDNS 5.1 (--dns)')" step_repositories
-  step "Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, cronie and Apache (for the Compat tier; left off)$([ "$DNS" = no ] || printf ', and PowerDNS with its LMDB backend')$([ "$CONTAINERS" = no ] || printf ', and Podman (--containers)')" step_packages
+  step "Install OpenLiteSpeed, LSPHP 8.3, MariaDB 10.11, cronie and Apache (for the Compat tier; left off)$([ "$DNS" = no ] || printf ', and PowerDNS with its LMDB backend')$([ "$CONTAINERS" = no ] || printf ', and Podman (--containers)')$([ "$WAF" = no ] || printf ", and OpenLiteSpeed's ModSecurity module (--waf)")" step_packages
   step "Label $HOMES, create the system user $PANEL_USER and Sifruno's folders in /etc and /var/lib" step_host_folders
   step "Set passwd, group and shadow in $NSSWITCH to files (backup, check, automatic rollback)" step_nsswitch
   step "Write the sshd policy $SSHD_DROPIN (backup, sshd -t, automatic rollback, reload)" step_sshd
@@ -4846,6 +4987,11 @@ main() {
     step "Install webmail for $MAIL_HOST: Roundcube $WEBMAIL_VERSION in $WEBMAIL_DIR (pinned sha256), its user $WEBMAIL_USER, its databases in $WEBMAIL_STATE, its OpenLiteSpeed vhost (backup, config test) and the daily $WEBMAIL_CLEAN_UNIT.timer" step_webmail
   elif [ "$EMAIL" = yes ] && [ "$DRY_RUN" = yes ]; then
     echo "   -- no webmail: $MAIL_HOST is also the panel's name"
+  fi
+  if [ "$WAF" = yes ]; then
+    step "Install the web application firewall's rules in $WAF_DIR: the OWASP Core Rule Set $WAF_CRS_VERSION and its WordPress exclusions $WAF_WP_VERSION (pinned sha256), Sifruno's base file, the log folder $WAF_LOG_DIR and $WAF_LOGROTATE. It stays off until an admin turns it on in Security" step_waf
+  elif [ "$DRY_RUN" = yes ]; then
+    echo "   -- no web application firewall (it needs --waf)"
   fi
   step "Create the LSCache stores folder $CACHE_DIR and remove unused stores earlier releases left in $LSWS/cachedata (as OpenLiteSpeed's user)" step_lscache
   step "Install the programs in $BIN_DIR and the panel UI in $UI_DIR" step_programs

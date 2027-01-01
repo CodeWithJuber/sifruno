@@ -25,7 +25,7 @@ function fixture(t) {
   };
   const tool = (name, body) => write(`/${name}`, `#!/bin/bash\n${body}\n`, 0o755);
   const scratch = source
-    .replaceAll(/\/(var\/lib|usr\/local\/lib)\/sif|\/etc\/(systemd\/system|sifruno|stalwart)|\/sys\/fs\/cgroup/g, path => root + path)
+    .replaceAll(/\/(var\/lib|usr\/local\/lib)\/sif|\/etc\/(systemd\/system|sifruno|stalwart|logrotate\.d)|\/sys\/fs\/cgroup|\/var\/log\/sifruno-waf|\/usr\/local\/lsws/g, path => root + path)
     .replaceAll(/\/usr\/bin\/(systemctl|mysql|openssl|sleep)\b/g, (_, name) => `${root}/${name}`)
     .replaceAll("$EUID", "0").replaceAll("0:0:700", `${process.getuid()}:${process.getgid()}:700`);
   write(`${bin}/sifruno-uninstall`, scratch, 0o755);
@@ -87,6 +87,31 @@ linux("--yes removes the services and programs, and keeps every record", t => {
   assert.match(calls(), /^stop sifruno\.service$.*^disable --now sifruno\.service$.*^disable --now sifruno-broker\.service$.*^daemon-reload$/ms);
   assert.match(readFileSync(`${root}/sql`, "utf8"), /^DROP USER 'SifrunoPMA_0'@'localhost';$/m);
   assert.match(text, /is off this server/);
+});
+
+linux("the firewall's rules and log go when no website's config reads them, and the module stays", t => {
+  const files = ["/etc/sifruno/waf/sifruno-waf.conf", "/var/log/sifruno-waf/audit.log", "/etc/logrotate.d/sifruno-waf"];
+  const module = "/usr/local/lsws/modules/mod_security.so";
+  const server = (on) => {
+    const it = fixture(t);
+    for (const file of files) it.write(file, "waf");
+    it.write(module, "module");
+    it.write("/usr/local/lsws/conf/sifruno.conf", on ? `module mod_security {\nmodsecurity_rules_file ${it.root}/etc/sifruno/waf/sifruno-waf.conf\n}\n` : "# no firewall\n");
+    return it;
+  };
+  // On: the web server's config reads its rules, so they stay and it goes on.
+  const on = server(true);
+  assert.match(on.run(), /Goes on without the panel:[\s\S]*web application firewall, with its rules[\s\S]*Turn it off on the Security page/);
+  on.run(["--yes"]);
+  for (const file of [...files, module]) assert.ok(existsSync(on.root + file), file);
+  // Off: the rules, the log and its rotation go; the module stays.
+  const off = server(false);
+  assert.match(off.run(), /^Goes:[\s\S]*web application firewall's rules[\s\S]*the ModSecurity module stays[\s\S]*^Goes on without/m);
+  off.run(["--yes"]);
+  for (const file of files) assert.ok(!existsSync(off.root + file), file);
+  assert.ok(!existsSync(`${off.root}/etc/sifruno/waf`) && existsSync(off.root + module) && existsSync(off.root + kept[0]));
+  // A server without it hears nothing of it.
+  assert.doesNotMatch(fixture(t).run(), /web application firewall/);
 });
 
 linux("it gives the last installation's options, and no text that could be a command", t => {

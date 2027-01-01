@@ -133,6 +133,17 @@
   a plan on the Plans page leads to its websites there, where several can be changed
   at once or downloaded as a list.
 - **A reading guide for a person who reviews the code** (`docs/review-guide.md`).
+- **A website's own certificate.** On a website's **Domains and SSL** page, its
+  admin or customer pastes or chooses a certificate bought elsewhere and its
+  private key, and the page then shows what it names, who issued it and when it
+  ends. The panel checks the chain, the names and the key first and says in plain
+  words what is wrong; the key goes to the web server only, and the panel keeps
+  only the certificate's fingerprint. Let's Encrypt is not asked for that website
+  while it is in use, even when it ends soon: the Certificates page and the alert
+  say it is yours to renew. A domain added later that it does not name is said to
+  be not in your certificate. **Go back to a free certificate** asks Let's Encrypt
+  for one, and the own certificate stays until it comes. Wildcard certificates are
+  not taken yet. cPanel has this under SSL/TLS.
 
 ### Fixed
 

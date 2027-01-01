@@ -52,7 +52,7 @@ const (
 	putLiveNoneYet    = "Backups are not set up on this server, so the copy was not put live: without a backup there is no way back. Ask whoever runs this server to set them up."
 	putLiveBusy       = "This website already has a backup, restore or other job running, so the copy was not put live. Wait for it to finish, then try again."
 	putLiveCopyBusy   = "The test copy has a backup, restore or other job running, so it was not put live. Wait for it to finish, then try again."
-	putLiveClosed     = "This website is still closed after a test copy that could not be put live. Restore one of its backups with the files first, on its Backups page. Then try again."
+	putLiveClosed     = "This website could not be put back after an earlier test copy, and may still be closed to visitors. Restore one of its backups with the files first, on its Backups page. Then try again."
 	putLiveOld        = "The Panel helper cannot put a test copy live, so nothing was started. It is older than the panel: run the installer again."
 	putLiveNotSaved   = "The panel could not save what it was about to do, so nothing was started. The server's disk may be full. Make room on it, then try again."
 	putLiveNotStarted = "The panel could not read whether backups are set up, so nothing was started. Try again in a minute."
@@ -97,7 +97,7 @@ func registerWebsitePutLive(a huma.API, o Options) {
 			return &websitePutLiveOutput{Body: WebsitePutLive{Configured: err != nil || status.Configured, Running: liveJobFor(live.Running, may), Last: liveResultFor(live.Last, may)}}, nil
 		})
 	huma.Register(a, huma.Operation{OperationID: "put-website-copy-live", Method: http.MethodPost, Path: path, DefaultStatus: http.StatusAccepted, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
-		Summary: "Put a test copy live", Description: "Starts the job that fills the live website in the address from its test copy. The live website is backed up first, and nothing starts without backup storage. It answers 503 while it is filled, and keeps its domain, certificates, database name and password, keys, protected folders, blocked addresses, PHP version, mail and DNS. When a step fails, or the panel restarts, the job puts the website back from that backup. Not for a suspended website, and not for an API token. Read how it goes with GET on the same address."},
+		Summary: "Put a test copy live", Description: "Starts the job that fills the live website in the address from its test copy. The live website is backed up first, and nothing starts without backup storage. It answers 503 while it is filled, and keeps its domain, certificates, database name and password, keys, protected folders, blocked addresses, PHP version, mail and DNS. When a step fails, or the panel restarts meanwhile, the job puts the website back: its files from that backup, its database as it was when it was closed. Not for a suspended website, and not for an API token. Read how it goes with GET on the same address."},
 		func(ctx context.Context, in *websitePutLiveInput) (*websitePutLiveStartedOutput, error) {
 			b := in.Body
 			// The table (customer_routes.go) says it of the live website. A

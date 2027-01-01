@@ -14,8 +14,9 @@ import (
 // website it was made of is filled from it. The job looks first whether that
 // can work, backs the live website up, fills it, and asks for its home page.
 // Whatever stops it after the backup, also a panel that restarts in the middle,
-// the job itself puts the website back from that backup. Both websites are busy
-// until it ends, so no other job here runs on either.
+// the job itself puts the website back. A copy that the account broker had put
+// live by then stays. Both websites are busy until the job ends, so no other job
+// here runs on either.
 
 // The parts of a job that puts a copy live.
 const (
@@ -30,7 +31,7 @@ const (
 	LivePut       = "live"      // the copy is live
 	LiveUnchanged = "unchanged" // nothing was changed
 	LiveRestored  = "restored"  // it was changed, and is as it was again
-	LiveClosed    = "closed"    // it answers visitors 503, and could not be put back
+	LiveClosed    = "closed"    // it could not be put back, and answers visitors 503 or may do so
 )
 
 // LiveCopy is the test copy and what of it goes live.
@@ -42,7 +43,7 @@ type LiveCopy struct {
 
 // LiveJob is a job that puts a copy live, while it runs.
 type LiveJob struct {
-	Phase      string    `json:"phase" enum:"checking,backup,filling,restoring" doc:"checking: both websites are looked at. backup: the live website is backed up; nothing has changed. filling: it is filled from the copy and answers 503. restoring: that stopped, and it is put back from the backup."`
+	Phase      string    `json:"phase" enum:"checking,backup,filling,restoring" doc:"checking: both websites are looked at. backup: the live website is backed up; nothing has changed. filling: once no other backup or restore runs on the server, it is filled from the copy, and answers 503 from then on. restoring: that stopped, and it is put back."`
 	StartedAt  time.Time `json:"started_at"`
 	Actor      string    `json:"-"`
 	Copy       string    `json:"copy_account_id" doc:"The test copy's hosting account. Empty, as copy_domain is, when the reader may not see it."`
@@ -54,7 +55,7 @@ type LiveJob struct {
 // LiveResult is the last job that put, or was to put, a copy live.
 type LiveResult struct {
 	Status     string    `json:"status" enum:"succeeded,failed"`
-	Website    string    `json:"website" enum:"live,unchanged,restored,closed" doc:"How the live website is now. live: the copy is live. unchanged: nothing was changed. restored: it was put back from the backup. closed: it could not be put back, and answers visitors 503 until a backup is restored."`
+	Website    string    `json:"website" enum:"live,unchanged,restored,closed" doc:"How the live website is now. live: the copy is live; with status failed something is wrong with it, and message says what. unchanged: nothing was changed. restored: it was put back. closed: it could not be put back, and answers visitors 503, or may do so, until a backup is restored."`
 	StartedAt  time.Time `json:"started_at"`
 	FinishedAt time.Time `json:"finished_at"`
 	Copy       string    `json:"copy_account_id" doc:"The test copy's hosting account. Empty, as copy_domain is, when the reader may not see it."`
@@ -94,6 +95,10 @@ var (
 	// ErrStillClosed means an earlier copy stopped halfway and the website
 	// was not put back: a backup of it now would hold half of each.
 	ErrStillClosed = errors.New("this website is still closed after a test copy that could not be put live")
+	// errOldHelper: the account broker has the website and not the request.
+	errOldHelper = errors.New("the account broker does not know this request")
+	// errLiveStays: the copy is live, and is not put back by a job any more.
+	errLiveStays = errors.New("the test copy is live and stays")
 )
 
 // liveWaits are the waits between tries to put a website back; the last one
@@ -191,19 +196,53 @@ func (m *Manager) livePhase(id, phase, snapshot string) error {
 }
 
 // endLive records how a job ended. A website that is still closed keeps its
-// job, so the panel remembers what it is waiting for.
-func (m *Manager) endLive(id string, result LiveResult) {
+// job, so the panel remembers what it is waiting for. What could not be saved is
+// tried again for a while: a panel that restarts would take the job for one that
+// was stopped.
+func (m *Manager) endLive(ctx context.Context, id string, result LiveResult) {
 	result.FinishedAt = m.now().UTC()
-	m.end(id, func(st *state) {
-		s := m.site(st, id)
-		delete(m.running, result.Copy)
-		s.LastLive = &result
-		if result.Website != LiveClosed {
-			s.Live = nil
-		} else if s.Live != nil {
-			s.Live.Closed = true
+	m.mu.Lock()
+	s := m.site(&m.st, id)
+	delete(m.running, id)
+	delete(m.running, result.Copy)
+	s.LastLive = &result
+	if result.Website != LiveClosed {
+		s.Live = nil
+	} else if s.Live != nil {
+		s.Live.Closed = true
+	}
+	err := m.save()
+	m.mu.Unlock()
+	for wait := m.liveWait(); err != nil && wait(ctx); {
+		m.mu.Lock()
+		err = m.save()
+		m.mu.Unlock()
+	}
+}
+
+// liveWait are the waits of one job between its tries; it answers false when
+// liveUndoFor has passed.
+func (m *Manager) liveWait() func(context.Context) bool {
+	waits := m.liveWaits
+	if len(waits) == 0 {
+		waits = liveWaits
+	}
+	var waited time.Duration
+	try := 0
+	return func(ctx context.Context) bool {
+		if waited >= liveUndoFor {
+			return false
 		}
-	})
+		wait := waits[min(try, len(waits)-1)]
+		try++
+		waited += max(wait, time.Second)
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(wait):
+			return true
+		}
+	}
 }
 
 func (m *Manager) putLive(ctx context.Context, live hostaccounts.Account, from LiveCopy, job LiveJob) {
@@ -212,10 +251,10 @@ func (m *Manager) putLive(ctx context.Context, live hostaccounts.Account, from L
 	result := LiveResult{Status: "failed", Website: LiveUnchanged, StartedAt: job.StartedAt, Copy: job.Copy, CopyDomain: job.CopyDomain, What: job.What}
 	unchanged := func(why, next, detail string) {
 		result.Message, result.Next, result.Detail = why+" Nothing was changed on "+live.Domain+".", next, detail
-		m.endLive(live.ID, result)
+		m.endLive(ctx, live.ID, result)
 	}
 	if _, err := broker.CheckWordPressLive(ctx, live.ID, hostaccounts.WordPressLiveCheckInput{ExpectedRevision: live.Revision, Source: from.Account.ID, SourceRevision: from.Account.Revision, FilesOnly: from.FilesOnly}, job.Actor); err != nil {
-		unchanged(names.why(err))
+		unchanged(names.why(m.oldHelper(ctx, err, live.ID, from.Account.ID)))
 		return
 	}
 	before, beforeErr := m.home(ctx, live.Domain)
@@ -240,20 +279,17 @@ func (m *Manager) putLive(ctx context.Context, live hostaccounts.Account, from L
 	}
 	got, err := broker.PutWordPressLive(ctx, live.ID, hostaccounts.WordPressLiveInput{ExpectedRevision: live.Revision, Source: from.Account.ID, SourceRevision: from.Account.Revision, FilesOnly: from.FilesOnly, Backup: backup.Snapshot, Reason: "Test copy put live on the website's page"}, job.Actor)
 	if err != nil {
-		why, next, detail := names.why(err)
-		m.backFromLive(ctx, live.ID, live.Domain, result, why, next, detail)
+		why, next, detail := names.why(m.oldHelper(ctx, err, live.ID, from.Account.ID))
+		m.backFromLive(ctx, live.ID, live.Domain, result, why, next, detail, false)
 		return
 	}
-	result.Version, result.UpdateDatabase, result.Unread, result.Rules = got.Version, got.UpdateDatabase, got.Unread, got.Rules
-	done := names.copied + " is live at " + names.live + " now"
-	if job.What == "files" {
-		done = "The files of " + names.copied + " are live at " + names.live + " now, with the database and uploads it had"
-	}
+	result.put(got)
+	done := names.done(job.What)
 	if HomeUp(before, beforeErr) {
 		after, afterErr := m.homeAfter(ctx, live.Domain)
 		if !HomeUp(after, afterErr) {
 			m.backFromLive(ctx, live.ID, live.Domain, result, "The copy was put live, but then the home page of "+names.live+" did not answer ("+homeWords(after, afterErr)+"), and it did before.",
-				"Open "+names.copied+" and check that it works. Then put it live again.", "before: "+homeDetail(before, beforeErr)+"; after: "+homeDetail(after, afterErr))
+				"Open "+names.copied+" and check that it works. Then put it live again.", "before: "+homeDetail(before, beforeErr)+"; after: "+homeDetail(after, afterErr), false)
 			return
 		}
 		done += ", and its home page answers."
@@ -261,7 +297,44 @@ func (m *Manager) putLive(ctx context.Context, live hostaccounts.Account, from L
 		done += ". Its home page did not answer before either (" + homeWords(before, beforeErr) + "), so it was not compared: open the website to check it."
 	}
 	result.Status, result.Website, result.Message = "succeeded", LivePut, done
-	m.endLive(live.ID, result)
+	m.keepLive(ctx, live.ID, result)
+}
+
+// put takes over what the account broker says of a copy that is live.
+func (r *LiveResult) put(got hostaccounts.WordPressLiveResult) {
+	r.Version, r.UpdateDatabase, r.Unread, r.Rules = got.Version, got.UpdateDatabase, got.Unread, got.Rules
+}
+
+// keepLive ends a job whose copy is live and stays. The account broker holds
+// every other backup and restore up until it knows that; when it is not told, it
+// takes it for that after a few minutes.
+func (m *Manager) keepLive(ctx context.Context, id string, result LiveResult) {
+	_, _ = m.liveState(ctx, id, result.Snapshot, true)
+	m.endLive(ctx, id, result)
+}
+
+// liveState asks how far the filling with that backup came; with keep a copy
+// that is live stays.
+func (m *Manager) liveState(ctx context.Context, id, snapshot string, keep bool) (hostaccounts.WordPressLiveState, error) {
+	broker, ok := m.broker.(hostaccounts.WordPressLiveService)
+	if !ok {
+		return hostaccounts.WordPressLiveState{}, ErrNoPutLive
+	}
+	return broker.WordPressLiveState(ctx, id, hostaccounts.WordPressLiveStateInput{Backup: snapshot, Keep: keep}, "panel")
+}
+
+// oldHelper tells an account broker that does not know a request from a website
+// that is not there: both answer that nothing was found.
+func (m *Manager) oldHelper(ctx context.Context, err error, ids ...string) error {
+	if !errors.Is(err, hostaccounts.ErrNotFound) {
+		return err
+	}
+	for _, id := range ids {
+		if _, e := m.account(ctx, id); e != nil {
+			return err
+		}
+	}
+	return errOldHelper
 }
 
 const (
@@ -271,34 +344,125 @@ const (
 	liveAgain        = "Put the copy live again when the website is quiet."
 )
 
-// backFromLive puts the live website back from the backup made before it was
-// filled, and records how that went. It tries for a while: the website is closed
-// until it works.
-func (m *Manager) backFromLive(ctx context.Context, id, domain string, result LiveResult, why, next, detail string) {
-	// Not saved is no reason to leave the website closed: from filling a
-	// restarted panel comes here too.
-	_ = m.livePhase(id, LiveRestoring, result.Snapshot)
+// backFromLive puts the live website back as it was before it was filled, and
+// records how that went. It tries for a while: the website is closed until it
+// works. resumed: nobody saw how the filling ended, so a copy that is live stays.
+func (m *Manager) backFromLive(ctx context.Context, id, domain string, result LiveResult, why, next, detail string, resumed bool) {
+	if !resumed {
+		// Not saved is no reason to leave the website closed: from filling a
+		// restarted panel comes here too.
+		_ = m.livePhase(id, LiveRestoring, result.Snapshot)
+	}
 	result.Status, result.Version, result.UpdateDatabase, result.Unread, result.Rules = "failed", "", false, false, false
-	restored, err := m.undoLive(ctx, id, result.Snapshot)
+	undone, state, err := m.undoLive(ctx, id, result.Snapshot, resumed)
+	if errors.Is(err, errLiveStays) {
+		if state.Result != nil {
+			result.put(*state.Result)
+		}
+		m.liveStays(ctx, id, domain, result, why, detail, resumed)
+		return
+	}
+	backup := shortSnapshot(result.Snapshot)
+	what := "Files and database"
+	if result.What == "files" {
+		what = "Files"
+	}
+	restore := "On the Backups page of " + domain + ", restore backup " + backup + " with " + what + "."
+	if err != nil && !errors.Is(err, hostaccounts.ErrNotFound) {
+		// Only the website itself says whether visitors can open it.
+		var unseen error
+		if state, unseen = m.liveState(ctx, id, result.Snapshot, false); unseen != nil {
+			state = hostaccounts.WordPressLiveState{Closed: true}
+			detail = lines(detail, "reading how the website is: "+liveDetail(unseen))
+			why += " Then " + domain + " could not be put back, and the server does not say whether visitors can open it now."
+		} else if state.Closed {
+			why += " Then " + domain + " could not be put back, so visitors still read that it is being updated."
+		}
+		detail = lines(detail, "putting it back: "+liveDetail(err))
+	}
+	if err != nil && state.State == hostaccounts.LiveUndone && state.Undone != nil {
+		// It was put back, and only its answer got lost.
+		undone, err = *state.Undone, nil
+	}
+	result.Next, result.Detail = next, detail
 	switch {
-	case err == nil && restored:
-		result.Website, result.Message, result.Next, result.Detail = LiveRestored, why+" "+domain+" was put back as it was just before, from the backup made for that.", next, detail
+	case err == nil && undone.Restored:
+		result.Website, result.Message = LiveRestored, why+" "+backWords(domain, result.What, undone)
 	case err == nil:
-		result.Website, result.Message, result.Next, result.Detail = LiveUnchanged, why+" Nothing was changed on "+domain+".", next, detail
+		result.Website, result.Message = LiveUnchanged, why+" Nothing was changed on "+domain+"."
 	case errors.Is(err, hostaccounts.ErrNotFound):
-		result.Website, result.Message, result.Detail = LiveClosed, why+" "+domain+" could not be put back: its hosting account is not on this server any more.", lines(detail, liveDetail(err))
+		result.Website, result.Message, result.Next = LiveClosed, why+" "+domain+" could not be put back: its hosting account is not on this server any more.", ""
+		result.Detail = lines(detail, liveDetail(err))
+	case state.Closed:
+		result.Website, result.Message = LiveClosed, why+" The backup made just before, "+backup+", has the website as it was then."
+		if result.What == "both" {
+			result.Message += " Orders, comments and other entries that came in after that backup are not in it."
+		}
+		result.Next = restore + " That opens the website again."
+		if errors.Is(err, errOldHelper) {
+			result.Message += " The Panel helper on the server is older than the panel and cannot put it back by itself."
+			result.Next = "Run the installer again on the server. Then, on" + strings.TrimPrefix(result.Next, "On")
+		}
+	case state.Replaced:
+		result.Website, result.Message = LivePut, why+" Then "+domain+" could not be put back. It is open, with what "+result.CopyDomain+" has."
+		result.Next = "Open " + domain + " and check it. To go back: " + lowerFirst(restore) + " What came to it after that backup is then lost."
 	default:
+		result.Website, result.Message = LiveUnchanged, why+" Nothing was replaced on "+domain+", and visitors can open it."
+	}
+	m.endLive(ctx, id, result)
+}
+
+// liveStays ends a job whose copy is live and is not put back by itself: the
+// panel was restarted before it saw how the filling ended, or going back came
+// too late.
+func (m *Manager) liveStays(ctx context.Context, id, domain string, result LiveResult, why, detail string, resumed bool) {
+	names := liveNames{live: domain, copied: result.CopyDomain}
+	result.Website, result.Message, result.Detail = LivePut, names.done(result.What), detail
+	after, err := m.homeAfter(ctx, domain)
+	switch {
+	case HomeUp(after, err):
+		result.Status = "succeeded"
+		result.Message += ", and its home page answers."
+	case resumed:
+		result.Message += ", but its home page does not answer (" + homeWords(after, err) + "). The panel was restarted meanwhile, so it cannot tell whether the page answered before, and left the website as it is."
+	default:
+		result.Message = why + " It was too late to put " + domain + " back by itself, so what " + names.copied + " has stays live."
+	}
+	if result.Status != "succeeded" {
 		what := "Files and database"
 		if result.What == "files" {
 			what = "Files"
 		}
-		result.Website = LiveClosed
-		result.Message = why + " Then " + domain + " could not be put back from the backup made just before, so visitors still read that it is being updated. That backup has the website as it was: " + shortSnapshot(result.Snapshot) + "."
-		result.Next = "On the Backups page of " + domain + ", restore backup " + shortSnapshot(result.Snapshot) + " with " + what + ". That opens the website again."
-		result.Detail = lines(detail, "putting it back: "+liveDetail(err))
+		result.Next = "Open " + domain + " and check it. To go back, restore backup " + shortSnapshot(result.Snapshot) + " with " + what + " on its Backups page. What came to it after that backup is then lost."
+		result.Detail = lines(detail, "home page: "+homeDetail(after, err))
 	}
-	m.endLive(id, result)
+	m.keepLive(ctx, id, result)
 }
+
+// backWords says that a website was put back, and from when on something of it
+// is lost, if anything is.
+func backWords(domain, what string, undone hostaccounts.WordPressLiveUndoResult) string {
+	files := "Files that were added or changed"
+	if what == "files" {
+		files += " outside the uploads folder"
+	}
+	lost := ""
+	if undone.FilesFrom != nil {
+		lost += " " + files + " on it from " + liveTime(*undone.FilesFrom) + " on are lost."
+	}
+	if undone.DatabaseFrom != nil {
+		lost += " Orders, comments and other entries that came in from " + liveTime(*undone.DatabaseFrom) + " on are lost."
+	}
+	if lost == "" {
+		return domain + " is open again as it was, and nothing of it is lost."
+	}
+	return domain + " was put back as it was before." + lost
+}
+
+// liveTime is a time in a sentence. The panel does not know the reader's zone.
+func liveTime(at time.Time) string { return at.UTC().Format("2 Jan 2006, 15:04 UTC") }
+
+func lowerFirst(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
 // liveDetail is an error for Technical details.
 func liveDetail(err error) string {
@@ -317,28 +481,53 @@ func liveDetail(err error) string {
 func shortSnapshot(id string) string { return id[:min(len(id), 8)] }
 
 // undoLive asks for the website to be put back until it is, or until nothing
-// speaks for another try. restored is false when nothing had been changed.
-func (m *Manager) undoLive(ctx context.Context, id, snapshot string) (restored bool, err error) {
+// speaks for another try. Restored is false when nothing had been changed. It
+// answers errLiveStays, with the state, for a copy that stays live; unlessDone is
+// that for every copy that is live.
+func (m *Manager) undoLive(ctx context.Context, id, snapshot string, unlessDone bool) (undone hostaccounts.WordPressLiveUndoResult, state hostaccounts.WordPressLiveState, err error) {
 	broker, ok := m.broker.(hostaccounts.WordPressLiveService)
 	if !ok {
-		return false, ErrNoPutLive
+		return undone, state, ErrNoPutLive
 	}
-	waits := m.liveWaits
-	if len(waits) == 0 {
-		waits = liveWaits
+	// stays: the copy is live. An error of the website itself says that it is not.
+	stays := func() (bool, error) {
+		state, err = m.liveState(ctx, id, snapshot, false)
+		var ofWebsite *hostaccounts.WordPressCopyError
+		if errors.As(err, &ofWebsite) || errors.Is(err, hostaccounts.ErrNotFound) {
+			return false, nil
+		}
+		return err == nil && (state.State == hostaccounts.LiveKept || unlessDone && state.State == hostaccounts.LiveDone), err
 	}
-	var waited time.Duration
+	wait := m.liveWait()
 	same, last := 0, ""
-	for try := 0; ; try++ {
-		var account hostaccounts.Account
-		if account, err = m.account(ctx, id); err == nil {
-			var got hostaccounts.WordPressLiveUndoResult
-			if got, err = broker.UndoWordPressLive(ctx, id, hostaccounts.WordPressLiveUndoInput{ExpectedRevision: account.Revision, Backup: snapshot, Reason: "Website put back after its test copy could not be put live"}, "panel"); err == nil {
-				return got.Restored, nil
+	for {
+		known := error(nil)
+		if unlessDone {
+			var is bool
+			if is, known = stays(); is {
+				return undone, state, errLiveStays
 			}
 		}
-		if errors.Is(err, hostaccounts.ErrNotFound) || errors.Is(err, hostaccounts.ErrInvalid) {
-			return false, err
+		if err = known; err == nil {
+			var account hostaccounts.Account
+			if account, err = m.account(ctx, id); err == nil {
+				undone, err = broker.UndoWordPressLive(ctx, id, hostaccounts.WordPressLiveUndoInput{ExpectedRevision: account.Revision, Backup: snapshot, Reason: "Website put back after its test copy could not be put live"}, "panel")
+				if err == nil {
+					return undone, state, nil
+				}
+				err = m.oldHelper(ctx, err, id)
+			}
+		}
+		if errors.Is(err, hostaccounts.ErrNotFound) || errors.Is(err, hostaccounts.ErrInvalid) || errors.Is(err, errOldHelper) {
+			return undone, state, err
+		}
+		if errors.Is(err, hostaccounts.ErrConflict) {
+			// It is busy, or it is too late.
+			busy := err
+			if is, _ := stays(); is {
+				return undone, state, errLiveStays
+			}
+			err = busy
 		}
 		// A step that fails the same way again and again will not pass by
 		// itself. The storage being out of reach can.
@@ -351,18 +540,11 @@ func (m *Manager) undoLive(ctx context.Context, id, snapshot string) (restored b
 				same, last = 1, now
 			}
 			if same >= liveUndoSame {
-				return false, err
+				return undone, state, err
 			}
 		}
-		wait := waits[min(try, len(waits)-1)]
-		if waited >= liveUndoFor {
-			return false, err
-		}
-		waited += max(wait, time.Second)
-		select {
-		case <-ctx.Done():
-			return false, ctx.Err()
-		case <-time.After(wait):
+		if !wait(ctx) {
+			return undone, state, err
 		}
 	}
 }
@@ -382,8 +564,8 @@ func (m *Manager) account(ctx context.Context, id string) (hostaccounts.Account,
 }
 
 // ResumeLive ends what a panel that stopped left: a website that was being
-// filled is put back from its backup in the background, and a job that had
-// changed nothing yet is recorded as one. Call it once, before anything else
+// filled is put back in the background, unless its copy is live by then, and a
+// job that had changed nothing yet is recorded as one. Call it once, before anything else
 // can start a job.
 func (m *Manager) ResumeLive() {
 	m.mu.Lock()
@@ -404,10 +586,11 @@ func (m *Manager) ResumeLive() {
 			result := LiveResult{Status: "failed", Website: LiveUnchanged, StartedAt: job.StartedAt, Copy: job.Copy, CopyDomain: job.CopyDomain, What: job.What, Snapshot: job.Snapshot}
 			if job.Phase == LiveChecking || job.Phase == LiveBackup {
 				result.Message, result.Next = liveRestarted+" Nothing was changed on "+job.Domain+".", liveAgain
-				m.endLive(id, result)
+				m.endLive(context.Background(), id, result)
 				return
 			}
-			m.backFromLive(context.Background(), id, job.Domain, result, liveRestarted, liveAgain, "")
+			// One that was being put back goes on with that.
+			m.backFromLive(context.Background(), id, job.Domain, result, liveRestarted, liveAgain, "", job.Phase == LiveFilling)
 		}()
 	}
 }
@@ -431,6 +614,14 @@ func sizeText(n uint64) string { return plans.SizeText(int64((n + 1<<20 - 1) >> 
 // liveNames puts a refusal into words.
 type liveNames struct{ live, copied string }
 
+// done begins the sentence about a copy that is live.
+func (n liveNames) done(what string) string {
+	if what == "files" {
+		return "The files of " + n.copied + " are live at " + n.live + " now, with the database and uploads it had"
+	}
+	return n.copied + " is live at " + n.live + " now"
+}
+
 // why is what stopped a copy on its way, why, and what to do next. Whoever has
 // both websites reads it as well as an admin.
 func (n liveNames) why(err error) (why, next, detail string) {
@@ -443,11 +634,13 @@ func (n liveNames) why(err error) (why, next, detail string) {
 	case errors.As(err, &backup):
 		return "The server could not use the backup storage.", "Ask whoever runs this server to check the backup storage, then put the copy live again.", liveDetail(err)
 	case errors.Is(err, hostaccounts.ErrConflict):
-		return "One of the two websites was busy, or was changed after the page was loaded.", "Reload the page and try again in a few minutes.", "account service: " + technical(err.Error())
+		return "One of the two websites was busy, for example with a job of the file manager, or was changed after the page was loaded.", "Wait for that to finish, reload the page and try again.", "account service: " + technical(err.Error())
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return "The server refused the request as invalid.", "Reload the page and try again. If it says so again, the panel and the Panel helper may be different versions: run the installer again.", "account service: " + technical(err.Error())
 	case errors.Is(err, hostaccounts.ErrNotFound):
-		return "One of the two websites was not found on this server, or the Panel helper is older than the panel.", "Reload the page to see the websites there are. If both are there, run the installer again.", "account service: " + technical(err.Error())
+		return "One of the two websites was not found on this server.", "Reload the page to see the websites there are.", "account service: " + technical(err.Error())
+	case errors.Is(err, errOldHelper):
+		return "The Panel helper on the server is older than the panel and cannot put a test copy live.", "Run the installer again on the server, then put the copy live again.", technical(err.Error())
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return "The server has an unfinished change that must be checked first.", "Whoever runs this server can see it in the Panel helper's log (journalctl -u sifruno-broker).", "account service: " + technical(err.Error())
 	case errors.Is(err, hostaccounts.ErrUnavailable):
@@ -475,6 +668,9 @@ func (n liveNames) reason(f *hostaccounts.WordPressCopyError) (why, next string)
 	case hostaccounts.CopySlow:
 		return "The WordPress of " + about + " did not answer within a minute.", "Try again when the website is less busy."
 	case hostaccounts.CopyPlace:
+		if _, at, ok := strings.Cut(f.Detail, "/public_html/"); ok {
+			return "The uploads folder of " + about + ", or something in it, is a link that leads elsewhere: " + technical(at) + ". With Files only, files behind it could be lost.", "Put the files themselves where the link is, " + again
+		}
 		return "The plugins, themes or uploads of " + about + " are not in its public_html, or are behind a link.", "Put them into wp-content, " + again
 	case hostaccounts.CopyDatabase:
 		return "The database that " + about + " uses is not one of its own on this server.", "Check DB_NAME and DB_HOST in public_html/wp-config.php, " + again
@@ -505,6 +701,8 @@ func (n liveNames) reason(f *hostaccounts.WordPressCopyError) (why, next string)
 		return "A folder of " + about + " does not let the website itself change what is in it: " + f.Detail + ".", "Give the folder the access rights 755 under Files, " + again
 	case hostaccounts.CopyOlder:
 		return "The WordPress of " + n.copied + " is older than the live website's database, so its files alone would not work with it.", "Update WordPress on " + n.copied + ", " + again
+	case hostaccounts.CopyWait:
+		return "Other backups or restores ran on this server for an hour, and a copy goes live only when none does.", "Put the copy live again when they have ended."
 	case hostaccounts.CopyClear:
 		return "The old files of " + n.live + " could not be taken away.", "Open Technical details for the reason. Put it right, " + again
 	case hostaccounts.CopyClose:

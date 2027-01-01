@@ -26,6 +26,12 @@ type liveBroker struct {
 	undoErrs   []error // one for each try, then none
 	putIn      hostaccounts.WordPressLiveInput
 	undoIn     []hostaccounts.WordPressLiveUndoInput
+	// undone is what a try that works answers. kept: the copy is to stay. stateErr: no state is told. open: a half filled
+	// website that visitors can open.
+	undone   hostaccounts.WordPressLiveUndoResult
+	kept     bool
+	stateErr error
+	open     bool
 	// stop, when set, is closed as the filling starts, which then hangs.
 	stop    chan struct{}
 	release chan struct{}
@@ -70,8 +76,31 @@ func (b *liveBroker) UndoWordPressLive(_ context.Context, id string, in hostacco
 	if b.website == "live as it was" {
 		return hostaccounts.WordPressLiveUndoResult{}, nil
 	}
+	if b.kept {
+		return hostaccounts.WordPressLiveUndoResult{}, hostaccounts.ErrConflict
+	}
 	b.website = "live as it was"
-	return hostaccounts.WordPressLiveUndoResult{Restored: true}, nil
+	b.undone.Restored = true
+	return b.undone, nil
+}
+
+func (b *liveBroker) WordPressLiveState(_ context.Context, id string, in hostaccounts.WordPressLiveStateInput, _ string) (hostaccounts.WordPressLiveState, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stateErr != nil {
+		return hostaccounts.WordPressLiveState{}, b.stateErr
+	}
+	result := &hostaccounts.WordPressLiveResult{Version: "6.9", Rules: true}
+	switch b.website {
+	case "half":
+		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Closed: !b.open, Replaced: true}, nil
+	case "the copy":
+		if b.kept = b.kept || in.Keep; b.kept {
+			return hostaccounts.WordPressLiveState{State: hostaccounts.LiveKept, Replaced: true, Result: result}, nil
+		}
+		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveDone, Replaced: true, Result: result}, nil
+	}
+	return hostaccounts.WordPressLiveState{}, nil
 }
 
 func liveManager(t *testing.T, b *liveBroker, home HomeCheck) (m *Manager, live hostaccounts.Account, from LiveCopy) {
@@ -117,6 +146,9 @@ func TestPutLive(t *testing.T) {
 		r := got.Last
 		if got.Running != nil || r == nil || r.Status != "succeeded" || r.Website != LivePut || r.Snapshot != snapE || r.Version != "6.9" || !r.Rules || !strings.Contains(r.Message, "its home page answers") {
 			t.Fatalf("result: %+v", r)
+		}
+		if !b.kept {
+			t.Error("the account broker is not told that the copy stays")
 		}
 		if (r.What == "files") != files || strings.Contains(r.Message, "database and uploads it had") != files {
 			t.Fatalf("files only %v: %+v", files, r)
@@ -368,10 +400,198 @@ func TestPutLiveSavesBeforeItChangesAnything(t *testing.T) {
 func TestLiveReasons(t *testing.T) {
 	n := liveNames{live: "example.com", copied: "test.example.com"}
 	rest, _ := n.reason(&hostaccounts.WordPressCopyError{Reason: "web"})
-	for _, reason := range []string{hostaccounts.CopyNotWordPress, hostaccounts.CopyConfig, hostaccounts.CopyMultisite, hostaccounts.CopyStart, hostaccounts.CopySlow, hostaccounts.CopyPlace, hostaccounts.CopyDatabase, hostaccounts.CopyObjects, hostaccounts.CopyContainer, hostaccounts.CopyPasswords, hostaccounts.CopyServerSpace, hostaccounts.CopyPlanSpace, hostaccounts.CopyBackup, hostaccounts.CopyAddress, hostaccounts.CopyPrefix, hostaccounts.CopyLocked, hostaccounts.CopyOlder, hostaccounts.CopyClear, hostaccounts.CopyClose, hostaccounts.CopyDump, hostaccounts.CopyLoad, hostaccounts.CopyFiles, hostaccounts.CopySettings, hostaccounts.CopyAddresses, hostaccounts.CopyCheck, hostaccounts.CopySlowDump, hostaccounts.CopySlowRun, hostaccounts.CopyTooLong} {
+	for _, reason := range []string{hostaccounts.CopyNotWordPress, hostaccounts.CopyConfig, hostaccounts.CopyMultisite, hostaccounts.CopyStart, hostaccounts.CopySlow, hostaccounts.CopyPlace, hostaccounts.CopyDatabase, hostaccounts.CopyObjects, hostaccounts.CopyContainer, hostaccounts.CopyPasswords, hostaccounts.CopyServerSpace, hostaccounts.CopyPlanSpace, hostaccounts.CopyBackup, hostaccounts.CopyAddress, hostaccounts.CopyPrefix, hostaccounts.CopyLocked, hostaccounts.CopyOlder, hostaccounts.CopyClear, hostaccounts.CopyClose, hostaccounts.CopyDump, hostaccounts.CopyLoad, hostaccounts.CopyFiles, hostaccounts.CopySettings, hostaccounts.CopyAddresses, hostaccounts.CopyCheck, hostaccounts.CopySlowDump, hostaccounts.CopySlowRun, hostaccounts.CopyTooLong, hostaccounts.CopyWait} {
 		why, next := n.reason(&hostaccounts.WordPressCopyError{Reason: reason, Detail: "x", Need: 3 << 30, Free: 1 << 30})
 		if why == rest || why == "" || next == "" || !strings.HasSuffix(why, ".") || !strings.HasSuffix(next, ".") {
 			t.Errorf("%s: %q %q", reason, why, next)
 		}
+	}
+	why, _ := n.reason(&hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyPlace, Live: true, Detail: "/home/alpha/public_html/wp-content/uploads"})
+	if !strings.Contains(why, "example.com") || !strings.Contains(why, ": wp-content/uploads.") {
+		t.Errorf("a linked uploads folder: %q", why)
+	}
+}
+
+// started puts a copy live and waits for the end.
+func started(t *testing.T, m *Manager, live hostaccounts.Account, from LiveCopy) *LiveResult {
+	t.Helper()
+	if _, err := m.PutLive(live, from, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	r := m.Live(live.ID).Last
+	if r == nil {
+		t.Fatal("no result")
+	}
+	return r
+}
+
+// After going back the page says from when on something is lost, or that
+// nothing is.
+func TestPutLiveSaysWhatIsLost(t *testing.T) {
+	files, database := time.Date(2026, 12, 30, 10, 4, 0, 0, time.UTC), time.Date(2026, 12, 30, 10, 9, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		undone    hostaccounts.WordPressLiveUndoResult
+		filesOnly bool
+		says      []string
+	}{
+		"nothing":    {says: []string{"nothing of it is lost"}},
+		"files":      {undone: hostaccounts.WordPressLiveUndoResult{FilesFrom: &files}, says: []string{"Files that were added or changed on it from 30 Dec 2026, 10:04 UTC on are lost"}},
+		"files only": {undone: hostaccounts.WordPressLiveUndoResult{FilesFrom: &files}, filesOnly: true, says: []string{"outside the uploads folder on it from 30 Dec 2026, 10:04 UTC on are lost"}},
+		"both":       {undone: hostaccounts.WordPressLiveUndoResult{FilesFrom: &files, DatabaseFrom: &database}, says: []string{"10:04 UTC on are lost", "Orders, comments and other entries that came in from 30 Dec 2026, 10:09 UTC on are lost"}},
+	} {
+		b := &liveBroker{fakeBroker: &fakeBroker{configured: true}, putErr: &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyLoad}, undone: tc.undone}
+		home, _ := homes(200)
+		m, live, from := liveManager(t, b, home)
+		from.FilesOnly = tc.filesOnly
+		r := started(t, m, live, from)
+		for _, says := range tc.says {
+			if r.Website != LiveRestored || !strings.Contains(r.Message, says) {
+				t.Errorf("%s: %q does not say %q", name, r.Message, says)
+			}
+		}
+		if (tc.undone.FilesFrom == nil) != strings.Contains(r.Message, "nothing of it is lost") {
+			t.Errorf("%s: %q", name, r.Message)
+		}
+	}
+}
+
+// A website that could not be put back is called closed only when it is.
+func TestPutLiveCallsAnOpenWebsiteOpen(t *testing.T) {
+	full := &hostaccounts.BackupError{Step: "restore", Detail: "disk full"}
+	for name, tc := range map[string]struct {
+		set     func(*liveBroker)
+		website string
+		says    string
+		not     string
+	}{
+		"nothing was replaced": {func(b *liveBroker) { b.putNothing = true }, LiveUnchanged, "visitors can open it", "being updated"},
+		"it is half another":   {func(b *liveBroker) { b.open = true }, LivePut, "It is open", "being updated"},
+		"it is closed":         {func(b *liveBroker) {}, LiveClosed, "visitors still read that it is being updated", "It is open"},
+		"nobody knows":         {func(b *liveBroker) { b.stateErr = hostaccounts.ErrUnavailable }, LiveClosed, "does not say whether visitors can open it", "still read"},
+	} {
+		b := &liveBroker{fakeBroker: &fakeBroker{configured: true}, putErr: &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyClose, Live: true}, undoErrs: []error{full, full, full}}
+		tc.set(b)
+		home, _ := homes(200)
+		m, live, from := liveManager(t, b, home)
+		r := started(t, m, live, from)
+		if r.Status != "failed" || r.Website != tc.website || !strings.Contains(r.Message, tc.says) || strings.Contains(r.Message, tc.not) || r.Next == "" || !strings.Contains(r.Detail, "disk full") {
+			t.Errorf("%s: %+v", name, r)
+		}
+		if (m.st.Sites[live.ID].Live != nil) != (tc.website == LiveClosed) {
+			t.Errorf("%s: whether another copy may start: %+v", name, m.st.Sites[live.ID].Live)
+		}
+	}
+}
+
+// A put that ended well is not undone by a panel that restarts before it has
+// saved that, and neither is one that the account broker keeps by then.
+func TestPutLiveThatEndedWellOutlivesARestart(t *testing.T) {
+	b := &liveBroker{fakeBroker: &fakeBroker{configured: true}}
+	home, _ := homes(200)
+	m, live, from := liveManager(t, b, home)
+	path := m.path
+	var saved []byte
+	asked := 0
+	m.SetHomeCheck(func(context.Context, string) (int, error) {
+		if asked++; asked == 2 {
+			// It is live, and this is what the disk has of it.
+			saved, _ = os.ReadFile(path)
+		}
+		return 200, nil
+	}, time.Millisecond)
+	if r := started(t, m, live, from); r.Status != "succeeded" || len(saved) == 0 {
+		t.Fatalf("%+v", r)
+	}
+	for name, tc := range map[string]struct {
+		kept   bool
+		homes  []int
+		status string
+		says   string
+	}{
+		"not kept yet":          {false, []int{200}, "succeeded", "its home page answers"},
+		"kept":                  {true, []int{200}, "succeeded", "its home page answers"},
+		"its home page is down": {false, []int{500}, "failed", "its home page does not answer"},
+		"kept, and it is down":  {true, []int{500}, "failed", "left the website as it is"},
+	} {
+		path := t.TempDir() + "/site-backups.json"
+		if err := os.WriteFile(path, saved, 0600); err != nil {
+			t.Fatal(err)
+		}
+		b.website, b.kept, b.undoIn = "the copy", tc.kept, nil
+		home, _ := homes(tc.homes...)
+		next := openLive(t, path, b, home)
+		next.ResumeLive()
+		next.Wait()
+		r := next.Live(live.ID).Last
+		if b.website != "the copy" || len(b.undoIn) != 0 || !b.kept || r == nil || r.Website != LivePut || r.Status != tc.status || !strings.Contains(r.Message, tc.says) || r.Version != "6.9" || r.Snapshot != snapE || (r.Next == "") != (tc.status == "succeeded") {
+			t.Errorf("%s: website %q, %d undone, %+v", name, b.website, len(b.undoIn), r)
+		}
+	}
+}
+
+// The helper took the copy for one that stays before the panel came to put it
+// back: nothing goes on asking for that.
+func TestPutLiveTooLateToGoBack(t *testing.T) {
+	b := &liveBroker{fakeBroker: &fakeBroker{configured: true}, kept: true}
+	home, _ := homes(200, 500)
+	m, live, from := liveManager(t, b, home)
+	r := started(t, m, live, from)
+	if len(b.undoIn) != 1 || b.website != "the copy" || r.Status != "failed" || r.Website != LivePut || !strings.Contains(r.Message, "too late") || !strings.Contains(r.Next, snapE[:8]) {
+		t.Fatalf("%d tries: %+v", len(b.undoIn), r)
+	}
+}
+
+// The end of a job is saved as soon as that works again.
+func TestPutLiveSavesItsEndAgain(t *testing.T) {
+	b := &liveBroker{fakeBroker: &fakeBroker{configured: true}}
+	home, _ := homes(200)
+	m, live, from := liveManager(t, b, home)
+	path := m.path
+	asked := 0
+	m.SetHomeCheck(func(context.Context, string) (int, error) {
+		if asked++; asked == 2 {
+			m.mu.Lock()
+			m.path = "/nonexistent/folder/file"
+			m.mu.Unlock()
+			go func() {
+				for m.Site(live.ID).Running != nil {
+					time.Sleep(time.Millisecond)
+				}
+				m.mu.Lock()
+				m.path = path
+				m.mu.Unlock()
+			}()
+		}
+		return 200, nil
+	}, time.Millisecond)
+	m.SetLiveWaits(5 * time.Millisecond)
+	started(t, m, live, from)
+	again := openLive(t, path, b, home)
+	if got := again.Live(live.ID); got.Running != nil || got.Last == nil || got.Last.Status != "succeeded" {
+		t.Fatalf("on the disk: %+v", got)
+	}
+}
+
+// An account broker that is older than the panel has the website and not the
+// request; its "not found" is not the website's.
+func TestPutLiveWithAnOlderHelper(t *testing.T) {
+	b := &liveBroker{fakeBroker: &fakeBroker{configured: true}, checkErr: hostaccounts.ErrNotFound}
+	home, _ := homes(200)
+	m, live, from := liveManager(t, b, home)
+	r := started(t, m, live, from)
+	if r.Website != LiveUnchanged || !strings.Contains(r.Message, "older than the panel") || strings.Contains(r.Message, "not found") || !strings.Contains(r.Next, "installer") {
+		t.Errorf("the check: %+v", r)
+	}
+	b.accounts = b.accounts[:1]
+	if r = started(t, m, live, from); !strings.Contains(r.Message, "not found") || strings.Contains(r.Message+r.Next, "installer") {
+		t.Errorf("a website that is gone: %+v", r)
+	}
+
+	b = &liveBroker{fakeBroker: &fakeBroker{configured: true}, putErr: errors.New("socket closed"), undoErrs: []error{hostaccounts.ErrNotFound}, stateErr: hostaccounts.ErrNotFound}
+	m, live, from = liveManager(t, b, home)
+	r = started(t, m, live, from)
+	if r.Website != LiveClosed || !strings.Contains(r.Message, "older than the panel") || strings.Contains(r.Message, "not on this server") || !strings.Contains(r.Next, "installer") || !strings.Contains(r.Next, snapE[:8]) {
+		t.Errorf("going back: %+v", r)
 	}
 }

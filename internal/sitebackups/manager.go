@@ -194,7 +194,7 @@ type Manager struct {
 	loc  *time.Location
 	// siteLimit is SiteLimit; a test shortens it.
 	siteLimit time.Duration
-	// home asks for a website's home page (LoopbackHome), and homeWait is
+	// home asks for a website's home page (LoopbackChanged), and homeWait is
 	// the gap between its tries after an update; SetHomeCheck replaces both.
 	// shortcut: the web server is asked on 127.0.0.1:80, as the migration
 	// check asks it (cmd/sifruno); a server listening on one other address
@@ -215,7 +215,7 @@ func Open(path string, broker Broker, dbs Databases) (*Manager, error) {
 	if broker == nil || dbs == nil {
 		return nil, errors.New("site backups need the broker and the database registry")
 	}
-	m := &Manager{broker: broker, dbs: dbs, path: path, now: time.Now, loc: time.Local, siteLimit: SiteLimit, home: LoopbackHome("127.0.0.1:80"), homeWait: 5 * time.Second, running: map[string]BackupJob{}, st: state{Version: 1, Sites: map[string]*siteState{}}}
+	m := &Manager{broker: broker, dbs: dbs, path: path, now: time.Now, loc: time.Local, siteLimit: SiteLimit, home: LoopbackChanged("127.0.0.1:80", "127.0.0.1:443"), homeWait: 5 * time.Second, running: map[string]BackupJob{}, st: state{Version: 1, Sites: map[string]*siteState{}}}
 	raw, err := os.ReadFile(path)
 	if err == nil {
 		var st state

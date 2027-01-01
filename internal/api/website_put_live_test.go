@@ -46,6 +46,13 @@ func (b *liveBroker) UndoWordPressLive(context.Context, string, hostaccounts.Wor
 	return hostaccounts.WordPressLiveUndoResult{Restored: true}, b.undoEr
 }
 
+func (b *liveBroker) WordPressLiveState(_ context.Context, _ string, in hostaccounts.WordPressLiveStateInput, _ string) (hostaccounts.WordPressLiveState, error) {
+	if b.undoEr != nil {
+		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Closed: true, Replaced: true}, nil
+	}
+	return hostaccounts.WordPressLiveState{State: hostaccounts.LiveDone, Replaced: true, Result: &hostaccounts.WordPressLiveResult{Version: "7.1.5"}}, nil
+}
+
 // liveRig is the reseller's panel with backups set up and a test copy of the
 // reseller's website.
 type liveRig struct {
@@ -241,7 +248,7 @@ func TestPutWebsiteCopyLiveLeftClosed(t *testing.T) {
 	if got == nil || got.Website != sitebackups.LiveClosed || got.Snapshot == "" || !strings.Contains(got.Message, got.Snapshot[:8]) || got.Next == "" {
 		t.Fatalf("%+v", got)
 	}
-	if w := r.put(r.admin, nil); w.Code != 409 || !strings.Contains(w.Body.String(), "still closed") {
+	if w := r.put(r.admin, nil); w.Code != 409 || !strings.Contains(w.Body.String(), "could not be put back") {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

@@ -213,23 +213,6 @@ func TestWordPressUpdateNeedsANewerBroker(t *testing.T) {
 
 // The home page is asked of this machine's web server with the site's name,
 // and a redirect is an answer, not followed.
-func TestLoopbackHomeAsksThisServer(t *testing.T) {
-	var host string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host = r.Host
-		http.Redirect(w, r, "https://"+r.Host+"/", http.StatusMovedPermanently)
-	}))
-	defer srv.Close()
-	status, err := LoopbackHome(srv.Listener.Addr().String())(context.Background(), "alpha.example")
-	if err != nil || status != 301 || host != "alpha.example" {
-		t.Fatalf("home: %d %v, asked for %q", status, err, host)
-	}
-	srv.Close()
-	if status, err = LoopbackHome(srv.Listener.Addr().String())(context.Background(), "alpha.example"); err == nil || HomeUp(status, err) {
-		t.Fatalf("a closed server: %d %v", status, err)
-	}
-}
-
 // A website that sends everyone to https is asked there, on this machine:
 // its redirect says nothing about whether its pages work.
 func TestLoopbackSiteFollowsItsOwnHTTPS(t *testing.T) {
@@ -272,5 +255,48 @@ func TestLoopbackSiteFollowsItsOwnHTTPS(t *testing.T) {
 	secure.Close()
 	if got, err := home(context.Background(), "alpha.example"); HomeUp(got, err) {
 		t.Fatalf("a website whose https does not answer is up: %d %v", got, err)
+	}
+}
+
+// Before and after a change the page behind https is what counts. A server that
+// has no certificate for the website fails none of its pages: whoever is in
+// front of it has one.
+func TestLoopbackChangedAsksBehindHTTPS(t *testing.T) {
+	status := 200
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if status == 0 {
+			panic(http.ErrAbortHandler) // it was asked, and broke off
+		}
+		w.WriteHeader(status)
+	}))
+	defer secure.Close()
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://"+r.Host+"/", http.StatusMovedPermanently)
+	}))
+	defer plain.Close()
+	up := func(secure string) bool {
+		return HomeUp(LoopbackChanged(plain.Listener.Addr().String(), secure)(context.Background(), "alpha.example"))
+	}
+	// httptest's certificate is signed by nobody this test trusts.
+	if !up(secure.Listener.Addr().String()) {
+		t.Error("a website with a self-signed certificate is down")
+	}
+	for _, status = range []int{500, 503, 0} {
+		if up(secure.Listener.Addr().String()) {
+			t.Errorf("a page that answers %d behind https is up", status)
+		}
+	}
+	// A port that speaks no TLS, as without any certificate, and a closed one.
+	if !up(plain.Listener.Addr().String()) {
+		t.Error("a website without a certificate on this server is down")
+	}
+	gone := httptest.NewServer(nil)
+	gone.Close()
+	if !up(gone.Listener.Addr().String()) {
+		t.Error("a website with no https on this server is down")
+	}
+	plain.Close()
+	if up(secure.Listener.Addr().String()) {
+		t.Error("a server that does not answer is up")
 	}
 }

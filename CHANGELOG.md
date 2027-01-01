@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`sifruno-uninstall` takes the panel off a server and keeps what it hosts.**
+  Without an option it only says what goes, what goes on working, what stops
+  (such as certificate renewals, with the date of the first that ends) and what
+  stays. With `--yes` it removes the panel and its two services; while work runs
+  or a move is not finished it refuses. Websites, databases, mail and backups
+  stay, and the command it prints at the end installs the panel again with them.
+- **A reading guide for a person who reviews the code** (`docs/review-guide.md`).
+
+### Fixed
+
+- **A move no longer calls a slow page different.** When a page does not answer in
+  time, on the old server or here, the comparison says that it was not compared,
+  and what to do: press Compare again. The website is still not ready to switch
+  until every page was compared and is equal.
+- **Forms look the same in Safari as in Chrome.** Safari left an empty stretch
+  above some groups of fields. The status dot stays with the first line of its
+  words, and the Copy button of a command sits next to its heading on a phone.
+
 ## [0.9.6] - 2027-01-01
 
 A panel for each website, apart from the server's, and a newer mail server.

@@ -8,8 +8,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { StatusLight } from "@/components/ui/status-light";
 import { formatDateTime, formatNumber } from "@/lib/format";
-import { lockedCleanup, lockedFolderCommand, lockedKeepDays, lockedKeyLine, lockWords } from "@/lib/locked-storage";
-import { checkPath, checkStorageLock, checkUser, formatBytes } from "@/lib/site-backups-api";
+import { lockedCleanup, lockedKeepDays, lockedKeyLine, lockedKeysFile, lockedSetUpCommands, lockWords } from "@/lib/locked-storage";
+import { checkAddOnlyFolder, checkPath, checkStorageLock, checkUser, formatBytes } from "@/lib/site-backups-api";
 import type { BackupStorage, BackupTarget, StorageLock, StorageStored } from "@/lib/site-backups-api";
 import { CopyButton, problemFrom, TechnicalDetails } from "@/BackupParts";
 import type { Problem } from "@/BackupParts";
@@ -29,14 +29,17 @@ function Lines({ text, label, testId }: { text: string; label: string; testId: s
 
 const Code = ({ children }: { children: ReactNode }) => <code className="text-foreground wrap-anywhere" translate="no">{children}</code>;
 
-// The storage server's side: the folder, and the key's line. The line
-// needs the user and the folder, so it waits for both.
+// The storage server's side: the user, the folder, and the key's line. They
+// need the user and the folder, so they wait for both, and for a folder that
+// can hold backups alone.
 export function LockedKeyLines({ publicKey, user, folder }: { publicKey: string; user: string; folder: string }) {
   if (checkUser(user) || checkPath(folder)) return <div className="text-sm text-muted-foreground" data-testid="locked-lines-wait">Fill in the user and the folder to get the lines for the storage server.</div>;
+  if (user === "root" || checkAddOnlyFolder(user, folder)) return <div className="text-sm text-muted-foreground" data-testid="locked-lines-wait">Choose a user that is not root and a folder that holds only the backups, such as <Code>/srv/backups/this-server</Code>, to get the lines for the storage server.</div>;
   return <div className="flex min-w-0 flex-col gap-3 text-sm" data-testid="locked-lines">
-    <div>On the storage server, install rclone with the system's package manager. Then make the folder, as root:</div>
-    <Lines text={lockedFolderCommand(user, folder)} label="Copy command" testId="locked-folder" />
-    <div className="wrap-anywhere">Put this one line in <Code>{user}</Code>'s <Code>~/.ssh/authorized_keys</Code>, and take away any other line with this key:</div>
+    <div>On the storage server, install rclone with the system's package manager. Then, as root, make a user and a folder for this server's backups alone:</div>
+    <Lines text={lockedSetUpCommands(user, folder)} label="Copy commands" testId="locked-set-up" />
+    <div className="text-muted-foreground">The user's home belongs to root and is not in the folder, so nothing this server adds can reach it. Each server that backs up there needs a user and a folder of its own. Leave out the first line if you made this user with these lines before.</div>
+    <div className="wrap-anywhere">As root, put this one line in <Code>{lockedKeysFile(user)}</Code>, and take away any other line with this key:</div>
     <Lines text={lockedKeyLine(publicKey, folder)} label="Copy line" testId="locked-key-line" />
     <div className="text-muted-foreground">With this line the key only starts rclone, which takes new backups and refuses to delete or change one. It opens no shell and no SFTP.</div>
     <Disclosure label="If the storage server runs Sifruno too">
@@ -67,6 +70,7 @@ export function StorageLockRow({ storage, lock, target, onStorage }: { storage: 
     state={<div className="flex flex-col gap-1">
       <StatusLight tone={words.tone} label={words.label} at={lock.checked_at ?? undefined} />
       <div className={lock.state === "locked" ? undefined : "text-foreground"} data-testid="storage-lock-message">{lock.message}</div>
+      {lock.state === "unknown" && lock.not_locked_at && <div className="text-foreground" data-testid="storage-lock-was-open">Found not locked {formatDateTime(lock.not_locked_at, "datetime", storage.timezone)}. That stands until a check finds it locked.</div>}
       {lock.state !== "locked" && lock.locked_at && <div>Last found locked {formatDateTime(lock.locked_at, "datetime", storage.timezone)}.</div>}
       {lock.technical && <TechnicalDetails>{lock.technical}</TechnicalDetails>}
     </div>}
@@ -113,7 +117,7 @@ export function LockedKeepRow({ lock, target, timezone }: { lock: StorageLock | 
       <Disclosure label="Clean up on the storage server" bodyClassName="max-w-none ps-0 text-foreground" testId="locked-cleanup">
         <div className="flex min-w-0 flex-col gap-3">
           <div>On the storage server, install restic with the system's package manager. Then make a file for the backup password, as root, and write the password you saved into it:</div>
-          <Lines text={cleanup.passwordCommand} label="Copy command" testId="locked-cleanup-password" />
+          <Lines text={cleanup.passwordCommand} label="Copy commands" testId="locked-cleanup-password" />
           <div className="wrap-anywhere">Save these lines as <Code>{cleanup.cronFile}</Code>:</div>
           <Lines text={cleanup.cron} label="Copy lines" testId="locked-cleanup-cron" />
           <div>Every Sunday at 12:10 this removes each website's backups that are over {lockedKeepDays} days older than its newest one.</div>

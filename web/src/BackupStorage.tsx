@@ -21,7 +21,7 @@ import type { BackupStatus, FailedBackup, NamedLine } from "@/lib/backup-status"
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { nightlyInstant } from "@/lib/people";
-import { canClosePassword, confirmBackupPasswordSaved, formFromTarget, getBackupStorage, getSiteBackups, openBackupStorage, passwordFrom, pollIntervalMs, retention, saveBackupStorage, showBackupPassword, startDrill, targetChecks, checkBackupPassword } from "@/lib/site-backups-api";
+import { canClosePassword, confirmBackupPasswordSaved, formFromTarget, getBackupStorage, getSiteBackups, openBackupStorage, passwordFrom, pollIntervalMs, retention, saveBackupStorage, showBackupPassword, startDrill, checkTarget, checkBackupPassword } from "@/lib/site-backups-api";
 import type { BackupStorage as Storage, DrillRecord, TargetField, TargetForm } from "@/lib/site-backups-api";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
@@ -228,7 +228,7 @@ const order: TargetField[] = ["host", "port", "user", "path", "known_hosts"];
 // The two kinds of storage, and what each means for whoever breaks in.
 const storageKinds = [
   { value: "sftp", title: "Ordinary storage (SFTP)", about: "This server adds backups and removes old ones. Whoever breaks into this server can delete them all." },
-  { value: "locked", title: "Storage this server can only add to", about: "This server cannot delete backups there, and neither can whoever breaks into it. The storage server needs rclone, and its own clean-up." },
+  { value: "locked", title: "Storage this server can only add to", about: "This server cannot delete backups there, and neither can whoever breaks into it. The storage server needs rclone, a folder that holds only the backups, and its own clean-up." },
 ] as const;
 
 // Setting or changing the storage: its kind, the server's key (it must be
@@ -256,12 +256,20 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
   const [problem, setProblem] = useState<Problem>();
   const fields = useRef<Partial<Record<TargetField, HTMLInputElement | HTMLTextAreaElement | null>>>({});
 
-  const check = (field: TargetField, value: string) => targetChecks[field](field === "known_hosts" ? value : value.trim());
+  const check = (field: TargetField, value: string, form = values) => checkTarget(field, field === "known_hosts" ? value : value.trim(), form);
   const set = (field: TargetField, value: string) => {
     touched.current.add(field);
     onDirty();
     setValues((current) => ({ ...current, [field]: value }));
     if (errors[field]) setErrors((current) => ({ ...current, [field]: check(field, value) }));
+  };
+  // The two kinds ask for other folders and users: what was wrong is read
+  // again, and what was left is too.
+  const choose = (append_only: boolean) => {
+    onDirty();
+    const next = { ...values, append_only };
+    setValues(next);
+    setErrors((current) => Object.fromEntries(order.filter((field) => current[field] || (touched.current.has(field) && values[field])).map((field) => [field, check(field, next[field], next)])));
   };
   const leave = (field: TargetField) => {
     if (touched.current.has(field)) setErrors((current) => ({ ...current, [field]: check(field, values[field]) }));
@@ -312,7 +320,7 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
     </DialogHeader>
     <FieldSet className="gap-3">
       <FieldLegend id="backup-kind-legend" variant="label">Kind of storage</FieldLegend>
-      <RadioGroup name="kind" aria-labelledby="backup-kind-legend" value={addOnly ? "locked" : "sftp"} onValueChange={(value) => { onDirty(); setValues((current) => ({ ...current, append_only: value === "locked" })); }} data-testid="backup-kind">
+      <RadioGroup name="kind" aria-labelledby="backup-kind-legend" value={addOnly ? "locked" : "sftp"} onValueChange={(value) => choose(value === "locked")} data-testid="backup-kind">
         {storageKinds.map((kind) => <Field key={kind.value} orientation="horizontal">
           <RadioGroupItem value={kind.value} id={`backup-kind-${kind.value}`} aria-describedby={`backup-kind-${kind.value}-about`} />
           <FieldContent>
@@ -353,7 +361,7 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
         <Field data-invalid={errors.path ? true : undefined}>
           <FieldLabel htmlFor="backup-target-path">Folder</FieldLabel>
           <Input {...bind("path")} {...identifier} className="font-mono" type="text" enterKeyHint="next" placeholder="/srv/backups/this-server…" value={values.path} onChange={(e) => set("path", e.target.value)} />
-          <FieldDescription id="backup-target-path-hint" className="sr-only">{opening ? "The folder the old server kept its backups in." : "An empty folder, or the one this server's backups are in."}</FieldDescription>
+          <FieldDescription id="backup-target-path-hint" className={addOnly ? "text-start" : "sr-only"}>{opening ? "The folder the old server kept its backups in." : "An empty folder, or the one this server's backups are in."}{addOnly && " It must hold only the backups: not the user's home, and no folder above it."}</FieldDescription>
           <FieldProblem id="backup-target-path-error" message={errors.path} />
         </Field>
       <Field data-invalid={errors.known_hosts ? true : undefined}>

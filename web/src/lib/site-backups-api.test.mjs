@@ -504,7 +504,7 @@ test("why the backups could not be listed: the reason for both readers, the rest
 test("a failed backup or restore: the reason for both readers, a step for each, the rest under Technical details", () => {
   const backup = { kind: "backup", status: "failed", started_at: "2026-12-11T21:15:06Z", finished_at: "2026-12-11T21:15:07Z", actor: "scheduler",
     message: "The backup storage server could not be reached, so nothing was backed up.", step: "connect",
-    detail: "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user\nssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic" };
+    detail: "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user (on storage this server can only add to, with the line Backups shows)\nssh: connect to host backup.example.com port 22: Connection refused Fatal: unable to open repository at sftp:sifbackup@backup.example.com:/srv/restic" };
   const restore = { kind: "restore", status: "failed", started_at: "2026-12-11T21:15:06Z", finished_at: "2026-12-11T21:15:07Z", actor: "local-operator", snapshot: snapshotId, what: "both",
     message: "The database could not be loaded from the backup, so it may be partly restored.", step: "import", detail: "fix the cause, then restore the database again\nERROR 1064 (42000) at line 3" };
   const read = api.parseSiteBackups(site({ last_backup: backup, last_restore: restore }));
@@ -679,7 +679,7 @@ const lockAnswers = JSON.parse(readFileSync(new URL("../../../internal/api/testd
 
 test("the server's own answers about locked storage read as they are, and nothing else reads as locked", () => {
   const states = Object.fromEntries(Object.entries(lockAnswers).map(([name, answer]) => [name, api.parseBackupStorage(answer)?.lock?.state]));
-  assert.deepEqual(states, { locked: "locked", never: "unknown", not_locked: "not_locked", saved: "locked", sftp: undefined, unknown: "unknown" });
+  assert.deepEqual(states, { home: "not_locked", unknown_after_not_locked: "unknown", locked: "locked", never: "unknown", not_locked: "not_locked", saved: "locked", sftp: undefined, unknown: "unknown" });
   assert.equal(api.parseBackupStorage(lockAnswers.sftp).target.append_only, undefined);
   const locked = api.parseBackupStorage(lockAnswers.locked);
   assert.equal(locked.target.append_only, true);
@@ -725,4 +725,31 @@ test("a website says who removes its old backups", () => {
   assert.equal(api.keptLine(api.parseSiteBackups(site())), "Kept: all from the last 7 days, and 4 weekly.");
   assert.equal(api.keptLine(api.parseSiteBackups(site({ storage_cleans_up: true }))), "How long they are kept is set on the backup storage server.");
   assert.equal(api.parseSiteBackups(site({ storage_cleans_up: "yes" })), undefined);
+});
+
+// The helper decides this too, from the same table.
+test("storage this server can only add to needs a folder of its own", () => {
+  const { user, taken, refused } = JSON.parse(readFileSync(new URL("../../../internal/hostaccounts/testdata/add-only-folders.json", import.meta.url), "utf8"));
+  const body = (path, change) => api.targetBody({ host: "backup.example.test", port: "22", user, path, known_hosts: `${hostKey}\n`, append_only: true, ...change });
+  for (const path of taken) assert.equal(body(path).body?.path, path, path);
+  for (const path of refused) {
+    assert.equal(body(path).field, "path", path);
+    assert.match(body(path).problem, /only the backups/);
+    assert.equal(body(path, { append_only: false }).body?.path, path, `SFTP in ${path}`);
+  }
+  for (const path of [".", "~", "backups", "~/backups", "/", "/home/", "/srv/../home/other"]) assert.equal(body(path).field, "path", path);
+  const root = body("/srv/backups/web1", { user: "root" });
+  assert.equal(root.field, "user");
+  assert.equal(body("/srv/backups/web1", { user: "root", append_only: false }).body.user, "root");
+});
+
+test("not locked stays said while later checks do not get through", () => {
+  const { lock } = api.parseBackupStorage(lockAnswers.unknown_after_not_locked);
+  assert.equal(lock.state, "unknown");
+  assert.equal(lock.not_locked_at, "2026-12-29T00:31:00Z");
+  assert.equal(api.parseBackupStorage(lockAnswers.locked).lock.not_locked_at, null);
+  assert.equal(api.parseBackupStorage(lockAnswers.home).lock.state, "not_locked");
+  const { not_locked_at: _, ...older } = lockAnswers.locked.lock;
+  assert.equal(api.parseBackupStorage({ ...lockAnswers.locked, lock: older }).lock.not_locked_at, null);
+  assert.equal(api.parseBackupStorage({ ...lockAnswers.locked, lock: { ...older, not_locked_at: "soon" } }), undefined);
 });

@@ -22,10 +22,13 @@ export type RestoredWhat = RestoreWhat | "item";
 // every attempt to delete or change a file there was refused (locked), one
 // was not (not_locked), or there is no answer that says (unknown).
 export type LockState = "locked" | "not_locked" | "unknown";
+// not_locked_at: the last check that found it not locked, while none since has
+// found it locked; an unknown state does not take that back.
+//
 // How much the storage held when it was last read. overdue: backups the
 // clean-up would have removed more than a week ago.
 export interface StorageStored { at: string; bytes: number; backups: number; oldest: string | null; overdue: number }
-export interface StorageLock { state: LockState; message: string; technical: string; checked_at: string | null; locked_at: string | null; stored: StorageStored | null }
+export interface StorageLock { state: LockState; message: string; technical: string; checked_at: string | null; locked_at: string | null; not_locked_at: string | null; stored: StorageStored | null }
 // append_only: storage this server was set up to only add to; whether it is
 // so is the storage's lock. An older server sends neither.
 export interface BackupTarget { host: string; port: number; user: string; path: string; append_only?: boolean; host_keys: string[] }
@@ -189,6 +192,24 @@ export function checkPath(value: string): string | undefined {
   return undefined;
 }
 
+// Storage this server can only add to takes a new file under any name in its
+// folder, so the folder may hold nothing that a sign-in, the system or a web
+// server reads: it is no home and holds none. The helper decides the same
+// (addOnlyFolder in internal/hostaccounts/backup_lock.go), and both are
+// tested with internal/hostaccounts/testdata/add-only-folders.json.
+const systemFolders = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "proc", "root", "run", "sbin", "sys", "tmp", "usr"]);
+const systemVarFolders = new Set(["cache", "db", "empty", "lock", "log", "mail", "run", "spool", "tmp", "www"]);
+const webFolders = new Set(["public_html", "htdocs", "httpdocs", "cgi-bin"]);
+
+export function checkAddOnlyFolder(user: string, folder: string): string | undefined {
+  const parts = folder.slice(1).split("/"), n = parts.length, [top = "", second = ""] = parts;
+  const taken = n >= 2 && parts[n - 1] !== user && !systemFolders.has(top)
+    && parts.every((part, i) => !part.startsWith(".") && !webFolders.has(part) && !(/^(home[0-9]*|homes|users|Users)$/.test(part) && n - i <= 2))
+    && !(top === "var" && (n < 3 || systemVarFolders.has(second) || (second === "lib" && n < 4)))
+    && !(top === "srv" && (second === "www" || second === "http"));
+  return taken ? undefined : "This may be a user's home or hold one, or belong to the system. Use a folder that holds only the backups, such as /srv/backups/this-server.";
+}
+
 const keyTypes = new Set(["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa"]);
 
 // ssh-keyscan's lines: "[host] type base64", comments skipped. The server
@@ -213,11 +234,20 @@ export const targetChecks: Record<TargetField, (value: string) => string | undef
   host: checkHost, port: checkPort, user: checkUser, path: checkPath, known_hosts: checkKnownHosts,
 };
 
+// One field's problem, as the kind of storage asks for it.
+export function checkTarget(field: TargetField, value: string, form: TargetForm): string | undefined {
+  const problem = targetChecks[field](value);
+  if (problem || !form.append_only) return problem;
+  if (field === "path") return checkAddOnlyFolder(form.user.trim(), value);
+  if (field === "user" && value === "root") return "Use a user for the backups alone, not root: root can do everything on the storage server.";
+  return undefined;
+}
+
 // The first problem by field, or the exact body the server takes.
 export function targetBody(form: TargetForm): { body: { host: string; port: number; user: string; path: string; known_hosts: string; append_only?: true } } | { field: TargetField; problem: string } {
   const trimmed = { ...form, host: form.host.trim(), port: form.port.trim(), user: form.user.trim(), path: form.path.trim() };
   for (const field of Object.keys(targetChecks) as TargetField[]) {
-    const problem = targetChecks[field](trimmed[field]);
+    const problem = checkTarget(field, trimmed[field], trimmed);
     if (problem) return { field, problem };
   }
   return { body: { host: trimmed.host, port: Number(trimmed.port), user: trimmed.user, path: trimmed.path, known_hosts: trimmed.known_hosts.replace(/\r\n?/g, "\n"), ...(form.append_only ? { append_only: true as const } : {}) } };
@@ -386,9 +416,11 @@ function parseLock(v: unknown): StorageLock | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !text(v.state) || !lockStates.includes(v.state) || !text(v.message) || !v.message || v.message.length > 2000) return undefined;
   if (!optionalText(v.technical) || !(v.checked_at === null || date(v.checked_at)) || !(v.locked_at === null || date(v.locked_at))) return undefined;
+  // A server older than not_locked_at does not send it.
+  if (!(v.not_locked_at === null || v.not_locked_at === undefined || date(v.not_locked_at))) return undefined;
   const stored = parseStored(v.stored);
   if (stored === undefined || (v.state === "locked" && v.checked_at === null)) return undefined;
-  return { state: v.state as LockState, message: v.message, technical: text(v.technical) ? v.technical : "", checked_at: v.checked_at, locked_at: v.locked_at, stored };
+  return { state: v.state as LockState, message: v.message, technical: text(v.technical) ? v.technical : "", checked_at: v.checked_at, locked_at: v.locked_at, not_locked_at: v.not_locked_at ?? null, stored };
 }
 
 function parseDrill(v: unknown): DrillRecord | null | undefined {

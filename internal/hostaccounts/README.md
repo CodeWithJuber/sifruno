@@ -1259,7 +1259,8 @@ files are made to match it again.
   never-block list, the server's own addresses, the SSH ports, what turning
   the firewall on would open, every zone in use with its services and
   ports, and the last install. It runs `systemctl show` of firewalld,
-  fail2ban, pdns and stalwart, `firewall-cmd --list-all-zones`,
+  fail2ban, pdns and stalwart, `firewall-cmd --get-default-zone` and
+  `--list-all-zones`,
   `fail2ban-client status` and `fail2ban-client get JAIL banip --with-time`
   for each of Sifruno's jails, read line by line, so any number of blocked
   addresses reads.
@@ -1304,7 +1305,7 @@ files are made to match it again.
   and https, dns when PowerDNS is installed, 8443/tcp with `--panel-host`,
   25, 465, 587 and 993/tcp when Stalwart is installed, and every SSH port.
   Only then does it run `systemctl enable --now firewalld.service`, and it
-  reads `firewall-cmd --list-all-zones` after: if a zone in use then (the
+  reads `firewall-cmd --get-default-zone` and `--list-all-zones` after: if a zone in use then (the
   default, each active one, each one an interface or a source is bound to)
   does not let every SSH port in, it stops firewalld again. Stopping again
   runs `systemctl disable --now firewalld.service` on a fresh 30-second

@@ -31,7 +31,8 @@ import (
 //     line, so any number of blocked addresses reads),
 //     `set JAIL unbanip ADDRESS...` (up to maxUnbanBatch) and `reload`, for
 //     Sifruno's jails;
-//   - `firewall-cmd --list-all-zones` while it runs;
+//   - `firewall-cmd --get-default-zone` and `--list-all-zones` while it
+//     runs;
 //   - `firewall-offline-cmd --get-default-zone` and `--list-all-zones`, and `--zone=ZONE
 //     --add-service` and `--add-port` for each zone in use, before it
 //     starts;
@@ -129,6 +130,22 @@ func securityLines(cmd *exec.Cmd, each func(string)) int {
 	return -1
 }
 
+// runningZones reads every zone as the running firewalld has it. firewalld
+// 1.3 (AlmaLinux 9.9) writes "public (active)" for its default zone, without
+// "default", so the zone is asked for by name.
+func (l *linuxSecurity) runningZones(ctx context.Context) ([]firewallZone, error) {
+	name, status := l.run(updateCommand(ctx, firewallCmd, "--get-default-zone"))
+	defaultZone := strings.TrimSpace(string(name))
+	if status != 0 || defaultZone == "" {
+		return nil, ErrUnavailable
+	}
+	out, status := l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
+	if status != 0 {
+		return nil, ErrUnavailable
+	}
+	return firewallZones(out, defaultZone)
+}
+
 func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 	var host securityHost
 	if ctx == nil || !l.program(systemctl) {
@@ -148,11 +165,7 @@ func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 	host.fail2banRunning = host.fail2banInstalled && states[1].state == "running"
 	host.dns, host.email = states[2].present, states[3].present
 	if host.firewallRunning {
-		out, status = l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
-		if status != 0 {
-			return host, ErrUnavailable
-		}
-		zones, err := firewallZones(out, "")
+		zones, err := l.runningZones(ctx)
 		if err != nil {
 			return host, err
 		}
@@ -700,15 +713,14 @@ func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening)
 	}
 	// Each zone in use now, as firewalld runs it: NetworkManager may have
 	// put an interface in a zone the saved settings do not name.
-	out, status = l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
-	running, err := firewallZones(out, "")
+	running, err := l.runningZones(ctx)
 	var shut []string
 	for _, z := range running {
 		if z.inUse() && !sshAdmitted(open.ssh, z.services, z.ports) {
 			shut = append(shut, z.name)
 		}
 	}
-	if status != 0 || err != nil || len(shut) > 0 {
+	if err != nil || len(shut) > 0 {
 		// Left running, it could lock SSH out: it stops, and the server is
 		// as it was, unless it will not stop.
 		what := "firewall-cmd could not list the zones after the start"

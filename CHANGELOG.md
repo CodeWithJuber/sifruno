@@ -41,6 +41,11 @@
   turn on, neither with `--protect-signins` nor on the **Firewall** page, and
   failed sign-ins were not blocked. If you turned it on in 0.9.7, look at
   **Security**, **Firewall** after this update to see that it is on.
+- **The Firewall page opens on AlmaLinux 9.9.** With the firewall running there,
+  the page could not be read, sign-in blocking did not turn on, and **Turn on**
+  stopped the firewall again right after it had started it, because the
+  firewall's list does not mark its default zone there. Sifruno now asks for
+  that zone by name here too.
 - **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
   pointed the wrong way and a switch that was on lost its knob, because the
   browser was told to lay out Roman Urdu from right to left like Urdu script.

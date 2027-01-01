@@ -580,10 +580,10 @@ func (z firewallZone) inUse() bool { return z.isDefault || z.active || z.bound }
 // firewallZones reads `--list-all-zones`: each zone's name line, then its
 // settings indented by two spaces. Rich rules and forward ports go on
 // lines of their own indented by a tab, and are skipped. Each zone names
-// its services, and exactly one is the default. firewall-cmd marks it
-// "(default)"; firewall-offline-cmd of firewalld 1.3 (AlmaLinux 9.9) marks
-// none, so its caller passes the zone `--get-default-zone` named as
-// defaultZone, which must be in the list and agree with any mark.
+// its services, and exactly one is the default. Some versions mark it
+// "(default)"; firewalld 1.3 (AlmaLinux 9.9) marks none, running or not, so
+// callers pass the zone `--get-default-zone` named as defaultZone, which
+// must be in the list and agree with any mark.
 func firewallZones(out []byte, defaultZone string) ([]firewallZone, error) {
 	if defaultZone != "" && !firewallWord.MatchString(defaultZone) {
 		return nil, ErrUnavailable

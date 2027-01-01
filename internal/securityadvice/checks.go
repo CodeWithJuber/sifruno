@@ -397,7 +397,10 @@ type BackedUpWebsite struct {
 
 // CheckBackups: storage away from this server is set up, which starts the
 // nightly backups, and every website's last one worked and is recent.
-func CheckBackups(storage bool, sites []BackedUpWebsite, now time.Time) Check {
+// notLocked: the storage should only take new backups, and the last check
+// found that this server can delete there. Ordinary storage is not held
+// against the server: the panel does not say there that it is locked.
+func CheckBackups(storage, notLocked bool, sites []BackedUpWebsite, now time.Time) Check {
 	if !storage {
 		return bad(Backups, "no_storage")
 	}
@@ -413,6 +416,8 @@ func CheckBackups(storage bool, sites []BackedUpWebsite, now time.Time) Check {
 		}
 	}
 	switch {
+	case notLocked && len(failed) == 0 && len(old) == 0:
+		return bad(Backups, "not_locked")
 	case len(sites) == 0:
 		return good(Backups, "no_websites")
 	case len(failed) > 0:

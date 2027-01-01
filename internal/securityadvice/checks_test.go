@@ -100,14 +100,17 @@ func TestChecks(t *testing.T) {
 		{"a PHP version not listed", CheckPHPVersions([]PHPWebsite{{site(1), "8.3"}, {site(2), "9.9"}}, now), PHPVersions, want{Unknown, "not_known", 1, 2}},
 		{"no PHP version", CheckPHPVersions([]PHPWebsite{{site(1), ""}}, now), PHPVersions, want{Unknown, "not_known", 1, 1}},
 
-		{"recent backups", CheckBackups(true, []BackedUpWebsite{{Website: site(1), At: now.Add(-8 * time.Hour)}}, now), Backups, want{Good, "recent", 1, 1}},
-		{"recent, one is new", CheckBackups(true, []BackedUpWebsite{{Website: site(1), At: now.Add(-8 * time.Hour)}, {Website: site(2), Waits: true}}, now), Backups, want{Good, "recent_some_new", 1, 2}},
-		{"nothing to back up", CheckBackups(true, nil, now), Backups, want{Good, "no_websites", 0, 0}},
-		{"no storage", CheckBackups(false, nil, now), Backups, want{Bad, "no_storage", 0, 0}},
-		{"a failed backup", CheckBackups(true, []BackedUpWebsite{{Website: site(1), Failed: true, At: now}, {Website: site(2), At: now.Add(-9 * day)}}, now), Backups, want{Bad, "failed", 1, 2}},
-		{"an old backup", CheckBackups(true, []BackedUpWebsite{{Website: site(1), At: now.Add(-49 * time.Hour)}}, now), Backups, want{Bad, "old", 1, 1}},
-		{"never backed up, and not new", CheckBackups(true, []BackedUpWebsite{{Website: site(1)}}, now), Backups, want{Bad, "old", 1, 1}},
-		{"the first night is to come", CheckBackups(true, []BackedUpWebsite{{Website: site(1), Waits: true}}, now), Backups, want{Unknown, "first_night_to_come", 0, 0}},
+		{"recent backups", CheckBackups(true, false, []BackedUpWebsite{{Website: site(1), At: now.Add(-8 * time.Hour)}}, now), Backups, want{Good, "recent", 1, 1}},
+		{"recent, one is new", CheckBackups(true, false, []BackedUpWebsite{{Website: site(1), At: now.Add(-8 * time.Hour)}, {Website: site(2), Waits: true}}, now), Backups, want{Good, "recent_some_new", 1, 2}},
+		{"nothing to back up", CheckBackups(true, false, nil, now), Backups, want{Good, "no_websites", 0, 0}},
+		{"no storage", CheckBackups(false, false, nil, now), Backups, want{Bad, "no_storage", 0, 0}},
+		{"a failed backup", CheckBackups(true, false, []BackedUpWebsite{{Website: site(1), Failed: true, At: now}, {Website: site(2), At: now.Add(-9 * day)}}, now), Backups, want{Bad, "failed", 1, 2}},
+		{"an old backup", CheckBackups(true, false, []BackedUpWebsite{{Website: site(1), At: now.Add(-49 * time.Hour)}}, now), Backups, want{Bad, "old", 1, 1}},
+		{"never backed up, and not new", CheckBackups(true, false, []BackedUpWebsite{{Website: site(1)}}, now), Backups, want{Bad, "old", 1, 1}},
+		{"storage that is not locked", CheckBackups(true, true, []BackedUpWebsite{{Website: site(1), At: now.Add(-8 * time.Hour)}}, now), Backups, want{Bad, "not_locked", 0, 0}},
+		{"not locked, and no website yet", CheckBackups(true, true, nil, now), Backups, want{Bad, "not_locked", 0, 0}},
+		{"not locked and failed", CheckBackups(true, true, []BackedUpWebsite{{Website: site(1), Failed: true, At: now}}, now), Backups, want{Bad, "failed", 1, 1}},
+		{"the first night is to come", CheckBackups(true, false, []BackedUpWebsite{{Website: site(1), Waits: true}}, now), Backups, want{Unknown, "first_night_to_come", 0, 0}},
 	} {
 		if got := (want{c.got.State, c.got.Code, c.got.Count, c.got.Total}); c.got.ID != c.id || got != c.want {
 			t.Errorf("%s: %s %+v, want %s %+v", c.name, c.got.ID, got, c.id, c.want)

@@ -661,6 +661,7 @@
   "The last backups worked. New websites get their first one at night.": "Pichle backups theek hue. Nayi websites ka pehla backup raat ko hota hai.",
   "Storage is set up. There are no websites to back up yet.": "Storage set up hai. Abhi backup ke liye koi website nahi hai.",
   "No storage away from this server is set up, so no backups are made.": "Is server se bahar koi storage set up nahi hai, is liye koi backup nahi banta.",
+  "This server can delete its own backups, though their storage was set up so that it cannot. So can anyone who breaks in.": "Ye server apne backups mita sakta hai, halanke storage aise set up kiya gaya tha ke ye na mita sake. Jo koi is server mein ghus aaye, wo bhi mita sakta hai.",
   "The last backup of 1 website failed.": "1 website ka pichla backup nahi ho saka.",
   "The last backups of {n} websites failed.": "{n} websites ke pichle backups nahi ho sake.",
   "1 website has no backup from the last two days.": "1 website ka pichle do din ka koi backup nahi hai.",

@@ -429,7 +429,7 @@ func (s adviceSources) backups(ctx context.Context) (securityadvice.Check, error
 		return securityadvice.Check{}, technicalError(err)
 	}
 	if !status.Configured {
-		return securityadvice.CheckBackups(false, nil, s.now), nil
+		return securityadvice.CheckBackups(false, false, nil, s.now), nil
 	}
 	accounts, err := s.sites()
 	if err != nil {
@@ -448,7 +448,8 @@ func (s adviceSources) backups(ctx context.Context) (securityadvice.Check, error
 		}
 		sites = append(sites, site)
 	}
-	return securityadvice.CheckBackups(true, sites, s.now), nil
+	notLocked := status.Lock != nil && status.Lock.State == hostaccounts.NotLocked
+	return securityadvice.CheckBackups(true, notLocked, sites, s.now), nil
 }
 
 // malwareScanner: a weekly setting that cannot be read leaves the check

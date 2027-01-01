@@ -661,6 +661,7 @@
   "The last backups worked. New websites get their first one at night.": "पिछले Backup सही हुए। नई वेबसाइटों का पहला Backup रात को होता है।",
   "Storage is set up. There are no websites to back up yet.": "स्टोरेज सेट है। अभी Backup के लिए कोई वेबसाइट नहीं है।",
   "No storage away from this server is set up, so no backups are made.": "इस सर्वर से बाहर कोई स्टोरेज सेट नहीं है, इसलिए कोई Backup नहीं बनता।",
+  "This server can delete its own backups, though their storage was set up so that it cannot. So can anyone who breaks in.": "यह सर्वर अपने Backup मिटा सकता है, जबकि स्टोरेज ऐसे सेट किया गया था कि वह न मिटा सके। जो कोई इस सर्वर में घुस आए, वह भी मिटा सकता है।",
   "The last backup of 1 website failed.": "1 वेबसाइट का पिछला Backup नहीं हो सका।",
   "The last backups of {n} websites failed.": "{n} वेबसाइटों के पिछले Backup नहीं हो सके।",
   "1 website has no backup from the last two days.": "1 वेबसाइट का पिछले दो दिन का कोई Backup नहीं है।",

@@ -168,6 +168,7 @@ const findings: Record<CheckId, Record<string, { state: CheckState; say: (c: Che
     recent_some_new: { state: "good", say: () => t("The last backups worked. New websites get their first one at night.") },
     no_websites: { state: "good", say: () => t("Storage is set up. There are no websites to back up yet.") },
     no_storage: { state: "bad", say: () => t("No storage away from this server is set up, so no backups are made.") },
+    not_locked: { state: "bad", say: () => t("This server can delete its own backups, though their storage was set up so that it cannot. So can anyone who breaks in.") },
     failed: { state: "bad", say: (c) => tn(c.count, "The last backup of 1 website failed.", "The last backups of {n} websites failed.") },
     old: { state: "bad", say: (c) => tn(c.count, "1 website has no backup from the last two days.", "{n} websites have no backup from the last two days.") },
     first_night_to_come: { state: "unknown", say: () => t("Storage is set up. The first nightly backup is still to come.") },

@@ -827,8 +827,8 @@ func build(o Options) (http.Handler, *routeMux) {
 					return
 				}
 			}
-			// The other servers have 5 seconds to answer.
-			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(20 * time.Second))
+			// As long as the other servers have to answer.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(serversAnswerWait(r)))
 		}
 		if isActivityPath(r.URL.Path) {
 			// An admin's own session reads it; the customer table refuses a

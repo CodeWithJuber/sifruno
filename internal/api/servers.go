@@ -12,8 +12,9 @@ import (
 	"sifruno/internal/servers"
 )
 
-// The Servers page (internal/servers): an admin's other Sifruno servers,
-// looked at and never changed. The list holds tokens, so it is an admin's own
+// The Servers page (internal/servers): an admin's other Sifruno servers.
+// Here they are looked at and not changed; servers_manage.go changes websites
+// there, where an admin saved a token for it. The list holds tokens, so it is an admin's own
 // session only: the customer table refuses a restricted session (adminOnly)
 // and no token area holds these routes. A token is taken in and never
 // answered, noted or logged.
@@ -40,8 +41,15 @@ func allowedServersMutation(r *http.Request) bool {
 
 // serversFields are each POST's keys for prepareStrictJSON.
 func serversFields(p string) []wizardField {
-	if strings.HasSuffix(p, "/remove") {
+	switch {
+	case strings.HasSuffix(p, "/remove"):
 		return []wizardField{{name: "expected_revision", whole: true}}
+	case strings.HasSuffix(p, "/manage"):
+		return []wizardField{{name: "token"}, {name: "expected_revision", whole: true}}
+	case serverStatePath.MatchString(p):
+		return []wizardField{{name: "state"}, {name: "domain"}, {name: "expected_revision", whole: true}, {name: "reason", optional: true}}
+	case serverCreatePath.MatchString(p):
+		return []wizardField{{name: "domain"}, {name: "title"}, {name: "admin_user"}, {name: "admin_email"}, {name: "admin_password"}, {name: "php_version"}}
 	}
 	return []wizardField{{name: "name"}, {name: "address"}, {name: "token"}, {name: "expected_revision", whole: true}}
 }
@@ -51,28 +59,32 @@ type ServerEntry struct {
 	ID      string `json:"id"`
 	Name    string `json:"name" doc:"What the admin calls it; empty shows the server's own name."`
 	Address string `json:"address" doc:"Its panel's address, https://host or https://host:port."`
+	Manage  bool   `json:"manage" doc:"A token for managing websites there is saved. The token itself is never answered."`
 }
 
 // ServerList is the saved list. Reading it contacts nothing.
 type ServerList struct {
-	Servers  []ServerEntry `json:"servers"`
-	Revision uint64        `json:"revision" doc:"The list's revision, which a change names as expected_revision."`
-	Max      int           `json:"max"`
+	Servers       []ServerEntry `json:"servers"`
+	Revision      uint64        `json:"revision" doc:"The list's revision, which a change names as expected_revision."`
+	Max           int           `json:"max"`
+	ManageProblem string        `json:"manage_problem,omitempty" doc:"The file with the tokens for managing websites, when it cannot be read: no server has manage then."`
 }
 
 // ServerReading is one server and what it last answered.
 type ServerReading struct {
 	ServerEntry
-	AskedAt time.Time              `json:"asked_at"`
-	Reading *servers.Look          `json:"reading,omitempty"`
-	Problem *servers.ServerProblem `json:"problem,omitempty"`
+	AskedAt  time.Time              `json:"asked_at"`
+	Reading  *servers.Look          `json:"reading,omitempty"`
+	Problem  *servers.ServerProblem `json:"problem,omitempty"`
+	Creating *ServerCreation        `json:"creating,omitempty" doc:"The website this panel last asked that server to make, until its end is known."`
 }
 
 // ServerReadings is this server and each other one.
 type ServerReadings struct {
-	This     servers.Look    `json:"this"`
-	Others   []ServerReading `json:"others"`
-	Revision uint64          `json:"revision"`
+	This          servers.Look    `json:"this"`
+	Others        []ServerReading `json:"others"`
+	Revision      uint64          `json:"revision"`
+	ManageProblem string          `json:"manage_problem,omitempty" doc:"As in the list."`
 }
 
 // ServerBody is a server as an admin enters it.
@@ -148,6 +160,14 @@ func (c *serverCache) read(ctx context.Context, client *servers.Client, list []s
 	return out
 }
 
+// forget has the next request for the page ask this server again: a website
+// there was changed from here.
+func (c *serverCache) forget(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.kept, id)
+}
+
 // serversAdmin refuses anyone but an admin's own session (the second lock: the
 // customer table and the token check already did) and a panel without the
 // store.
@@ -164,7 +184,19 @@ func serversAdmin(ctx context.Context, o Options) error {
 
 func serversError(o Options, err error) error {
 	var field *servers.FieldError
+	var token *refusedToken
 	switch {
+	case errors.As(err, &token):
+		out := &siteProblem{ErrorModel: huma.ErrorModel{Title: http.StatusText(http.StatusUnprocessableEntity), Status: http.StatusUnprocessableEntity,
+			Detail: token.What + ", so the token was not saved. " + token.Why + " " + token.Next}, Code: "token_not_taken"}
+		out.Errors = []*huma.ErrorDetail{{Location: "body.token", Message: "other server: " + token.Technical}}
+		return out
+	case errors.Is(err, servers.ErrManageUnreadable):
+		return huma.Error503ServiceUnavailable(manageUnreadable, errors.New(o.Servers.ManagePath()))
+	case errors.Is(err, servers.ErrNoManage):
+		return huma.Error409Conflict(manageNone)
+	case errors.Is(err, errManageUnwritable):
+		return huma.Error503ServiceUnavailable(manageUnwritable)
 	case errors.As(err, &field):
 		labels := map[string]string{"name": "The name", "address": "The address", "token": "The token"}
 		return huma.Error422UnprocessableEntity(labels[field.Field]+" "+field.Reason+" Nothing was saved.", &huma.ErrorDetail{Location: "body." + field.Field, Message: "servers: " + field.Field + " failed the check"})
@@ -181,15 +213,25 @@ func serversError(o Options, err error) error {
 }
 
 func registerServers(a huma.API, o Options) {
-	cache := &serverCache{}
+	cache, work := &serverCache{}, &serverWork{}
 	client := o.ServersClient
 	if client == nil {
 		client = &servers.Client{}
 	}
+	// Which servers may be changed. A damaged file of those tokens leaves the
+	// list readable.
+	manages := func() (map[string]bool, string) {
+		ids, err := o.Servers.ManagedIDs()
+		if errors.Is(err, servers.ErrManageUnreadable) {
+			return nil, o.Servers.ManagePath()
+		}
+		return ids, ""
+	}
 	view := func(saved servers.Saved) *serverListOutput {
-		out := ServerList{Servers: []ServerEntry{}, Revision: saved.Revision, Max: servers.MaxServers}
+		ids, problem := manages()
+		out := ServerList{Servers: []ServerEntry{}, Revision: saved.Revision, Max: servers.MaxServers, ManageProblem: problem}
 		for _, v := range saved.Views() {
-			out.Servers = append(out.Servers, ServerEntry{ID: v.ID, Name: v.Name, Address: v.Address})
+			out.Servers = append(out.Servers, ServerEntry{ID: v.ID, Name: v.Name, Address: v.Address, Manage: ids[v.ID]})
 		}
 		return &serverListOutput{Body: out}
 	}
@@ -241,7 +283,11 @@ func registerServers(a huma.API, o Options) {
 			this := make(chan servers.Look, 1)
 			go func() { this <- lookOf(ctx, o) }()
 			others := cache.read(ctx, client, list.Servers, time.Now)
-			return &serverReadingsOutput{Body: ServerReadings{This: <-this, Others: others, Revision: list.Revision}}, nil
+			ids, problem := manages()
+			for i := range others {
+				others[i].Manage, others[i].Creating = ids[others[i].ID], work.creation(others[i].ID)
+			}
+			return &serverReadingsOutput{Body: ServerReadings{This: <-this, Others: others, Revision: list.Revision, ManageProblem: problem}}, nil
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "add-server", Method: http.MethodPost, Path: serversPath, MaxBodyBytes: 8192, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
@@ -263,11 +309,13 @@ func registerServers(a huma.API, o Options) {
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "remove-server", Method: http.MethodPost, Path: serversPath + "/{id}/remove", MaxBodyBytes: 8192, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
-		Summary:     "Forget a saved server and its token",
-		Description: who + "With Origin and the CSRF header. Takes expected_revision. The token still exists on that server until it is revoked there."},
+		Summary:     "Forget a saved server and its tokens",
+		Description: who + "With Origin and the CSRF header. Takes expected_revision. The tokens still exist on that server until they are revoked there."},
 		func(ctx context.Context, in *removeServerInput) (*serverListOutput, error) {
 			return changed(ctx, in.Body.ExpectedRevision, func(revision uint64) (servers.Saved, error) {
 				return o.Servers.Remove(in.ID, revision)
 			})
 		})
+
+	registerServersManage(a, o, client, cache, work, changed)
 }

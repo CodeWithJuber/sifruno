@@ -146,6 +146,14 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/servers":             adminOnly,
 	"POST /api/v1/servers/{id}":        adminOnly,
 	"POST /api/v1/servers/{id}/remove": adminOnly,
+	// A second token, and websites on that server with it (servers_manage.go).
+	"POST /api/v1/servers/{id}/manage":                      adminOnly,
+	"POST /api/v1/servers/{id}/manage/remove":               adminOnly,
+	"GET /api/v1/servers/{id}/websites":                     adminOnly,
+	"POST /api/v1/servers/{id}/websites":                    adminOnly,
+	"GET /api/v1/servers/{id}/websites/{website_id}":        adminOnly,
+	"POST /api/v1/servers/{id}/websites/{website_id}/state": adminOnly,
+	"GET /api/v1/servers/{id}/jobs/{job_id}":                adminOnly,
 
 	// The panel's own management: admins only. A customer's name and
 	// contact email (profile) are the admin's records: the customer neither

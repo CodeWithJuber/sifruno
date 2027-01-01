@@ -42,7 +42,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 265);
+  assert.equal(Object.keys(aw.sentences).length, 274);
   assert.deepEqual(aw.targets(entry({ operation: "dismiss-security-check", route: "/api/v1/security/advice/dismiss", ids: { check: "signin_blocking" } }), undefined), [{ kind: "named", label: "Check", value: "signin blocking" }]);
   const restart = entry({ operation: "restart-hosting-service", route: "/api/v1/hosting-services/{service}/restart", ids: { service: "database" } });
   assert.deepEqual(aw.targets(restart, domains), [{ kind: "named", label: "Service", value: "database" }]);
@@ -86,6 +86,11 @@ test("the outcome shows only when the change was not done", () => {
   assert.equal(aw.outcome(entry({ status: 404 })), "Failed");
   assert.equal(aw.outcome(entry({ status: 409 })), "Failed");
   assert.equal(aw.outcome(entry({ status: 503 })), "Failed");
+  const unsure = entry({ operation: "set-server-website-state", variant: "suspended-unknown", status: 503, route: "/api/v1/servers/{id}/websites/{website_id}/state", ids: { id: siteId, website_id: siteId, server: "web2.example.com", server_domain: "shop.example.com" } });
+  assert.equal(aw.outcome(unsure), "Not known");
+  assert.match(aw.what(unsure), /may not have been done/);
+  // A website of another server is never linked as one of this server's.
+  assert.deepEqual(aw.targets(unsure, domains), [{ kind: "named", label: "Website there", value: "shop.example.com" }, { kind: "named", label: "Server", value: "web2.example.com" }]);
 });
 
 test("what a change was about: a website by its domain, a deleted one, named ids", () => {

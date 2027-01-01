@@ -291,6 +291,15 @@ export const sentences: Readonly<Record<string, string>> = {
   "add-server": "Added a server to the Servers page",
   "change-server": "Changed a server on the Servers page",
   "remove-server": "Removed a server from the Servers page",
+  "set-server-manage": "Let this panel manage websites on another server",
+  "remove-server-manage": "Stopped this panel from managing websites on another server",
+  "set-server-website-state": "Suspended or resumed a website on another server",
+  "set-server-website-state:suspended": "Suspended a website on another server",
+  "set-server-website-state:active": "Resumed a website on another server",
+  "set-server-website-state:suspended-unknown": "Asked another server to suspend a website, which may not have been done",
+  "set-server-website-state:active-unknown": "Asked another server to resume a website, which may not have been done",
+  "create-server-website": "Asked another server to make a WordPress website",
+  "create-server-website:unknown": "Asked another server to make a WordPress website, which may not have been done",
   "start-update": "Started updating Sifruno",
   "restart-hosting-service": "Restarted a service of the server",
   "retry-mail-queue": "Tried messages in the mail queue again",
@@ -388,8 +397,10 @@ export function whereFrom(address: string | undefined): string {
 
 // How it ended, only when it was not done: "Refused" when the panel would
 // not let this person do it, "Failed" otherwise. undefined: done.
-export function outcome(e: Pick<ActivityEntry, "status">): "Refused" | "Failed" | undefined {
+export function outcome(e: Pick<ActivityEntry, "status"> & { variant?: string }): "Refused" | "Failed" | "Not known" | undefined {
   if (e.status >= 200 && e.status < 400) return undefined;
+  // Another server's answer was lost: it may have been done there.
+  if (e.variant === "unknown" || e.variant?.endsWith("-unknown")) return "Not known";
   return e.status === 401 || e.status === 403 ? "Refused" : "Failed";
 }
 
@@ -408,7 +419,7 @@ export type Target =
   | { kind: "unlisted"; accountId: string }
   | { kind: "named"; label: string; value: string };
 
-const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service", copy_domain: "Test copy", messages: "Messages" };
+const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service", copy_domain: "Test copy", messages: "Messages", server_domain: "Website there", server: "Server" };
 
 export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
   const out: Target[] = [];
@@ -428,7 +439,7 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
   }
   // A security check's id, such as signin_blocking, in words.
   if (e.ids.check) out.push({ kind: "named", label: "Check", value: e.ids.check.replaceAll("_", " ") });
-  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service", "copy_domain", "messages"]) {
+  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service", "copy_domain", "messages", "server_domain", "server"]) {
     const value = e.ids[key];
     if (!value) continue;
     const label = key === "service" && e.route.startsWith("/api/v1/hosting-services/") ? "Service" : key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);

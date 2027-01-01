@@ -627,7 +627,7 @@ function ViewAsBanner({ customer, admin, onBack }: { customer: string; admin?: s
     <div className="mx-auto flex w-full max-w-400 flex-wrap items-center gap-x-4 gap-y-2">
       <Eye className="size-4 shrink-0 text-primary" aria-hidden="true" />
       <div className="min-w-64 flex-1 text-sm text-foreground">
-        {tx("Viewing as {name}: only this customer's websites. Changes are recorded as yours{admin}.", { name: <strong key="name" className="font-semibold wrap-anywhere" translate="no">{customer}</strong>, admin: admin ? <span key="admin"> (<span translate="no">{admin}</span>)</span> : "" })}
+        {tx("Viewing as {name}: only this customer's websites. Changes are recorded as yours{admin}.", { name: <strong key="name" className="font-semibold wrap-anywhere" translate="no">{customer}</strong>, admin: admin ? <span key="admin" className="bidi-page"> (<span translate="no">{admin}</span>)</span> : "" })}
       </div>
       <Button variant="outline" onClick={() => void back()} disabled={busy} data-testid="end-view-as"><ArrowLeft aria-hidden="true" className="rtl:rotate-180" />{busy ? t("Going back…") : t("Back to admin view")}</Button>
       {error && <div className="basis-full"><ProblemAlert problem={{ what: "You are still viewing as this customer", why: error, next: "Reload the page, then choose Back to admin view again.", technical: "", status: 0 }} testId="end-view-as-problem" /></div>}

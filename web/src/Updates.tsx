@@ -26,7 +26,7 @@ const panel = "rounded-lg border border-border bg-card";
 
 const rollbackWords = "To go back, restore a saved release as root on the server, once the update has stopped. The panel's current records stay; websites and databases are not restored.";
 const rollbackLink = <a href="https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md#go-back-to-the-previous-release" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4">
-  Go back to the previous release<ExternalLink className="ms-1 inline size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span>
+  Go back to the previous release<ExternalLink className="mx-1 inline size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span>
 </a>;
 const recoveryGuide = <div className="text-sm text-muted-foreground">{rollbackWords} {rollbackLink}</div>;
 

@@ -58,21 +58,21 @@ function Entry({ record, entry, domains, now, focusRef }: { record: RecordKind; 
       {/* On a phone each line flows as text, so a long sentence wraps after
           the time instead of dropping below it; from md up the parts are
           the row's cells. */}
-      <div className="col-start-1 min-w-0 wrap-anywhere md:contents">
+      <div className="bidi-page col-start-1 min-w-0 wrap-anywhere md:contents">
         <time dateTime={entry.at} title={`${when(entry.at)} (${ago(entry.at, now)})`} className="me-2 text-sm text-muted-foreground tabular-nums md:order-1 md:me-0" data-testid="activity-time">{timeOf(entry.at)}</time>
-        <div className="inline md:order-3 md:flex md:min-w-0 md:flex-wrap md:items-center md:gap-x-2 md:gap-y-1">
+        <div className="bidi-page inline md:order-3 md:flex md:min-w-0 md:flex-wrap md:items-center md:gap-x-2 md:gap-y-1">
           <span className="min-w-0 text-sm font-medium wrap-anywhere" data-testid="activity-what">{signIn ? how(entry) : what(entry)}</span>
           {result && <Badge variant="destructive" className="ms-2 align-text-bottom md:ms-0" data-testid="activity-outcome">{result}</Badge>}
         </div>
       </div>
-      <div className="col-start-1 min-w-0 text-xs text-muted-foreground wrap-anywhere md:contents">
-        <div className="inline md:order-4 md:flex md:min-w-0 md:flex-wrap md:gap-x-3 md:gap-y-1 md:text-sm md:text-foreground">
+      <div className="bidi-page col-start-1 min-w-0 text-xs text-muted-foreground wrap-anywhere md:contents">
+        <div className="bidi-page inline md:order-4 md:flex md:min-w-0 md:flex-wrap md:gap-x-3 md:gap-y-1 md:text-sm md:text-foreground">
           {signIn && <><span className="min-w-0 wrap-anywhere" data-testid="activity-from">{whereFrom(entry.address)}</span><span className="md:hidden" aria-hidden="true">{" · "}</span></>}
           {about.map((t) => <Fragment key={`${t.kind}:${"accountId" in t ? t.accountId : t.kind === "domain" ? t.domain : `${t.label}:${t.value}`}`}>
             <TargetView target={t} /><span className="md:hidden" aria-hidden="true">{" · "}</span>
           </Fragment>)}
         </div>
-        <div className="inline min-w-0 wrap-anywhere md:order-2 md:block md:text-sm">
+        <div className="bidi-page inline min-w-0 wrap-anywhere md:order-2 md:block md:text-sm">
           <span data-testid="activity-who">{who(entry)}</span>
           {repeat && <><span aria-hidden="true">{" · "}</span><span className="text-muted-foreground" data-testid="activity-repeat">{repeat}</span></>}
         </div>

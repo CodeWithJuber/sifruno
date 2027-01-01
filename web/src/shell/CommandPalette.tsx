@@ -67,7 +67,7 @@ export function CommandPalette({ open, onOpenChange, groups, query, onQueryChang
                   <Autocomplete.Collection>
                     {(command: Command) => <Autocomplete.Item key={command.id} value={command} onClick={() => choose(command)} data-testid={`command-${command.id}`}
                       className="mx-1 grid min-h-9 cursor-default grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg border-s-2 border-transparent px-3 text-sm outline-none select-none data-highlighted:border-primary data-highlighted:bg-secondary data-highlighted:text-foreground">
-                      <span className="truncate">{command.label}{command.external && <><ExternalLink className="ms-1 inline size-3 align-baseline text-muted-foreground rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> {t("(opens in a new tab)")}</span></>}</span>
+                      <span className="truncate">{command.label}{command.external && <><ExternalLink className="mx-1 inline size-3 align-baseline text-muted-foreground rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> {t("(opens in a new tab)")}</span></>}</span>
                       <span className="text-xs text-muted-foreground">{command.hint}</span>
                     </Autocomplete.Item>}
                   </Autocomplete.Collection>

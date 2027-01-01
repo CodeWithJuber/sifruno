@@ -50,18 +50,21 @@ type linuxServices struct{ settle time.Duration }
 
 func newLinuxServices() *linuxServices { return &linuxServices{settle: serviceSettle} }
 
-// serviceOutput keeps a command's output up to its bound and fails past it.
+// serviceOutput keeps a command's output up to its bound and fails past it. It
+// has no ReadFrom, which a copy would use instead of Write.
 type serviceOutput struct {
-	bytes.Buffer
+	kept  bytes.Buffer
 	limit int
 }
 
 func (b *serviceOutput) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+	if b.kept.Len()+len(p) > b.limit {
 		return 0, ErrUnavailable
 	}
-	return b.Buffer.Write(p)
+	return b.kept.Write(p)
 }
+
+func (b *serviceOutput) Bytes() []byte { return b.kept.Bytes() }
 
 // serviceStatesCommand, serviceResetCommand, serviceRestartCommand,
 // serviceTestCommand and serviceJournalCommand are the commands, exactly.

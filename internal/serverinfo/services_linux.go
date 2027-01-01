@@ -19,16 +19,18 @@ import (
 func localPartition(p disk.PartitionStat) bool { return localFilesystem(p) }
 func serviceManager() string                   { return "systemd" }
 
+// boundedOutput fails past its bound. It has no ReadFrom, which a copy would
+// use instead of Write.
 type boundedOutput struct {
-	bytes.Buffer
+	kept  bytes.Buffer
 	limit int
 }
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+	if b.kept.Len()+len(p) > b.limit {
 		return 0, errors.New("service output exceeds bounds")
 	}
-	return b.Buffer.Write(p)
+	return b.kept.Write(p)
 }
 
 // Only fixed read-only systemctl commands run, once per cached inventory.
@@ -54,7 +56,7 @@ func systemctlJSON(ctx context.Context, command string) ([]byte, error) {
 	if err := cmd.Run(); err != nil {
 		return nil, errors.New("read-only systemd query unavailable")
 	}
-	return out.Bytes(), nil
+	return out.kept.Bytes(), nil
 }
 func collectServices(ctx context.Context) Services {
 	r := Services{SampledAt: time.Now().UTC(), Manager: serviceManager(), Availability: Availability{Reason: "Read-only systemd inventory unavailable"}, Items: []Service{}}

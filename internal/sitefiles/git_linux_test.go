@@ -5,6 +5,7 @@ package sitefiles
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1150,5 +1151,14 @@ func TestGitDeployReturnsWithoutOneObject(t *testing.T) {
 	r.commit("Second", map[string]string{"index.php": "two"})
 	if status := moveTo(t, home, "public_html"); status.Run.Placed || status.Run.Taken != 1 {
 		t.Fatalf("back without one object: %+v", status.Run)
+	}
+}
+
+// A command's output arrives through io.Copy, which prefers a writer's ReadFrom.
+func TestGitOutputStopsAtItsLimit(t *testing.T) {
+	out := &limitedBuffer{limit: 10}
+	n, err := io.Copy(out, struct{ io.Reader }{strings.NewReader(strings.Repeat("x", 100<<10))})
+	if err == nil || n > 10 || out.kept.Len() > 10 || !out.over {
+		t.Fatalf("kept %d of %d bytes, %v", out.kept.Len(), n, err)
 	}
 }

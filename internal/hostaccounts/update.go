@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -367,21 +369,31 @@ func (s *store) updateStatus(ctx context.Context) (UpdateStatus, error) {
 	if s.update == nil {
 		return UpdateStatus{}, ErrUnavailable
 	}
+	// The panel only learns that there is no answer; the broker's log says
+	// which of the three could not be read.
+	unread := func(what string) (UpdateStatus, error) {
+		fmt.Fprintln(os.Stderr, "sifruno broker: the panel asked how an update goes, and "+what+" could not be read")
+		return UpdateStatus{}, ErrUnavailable
+	}
 	events, err := s.updateEvents()
 	if err != nil {
-		return UpdateStatus{}, err
+		return unread("the record of the updates started from the panel")
 	}
 	reading, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	running, err := s.update.UpdateRunning(reading)
 	if err != nil {
-		return UpdateStatus{}, ErrUnavailable
+		return unread("the state of " + updateUnit + " in systemd")
 	}
 	status, log, err := s.update.UpdateFiles()
 	if err != nil {
-		return UpdateStatus{}, ErrUnavailable
+		return unread("the status file or the log in " + updateStateDir)
 	}
-	return deriveUpdateStatus(running, status, log, events)
+	out, err := deriveUpdateStatus(running, status, log, events)
+	if err != nil {
+		return unread("the status file in " + updateStateDir)
+	}
+	return out, nil
 }
 
 // startUpdate starts the updater for one release, newer than this broker's

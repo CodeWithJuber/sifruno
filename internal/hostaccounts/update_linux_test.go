@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +60,28 @@ func TestUpdateFilesAreReadOnlyFromRootsFolder(t *testing.T) {
 	}
 	if _, err := readUpdateFile(filepath.Join(dir, "update.log"), updateLogTail, true); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a link was read: %v", err)
+	}
+}
+
+// The updater writes its log while the broker reads the end of it: what comes
+// after the size was read is left for the next read, and is no error.
+func TestUpdateLogThatGrowsWhileItIsReadIsStillRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "update.log")
+	text := strings.Repeat("0123456789abcdef", 64)
+	if err := os.WriteFile(path, []byte(text+"more, written after the size was read\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, c := range []struct {
+		size, limit int64
+		want        string
+	}{{1024, 100, text[924:]}, {1024, 1024, text}, {1024, 4096, text}, {0, 100, ""}} {
+		if b, err := updateFileEnd(f, c.size, c.limit); err != nil || string(b) != c.want {
+			t.Fatalf("size %d, limit %d: %q %v", c.size, c.limit, b, err)
+		}
 	}
 }

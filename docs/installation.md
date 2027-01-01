@@ -649,7 +649,7 @@ The update runs the new release's `install.sh` with the options this server was 
 
 `--public-ip` must be this server's public IPv4 address: Sifruno serves websites over IPv4 only, so `install.sh` refuses an IPv6 address or an empty one. On a server installed earlier with an IPv6 `--public-ip`, an update from the panel stops for that reason before it changes anything. Update once from the command line, as below, with `--public-ip` and the server's public IPv4 address; that run records it.
 
-On the server, `/var/lib/sifruno-update/update.log` holds everything get.sh and `install.sh` printed in the last update, `/var/lib/sifruno-update/status` its state, and `journalctl -u sifruno-update` the unit's own messages.
+On the server, `/var/lib/sifruno-update/update.log` holds everything get.sh and `install.sh` printed in the last update, `/var/lib/sifruno-update/status` its state, and `journalctl -u sifruno-update` the unit's own messages. When the Updates page says that the Panel helper does not answer, `journalctl -u sifruno-broker` names what the helper could not read.
 
 An update from the panel does not run over SSH. If sshd's configuration has a `Match` rule on addresses or hosts (`Match Address`, `Match Host`, `Match LocalAddress`, `Match LocalPort` or `Match RDomain`), `install.sh` cannot tell whether you could still sign in over SSH, so it refuses before it changes anything, and the log says so. Update from the command line over SSH then.
 

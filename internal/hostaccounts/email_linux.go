@@ -86,9 +86,15 @@ func (p *stalwartJMAP) file(name string) ([]byte, error) {
 // credentials reads the API key, ErrEmailOff when there is none, and the
 // TLS settings.
 func (p *stalwartJMAP) credentials() (string, *tls.Config, error) {
-	raw, err := p.file("api.key")
+	return p.keyFile("api.key", ErrEmailOff)
+}
+
+// keyFile reads the API key in this file, missing when there is none, and
+// the TLS settings.
+func (p *stalwartJMAP) keyFile(name string, missing error) (string, *tls.Config, error) {
+	raw, err := p.file(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil, ErrEmailOff
+		return "", nil, missing
 	}
 	if err != nil {
 		return "", nil, ErrUnavailable
@@ -152,10 +158,14 @@ func (p *stalwartJMAP) post(ctx context.Context, tlsConfig *tls.Config, authoriz
 	for i, c := range calls {
 		methods[i] = []any{c.method, c.args, string(rune('0' + i))}
 	}
+	using := []string{"urn:ietf:params:jmap:core", "urn:stalwart:jmap"}
+	if slices.ContainsFunc(calls, func(c jmapCall) bool { return strings.HasPrefix(c.method, vacationObject+"/") }) {
+		using = append(using, "urn:ietf:params:jmap:vacationresponse")
+	}
 	payload, err := json.Marshal(struct {
 		Using       []string `json:"using"`
 		MethodCalls [][]any  `json:"methodCalls"`
-	}{[]string{"urn:ietf:params:jmap:core", "urn:stalwart:jmap"}, methods})
+	}{using, methods})
 	if err != nil {
 		return 0, nil, ErrUnavailable
 	}

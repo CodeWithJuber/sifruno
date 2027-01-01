@@ -112,6 +112,16 @@ type mailSystem interface {
 	// nothing.
 	TrainingSamples(ctx context.Context, address string, key copyKey) ([]string, error)
 	ForgetTrainingSamples(ctx context.Context, address string, key copyKey, ids []string) error
+
+	// What a mailbox does by itself (mailsettings.go), with the second key
+	// and no other: ErrMailSettingsOff when there is none that works.
+	MailSettings(ctx context.Context, accountID string) (stalwartSettings, error)
+	// Replies reads many mailboxes' replies, without their text.
+	Replies(ctx context.Context, accountIDs []string) (map[string]stalwartReply, error)
+	// SetReply and SetSpam answer ErrEmailStale when another change came
+	// between, and then changed nothing.
+	SetReply(ctx context.Context, accountID string, reply stalwartReply) error
+	SetSpam(ctx context.Context, accountID string, change spamChange) error
 }
 
 // emailError keeps the errors a caller acts on and makes the rest
@@ -130,7 +140,7 @@ func emailError(err error) error {
 // emailRefused is whether err is Stalwart's refusal, after which nothing
 // was changed.
 func emailRefused(err error) bool {
-	for _, refusal := range []error{ErrEmailDomainTaken, ErrMailboxTaken, ErrForwarderTaken, ErrMailboxPasswordWeak, ErrForwardRefused} {
+	for _, refusal := range []error{ErrEmailDomainTaken, ErrMailboxTaken, ErrForwarderTaken, ErrMailboxPasswordWeak, ErrForwardRefused, ErrEmailStale, ErrMailSettingsOff} {
 		if errors.Is(err, refusal) {
 			return true
 		}
@@ -463,6 +473,7 @@ func (s *store) readEmail(ctx context.Context, r record) (EmailDomain, error) {
 		others := slices.DeleteFunc(slices.Clone(naming[a.Name]), func(website string) bool { return website == out.Domain })
 		out.Mailboxes = append(out.Mailboxes, Mailbox{Name: a.Name, QuotaMB: uint32(sizeMB(a.QuotaBytes)), UsedBytes: a.UsedBytes, CreatedAt: a.CreatedAt, NamedBy: namedBy(others)})
 	}
+	out.SettingsOff, out.RepliesUnread = s.mailReplies(ctx, m.boxes, out.Mailboxes)
 	for _, l := range m.forwarders[:min(len(m.forwarders), maxForwarders)] {
 		f := Forwarder{Name: l.Name, To: l.To}
 		for _, address := range l.To {

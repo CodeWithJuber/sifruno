@@ -831,6 +831,10 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrEmailStale
 		case "forwarders_off":
 			return ErrForwardersOff
+		case "mail_settings_off":
+			return ErrMailSettingsOff
+		case "reply_days":
+			return ErrReplyDays
 		case "mailbox_limit":
 			return ErrMailboxLimit
 		case "email_allowance":

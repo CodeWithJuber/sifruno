@@ -15,11 +15,13 @@ import (
 // server of its own under its own user, whose management port answers on
 // loopback only, and only to a caller that shows the client certificate in
 // root's /etc/sifruno/mail. The broker is that certificate's and the API
-// key's only reader: the panel asks for one of eleven operations on one
+// keys' only reader: the panel asks for one of fourteen operations on one
 // account's email, whose domain is always the account's own, never one the
 // request names. A mailbox or a forwarder is named by the part before the @
 // alone. Each change is journaled in its own bounded bucket (who, which
-// account, what), never with a password; email changes no account record.
+// account, what), never with a password or a message's text; email changes
+// no account record. Three of the operations, a mailbox's automatic reply
+// and spam handling, are in mailsettings.go.
 //
 // A forwarder is a mailing list in Stalwart: an address without a mailbox,
 // whose mail goes to the addresses it names. Stalwart takes mail for one of
@@ -75,13 +77,16 @@ const (
 
 // Mailbox is one mailbox of an account's domain. UsedBytes is what
 // Stalwart counts against its size. NamedBy are the other websites with a
-// forwarder to it, which lose that mail when the mailbox is deleted.
+// forwarder to it, which lose that mail when the mailbox is deleted. Reply is
+// there while the mailbox answers by itself, or will from a day to come.
 type Mailbox struct {
 	Name      string    `json:"name"`
 	QuotaMB   uint32    `json:"quota_mb"`
 	UsedBytes uint64    `json:"used_bytes"`
 	CreatedAt time.Time `json:"created_at"`
 	NamedBy   *NamedBy  `json:"named_by,omitempty"`
+
+	Reply *MailboxReply `json:"reply,omitempty"`
 }
 
 // NamedBy are the websites on this server whose forwarders lead to an
@@ -144,6 +149,10 @@ type Forwarder struct {
 // the page's (ErrEmailStale).
 // Unanswered says that Stalwart did not answer a read, and that Hosted is
 // false by the journal alone, as DNSZone's does.
+// SettingsOff says that the broker has no key yet for the mailboxes'
+// automatic replies and spam handling (ErrMailSettingsOff), and
+// RepliesUnread that Stalwart did not say just now which mailboxes answer by
+// themselves. The rest is right in both.
 type EmailDomain struct {
 	Available   bool           `json:"available"`
 	Domain      string         `json:"domain"`
@@ -161,14 +170,17 @@ type EmailDomain struct {
 	Missing       []MissingAddress `json:"missing,omitempty"`
 	MissingMore   int              `json:"missing_more,omitempty"`
 	Version       string           `json:"version,omitempty"`
+	SettingsOff   bool             `json:"settings_off,omitempty"`
+	RepliesUnread bool             `json:"replies_unread,omitempty"`
 }
 
 // EmailEvent is one journal row. Action is "enabled", "disabled",
 // "allowance", "mailbox_created", "mailbox_password", "mailbox_quota",
 // "mailbox_deleted", "forwarder_created", "forwarder_changed",
-// "forwarder_deleted", "catch_all_set" or "catch_all_off"; then "refused"
-// after one Stalwart refused, which changed nothing, or "failed" after one
-// it did not confirm, naming the mailbox or forwarder when it was one's.
+// "forwarder_deleted", "catch_all_set", "catch_all_off", "reply_on",
+// "reply_off" or "spam_set"; then "refused" after one Stalwart refused,
+// which changed nothing, or "failed" after one it did not confirm, naming
+// the mailbox or forwarder when it was one's.
 // Mailbox is that name: the forwarder's own, or the mailbox the catch-all
 // leads to. SizeMB is the allowance or the mailbox's size after the change.
 type EmailEvent struct {
@@ -444,6 +456,7 @@ var emailActions = map[string]struct{ mailbox, size bool }{
 	"mailbox_quota": {mailbox: true, size: true}, "mailbox_deleted": {mailbox: true},
 	"forwarder_created": {mailbox: true}, "forwarder_changed": {mailbox: true}, "forwarder_deleted": {mailbox: true},
 	"catch_all_set": {mailbox: true}, "catch_all_off": {},
+	"reply_on": {mailbox: true}, "reply_off": {mailbox: true}, "spam_set": {mailbox: true},
 }
 
 func (e EmailEvent) valid() bool {

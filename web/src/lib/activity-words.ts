@@ -298,6 +298,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-server-website-state:active": "Resumed a website on another server",
   "set-server-website-state:suspended-unknown": "Asked another server to suspend a website, which may not have been done",
   "set-server-website-state:active-unknown": "Asked another server to resume a website, which may not have been done",
+  "dismiss-server-change": "Dismissed a note about a change on another server",
   "create-server-website": "Asked another server to make a WordPress website",
   "create-server-website:unknown": "Asked another server to make a WordPress website, which may not have been done",
   "start-update": "Started updating Sifruno",

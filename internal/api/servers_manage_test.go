@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,9 +41,10 @@ type twoPanels struct {
 	otherCSRF   string
 	site        Website
 	mu          sync.Mutex
-	asked       []string // what the other panel was asked, "METHOD path"
-	lose        string   // the end of a path whose answer is lost after it was done
-	said        []string // every answer of this panel
+	asked       []string            // what the other panel was asked, "METHOD path"
+	lose        string              // the end of a path whose answer is lost after it was done
+	said        []string            // every answer of this panel
+	hold        func(*http.Request) // called before the other panel answers
 }
 
 func newTwoPanels(t *testing.T) *twoPanels {
@@ -65,6 +67,9 @@ func newTwoPanels(t *testing.T) *twoPanels {
 		p.asked = append(p.asked, r.Method+" "+r.URL.Path)
 		lost := p.lose != "" && strings.HasSuffix(r.URL.Path, p.lose)
 		p.mu.Unlock()
+		if p.hold != nil {
+			p.hold(r)
+		}
 		if lost {
 			// The other panel does the work; its answer never arrives.
 			remote.ServeHTTP(httptest.NewRecorder(), r)
@@ -126,6 +131,14 @@ func (p *twoPanels) loseAnswers(path string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.lose = path
+}
+
+// changes is what the page shows of the changes asked for.
+func (p *twoPanels) changes() []ServerChange {
+	p.t.Helper()
+	var out ServerReadings
+	p.read(p.do("GET", "/readings", nil), 200, &out)
+	return out.Others[0].Changes
 }
 
 func (p *twoPanels) site1() string { return "/" + p.id + "/websites/" + p.site.AccountID }
@@ -260,9 +273,7 @@ func TestManageWebsitesOnAnotherPanel(t *testing.T) {
 		t.Fatalf("%+v", job)
 	}
 	p.otherRunner.Wait()
-	readings = ServerReadings{}
-	p.read(p.do("GET", "/readings", nil), 200, &readings)
-	if c := readings.Others[0].Creating; c == nil || c.JobID != job.ID || c.Domain != "new.example.com" {
+	if c := p.changes(); len(c) != 1 || c[0].JobID != job.ID || c[0].Domain != "new.example.com" || c[0].Kind != "create" || c[0].State != "going" {
 		t.Errorf("a page opened meanwhile: %+v", c)
 	}
 	p.read(p.do("GET", "/"+p.id+"/jobs/"+job.ID, nil), 200, &job)
@@ -271,7 +282,7 @@ func TestManageWebsitesOnAnotherPanel(t *testing.T) {
 	}
 	readings = ServerReadings{}
 	p.read(p.do("GET", "/readings", nil), 200, &readings)
-	if got := readings.Others[0]; got.Creating != nil || len(got.Reading.Websites) != 2 {
+	if got := readings.Others[0]; got.Changes != nil || len(got.Reading.Websites) != 2 {
 		t.Errorf("after it: %+v", got)
 	}
 	// Again: that server refuses the domain it has.
@@ -367,15 +378,16 @@ func TestALostAnswerIsNotKnownAndNotSentAgain(t *testing.T) {
 	if e := entry(t, p.activity, "create-server-website"); e.Variant != "unknown" || e.IDs["server_domain"] != "new.example.com" {
 		t.Errorf("%+v", e)
 	}
-	var readings ServerReadings
-	p.read(p.do("GET", "/readings", nil), 200, &readings)
-	if c := readings.Others[0].Creating; c == nil || c.Domain != "new.example.com" || c.JobID != "" {
+	if c := p.changes(); len(c) != 1 || c[0].Domain != "new.example.com" || c[0].JobID != "" || c[0].State != "unknown" || !strings.Contains(c[0].Detail, "its answer did not arrive") {
 		t.Fatalf("%+v", c)
 	}
 	// Pressed again at once, or when it is made: one website.
 	p.loseAnswers("")
 	if w := p.do("POST", "/"+p.id+"/websites", newWebsite); w.Code != 409 && w.Code != 422 || problemError(t, w) != serverRefused {
 		t.Errorf("again: %d %s", w.Code, w.Body.String())
+	}
+	if c := p.changes(); len(c) != 1 || c[0].State != "unknown" {
+		t.Fatalf("the refusal of the second says nothing of the first: %+v", c)
 	}
 	p.otherRunner.Wait()
 	var found ServerWebsiteFound
@@ -390,10 +402,8 @@ func TestALostAnswerIsNotKnownAndNotSentAgain(t *testing.T) {
 	if n := len(p.otherBroker.accounts); n != 2 {
 		t.Errorf("%d accounts there", n)
 	}
-	readings = ServerReadings{}
-	p.read(p.do("GET", "/readings", nil), 200, &readings)
-	if readings.Others[0].Creating != nil {
-		t.Error("it is still followed")
+	if c := p.changes(); len(c) != 0 {
+		t.Errorf("it is still followed: %+v", c)
 	}
 
 	// The other panel answers that it cannot tell.
@@ -401,8 +411,158 @@ func TestALostAnswerIsNotKnownAndNotSentAgain(t *testing.T) {
 	p.otherBroker.changeErr = hostaccounts.ErrUnavailable
 	p.otherBroker.mu.Unlock()
 	now := p.now()
-	if w := p.do("POST", p.site1()+"/state", map[string]any{"state": "active", "domain": "example.com", "expected_revision": now.Revision}); w.Code != 503 || problemError(t, w) != serverOutcomeUnknown {
+	if w := p.do("POST", p.site1()+"/state", map[string]any{"state": "active", "domain": "example.com", "expected_revision": now.Revision}); w.Code != 503 || problemError(t, w) != serverOutcomeUnknown || !strings.Contains(w.Body.String(), "It said: “") || strings.Contains(w.Body.String(), "did not arrive") {
 		t.Errorf("no answer from its helper: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// That server's own "no" and "it failed" are heard: nothing is made, and what
+// it says is shown.
+func TestAnotherPanelsOwnFailureIsHeard(t *testing.T) {
+	p := newTwoPanels(t)
+	p.manage()
+	before := p.now()
+	p.otherBroker.mu.Lock()
+	p.otherBroker.listErr = hostaccounts.ErrUnavailable
+	p.otherBroker.mu.Unlock()
+	const words = "It said: “The Panel helper is not answering, so no website was started."
+	w := p.do("POST", "/"+p.id+"/websites", newWebsite)
+	if w.Code != 409 || problemError(t, w) != serverRefused || !strings.Contains(w.Body.String(), "did not start it, so nothing was changed there. "+words) {
+		t.Errorf("create: %d %s", w.Code, w.Body.String())
+	}
+	if e := entry(t, p.activity, "create-server-website"); e.Variant != "" || e.Status != 409 {
+		t.Errorf("%+v", e)
+	}
+	c := p.changes()
+	if len(c) != 1 || c[0].State != "failed" || !strings.Contains(c[0].Detail, words) || c[0].Kind != "create" {
+		t.Fatalf("%+v", c)
+	}
+	w = p.do("GET", p.site1(), nil)
+	if w.Code != 503 || problemError(t, w) != serverNotReached || !strings.Contains(w.Body.String(), "That server could not do it. It said: “") || strings.Contains(w.Body.String(), "not what a Sifruno") {
+		t.Errorf("read: %d %s", w.Code, w.Body.String())
+	}
+	// The read before a change fails: nothing was sent.
+	w = p.do("POST", p.site1()+"/state", map[string]any{"state": "suspended", "domain": "example.com", "expected_revision": before.Revision})
+	if w.Code != 503 || problemError(t, w) != serverNotReached || !strings.Contains(w.Body.String(), "could not do it, so nothing was changed there") {
+		t.Errorf("suspend: %d %s", w.Code, w.Body.String())
+	}
+	if c := p.changes(); len(c) != 2 || c[1].Kind != "suspend" || c[1].State != "failed" || c[1].WebsiteID != p.site.AccountID {
+		t.Errorf("%+v", c)
+	}
+	p.read(p.do("POST", "/"+p.id+"/changes/"+c[0].ID+"/dismiss", map[string]any{}), 204, nil)
+	if c := p.changes(); len(c) != 1 || c[0].Kind != "suspend" {
+		t.Errorf("after Dismiss: %+v", c)
+	}
+	p.read(p.do("POST", "/"+p.id+"/changes/"+c[0].ID+"/dismiss", map[string]any{}), 404, nil)
+}
+
+// A page that is closed during a change finds it again: it goes on, and then
+// it failed, or is not known. Done needs no note.
+func TestAChangeIsNotedUntilItIsDone(t *testing.T) {
+	p := newTwoPanels(t)
+	p.manage()
+	reached, answer := make(chan struct{}), make(chan struct{})
+	p.hold = func(r *http.Request) {
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/state") {
+			reached <- struct{}{}
+			<-answer
+		}
+	}
+	state := func(to string) chan *httptest.ResponseRecorder {
+		now := p.now()
+		out := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			out <- websiteRequest(p.handler, "POST", serversPath+p.site1()+"/state", map[string]any{"state": to, "domain": "example.com", "expected_revision": now.Revision}, p.cookie, p.csrf)
+		}()
+		<-reached
+		return out
+	}
+	done := state("suspended")
+	c := p.changes()
+	if len(c) != 1 || c[0].State != "going" || c[0].Kind != "suspend" || c[0].Domain != "example.com" || c[0].At.IsZero() {
+		t.Fatalf("meanwhile: %+v", c)
+	}
+	p.read(p.do("POST", "/"+p.id+"/changes/"+c[0].ID+"/dismiss", map[string]any{}), 409, nil)
+	answer <- struct{}{}
+	p.read(<-done, 200, nil)
+	if c := p.changes(); len(c) != 0 {
+		t.Errorf("done: %+v", c)
+	}
+
+	// Lost, and then seen to be done.
+	p.loseAnswers("/state")
+	done = state("active")
+	answer <- struct{}{}
+	p.read(<-done, 503, nil)
+	if c := p.changes(); len(c) != 1 || c[0].State != "unknown" || c[0].Kind != "resume" {
+		t.Errorf("lost: %+v", c)
+	}
+	if now := p.now(); now.State != "active" {
+		t.Fatalf("%+v", now)
+	}
+	if c := p.changes(); len(c) != 0 {
+		t.Errorf("seen to be done: %+v", c)
+	}
+
+	// Stop managing drops the note, also of a change that ends after it.
+	p.loseAnswers("")
+	done = state("suspended")
+	p.read(p.do("POST", "/"+p.id+"/manage/remove", map[string]any{"expected_revision": p.revision}), 200, nil)
+	answer <- struct{}{}
+	p.read(<-done, 200, nil)
+	if c := p.changes(); len(c) != 0 {
+		t.Errorf("after Stop managing: %+v", c)
+	}
+
+	// So do another address and Remove.
+	p.hold = nil
+	p.otherBroker.mu.Lock()
+	p.otherBroker.listErr = hostaccounts.ErrUnavailable
+	p.otherBroker.mu.Unlock()
+	var list ServerList
+	p.read(p.do("GET", "", nil), 200, &list)
+	look := scopedToken(t, p.other.handler, p.otherCookie, p.otherCSRF, "Look again", "look").Token
+	fail := func(name string) ServerChange {
+		token := scopedToken(t, p.other.handler, p.otherCookie, p.otherCSRF, name, "websites").Token
+		p.read(p.do("POST", "/"+p.id+"/manage", map[string]any{"token": token, "expected_revision": p.revision}), 200, nil)
+		p.read(p.do("POST", "/"+p.id+"/websites", newWebsite), 409, nil)
+		c := p.changes()
+		if len(c) != 1 || c[0].State != "failed" {
+			t.Fatalf("%+v", c)
+		}
+		return c[0]
+	}
+	change := func(name, address string) {
+		p.read(p.do("POST", "/"+p.id, map[string]any{"name": name, "address": address, "token": look, "expected_revision": p.revision}), 200, nil)
+		p.revision++
+	}
+	fail("Second")
+	change("New name", list.Servers[0].Address)
+	if c := p.changes(); len(c) != 1 {
+		t.Errorf("after a new name: %+v", c)
+	}
+	change("New name", "https://127.0.0.1:1")
+	if c := p.changes(); len(c) != 0 {
+		t.Errorf("after another address: %+v", c)
+	}
+	change("New name", list.Servers[0].Address)
+	note := fail("Third")
+	p.read(p.do("POST", "/"+p.id+"/remove", map[string]any{"expected_revision": p.revision}), 200, nil)
+	p.read(p.do("POST", "/"+p.id+"/changes/"+note.ID+"/dismiss", map[string]any{}), 404, nil)
+}
+
+// A read that may work soon is told from one that will not, such as with a
+// token that was revoked.
+func TestWhatMayWorkLater(t *testing.T) {
+	for kind, code := range map[string]string{"timeout": serverLater, "unreachable": serverLater, "busy": serverLater, "token": serverNotReached, "access": serverNotReached, "failed": serverNotReached, "answer": serverNotReached, "certificate": serverNotReached} {
+		var problem *siteProblem
+		if err := manageProblem(&servers.Refusal{ServerProblem: servers.ServerProblem{Kind: kind, What: "x"}}, ""); !errors.As(err, &problem) || problem.Code != code || problem.Status != 503 {
+			t.Errorf("%s: %v", kind, err)
+		}
+	}
+	w := serversError(Options{}, servers.ErrTokenDropped)
+	if text := w.Error(); strings.Contains(text, "othing was changed") || !strings.Contains(text, "was removed before that") {
+		t.Errorf("%s", text)
 	}
 }
 
@@ -420,6 +580,7 @@ func TestOnlyAnAdminManagesOtherServers(t *testing.T) {
 		{"GET", "/" + p.id + "/jobs/" + strings.Repeat("a", 32), nil},
 		{"POST", p.site1() + "/state", map[string]any{"state": "suspended", "domain": "example.com", "expected_revision": 1}},
 		{"POST", "/" + p.id + "/websites", newWebsite},
+		{"POST", "/" + p.id + "/changes/" + strings.Repeat("A", 26) + "/dismiss", map[string]any{}},
 	}
 	refused := func(who string, want int, ask func(method, path string, body any) *httptest.ResponseRecorder) {
 		t.Helper()

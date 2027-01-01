@@ -154,6 +154,7 @@
   "POST /api/v1/security/unblock": "adminOnly",
   "POST /api/v1/servers": "adminOnly",
   "POST /api/v1/servers/{id}": "adminOnly",
+  "POST /api/v1/servers/{id}/changes/{change_id}/dismiss": "adminOnly",
   "POST /api/v1/servers/{id}/manage": "adminOnly",
   "POST /api/v1/servers/{id}/manage/remove": "adminOnly",
   "POST /api/v1/servers/{id}/remove": "adminOnly",

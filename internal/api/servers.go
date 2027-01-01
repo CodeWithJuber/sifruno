@@ -44,6 +44,8 @@ func serversFields(p string) []wizardField {
 	switch {
 	case strings.HasSuffix(p, "/remove"):
 		return []wizardField{{name: "expected_revision", whole: true}}
+	case serverDismissPath.MatchString(p):
+		return nil
 	case strings.HasSuffix(p, "/manage"):
 		return []wizardField{{name: "token"}, {name: "expected_revision", whole: true}}
 	case serverStatePath.MatchString(p):
@@ -73,10 +75,10 @@ type ServerList struct {
 // ServerReading is one server and what it last answered.
 type ServerReading struct {
 	ServerEntry
-	AskedAt  time.Time              `json:"asked_at"`
-	Reading  *servers.Look          `json:"reading,omitempty"`
-	Problem  *servers.ServerProblem `json:"problem,omitempty"`
-	Creating *ServerCreation        `json:"creating,omitempty" doc:"The website this panel last asked that server to make, until its end is known."`
+	AskedAt time.Time              `json:"asked_at"`
+	Reading *servers.Look          `json:"reading,omitempty"`
+	Problem *servers.ServerProblem `json:"problem,omitempty"`
+	Changes []ServerChange         `json:"changes,omitempty" doc:"What this panel asked that server for and is not known to be done: it goes on, failed, or nobody knows."`
 }
 
 // ServerReadings is this server and each other one.
@@ -195,6 +197,8 @@ func serversError(o Options, err error) error {
 		return huma.Error503ServiceUnavailable(manageUnreadable, errors.New(o.Servers.ManagePath()))
 	case errors.Is(err, servers.ErrNoManage):
 		return huma.Error409Conflict(manageNone)
+	case errors.Is(err, servers.ErrTokenDropped):
+		return huma.Error503ServiceUnavailable(manageTokenGone)
 	case errors.Is(err, errManageUnwritable):
 		return huma.Error503ServiceUnavailable(manageUnwritable)
 	case errors.As(err, &field):
@@ -285,7 +289,7 @@ func registerServers(a huma.API, o Options) {
 			others := cache.read(ctx, client, list.Servers, time.Now)
 			ids, problem := manages()
 			for i := range others {
-				others[i].Manage, others[i].Creating = ids[others[i].ID], work.creation(others[i].ID)
+				others[i].Manage, others[i].Changes = ids[others[i].ID], work.changes(others[i].ID)
 			}
 			return &serverReadingsOutput{Body: ServerReadings{This: <-this, Others: others, Revision: list.Revision, ManageProblem: problem}}, nil
 		})
@@ -304,7 +308,12 @@ func registerServers(a huma.API, o Options) {
 		Description: who + "With Origin and the CSRF header. Takes name, address, token and expected_revision; token may be left out only while the address stays as it is. Changes nothing on that server."},
 		func(ctx context.Context, in *changeServerInput) (*serverListOutput, error) {
 			return changed(ctx, in.Body.ExpectedRevision, func(revision uint64) (servers.Saved, error) {
-				return o.Servers.Change(in.ID, servers.Change{Name: in.Body.Name, Address: in.Body.Address, Token: in.Body.Token}, revision)
+				before := addressOf(o, in.ID)
+				list, err := o.Servers.Change(in.ID, servers.Change{Name: in.Body.Name, Address: in.Body.Address, Token: in.Body.Token}, revision)
+				if err == nil && addressOf(o, in.ID) != before {
+					work.forgetAll(in.ID)
+				}
+				return list, err
 			})
 		})
 
@@ -313,9 +322,25 @@ func registerServers(a huma.API, o Options) {
 		Description: who + "With Origin and the CSRF header. Takes expected_revision. The tokens still exist on that server until they are revoked there."},
 		func(ctx context.Context, in *removeServerInput) (*serverListOutput, error) {
 			return changed(ctx, in.Body.ExpectedRevision, func(revision uint64) (servers.Saved, error) {
-				return o.Servers.Remove(in.ID, revision)
+				list, err := o.Servers.Remove(in.ID, revision)
+				if err == nil {
+					work.forgetAll(in.ID)
+				}
+				return list, err
 			})
 		})
 
 	registerServersManage(a, o, client, cache, work, changed)
+	registerDismissServerChange(a, o, work)
+}
+
+// addressOf is a saved server's address, or "".
+func addressOf(o Options, id string) string {
+	saved, _ := o.Servers.Read()
+	for _, v := range saved.Views() {
+		if v.ID == id {
+			return v.Address
+		}
+	}
+	return ""
 }

@@ -919,9 +919,13 @@ func (s *store) coveredServices() []string {
 	return []string{"ssh"}
 }
 
-// signinFilesFor renders the files for a never-block list.
+// signinFilesFor renders the files for a never-block list. The jails
+// block IPv4 addresses only: "::/0" in ignoreip lets every IPv6 address
+// through (fail2ban compares an address only with networks of its own
+// family), because the page lists, unblocks and keeps IPv4 addresses
+// only, and an IPv6 block it cannot show or lift could shut the admin out.
 func (s *store) signinFilesFor(sshPorts []int, neverBlock []string) *signinFiles {
-	ignore := append([]string{"127.0.0.1/8"}, s.serverIPv4()...)
+	ignore := append([]string{"127.0.0.1/8", "::/0"}, s.serverIPv4()...)
 	for _, entry := range neverBlock {
 		if !slices.Contains(ignore, entry) {
 			ignore = append(ignore, entry)

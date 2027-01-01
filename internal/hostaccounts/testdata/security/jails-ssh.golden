@@ -15,4 +15,4 @@ bantime = 1h
 bantime.increment = true
 bantime.maxtime = 1w
 ignoreself = true
-ignoreip = 127.0.0.1/8 192.0.2.1
+ignoreip = 127.0.0.1/8 ::/0 192.0.2.1

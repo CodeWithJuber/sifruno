@@ -15,7 +15,7 @@ bantime = 1h
 bantime.increment = true
 bantime.maxtime = 1w
 ignoreself = true
-ignoreip = 127.0.0.1/8 192.0.2.1 198.51.100.0/24 203.0.113.5
+ignoreip = 127.0.0.1/8 ::/0 192.0.2.1 198.51.100.0/24 203.0.113.5
 
 [sifruno-panel]
 enabled = true
@@ -30,4 +30,4 @@ bantime = 1h
 bantime.increment = true
 bantime.maxtime = 1w
 ignoreself = true
-ignoreip = 127.0.0.1/8 192.0.2.1 198.51.100.0/24 203.0.113.5
+ignoreip = 127.0.0.1/8 ::/0 192.0.2.1 198.51.100.0/24 203.0.113.5

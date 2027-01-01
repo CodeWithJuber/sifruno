@@ -115,8 +115,8 @@ func golden(t *testing.T, name string, got []byte) {
 }
 
 func TestJailAndFilterFilesMatchTheGoldenFiles(t *testing.T) {
-	golden(t, "jails-ssh.golden", renderSigninJails([]int{22}, 0, []string{"127.0.0.1/8", "192.0.2.1"}))
-	golden(t, "jails-ssh-panel.golden", renderSigninJails([]int{22, 2222}, panelPublicPort, []string{"127.0.0.1/8", "192.0.2.1", "198.51.100.0/24", "203.0.113.5"}))
+	golden(t, "jails-ssh.golden", renderSigninJails([]int{22}, 0, []string{"127.0.0.1/8", "::/0", "192.0.2.1"}))
+	golden(t, "jails-ssh-panel.golden", renderSigninJails([]int{22, 2222}, panelPublicPort, []string{"127.0.0.1/8", "::/0", "192.0.2.1", "198.51.100.0/24", "203.0.113.5"}))
 	golden(t, "filter-panel.golden", []byte(panelFilter))
 	if !bytes.Contains([]byte(panelFilter), []byte("journalmatch = _SYSTEMD_UNIT=sifruno.service\n")) {
 		t.Fatal("the panel filter reads more than the panel's journal")
@@ -127,7 +127,7 @@ func TestJailAndFilterFilesMatchTheGoldenFiles(t *testing.T) {
 // filter's "_SYSTEMD_UNIT=sshd.service + _COMM=sshd" would also take a row
 // from any local program named sshd.
 func TestTheSSHJailReadsOnlySshdsOwnRows(t *testing.T) {
-	jails := string(renderSigninJails([]int{22}, panelPublicPort, []string{"127.0.0.1/8"}))
+	jails := string(renderSigninJails([]int{22}, panelPublicPort, []string{"127.0.0.1/8", "::/0", "192.0.2.1"}))
 	ssh, panel, _ := strings.Cut(jails, "[sifruno-panel]")
 	if !strings.Contains(ssh, "\njournalmatch = _SYSTEMD_UNIT=sshd.service _COMM=sshd + _SYSTEMD_UNIT=sshd.service _COMM=sshd-session\n") {
 		t.Fatalf("%s", ssh)
@@ -169,6 +169,8 @@ func TestTheSSHJailReadsOnlySshdsOwnRows(t *testing.T) {
 	for _, want := range []string{
 		"['set', 'sifruno-sshd', 'addjournalmatch', '_SYSTEMD_UNIT=sshd.service', '_COMM=sshd', '+', '_SYSTEMD_UNIT=sshd.service', '_COMM=sshd-session']",
 		"['set', 'sifruno-panel', 'addjournalmatch', '_SYSTEMD_UNIT=sifruno.service']",
+		// Every IPv6 address is let through: the jails block IPv4 only.
+		"['set', 'sifruno-sshd', 'addignoreip', '127.0.0.1/8', '::/0', '192.0.2.1']",
 	} {
 		if !bytes.Contains(out, []byte(want)) {
 			t.Errorf("fail2ban does not read %s", want)
@@ -496,7 +498,7 @@ func TestTurningBlockingOnNeedsFail2banAndFirewalld(t *testing.T) {
 		t.Fatalf("%+v %v", st, err)
 	}
 	files := f.applied[len(f.applied)-1]
-	if files == nil || !bytes.Contains(files.jails, []byte("ignoreip = 127.0.0.1/8 192.0.2.1 203.0.113.5\n")) || !bytes.Contains(files.jails, []byte("port = 2222\n")) ||
+	if files == nil || !bytes.Contains(files.jails, []byte("ignoreip = 127.0.0.1/8 ::/0 192.0.2.1 203.0.113.5\n")) || !bytes.Contains(files.jails, []byte("port = 2222\n")) ||
 		bytes.Contains(files.jails, []byte("[sifruno-panel]")) || string(files.filter) != panelFilter {
 		t.Fatalf("%s", files.jails)
 	}
@@ -574,7 +576,7 @@ func TestUnblockAndNeverBlock(t *testing.T) {
 	}
 	// On: the jails read it, and what it covers is unblocked.
 	st, err = s.setNeverBlock(context.Background(), NeverBlockInput{Addresses: []string{"198.51.100.0/24", "192.0.2.9"}}, "admin")
-	if err != nil || len(st.Blocked) != 0 || !bytes.Contains(f.applied[len(f.applied)-1].jails, []byte("ignoreip = 127.0.0.1/8 192.0.2.1 198.51.100.0/24 192.0.2.9\n")) {
+	if err != nil || len(st.Blocked) != 0 || !bytes.Contains(f.applied[len(f.applied)-1].jails, []byte("ignoreip = 127.0.0.1/8 ::/0 192.0.2.1 198.51.100.0/24 192.0.2.9\n")) {
 		t.Fatalf("%+v %v", st, err)
 	}
 }

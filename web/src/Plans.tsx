@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RowItem, RowMenu } from "@/components/row-menu";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { applyPlan, deletePlan, differenceSentence, differing, getPlans, planDraft, planFailed, planFormStart, planSummary, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
+import { applyPlan, deletePlan, differenceSentence, differing, getPlans, planDraft, planFailed, planFormStart, planRunRest, planSummary, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
 import type { Plan, PlanDraft, PlanField, PlanList, PlanWebsite } from "@/lib/plans-api";
 import { useShell } from "@/shell/context";
 import { problemFrom, useChange, useRead } from "@/websites/state";
@@ -175,10 +175,10 @@ function ApplyPanel({ plan, revision, websites, onRunning, onDone, onClose }: { 
     stop.current = false;
     setRunning(true); onRunning(true); setFinished("");
     setOutcomes(Object.fromEntries(chosen.map((w) => [w.account_id, { state: "waiting" }])));
-    const done = await applyPlan(chosen, (w) => setWebsitePlan(w.account_id, plan.id, w.revision, viewer.session?.csrf_token ?? "", revision), () => stop.current,
+    const ended = await applyPlan(chosen, (w) => setWebsitePlan(w.account_id, plan.id, w.revision, viewer.session?.csrf_token ?? "", revision), () => stop.current,
       (id, outcome) => setOutcomes((all) => ({ ...all, [id]: outcome.state === "failed" ? { state: "failed", problem: problemFrom(outcome.error, planFailed.put) } : outcome })));
     setRunning(false); onRunning(false);
-    setFinished(`${done} of ${websitesCount(chosen.length)} now ${done === 1 ? "has" : "have"} the limits of ${plan.name}.`);
+    setFinished([`${ended.done} of ${websitesCount(chosen.length)} now ${ended.done === 1 ? "has" : "have"} the limits of ${plan.name}.`, planRunRest(ended)].filter(Boolean).join(" "));
     onDone();
   };
 
@@ -202,7 +202,7 @@ function ApplyPanel({ plan, revision, websites, onRunning, onDone, onClose }: { 
             {outcome.state === "waiting" && "Waiting"}
             {outcome.state === "working" && "Changing…"}
             {outcome.state === "done" && "Done."}
-            {outcome.state === "skipped" && "Not changed: you stopped."}
+            {outcome.state === "skipped" && "Not tried."}
             {outcome.state === "failed" && <ProblemAlert problem={outcome.problem} testId="apply-problem" />}
           </div>}
         </li>;

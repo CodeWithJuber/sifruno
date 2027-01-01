@@ -11,7 +11,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { dnsZonesRoute, filterZones, leadsTo, noZoneFilter, readDnsZones, zoneAction, zoneFilterActive, zoneFilterFrom, zoneFilterSearch, zoneNeedsWords, zoneShowOptions, zoneStateWords, zonesCount, zonesFailed } from "@/lib/dns-zones";
+import { dnsZonesRoute, filterZones, leadsTo, noZoneFilter, parentZone, readDnsZones, unreadProblem, zoneAction, zoneFilterActive, zoneFilterFrom, zoneFilterSearch, zoneNeedsWords, zoneShowOptions, zoneStateWords, zonesCount, zonesFailed } from "@/lib/dns-zones";
 import type { DnsZones, ZoneFilter, ZoneLine, ZoneShow } from "@/lib/dns-zones";
 import { searchFromRows } from "@/lib/website-view";
 import { useShell } from "@/shell/context";
@@ -42,7 +42,7 @@ export function DnsZonesPage() {
     </Empty>}
     {data?.available && <>
       <NameServers zones={data} />
-      <ZoneList zones={data.zones} ready={data.ready} />
+      <ZoneList zones={data.zones} ready={data.ready} retry={retry} retrying={loading} />
     </>}
   </div>;
 }
@@ -62,12 +62,13 @@ function NameServers({ zones }: { zones: DnsZones }) {
   </SettingRows>;
 }
 
-function ZoneList({ zones, ready }: { zones: ZoneLine[]; ready: boolean }) {
+function ZoneList({ zones, ready, retry, retrying }: { zones: ZoneLine[]; ready: boolean; retry: () => unknown; retrying: boolean }) {
   const [filter, setFilter] = useAddressFilter(zoneFilterFrom, zoneFilterSearch);
   const many = zones.length >= searchFromRows;
   const active = zoneFilterActive(filter);
   const shown = filterZones(zones, filter);
   const clear = () => setFilter(noZoneFilter);
+  const unread = unreadProblem(zones);
   if (zones.length === 0) return <Empty className={panel} data-testid="dns-page-empty">
     <EmptyHeader>
       <EmptyTitle level={2}>No websites yet</EmptyTitle>
@@ -76,6 +77,7 @@ function ZoneList({ zones, ready }: { zones: ZoneLine[]; ready: boolean }) {
   </Empty>;
   return <section className="flex min-w-0 flex-col gap-4" aria-labelledby="dns-websites-heading">
     <h2 id="dns-websites-heading">Websites' domains</h2>
+    {unread && <ProblemAlert problem={unread} onRetry={retry} retrying={retrying} testId="dns-page-unread" />}
     {(many || active) && <ListFilter filter={filter} onChange={setFilter} />}
     <div role="status" className="text-sm text-muted-foreground tabular-nums" data-testid="dns-page-count">{zonesCount(zones, shown.length, active)}</div>
     {shown.length === 0
@@ -83,7 +85,7 @@ function ZoneList({ zones, ready }: { zones: ZoneLine[]; ready: boolean }) {
         <EmptyHeader><EmptyTitle level={3}>No website matches</EmptyTitle></EmptyHeader>
         <EmptyContent><Button type="button" variant="outline" onClick={clear} data-testid="dns-page-clear">Clear search and filter</Button></EmptyContent>
       </Empty>
-      : <ZoneTable zones={shown} ready={ready} />}
+      : <ZoneTable zones={shown} all={zones} ready={ready} />}
   </section>;
 }
 
@@ -100,7 +102,7 @@ function ListFilter({ filter, onChange }: { filter: ZoneFilter; onChange: (next:
   </div>;
 }
 
-function ZoneTable({ zones, ready }: { zones: ZoneLine[]; ready: boolean }) {
+function ZoneTable({ zones, all, ready }: { zones: ZoneLine[]; all: ZoneLine[]; ready: boolean }) {
   return <div className={`${panel} @container overflow-hidden`}>
     <div className="overflow-x-auto focus-visible:-outline-offset-2" role="region" aria-label="Websites' domains and their DNS" tabIndex={0}>
       <table className="w-full caption-bottom text-sm @max-[42rem]:block" data-testid="dns-page-table">
@@ -114,7 +116,7 @@ function ZoneTable({ zones, ready }: { zones: ZoneLine[]; ready: boolean }) {
             <TableHead scope="col"><span className="sr-only">Its DNS records</span></TableHead>
           </TableRow>
         </TableHeader>
-        <tbody className="@max-[42rem]:block [&_tr:last-child]:border-0">{zones.map((zone) => <ZoneRow key={zone.account_id} zone={zone} ready={ready} />)}</tbody>
+        <tbody className="@max-[42rem]:block [&_tr:last-child]:border-0">{zones.map((zone) => <ZoneRow key={zone.account_id} zone={zone} all={all} ready={ready} />)}</tbody>
       </table>
     </div>
   </div>;
@@ -123,14 +125,14 @@ function ZoneTable({ zones, ready }: { zones: ZoneLine[]; ready: boolean }) {
 const light = { hosted: "success", none: "neutral", not_read: "danger" } as const;
 const narrowOnly = "text-muted-foreground @min-[42rem]:hidden";
 
-function ZoneRow({ zone, ready }: { zone: ZoneLine; ready: boolean }) {
-  const here = zone.state === "hosted";
+function ZoneRow({ zone, all, ready }: { zone: ZoneLine; all: ZoneLine[]; ready: boolean }) {
+  const here = zone.state === "hosted", parent = parentZone(zone, all);
   return <TableRow data-testid="dns-page-row" data-domain={zone.domain} data-state={zone.state} data-needs={zone.needs}
     className="@max-[42rem]:flex @max-[42rem]:flex-wrap @max-[42rem]:items-baseline @max-[42rem]:gap-x-4 @max-[42rem]:gap-y-1 @max-[42rem]:px-4 @max-[42rem]:py-3 @max-[42rem]:hover:bg-transparent">
     <th scope="row" className={`px-3 py-3 text-start align-middle font-medium wrap-anywhere text-foreground @min-[42rem]:min-w-44 @max-[42rem]:basis-full ${narrow}`} translate="no">{zone.domain}</th>
     <TableCell className={`whitespace-normal ${narrow} @max-[42rem]:basis-full`}>
       <span className="flex min-w-0 flex-col gap-1">
-        <StatusLight tone={light[zone.state]} label={zoneStateWords[zone.state]} />
+        <StatusLight tone={light[zone.state]} label={parent ? <>In the zone of <bdi translate="no">{parent}</bdi></> : zoneStateWords[zone.state]} />
         {zone.needs && <StatusLight tone="warning" label={zoneNeedsWords[zone.needs]} />}
       </span>
     </TableCell>
@@ -139,7 +141,7 @@ function ZoneRow({ zone, ready }: { zone: ZoneLine; ready: boolean }) {
     <TableCell className={`${narrow} ${here ? "" : "@max-[42rem]:hidden"}`} data-testid="dns-page-signed">{here
       ? <><span className={narrowOnly}>DNSSEC: </span>{zone.signed ? "Signed" : <span className="text-muted-foreground">Off</span>}</> : <span className="text-muted-foreground" aria-hidden="true">–</span>}</TableCell>
     <TableCell className={`text-end ${narrow} @max-[42rem]:basis-full @max-[42rem]:pt-2 @max-[42rem]:text-start`}>
-      <Link to="/websites/sites/$accountId/domains" params={{ accountId: zone.account_id }} hash="dns" className={linkButton("outline", "", "sm")} data-testid="dns-page-open">{zoneAction(zone, ready)}<span className="sr-only">: {zone.domain}</span></Link>
+      <Link to="/websites/sites/$accountId/domains" params={{ accountId: zone.account_id }} hash="dns" className={linkButton("outline", "", "sm")} data-testid="dns-page-open">{zoneAction(zone, ready, all)}<span className="sr-only">: {zone.domain}</span></Link>
     </TableCell>
   </TableRow>;
 }

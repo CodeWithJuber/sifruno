@@ -48,7 +48,10 @@ test("search and filter are kept in the address and find the right rows", () => 
 });
 
 test("the count says how many are here, and never that an unread one is not", () => {
-  assert.equal(dns.zonesCount(lines, 4, false), "The DNS of 2 of 4 websites is hosted here.");
+  assert.equal(dns.zonesCount(lines, 4, false), "The DNS of 2 of 4 websites is hosted here, and 1 could not be read.");
+  assert.equal(dns.zonesCount([lines[3], lines[3]], 2, false), "The DNS of none of the 2 websites could be read.");
+  assert.equal(dns.zonesCount([lines[3]], 1, false), "The DNS of the only website could not be read.");
+  assert.equal(dns.zonesCount([lines[1]], 1, false), "The DNS of the only website is not hosted here.");
   assert.equal(dns.zonesCount(lines, 1, true), "1 of 4 websites");
   assert.equal(dns.zonesCount([lines[0], lines[2]], 2, false), "The DNS of all 2 websites is hosted here.");
   assert.equal(dns.zonesCount([lines[2]], 1, false), "The DNS of the only website is hosted here.");
@@ -57,6 +60,21 @@ test("the count says how many are here, and never that an unread one is not", ()
 test("each row's button names the job", () => {
   assert.deepEqual(lines.map((z) => dns.zoneAction(z, true)), ["Edit records", "Host DNS here", "Edit records", "Open"]);
   assert.equal(dns.zoneAction(lines[1], false), "Open", "a server that is not ready offers no zone");
+});
+
+test("a domain inside or around another website's is not offered a zone of its own", () => {
+  const none = (digit, domain) => line(digit, domain, { state: "none", records: 0 });
+  const all = [line("a", "example.com"), none("b", "blog.example.com"), none("c", "myexample.com"), none("d", "net.example"), none("e", "a.net.example")];
+  assert.deepEqual(all.map((z) => dns.parentZone(z, all)), [undefined, "example.com", undefined, undefined, undefined]);
+  assert.deepEqual(all.map((z) => dns.zoneAction(z, true, all)), ["Edit records", "Open", "Host DNS here", "Open", "Host DNS here"]);
+});
+
+test("zones that were not read are one problem, with what to do", () => {
+  assert.equal(dns.unreadProblem([lines[0], lines[1]]), undefined);
+  assert.equal(dns.unreadProblem(lines).what, "The DNS of silent.example could not be read.");
+  const two = dns.unreadProblem([lines[3], lines[3]]);
+  assert.equal(two.what, "The DNS of 2 websites could not be read.");
+  for (const part of [two.why, two.next, two.technical]) assert.notEqual(part, "");
 });
 
 test("a refusal says why in the server's words, and a lost connection what to check", async () => {

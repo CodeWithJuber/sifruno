@@ -167,5 +167,8 @@ test("a change's answer brings the reason into the row, and a resume takes it ou
   const resumed = rows.replaceRow(suspended, { ...site("a"), state: "active", revision: 5 });
   assert.equal(resumed[0].state, "active");
   assert.equal("suspension" in resumed[0], false, "an old reason never stays on a live row");
+  const onPlan = [{ ...site("a"), plan: { id: "p", name: "Large", standing: "same" }, plan_unknown: true }];
+  const custom = rows.replaceRow(onPlan, { ...site("a"), revision: 5 })[0];
+  assert.deepEqual(["plan" in custom, "plan_unknown" in custom], [false, false], "a website taken off its plan shows none");
   assert.equal(resumed[1], list[1]);
 });

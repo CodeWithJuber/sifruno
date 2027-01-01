@@ -45,6 +45,11 @@
 - **Search finds a website's tools by more names**, such as "phpMyAdmin",
   "redirect", "error log" or "mailbox", and opens the part itself.
 - Messages that named a website's "tab" now say "page".
+- **Applying a plan to several websites stops** when your sign-in ends or the
+  server cannot say whether a change was made. The report then says how many were
+  not tried, and never calls an unknown result "not changed".
+- **Leaving the page while websites are being suspended or resumed asks first**,
+  because the websites after the one being sent would be left as they are.
 
 ## [0.9.5] - 2026-12-30
 

@@ -145,13 +145,15 @@ export function rowProblemWhat(what: string, domain: string, change: "suspended"
 
 // The server's answer to a change becomes the row: its state and revision,
 // and every other field it reports. The list's own usage stays, since a
-// website's page does not carry it. A suspension the answer leaves out is
-// gone (resumed), and the answer's one-time warning is not part of a row.
-export function replaceRow<T extends { account_id: string; usage?: unknown; suspension?: unknown }>(sites: readonly T[], next: Omit<T, "usage"> & { usage?: unknown; suspension_warning?: unknown }): T[] {
+// website's page does not carry it. What the answer leaves out is gone: the
+// suspension once resumed, the plan once it is on none. The answer's
+// one-time warning is not part of a row.
+const leavesWithTheAnswer = ["suspension", "plan", "plan_unknown"] as const;
+export function replaceRow<T extends { account_id: string; usage?: unknown; suspension?: unknown; plan?: unknown; plan_unknown?: unknown }>(sites: readonly T[], next: Omit<T, "usage"> & { usage?: unknown; suspension_warning?: unknown }): T[] {
   return sites.map((site) => {
     if (site.account_id !== next.account_id) return site;
     const row: Record<string, unknown> = { ...site, ...next, usage: next.usage ?? site.usage };
-    if (!("suspension" in next) || next.suspension === undefined) delete row.suspension;
+    for (const field of leavesWithTheAnswer) if (next[field] === undefined) delete row[field];
     delete row.suspension_warning;
     return row as T;
   });

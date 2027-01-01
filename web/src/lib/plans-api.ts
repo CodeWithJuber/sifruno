@@ -67,24 +67,56 @@ export function keptPlan(value: string, plans: readonly Plan[] | undefined, fail
   return (plans ? plans.some((p) => p.id === value) : !failed) ? value : "";
 }
 
+// What a failed request says about the websites after it. unsure: nobody
+// knows whether this website was changed, since the answer was lost or the
+// server could not tell. halt: why the rest would meet the same wall, or "".
+// Every 503 that does not say that nothing changed is unsure: looking again
+// is harmless, a wrong "was not changed" is not.
+const beforeChange = /nothing changed|cannot show the websites|refuses to list the websites|are not set up on this server/i;
+export function planFailure(error: unknown): { unsure: boolean; halt: string } {
+  const e = error instanceof PlanError ? error : undefined;
+  if (!e) return { unsure: false, halt: "" };
+  if (e.status === 401) return { unsure: false, halt: "your sign-in ended" };
+  if ((e.status === 0 && e.message === notKnown.put) || e.status === 502 || e.status === 504 || (e.status === 503 && !beforeChange.test(e.why))) return { unsure: true, halt: "the panel could not tell whether the change before it was made" };
+  return { unsure: false, halt: e.status === 503 ? "the server cannot change websites right now" : "" };
+}
+
 // Puts the websites on a plan one after another; closed in the middle, each
 // is either changed or not. stopped is asked before each: from then on none
-// is sent. It resolves to how many were changed.
+// is sent. A failure the next website would meet too ends the run as well.
+// It resolves to how many were changed, how many nobody knows about, how
+// many were not tried, and why, when it was not the person who stopped it.
 export type Applied = { state: "working" | "done" | "skipped" } | { state: "failed"; error: unknown };
-export async function applyPlan<T extends { account_id: string }>(websites: readonly T[], put: (website: T) => Promise<unknown>, stopped: () => boolean, set: (accountId: string, outcome: Applied) => void): Promise<number> {
-  let done = 0;
+export interface PlanRun { done: number; unsure: number; untried: number; halted: string }
+export async function applyPlan<T extends { account_id: string }>(websites: readonly T[], put: (website: T) => Promise<unknown>, stopped: () => boolean, set: (accountId: string, outcome: Applied) => void): Promise<PlanRun> {
+  const run: PlanRun = { done: 0, unsure: 0, untried: 0, halted: "" };
   for (const website of websites) {
-    if (stopped()) { set(website.account_id, { state: "skipped" }); continue; }
+    if (run.halted || stopped()) {
+      run.untried += 1;
+      set(website.account_id, { state: "skipped" });
+      continue;
+    }
     set(website.account_id, { state: "working" });
     try {
       await put(website);
-      done += 1;
+      run.done += 1;
       set(website.account_id, { state: "done" });
     } catch (error) {
+      const { unsure, halt } = planFailure(error);
+      if (unsure) run.unsure += 1;
+      run.halted = halt;
       set(website.account_id, { state: "failed", error });
     }
   }
-  return done;
+  return run;
+}
+
+// What a run leaves open, after the sentence that says how many changed.
+export function planRunRest(run: PlanRun): string {
+  return [
+    run.unsure ? `It is not known whether ${run.unsure === 1 ? "1 was" : `${run.unsure} were`} changed.` : "",
+    run.untried ? `${run.untried === 1 ? "1 was" : `${run.untried} were`} not tried because ${run.halted || "you stopped"}.` : "",
+  ].filter(Boolean).join(" ");
 }
 
 // ---- The form ---------------------------------------------------------------

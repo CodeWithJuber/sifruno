@@ -63,9 +63,32 @@ test("a plan is put on the websites one by one, and nothing is sent once stopped
     sent.push(site.account_id[0]);
     if (site.account_id[0] === "b") { stopped = true; throw new Error("busy"); }
   }, () => stopped, (account, outcome) => said.push(`${account[0]} ${outcome.state}`));
-  assert.equal(done, 1);
+  assert.deepEqual(done, { done: 1, unsure: 0, untried: 2, halted: "" });
+  assert.equal(api.planRunRest(done), "2 were not tried because you stopped.");
   assert.deepEqual(sent, ["a", "b"]);
   assert.deepEqual(said, ["a working", "a done", "b working", "b failed", "c skipped", "d skipped"]);
+});
+
+test("a failure every website would meet ends the run; a refusal of one does not; a lost answer is not \"not changed\"", async () => {
+  const sites = ["a", "b", "c"].map((letter) => ({ account_id: letter.repeat(32) }));
+  const answers = (...list) => { let n = 0; return async () => { const next = list[n++]; if (next instanceof Error) throw next; return next(); }; };
+  const run = async (...list) => {
+    let sent = 0, ended;
+    const reply = answers(...list);
+    await withFetch(async () => { sent += 1; return reply(); }, async () => { ended = await api.applyPlan(sites, (site) => api.setWebsitePlan(site.account_id, id, 3, "c"), () => false, () => undefined); });
+    return { sent, ended, rest: api.planRunRest(ended) };
+  };
+  const refused = (status, detail) => () => json({ detail }, status);
+  const one = await run(refused(409, "The website changed."), refused(422, "Refused."), refused(404, "Gone."));
+  assert.deepEqual([one.sent, one.ended, one.rest], [3, { done: 0, unsure: 0, untried: 0, halted: "" }, ""]);
+  const out = await run(refused(401, ""));
+  assert.deepEqual([out.sent, out.rest], [1, "2 were not tried because your sign-in ended."]);
+  const known = await run(refused(409, "Busy."), refused(503, "The hosting account has an unfinished change. Nothing changed."));
+  assert.deepEqual([known.sent, known.rest], [2, "1 was not tried because the server cannot change websites right now."]);
+  for (const lost of [new TypeError("offline"), () => new Response("<html>", { status: 502 }), refused(503, "The disk limit is now 6 GB. The server did not answer after that, so the panel cannot tell whether the rest of the plan was applied."), () => json({ other: true })]) {
+    const gone = await run(lost);
+    assert.deepEqual([gone.sent, gone.rest], [1, "It is not known whether 1 was changed. 2 were not tried because the panel could not tell whether the change before it was made."]);
+  }
 });
 
 test("the list is read strictly", () => {

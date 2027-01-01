@@ -61,10 +61,21 @@ export const zoneNeedsWords: Record<ZoneNeeds, string> = {
   name_server_address: "The address of a name server in it is missing or wrong",
 };
 
+const inside = (name: string, domain: string): boolean => name.endsWith(`.${domain}`);
+
+// The hosted zone of another website that the domain is a part of, such as
+// example.com for blog.example.com: its records are in that zone.
+export const parentZone = (zone: Pick<ZoneLine, "domain" | "state">, zones: readonly ZoneLine[]): string | undefined =>
+  zone.state === "none" ? zones.find((other) => other.state === "hosted" && inside(zone.domain, other.domain))?.domain : undefined;
+
 // What the button of a row does. It opens the DNS part of the website's own
-// Domains and SSL page, where every change is made. Until the server is
-// ready, no zone can be made there.
-export const zoneAction = (zone: Pick<ZoneLine, "state">, ready: boolean): string => zone.state === "hosted" ? "Edit records" : zone.state === "none" && ready ? "Host DNS here" : "Open";
+// Domains and SSL page, where every change is made. No zone is offered where
+// the server would refuse it: until it is ready, and for a domain inside or
+// around another website's.
+export function zoneAction(zone: Pick<ZoneLine, "domain" | "state">, ready: boolean, zones: readonly ZoneLine[] = []): string {
+  if (zone.state === "hosted") return "Edit records";
+  return zone.state === "none" && ready && !parentZone(zone, zones) && !zones.some((other) => inside(other.domain, zone.domain)) ? "Host DNS here" : "Open";
+}
 
 // The address a name server's name has to lead to: the second name server's
 // name leads to that server, every other one here.
@@ -104,8 +115,23 @@ export function zonesCount(zones: readonly ZoneLine[], shown: number, active: bo
   const sites = zones.length === 1 ? "1 website" : `${zones.length} websites`;
   if (active) return `${shown} of ${sites}`;
   const here = zones.filter((z) => z.state === "hosted").length;
-  if (zones.length === 1) return here ? "The DNS of the only website is hosted here." : "The DNS of the only website is not known to be hosted here.";
-  return here === zones.length ? `The DNS of all ${sites} is hosted here.` : `The DNS of ${here} of ${sites} is hosted here.`;
+  const unread = zones.filter((z) => z.state === "not_read").length;
+  if (zones.length === 1) return unread ? "The DNS of the only website could not be read." : `The DNS of the only website is ${here ? "" : "not "}hosted here.`;
+  if (unread === zones.length) return `The DNS of none of the ${sites} could be read.`;
+  return here === zones.length ? `The DNS of all ${sites} is hosted here.` : `The DNS of ${here} of ${sites} is hosted here${unread ? `, and ${unread} could not be read` : ""}.`;
+}
+
+// One problem for every zone that was not read: they fail in the same way,
+// and the server's log has the reason.
+export function unreadProblem(zones: readonly ZoneLine[]): { what: string; why: string; next: string; technical: string; status: number } | undefined {
+  const unread = zones.filter((z) => z.state === "not_read");
+  if (unread.length === 0) return undefined;
+  return {
+    what: unread.length === 1 ? `The DNS of ${unread[0].domain} could not be read.` : `The DNS of ${unread.length} websites could not be read.`,
+    why: "The DNS server did not answer, or there was no time left to ask it. Nothing changed.",
+    next: "Try again. If it keeps failing, check on the server that PowerDNS runs (systemctl status pdns).",
+    technical: `GET ${dnsZonesURL}: state not_read. The reason is in the service log (journalctl -u sifruno).`, status: 0,
+  };
 }
 
 // ---- The request ------------------------------------------------------------------

@@ -49,7 +49,6 @@ export function useSeveral(sites: Website[] | undefined, shown: readonly Website
   const [outcome, setOutcome] = useState<JobOutcome>();
   const latest = useRef(sites);
   latest.current = sites;
-  const changed = useRef(false);
 
   const chosen = useMemo(() => tickedSites(sites ?? [], ticked), [sites, ticked]);
   const jobs = jobsOf(chosen);
@@ -57,13 +56,15 @@ export function useSeveral(sites: Website[] | undefined, shown: readonly Website
   const siteOf = useCallback((id: string) => byId.get(id), [byId]);
   // The server's answer becomes the row at once; the list is read again
   // when the dialog closes, for what an answer does not carry (the use).
-  const apply = useCallback((next: Website) => { changed.current = true; replace(replaceRow(latest.current ?? [], next)); }, [replace]);
+  const apply = useCallback((next: Website) => { replace(replaceRow(latest.current ?? [], next)); }, [replace]);
   const finish = useCallback((done: JobOutcome) => setOutcome(done), []);
   const clear = () => setTicked(new Set());
   const ask = (job: "suspend" | "resume") => { setOutcome(undefined); setAsked({ job, ids: chosen.map((site) => site.account_id) }); setOpen(true); };
-  // Everything was done: the ticks have served. Otherwise they stay, so the
-  // rest can be tried again.
-  const closed = () => { if (outcome?.tone === "done") clear(); if (changed.current) { changed.current = false; reread(); } };
+  // Everything was done: the ticks have served, but for the websites that
+  // were left out. Otherwise they stay, so the rest can be tried again. Any
+  // run reads the list again, a failed one too: a refusal means that the
+  // list is old, and a lost answer may hide a change.
+  const closed = () => { if (!outcome) return; if (outcome.tone === "done") setTicked(new Set(outcome.keep)); reread(); };
   // Back to the bar, or, once it is gone, to the box over the list (on a
   // phone, where there is none, the first website's).
   const overList = () => [...document.querySelectorAll<HTMLElement>('[data-testid="tick-all"], [data-testid="tick-website"]')].find((box) => box.checkVisibility()) ?? null;
@@ -149,13 +150,15 @@ function PlanForm({ websites, siteOf, onRunning, onClose, onChanged, onFinished 
     stop.current = false;
     setRunning(true); onRunning(true); setStopping(false);
     setOutcomes(Object.fromEntries(chosen.map((site) => [site.account_id, { state: "waiting" }])));
-    const done = await applyPlan(chosen, async (site) => {
+    const ended = await applyPlan(chosen, async (site) => {
       onChanged(await setWebsitePlan(site.account_id, plan === noPlan ? "" : plan, (siteOf(site.account_id) ?? site).revision, viewer.session?.csrf_token ?? "", list.revision));
     }, () => stop.current, (id, outcome) => setOutcomes((all) => ({ ...all, [id]: outcome.state === "failed" ? { state: "failed", problem: problemFrom(outcome.error, planFailed.put) } : outcome })));
     setRunning(false); onRunning(false);
-    const text = planRunText(done, chosen.length, name);
+    const sent = new Set(chosen.map((site) => site.account_id));
+    const keep = websites.filter((site) => !sent.has(site.account_id)).map((site) => site.account_id);
+    const text = planRunText(ended, chosen.length, name, keep.length);
     setFinished(text);
-    onFinished({ summary: text, tone: done === chosen.length ? "done" : done === 0 ? "none" : "partial" });
+    onFinished({ summary: text, tone: ended.done === chosen.length ? "done" : ended.done === 0 ? "none" : "partial", keep });
   };
 
   const started = running || Boolean(finished);
@@ -193,7 +196,7 @@ function PlanForm({ websites, siteOf, onRunning, onClose, onChanged, onFinished 
             {outcome && outcome.state !== "failed" && <span className="ms-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground" data-testid="several-plan-outcome">
               {outcome.state === "working" && <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden="true" />}
               {outcome.state === "done" && <CircleCheck className="size-4 text-success" aria-hidden="true" />}
-              {outcome.state === "waiting" ? "Waiting" : outcome.state === "working" ? "Changing…" : outcome.state === "done" ? "Changed" : "Not changed: you stopped"}
+              {outcome.state === "waiting" ? "Waiting" : outcome.state === "working" ? "Changing…" : outcome.state === "done" ? "Changed" : "Not tried"}
             </span>}
           </label>
           {outcome?.state === "failed" && <ProblemAlert problem={outcome.problem} testId="several-plan-failed" />}

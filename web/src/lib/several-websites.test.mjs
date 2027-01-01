@@ -15,7 +15,11 @@ const reason = moduleURL(swap(read("./suspend-reason.ts"), { "your-host": host }
 const owners = moduleURL(read("./website-customers.ts"));
 const customer = moduleURL(swap(read("./customer-websites.ts"), { "suspend-reason": reason, "website-customers": owners }));
 const viewStub = moduleURL(`export const stateFact = (state) => ({ text: { active: "Live", suspended: "Suspended" }[state] ?? "Needs attention" });`);
-const many = await import(moduleURL(swap(read("./several-websites.ts"), { "customer-websites": customer, "website-view": viewStub })));
+const sitesApi = moduleURL(read("./sites-api.ts"));
+const websitesApi = moduleURL(swap(read("./websites-api.ts"), { "sites-api": sitesApi }));
+const limitsApi = moduleURL(swap(read("./site-limits.ts"), { "sites-api": sitesApi, "websites-api": websitesApi }));
+const plansApi = moduleURL(swap(read("./plans-api.ts"), { "site-limits": limitsApi, "websites-api": websitesApi }));
+const many = await import(moduleURL(swap(read("./several-websites.ts"), { "customer-websites": customer, "website-view": viewStub, "plans-api": plansApi })));
 const cw = await import(customer);
 
 const site = (id, state = "active", more = {}) => ({ account_id: id, domain: `${id}.example.com`, state, ...more });
@@ -64,12 +68,17 @@ test("another plan: a website that is on it, or cannot change, is left out with 
 });
 
 test("the report of a change of plan", () => {
-  assert.equal(many.planRunText(3, 3, "Business"), "All 3 websites are on Business now.");
-  assert.equal(many.planRunText(2, 2, "Business"), "Both websites are on Business now.");
-  assert.equal(many.planRunText(1, 1, "Business"), "The website is on Business now.");
-  assert.equal(many.planRunText(1, 3, "Business"), "1 of 3 websites is on Business now.");
-  assert.equal(many.planRunText(2, 3, undefined), "2 of 3 websites are on no plan now.");
-  assert.equal(many.planRunText(0, 3, "Business"), "No website is on Business now.");
+  const run = (done, more = {}) => ({ done, unsure: 0, untried: 0, halted: "", ...more });
+  assert.equal(many.planRunText(run(3), 3, "Business"), "All 3 websites are on Business now.");
+  assert.equal(many.planRunText(run(2), 2, "Business"), "Both websites are on Business now.");
+  assert.equal(many.planRunText(run(1), 1, "Business"), "The website is on Business now.");
+  assert.equal(many.planRunText(run(1), 3, "Business"), "1 of 3 websites is on Business now.");
+  assert.equal(many.planRunText(run(2), 3, undefined), "2 of 3 websites are on no plan now.");
+  // One that was left out may be on the plan, so none is not said of it.
+  assert.equal(many.planRunText(run(0), 1, "Business", 1), "No website was changed. 1 ticked website was left out.");
+  assert.equal(many.planRunText(run(1), 1, "Business", 2), "The website is on Business now. 2 ticked websites were left out.");
+  assert.equal(many.planRunText(run(0, { unsure: 1, untried: 2, halted: "your sign-in ended" }), 3, "Business"), "No website is known to be changed. It is not known whether 1 was changed. 2 were not tried because your sign-in ended.");
+  assert.equal(many.planRunText(run(1, { untried: 1 }), 2, "Business"), "1 of 2 websites is on Business now. 1 was not tried because you stopped.");
 });
 
 test("the list as a file: a line each, no cell a spreadsheet would run, customers only where the list has them", () => {

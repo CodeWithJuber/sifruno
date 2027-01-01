@@ -1,4 +1,6 @@
 import { otherNote, websitesCount } from "./customer-websites";
+import { planRunRest } from "./plans-api";
+import type { PlanRun } from "./plans-api";
 import { stateFact } from "./website-view";
 
 // Several websites at once in the admin's Websites list: which are ticked,
@@ -72,9 +74,16 @@ export function planLeftOut(site: ListedSite, plan: string, diskMiB?: number): s
   return site.plan?.id === plan && (site.plan.standing ?? "same") === "same" ? "Left out: it is on this plan already." : "";
 }
 
-export function planRunText(done: number, total: number, plan: string | undefined): string {
-  const some = done === total ? total === 1 ? "The website is" : `${total === 2 ? "Both" : `All ${total}`} websites are` : done === 0 ? "No website is" : `${done} of ${total} websites ${done === 1 ? "is" : "are"}`;
-  return plan === undefined ? `${some} on no plan now.` : `${some} on ${plan} now.`;
+// total: how many were to change; leftOut: how many of the ticked ones were
+// not among them. None changed is never said to be "none is on the plan": one
+// that was left out may be on it.
+export function planRunText(run: PlanRun, total: number, plan: string | undefined, leftOut = 0): string {
+  const { done } = run, on = plan === undefined ? "on no plan now" : `on ${plan} now`;
+  const head = done === total ? `${total === 1 ? "The website is" : `${total === 2 ? "Both" : `All ${total}`} websites are`} ${on}.`
+    : done === 0 ? run.unsure ? "No website is known to be changed." : "No website was changed."
+      : `${done} of ${total} websites ${done === 1 ? "is" : "are"} ${on}.`;
+  const left = leftOut ? `${leftOut === 1 ? "1 ticked website was" : `${leftOut} ticked websites were`} left out.` : "";
+  return [head, planRunRest(run), left].filter(Boolean).join(" ");
 }
 
 // ---- The list as a file ------------------------------------------------------------

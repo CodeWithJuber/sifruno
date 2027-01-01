@@ -100,6 +100,9 @@ export function brandProblems(v: BrandValues): Partial<Record<BrandField, string
 // ---- The logo ---------------------------------------------------------------
 
 export const maxLogoBytes = 128 * 1024;
+// The server writes the picture anew, which can take more bytes than were sent:
+// up to this many (maxKept in internal/brand/look.go).
+const maxKeptLogoBytes = 2 * maxLogoBytes;
 const maxSourceBytes = 8 * 1024 * 1024;
 // Twice the size the panel draws it at, for sharp screens.
 const drawn = { width: 640, height: 160 };
@@ -206,7 +209,7 @@ const text = (v: unknown): v is string => typeof v === "string";
 // where it is shown.
 export function parseBrand(v: unknown): Brand | undefined {
   if (!object(v) || !text(v.name) || !text(v.logo) || !text(v.support) || !text(v.accent)) return undefined;
-  if (v.logo.length > maxLogoBytes * 1.4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(v.logo)) return undefined;
+  if (v.logo.length > maxKeptLogoBytes * 1.4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(v.logo)) return undefined;
   if (v.name !== "" && (nameProblem(v.name) || v.name.trim() !== v.name)) return undefined;
   return { name: v.name, logo: v.logo, support: v.support, accent: v.accent };
 }

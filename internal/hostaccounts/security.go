@@ -60,19 +60,33 @@ const (
 )
 
 // signinJail is one jail of the fixed list: the service the panel names,
-// the jail's name in fail2ban, and its filter.
+// the jail's name in fail2ban, its filter, and which journal rows it reads
+// when the filter's own choice is too wide ("": the filter's).
 type signinJail struct {
-	service string
-	jail    string
-	filter  string
+	service      string
+	jail         string
+	filter       string
+	journalmatch string
 }
+
+// sshJournalMatch narrows the distribution's sshd filter to rows that sshd
+// itself wrote. That filter's own journalmatch is "_SYSTEMD_UNIT=sshd.service
+// + _COMM=sshd", and "+" means or: any local program named sshd, such as a
+// link to logger in a website's home, could write a row that counts and get
+// any address blocked. Here the two fields are joined by a space, which
+// means and. _SYSTEMD_UNIT comes from the process's control group, which
+// journald reads itself, so only a process in sshd.service matches; a
+// signed-in user's processes are in their session's scope, not there. The
+// second group is for OpenSSH 9.8 and later, where sshd-session writes the
+// rows. A jail's own journalmatch replaces its filter's (fail2ban 1.0).
+const sshJournalMatch = "_SYSTEMD_UNIT=sshd.service _COMM=sshd + _SYSTEMD_UNIT=sshd.service _COMM=sshd-session"
 
 // signinJails is every jail Sifruno writes, in the order the panel lists
 // them. Email (Stalwart) is not one: its journal rows keep the remote
 // address in a field of its own, which fail2ban's journal backend does not
 // read, so no filter could see who failed.
 var signinJails = []signinJail{
-	{service: "ssh", jail: "sifruno-sshd", filter: "sshd"},
+	{service: "ssh", jail: "sifruno-sshd", filter: "sshd", journalmatch: sshJournalMatch},
 	{service: "panel", jail: "sifruno-panel", filter: "sifruno-panel"},
 }
 
@@ -401,6 +415,9 @@ func renderSigninJails(sshPorts []int, panelPort int, ignore []string) []byte {
 		fmt.Fprintf(&b, "enabled = true\n")
 		fmt.Fprintf(&b, "filter = %s\n", j.filter)
 		fmt.Fprintf(&b, "backend = systemd\n")
+		if j.journalmatch != "" {
+			fmt.Fprintf(&b, "journalmatch = %s\n", j.journalmatch)
+		}
 		fmt.Fprintf(&b, "banaction = firewallcmd-rich-rules\n")
 		fmt.Fprintf(&b, "port = %s\n", port)
 		fmt.Fprintf(&b, "protocol = tcp\n")
@@ -422,8 +439,10 @@ func renderSigninJails(sshPorts []int, panelPort int, ignore []string) []byte {
 }
 
 // panelFilter matches the panel's line (operator.SignInFailedLine) and
-// nothing else, and only in the panel unit's journal rows: _SYSTEMD_UNIT is
-// set by journald, so another program cannot write a row that counts.
+// nothing else, and only in the panel unit's journal rows: journald sets
+// _SYSTEMD_UNIT from the process's control group, so a program outside the
+// unit cannot write a row that counts. The panel logs on its standard
+// error, and the programs it starts do not share it.
 const panelFilter = `# Written by Sifruno's Panel helper; changes here are replaced.
 # The panel's failed sign-ins: "Sign-in failed at TIME from ADDRESS".
 

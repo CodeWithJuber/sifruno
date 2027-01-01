@@ -5,6 +5,7 @@
 enabled = true
 filter = sshd
 backend = systemd
+journalmatch = _SYSTEMD_UNIT=sshd.service _COMM=sshd + _SYSTEMD_UNIT=sshd.service _COMM=sshd-session
 banaction = firewallcmd-rich-rules
 port = 22,2222
 protocol = tcp

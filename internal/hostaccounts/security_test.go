@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -117,8 +118,64 @@ func TestJailAndFilterFilesMatchTheGoldenFiles(t *testing.T) {
 	golden(t, "jails-ssh.golden", renderSigninJails([]int{22}, 0, []string{"127.0.0.1/8", "192.0.2.1"}))
 	golden(t, "jails-ssh-panel.golden", renderSigninJails([]int{22, 2222}, panelPublicPort, []string{"127.0.0.1/8", "192.0.2.1", "198.51.100.0/24", "203.0.113.5"}))
 	golden(t, "filter-panel.golden", []byte(panelFilter))
-	if !bytes.Contains([]byte(panelFilter), []byte("journalmatch = _SYSTEMD_UNIT=sifruno.service")) {
+	if !bytes.Contains([]byte(panelFilter), []byte("journalmatch = _SYSTEMD_UNIT=sifruno.service\n")) {
 		t.Fatal("the panel filter reads more than the panel's journal")
+	}
+}
+
+// The SSH jail reads only rows sshd wrote in its own unit: the distribution
+// filter's "_SYSTEMD_UNIT=sshd.service + _COMM=sshd" would also take a row
+// from any local program named sshd.
+func TestTheSSHJailReadsOnlySshdsOwnRows(t *testing.T) {
+	jails := string(renderSigninJails([]int{22}, panelPublicPort, []string{"127.0.0.1/8"}))
+	ssh, panel, _ := strings.Cut(jails, "[sifruno-panel]")
+	if !strings.Contains(ssh, "\njournalmatch = _SYSTEMD_UNIT=sshd.service _COMM=sshd + _SYSTEMD_UNIT=sshd.service _COMM=sshd-session\n") {
+		t.Fatalf("%s", ssh)
+	}
+	// Each "+" group names the unit, so no group matches on the program's
+	// name alone.
+	for _, group := range strings.Split(sshJournalMatch, "+") {
+		if !strings.Contains(group, "_SYSTEMD_UNIT=sshd.service ") {
+			t.Errorf("a group without the unit: %q", group)
+		}
+	}
+	if strings.Contains(panel, "journalmatch") {
+		t.Fatalf("the panel jail overrides its own filter: %s", panel)
+	}
+	// With fail2ban on this machine: it reads the jail's journalmatch in
+	// place of the filter's. Nothing is started; -d only prints the
+	// settings it would send.
+	client, err := exec.LookPath("fail2ban-client")
+	if err != nil {
+		t.Skip("fail2ban-client is not installed here")
+	}
+	if _, err := os.Stat("/etc/fail2ban/filter.d/sshd.conf"); err != nil {
+		t.Skip("no /etc/fail2ban/filter.d/sshd.conf here")
+	}
+	conf := t.TempDir()
+	if out, err := exec.Command("cp", "-r", "/etc/fail2ban/.", conf).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	names, _ := filepath.Glob(filepath.Join(conf, "jail.d", "*"))
+	for _, name := range names {
+		os.Remove(name)
+	}
+	os.WriteFile(filepath.Join(conf, "jail.d", "sifruno-signins.local"), []byte(jails), 0644)
+	os.WriteFile(filepath.Join(conf, "filter.d", "sifruno-panel.conf"), []byte(panelFilter), 0644)
+	out, err := exec.Command(client, "-c", conf, "-d").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	for _, want := range []string{
+		"['set', 'sifruno-sshd', 'addjournalmatch', '_SYSTEMD_UNIT=sshd.service', '_COMM=sshd', '+', '_SYSTEMD_UNIT=sshd.service', '_COMM=sshd-session']",
+		"['set', 'sifruno-panel', 'addjournalmatch', '_SYSTEMD_UNIT=sifruno.service']",
+	} {
+		if !bytes.Contains(out, []byte(want)) {
+			t.Errorf("fail2ban does not read %s", want)
+		}
+	}
+	if bytes.Contains(out, []byte("'_SYSTEMD_UNIT=sshd.service', '+', '_COMM=sshd'")) {
+		t.Error("fail2ban still reads the filter's wider match")
 	}
 }
 

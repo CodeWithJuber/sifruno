@@ -234,3 +234,31 @@ func TestPlansWithEveryToolReadNoAccounts(t *testing.T) {
 		t.Fatalf("a plan this panel does not have: %t %v", without, err)
 	}
 }
+
+// A malware scan and its report go with the Protection page's tool; moving,
+// keeping and putting back a file also need Files.
+func TestMalwareFollowsTheProtectionAndFilesTools(t *testing.T) {
+	c := newPlanToolsCustomer(t)
+	site := func(action string) string { return "/api/v1/websites/sites/" + c.less + "/" + action }
+	routes := map[string]string{"malware": "GET", "malware-scan": "POST", "malware-quarantine": "POST", "malware-keep": "POST", "malware-put-back": "POST"}
+	files := map[string]bool{"malware-quarantine": true, "malware-keep": true, "malware-put-back": true}
+	for _, off := range [][]string{{plans.ToolFiles}, {plans.ToolDomains}, {}} {
+		c.without(t, off...)
+		for action, method := range routes {
+			want := slices.Contains(off, plans.ToolDomains) || files[action] && slices.Contains(off, plans.ToolFiles)
+			if code, body := c.ask(method, site(action), map[string]any{}); planRefused(code, body) != want {
+				t.Errorf("without %v, %s: refused %t, want %t: %d %s", off, action, !want, want, code, body)
+			}
+		}
+	}
+	for pattern, tools := range planAlsoTools {
+		if _, ok := planTools[pattern]; !ok {
+			t.Errorf("%s needs more tools but has no planTools entry", pattern)
+		}
+		for _, tool := range tools {
+			if !slices.Contains(plans.Tools, tool) {
+				t.Errorf("%s: %q is no tool", pattern, tool)
+			}
+		}
+	}
+}

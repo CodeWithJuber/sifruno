@@ -38,13 +38,15 @@ var planTools = map[string]string{
 	"POST /api/v1/websites/sites/{account_id}/domain-add":    plans.ToolDomains,
 	"POST /api/v1/websites/sites/{account_id}/domain-remove": plans.ToolDomains,
 
-	// A malware scan and its quarantine: every plan's, as a website's
-	// safety is not an extra (website_malware.go).
-	"GET /api/v1/websites/sites/{account_id}/malware":             "",
-	"POST /api/v1/websites/sites/{account_id}/malware-scan":       "",
-	"POST /api/v1/websites/sites/{account_id}/malware-quarantine": "",
-	"POST /api/v1/websites/sites/{account_id}/malware-keep":       "",
-	"POST /api/v1/websites/sites/{account_id}/malware-put-back":   "",
+	// A malware scan and its quarantine are on the Protection page, so they
+	// go with its tool; moving, keeping and putting back a file also need
+	// Files (planAlsoTools), as they change the website's files
+	// (website_malware.go).
+	"GET /api/v1/websites/sites/{account_id}/malware":             plans.ToolDomains,
+	"POST /api/v1/websites/sites/{account_id}/malware-scan":       plans.ToolDomains,
+	"POST /api/v1/websites/sites/{account_id}/malware-quarantine": plans.ToolDomains,
+	"POST /api/v1/websites/sites/{account_id}/malware-keep":       plans.ToolDomains,
+	"POST /api/v1/websites/sites/{account_id}/malware-put-back":   plans.ToolDomains,
 
 	"POST /api/v1/websites/sites/{account_id}/redirect-add":    plans.ToolDomains,
 	"POST /api/v1/websites/sites/{account_id}/redirect-remove": plans.ToolDomains,
@@ -121,6 +123,14 @@ const (
 	planToolUnknown = "The panel could not check what this website's plan includes, so nothing was done. Try again in a few minutes. If it keeps happening, ask your host."
 )
 
+// planAlsoTools are the tools a route needs besides its planTools entry:
+// the website's plan must have each.
+var planAlsoTools = map[string][]string{
+	"POST /api/v1/websites/sites/{account_id}/malware-quarantine": {plans.ToolFiles},
+	"POST /api/v1/websites/sites/{account_id}/malware-keep":       {plans.ToolFiles},
+	"POST /api/v1/websites/sites/{account_id}/malware-put-back":   {plans.ToolFiles},
+}
+
 // planAdmits answers a restricted session's request about its website when
 // the website's plan is without the route's tool. When that cannot be
 // checked the request is refused, never let through. customerScope asks it
@@ -131,11 +141,18 @@ func planAdmits(w http.ResponseWriter, r *http.Request, mux *routeMux, o Options
 		return true
 	}
 	tool, known := planTools[pattern]
-	if known && tool == "" {
+	also := planAlsoTools[pattern]
+	if known && tool == "" && len(also) == 0 {
 		return true
 	}
 	accountID, _ := patternValue(pattern, r.URL.Path, websiteID)
-	without, err := planWithout(r.Context(), o, accountID, tool)
+	without, err := false, error(nil)
+	for _, t := range append([]string{tool}, also...) {
+		if t == "" || without || err != nil {
+			continue
+		}
+		without, err = planWithout(r.Context(), o, accountID, t)
+	}
 	switch {
 	case err != nil:
 		log.Printf("plans: what the customers of a website can use: %v", err)

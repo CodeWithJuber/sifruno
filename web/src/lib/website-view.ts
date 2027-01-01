@@ -176,9 +176,14 @@ export function needsAttention(lines: HealthLine[]): HealthLine[] {
 export type WebsiteStatusFilter = "all" | "live" | "suspended" | "attention";
 export type WebsiteCustomerFilter = "any" | "none";
 export type WebsiteSort = "newest" | "name" | "disk" | "full" | "php";
-export interface WebsiteListFilter { query: string; status: WebsiteStatusFilter; customer: WebsiteCustomerFilter; sort: WebsiteSort }
+// plan: a plan's name, noPlan for the websites without one, "" for any.
+export interface WebsiteListFilter { query: string; status: WebsiteStatusFilter; customer: WebsiteCustomerFilter; plan: string; sort: WebsiteSort }
 
-export const noWebsiteFilter: WebsiteListFilter = { query: "", status: "all", customer: "any", sort: "newest" };
+// What the Plan column calls a website without a plan. The server lets no
+// plan have this name (ValidateName in internal/plans).
+export const noPlan = "custom";
+
+export const noWebsiteFilter: WebsiteListFilter = { query: "", status: "all", customer: "any", plan: "", sort: "newest" };
 
 // A list with fewer rows than this is read at a glance and gets no search
 // box, unless the address already carries a filter.
@@ -193,6 +198,32 @@ export const websiteStatusOptions: readonly { value: WebsiteStatusFilter; label:
   { value: "suspended", label: "Suspended" },
   { value: "attention", label: "Needs attention" },
 ];
+
+// The plan filter's choices: each plan that a website of the list is on, by
+// name, then the websites without one. asked: what the address asks for,
+// which stays a choice when no website is on it (a link from before the plan
+// had another name), so that the list says why it is empty. Fewer than two
+// choices tell nothing apart, and there is no filter.
+export function websitePlanOptions(sites: readonly PlannedWebsite[], asked: string): { value: string; label: string }[] {
+  const names = new Map<string, string>();
+  for (const site of sites) if (site.plan) names.set(site.plan.name.toLowerCase(), site.plan.name);
+  const wanted = asked.toLowerCase();
+  if (asked && wanted !== noPlan && !names.has(wanted)) names.set(wanted, asked);
+  const choices = [...names.values()].sort((a, b) => a.localeCompare(b)).map((name) => ({ value: name, label: name }));
+  if (wanted === noPlan || sites.some(withoutPlan)) choices.push({ value: noPlan, label: "Custom, no plan" });
+  return asked || choices.length > 1 ? [{ value: "", label: "Any plan" }, ...choices] : [];
+}
+
+interface PlannedWebsite { state: string; plan?: { name: string }; plan_unknown?: boolean }
+// A partly deleted website has no plan and no limits of its own either.
+const withoutPlan = (site: PlannedWebsite) => !site.plan && !site.plan_unknown && site.state !== "partly_deleted";
+
+// Whether the plan filter keeps a website. One whose plan the server could
+// not tell stays: the list never hides a website for a reason it cannot show.
+function onPlan(site: PlannedWebsite, asked: string): boolean {
+  if (!asked || site.plan_unknown) return true;
+  return asked.toLowerCase() === noPlan ? withoutPlan(site) : site.plan?.name.toLowerCase() === asked.toLowerCase();
+}
 
 // The order's choices; the server's own order is the first.
 export const websiteSortOptions: readonly { value: WebsiteSort; label: string }[] = [
@@ -240,26 +271,28 @@ export function websiteListFilter(search: Readonly<Record<string, unknown>>): We
     query: searchText(search.q).slice(0, maxQuery),
     status: status === "live" || status === "suspended" || status === "attention" ? status : "all",
     customer: searchText(search.customer) === "none" ? "none" : "any",
+    plan: searchText(search.plan).slice(0, maxQuery),
     sort: sort === "name" || sort === "disk" || sort === "full" || sort === "php" ? sort : "newest",
   };
 }
 
 // The filter as the address keeps it: only what differs from the whole
 // list, newest first. undefined takes the key out of the address.
-export function websiteListSearch(filter: WebsiteListFilter): { q: string | undefined; status: string | undefined; customer: string | undefined; sort: string | undefined } {
+export function websiteListSearch(filter: WebsiteListFilter): { q: string | undefined; status: string | undefined; customer: string | undefined; plan: string | undefined; sort: string | undefined } {
   return {
     q: filter.query.trim() ? filter.query.slice(0, maxQuery) : undefined,
     status: filter.status === "all" ? undefined : filter.status,
     customer: filter.customer === "any" ? undefined : filter.customer,
+    plan: filter.plan || undefined,
     sort: filter.sort === "newest" ? undefined : filter.sort,
   };
 }
 
 export function websiteFilterActive(filter: WebsiteListFilter): boolean {
-  return filter.query.trim() !== "" || filter.status !== "all" || filter.customer !== "any";
+  return filter.query.trim() !== "" || filter.status !== "all" || filter.customer !== "any" || filter.plan !== "";
 }
 
-interface ListedWebsite { account_id: string; domain: string; state: string; aliases: readonly { name: string }[]; note?: { text: string } }
+interface ListedWebsite extends PlannedWebsite { account_id: string; domain: string; aliases: readonly { name: string }[]; note?: { text: string } }
 
 // The websites the search and filters leave, in the order given. customers
 // is each website's ID to the usernames of the customer logins that can open
@@ -270,6 +303,7 @@ export function filterWebsites<T extends ListedWebsite>(sites: readonly T[], fil
   const terms = words(filter.query);
   return sites.filter((site) => {
     if (filter.status !== "all" && websiteStatusGroup(site.state) !== filter.status) return false;
+    if (!onPlan(site, filter.plan)) return false;
     const names = customers?.get(site.account_id) ?? [];
     if (customers && filter.customer === "none" && names.length > 0) return false;
     if (terms.length === 0) return true;
@@ -280,13 +314,14 @@ export function filterWebsites<T extends ListedWebsite>(sites: readonly T[], fil
 
 // What was asked, for the sentence that says nothing matches ("None of
 // the 12 websites matches …"): the search "shop", the status Suspended,
-// "No customer".
+// "No customer", the plan Starter.
 export function websiteFilterWords(filter: WebsiteListFilter): string {
   const query = filter.query.trim();
   return [
     ...(query ? [`the search "${query}"`] : []),
     ...(filter.status !== "all" ? [`the status ${websiteStatusOptions.find((option) => option.value === filter.status)?.label ?? filter.status}`] : []),
     ...(filter.customer === "none" ? ['"No customer"'] : []),
+    ...(filter.plan ? [filter.plan.toLowerCase() === noPlan ? '"Custom, no plan"' : `the plan ${filter.plan}`] : []),
   ].join(", ");
 }
 

@@ -10,6 +10,9 @@
   stays. With `--yes` it removes the panel and its two services; while work runs
   or a move is not finished it refuses. Websites, databases, mail and backups
   stay, and the command it prints at the end installs the panel again with them.
+- **The Websites list can show one plan only**, or the websites without a plan, and
+  a plan on the Plans page leads to its websites there, where several can be changed
+  at once or downloaded as a list.
 - **A reading guide for a person who reviews the code** (`docs/review-guide.md`).
 
 ### Fixed

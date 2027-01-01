@@ -155,6 +155,18 @@ try {
   await enforced("after the move", 120, 2, 2, 4096);
   await shoot("site-plan");
 
+  console.log("## The plan's websites in the Websites list");
+  await page.goto(`${origin}/customers/plans`);
+  await card(business).getByTestId("plan-websites").locator("button, summary").first().click();
+  await card(business).getByTestId("plan-websites-list").click();
+  await by("websites-plan-filter").waitFor();
+  const listed = () => by("website-plan").allInnerTexts();
+  check("Plans opens the list with only the websites of that plan", (await listed()).length === 1 && (await listed())[0] === business && await page.getByRole("link", { name: domain, exact: true }).count() === 1, (await listed()).join());
+  await shoot("websites-of-a-plan");
+  await page.goto(`${origin}/websites?plan=${encodeURIComponent(starter)}`);
+  await by("websites-clear-empty").waitFor();
+  check("a plan that no website is on any more says so", (await page.locator("main").innerText()).includes(`the plan ${starter}`));
+
   console.log("## A changed plan, applied from the Plans page");
   await page.goto(`${origin}/customers/plans`);
   await card(business).getByTestId("plan-actions").click();

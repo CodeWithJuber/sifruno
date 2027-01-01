@@ -363,7 +363,7 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 website is being made, and it still ends on the reseller's
                 list. Screens in light and dark, left to right and right to
                 left, at 1440 and 390 px.
-  website-use   CPU and memory use of a website, on customer-login's panel
+  website-use   CPU, memory, disk and traffic of a website, on customer-login's panel
                 and broker with two PHP websites. Pages burn CPU and hold
                 memory; the panel's numbers rise and fall, say the CPU limit
                 was reached, and leave the other website near zero.

@@ -28,6 +28,7 @@ import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { diskUse } from "@/lib/site-tools-api";
 import { deletedSummary, diskSpeedSummary, limitsSummary } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
+import { usageHistoryRoute } from "@/lib/usage-history";
 import { needsAttention, siteActionsFor, stateFact } from "@/lib/website-view";
 import type { Fact } from "@/lib/website-view";
 import { hostLabel, onlyYourHostCan } from "@/lib/your-host";
@@ -43,6 +44,7 @@ import { PhpSettingsRows } from "@/websites/PhpSettingsSection";
 import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
 import { LiveUse, ResourceHistorySection, UseRow, useResourceUse } from "@/websites/ResourceUseSection";
 import type { ResourceRead } from "@/websites/ResourceUseSection";
+import { UsageHistorySection } from "@/websites/UsageHistorySection";
 import { ChangeCustomersDialog } from "@/websites/ChangeCustomersDialog";
 import { NoteDialog, noteRoute, NoteText } from "@/websites/NoteDialog";
 import { PlanToolsOff, usePlanToolsOff } from "@/websites/plan-tools";
@@ -409,6 +411,7 @@ export function WebsiteOverviewTab() {
         </div>
       </div>
     </div>
+    {!partly && viewer.can(usageHistoryRoute) && <div id="disk-traffic" className="scroll-mt-20 min-w-0"><UsageHistorySection key={site.account_id} accountId={site.account_id} /></div>}
     {canResources && <div id="cpu-memory" className="scroll-mt-20 min-w-0"><ResourceHistorySection key={site.account_id} accountId={site.account_id} read={resources} /></div>}
     {canCheckUpdates && <div id="wordpress-updates" className="scroll-mt-20 min-w-0"><WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} onEnded={() => { reloadUsage(); reloadBackups(); }} /></div>}
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-activity`} data-testid="site-activity">

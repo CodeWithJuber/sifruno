@@ -1,4 +1,4 @@
-import { Activity, Archive, ArrowRightLeft, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, StickyNote, TableProperties, UserRound, Users } from "lucide-react";
+import { Activity, Archive, ArrowRightLeft, ChartColumn, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, StickyNote, TableProperties, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -105,6 +105,7 @@ export const websiteTools: readonly Tool[] = [
     target: tab("settings", phpSettingsSection) },
   { id: "container", label: "App in a container", description: "Show a program from a container image on the website's domain.", group: "software", icon: Container, keywords: "container docker podman image node nodejs python go golang ruby java app port environment variables", target: tab("settings", containerSection), adminOnly: true, kind: "php" },
 
+  { id: "usage-history", label: "Disk and traffic", description: "What the website sent and stored, day by day and month by month.", group: "statistics", icon: ChartColumn, keywords: "bandwidth traffic transfer disk usage history statistics monthly daily graph chart growth", target: tab("overview", "disk-traffic"), serverToo: true },
   { id: "resource-use", label: "CPU and memory", description: "What the website used over the last day and week.", group: "statistics", icon: Activity, keywords: "cpu memory ram load usage resource processes graph chart", target: tab("overview", "cpu-memory"), serverToo: true },
   { id: "logs", label: "Access log", description: "Who visited, and which pages.", group: "statistics", icon: ScrollText, keywords: "logs access log visitors raw traffic", target: tab("logs", "access-log"), plan: "logs" },
   { id: "error-log", label: "Error log", description: "What went wrong, in the server's words.", group: "statistics", icon: FileWarning, keywords: "logs error log errors 500 php warning fatal", target: tab("logs", "error-log"), plan: "logs" },

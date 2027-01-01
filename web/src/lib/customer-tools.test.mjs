@@ -72,7 +72,7 @@ test("a customer's running WordPress website: its tools, each with where it goes
     ["mailboxes", `${base}/email#email-mailboxes`], ["forwarders", `${base}/email#email-forwarders`], ["mail-records", `${base}/email#email-records`],
     ["databases", `${base}/databases`], ["database-users", `${base}/databases#database-users`], ["phpmyadmin", `${base}/databases#database-list`],
     ["php-settings", `${base}/settings#php-settings`],
-    ["resource-use", `${base}#cpu-memory`], ["logs", `${base}/logs#access-log`], ["error-log", `${base}/logs#error-log`],
+    ["usage-history", `${base}#disk-traffic`], ["resource-use", `${base}#cpu-memory`], ["logs", `${base}/logs#access-log`], ["error-log", `${base}/logs#error-log`],
     ["cron", `${base}/cron`],
     ["account", "/account"],
   ]);
@@ -94,7 +94,7 @@ test("an admin has the host's own tools too, and not its own login among the web
 
 test("the tools stand under their headings, and a heading with none is left out", () => {
   const groups = (site, change) => tools.websiteToolGroups(input(site, change)).map((g) => [g.id, g.tiles.length]);
-  assert.deepEqual(groups(wordpress(1)), [["files", 4], ["domains", 4], ["email", 3], ["databases", 3], ["software", 2], ["statistics", 3], ["account", 1]]);
+  assert.deepEqual(groups(wordpress(1)), [["files", 4], ["domains", 4], ["email", 3], ["databases", 3], ["software", 2], ["statistics", 4], ["account", 1]]);
   assert.deepEqual(groups(wordpress(1), admin).map(([g]) => g), ["files", "domains", "email", "databases", "software", "statistics", "host"]);
   // Every tool shown is under exactly one heading.
   const tiles = list(wordpress(1), admin);
@@ -147,7 +147,7 @@ test("a tool the website's plan leaves out is gone from its customer's Overview,
   // session's route list does not know the plan, so Settings still names
   // the routes of its Simple view.
   const left = list(wordpress(1), { toolsOff: Object.keys(gone) });
-  assert.deepEqual(toolIds(left), ["domains", "certificate", "php-settings", "resource-use", "account"]);
+  assert.deepEqual(toolIds(left), ["domains", "certificate", "php-settings", "usage-history", "resource-use", "account"]);
   for (const tile of left.filter((t) => t.tool.target.kind === "tab" && t.tool.target.tab !== "settings")) {
     for (const route of sitePage.siteTab(tile.tool.target.tab).needs) assert.equal(routeTool.get(route), "", `${tile.tool.id}: ${route}`);
   }

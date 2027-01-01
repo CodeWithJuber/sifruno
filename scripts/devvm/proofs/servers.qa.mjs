@@ -97,9 +97,16 @@ try {
   await there.page.getByTestId("hide-token").click();
   check("the token is made", /^sfr_[A-Za-z0-9_-]{43}$/.test(token));
   const bearer = (method, path) => fetch(otherOrigin + path, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(method === "GET" ? {} : { body: "{}" }) });
-  const look = await bearer("GET", "/api/v1/look");
-  const reading = await look.text();
-  check("it reads /api/v1/look, which names the website", look.status === 200 && reading.includes(theirs), `${look.status}`);
+  // A reading leaves out what the server cannot read in 3.5 seconds, as on a
+  // busy host: it then says the websites are not known, and is asked again.
+  let look, reading;
+  for (let tries = 0; tries < 20; tries++) {
+    look = await bearer("GET", "/api/v1/look");
+    reading = await look.text();
+    if (look.status !== 200 || JSON.parse(reading).websites_known) break;
+    await there.page.waitForTimeout(3000);
+  }
+  check("it reads /api/v1/look, which names the website", look.status === 200 && reading.includes(theirs), `${look.status} ${reading.slice(0, 300)}`);
   check("with no user name or path", !/username|\/home\/|sfr_/.test(reading));
   const account = `/api/v1/websites/sites/${theirSite}`;
   const changes = ["/api/v1/websites/php", "/api/v1/websites/wordpress", `${account}/state`, `${account}/php`, `${account}/disk`, `${account}/delete`, `${account}/customer-login`,
@@ -152,6 +159,12 @@ try {
   await add(off, `sfr_${"o".repeat(43)}`);
   await card(off).getByTestId("server-problem").waitFor();
   check("the one that is off says it could not be reached", /could not be reached/.test(await card(off).textContent()));
+  const counted = () => card(otherHTTPS).getByTestId("server-websites").textContent({ timeout: 30_000 }).then((t) => t.startsWith("1"), () => false);
+  for (let tries = 0; tries < 20 && !await counted(); tries++) {
+    await page.waitForTimeout(3000);
+    await page.reload();
+    await card(otherHTTPS).waitFor();
+  }
   const shown = await card(otherHTTPS).textContent();
   check("the other one is still shown, with disk, memory and one website", /Answering/.test(shown) && /GB of/.test(shown) && await card(otherHTTPS).getByTestId("server-websites").textContent().then((t) => t.startsWith("1")));
   check("the menu has Servers now", await page.getByTestId("nav-servers").count() === 1);

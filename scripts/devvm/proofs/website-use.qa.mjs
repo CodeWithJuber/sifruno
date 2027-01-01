@@ -347,6 +347,35 @@ try {
   }, { files: `${read}/files`, size: 12 << 20 });
   check("the customer uploads 12 MiB over HTTP/2 and downloads the same bytes", file.up === 200 && file.back === 200 && file.same && file.over === "h2, h2", JSON.stringify(file));
 
+  step("9. Disk and traffic by day and by month");
+  // The website serves that file, and the panel asks for every website's use
+  // every 15 minutes. Both websites were made while it was recording, so all
+  // they sent is counted.
+  inGuest("hit", domain, "big.bin");
+  const total = (history) => (history?.days ?? []).reduce((n, day) => n + (day.traffic_bytes ?? 0), 0);
+  let mineByDay, theirsByDay;
+  for (const end = Date.now() + 20 * 60_000; Date.now() < end; await sleep(20_000)) {
+    mineByDay = (await get(c.page, `${read}/usage-history`)).value;
+    theirsByDay = (await admin.call("GET", `/api/v1/websites/sites/${other.account_id}/usage-history`)).value;
+    if (total(mineByDay) >= 12 * MiB && theirsByDay?.days?.length > 0) break;
+  }
+  const byDay = JSON.stringify(mineByDay), day = mineByDay?.days?.at(-1);
+  check("the customer's own record has the 12 MiB the website sent", total(mineByDay) >= 12 * MiB && total(mineByDay) < 20 * MiB, byDay);
+  check("the month has as much as its days, and none of them is partly counted", mineByDay.months.reduce((n, month) => n + month.traffic_bytes, 0) === total(mineByDay) && mineByDay.days.every((one) => !one.part && !one.includes_earlier), byDay);
+  check("the day's disk use has the file in it", day?.disk_bytes >= 12 * MiB && mineByDay.months.at(-1).highest_disk_bytes >= day.disk_bytes, byDay);
+  check("the other website sent next to nothing", total(theirsByDay) < MiB, JSON.stringify(theirsByDay));
+  const notMine = await get(c.page, `/api/v1/websites/sites/${other.account_id}/usage-history`);
+  const none = await get(c.page, `/api/v1/websites/sites/${"f".repeat(32)}/usage-history`);
+  check("another website's record is not found, as one that does not exist", notMine.status === 404 && none.status === 404 && notMine.value.detail === none.value.detail, `${notMine.status} ${none.status}`);
+  for (const [who, page] of [["customer", c.page], ["admin", a.page]]) {
+    await page.goto(`${base}/websites/sites/${site.account_id}#disk-traffic`);
+    const record = page.getByTestId("usage-history");
+    await shows(page, record.getByTestId("usage-history-words-traffic-days"));
+    await record.getByTestId("usage-history-numbers-days").click();
+    check(`the ${who}'s page shows the sum and a row for each day`, / in all/.test(await record.getByTestId("usage-history-words-traffic-days").innerText()) && await record.getByTestId("usage-history-table-days").locator("tbody tr").count() === mineByDay.days.length, await record.innerText());
+    await shoot(page, `${who}-disk-traffic`, { part: record });
+  }
+
   check("no page reports a script error", errors.length === 0, errors.join(" | "));
 } catch (error) {
   check("the run finished", false, String(error?.stack ?? error).slice(0, 600));

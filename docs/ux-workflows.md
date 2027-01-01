@@ -121,7 +121,7 @@ Account       at the foot
 A website's panel:
 
 ```
-Overview          what needs attention, every tool, use of disk and traffic, CPU and memory
+Overview          what needs attention, every tool, use of disk and traffic now and over time, CPU and memory
 Files             the file manager, SFTP access, deploy from Git
 Databases         databases, their users, phpMyAdmin
 Domains and SSL   domains, redirects, the certificate, and the DNS records when the zone is here

@@ -40,6 +40,11 @@
   day, three days, a week, 30 days or until you take it down. Customers and
   resellers read it at the top of their Home and of each website's Overview. It
   is shown in the panel only; no email is sent.
+- **Disk and traffic over time.** Each website's Overview shows, as bars, what the
+  website sent and how its disk use grew: each of the last 30 days, or each of the
+  last 12 months, with the numbers in a table. The customer sees it too. Recording
+  starts when this version runs; for the first month you get the traffic since the
+  month began, and for the days only from then on.
 - **A plan says what its customers can use.** Untick Files and SFTP, Deploy from
   Git, Backups, more domains and redirects, DNS records, Email, Databases, Cron
   jobs or Logs in the plan's form, and its websites' customers no longer find them

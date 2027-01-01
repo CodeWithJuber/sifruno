@@ -168,6 +168,8 @@ The programs say which Sifruno they are (`sifruno --version`, and the panel's **
 
    `--containers` also installs Podman, so that an admin can run an app in a container on a website (see [Apps in containers](#apps-in-containers)).
 
+   `--waf` also installs a web application firewall: OpenLiteSpeed's ModSecurity module and the OWASP Core Rule Set. It stays off until an admin turns it on (see [The web application firewall](#the-web-application-firewall)).
+
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
 The installer ends by printing the first-run steps and the rollback steps for this server.
@@ -202,6 +204,7 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | DNS | Only with `--dns`: PowerDNS with its LMDB backend, its zones in `/var/lib/pdns`, its API key in `/etc/sifruno/pdns-api.key` ([DNS hosting](#dns-hosting)); with `--dns-second` also the transfer key, `/etc/sifruno/dns-transfer.key`. |
 | Email | Only with `--email`: the mail server Stalwart, its user, folders and two units ([Email hosting](#email-hosting)). |
 | Webmail | Only with `--email`: Roundcube 1.7.7 (pinned checksum), its user, folders, web server settings and a daily timer ([Webmail](#webmail)). |
+| Web application firewall | Only with `--waf`: the package `ols-modsecurity` from LiteSpeed's repository, the OWASP Core Rule Set 4.32.0 and its WordPress exclusion plugin 1.2.0 (pinned checksums) with Sifruno's base file in `/etc/sifruno/waf`, the root-only log folder `/var/log/sifruno-waf` and `/etc/logrotate.d/sifruno-waf`. Nothing is turned on ([The web application firewall](#the-web-application-firewall)). |
 | firewalld | Only when it runs: opens `http` and `https`, `8443/tcp` with `--panel-host`, `dns` with `--dns`, and the mail ports with `--email`, in its default zone ([The firewall](#the-firewall)). With `--protect-signins`: installs and starts it, and fail2ban ([Sign-in blocking](#sign-in-blocking)). |
 
 It never changes the SELinux mode, and it installs, enables or starts a firewall only with `--protect-signins`. Backups are named `<file>.bak-YYYYMMDD-HHMM`. If sshd rejects the new policy, or the system cannot look up root after the nsswitch change, the installer puts the previous file back by itself and stops.
@@ -645,6 +648,32 @@ accessControl  {
 
 Do this only on a server where you trust every website: from then on each of them can name any address as the visitor's when it asks another one, and so get past rules that go by address. Sifruno does not change this block.
 
+### The web application firewall
+
+A web application firewall looks at each request to the websites before PHP does, and can refuse attacks such as SQL injection or a script in a form, in the address and in the body of a form, a JSON request or an upload. It is OpenLiteSpeed's ModSecurity module with the [OWASP Core Rule Set](https://coreruleset.org/) at paranoia level 1.
+
+Install it by running the installer again with the options you installed with and `--waf`. The installer downloads the rule set from the Core Rule Set project's releases on GitHub and its WordPress exclusion plugin from the same project, and checks each against the checksum written in the installer. A server without the option has none of it, and the Security page says how to add it.
+
+It stays off until an admin turns it on. On the **Security** page, under **Web application firewall**:
+
+- **Check visitors' requests** turns it on or off for every website on the server. The web server restarts gently; requests under way finish.
+- **Detect only** lets every request through and logs what the rules match. **Block** refuses those requests with an error page (403). Start with **Detect only** for a few days, look at what it logs, and switch off any rule that matches a website's normal pages before you choose **Block**.
+- **Last matched requests** lists the recent requests the rules matched, on every website (the last 100; a website's Protection page has its last 50): when, the website, the visitor's address, the rule and what it found, in plain words. The full rule messages are under **Technical details**. A request that matched very many rules is listed without them, so that one request cannot fill the log.
+- **Customers may change the firewall on their websites** is on by default. Turned off, customers and resellers still see their websites' setting and matched requests, but only admins change them.
+- If the firewall's files go missing while it is on, the page says the firewall protects no website. Turn it off there, or run the installer again with `--waf`.
+
+On a website's **Protection** page, its admin and (unless an admin has turned that off) its customer can turn the firewall off for that website alone, or switch off single rules by their number (at most 50, from the rule set's attack rules 911000 to 944999 and 950000 to 956999). The page lists the requests the rules matched on that website only, and a rule can be switched off from the list. A customer sees only their own websites' requests.
+
+- WordPress websites get the rule set's WordPress exclusions, so that signing in, writing posts and the block editor are not refused. A website made with the WordPress wizard has them on; its Protection page can turn them off, or on for a WordPress website that came another way.
+- The log, `/var/log/sifruno-waf/audit.log`, is root's alone. For each matched request it holds the time, the visitor's address, the website's name, the method and address asked for, the answer and the rules that matched, with up to about 300 characters of the text they matched, which can be a password or a cookie's value. It holds no headers or bodies. The panel shows `[hidden]` in place of the value of a cookie, of the Authorization, Cookie and Proxy-Authorization headers, and of a form field or header whose name looks like a password, token, secret or key. The Panel helper moves the log to `audit.log.1` at 16 MiB, and logrotate keeps four weeks of it (at most 20 MB each). The installer also sets OpenLiteSpeed's server error log to NOTICE, because the module writes every rule message there at lower levels.
+- A form or JSON body is checked up to 8 MiB (12.5 MiB with files) and never refused for its size alone: what comes after the limit is not checked, and a JSON or XML body over 8 MiB goes on unchecked. The first 1000 arguments of a request are checked.
+- A page the website's page cache keeps (LiteSpeed Cache, on WordPress websites) is answered from the cache without the rules, as OpenLiteSpeed does: that request does not reach WordPress. A page kept while the firewall was off, for the server or the website, is answered so until the cache drops it; to drop such pages at once, choose **Purge All** in WordPress's LiteSpeed Cache menu.
+- The firewall is off in the installer's own phpMyAdmin and webmail, whose forms carry SQL and HTML by design.
+- Each run of the installer checks the rule set's files against the pinned version and puts them back if one was changed.
+- It does not limit how often a visitor may ask. For that, OpenLiteSpeed has its own limits on connections and requests per address (in its WebAdmin, **Server** > **Security** > **Per Client Throttling**). It blocks no countries.
+- A new rule set comes with a Sifruno release that pins a newer version; the installer downloads it when it runs.
+- To take it off, turn it off on the Security page first, then run the installer again without `--waf`. [Uninstall](#uninstall-sifruno-and-keep-the-data) removes its rules and its log when no website's settings read them, and leaves the module.
+
 ### Websites with Joomla or Nextcloud
 
 Under **Websites > New website**, **Another app** installs one of two apps from a fixed list: Joomla (a website with pages and menus) or Nextcloud (files, calendars and contacts). Each is published by its own project, not by you and not by Sifruno. The server downloads the release from the project's own address and installs it only when its SHA-512 is the one Sifruno lists. You choose the domain, the admin's name, email and password, and for Joomla the site name; the last page has **Open** and **Open admin**. An app goes only into a new website, and `panelctl websites create` and the billing modules do not make one.
@@ -710,7 +739,7 @@ An update installs a newer release over this one, the way an install does: get.s
 2. Press **Update now** and confirm. The broker starts `/usr/local/lib/sifruno/bin/sifruno-update` as root in a systemd unit of its own, `sifruno-update.service`, so the update carries on while the panel restarts. One update runs at a time: pressing again while one runs is refused.
 3. The page follows the update and, once the panel is back, says whether it worked. A failure says what happened and what to do, with the log's last lines under **Technical details**. If you signed in with the access key, the restart ends that session: sign in again when the page asks.
 
-The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1`, `--dns-ns2`, `--dns-second`, `--email`, `--mail-host` and `--containers`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
+The update runs the new release's `install.sh` with the options this server was installed with. `install.sh` keeps them in `/etc/sifruno/install-options` (root's, 0600): `--panel-host`, `--acme-email`, `--public-ip`, `--no-firewall`, `--dns`, `--dns-ns1`, `--dns-ns2`, `--dns-second`, `--email`, `--mail-host`, `--containers` and `--waf`. A server installed before that file existed has none, and the update stops and says so: update once from the command line, as below; that run writes the file.
 
 `--public-ip` must be this server's public IPv4 address: Sifruno serves websites over IPv4 only, so `install.sh` refuses an IPv6 address or an empty one. On a server installed earlier with an IPv6 `--public-ip`, an update from the panel stops for that reason before it changes anything. Update once from the command line, as below, with `--public-ip` and the server's public IPv4 address; that run records it.
 
@@ -866,7 +895,7 @@ Run the commands as root, on the new server:
    /usr/local/lib/sifruno/bin/sifruno-uninstall --yes
    ```
 
-It removes the two units, the programs, the panel's pages and the database users of open phpMyAdmin windows, and sign-in blocking's two fail2ban files (then fail2ban reloads without them). fail2ban and firewalld stay installed and running, and the firewall lets in what it did. Websites, databases, homes, mail, DNS zones, backup repositories and kept releases stay, and so do `/etc/sifruno` and Sifruno's folders in `/var/lib`, with private keys and account records in them. A suspended website stays suspended.
+It removes the two units, the programs, the panel's pages and the database users of open phpMyAdmin windows, and sign-in blocking's two fail2ban files (then fail2ban reloads without them). fail2ban and firewalld stay installed and running, and the firewall lets in what it did. With `--waf`, it removes the firewall's rules, its log and its logrotate file too, unless the web server still reads them: then the firewall goes on without the panel, and the command says to turn it off on the Security page first. OpenLiteSpeed's ModSecurity module stays. Websites, databases, homes, mail, DNS zones, backup repositories and kept releases stay, and so do `/etc/sifruno` and Sifruno's folders in `/var/lib`, with private keys and account records in them. A suspended website stays suspended.
 
 It refuses, with nothing changed, while an update, a backup, a restore, a mail copy or an open terminal runs. It also refuses while a move of a website or its mail is not finished (`/var/lib/sifruno-broker/migrate`), an uploaded backup file is still there (`/var/lib/sifruno-mailfile`), or a website's **Download a copy** is being made or waits (`/var/lib/sifruno-broker/export`): only the panel takes its key off the old server, and only the panel deletes those files and the password hashes in them. Finish or stop each move, press **Finish** or **Disconnect** on the Email page of a website that is connected with an old server or a backup file, and download and delete each copy.
 

@@ -744,6 +744,14 @@ func (s *store) appAside(ctx context.Context, r record) (stop func() error, star
 // sites is webSites with the apps that have a website's domain now.
 func (s *store) sites(items []record, except string, access map[string]siteAccess) []olsweb.Site {
 	sites := webSites(items, except, access)
+	// The firewall's own setting of each website (store_firewall.go).
+	for id := range s.fwSites {
+		for i := range sites {
+			if sites[i].Name == siteName(id) {
+				sites[i].WAF = s.siteWAF(id)
+			}
+		}
+	}
 	for id, c := range s.apps {
 		if !c.serves() {
 			continue

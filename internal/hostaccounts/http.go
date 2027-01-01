@@ -44,6 +44,10 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			// Migration (http_migrate.go): reading a cPanel server and
 			// copying one of its accounts here.
 			serveMigrate(ctx, w, r, s)
+		case firewallRoute(r.URL.Path):
+			// The web application firewall (http_firewall.go), before the
+			// account routes: ".../firewall" would be taken for an action.
+			serveFirewall(ctx, w, r, s)
 		case servicesRoute(r.URL.Path):
 			// The services websites run on (http_services.go): what they do
 			// now, one of them started again, the end of a log.
@@ -1291,6 +1295,10 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrContainersOff):
 		code, status = "containers_off", 409
+	case errors.Is(err, ErrFirewallOff):
+		code, status = "firewall_off", 409
+	case errors.Is(err, ErrFirewallMissing):
+		code, status = "firewall_missing", 409
 	case errors.Is(err, ErrMailMoveEnded):
 		code, status = "mail_move_ended", 409
 	case errors.Is(err, ErrMailMoveChanged):

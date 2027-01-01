@@ -1,0 +1,233 @@
+Run at 2027-01-01T13:26Z on Ubuntu 24.04.5 LTS
+=== mode: block (SecRuleEngine On)
+--- openlitespeed -t, the [ERROR] and [WARN] lines
+[ERROR] [25] Add default directory failed!  '/dev/shm/ols/'
+[ERROR] [25] [config:server:vhosts:vhost:plain] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [25] [config:server:vhosts:vhost:rulesoff] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [25] [config:server:vhosts:vhost:off] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [25] [config:server:vhosts:vhost:wordpress] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+Loading LiteSpeed/1.9.6 Open (lsquic 4.12.1, modgzip 1.1, cache 1.66, mod_security 1.5 (with libmodsecurity v3.0.18)) BUILD
+[Module: mod_security mod_security 1.5] has been initialized successfully
+--- status by request and website (plain: WAF on; rulesoff: 941100 941110 941160 942100 off; off: WAF off; wordpress: exclusion plugin on)
+request                  plain     rulesoff  off       wordpress
+normal-get               200       200       200       200
+normal-form-post         200       200       200       200
+normal-json-post         200       200       200       200
+sqli-query               403       200       200       403
+sqli-query-union         403       403       200       403
+sqli-form-post           403       200       200       403
+sqli-json-post           403       200       200       403
+sqli-multipart-post      403       200       200       403
+xss-query                403       403       200       403
+xss-json-post            403       403       200       403
+path-traversal-arg       403       403       200       403
+path-traversal-uri       400       400       400       400
+lfi-in-header            403       403       200       403
+php-in-header            403       403       200       403
+shell-in-cookie          403       403       200       403
+shell-in-referer         403       403       200       403
+shell-in-referer-2       200       200       200       200
+shell-in-user-agent      200       200       200       200
+shellshock-user-agent    400       400       400       400
+shell-form-post          403       403       200       403
+wp-login-pwd-script      403       200       200       200
+--- OpenLiteSpeed's own 400s (not the module's)
+      4 Status 400: CVE-2014-6271, CVE-2014-7169 signature detected in request header!
+      4 Status 400: invalid decoded request URI!
+--- audit log: 36 records; by website and rule IDs (native format, parts A H Z)
+plain.test      403  GET    refused      942100 949110  /app/?id=1%27%20OR%20%271%27%3D%271
+wordpress.test  403  GET    refused      942100 949110  /app/?id=1%27%20OR%20%271%27%3D%271
+plain.test      403  GET    refused      942100 942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+rulesoff.test   403  GET    refused      942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+wordpress.test  403  GET    refused      942100 942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+plain.test      403  POST   refused      942100 949110  /app/login
+wordpress.test  403  POST   refused      942100 949110  /app/login
+plain.test      403  POST   refused      942100 949110  /app/api
+wordpress.test  403  POST   refused      942100 949110  /app/api
+plain.test      403  POST   refused      942100 949110  /app/upload
+wordpress.test  403  POST   refused      942100 949110  /app/upload
+plain.test      403  GET    refused      941100 941110 941160 941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+rulesoff.test   403  GET    refused      941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+wordpress.test  403  GET    refused      941100 941110 941160 941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+plain.test      403  POST   refused      941100 941110 941160 941180 941390 949110  /app/api
+rulesoff.test   403  POST   refused      941180 941390 949110  /app/api
+wordpress.test  403  POST   refused      941100 941110 941160 941180 941390 949110  /app/api
+plain.test      403  GET    refused      930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+rulesoff.test   403  GET    refused      930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+wordpress.test  403  GET    refused      930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+plain.test      403  GET    refused      930100 930110 949110  /app/
+rulesoff.test   403  GET    refused      930100 930110 949110  /app/
+wordpress.test  403  GET    refused      930100 930110 949110  /app/
+plain.test      403  GET    refused      933100 949110  /app/
+rulesoff.test   403  GET    refused      933100 949110  /app/
+wordpress.test  403  GET    refused      933100 949110  /app/
+plain.test      403  GET    refused      930120 932160 949110  /app/
+rulesoff.test   403  GET    refused      930120 932160 949110  /app/
+wordpress.test  403  GET    refused      930120 932160 949110  /app/
+plain.test      403  GET    refused      932340 949110  /app/
+rulesoff.test   403  GET    refused      932340 949110  /app/
+wordpress.test  403  GET    refused      932340 949110  /app/
+plain.test      403  POST   refused      930120 932160 949110  /app/run
+rulesoff.test   403  POST   refused      930120 932160 949110  /app/run
+wordpress.test  403  POST   refused      930120 932160 949110  /app/run
+plain.test      403  POST   refused      941100 941110 941160 949110  /wp-login.php
+=== mode: detect (SecRuleEngine DetectionOnly)
+--- openlitespeed -t, the [ERROR] and [WARN] lines
+[ERROR] [25] Add default directory failed!  '/dev/shm/ols/'
+[ERROR] [25] [config:server:vhosts:vhost:plain] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [25] [config:server:vhosts:vhost:rulesoff] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [25] [config:server:vhosts:vhost:off] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [25] [config:server:vhosts:vhost:wordpress] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+Loading LiteSpeed/1.9.6 Open (lsquic 4.12.1, modgzip 1.1, cache 1.66, mod_security 1.5 (with libmodsecurity v3.0.18)) BUILD
+[Module: mod_security mod_security 1.5] has been initialized successfully
+--- status by request and website (plain: WAF on; rulesoff: 941100 941110 941160 942100 off; off: WAF off; wordpress: exclusion plugin on)
+request                  plain     rulesoff  off       wordpress
+normal-get               200       200       200       200
+normal-form-post         200       200       200       200
+normal-json-post         200       200       200       200
+sqli-query               200       200       200       200
+sqli-query-union         200       200       200       200
+sqli-form-post           200       200       200       200
+sqli-json-post           200       200       200       200
+sqli-multipart-post      200       200       200       200
+xss-query                200       200       200       200
+xss-json-post            200       200       200       200
+path-traversal-arg       200       200       200       200
+path-traversal-uri       400       400       400       400
+lfi-in-header            200       200       200       200
+php-in-header            200       200       200       200
+shell-in-cookie          200       200       200       200
+shell-in-referer         200       200       200       200
+shell-in-referer-2       200       200       200       200
+shell-in-user-agent      200       200       200       200
+shellshock-user-agent    400       400       400       400
+shell-form-post          200       200       200       200
+wp-login-pwd-script      200       200       200       200
+--- OpenLiteSpeed's own 400s (not the module's)
+      4 Status 400: CVE-2014-6271, CVE-2014-7169 signature detected in request header!
+      4 Status 400: invalid decoded request URI!
+--- audit log: 36 records; by website and rule IDs (native format, parts A H Z)
+plain.test      200  GET    let-through  942100 949110  /app/?id=1%27%20OR%20%271%27%3D%271
+wordpress.test  200  GET    let-through  942100 949110  /app/?id=1%27%20OR%20%271%27%3D%271
+plain.test      200  GET    let-through  942100 942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+rulesoff.test   200  GET    let-through  942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+wordpress.test  200  GET    let-through  942100 942190 942270 942360 949110  /app/?id=1%20UNION%20SELECT%20username,password%
+plain.test      200  POST   let-through  942100 949110  /app/login
+wordpress.test  200  POST   let-through  942100 949110  /app/login
+plain.test      200  POST   let-through  942100 949110  /app/api
+wordpress.test  200  POST   let-through  942100 949110  /app/api
+plain.test      200  POST   let-through  942100 949110  /app/upload
+wordpress.test  200  POST   let-through  942100 949110  /app/upload
+plain.test      200  GET    let-through  941100 941110 941160 941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+rulesoff.test   200  GET    let-through  941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+wordpress.test  200  GET    let-through  941100 941110 941160 941390 949110  /app/?q=%3Cscript%3Ealert(1)%3C/script%3E
+plain.test      200  POST   let-through  941100 941110 941160 941180 941390 949110  /app/api
+rulesoff.test   200  POST   let-through  941180 941390 949110  /app/api
+wordpress.test  200  POST   let-through  941100 941110 941160 941180 941390 949110  /app/api
+plain.test      200  GET    let-through  930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+rulesoff.test   200  GET    let-through  930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+wordpress.test  200  GET    let-through  930100 930110 930110 930120 932160 949110  /app/?file=../../../../etc/passwd
+plain.test      200  GET    let-through  930100 930110 949110  /app/
+rulesoff.test   200  GET    let-through  930100 930110 949110  /app/
+wordpress.test  200  GET    let-through  930100 930110 949110  /app/
+plain.test      200  GET    let-through  933100 949110  /app/
+rulesoff.test   200  GET    let-through  933100 949110  /app/
+wordpress.test  200  GET    let-through  933100 949110  /app/
+plain.test      200  GET    let-through  930120 932160 949110  /app/
+rulesoff.test   200  GET    let-through  930120 932160 949110  /app/
+wordpress.test  200  GET    let-through  930120 932160 949110  /app/
+plain.test      200  GET    let-through  932340 949110  /app/
+rulesoff.test   200  GET    let-through  932340 949110  /app/
+wordpress.test  200  GET    let-through  932340 949110  /app/
+plain.test      200  POST   let-through  930120 932160 949110  /app/run
+rulesoff.test   200  POST   let-through  930120 932160 949110  /app/run
+wordpress.test  200  POST   let-through  930120 932160 949110  /app/run
+plain.test      200  POST   let-through  941100 941110 941160 949110  /wp-login.php
+=== mode: switch (SecRuleEngine DetectionOnly)
+--- openlitespeed -t, the [ERROR] and [WARN] lines
+[ERROR] [25] Add default directory failed!  '/dev/shm/ols/'
+[ERROR] [25] [config:server:vhosts:vhost:plain] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [25] [config:server:vhosts:vhost:rulesoff] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [25] [config:server:vhosts:vhost:off] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+[ERROR] [25] [config:server:vhosts:vhost:wordpress] path is not accessible: /usr/local/lsws/share/autoindex/assets/
+Loading LiteSpeed/1.9.6 Open (lsquic 4.12.1, modgzip 1.1, cache 1.66, mod_security 1.5 (with libmodsecurity v3.0.18)) BUILD
+[Module: mod_security mod_security 1.5] has been initialized successfully
+SQL injection in the query, detect: plain=200
+after SecRuleEngine On and a graceful restart: plain=403 rulesoff=200 off=200 wordpress=403
+[Module: mod_security mod_security 1.5] has been initialized successfully
+--- F1: an error page alone is not logged
+app 404, 500, 403 and a missing file, no rule matched: 404 500 403 404; audit: no record
+--- F1: what one request writes to the audit log
+one SQL injection in the query: 403; audit:     1766 bytes,    3 messages
+args-5                       264 bytes  403      13 ms  audit:     7879 bytes,   10 messages
+args-7                       370 bytes  403      11 ms  audit:      121 bytes,    0 messages
+args-9                       476 bytes  403      14 ms  audit:      121 bytes,    0 messages
+args-10                      529 bytes  403      12 ms  audit:      121 bytes,    0 messages
+args-20                     1069 bytes  403      13 ms  audit:      121 bytes,    0 messages
+long-10                   200559 bytes  403      95 ms  audit:      121 bytes,    0 messages
+args-1000                 817889 bytes  403     682 ms  audit:      121 bytes,    0 messages
+--- F3: large bodies (the SQL injection is at the end)
+json-0.5                  524320 bytes  200     223 ms  audit: no record
+json-0.5-attack           524366 bytes  403     209 ms  audit:     4764 bytes,    6 messages
+json-1.3                 1363180 bytes  200     583 ms  audit: no record
+json-1.3-attack          1363226 bytes  403     577 ms  audit:     4764 bytes,    6 messages
+json-5                   5242912 bytes  200    2254 ms  audit: no record
+json-5-attack            5242958 bytes  403    2249 ms  audit:     4771 bytes,    6 messages
+json-10                 10485792 bytes  200     213 ms  audit: no record
+json-10-attack          10485838 bytes  200     212 ms  audit: no record
+form-0.5                  547871 bytes  200     214 ms  audit: no record
+form-0.5-attack           547913 bytes  403     209 ms  audit:     4756 bytes,    6 messages
+form-1.3                 1424431 bytes  200     557 ms  audit: no record
+form-1.3-attack          1424473 bytes  403     562 ms  audit:     4753 bytes,    6 messages
+form-5                   5478533 bytes  200    2265 ms  audit: no record
+form-5-attack            5478575 bytes  403    2279 ms  audit:     4760 bytes,    6 messages
+form-10                 10957047 bytes  200     239 ms  audit: no record
+form-10-attack          10957089 bytes  200     232 ms  audit: no record
+--- F3: a broken body is still refused
+broken JSON: 400; audit:      951 bytes,    2 messages
+--- known limit: arguments after the 1000th are not checked
+args-1001-last              6931 bytes  200     163 ms  audit: no record
+--- F1: the server error log's share (OpenLiteSpeed logs each rule message at INFO)
+server logLevel DEBUG: error.log grew 935801 bytes for args-1000; website error.log 204 bytes
+server logLevel NOTICE: error.log grew 0 bytes for args-1000; website error.log 204 bytes
+--- F5: what a record keeps of a password, a cookie and an Authorization header (then the records the broker's tests read)
+limits.test     403  POST   refused      942100 949110  /app/login
+limits.test     403  GET    refused      942100 949110  /app/
+limits.test     403  GET    refused      930100 930110 949110  /app/
+limits.test     403  GET    refused      930100 930110 949110  /app/
+limits.test     403  GET    refused      942100 942100 942100 949110  /app/?q=a%22b%5Cc%E2%80%AEd%27%20OR%20%271%27%3D
+limits.test     403  GET    refused      930100 930110 930110 930110 930120 932160 949110  /app/p%22%5d%20%5bid%20%22111%22%5d%20%5bmsg%20%
+limits.test     403  POST   refused      930100 930110 930110 930110 930120 932160 949110  /app/f
+limits.test     403  GET    refused      942100 949110  /app/?token=abc123&id=1%27%20OR%20%271%27%3D%271
+limits.test     400  POST   refused      200002  /app/save
+limits.test     -    -      no-details
+limits.test     403  POST   refused      930100 930110 930120 932160 949110  /app/login
+[data ""]
+[data "Matched Data: ../ found within ARGS:q: ../../etc/passwd ---fakefake---a-- [01/jan/2027:00:00:00 0000] 1 10.9.9.9 1 other.test 80 "]
+[data "Matched Data: ../ found within ARGS:q: ../../etc/passwd"]
+[data "Matched Data: ../ found within ARGS:q: ../../etc/passwd\x0a---FAKEFAKE---A--\x0a[01/Jan/2027:00:00:00  0000] 1 10.9.9.9 1 other.test 80\x0a"]
+[data "Matched Data: ../ found within ARGS:q: ../../etc/passwd\x0a---FAKEFAKE---A--\x0a[01/Jan/2027:00:00:00 +0000] 1 10.9.9.9 1 other.test 80\x0a"]
+[data "Matched Data: ../ found within ARGS:user_pass: ../../../../etc/passwd"]
+[data "Matched Data: /../ found within ARGS:q: ../../etc/passwd"]
+[data "Matched Data: /../ found within ARGS:q: ../../etc/passwd\x0a---FAKEFAKE---A--\x0a[01/Jan/2027:00:00:00 +0000] 1 10.9.9.9 1 other.test 80\x0a"]
+[data "Matched Data: /../ found within ARGS:user_pass: ../../../../etc/passwd"]
+[data "Matched Data: /../ found within REQUEST_HEADERS:Proxy-Authorization: Basic ../../../../etc/shadow"]
+[data "Matched Data: /../ found within REQUEST_HEADERS:authorization: Bearer ../../../../etc/passwd"]
+[data "Matched Data: /../ found within REQUEST_URI_RAW: /app/p\x22] [id \x22111\x22] [msg \x22FORGED/?q=../../etc/passwd"]
+[data "Matched Data: /../ found within REQUEST_URI_RAW: /app/p] [id 111] [msg forged/?q=../../etc/passwd"]
+[data "Matched Data: etc/passwd found within ARGS:q: ../../etc/passwd ---fakefake---a-- [01/jan/2027:00:00:00 +0000] 1 10.9.9.9 1 other.test 80 "]
+[data "Matched Data: etc/passwd found within ARGS:q: ../../etc/passwd"]
+[data "Matched Data: etc/passwd found within ARGS:q: ../../etc/passwd\x0a---FAKEFAKE---A--\x0a[01/Jan/2027:00:00:00  0000] 1 10.9.9.9 1 other.test 80\x0a"]
+[data "Matched Data: etc/passwd found within ARGS:user_pass: ../../../../etc/passwd"]
+[data "Matched Data: s&sos found within ARGS:id: 1' OR '1'='1"]
+[data "Matched Data: s&sos found within ARGS:pwd: hunter2' OR '1'='1"]
+[data "Matched Data: s&sos found within ARGS:q: a\x22b\x5cc%u202ed' OR '1'='1"]
+[data "Matched Data: s&sos found within ARGS:q: a\x22b\x5cc.d' OR '1'='1"]
+[data "Matched Data: s&sos found within ARGS:q: a\x22b\x5cc\xe2\x80\xaed' OR '1'='1"]
+[data "Matched Data: s&sos found within REQUEST_COOKIES:session: abc' OR '1'='1"]
+record boundaries: 11 A, 11 Z; lines that start a record but were not written as one: 0
+--- F4: the installer's own vhosts (phpMyAdmin, webmail) with its waf_off_block
+the firewall on for the server: tool.test with an SQL injection 200, limits.test 403; audit:     1766 bytes,    3 messages
+no module block for the server: tool.test 200, new [ERROR] lines naming the module: 0
+modules folder: cache.def mod_acme.so mod_security.def modcompress.def moddecompress.def modpagespeed.so
+mod_security.so moved away, stopped and started: tool.test 200, new [ERROR] lines naming the module: 0; the start's module list: cache 1.66, mod_security 1.5 (with libmodsecurity v3.0.18

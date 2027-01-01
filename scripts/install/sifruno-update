@@ -98,6 +98,10 @@ read_options() {
         [ "$value" = yes ] || { echo "sifruno-update: containers=$value in $OPTIONS; only containers=yes is written."; exit 1; }
         INSTALL_OPTIONS+=(--containers)
         ;;
+      waf)
+        [ "$value" = yes ] || { echo "sifruno-update: waf=$value in $OPTIONS; only waf=yes is written."; exit 1; }
+        INSTALL_OPTIONS+=(--waf)
+        ;;
       email)
         [ "$value" = yes ] || { echo "sifruno-update: email=$value in $OPTIONS; only email=yes is written."; exit 1; }
         INSTALL_OPTIONS+=(--email)

@@ -86,7 +86,7 @@ func Render(s Server) (map[string][]byte, error) {
 		challenge = slices.DeleteFunc(challenge, func(h string) bool { return hostKey(h) == hostKey(webmail) })
 	}
 	files := make(map[string][]byte, len(sites)+2)
-	files[ServerConfigPath] = renderServer(listeners, sites, challenge, s.ChallengeUser, s.ChallengeGroup, webmail)
+	files[ServerConfigPath] = renderServer(listeners, sites, challenge, s.ChallengeUser, s.ChallengeGroup, webmail, s.WAF)
 	for _, v := range sites {
 		files[VhostConfigPath(v.Name)] = renderVhost(v)
 	}
@@ -131,7 +131,7 @@ func challengeHosts(hosts []string, sites []site) []string {
 // while no site has its own certificate or asks for the listener's and there
 // is no webmail, because it would map nothing; it never maps the panel's
 // names.
-func renderServer(listeners []Listener, sites []site, challenge []string, challengeUser, challengeGroup, webmail string) []byte {
+func renderServer(listeners []Listener, sites []site, challenge []string, challengeUser, challengeGroup, webmail string, waf *WAF) []byte {
 	anySecured := webmail != ""
 	for _, v := range sites {
 		if secured(v) {
@@ -147,6 +147,7 @@ func renderServer(listeners []Listener, sites []site, challenge []string, challe
 	// website's code can send such a request, and would pass every rule for
 	// addresses, of the other websites and of apps.
 	kv0(&b, "autoWhiteListLocalIps", "0")
+	renderServerWAF(&b, waf)
 	for _, v := range sites {
 		enableScript, vhRoot := "1", pathpkg.Join(HomeRoot, v.Username)+"/"
 		if v.Suspended || v.App != nil {
@@ -351,6 +352,7 @@ func renderVhost(v site) []byte {
 		autoLoad = "1"
 	}
 	renderCache(&b, v)
+	renderSiteWAF(&b, v)
 	renderACMEChallenge(&b, app && len(v.Blocked) > 0)
 	if !v.Suspended && !app {
 		renderFolders(&b, v)

@@ -1517,6 +1517,73 @@ server copy lists the folders, the users' names and the addresses, without
 the hashes. In a website whose app runs in a container the app answers every
 path: a folder cannot be protected there, blocked addresses hold.
 
+## Web application firewall
+
+With `--waf` (and `--web-user`), an admin may turn on OpenLiteSpeed's
+ModSecurity module with the OWASP Core Rule Set, which the installer's
+`--waf` put on the server (`scripts/install/waf`; lab record in
+`docs/proofs/security-waf-lab`). It is off until an admin turns it on. The
+broker keeps its settings in its own bucket and renders them through
+`olsweb` (`waf.go`); it never writes the rule set or its config.
+
+- `GET /v1/firewall` answers the server's setting: offered (`--waf`), ready
+  (the module, `/etc/sifruno/waf/sifruno-waf.conf`, the rule set's
+  `crs-setup.conf`, the WordPress plugin's two files and the rules folder
+  are root's and changed by root alone, with at least 20 rule files and
+  both score rules), on or off, `detect` or `block`,
+  `customers_may_change`, the rule set and the revision. While it is on
+  but not ready the server's module block is not rendered, so a missing
+  file does not fail every website's change; the Security page says so.
+- `POST /v1/firewall` (`enabled`, `mode`, optional
+  `customers_may_change`, `wordpress_sites`, `expected_revision`, `reason`,
+  actor) turns it on or off or changes the mode or the customers' setting.
+  `wordpress_sites` names websites that run WordPress: the rule set's
+  WordPress exclusion plugin is on for them. Turning it on, or changing
+  its mode, without its files answers 409 `firewall_missing` (turning it
+  off and the customers' setting still change); without `--waf`, every
+  change 409 `firewall_off`. The customers' setting alone renders nothing.
+  The broker keeps it (`customers_locked`, false by default); the panel's
+  API refuses a customer's or reseller's website change while it is off.
+- `GET|POST /v1/accounts/ID/firewall` (`off`, `rules_off`, `wordpress`,
+  `expected_revision`, `reason`, actor): one website's own setting. Rule IDs
+  are numbers of the rule set's attack and response ranges (911000-944999,
+  950000-956999), each once, at most 50; never text. A WordPress install the
+  broker runs marks its website.
+- `GET /v1/firewall/events` and `GET /v1/accounts/ID/firewall/events`
+  answer the recent matched requests the broker keeps, newest first: at
+  most 100 for the server, 50 for each website, inside a 16 MiB budget
+  that trims the longest list (`firewall_log.go`). Each is time, host,
+  address, method, path, status, whether it was only detected, and at most
+  12 rules, each with its ID, message and matched text, cut short; a
+  `summary` event (a request over score 100, whose messages the log
+  dropped) has no rules. A website's are those whose host name was one of
+  its domains, with or without `www.`, when they were read.
+- The broker reads what `/var/log/sifruno-waf/audit.log` gained since its
+  last read (libmodsecurity's native format, parts A and H; its folder and
+  every one above it root's and changed by root alone, the file root's own
+  and written by root alone, opened without following a link), every 10
+  seconds and before an answer unless a read was within 3 seconds; one read
+  runs at a time. It follows a rotation through `audit.log.1` by device,
+  inode, offset and the last 64 bytes read, and reads at most 8 MiB at a
+  time (more is skipped, and the answer says `more`). Once the log is 16
+  MiB it copies it to `audit.log.1` and empties it.
+- The log keeps up to about 300 characters of a value a rule matched (a
+  password in a form, a cookie). The broker replaces it with `[hidden]` for
+  every cookie, the Authorization, Cookie and Proxy-Authorization headers,
+  and arguments and headers whose name has pass, pwd, secret, token, key,
+  auth, sess, cookie, csrf, xsrf, nonce, otp, credential, signature, jwt,
+  bearer, private, card, cvv, cvc or iban in it, in the path's query too;
+  the variable's name and the rule's ID and message stay. Control and
+  format characters are taken out. A record starts at its A line; a message
+  line counts only with exactly one field run and the record's host name,
+  so a path that copies fields is not read as a rule.
+
+A change writes the new settings and what they replace in one transaction,
+renders and loads the web config, then drops the note. A config the web
+server's test refuses puts the old settings back (422 `web_rejected` at the
+API); a broker stopped in between renders the kept settings at its next
+start, or puts back the old ones if the test refuses them.
+
 ## Certificates
 
 `SetCertificate` (`POST /v1/accounts/{id}/certificate`) installs a finished

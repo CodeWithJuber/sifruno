@@ -88,6 +88,12 @@ type linuxSystem struct {
 	webUser, webGroup string
 	cacheMu           sync.Mutex
 	cache             *accountDatabase
+	// offersFirewall is WebOptions.Firewall; waf is the firewall's server
+	// setting every render gives olsweb, nil while it is off
+	// (firewall_linux.go).
+	offersFirewall bool
+	wafMu          sync.Mutex
+	waf            *olsweb.WAF
 }
 
 // accountDatabase is one parse of /etc/passwd and /etc/group with the

@@ -11,6 +11,7 @@
 # (phpMyAdmin's configuration and sign-in script), email/ (the mail
 # server's setup and its nightly copies), webmail/ (Roundcube's configuration
 # and Sifruno's files beside it; the installer downloads Roundcube itself),
+# waf/ (the firewall's base file; install.sh --waf downloads the rule set),
 # install.sh, the licences (LICENSE, NOTICE, LICENSING.md, LICENSES/ and
 # third-party/) and a SHA256SUMS of those files. Set SIFRUNO_RELEASE_OUT to
 # write somewhere else.
@@ -106,15 +107,18 @@ mkdir -p "$root/email"
 cp -- "$HERE/email/stalwart-setup.py" "$HERE/email/stalwart-backups" "$root/email/"
 mkdir -p "$root/webmail"
 cp -R -- "$HERE/webmail/." "$root/webmail/"
+# What install.sh --waf puts beside the rule set it downloads.
+mkdir -p "$root/waf"
+cp -- "$HERE/waf/sifruno-waf.conf" "$root/waf/"
 echo "Copying the licences"
 node "$HERE/release-licenses.mjs" "$root" "${programs[@]}"
 
 # Fixed modes, whatever the build machine's umask or checkout made them.
 chmod -R u=rwX,go=rX "$root"
 chmod 0755 "$root/install.sh" "$root"/bin/*
-find "$root/ui" "$root/phpmyadmin" "$root/email" "$root/webmail" "$root/LICENSE" "$root/NOTICE" "$root/LICENSING.md" "$root/LICENSES" "$root/third-party" -type f -exec chmod 0644 {} +
+find "$root/ui" "$root/phpmyadmin" "$root/email" "$root/webmail" "$root/waf" "$root/LICENSE" "$root/NOTICE" "$root/LICENSING.md" "$root/LICENSES" "$root/third-party" -type f -exec chmod 0644 {} +
 
-(cd "$root" && find bin ui phpmyadmin email webmail install.sh LICENSE NOTICE LICENSING.md LICENSES third-party -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
+(cd "$root" && find bin ui phpmyadmin email webmail waf install.sh LICENSE NOTICE LICENSING.md LICENSES third-party -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
 
 mkdir -p "$OUT"
 # Root owns every file in the archive, so unpacking as root on the server

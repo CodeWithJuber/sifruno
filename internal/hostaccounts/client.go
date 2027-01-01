@@ -952,6 +952,10 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return readWordPressCopyError(failure.Reason, failure.Detail, failure.Need, failure.Free)
 		case "containers_off":
 			return ErrContainersOff
+		case "firewall_off":
+			return ErrFirewallOff
+		case "firewall_missing":
+			return ErrFirewallMissing
 		case "container_failed":
 			if !slices.Contains(containerSteps, failure.Step) {
 				return ErrUnavailable

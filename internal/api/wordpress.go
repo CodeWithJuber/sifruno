@@ -102,6 +102,10 @@ var wizardFields = map[string][]wizardField{
 	"always-https":    {{name: "always_https", flag: true}, {name: "expected_revision", whole: true}},
 	// Protected folders and blocked addresses (website_protection.go).
 	"protection": {{name: "change"}, {name: "expected_revision", whole: true}, {name: "folder", optional: true}, {name: "user", optional: true}, {name: "password", optional: true}, {name: "address", optional: true}, {name: "note", optional: true}, {name: "confirm_own_address", flag: true, optional: true}},
+	// The web application firewall (firewall.go): the server's, and one
+	// website's. rules_off is a list of numbers, checked by the handler.
+	"firewall-server": {{name: "enabled", flag: true}, {name: "mode"}, {name: "customers_may_change", flag: true, optional: true}, {name: "expected_revision", whole: true}},
+	"firewall":        {{name: "off", flag: true}, {name: "rules_off", objects: true}, {name: "wordpress", flag: true, optional: true}, {name: "expected_revision", whole: true}},
 	// A one-time sign-in link for the website's customer (website_sign_in.go).
 	"sign-in-link": {},
 	// The customer login a website's client signs in with (website_login.go).
@@ -140,6 +144,8 @@ func wizardRoute(r *http.Request) string {
 		return "app-site"
 	case phpInstallPath:
 		return "php-install"
+	case firewallPath:
+		return "firewall-server"
 	}
 	if route := planRoute(r.URL.Path); route != "" {
 		return route

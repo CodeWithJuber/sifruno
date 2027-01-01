@@ -2,6 +2,7 @@ package olsweb
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -21,9 +22,11 @@ import (
 // processContext). The context has no location line: a regex context's
 // default, "$DOC_ROOT$0", maps the whole matched URI under the document
 // root. Its rewrite block has enable 0, so no rewrite rule runs for a path
-// below the folder before the access check.
+// below the folder before the access check. Behind it stand closed contexts
+// with a location of their own, so that an address of the folder meets its
+// rule or nothing (writeFolderContext).
 //
-//	folder closed to all:      allowBrowse 0 (403)
+//	folder closed to all:      allowBrowse 0 and deny ALL (403)
 //	  with names open to all:  the regex leaves those names out (negative
 //	                           lookahead), so they get the site's normal
 //	                           handling; a name is matched only below
@@ -31,19 +34,25 @@ import (
 //	hosts only / except:       accessControl allow/deny lists
 //	realm:                     realm, authName, required, and a realm block
 //	                           whose userDB is RealmFile(site, n)
-//	names closed to all:       one more regex context, allowBrowse 0 (403),
-//	                           for a path part with one of the names or
-//	                           endings and everything below it, written
+//	names closed to all:       one more regex context, closed the same way
+//	                           (403), for a path part with one of the names
+//	                           or endings and everything below it, written
 //	                           ahead of every folder's context
+//
+// A page in the cache meets these rules too: the cache module looks a page up
+// once the context is chosen, and every request passes that context's access
+// check before it is answered. Folders whose rule covers them are kept out of
+// the cache as well (uncachedFolders).
 //
 // Every value is checked against an alphabet with no character the config
 // grammar or the regex treats specially, apart from '.', which is written
 // as [.].
 //
-// OpenLiteSpeed tries the regex contexts in the order of the config and
-// takes the first that matches (src/http/httpcontext.cpp
-// HttpContext::match), so the names' contexts answer 403 before a folder's
-// context could admit a client. The regex sees the decoded, cleaned path
+// OpenLiteSpeed sorts the contexts by name and takes the first regex that
+// matches (src/http/httpvhost.cpp configVHContextList,
+// src/http/httpcontext.cpp HttpContext::match), and the names carry the order
+// (leadingGroups): the names' contexts answer 403 before the context of any
+// folder around them admits a client. The regex sees the decoded, cleaned path
 // (src/http/httpreq.cpp normalizeDecodedReqPath). A names context at the
 // site root leaves out the certificate challenge path
 // (/.well-known/acme-challenge/ and a token of base64url characters), which
@@ -399,21 +408,15 @@ func renderFolders(b *bytes.Buffer, v site) {
 	for i, p := range v.Protected {
 		realmBlock(b, ownRealm(i), p.UserFile)
 	}
-	// The names' contexts come first: the first regex context that matches
-	// answers.
+	// The first regex context that matches answers, by name (leadingGroups).
+	if len(v.Protected) > 0 || slices.ContainsFunc(v.Folders, func(f Folder) bool { return f.whole() && f.Hosts != HostsNone }) {
+		writeClosedContext(b, leadingGroups(leadCoded)+codedDots)
+	}
 	for _, f := range v.Folders {
 		if f.Deny == nil {
 			continue
 		}
-		b.WriteString("\ncontext exp:" + folderLead(v, leadDenied) + denyPattern(f) + " {\n")
-		// As a closed folder's: the empty root-owned folder, never a name
-		// in the tenant's document root.
-		kv(b, "location", SuspendedDocRoot+"/")
-		kv(b, "allowBrowse", "0")
-		b.WriteString("  rewrite  {\n")
-		fmt.Fprintf(b, "    %-21s %s\n", "enable", "0")
-		b.WriteString("  }\n")
-		b.WriteString("}\n")
+		writeClosedContext(b, leadingGroups(leadDenied)+denyPattern(f))
 	}
 	for i, f := range v.Folders {
 		if !f.whole() {
@@ -438,52 +441,111 @@ func renderFolders(b *bytes.Buffer, v site) {
 				realm = folderRealm{block: ownRealm(own), name: ProtectedRealmName, required: "valid-user"}
 			}
 		}
-		writeFolderContext(b, v, folderLead(v, lead), f, realm)
+		writeFolderContext(b, v, leadingGroups(lead), f, realm)
 	}
 	renderProtected(b, v)
 }
 
-// writeFolderContext writes the one context of a folder whose rule covers
-// the folder itself.
+// closedTwin ends the name of the context that closes a folder behind the
+// one with its rule. The empty group leaves what the name matches as it is,
+// and no other name of a vhost can sort between the two
+// (HttpVHost::configVHContextList).
+const closedTwin = "(?:)"
+
+// writeFolderContext writes a folder whose rule covers the folder itself: the
+// context with its rule and, unless that one is closed already, two closed
+// ones. The first has the same addresses and comes directly after it:
+// OpenLiteSpeed takes the first that matches, so whatever the rule's context
+// cannot match stays closed. The second has the addresses that are not the
+// folder's but spell it in percent codes (codedPattern).
 func writeFolderContext(b *bytes.Buffer, v site, lead string, f Folder, realm folderRealm) {
-	b.WriteString("\ncontext exp:" + lead + folderPattern(f) + " {\n")
 	if f.Hosts == HostsNone {
-		// A closed folder serves nothing, so its location is the empty
-		// root-owned SuspendedDocRoot: OpenLiteSpeed then looks for the
-		// context's .htaccess there, not at a name in the tenant's
-		// document root, which it would read as root when the config
-		// loads (HttpContext::config, configRewriteRule).
-		kv(b, "location", SuspendedDocRoot+"/")
-		kv(b, "allowBrowse", "0")
-	} else {
-		kv(b, "allowBrowse", "1")
-		if realm.block != "" {
-			kv(b, "realm", realm.block)
-			kv(b, "authName", realm.name)
-			kv(b, "required", realm.required)
-		}
-		b.WriteString("  accessControl  {\n")
-		switch f.Hosts {
-		case HostsAll:
-			fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
-		case HostsOnly:
-			fmt.Fprintf(b, "    %-21s %s\n", "allow", addressList(f.Networks))
-			fmt.Fprintf(b, "    %-21s %s\n", "deny", "ALL")
-		case HostsExcept:
-			fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
-			fmt.Fprintf(b, "    %-21s %s\n", "deny", addressList(f.Networks))
-		}
-		b.WriteString("  }\n")
+		writeClosedContext(b, lead+folderPattern(f))
+		return
 	}
+	b.WriteString("\ncontext exp:" + lead + folderPattern(f) + " {\n")
+	kv(b, "allowBrowse", "1")
+	if realm.block != "" {
+		kv(b, "realm", realm.block)
+		kv(b, "authName", realm.name)
+		kv(b, "required", realm.required)
+	}
+	b.WriteString("  accessControl  {\n")
+	switch f.Hosts {
+	case HostsAll:
+		fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
+	case HostsOnly:
+		fmt.Fprintf(b, "    %-21s %s\n", "allow", addressList(f.Networks))
+		fmt.Fprintf(b, "    %-21s %s\n", "deny", "ALL")
+	case HostsExcept:
+		fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
+		fmt.Fprintf(b, "    %-21s %s\n", "deny", addressList(f.Networks))
+	}
+	b.WriteString("  }\n")
 	b.WriteString("  rewrite  {\n")
 	fmt.Fprintf(b, "    %-21s %s\n", "enable", "0")
 	b.WriteString("  }\n")
-	if f.Hosts != HostsNone {
-		// The regex context inherits only the vhost's PHP settings, and
-		// wins over a plain context for the same paths, so it carries
-		// what every PHP folder at or above it gives (phpfolders.go).
-		writeContextPHPIni(b, mergedPHPSettings(v.PHPFolders, f.Path))
+	// The regex context inherits only the vhost's PHP settings, and wins
+	// over a plain context for the same paths, so it carries what every PHP
+	// folder at or above it gives (phpfolders.go).
+	writeContextPHPIni(b, mergedPHPSettings(v.PHPFolders, f.Path))
+	b.WriteString("}\n")
+	writeClosedContext(b, lead+folderPattern(f)+closedTwin)
+	writeClosedContext(b, leadingGroups(leadCoded)+codedPattern(f.Path))
+}
+
+// codedDots matches a folder name of one or two dots, or a slash next to
+// one, that is still written in percent codes. OpenLiteSpeed has decoded and
+// cleaned the address by then, so none is left in plain writing. A folder
+// that really has the name "%2e" is closed with it.
+const codedDots = `(?s)^.*(?:/|%2[Ff])(?:[.]|%2[Ee])(?:[.]|%2[Ee])?(?:/|%2[Ff]|(?!.))`
+
+// codedPattern matches the addresses at and below path in which a character
+// of path is still written as a percent code after OpenLiteSpeed has decoded
+// the address. They name no folder of the website; the one they spell has a
+// rule, so nothing answers there.
+func codedPattern(path string) string {
+	var p strings.Builder
+	p.WriteString("(?s)^(?!" + regexQuote(path) + ")")
+	for i := range len(path) {
+		if path[i] == '/' {
+			p.WriteString("(?:/|%2[Ff])+")
+			continue
+		}
+		p.WriteString("(?:" + regexQuote(path[i:i+1]) + "|%")
+		for _, digit := range strings.ToUpper(hex.EncodeToString([]byte{path[i]})) {
+			if digit > '9' {
+				p.WriteString("[" + string(digit) + strings.ToLower(string(digit)) + "]")
+			} else {
+				p.WriteRune(digit)
+			}
+		}
+		p.WriteString(")")
 	}
+	return p.String()
+}
+
+// writeClosedContext writes a regex context that lets nobody in, whatever
+// would answer: a file, a script or the page cache. Every request passes the
+// access check (HttpSession::processContextAuth), and deny ALL refuses it
+// there. allow ALL stands beside it because a list without an allowed one is a
+// warning, which fails the config test; it opens nothing, as the allowed list
+// is read first and ALL has one value (ConfigCtx::configSecurity,
+// AccessControl::addSubNetControl). The location is the empty root-owned
+// SuspendedDocRoot: OpenLiteSpeed then looks for the context's .htaccess
+// there, not at a name in the tenant's document root, which it would read as
+// root when the config loads (HttpContext::config, configRewriteRule).
+func writeClosedContext(b *bytes.Buffer, pattern string) {
+	b.WriteString("\ncontext exp:" + pattern + " {\n")
+	kv(b, "location", SuspendedDocRoot+"/")
+	kv(b, "allowBrowse", "0")
+	b.WriteString("  accessControl  {\n")
+	fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
+	fmt.Fprintf(b, "    %-21s %s\n", "deny", "ALL")
+	b.WriteString("  }\n")
+	b.WriteString("  rewrite  {\n")
+	fmt.Fprintf(b, "    %-21s %s\n", "enable", "0")
+	b.WriteString("  }\n")
 	b.WriteString("}\n")
 }
 

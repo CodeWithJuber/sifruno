@@ -433,7 +433,7 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 and blocks addresses, each way after refusals. Two visitors
                 with addresses of their own ask with curl: 401 without the
                 password and 200 with it for a text file, PHP pages and a page
-                that was in the page cache before, in 32 spellings of the
+                that was in the page cache before, in 33 spellings of the
                 path, and 403 from a blocked address; the path for
                 certificates stays open to both. It holds over a restart of
                 the web server, without the panel and its helper, after their

@@ -170,10 +170,14 @@ const opens = (a) => a.status === 200 && a.page.includes(word);
 // The same files written in other ways. The plain ones and the website's own
 // rewrite rule open them before; of the rest it depends on how the web server
 // reads such a path. None may open once the folder is protected.
+const long = `/members/page.php/${"a/".repeat(1050)}`, twiceCoded = "/%256dembers/page.txt";
 const plain = ["/members/", "/members/page.txt", "/members/page.txt?x=1", "/members/page.php", "/members/page.php?x=1", "/members/inner/deep.php", "/door"];
-const spellings = [...plain, "/members/page.php/extra", "//members/page.txt", "/members//page.php", "/%6dembers/page.txt", "/members/%70age.php", "/./members/page.txt", "/members/../members/page.php",
+const spellings = [...plain, "/members/page.php/extra", "//members/page.txt", "/members//page.php", "/%6dembers/page.txt", twiceCoded, "/members/%70age.php", "/./members/page.txt", "/members/../members/page.php",
   "/members", "/members/inner/", "///members///page.txt", "/%6D%65mbers/page.php", "/members%2fpage.txt", "/x/../members/page.txt", "/%2e%2e/members/page.txt", "/members/%2e/page.txt", "/members%2F..%2Fmembers%2Fpage.txt",
-  "/members/page.txt/", "/members/page.txt%00", "/members;x/page.txt", "/members%5cpage.txt", "/members/.%2fpage.php", "/%256dembers/page.txt", "/MEMBERS/page.txt", "/Members/page.php", "/door-kept"];
+  "/members/page.txt/", "/members/page.txt%00", "/members;x/page.txt", "/members%5cpage.txt", "/members/.%2fpage.php", "/MEMBERS/page.txt", "/Members/page.php", "/door-kept", long];
+// Nobody is asked for the password on these two: they are closed, with it too.
+const shut = [long, twiceCoded];
+const told = (s) => `${s.status} ${s.shown ? "shown" : "-    "} ${s.path.length > 80 ? `${s.path.slice(0, 40)}... (${s.path.length} bytes)` : s.path}`;
 const spell = (from, domain) => withInput(`${spellings.join("\n")}\n`, "paths", from, domain, word).trim().split("\n").map((line) => { const [, status, shown, path] = /^(\d+) (shown|-) (.*)$/.exec(line) ?? []; return { status: Number(status), shown: shown === "shown", path }; });
 
 try {
@@ -201,12 +205,12 @@ try {
     return (await admin.call("POST", `${files}/save`, { path, content, expected_version: now.status === 200 ? now.value.file.version : "" })).status === 200;
   };
   const php = (text, lines = "") => `<?php ${lines} echo ${JSON.stringify(text)};`;
+  // A page that asks to be kept in the page cache, as LiteSpeed Cache does for WordPress.
+  const keptPage = php(`${word} kept `, 'header("X-LiteSpeed-Cache-Control: public,max-age=3600");').replace(/;$/, ", microtime(true);");
   let written = true;
-  for (const path of ["public_html/members", "public_html/members/inner", "public_html/closed"]) written = await folder(site.account_id, path) && written;
+  for (const path of ["public_html/members", "public_html/members/inner", "public_html/closed", "public_html/names"]) written = await folder(site.account_id, path) && written;
   for (const [path, content] of [["index.php", php("the front page")], ["members/index.php", php(`${word} front`)], ["members/page.php", php(`${word} page`)], ["members/page.txt", `${word} text\n`], ["members/inner/deep.php", php(`${word} deep`)],
-    // A page that asks to be kept in the page cache, as LiteSpeed Cache does for WordPress.
-    ["members/kept.php", php(`${word} kept `, 'header("X-LiteSpeed-Cache-Control: public,max-age=3600");').replace(/;$/, ", microtime(true);")],
-    ["closed/page.txt", "closed page\n"], ["closed/.htaccess", "Require all denied\n"],
+    ["members/kept.php", keptPage], ["closed/kept.php", keptPage], ["closed/page.txt", "closed page\n"], ["names/kept.php", keptPage], ["names/page.txt", `${word} text\n`],
     // The website's own rewrite rules lead into the folder from outside it.
     [".htaccess", "RewriteEngine On\nRewriteRule ^door$ members/page.php [L]\nRewriteRule ^door-kept$ members/kept.php [L]\n"]]) written = await save(site.account_id, `public_html/${path}`, content) && written;
   check("the website has a folder members, with pages, pictures of them and a page that is kept in the page cache", written && await save(other.account_id, "public_html/index.php", php("the neighbour's page")));
@@ -217,13 +221,19 @@ try {
   step("2. Before: everybody opens the folder");
   check("the website's own rewrite rule leads into it", (await becomes(near, `http://${domain}/door`, opens)).ok);
   const before = spell(near, domain);
-  for (const s of before) console.log(`  ${s.status} ${s.shown ? "shown" : "-    "} ${s.path}`);
+  for (const s of before) console.log(`  ${told(s)}`);
   const showed = before.filter((s) => s.shown).map((s) => s.path);
   check("a visitor sees the folder's files", plain.every((path) => showed.includes(path)), plain.filter((path) => !showed.includes(path)).join(", "));
   check("and by other spellings of the address too, so there is something to close", showed.length >= plain.length + 5, String(showed.length));
   check("with other capitals it is no folder here", before.filter((s) => /^\/M/.test(s.path)).every((s) => !s.shown));
-  for (const path of ["/members/kept.php", "/door-kept"]) { const kept = inGuest("kept", near, `http://${domain}${path}`); check(`${path} comes from the page cache`, kept.startsWith("cache=hit") && kept.includes(word), kept.slice(0, 200)); }
+  for (const path of ["/members/kept.php", "/door-kept", "/closed/kept.php", "/names/kept.php"]) { const kept = inGuest("kept", near, `http://${domain}${path}`); check(`${path} comes from the page cache`, kept.startsWith("cache=hit") && kept.includes(word), kept.slice(0, 200)); }
+  check("the website gets .htaccess files that close a folder, and a file name in another one", await save(site.account_id, "public_html/closed/.htaccess", "Require all denied\n") && await save(site.account_id, "public_html/names/.htaccess", '<Files "kept.php">\nRequire all denied\n</Files>\n'));
   check("the website's own .htaccess closes a folder", (await becomes(near, `http://${domain}/closed/page.txt`, is(403))).ok);
+  check("and the file name, while the other files there stay open", (await becomes(near, `http://${domain}/names/kept.php`, is(403))).ok && opens(ask(near, `http://${domain}/names/page.txt`)));
+  for (const path of ["/closed/kept.php", "/names/kept.php"]) {
+    const answers = [near, far].map((from) => ask(from, `http://${domain}${path}`));
+    check(`${path}, kept in the page cache before, is closed too`, answers.every((a) => a.status === 403 && !a.page.includes(word)), answers.map((a) => `${a.status} ${a.cache}`).join(", "));
+  }
 
   step("3. The Protection page: a folder asks for a password");
   inGuest("steady", "start", `http://${domain}/`, `http://${neighbour}/`);
@@ -274,15 +284,16 @@ try {
     check(`http://${host}${path}: 401 without the password and with a wrong one, 200 with it`, without.status === 401 && wrong.status === 401 && opens(right), `${without.status} ${wrong.status} ${right.status}`);
   }
   const guarded = (when) => {
-    const now = spell(near, domain);
-    for (const s of now.filter((s) => s.status === 200 || s.shown)) console.log(`  ${s.status} ${s.shown ? "shown" : "-"} ${s.path}`);
-    check(`${when}: written in none of ${spellings.length} ways does the address show anything of the folder`, now.length === spellings.length && now.every((s) => !s.shown && s.status !== 200), now.filter((s) => s.shown || s.status === 200).map((s) => `${s.status} ${s.path}`).join(", "));
+    const now = spell(near, domain), open = now.filter((s) => s.shown || s.status === 200).map(told);
+    for (const line of open) console.log(`  ${line}`);
+    check(`${when}: written in none of ${spellings.length} ways does the address show anything of the folder`, now.length === spellings.length && open.length === 0, open.join(", ") || `${now.length} answers`);
     return now;
   };
   const after = guarded("without a password");
   console.log(`  ${Object.entries(Object.groupBy(after, (s) => s.status)).map(([status, all]) => `${status}: ${all.length}`).join(", ")}`);
-  const unasked = after.filter((s) => showed.includes(s.path) && s.status !== 401);
-  check(`each of the ${showed.length} ways that showed the files before is now asked for the password`, unasked.length === 0, unasked.map((s) => `${s.status} ${s.path}`).join(", "));
+  const asks = showed.filter((path) => !shut.includes(path)), unasked = after.filter((s) => asks.includes(s.path) && s.status !== 401);
+  check(`${asks.length} of the ways that showed the files before are now asked for the password`, unasked.length === 0, unasked.map(told).join(", "));
+  check("the address written in codes twice and the one of more than 2,000 bytes are closed", after.filter((s) => shut.includes(s.path) && s.status === 403).length === shut.length, after.filter((s) => shut.includes(s.path)).map(told).join(", "));
   check("with the password the rewrite rule still leads into it", opens(ask(near, `http://${domain}/door`, login(anna))));
   for (const path of ["/members/kept.php", "/door-kept"]) {
     const without = ask(far, `http://${domain}${path}`), right = ask(near, `http://${domain}${path}`, login(anna)), again = ask(far, `http://${domain}${path}`);
@@ -372,7 +383,7 @@ try {
   check("unblocked: both are back", (await becomes(far, `http://${domain}/`, is(200))).ok && (await becomes(near, `http://${domain}/`, is(200))).ok);
   const steady = inGuest("steady", "stop").trim();
   console.log(`  ${steady}`);
-  check("through all these changes a visitor of both websites always got the page", /^answers [1-9]\d+, not 200: 0 /.test(steady), steady);
+  check("through all these changes a visitor of both websites always got the page, at the second request where a connection was cut", /^answers [1-9]\d+, not 200: 0 /.test(steady), steady);
 
   step("7. Restarts, and a suspended website");
   await block(far);

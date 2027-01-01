@@ -128,7 +128,7 @@ func coveringFolder(folders []Folder, path string) (Folder, bool) {
 
 // ruledBy returns the folder whose regex context takes path, a converted
 // (coveringFolder) or a protected one (protect.go), or "". Where one of them
-// lies in the other, the inner one's context comes first (folderLead).
+// lies in the other, the inner one's context comes first (leadingGroups).
 // closed says that the context lets nobody in.
 func ruledBy(s Site, path string) (at string, closed bool) {
 	f, converted := coveringFolder(s.Folders, path)

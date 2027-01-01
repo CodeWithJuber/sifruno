@@ -22,7 +22,10 @@ import (
 //   - The context is matched on the decoded, cleaned path (HttpReq::parseURI,
 //     GPath::clean), so /a/%62/, /a//b/ and /a/c/../b/ are all /a/b/. The
 //     comparison tells capitals apart, and so does the disk: /A/b/ is another
-//     folder or none.
+//     folder or none. An address of the folder that its context does not
+//     match is closed, and so is one that still spells the folder in percent
+//     codes once it is decoded (writeFolderContext). Somebody who knows the
+//     password gets 403 there as well.
 //   - The vhost's own rules run before the context is chosen
 //     (HSPS_VHOST_REWRITE, then HSPS_CONTEXT_MAP): a redirect made in the
 //     panel still answers first, with a 301 or 302 and nothing of the folder.
@@ -38,7 +41,7 @@ import (
 //   - A page in the cache goes through the same check, but the cache is kept
 //     out of it as well: noCacheUrl makes the module neither look up nor
 //     keep an address that holds the folder's path, so a page cached before
-//     the folder was protected is not used again.
+//     the folder was protected is not used again (uncachedFolders).
 //   - An error page for 401 is shown without the password, as the website
 //     set it (HttpSession::sendHttpError, KEEP_AUTH_INFO).
 //   - A path whose name starts with a dot cannot be protected, so the
@@ -162,26 +165,21 @@ func protectedAt(protected []ProtectedFolder, path string) (int, bool) {
 
 // OpenLiteSpeed sorts a vhost's contexts by their names before it reads them
 // (HttpVHost::configVHContextList, compareContext) and takes the first regex
-// that matches. Where folders can lie in each other, which a protected and a
-// converted one can, the name has to carry the order: folderLead puts empty
+// that matches. Rules can lie in each other: a name closed below a folder with
+// a rule of its own, a converted folder in a protected one or around it. So
+// the name carries the order on every website: leadingGroups puts empty
 // groups, which match nothing and change nothing, before the expression, and
 // the context with more of them comes first.
 const (
+	leadCoded     = 4 // addresses that spell a folder in codes, closed
 	leadDenied    = 3 // names closed to everyone
 	leadInside    = 2 // a converted folder inside a protected one
 	leadProtected = 1 // the protected folder
 	leadAround    = 0 // every other converted folder, one around it included
 )
 
-// folderLead is what a context's expression starts with. A site without
-// protected folders has none that lie in each other, and its config stays as
-// it was before there were any.
-func folderLead(v site, order int) string {
-	if len(v.Protected) == 0 {
-		return ""
-	}
-	return strings.Repeat("(?:)", order)
-}
+// leadingGroups is what the expression of a context of this order starts with.
+func leadingGroups(order int) string { return strings.Repeat("(?:)", order) }
 
 func ownRealm(i int) string { return fmt.Sprintf("%sown%d", NamePrefix, i+1) }
 
@@ -195,7 +193,7 @@ func renderProtected(b *bytes.Buffer, v site) {
 		if c, ok := coveringFolder(v.Folders, p.Path); ok {
 			f.Hosts, f.Networks = c.Hosts, c.Networks
 		}
-		writeFolderContext(b, v, folderLead(v, leadProtected), f, folderRealm{block: ownRealm(i), name: ProtectedRealmName, required: "valid-user"})
+		writeFolderContext(b, v, leadingGroups(leadProtected), f, folderRealm{block: ownRealm(i), name: ProtectedRealmName, required: "valid-user"})
 	}
 }
 

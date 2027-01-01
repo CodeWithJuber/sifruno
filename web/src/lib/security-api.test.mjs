@@ -79,6 +79,15 @@ test("the words say what is on, what is covered and what the firewall lets in", 
   }
 });
 
+test("over loopback the page asks the admin to add their own address", () => {
+  for (const a of ["127.0.0.1", "127.8.9.10", "::1"]) assert.equal(api.isLoopback(a), true, a);
+  for (const a of ["203.0.113.5", "1127.0.0.1", "::ffff:127.0.0.1", ""]) assert.equal(api.isLoopback(a), false, a);
+  assert.match(api.yourAddressWords(report({ your_address: "127.0.0.1", your_address_safe: true })), /cannot tell the address you connect from.*Add the address you connect to SSH from/);
+  assert.match(api.yourAddressWords(report({ your_address: "", your_address_safe: false })), /could not tell.*Add the address/);
+  assert.equal(api.yourAddressWords(report({ your_address: "203.0.113.5", your_address_safe: true })), "which is never blocked.");
+  assert.match(api.yourAddressWords(report({ your_address: "198.51.100.9", your_address_safe: false })), /adds it to the list/);
+});
+
 test("the requests send only their own fields, with the CSRF header", async () => {
   const calls = await withFetch(() => json(report()), async () => {
     await api.getSecurity();

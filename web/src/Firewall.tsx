@@ -13,7 +13,7 @@ import { TechnicalDetails } from "@/BackupParts";
 import { formatDateTime } from "@/lib/format";
 import {
   addressProblem, blockingWords, changeRoutes, coversWords, firewallWarning, firewallWords, getSecurity, installSecurity, installWords, openName, parseAddress,
-  rulesWords, securityRoute, serviceName, setNeverBlock, setSigninBlocking, startFirewall, technicalDetails, unblockAddress, whatFailed,
+  isLoopback, rulesWords, securityRoute, serviceName, setNeverBlock, setSigninBlocking, startFirewall, technicalDetails, unblockAddress, whatFailed, yourAddressWords,
 } from "@/lib/security-api";
 import type { BlockedAddress, SecurityReport } from "@/lib/security-api";
 import { useShell } from "@/shell/context";
@@ -127,6 +127,7 @@ function Blocking({ model, report }: { model: Model; report: SecurityReport }) {
       <span>{rulesWords(b)}</span>
       <span>Covers {coversWords(b)}</span>
       {next && !report.firewall.running && b.installed && <span>It works through the firewall, so turn the firewall on first.</span>}
+      {next && (!report.your_address || isLoopback(report.your_address)) && <span data-testid="security-blocking-own-address">The panel cannot see the address you connect from, so add it under Never blocked first.</span>}
     </div>}
     below={<>
       {model.change.said("blocking") && <p role="status" className="text-sm">{model.change.said("blocking")}</p>}
@@ -199,9 +200,9 @@ function NeverBlock({ model, report }: { model: Model; report: SecurityReport })
     <SectionHeader id="security-never-heading" title="Never blocked" level={3}>These addresses are never blocked, however often they fail to sign in.</SectionHeader>
     <ul role="list" className="flex flex-col gap-1 text-sm text-muted-foreground">
       <li data-testid="security-server-addresses">This server's own addresses: {report.server_addresses.length ? report.server_addresses.map((a, i) => <span key={a}>{i > 0 && ", "}<Address value={a} /></span>) : "none found"}.</li>
-      <li data-testid="security-your-address">{report.your_address
-        ? <>You are signed in from <Address value={report.your_address} />{report.your_address_safe ? ", which is never blocked." : ". Turning sign-in blocking on adds it to the list below."}</>
-        : "The panel could not tell which address you are signed in from."}</li>
+      <li data-testid="security-your-address" data-loopback={!report.your_address || isLoopback(report.your_address)}>{report.your_address && !isLoopback(report.your_address)
+        ? <>You are signed in from <Address value={report.your_address} />{report.your_address_safe ? `, ${yourAddressWords(report)}` : `. ${yourAddressWords(report)}`}</>
+        : yourAddressWords(report)}</li>
     </ul>
     <label htmlFor={`${id}-list`} className="text-sm font-medium">Your list, one address or network per line (IPv4 only)</label>
     <Textarea id={`${id}-list`} value={text} onChange={(e) => { setText(e.target.value); setWrong(""); }} rows={4} dir="ltr" translate="no" className="max-w-md font-mono text-xs"

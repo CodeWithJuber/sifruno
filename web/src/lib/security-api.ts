@@ -88,6 +88,17 @@ export function firewallWarning(r: SecurityReport): string {
 
 // ---- Addresses ------------------------------------------------------------------
 
+// The admin's own address, as the page says it. Through an SSH tunnel, or a
+// browser on the server itself, the panel sees only loopback: it cannot
+// tell which address the admin comes from, so it cannot keep it off the
+// blocked list, and asks the admin to add it.
+export const isLoopback = (address: string) => /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(address) || address === "::1";
+export function yourAddressWords(r: SecurityReport): string {
+  if (!r.your_address) return "The panel could not tell which address you are signed in from. Add the address you connect from to the list below before you turn sign-in blocking on.";
+  if (isLoopback(r.your_address)) return "You reach the panel from this server itself, for example through an SSH tunnel, so the panel cannot tell the address you connect from and cannot add it. Add the address you connect to SSH from to the list below before you turn sign-in blocking on.";
+  return r.your_address_safe ? "which is never blocked." : "Turning sign-in blocking on adds it to the list below.";
+}
+
 // An IPv4 address or network as the panel writes it: "192.0.2.7",
 // "198.51.100.0/24" (/8 to /32). IPv6 is refused, as the server does.
 export function parseAddress(input: string): string | undefined {

@@ -17,19 +17,27 @@ mail-auto.keys.py scripts ADDRESS PASSWORD_FILE
     The mailbox's scripts, each with "active" or "off".
 mail-auto.keys.py dead KEY_FILE
     The server takes this key no more.
+mail-auto.keys.py exchange-on SETUP
+    Turns Exchange on in the mail server's settings, as someone with its admin
+    page might. The server must be stopped, and this run in a network of its
+    own. SETUP is the installer's stalwart-setup.py, which turns it off again.
 
 Prints PASS or FAIL for each check, and with "  note" what the server answered
 where the answer is only written down. Never prints a key or a password. Each
 change that is tried would do no harm if it were made, and is then a FAIL.
 """
+import argparse
 import base64
 import http.client
 import imaplib
+import importlib.util
 import json
 import smtplib
 import socket
 import ssl
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 
@@ -57,8 +65,9 @@ def bearer(name):
     return "Bearer " + secret(f"{SECRETS}/{name}")
 
 
-def ask(method, path, authorization=None, body=None, headers=None, certificate=True, source=None):
-    """One request to the management port, as the broker makes it."""
+def request(method, path, authorization=None, body=None, headers=None, certificate=True, source=None):
+    """One request to the management port, as the broker makes it: the status,
+    the body, and where the answer sends a browser on to."""
     context = ssl.create_default_context(cafile=f"{SECRETS}/ca.pem")
     if certificate:
         context.load_cert_chain(f"{SECRETS}/client.pem", f"{SECRETS}/client.key")
@@ -68,10 +77,15 @@ def ask(method, path, authorization=None, body=None, headers=None, certificate=T
         connection.sock = context.wrap_socket(raw, server_hostname=NAME)
         connection.request(method, path, body, {**(headers or {}), **({"Authorization": authorization} if authorization else {})})
         answer = connection.getresponse()
-        return answer.status, answer.read().decode("utf-8", "replace")
+        return answer.status, answer.read().decode("utf-8", "replace"), answer.getheader("Location")
     finally:
         connection.close()
         raw.close()
+
+
+def ask(*args, **options):
+    """A request's status and body."""
+    return request(*args, **options)[:2]
 
 
 def jmap(authorization, method, arguments):
@@ -196,9 +210,11 @@ def limits(address, password_file):
 </soap:Envelope>"""
     status, body = ask("POST", "/EWS/Exchange.asmx", settings, soap, {"Content-Type": "text/xml; charset=utf-8"})
     check("as the mailbox it cannot open the inbox over EWS: there is no such page", status == 404 and "Success" not in body, f"HTTP {status}")
-    for path in ("/Microsoft-Server-ActiveSync?Cmd=FolderSync", "/mapi/emsmdb"):
-        status, _ = ask("POST", path, settings, "")
-        check(f"nor is there {path.split('?')[0]}", status == 404, f"HTTP {status}")
+    for path, query in (("/Microsoft-Server-ActiveSync", "?Cmd=FolderSync"), ("/mapi/emsmdb", "")):
+        status, _, to = request("POST", path + query, settings, "")
+        # A path of one part that it does not know, Stalwart sends on to the
+        # same with a "/" after it. With Exchange on, both answer themselves.
+        check(f"nor is there {path}", status == 404 or status == 302 and path.count("/") == 1 and to == path + "/", f"HTTP {status}, {to}")
 
     print("# Stored files by their id, and WebDAV")
     made_up = "/jmap/download/%s/%s/x?accept=text/plain"
@@ -312,7 +328,20 @@ def dead(key_file):
     check("the key that was there before opens nothing any more", status == 401, f"HTTP {status}")
 
 
-commands = {"dead": dead, "limits": limits, "end-reply": end_reply, "own-script": own_script, "scripts": scripts}
+def exchange_on(setup_file):
+    spec = importlib.util.spec_from_file_location("stalwart_setup", setup_file)
+    setup = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(setup)
+    if not setup.namespace_is_private():
+        sys.exit("not in a network of its own (unshare --net)")
+    subprocess.run(["/usr/sbin/ip", "link", "set", "lo", "up"], check=True)
+    options = argparse.Namespace(binary="/usr/local/lib/sifruno/stalwart", config="/etc/stalwart/config.json", user="stalwart")
+    with tempfile.TemporaryFile("w+") as log, setup.Server(options, log, recovery=True) as server:
+        server.jmap().update("Exchange", "singleton", {"enable": True})
+        check("someone turns Exchange on in the mail server", server.jmap().one("Exchange").get("enable") is True)
+
+
+commands = {"dead": dead, "exchange-on": exchange_on, "limits": limits, "end-reply": end_reply, "own-script": own_script, "scripts": scripts}
 if len(sys.argv) < 3 or sys.argv[1] not in commands:
     sys.exit(__doc__)
 commands[sys.argv[1]](*sys.argv[2:])

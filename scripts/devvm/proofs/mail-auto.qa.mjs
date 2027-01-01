@@ -227,7 +227,7 @@ async function spamSettings() {
   check("a sender on both lists is refused beside the field", await wrong.isVisible() && /both lists/.test(await wrong.innerText()));
   await page.getByTestId("spam-always").fill("not a sender!");
   await page.getByTestId("spam-dialog-confirm").click();
-  check("so is what is no sender", await wrong.isVisible());
+  check("so is what is no sender, and the sentence quotes it", await wrong.isVisible() && /^“not” is not a sender\. /.test(await wrong.innerText()), await wrong.innerText());
   await looks("spam-refused");
   await page.getByTestId("spam-never").fill(`Partner@Example.com\n@shop.example.org`);
   await page.getByTestId("spam-always").fill("ads.example.net");

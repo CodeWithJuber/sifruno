@@ -49,6 +49,7 @@ p.add_argument("--port", type=int, default=465)
 p.add_argument("--subject", default="submitted")
 p.add_argument("--count", type=int, default=1)
 p.add_argument("--header", action="append", default=[], help="as for deliver")
+p.add_argument("--names", help="the address in the letter's To, when it is another one than the letter goes to")
 p = sub.add_parser("read", help="sign in over IMAP and list the subjects")
 p.add_argument("user")
 p.add_argument("password_file")
@@ -132,7 +133,7 @@ def submit():
     with s:
         s.login(args.user, secret(args.password_file))
         for _ in range(args.count):
-            s.sendmail(sender, [args.to], message(sender, args.to, args.subject, headers=args.header))
+            s.sendmail(sender, [args.to], message(sender, args.names or args.to, args.subject, headers=args.header))
     return "accepted"
 
 

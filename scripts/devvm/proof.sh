@@ -509,12 +509,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 and the installer's email steps add the key. A browser on this
                 host turns a reply with dates on and off and sets the spam
                 folder and both lists. Real mail then shows who gets the reply
-                (each sender once; no list, program, bounce or spam; not
-                before the first day or after the last) and where the filter's
-                test message, an always-spam and a never-spam sender go. Last,
-                what the two keys do not open: mail, folders, sending,
-                accounts, roles, domains, Exchange, IMAP and SMTP. Stalwart
-                asks a stand-in for DNS, so no mail leaves the VM. Needs Node,
+                (each sender once, and again after a change of the settings;
+                no list, program, bounce or spam; not before the first day or
+                after the last) and where the filter's test message, an
+                always-spam and a never-spam sender go. Last, what the two
+                keys do not open: mail, folders, sending, accounts, roles,
+                domains, Exchange, IMAP and SMTP; and that the second is not
+                used while Exchange is on in the mail server, until the
+                installer has turned it off again. Stalwart asks a stand-in
+                for DNS, so no mail leaves the VM. Needs Node,
                 Playwright's Chromium (or SIFRUNO_PROOF_CHROME) and the web
                 packages.
   ai-help       AI help on a website's error log, against stand-in services in

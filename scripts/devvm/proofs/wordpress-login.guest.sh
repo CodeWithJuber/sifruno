@@ -10,6 +10,8 @@
 #                                               it starts
 #   wordpress-login.guest.sh mend USER          it starts again
 #   wordpress-login.guest.sh address USER URL   WordPress calls itself URL
+#   wordpress-login.guest.sh ask-address USER on|off  wp-config.php takes that from
+#                                               the host name of the request
 #   wordpress-login.guest.sh restart-broker     the Panel helper starts again
 #   wordpress-login.guest.sh logs ID DIR SINCE  every line written since: the
 #                                               website's access and error logs, the
@@ -78,6 +80,12 @@ case "${1:-}" in
     need_user "$2"
     wp "$2" option update siteurl "$3" >/dev/null && wp "$2" option update home "$3" >/dev/null
     ;;
+  ask-address)
+    need_user "$2"
+    for name in WP_HOME WP_SITEURL; do
+      if [ "$3" = on ]; then wp "$2" config set "$name" "'http://' . \$_SERVER['HTTP_HOST']" --raw --type=constant >/dev/null; else wp "$2" config delete "$name" --type=constant >/dev/null; fi || exit 1
+    done
+    ;;
   restart-broker)
     # As wordpress-updates.guest.sh starts it.
     ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
@@ -131,7 +139,7 @@ for a in d or []:
     exit "$fails"
     ;;
   *)
-    echo "usage: wordpress-login.guest.sh start DIR PORT | pages USER | state USER | people USER | break USER fatal|slow | mend USER | address USER URL | restart-broker | logs ID DIR SINCE | finish DOMAIN..." >&2
+    echo "usage: wordpress-login.guest.sh start DIR PORT | pages USER | state USER | people USER | break USER fatal|slow | mend USER | address USER URL | ask-address USER on|off | restart-broker | logs ID DIR SINCE | finish DOMAIN..." >&2
     exit 2
     ;;
 esac

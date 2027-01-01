@@ -4,6 +4,14 @@
 
 ### Added
 
+- **Make several mailboxes at once.** On a website's Email page, **Make several**
+  takes a list with a name on each line, typed, pasted or opened from a CSV file,
+  as cPanel's Address Importer does. A line can also give a password and a size
+  in MB. Every wrong line is said before anything is made; the panel makes a
+  password for each line without one and shows them until you have saved them.
+  If a mailbox cannot be made, the ones after it wait in the box for another try.
+- **Websites in the order of this month's traffic.** The Websites list has the
+  order **Most traffic this month**, and each row then says its traffic.
 - **A plan can say how many mailboxes, databases and extra domains** its customers
   can have on a website, as WHM's packages do. Set them in the plan's form; an
   empty field is no limit, and the plans you have now have none. It counts at once

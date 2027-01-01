@@ -175,7 +175,7 @@ export function needsAttention(lines: HealthLine[]): HealthLine[] {
 
 export type WebsiteStatusFilter = "all" | "live" | "suspended" | "attention";
 export type WebsiteCustomerFilter = "any" | "none";
-export type WebsiteSort = "newest" | "name" | "disk" | "full" | "php";
+export type WebsiteSort = "newest" | "name" | "disk" | "full" | "traffic" | "php";
 // plan: a plan's name, noPlan for the websites without one, "" for any.
 export interface WebsiteListFilter { query: string; status: WebsiteStatusFilter; customer: WebsiteCustomerFilter; plan: string; sort: WebsiteSort }
 
@@ -231,13 +231,14 @@ export const websiteSortOptions: readonly { value: WebsiteSort; label: string }[
   { value: "name", label: "Name, A to Z" },
   { value: "disk", label: "Most disk space used" },
   { value: "full", label: "Closest to its disk limit" },
+  { value: "traffic", label: "Most traffic this month" },
   { value: "php", label: "Oldest PHP version" },
 ];
 
 // The websites in the order asked for. One whose use or PHP version the
 // server did not report, or that has no disk limit to be close to, comes
 // last; equal ones keep the order they came in.
-export function sortWebsites<T extends { domain: string; php_version?: string; usage?: { disk_used_bytes: number; disk_limit_bytes: number } }>(sites: readonly T[], sort: WebsiteSort): T[] {
+export function sortWebsites<T extends { domain: string; php_version?: string; usage?: { disk_used_bytes: number; disk_limit_bytes: number; traffic_bytes: number } }>(sites: readonly T[], sort: WebsiteSort): T[] {
   if (sort === "newest") return [...sites];
   if (sort === "name") return [...sites].sort((a, b) => a.domain.localeCompare(b.domain));
   if (sort === "php") {
@@ -245,12 +246,12 @@ export function sortWebsites<T extends { domain: string; php_version?: string; u
     const age = ({ php_version }: T) => { const [major, minor] = (php_version ?? "").split(".").map(Number); return major ? major * 1000 + (minor || 0) : Infinity; };
     return [...sites].sort((a, b) => { const x = age(a), y = age(b); return x === y ? 0 : x < y ? -1 : 1; });
   }
-  const measure = ({ usage }: T) => !usage ? -1 : sort === "disk" ? usage.disk_used_bytes : usage.disk_limit_bytes ? usage.disk_used_bytes / usage.disk_limit_bytes : -1;
+  const measure = ({ usage }: T) => !usage ? -1 : sort === "disk" ? usage.disk_used_bytes : sort === "traffic" ? usage.traffic_bytes : usage.disk_limit_bytes ? usage.disk_used_bytes / usage.disk_limit_bytes : -1;
   return [...sites].sort((a, b) => measure(b) - measure(a));
 }
 
 // The table's own name, for a screen reader.
-export const websitesCaption = (sort: WebsiteSort): string => `Your websites, ${{ newest: "newest first", name: "by name, A to Z", disk: "most disk space used first", full: "closest to the disk limit first", php: "oldest PHP version first" }[sort]}`;
+export const websitesCaption = (sort: WebsiteSort): string => `Your websites, ${{ newest: "newest first", name: "by name, A to Z", disk: "most disk space used first", full: "closest to the disk limit first", traffic: "most traffic this month first", php: "oldest PHP version first" }[sort]}`;
 
 export function websiteStatusGroup(state: string): Exclude<WebsiteStatusFilter, "all"> {
   return state === "active" ? "live" : state === "suspended" ? "suspended" : "attention";
@@ -272,7 +273,7 @@ export function websiteListFilter(search: Readonly<Record<string, unknown>>): We
     status: status === "live" || status === "suspended" || status === "attention" ? status : "all",
     customer: searchText(search.customer) === "none" ? "none" : "any",
     plan: searchText(search.plan).slice(0, maxQuery),
-    sort: sort === "name" || sort === "disk" || sort === "full" || sort === "php" ? sort : "newest",
+    sort: sort === "name" || sort === "disk" || sort === "full" || sort === "traffic" || sort === "php" ? sort : "newest",
   };
 }
 

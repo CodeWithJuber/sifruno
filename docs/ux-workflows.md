@@ -114,6 +114,8 @@ Account       at the foot
 | Suspend, resume or change the plan or PHP version of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
 | Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
 | Tell a customer before its website is full | Settings, **Alerts**, **Emails to customers about disk space**: turn it on once. The panel emails each customer at 80% and when it is full |
+| Find the websites that serve the most | Websites, in the order **Most traffic this month**: each row then says its traffic |
+| Make the mailboxes of a whole office | The website's Email > **Make several**: a name a line, or a CSV file with name, password and size in MB. The panel makes the passwords that are left out and shows them once |
 | Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version** |
 | Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |
 | Write down something about a website for the other admins | Websites > the row's menu > **Add a note**, or the website's Settings. The list's search finds it. No customer or reseller sees it |

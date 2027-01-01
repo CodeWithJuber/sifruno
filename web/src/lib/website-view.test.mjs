@@ -394,6 +394,8 @@ test("the order: as the server gave them, by name, by disk use, or by how close 
   assert.equal(order("newest"), "mbzac");
   assert.equal(order("name"), "abcmz");
   assert.equal(order("disk"), "abcmz");
+  const visited = [["a", 5], ["b"], ["c", 900], ["d", 0]].map(([domain, traffic_bytes]) => ({ domain, ...(traffic_bytes === undefined ? {} : { usage: { disk_used_bytes: 1, disk_limit_bytes: 2, traffic_bytes } }) }));
+  assert.equal(view.sortWebsites(visited, "traffic").map((site) => site.domain).join(""), "cadb");
   // No limit to be close to, or no reading: last, in the order they came.
   assert.equal(order("full"), "cmbza");
   assert.equal(list.map((site) => site.domain[0]).join(""), "mbzac");

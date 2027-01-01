@@ -26,6 +26,13 @@ export function usePlanRoom(id: PlanCount, has: number): PlanRoom | undefined {
   return planRoom(useContext(PlanOfWebsite), id, has, viewer.restricted, hostLabel(hostName));
 }
 
+// The number itself where the server refuses more than that: for a customer.
+export function usePlanMost(id: PlanCount): number | undefined {
+  const { viewer } = useShell();
+  const plan = useContext(PlanOfWebsite);
+  return viewer.restricted ? plan?.[id] || undefined : undefined;
+}
+
 // What the plan leaves out for a customer's website whose panel is not open
 // (the end of New website): one read of it. Nothing without an id, until it is read, and
 // when it could not be: the pages say so themselves then.

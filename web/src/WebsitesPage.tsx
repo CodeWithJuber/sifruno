@@ -628,7 +628,7 @@ function SiteTable({ sites, sort, query, column, actionsOf, busyId, moves, sever
               </TableCell>
               <TableCell data-label="PHP" className={cn("tabular-nums", sort === "php" ? `${stackedCell} ${stackedLabel} @max-[42rem]:order-1` : wide)} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
               <TableCell data-label="Disk" className={`${stackedCell} ${stackedLabel} whitespace-normal @max-[42rem]:order-2 @max-[42rem]:basis-full`} data-testid="website-usage">{site.usage
-                ? <span title={`Traffic: ${trafficUse(site.usage, site.plan?.traffic_gib).words}`}><DiskMeter usage={site.usage} /></span>
+                ? <span title={`Traffic: ${trafficUse(site.usage, site.plan?.traffic_gib).words}`}><DiskMeter usage={site.usage} />{sort === "traffic" && <span className="mt-1 block text-xs text-muted-foreground tabular-nums" data-testid="website-traffic">Traffic: {trafficUse(site.usage, site.plan?.traffic_gib).words}</span>}</span>
                 : <span className="text-muted-foreground">Not reported</span>}</TableCell>
               <TableCell className="@max-[42rem]:order-3 @max-[42rem]:basis-full @max-[42rem]:p-0 @max-[42rem]:pt-2">
                 <span className="flex items-center justify-end gap-1">

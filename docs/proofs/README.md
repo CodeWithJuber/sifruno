@@ -1036,9 +1036,11 @@ Run 2026-12-29 from the published 0.9.3 to a build of the code of 0.9.4, before 
 
 Run 2026-12-30 from the published 0.9.4 to a build of 0.9.5 before its last change, on another new VM. DNS, the mail server and the app answered all 85 times each during the update. 124 checks passed and one failed: [transcript](update-release-vm/transcript-services-0.9.5.txt). On the slow VM the start of the app was given up half way, and the panel said that it could not tell whether the app had changed. `5aa23e36` mended that before 0.9.5 was released, and `container`, which stops and starts an app and then the whole server, passed with it; this update was not run again.
 
+Run 2027-01-01 from the published 0.9.5 to a build of 0.9.6 before its web packages were brought up to date, on another new VM. This update brings a newer mail server, Stalwart 1.4.0 in place of 1.3.2. Email did not answer for about 25 seconds, in one stretch, and the older program and its data were kept. DNS and the app answered all 57 times each, and the websites all 136 requests. Back on 0.9.5 the newer mail server went on working, and everything was as before. Then the older mail server and its data were put back as well: the installer of 0.9.5 had refused the newer one first, and the update to 0.9.6 went through once more from there. 190 checks passed, none failed: [transcript](update-release-vm/transcript-services-0.9.6.txt).
+
 These releases set the mail server up only on a server that has Sifruno already ([why](#the-installer-dns-email-and-containers-on-a-new-server)), so the runs install them without email and then again with it. A trial run on a VM that was not new had four failed checks, all faults of the script: it asked for a mailbox smaller than the panel allows, and it did not know a harmless SELinux line about PowerDNS.
 
-Not run: an update from a release older than 0.4.0, and one that brings a newer version of the mail server or webmail, because all releases from 0.6.0 to 0.9.4 carry the same ones.
+Not run: an update from a release older than 0.4.0, one that brings a newer webmail, and the published file of 0.9.6 itself.
 
 ## phpMyAdmin for customers, on the dev VM
 

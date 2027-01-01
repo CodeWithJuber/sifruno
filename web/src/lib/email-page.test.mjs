@@ -149,13 +149,13 @@ test("without --email the installer sets up no mail server and opens only web po
   assert.match(install, /if \[ "\$FIREWALL" = yes \]; then\n\s+step "[^"]*" step_firewall/);
 });
 
-test("the panel's own email is its alerts: only internal/outmail uses net/smtp", () => {
+test("the panel's own email is alerts, setup links and disk space: only internal/outmail uses net/smtp", () => {
   const root = new URL("../../../", import.meta.url);
   const goFiles = ["internal", "cmd"].flatMap((dir) => readdirSync(new URL(`${dir}/`, root), { recursive: true }).filter((f) => f.endsWith(".go")).map((f) => `${dir}/${f}`));
   assert.ok(goFiles.length > 100, "the Go files were read");
   for (const file of goFiles) if (!file.startsWith("internal/outmail/")) assert.ok(!repo(file).includes('"net/smtp"'), file);
   const senders = goFiles.filter((f) => !f.endsWith("_test.go") && !f.startsWith("internal/outmail/") && repo(f).includes("outmail.Message{"));
-  assert.deepEqual(senders.sort(), ["internal/alerts/email.go", "internal/api/outgoing_email.go"]);
+  assert.deepEqual(senders.sort(), ["internal/alerts/email.go", "internal/api/outgoing_email.go", "internal/spacemail/sender.go"]);
 });
 
 test("what each kind of move leaves out, and what a cPanel zone does with MX", () => {

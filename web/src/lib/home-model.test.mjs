@@ -81,6 +81,7 @@ const ready = {
 test("a healthy server: a quiet strip, nothing to attend to, New website first", () => {
   const m = home.homeModel(ready);
   assert.deepEqual(m.strip.map((f) => [f.id, f.value, f.tone]), [["websites", "2 of 2", "success"], ["certificates", "2 of 2", "success"], ["backups", "Nightly", "success"], ["disk", "40%", "success"]]);
+  assert.equal(m.strip.find((f) => f.id === "certificates").to, "/server/certificates");
   assert.match(m.strip[1].detail, /^Next ends/);
   assert.match(m.strip[2].detail, /^At .+ · restore test passed/);
   // The server's "02:30" shows on the reader's clock, wherever the server is.
@@ -887,7 +888,7 @@ test("the admin's website with no certificate while certificates are not set up 
   assert.doesNotMatch(item.detail, /comes once|points here/);
   // Several websites: "any", not "one", and the list.
   const many = home.homeModel({ ...ready, websites: ok([site(1, { ...noCertificate, certificates_set_up: false }), site(2, { ...noCertificate, certificates_set_up: false })]) }).attention.find((a) => a.id === "no-certificate");
-  assert.deepEqual([many.title, many.detail, many.install, many.action], ["2 websites have no certificate", "Certificates are not set up on this server, so the panel cannot get any.", dns.certificatesSetUp, { label: "Open Websites", to: "/websites" }]);
+  assert.deepEqual([many.title, many.detail, many.install, many.action], ["2 websites have no certificate", "Certificates are not set up on this server, so the panel cannot get any.", dns.certificatesSetUp, { label: "Open Certificates", to: "/server/certificates" }]);
   assert.equal(many.detail, dns.certificatesOffNone("this server", 2));
   // Get started's Always use HTTPS agrees: it promises no certificate either.
   const step = m.setup.steps.find((s) => s.id === "always-https");
@@ -1181,7 +1182,7 @@ test("Ctrl+K: actions, websites by domain and alias, pages with their search wor
 
 test("the sidebar: every job under its heading, the older screens under More, Account at the foot", () => {
   const admin = pages.sidebarMenu("admin");
-  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Customers", "Backups", "Health", "Security", "Settings", "Updates", "Activity"]);
+  assert.deepEqual(admin.main.map((p) => p.label), ["Home", "Websites", "Customers", "Backups", "DNS", "Certificates", "Health", "Security", "Settings", "Updates", "Activity"]);
   assert.deepEqual(admin.more.map((p) => p.label), ["Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   assert.equal(admin.account?.label, "Account");
   const customer = pages.sidebarMenu("customer");

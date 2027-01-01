@@ -660,8 +660,10 @@ broker.
   single files a move made readable for it ("Group read" below), and old
   rotated logs, which the Logs page then refuses. Neither concerns a server
   whose OpenLiteSpeed config was never edited by hand.
-- Quota: `xfs_quota` sets a hard limit and a soft limit 10% lower by numeric
-  UID on the homes filesystem, which must have user quota enforced.
+- Quota: `xfs_quota` sets a hard limit by numeric UID on the homes filesystem,
+  which must have user quota enforced. It sets no soft limit: XFS refuses every
+  write of a user who has been above one for seven days. Releases up to 0.9.5
+  set one a tenth lower; the broker takes it off at its start (`soft_quota.go`).
 - Config: olsweb renders every live site from the broker's own records (no
   config text comes from the caller) into `conf/sifruno.conf` and
   `conf/vhosts/sifruno-u<id>/vhconf.conf`, written atomically, owned like the

@@ -516,7 +516,7 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // about whether another backup will run. A restore that only could not set the
 // database password (step config) is not to be repeated, and an old
 // website's backup is restored again from Server, Backups.
-export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "what" | "copy_as" | "old" | "before" | "before_failed">, host = "your host"): { why: string; adminNext: string; customerNext: string; technical: string } {
+export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" | "detail" | "snapshot" | "what" | "copy_as" | "old" | "before" | "before_failed">, host = "your host", canFiles = true): { why: string; adminNext: string; customerNext: string; technical: string } {
   const technical = resultTechnical(result);
   if (result.kind === "restore" && result.step === "config") return {
     why: result.message, technical,
@@ -543,7 +543,7 @@ export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" |
     return {
       why: result.message, technical,
       adminNext: `Open Technical details to see what stopped it. ${rights ? "Change the access rights under Files" : "Delete files the website does not need or raise its disk limit"}, then restore it again.${before}`,
-      customerNext: `${rights ? "Change the access rights under Files" : "Delete files the website does not need"}, then restore it again. If it fails again, ask ${host} for help.${before}`,
+      customerNext: `${canFiles ? `${rights ? "Change the access rights under Files" : "Delete files the website does not need"}, then restore it again. If it fails again, ask ${host} for help.` : `Ask ${host} to ${rights ? "change the access rights there" : "make room for it"}, then restore it again.`}${before}`,
     };
   }
   const again = result.kind === "restore" ? result.old ? "restore the backup again from Server, Backups, Find old websites" : "restore the backup again" : result.kind === "update" ? "check for updates again" : "back up again";

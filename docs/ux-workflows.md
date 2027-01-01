@@ -51,7 +51,7 @@ Admin (up to 16)
 
 - Who has a website is kept by the panel, on the login. The broker's record does not know customers.
 - Suspending a customer suspends its websites one by one, each with the reason; the sign-in stays on, so that the customer can read it. Turning the sign-in off is a control of its own.
-- A change to a plan reaches a website only when an Admin applies it.
+- A change to a plan's limits reaches a website only when an Admin applies it. What the plan lets customers use counts at once, for every website on it: it is the panel's own rule and changes nothing on the server.
 
 The audits proposed one owner for each website. That is not built: see "Still open".
 
@@ -77,11 +77,13 @@ Websites and customers
   Customers   Plans
 Server
   Backups
+  DNS
+  Certificates
   Health
   Servers     your other Sifruno servers; in the menu once there is one, before that from Settings
 This panel
   Security    Admins, API tokens
-  Settings    your business, the panel's address, alerts, what customers may change, terminals, AI help
+  Settings    your business, the notice to customers, the panel's address, alerts, what customers may change, terminals, AI help
   Updates
   Activity
 More          Hosting accounts, Static sites (old), Static site backups (old)
@@ -101,11 +103,18 @@ Account       at the foot
 | Run an app in Node.js, Python or another language | A PHP website's **App in a container**: name its image. The server needs `install.sh --containers` first |
 | Look around as the website's own user | The website's **Terminal** page, once **Terminals on websites** is on in Settings |
 | Find out why a website fails | The website's Logs, and **AI help** there once it is on in Settings: the Admin reads what is sent before it goes |
+| See or find a domain's DNS records | Server > DNS: every website's zone, with a search; the row opens its records |
+| See which websites have no certificate, or one that ends soon | Server > Certificates: they come first, with the reason; the row opens the page where it is put right |
 | Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
-| Suspend, resume or change the plan of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
+| Leave a tool out for some customers, such as Email or Cron jobs | Customers, Plans: the plan's form, **What its customers can use** |
+| Suspend, resume or change the plan or PHP version of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
 | Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
-| Give the list to someone | Websites > **Download this list (CSV)** |
+| Tell a customer before its website is full | Settings, **Alerts**, **Emails to customers about disk space**: turn it on once. The panel emails each customer at 80% and when it is full |
+| Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version** |
+| Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |
+| Write down something about a website for the other admins | Websites > the row's menu > **Add a note**, or the website's Settings. The list's search finds it. No customer or reseller sees it |
+| Tell every customer something, such as planned maintenance | Settings, **Notice to customers**. They read it in their own panels until the time you choose, or until you take it down |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
 | Who did that | Activity |
@@ -115,7 +124,7 @@ Account       at the foot
 A website's panel:
 
 ```
-Overview          what needs attention, every tool, use of disk and traffic, CPU and memory
+Overview          what needs attention, every tool, use of disk and traffic now and over time, CPU and memory
 Files             the file manager, SFTP access, deploy from Git
 Databases         databases, their users, phpMyAdmin
 Domains and SSL   domains, redirects, the certificate, and the DNS records when the zone is here

@@ -15,6 +15,7 @@ import type { ContactRead, EmailBlock } from "@/lib/email-page";
 import type { ContactView } from "@/lib/host-contact";
 import { getWebsiteEmail } from "@/lib/website-email-api";
 import type { WebsiteEmail } from "@/lib/website-email-api";
+import { tabLeftOut, toolsOffFor } from "@/lib/site-page";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
@@ -140,8 +141,11 @@ export function Email({ site }: { site: string }) {
   const sites = useRead<Website[]>("email", (signal) => listWebsites({ signal }), "Your websites could not be loaded.");
   const hash = useRouterState({ select: (s) => s.location.hash });
   // A website whose delete is half done has no email to show.
-  const list = sites.data?.filter((w) => w.state !== "partly_deleted");
-  const chosen = list?.find((w) => w.account_id === site) ?? (list?.length === 1 ? list[0] : undefined);
+  const live = sites.data?.filter((w) => w.state !== "partly_deleted");
+  // Those whose plan has email; with none, each page says so itself.
+  const withEmail = live?.filter((w) => !tabLeftOut("email", toolsOffFor(w, viewer.restricted)));
+  const list = withEmail?.length ? withEmail : live;
+  const chosen = live?.find((w) => w.account_id === site) ?? (list?.length === 1 ? list[0] : undefined);
   const keep = (search: Record<string, unknown>) => ({ ...search, site: undefined });
   // Replaced, not added, so Back does not land here and jump forward again.
   if (chosen) return <Navigate to="/websites/sites/$accountId/email" params={{ accountId: chosen.account_id }} search={keep} hash={hash} replace />;

@@ -9,7 +9,10 @@ import { StatusLight } from "@/components/ui/status-light";
 import { dnsChanges, hasDkim, recordHost, stateWords } from "@/lib/website-email-api";
 import type { EmailRecord, RecordState, WebsiteEmail } from "@/lib/website-email-api";
 import { SectionHeader } from "@/components/section-header";
+import { hostLabel } from "@/lib/your-host";
 import { BusyButton } from "@/websites/busy-button";
+import { usePlanToolsOff } from "@/websites/plan-tools";
+import { useHostName } from "@/websites/state";
 import { panel } from "./parts";
 
 // The DNS records the domain's mail needs: how each stands in the zone this
@@ -29,6 +32,9 @@ function where(email: WebsiteEmail): string {
 // One record: what to add, with Copy, and what the zone has now.
 function Record({ record: r, domain }: { record: EmailRecord; domain: string }) {
   const host = recordHost(r.name, domain);
+  const hostName = useHostName();
+  // The step is on a page that this customer's plan leaves out.
+  const askHost = usePlanToolsOff().includes("dns") && /Domains and SSL page/.test(r.blocked ?? "");
   return <li className="flex min-w-0 flex-col gap-2 py-3 text-sm text-foreground sm:flex-row sm:gap-4" data-testid="email-record" data-name={r.name} data-type={r.type} data-state={r.state}>
     <div className="flex shrink-0 items-center gap-3 sm:w-24 sm:flex-col sm:items-start sm:gap-1">
       <span className="font-medium">{r.type}</span>
@@ -44,7 +50,7 @@ function Record({ record: r, domain }: { record: EmailRecord; domain: string }) 
         <dd className="min-w-0">{r.current.map((v) => <code key={v} dir="ltr" translate="no" className="block font-mono wrap-anywhere">{v}</code>)}</dd>
       </div>}
     </dl>
-    {r.blocked && <p data-testid="record-blocked">{r.blocked}</p>}
+    {r.blocked && <p data-testid="record-blocked">{r.blocked}{askHost && ` This website’s plan does not include DNS records, so ask ${hostLabel(hostName)} to do it.`}</p>}
   </li>;
 }
 

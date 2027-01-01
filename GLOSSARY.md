@@ -35,7 +35,7 @@ _Avoid_: profile; bare "account" for a **Hosting account**
 ## Websites
 
 **Plan**:
-A named set of limits (disk, processes, memory, CPU, disk speed) an **Admin** gives **Websites**. A Website on no plan is "Custom".
+A named set of limits (disk, processes, memory, CPU, disk speed) an **Admin** gives **Websites**, and the tools their **Customers** can use. A Website on no plan is "Custom" and leaves no tool out.
 _Avoid_: package
 
 **Website**:

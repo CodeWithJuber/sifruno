@@ -4,7 +4,7 @@ import { Popover } from "@base-ui/react/popover";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronsUpDown, Search } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { tabRoute } from "@/lib/site-page";
+import { tabRoute, toolsOffFor } from "@/lib/site-page";
 import type { SiteTabId } from "@/lib/site-page";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
@@ -86,6 +86,7 @@ function useSwitchList(open: boolean) {
 export function WebsiteSwitcher({ accountId, domain, tab, siteActions }: { accountId: string; domain?: string; tab: SiteTabId; siteActions: boolean }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const { viewer } = useShell();
   const { allowed, list, problem, retry } = useSwitchList(open);
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -99,8 +100,8 @@ export function WebsiteSwitcher({ accountId, domain, tab, siteActions }: { accou
   if (!allowed || !showSwitcher(list, accountId)) return <div className="flex min-h-10 min-w-0 flex-1 items-center px-2 text-sm font-medium text-sidebar-foreground">{name}</div>;
 
   const choose = (row: SwitchRow) => {
-    const state = sites?.find((site) => site.account_id === row.account_id)?.state ?? "active";
-    const target = switchTab(tab, state, siteActions);
+    const next = sites?.find((site) => site.account_id === row.account_id);
+    const target = switchTab(tab, next?.state ?? "active", siteActions, toolsOffFor(next, viewer.restricted));
     // The page that opens puts focus on the website's name, as on arrival from the list.
     chose.current = true;
     switchedTo = row.account_id;

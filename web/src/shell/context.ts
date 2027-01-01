@@ -11,7 +11,7 @@ export interface SiteHandoff { requestId: number; siteId: string; siteName: stri
 // The website whose panel is open, as its layout has read it: the menu names
 // it, and its tools open it. gone: the address's website is not there (it was
 // deleted, or this login does not have it), so it has no menu.
-export type PanelWebsite = (Pick<Website, "account_id" | "domain" | "state" | "kind" | "url" | "admin_url"> & { gone?: undefined }) | { account_id: string; gone: true };
+export type PanelWebsite = (Pick<Website, "account_id" | "domain" | "state" | "kind" | "url" | "admin_url" | "plan"> & { gone?: undefined }) | { account_id: string; gone: true };
 
 export interface Shell {
   revision: number;

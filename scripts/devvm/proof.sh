@@ -176,7 +176,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 site into a new account and fetches the copy.
   panel-screens The panel's newer screens in a browser against the real
                 broker, at desktop and phone width: disk and connection
-                limits, a DNS zone answered by PowerDNS (run dns first),
+                limits, a DNS zone answered by PowerDNS (run dns first) and
+                the server's DNS page that lists it, its Certificates page,
                 email on Stalwart (after email has set it up): turned on, a
                 mailbox made and its records written into that zone, a
                 message read with its password, a forwarder and a catch-all
@@ -302,7 +303,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 authenticator code, signs in, sees only its site, and is
                 refused the other by address and by API; it is not offered
                 New website, Static sites, PHP, suspend, delete or a backup
-                now, which the admin is; it spoils a page of its website and
+                now, which the admin is; it reads the admin's notice to every
+                customer, which it cannot write, until the notice ends;
+                it spoils a page of its website and
                 restores it from a backup (a backup of the website as it is
                 is made first, and restoring that one puts the page
                 back), but not
@@ -345,9 +348,10 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
   several-websites
                 Several websites at once, with the same panel and broker: the
                 admin makes three, ticks two in the Websites list and suspends
-                them with one reason, resumes them, puts all three on a plan
-                and downloads the list. What visitors get and what systemd
-                enforces is read from the server. It deletes the three.
+                them with one reason, resumes them, puts all three on a plan,
+                gives two another PHP version and downloads the list. What
+                visitors get, what systemd enforces and which PHP answers is
+                read from the server. It deletes the three.
   reseller-websites
                 Websites a reseller makes, with the same panel and broker: an
                 admin makes two plans and a reseller that may have two websites
@@ -359,7 +363,7 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 website is being made, and it still ends on the reseller's
                 list. Screens in light and dark, left to right and right to
                 left, at 1440 and 390 px.
-  website-use   CPU and memory use of a website, on customer-login's panel
+  website-use   CPU, memory, disk and traffic of a website, on customer-login's panel
                 and broker with two PHP websites. Pages burn CPU and hold
                 memory; the panel's numbers rise and fall, say the CPU limit
                 was reached, and leave the other website near zero.
@@ -554,7 +558,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 The panel's logins from before are put back.
   plans         Named plans in a browser against the real panel, broker and
                 OpenLiteSpeed: a website made with one, moved and applied,
-                its systemd slice read after each. Needs PowerDNS (run dns first).
+                its systemd slice read after each, and tools left out for its
+                customer. Needs PowerDNS (run dns first).
   admins        Several admins, in two browsers at once: one adds another with
                 a setup link, both remove each other at the same moment and
                 exactly one stays, a sign-in is reset, a passkey confirms, an
@@ -1115,7 +1120,8 @@ GUEST
       (cd "$REPO" && node scripts/devvm/proofs/outgoing-email.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" \
         mail.proof.test 587 starttls "$username" "$stage/mail.password" "$recipient" \
         "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh restart $guest $port")" \
-        "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh link $guest")" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+        "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh link $guest")" \
+        "$(printf '%q ' "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh fill $guest")" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh check $guest" || touch "$stage/failed"
       # Here and not only in the trap, so that the transcript says what was
       # left behind and the proof fails for it.
@@ -2038,7 +2044,8 @@ GUEST
       for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
       (cd "$REPO" && node "scripts/devvm/proofs/$proof.qa.mjs" "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "make:$domain" \
         "${SIFRUNO_PROOF_CHROME:-}" "https://panel.sifruno.test:$tls_port" "$stage/guest") || touch "$stage/failed"
-      "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh check $guest" || touch "$stage/failed"
+      # several-websites makes no customer, so there is no customers.json to read.
+      [ "$proof" = several-websites ] || "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh check $guest" || touch "$stage/failed"
     } 2>&1 | tee "$transcript"
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
@@ -2153,6 +2160,7 @@ GUEST
     port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
     build "$stage/sifruno" ./cmd/sifruno
     build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/sifruno-files" ./cmd/sifruno-files
     (cd "$REPO" && npm run --silent panel:build >/dev/null)
     # Seed the state here so the browser can read its access key from a file.
     timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
@@ -2161,6 +2169,7 @@ GUEST
     tar -czf "$stage/state.tgz" -C "$stage" state
     "$HERE/vm.sh" ssh "systemctl stop sifruno sifruno-broker sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
     "$HERE/vm.sh" put "$stage/hostbroker" /opt/sifruno-proof/hostbroker
+    "$HERE/vm.sh" put "$stage/sifruno-files" /opt/sifruno-proof/sifruno-files
     for file in sifruno dist.tgz state.tgz; do
       "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
     done

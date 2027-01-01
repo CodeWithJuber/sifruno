@@ -1,4 +1,4 @@
-import { createContext, Suspense, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useLateLanding } from "@/hooks/use-section-landing";
@@ -23,16 +23,19 @@ import { formatWhen, getBackupStorage } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
 import { limitsAnchor } from "@/lib/site-limits";
 import { standingWords } from "@/lib/plans-api";
-import { healthChecklist, recentActivity, siteTab, tabFromPath, tabRoute } from "@/lib/site-page";
+import { healthChecklist, recentActivity, siteTab, tabFromPath, tabLeftOut, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import { diskUse } from "@/lib/site-tools-api";
 import { deletedSummary, diskSpeedSummary, limitsSummary } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
+import { usageHistoryRoute } from "@/lib/usage-history";
 import { needsAttention, siteActionsFor, stateFact } from "@/lib/website-view";
 import type { Fact } from "@/lib/website-view";
-import { onlyYourHostCan } from "@/lib/your-host";
+import { hostLabel, onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
+import { noteSaved } from "@/lib/website-note";
 import { useShell } from "@/shell/context";
+import { CustomerNotice } from "@/shell/CustomerNotice";
 import { HomeHostContact } from "@/shell/HostContact";
 import { containerSection, gitSection, limitsSection, phpSettingsSection, sftpSection } from "@/shell/tools";
 import { LoadingState } from "@/shell/views";
@@ -41,7 +44,10 @@ import { PhpSettingsRows } from "@/websites/PhpSettingsSection";
 import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
 import { LiveUse, ResourceHistorySection, UseRow, useResourceUse } from "@/websites/ResourceUseSection";
 import type { ResourceRead } from "@/websites/ResourceUseSection";
+import { UsageHistorySection } from "@/websites/UsageHistorySection";
 import { ChangeCustomersDialog } from "@/websites/ChangeCustomersDialog";
+import { NoteDialog, noteRoute, NoteText } from "@/websites/NoteDialog";
+import { PlanToolsOff, usePlanToolsOff } from "@/websites/plan-tools";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
@@ -113,7 +119,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   const gone = Boolean(w.deleted) || (!w.site && w.problem?.status === 404);
   useEffect(() => {
     if (gone) setWebsite({ account_id: accountId, gone: true });
-    else if (w.site) setWebsite({ account_id: accountId, domain: w.site.domain, state: w.site.state, kind: w.site.kind, url: w.site.url, admin_url: w.site.admin_url });
+    else if (w.site) setWebsite({ account_id: accountId, domain: w.site.domain, state: w.site.state, kind: w.site.kind, url: w.site.url, admin_url: w.site.admin_url, plan: w.site.plan });
   }, [gone, w.site, accountId, setWebsite]);
   useEffect(() => () => setWebsite(undefined), [setWebsite]);
 
@@ -173,7 +179,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   const shown = w.sections.some((t) => t.id === tab);
   const website: Website = { site, sections: w.sections, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, replace: w.replace, patch: w.patch, reload: w.retry, reloadUsage: w.retryUsage, reloadBackups: w.retryBackups, announcer: w.announcer, onDeleted: w.onDeleted };
 
-  return <WebsiteContext.Provider value={website}>
+  return <WebsiteContext.Provider value={website}><PlanToolsOff.Provider value={w.toolsOff}>
     <div className="flex w-full min-w-0 flex-col gap-6" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
       {w.problem && <ProblemAlert problem={{ ...w.problem, next: `${w.problem.next} What is shown is from the last successful read.` }} onRetry={w.retry} testId="websites-problem" />}
       {tab === "overview"
@@ -184,11 +190,13 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
           <div ref={setActionsSlot} className="ms-auto flex flex-wrap items-center gap-2 empty:hidden max-md:ms-0 max-md:w-full" data-testid="page-actions" />
         </header>}
       <Suspense fallback={<LoadingState label="Loading this section" />}>
-        {shown ? <Outlet /> : <Gone tab={tab} />}
+        {tabLeftOut(tab, w.toolsOff) ? <NotInPlan tab={tab} /> : !shown ? <Gone tab={tab} />
+          // Files without its files: what is left of the page is Git.
+          : tab === "files" && w.toolsOff.includes("files") ? <GitOnly /> : <Outlet />}
       </Suspense>
       {announcer}
     </div>
-  </WebsiteContext.Provider>;
+  </PlanToolsOff.Provider></WebsiteContext.Provider>;
 }
 
 // The website as an object: its name, its lights and the way to open it, on
@@ -217,7 +225,30 @@ function WebsiteHeader({ site, facts, customers, headingRef }: { site: WebsiteDe
       </div>}
     </dl>
     {customers && <CustomerLine key={site.account_id} customers={customers} site={site} />}
+    <NoteLine site={site} />
   </header>;
+}
+
+// The admin's own note of the website, when there is one. The tool "Note"
+// adds the first one; a customer's session never gets one from the server.
+function NoteLine({ site }: { site: WebsiteDetail }) {
+  const { viewer } = useShell();
+  const { patch, announcer } = useWebsiteContext();
+  const [open, setOpen] = useState(false);
+  // A note removed here leaves the line, and its button, until the page is
+  // left: the focus comes back to it when the dialog closes.
+  const [had, setHad] = useState(Boolean(site.note));
+  useEffect(() => { if (site.note) setHad(true); }, [site.note]);
+  if (viewer.restricted || !viewer.can(noteRoute) || !(had || site.note || site.note_unknown)) return null;
+  return <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm" data-testid="website-note-line">
+    <span className="text-muted-foreground">Note</span>
+    {site.note ? <NoteText note={site.note} testId="overview-note" className="line-clamp-4" /> : <span className="text-foreground">{site.note_unknown ? "Could not be read" : "None"}</span>}
+    <Button variant="link" className="h-auto px-0 font-normal pointer-coarse:min-h-11" onClick={() => setOpen(true)} data-testid="overview-open-note">{site.note ? "Change" : "Add a note"}<span className="sr-only">{site.note ? " the note" : ""} of {site.domain}</span></Button>
+    <NoteDialog open={open} onOpenChange={setOpen} site={site} onSaved={(note, saved) => {
+      patch({ note, note_unknown: undefined });
+      if (saved) announcer.say("status", noteSaved(site.domain, note));
+    }} />
+  </div>;
 }
 
 // Whose website it is, for an admin: the customer logins that can open it,
@@ -301,6 +332,29 @@ function Gone({ tab }: { tab: SiteTabId }) {
   </Alert>;
 }
 
+// A page that the website's plan leaves out, opened by its address: what that
+// means for what is set up already, and who can add it.
+function NotInPlan({ tab }: { tab: SiteTabId }) {
+  const { site } = useWebsiteContext();
+  const { setPageResource } = useShell();
+  const hostName = useHostName();
+  useEffect(() => { setPageResource(tabPages[tab], { data: site, loading: false, loadedAt: new Date() }); }, [tab, site, setPageResource]);
+  return <Alert variant="info" className="max-w-3xl" data-testid="site-tab-not-in-plan">
+    <CircleAlert aria-hidden="true" />
+    <AlertTitle>This website’s plan does not include {siteTab(tab).label.toLowerCase()}</AlertTitle>
+    <AlertDescription className="text-foreground wrap-anywhere">What is set up already keeps working. If you need it here, ask {hostLabel(hostName)}.</AlertDescription>
+  </Alert>;
+}
+
+// The Files page of a website whose plan has Git and not the file manager.
+const SiteGit = lazy(() => import("@/websites/SiteGit").then((m) => ({ default: m.SiteGit })));
+function GitOnly() {
+  const { site } = useWebsiteContext();
+  const { setPageResource } = useShell();
+  useEffect(() => { setPageResource(tabPages.files, { data: site, loading: false, loadedAt: new Date() }); }, [site, setPageResource]);
+  return <div className="w-full max-w-3xl" data-testid="site-git-only"><SettingRows><SiteGit site={site} onDeployed={() => undefined} /></SettingRows></div>;
+}
+
 // A page's content, one part under another.
 function TabBody({ testId, children }: { testId: string; children: ReactNode }) {
   return <div className="flex w-full flex-col gap-4" data-testid={testId}>{children}</div>;
@@ -319,14 +373,16 @@ export function WebsiteOverviewTab() {
   const hostName = useHostName();
   const ids = useId();
   const partly = site.state === "partly_deleted";
-  const canFiles = siteTab("files").needs.every(viewer.can);
-  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles));
+  const toolsOff = usePlanToolsOff();
+  const canFiles = siteTab("files").needs.every(viewer.can) && !toolsOff.includes("files");
+  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles, !toolsOff.includes("backups")));
   const canResources = !partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use");
   const resources = useResourceUse(site.account_id, canResources);
   // The update check runs WP-CLI as the website's user: an admin's, on a live WordPress website.
   const canCheckUpdates = site.kind === "wordpress" && site.state === "active" && !viewer.restricted && viewer.can(wordPressUpdatesRoute);
   return <TabBody testId="website-overview">
     <h2 className="sr-only">Overview</h2>
+    <CustomerNotice />
     {attention.length > 0 && <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-attention`} data-testid="site-health">
       <h3 id={`${ids}-attention`}>{attention.length === 1 ? "1 thing needs a look" : `${attention.length} things need a look`}</h3>
       <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
@@ -348,13 +404,14 @@ export function WebsiteOverviewTab() {
     </section>}
     <div className="@container">
       <div className="grid items-start gap-4 @min-[56rem]:grid-cols-[minmax(0,1fr)_20rem]">
-        <WebsiteTools site={site} sections={sections} />
+        <WebsiteTools site={site} sections={sections} toolsOff={toolsOff} />
         <div className="flex min-w-0 flex-col gap-4">
           {!partly && <UsageSection resources={resources} canResources={canResources} />}
           <DetailsSection />
         </div>
       </div>
     </div>
+    {!partly && viewer.can(usageHistoryRoute) && <div id="disk-traffic" className="scroll-mt-20 min-w-0"><UsageHistorySection key={site.account_id} accountId={site.account_id} /></div>}
     {canResources && <div id="cpu-memory" className="scroll-mt-20 min-w-0"><ResourceHistorySection key={site.account_id} accountId={site.account_id} read={resources} /></div>}
     {canCheckUpdates && <div id="wordpress-updates" className="scroll-mt-20 min-w-0"><WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} onEnded={() => { reloadUsage(); reloadBackups(); }} /></div>}
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-activity`} data-testid="site-activity">
@@ -414,6 +471,7 @@ function UsageSection({ resources, canResources }: { resources: ResourceRead; ca
 // (WordPressEmail).
 function DetailsSection() {
   const { site, siteStale, usage } = useWebsiteContext();
+  const toolsOff = usePlanToolsOff();
   const { viewer } = useShell();
   // WHMCS links a service by account ID. A partly deleted website still has
   // the old ID, as can the last successful read during or after a failed refresh.
@@ -430,10 +488,11 @@ function DetailsSection() {
       <dd className={`wrap-anywhere ${value}`} data-testid="website-aliases">{site.aliases.length === 0 ? "None" : site.aliases.map((alias) => `${alias.name}${alias.https === "on" ? "" : " (http for now)"}`).join(", ")}</dd>
       <dt className={fact}>Redirects</dt>
       <dd className={`${value} tabular-nums`} data-testid="website-redirects">{site.redirect_count === 0 ? "None" : site.redirect_count}</dd>
-      <dt className={fact}>{viewer.restricted ? "SFTP username" : "Hosting account"}</dt><dd className={value} data-testid="website-username"><code>{site.username}</code></dd>
-      {site.kind === "php" && <><dt className={fact}>SFTP</dt><dd className={value} data-testid="website-files">As <code>{site.username}</code>, with an SSH key, into <code>public_html</code></dd></>}
+      {/* A customer whose plan leaves SFTP out has no use for its username. */}
+      {!toolsOff.includes("files") && <><dt className={fact}>{viewer.restricted ? "SFTP username" : "Hosting account"}</dt><dd className={value} data-testid="website-username"><code>{site.username}</code></dd>
+      {site.kind === "php" && <><dt className={fact}>SFTP</dt><dd className={value} data-testid="website-files">As <code>{site.username}</code>, with an SSH key, into <code>public_html</code></dd></>}</>}
       {/* A partly deleted website no longer runs, so it sends nothing. */}
-      {site.kind === "wordpress" && site.state !== "partly_deleted" && <WordPressEmail accountId={site.account_id} restricted={viewer.restricted} />}
+      {site.kind === "wordpress" && site.state !== "partly_deleted" && <WordPressEmail accountId={site.account_id} restricted={viewer.restricted} page={!toolsOff.includes("email")} />}
     </dl>
     <Disclosure label="Technical details" bodyClassName="max-w-none">
       <dl className={list}>
@@ -462,15 +521,15 @@ function DetailsSection() {
 // WordPress sends its password resets by email, and the panel sets up no
 // way for a website to send email: the Email page's own sentences, in the
 // reader's view (a customer the step to take, an admin what to tell
-// customers), with a link to the section that says it in full.
-function WordPressEmail({ accountId, restricted }: { accountId: string; restricted: boolean }) {
+// customers), with a link to the section that says it in full, where this
+// login has the page.
+function WordPressEmail({ accountId, restricted, page }: { accountId: string; restricted: boolean; page: boolean }) {
   const note = wordpressEmailNote(emailViewFor(restricted));
   return <>
     <dt className="col-span-full text-muted-foreground">Email</dt>
     <dd className="col-span-full flex min-w-0 max-w-prose flex-col gap-1" data-testid="website-email-note" data-view={emailViewFor(restricted)}>
       <div className="text-foreground" data-testid="website-email-note-title">{note.title}</div>
-      <div className="text-muted-foreground" data-testid="website-email-note-text">{note.text}{" "}
-        <Link to="/websites/sites/$accountId/email" params={{ accountId }} hash={note.link.hash} className="text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="website-email-note-link">{note.link.text}</Link>
+      <div className="text-muted-foreground" data-testid="website-email-note-text">{note.text}{page && <>{" "}<Link to="/websites/sites/$accountId/email" params={{ accountId }} hash={note.link.hash} className="text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="website-email-note-link">{note.link.text}</Link></>}
       </div>
     </dd>
   </>;

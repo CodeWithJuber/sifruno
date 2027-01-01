@@ -18,7 +18,7 @@ import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contac
 import { listServers, readRoute as serversRoute } from "@/lib/servers-api";
 import type { HostContact } from "@/lib/host-contact";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
-import { siteTab, tabFromPath } from "@/lib/site-page";
+import { siteTab, tabFromPath, toolsOffFor } from "@/lib/site-page";
 import { forgetWelcome } from "@/lib/setup-welcome";
 import { openRoute } from "@/lib/terminal-api";
 import { siteActionsFor, websiteSections } from "@/lib/website-view";
@@ -368,7 +368,7 @@ export function AppShell() {
     const can = (route: string) => allows(session, route);
     const opens = (tool: Tool) => tool.target.kind === "tab" ? siteTab(tool.target.tab).needs.every(can)
       : tool.target.kind === "account" ? (pageById("account").needs ?? []).every(can) : true;
-    return { segment: (tab) => siteTab(tab).segment, opens };
+    return { segment: (tab) => siteTab(tab).segment, opens, toolsOff: (site) => toolsOffFor(site, true) };
   }, [limited, session]);
 
   // Which website's panel is open. The address says so; a customer with one
@@ -385,7 +385,7 @@ export function AppShell() {
     const known = panelSite && !panelSite.gone ? panelSite : undefined;
     return {
       accountId: panelId, domain: known?.domain, url: known && known.state !== "partly_deleted" ? known.url || undefined : undefined, gone: Boolean(panelSite?.gone), siteActions, current,
-      tabs: panelSite?.gone ? [] : websiteSections(known?.state ?? "active", siteActions, current, can(phpSettingsRoutes.read), !limited && can(openRoute)),
+      tabs: panelSite?.gone ? [] : websiteSections(known?.state ?? "active", siteActions, current, can(phpSettingsRoutes.read), !limited && can(openRoute), toolsOffFor(known, limited)),
       back: !limited ? { to: "/websites", label: "Back to the server panel" } : !readSites ? undefined
         // One website needs no list, except from an address that is not it
         // (back to the one it has) or that is no longer there.
@@ -525,7 +525,7 @@ export function AppShell() {
                   <BreadcrumbList className="flex-nowrap">
                     {!(websiteId && onlySite) && <><BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
                     {crumb && !overview && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to="/websites/sites/$accountId" params={{ accountId: panelId ?? "" }} />} className="block truncate" translate="no" title={crumb} data-testid="breadcrumb-crumb">{crumb}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                    <BreadcrumbItem className={overview ? "min-w-0" : "shrink-0"}><BreadcrumbPage>{overview && crumb ? <bdi className="block truncate" translate="no" title={crumb}>{crumb}</bdi> : page?.label}</BreadcrumbPage></BreadcrumbItem>
+                    <BreadcrumbItem className={overview ? "min-w-0" : "shrink-0"}><BreadcrumbPage className="min-w-0">{overview && crumb ? <bdi className="block truncate" translate="no" title={crumb}>{crumb}</bdi> : page?.label}</BreadcrumbPage></BreadcrumbItem>
                   </BreadcrumbList>
                 </Breadcrumb>}
                 {!heading && <PageRefresh resource={active} onRefresh={refresh} />}

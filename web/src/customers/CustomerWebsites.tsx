@@ -17,6 +17,7 @@ import {
 } from "@/lib/customer-websites";
 import type { Job, Offer, Result, RunEnd, Step, Whose } from "@/lib/customer-websites";
 import { formatDateTime } from "@/lib/format";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { noReasonGiven, reasonCount, reasonHint, reasonLabel, reasonProblem } from "@/lib/suspend-reason";
 import { stateFact } from "@/lib/website-view";
 import { getWebsite, setWebsiteState } from "@/lib/websites-api";
@@ -32,7 +33,8 @@ import { problemFrom } from "@/websites/state";
 
 // login: whose websites; ids: the ticked ones, which may be anyone's.
 export type CustomerWebsitesJob = { job: Job; login: CustomerLogin; ids?: undefined } | { job: Job; ids: readonly string[]; login?: undefined };
-export interface JobOutcome { summary: string; tone: "done" | "partial" | "none" }
+// keep: the ticked websites a finished run left out, which stay ticked.
+export interface JobOutcome { summary: string; tone: "done" | "partial" | "none"; keep?: readonly string[] }
 
 interface RunState { steps: Step[]; index: number; results: Result[]; stopping: boolean; end?: RunEnd }
 
@@ -52,6 +54,7 @@ export function CustomerWebsitesDialog({ asked, open, logins, siteOf, onOpenChan
   const stop = useRef(false);
   // Leaving the page stops a run after the website being sent.
   useEffect(() => () => { stop.current = true; }, []);
+  useLeaveGuard(running, `Leave this page? The website being ${asked?.job === "resume" ? "resumed" : "suspended"} now still changes. The ones after it do not.`);
   // The last finished run, and the page's copy of each website when it
   // ended. When the list is read again (the page does on close), a website
   // whose outcome was unknown is settled by that read, and the report and

@@ -496,10 +496,11 @@ export function runTone(t: Tally): "done" | "partial" | "none" {
   return t.done === t.total && t.warnings === 0 ? "done" : "partial";
 }
 
-// The report's first line, also the page's notice after the dialog closes.
+// The report's first line; the page's notice after the dialog closes
+// (closed) has no list below it to point to.
 // A website whose outcome is unknown is counted by what a read found, and
 // never said to be "not suspended" while its state is not known.
-export function runSummary(job: Job, username: Whose, t: Tally): string {
+export function runSummary(job: Job, username: Whose, t: Tally, closed = false): string {
   const past = job === "suspend" ? "Suspended" : "Resumed";
   const low = past.toLowerCase();
   const state = stateWords(target(job));
@@ -515,10 +516,10 @@ export function runSummary(job: Job, username: Whose, t: Tally): string {
     : t.total === 1 ? `${start(one)} is ${state} now.` : `${start(all)} are ${state} now.`;
   else if (t.reached === 0) head = t.unchecked ? `${none} is known to be ${state} now.` : `${none} was ${low}.`;
   else head = read ? `${t.reached} of ${some} are ${state} now.` : `${past} ${t.done} of ${some}.`;
-  const notDone = t.notDone ? ` ${t.notDone === 1 ? "1 was" : `${t.notDone} were`} not ${low}; ${t.notDone === 1 ? "it is" : "each is"} listed below with why.` : "";
-  const unchecked = t.unchecked ? ` ${t.unchecked === 1 ? "1 could not be checked: open it to see its state; it is" : `${t.unchecked} could not be checked: open each to see its state; they are`} listed below.` : "";
+  const notDone = t.notDone ? ` ${t.notDone === 1 ? "1 was" : `${t.notDone} were`} not ${low}${closed ? "" : `; ${t.notDone === 1 ? "it is" : "each is"} listed below with why`}.` : "";
+  const unchecked = t.unchecked ? ` ${t.unchecked === 1 ? "1 could not be checked: open it to see its state" : `${t.unchecked} could not be checked: open each to see its state`}${closed ? "" : `; ${t.unchecked === 1 ? "it is" : "they are"} listed below`}.` : "";
   const untried = t.untried ? ` ${t.untried === 1 ? "1 was" : `${t.untried} were`} not tried because ${t.halted ?? "you pressed Stop"}.` : "";
-  const warned = t.warnings ? ` ${t.warnings === 1 ? "1 needs" : `${t.warnings} need`} a look: what is left to do is listed below.` : "";
+  const warned = t.warnings ? ` ${t.warnings === 1 ? "1 needs" : `${t.warnings} need`} a look${closed ? "" : ": what is left to do is listed below"}.` : "";
   return `${head}${notDone}${unchecked}${untried}${warned}`;
 }
 
@@ -535,7 +536,7 @@ export function reportTitle(job: Job, t: Tally): string {
 // The report's first line and mark, for the page's notice.
 export function outcomeOf(job: Job, username: Whose, end: RunEnd, total: number): { summary: string; tone: "done" | "partial" | "none" } {
   const t = tallyOf(end, total);
-  return { summary: runSummary(job, username, t), tone: runTone(t) };
+  return { summary: runSummary(job, username, t, true), tone: runTone(t) };
 }
 
 // The websites as the page shows them after a run: each changed one

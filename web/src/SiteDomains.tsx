@@ -24,6 +24,7 @@ import { aliasFact, certificateFact } from "@/lib/website-view";
 import { dayLabel } from "@/lib/websites-api";
 import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
+import { usePlanToolsOff } from "@/websites/plan-tools";
 import { useHostName } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { DnsZoneSection } from "@/websites/DnsZoneSection";
@@ -288,8 +289,12 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   // A login that may not change the switch does not see it.
   const canHttps = viewer.can("POST /api/v1/websites/sites/{account_id}/always-https");
   const canCheckDns = viewer.can("GET /api/v1/websites/sites/{account_id}/dns-check");
-  const canZone = viewer.can("GET /api/v1/websites/sites/{account_id}/dns");
-  const canFiles = siteTab("files").needs.every(viewer.can);
+  const toolsOff = usePlanToolsOff();
+  const canZone = viewer.can("GET /api/v1/websites/sites/{account_id}/dns") && !toolsOff.includes("dns");
+  const canFiles = siteTab("files").needs.every(viewer.can) && !toolsOff.includes("files");
+  // The plan may leave out more domains and redirects: what is there stays
+  // on the page and keeps working.
+  const mayChange = !toolsOff.includes("domains");
   const d = useSiteDomains(accountId);
   const [adding, setAdding] = useState<"domain" | "redirect">();
   const [removing, setRemoving] = useState<string>();
@@ -358,7 +363,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           <h2 id="domains-list-heading" ref={domainsHeading} tabIndex={-1} className="outline-none">Domains</h2>
           <span className={countClass(site.aliases.length >= maxAliases - 2)} data-testid="domains-count">{site.aliases.length + 1} of {maxAliases + 1}</span>
         </div>
-        {live && (site.aliases.length + 1 < maxAliases + 1
+        {live && mayChange && (site.aliases.length + 1 < maxAliases + 1
           ? <Button onClick={() => open("domain")} data-testid="open-add-domain"><Plus aria-hidden="true" />Add domain</Button>
           : <span className="text-sm text-muted-foreground" data-testid="domains-full">The most a website can have; remove one to add another</span>)}
       </div>
@@ -370,7 +375,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           </div>
           <span className="shrink-0" data-testid="domain-https" data-https={site.https.on ? "on" : "off"}><StatusLight fact={site.https.on ? { tone: "ok", text: "HTTPS" } : certificateFact(site.https, new Date(), certificatesNotSetUp(site))} /></span>
           {/* Keeps the states in one column with the rows that can be removed. */}
-          {live && site.aliases.length > 0 && <span className="w-8 shrink-0 pointer-coarse:w-11" aria-hidden="true" />}
+          {live && mayChange && site.aliases.length > 0 && <span className="w-8 shrink-0 pointer-coarse:w-11" aria-hidden="true" />}
         </li>
         {site.aliases.map((alias) => <li key={alias.name} className={`flex flex-col gap-2 ${rowPad}`} data-testid="domain-row" data-domain={alias.name} data-https={alias.https}>
           <div className="flex items-center gap-3">
@@ -379,7 +384,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
               <span className="text-xs text-muted-foreground">Alias</span>
             </div>
             <span className="shrink-0" data-testid="domain-https"><StatusLight fact={aliasFact(alias.https, site.https.temporary)} /></span>
-            {live && <Button type="button" variant="ghost" size="icon-sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setRemoving(alias.name); }} data-testid="remove-domain">
+            {live && mayChange && <Button type="button" variant="ghost" size="icon-sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setRemoving(alias.name); }} data-testid="remove-domain">
               <Trash2 aria-hidden="true" /><span className="sr-only">Remove {alias.name}</span>
             </Button>}
           </div>
@@ -392,6 +397,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       </ul>
       <div className={`flex flex-col gap-2 border-t border-border ${rowPad}`}>
         <PointDomain site={site} fine={!mainNeedsRecord} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />
+        {!mayChange && <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="domains-not-in-plan">This website’s plan does not include changing its domains and redirects. To add or remove one, ask {hostLabel(hostName)}.</div>}
         {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">A domain still has no certificate. Reload the page later to check again.</div>}
         {!adding && !removing && domainsSaid && <div className="wrap-anywhere"><Outcome text={domainsSaid} testId="domains-notice" /></div>}
       </div>
@@ -400,13 +406,13 @@ export function SiteDomains({ accountId }: { accountId: string }) {
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} canFiles={canFiles} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
       status={d.busy === undefined ? d.said("always-https") : ""} failure={d.failed("always-https")} onChange={(on) => void d.setHttps(on)} />}
 
-    <section id="redirects" className={`${panel} scroll-mt-20`} aria-labelledby="redirects-list-heading" data-testid="redirects-section">
+    {(mayChange || site.redirect_count > 0) && <section id="redirects" className={`${panel} scroll-mt-20`} aria-labelledby="redirects-list-heading" data-testid="redirects-section">
       <div className={headPad}>
         <div className="flex items-baseline gap-3">
           <h2 id="redirects-list-heading" ref={redirectsHeading} tabIndex={-1} className="outline-none">Redirects</h2>
           <span className={countClass(site.redirect_count >= maxRedirects - 10)} data-testid="redirects-count">{site.redirect_count} of {maxRedirects}</span>
         </div>
-        {live && (site.redirect_count < maxRedirects
+        {live && mayChange && (site.redirect_count < maxRedirects
           ? <Button variant="outline" onClick={() => open("redirect")} data-testid="open-add-redirect"><Plus aria-hidden="true" />Add redirect</Button>
           : <span className="text-sm text-muted-foreground" data-testid="redirects-full">The most a website can have; remove one to add another</span>)}
       </div>
@@ -423,13 +429,13 @@ export function SiteDomains({ accountId }: { accountId: string }) {
               </div>
               <span className="text-xs text-muted-foreground tabular-nums">{r.status === 301 ? "Permanent (301)" : "Temporary (302)"}</span>
             </div>
-            {live && <Button type="button" variant="ghost" size="icon-sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setRemovingRoute(r); }} data-testid="remove-redirect">
+            {live && mayChange && <Button type="button" variant="ghost" size="icon-sm" disabled={Boolean(d.busy)} onClick={() => { d.reset(); setRemovingRoute(r); }} data-testid="remove-redirect">
               <Trash2 aria-hidden="true" /><span className="sr-only">Remove the redirect from {r.from}</span>
             </Button>}
           </li>)}
         </ul>}
       {!adding && !removingRoute && redirectsSaid && <div className={`wrap-anywhere border-t border-border ${rowPad}`}><Outcome text={redirectsSaid} testId="redirects-notice" /></div>}
-    </section>
+    </section>}
 
     {/* A hosting account that needs a check has no zone to read; the alert
         above tells a customer so. */}

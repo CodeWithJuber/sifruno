@@ -20,7 +20,7 @@ test("the admin's sidebar has Home on top, then its jobs under three headings", 
   assert.deepEqual(sections.map((s) => [s.id, s.label, s.pages.map((p) => p.id)]), [
     ["top", "", ["home"]],
     ["hosting", "Websites and customers", ["websites", "customers"]],
-    ["server", "Server", ["backup-storage", "server"]],
+    ["server", "Server", ["backup-storage", "dns", "certificates", "server"]],
     ["panel", "This panel", ["security", "settings", "updates", "activity"]],
   ]);
   // Every main-menu page is in exactly one section, so none is lost.

@@ -13,6 +13,8 @@ import { checkedWhen, checkIntro, checkLabel, checkingLabel, checkNamesChanged, 
 import type { Address, CheckedName, PointTo, Words } from "@/lib/dns-help";
 import { formatDateTime } from "@/lib/format";
 import { BusyButton } from "@/websites/busy-button";
+import { usePlanToolsOff } from "@/websites/plan-tools";
+import { hostLabel } from "@/lib/your-host";
 import { problemFrom } from "@/websites/state";
 
 // How to point a domain at this server: the records to set, with this
@@ -116,6 +118,8 @@ function CheckedLine({ name, pointTo, admin, hostName, testId }: { name: Checked
 
 export function DnsHelp({ id, domain, names, address, admin, hostName, check, accountId }: { id: string; domain: string; names?: readonly string[]; address: Address; admin: boolean; hostName?: string; check?: { accountId: string }; accountId?: string }) {
   const view = dnsHelp({ domain, names, address, admin, hostName });
+  // A website whose plan leaves email out has no Email page for its customer.
+  const emailPage = !usePlanToolsOff().includes("email");
   // Offered only with an address to compare with.
   const offer = check !== undefined && address.state === "known";
   const dns = useDnsCheck(offer ? check.accountId : undefined, admin, hostName);
@@ -172,7 +176,7 @@ export function DnsHelp({ id, domain, names, address, admin, hostName, check, ac
     {!dns.check && <p className="text-muted-foreground" data-testid="dns-help-timing">{view.timing}</p>}
     <p className="text-foreground" data-testid="dns-help-email">{view.email.text}{" "}
       {/* The email page of the website this stands on, when there is one. */}
-      <Link {...(accountId ? { to: "/websites/sites/$accountId/email", params: { accountId } } : { to: "/email" })} hash={view.email.hash} className="font-medium text-primary underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-email-link">{view.email.link}</Link>
+      {emailPage ? <Link {...(accountId ? { to: "/websites/sites/$accountId/email", params: { accountId } } : { to: "/email" })} hash={view.email.hash} className="font-medium text-primary underline underline-offset-4 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="dns-help-email-link">{view.email.link}</Link> : `Ask ${hostLabel(hostName)} what to check first.`}
     </p>
   </div>;
 }

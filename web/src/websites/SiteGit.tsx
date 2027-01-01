@@ -28,6 +28,7 @@ import { useShell } from "@/shell/context";
 import { Outcome } from "../WebsitesPage";
 import { BusyButton } from "./busy-button";
 import { CopyFact } from "./CopyFact";
+import { usePlanToolsOff } from "./plan-tools";
 import type { Problem } from "./state";
 import { useAnnouncer, useChange, useHostName, useRead } from "./state";
 
@@ -70,7 +71,8 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
   useEffect(() => { if (hash === gitAnchor) setShown(true); }, [hash]);
   const more = Boolean(git?.connected) && (shown ?? Boolean(!git?.last || git.automatic.waiting || git.automatic.problem));
   const stopped = run && !run.placed ? run : undefined;
-  const leftOut = run?.placed ? deployLeftOut(run) : undefined;
+  const canFiles = !usePlanToolsOff().includes("files");
+  const leftOut = run?.placed ? deployLeftOut(run, canFiles) : undefined;
   // The question takes focus when it appears: it is what the deploy ended in.
   // Once it is answered with a deploy, focus goes back to the button above.
   const asked = useRef(false);

@@ -336,6 +336,33 @@ func TestAResellerMakesAWebsiteForItsCustomer(t *testing.T) {
 	}
 }
 
+// A plan without databases makes a PHP website without one; WordPress keeps
+// its own.
+func TestAResellersPlanWithoutDatabases(t *testing.T) {
+	r := newResellerRig(t, 5)
+	saved, err := r.plans.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(saved.Plans, func(p plans.Plan) bool { return p.ID == r.small })
+	small := saved.Plans[i]
+	if _, _, err := r.plans.Update(small.ID, small.Name, small.Limits, &[]string{plans.ToolDatabases}, saved.Revision); err != nil {
+		t.Fatal(err)
+	}
+	w := r.post(r.agency, makePHP, r.php("new.example", "database", "create", "database_password", "a long database password"))
+	if field, detail := refusal(t, w); w.Code != 422 || field != "database" || !strings.Contains(detail, "does not include databases") {
+		t.Fatalf("a database: %d at %q: %s", w.Code, field, w.Body)
+	}
+	if done := r.made(t, r.agency, r.php("new.example")); done.State != wizard.StateSucceeded {
+		t.Fatalf("without one: %+v", done)
+	}
+	job := startedJob(t, r.post(r.agency, makeWordPress, map[string]any{"domain": "blog.example", "title": "Blog", "admin_user": "blogadmin", "admin_email": "me@example.com", "admin_password": wizardPassword, "php_version": "8.3", "plan": r.small}))
+	r.runner.Wait()
+	if done := r.job(t, r.agency, job.ID); done.State != wizard.StateSucceeded {
+		t.Fatalf("WordPress: %+v", done)
+	}
+}
+
 // What a reseller may not ask, each with its words at its field. Nothing of
 // it starts, and no refusal names anybody else.
 func TestWhatAResellerMayNotAskOfTheWizard(t *testing.T) {

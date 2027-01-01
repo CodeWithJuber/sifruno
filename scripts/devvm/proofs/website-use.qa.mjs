@@ -4,7 +4,7 @@
 // about them to an admin and to the website's customer. It prints no key,
 // link, password, code or token.
 //   node website-use.qa.mjs <origin> <key-file> <out-dir> <make:DOMAIN> [chrome-executable] [https-origin] <guest>
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -317,8 +317,11 @@ try {
     await a.page.waitForFunction((e) => e.getAttribute("aria-disabled") !== "true", await again.elementHandle(), { timeout: 30_000 });
     check("still no answer: the page says so and offers it again", await problem.isVisible() && await again.isEnabled() && reads === 1, `${reads} reads`);
     reads = 0;
+    // The way into a slow VM can take as long as the page waits, so the server
+    // is told to go on first and the press comes while it is still silent.
+    const resumed = new Promise((done) => execFile(guest, ["broker", "resume"], done));
     await again.click();
-    await sleep(1000);
+    await resumed;
   } finally {
     inGuest("broker", "resume");
   }
@@ -334,15 +337,47 @@ try {
     const sum = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].join(" ");
     const { csrf_token } = await (await fetch("/api/v1/session")).json();
     performance.clearResourceTimings(); // the browser lists 250 at most, and this tab has been open a while
-    const up = await fetch(`${files}/upload?path=big.bin&overwrite=false`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf_token }, body: bytes });
+    const up = await fetch(`${files}/upload?path=public_html/big.bin&overwrite=false`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf_token }, body: bytes });
     await up.text();
-    const back = await fetch(`${files}/download?path=big.bin`);
+    const back = await fetch(`${files}/download?path=public_html/big.bin`);
     const same = await sum(await back.arrayBuffer()) === await sum(bytes);
     // A request is listed once its answer has been read whole.
     const over = performance.getEntriesByType("resource").filter((e) => /\/files\/(up|down)load/.test(e.name)).map((e) => e.nextHopProtocol);
     return { up: up.status, back: back.status, same, over: over.join(", ") };
   }, { files: `${read}/files`, size: 12 << 20 });
   check("the customer uploads 12 MiB over HTTP/2 and downloads the same bytes", file.up === 200 && file.back === 200 && file.same && file.over === "h2, h2", JSON.stringify(file));
+
+  step("9. Disk and traffic by day and by month");
+  // The website serves that file, and the panel asks for every website's use
+  // every 15 minutes. Both websites were made while it was recording, so all
+  // they sent is counted.
+  inGuest("hit", domain, "big.bin");
+  const total = (history) => (history?.days ?? []).reduce((n, day) => n + (day.traffic_bytes ?? 0), 0);
+  let mineByDay, theirsByDay;
+  for (const end = Date.now() + 20 * 60_000; Date.now() < end; await sleep(20_000)) {
+    mineByDay = (await get(c.page, `${read}/usage-history`)).value;
+    theirsByDay = (await admin.call("GET", `/api/v1/websites/sites/${other.account_id}/usage-history`)).value;
+    if (total(mineByDay) >= 12 * MiB && theirsByDay?.days?.length > 0) break;
+  }
+  const byDay = JSON.stringify(mineByDay), day = mineByDay?.days?.at(-1);
+  check("the customer's own record has the 12 MiB the website sent", total(mineByDay) >= 12 * MiB && total(mineByDay) < 20 * MiB, byDay);
+  check("the month has as much as its days, and none of them is partly counted", mineByDay.months.reduce((n, month) => n + month.traffic_bytes, 0) === total(mineByDay) && mineByDay.days.every((one) => !one.part && !one.includes_earlier), byDay);
+  check("the day's disk use has the file in it", day?.disk_bytes >= 12 * MiB && mineByDay.months.at(-1).highest_disk_bytes >= day.disk_bytes, byDay);
+  check("the other website sent next to nothing", total(theirsByDay) < MiB, JSON.stringify(theirsByDay));
+  const notMine = await get(c.page, `/api/v1/websites/sites/${other.account_id}/usage-history`);
+  const none = await get(c.page, `/api/v1/websites/sites/${"f".repeat(32)}/usage-history`);
+  check("another website's record is not found, as one that does not exist", notMine.status === 404 && none.status === 404 && notMine.value.detail === none.value.detail, `${notMine.status} ${none.status}`);
+  for (const [who, page] of [["customer", c.page], ["admin", a.page]]) {
+    await page.goto(`${base}/websites/sites/${site.account_id}#disk-traffic`);
+    // The page has been open since before that reading, and a move within it
+    // reads nothing again: Refresh does.
+    await page.getByRole("button", { name: "Refresh", exact: true }).first().click();
+    const record = page.getByTestId("usage-history");
+    await shows(page, record.getByTestId("usage-history-words-traffic-days"));
+    await record.getByTestId("usage-history-numbers-days").click();
+    check(`the ${who}'s page shows the sum and a row for each day`, / in all/.test(await record.getByTestId("usage-history-words-traffic-days").innerText()) && await record.getByTestId("usage-history-table-days").locator("tbody tr").count() === mineByDay.days.length, await record.innerText());
+    await shoot(page, `${who}-disk-traffic`, { part: record });
+  }
 
   check("no page reports a script error", errors.length === 0, errors.join(" | "));
 } catch (error) {

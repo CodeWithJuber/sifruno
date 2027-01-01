@@ -6,6 +6,7 @@
 #   panel-screens.guest.sh dig NAME TYPE       ask this server's PowerDNS
 #   panel-screens.guest.sh page DOMAIN [PATH]  the website's home page, or PATH, over http
 #   panel-screens.guest.sh limits USER         what systemd enforces for a website's account
+#   panel-screens.guest.sh php DOMAIN USER     the PHP version the website answers with
 #   panel-screens.guest.sh mail-host           the mail server's name, "" without one
 #   panel-screens.guest.sh webmail-host        webmail's name, "" without webmail
 #   panel-screens.guest.sh webmail-filled URL  the address its sign-in page has filled in
@@ -109,6 +110,12 @@ case "${1:-}" in
     ;;
   dig) dig +short +time=5 @127.0.0.1 "$2" "$3" ;;
   page) curl -s --max-time 20 -H "Host: $2" "http://127.0.0.1/${3:-}" ;;
+  php)
+    file="/home/$3/public_html/proof-php.php"
+    printf '%s\n' '<?php echo PHP_VERSION;' | runuser -u "$3" -- sh -c "cat > '$file'"
+    curl -s --max-time 60 -H "Host: $2" http://127.0.0.1/proof-php.php
+    rm -f -- "$file"
+    ;;
   limits)
     # reseller-websites, as the plans proof reads it.
     systemctl show -p TasksMax -p MemoryMax -p CPUQuotaPerSecUSec "user-$(id -u "$2").slice"
@@ -227,7 +234,7 @@ case "${1:-}" in
     stop_panel
     mkdir -m 0700 "$ASIDE"
     cd "$PANEL_STATE" || exit 1
-    for name in operator host-contact php-limits terminals alerts outmail ai-help ai-help-automatic servers plans activity packages.json; do
+    for name in operator host-contact customer-notice php-limits terminals alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
       tar -tf "$OLD/panel-state.tar" "$name" >/dev/null 2>&1 || continue
       [ ! -e "$name" ] || mv -- "$name" "$ASIDE/"
       runuser -u sifpanel -- tar -xpf - -C "$PANEL_STATE" "$name" < "$OLD/panel-state.tar"

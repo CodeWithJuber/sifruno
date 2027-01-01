@@ -203,10 +203,11 @@ export function deploySummary({ git, run }: GitDeployed): string {
   return lines.join(" ");
 }
 
-// What a deploy left out, or undefined.
-export function deployLeftOut(run: GitRun): string | undefined {
+// What a deploy left out, or undefined. canFiles: whether the reader has
+// SFTP and the file manager, which a customer's plan can leave out.
+export function deployLeftOut(run: GitRun, canFiles = true): string | undefined {
   const lines: string[] = [];
-  if (run.submodules > 0) lines.push(`${plural(run.submodules, "submodule (another repository inside this one) was", "submodules (other repositories inside this one) were")} left out. Copy those files in with SFTP or the file manager if the website needs them.`);
+  if (run.submodules > 0) lines.push(`${plural(run.submodules, "submodule (another repository inside this one) was", "submodules (other repositories inside this one) were")} left out. ${canFiles ? "Copy those files in with SFTP or the file manager if the website needs them." : "If the website needs them, keep those files in the repository itself."}`);
   if (run.lfs) lines.push("The repository keeps large files in Git LFS, which is not fetched: each of them arrived as a short text file that points to the real one. Upload the real files, or keep them in the repository itself.");
   return lines.length > 0 ? lines.join(" ") : undefined;
 }

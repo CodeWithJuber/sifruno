@@ -105,6 +105,14 @@ test("the view is read and saved safely, and starts Simple when storage fails", 
   assert.equal(page.saveViewMode("simple", throwing), false);
 });
 
+test("a failed backup leads to Backups only where the reader has that page", () => {
+  const failed = { data: backups({ snapshots: [], last_backup: { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", message: "It stopped." } }), failed: false };
+  const backup = (...who) => line(page.healthChecklist(site(), ok, failed, now, ...who), "backups");
+  assert.equal(backup(false).fix, "backups");
+  assert.deepEqual([backup(true).fix, backup(true).host], ["backups", "run a backup now"]);
+  assert.deepEqual([backup(true, true, false).fix, backup(true, true, false).host], [undefined, "run a backup now"]);
+});
+
 test("a healthy site passes every line, in a fixed order", () => {
   const lines = page.healthChecklist(site(), { data: usage(2 * gib, 10 * gib), failed: false },
     { data: backups({ last_backup: job("backup", "succeeded", "2026-11-24T02:31:00Z") }), failed: false }, now);
@@ -494,6 +502,28 @@ test("disk: no limit is fine, it warns from 80%, and full is a problem with a wa
 // may do (PHP, the folder, suspend, delete), so no line sends a customer there.
 const customerLines = (change, usageRead = ok, backupsRead = ok) => page.healthChecklist(site(change), usageRead, backupsRead, now, true);
 const adminWords = /Settings|Hosting accounts|installer|install\.sh|journalctl|whoever|restic|broker|account service|panel helper/i;
+
+test("a plan counts for a customer's view only", () => {
+  const site = { plan: { name: "Starter", tools_off: ["git"] } };
+  assert.deepEqual(page.toolsOffFor(site, true), ["git"]);
+  assert.deepEqual(page.toolsOffFor(site, false), []);
+  assert.deepEqual(page.toolsOffFor({ plan: { name: "Starter" } }, true), []);
+  assert.deepEqual(page.toolsOffFor(undefined, true), []);
+  assert.equal(page.tabLeftOut("overview", ["files", "git", "email"]), false);
+  assert.equal(page.tabLeftOut("files", ["files"]), false);
+  assert.equal(page.tabLeftOut("files", ["git", "files"]), true);
+});
+
+test("disk: a customer without Files is not sent there; its host can still raise the limit", () => {
+  const usage = { data: { disk_used_bytes: 8 * 1024 ** 3, disk_limit_bytes: 10 * 1024 ** 3 }, failed: false };
+  const line = (...rest) => page.healthChecklist(site(), usage, { failed: false }, now, ...rest).find((l) => l.id === "disk");
+  assert.equal(line(true, true).fix, "files");
+  const without = line(true, false);
+  assert.equal(without.fix, undefined);
+  assert.equal(without.host, "raise the disk limit");
+  assert.ok(!without.detail.includes("Files"), without.detail);
+  assert.ok(line(false, false).detail.includes("in Files"), "an admin always has Files");
+});
 
 test("the admin's checklist is the default: leaving the role out is the same as false", () => {
   for (const change of [{}, { state: "suspended" }, { state: "recovery_required" }, { site_folder_changed: true }, { php_version: "8.1" }]) {

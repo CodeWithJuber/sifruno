@@ -39,6 +39,7 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { checkPastedKey, limitReached, looksPrivate, rsaKeyBits, typeName } from "@/lib/ssh-keys";
 import type { PublicKey } from "@/lib/ssh-keys";
 import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
+import { toolsOffFor } from "@/lib/site-page";
 import { useShell } from "@/shell/context";
 import { useHostName, useProblemFrom } from "@/websites/state";
 import type { Problem } from "@/websites/state";
@@ -46,6 +47,7 @@ import { keyName, useSiteSftp } from "@/websites/use-site-sftp";
 import { CopyFact } from "@/websites/CopyFact";
 import { SftpGuide } from "@/websites/SftpGuide";
 import { gitAnchor, SiteGit } from "@/websites/SiteGit";
+import { usePlanToolsOff } from "@/websites/plan-tools";
 import { SettingRow, SettingRows } from "@/components/setting-row";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ActionMenu, BusyButton, Outcome } from "./WebsitesPage";
@@ -177,6 +179,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   // Each action is offered only when the viewer may call its route. Rename
   // and Move are one route; a viewer who may not call it is offered neither.
   const rights = useMemo(() => fileRights(viewer.can), [viewer.can]);
+  const mayGit = !usePlanToolsOff().includes("git");
   const mayExtract = viewer.can(extractRoute);
   const limits = rightsNote(rights, hostName);
   // An extract can take minutes; its dialog stays open until it answers.
@@ -526,10 +529,10 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
       </div>}
     </section>
 
-    {/* The two other ways to get files in: a row each until asked for. */}
+    {/* The other ways to get files in: a row each until asked for. */}
     <SettingRows label="Other ways to add files">
       <SftpAccess site={site} />
-      <SiteGit site={site} onDeployed={reload} />
+      {mayGit && <SiteGit site={site} onDeployed={reload} />}
     </SettingRows>
 
     <Dialog open={dialogOpen} onOpenChange={(next) => { if (!next && !running && !extracting && !compressing && !copying) { if (dialog?.kind === "run") focusAfterRun.current = true; setDialogOpen(false); } }}>
@@ -1660,7 +1663,10 @@ export function FilesSitePicker() {
       (error: unknown) => { if (!controller.signal.aborted) { setProblem(problemFrom(error, "Your websites could not be loaded.")); settle(); } });
     return () => controller.abort();
   }, [attempt, problemFrom, settle]);
-  const usable = (sites ?? []).filter((site) => site.state !== "partly_deleted");
+  const live = (sites ?? []).filter((site) => site.state !== "partly_deleted");
+  // Those whose plan has files; with none, each page says so itself.
+  const withFiles = live.filter((site) => !toolsOffFor(site, viewer.restricted).includes("files"));
+  const usable = withFiles.length > 0 ? withFiles : live;
   const only = usable.length === 1 ? usable[0].account_id : "";
   const navigate = useNavigate();
   // Replaced, not added, so Back does not land here and jump forward again.

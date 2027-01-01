@@ -394,6 +394,8 @@ test("the order: as the server gave them, by name, by disk use, or by how close 
   assert.equal(order("newest"), "mbzac");
   assert.equal(order("name"), "abcmz");
   assert.equal(order("disk"), "abcmz");
+  const visited = [["a", 5], ["b"], ["c", 900], ["d", 0]].map(([domain, traffic_bytes]) => ({ domain, ...(traffic_bytes === undefined ? {} : { usage: { disk_used_bytes: 1, disk_limit_bytes: 2, traffic_bytes } }) }));
+  assert.equal(view.sortWebsites(visited, "traffic").map((site) => site.domain).join(""), "cadb");
   // No limit to be close to, or no reading: last, in the order they came.
   assert.equal(order("full"), "cmbza");
   assert.equal(list.map((site) => site.domain[0]).join(""), "mbzac");
@@ -432,6 +434,12 @@ test("search narrows by name and other domains, whatever the case, and keeps the
   assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "bakery shop" })), []);
   assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "nothing-like-this" })), []);
   assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "example", status: "suspended" }))), ["shop.example.com"]);
+});
+
+test("a search finds a website by its hosting account's name", () => {
+  const named = listedSites.map((site, i) => ({ ...site, username: `acct${i}` }));
+  assert.deepEqual(domains(view.filterWebsites(named, filter({ query: "ACCT1" }))), [named[1].domain]);
+  assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "acct1" })), []);
 });
 
 test("a search finds a website by the admin's note of it", () => {

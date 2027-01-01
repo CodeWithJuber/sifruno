@@ -1,7 +1,9 @@
 // Package servers shows an admin its other Sifruno servers. Each one answers a
 // short reading (Look) to a Look only API token made there; this panel keeps
-// the address and the token and asks while the Servers page is open. Nothing
-// here changes anything on another server: the one request is a GET.
+// the address and the token and asks while the Servers page is open. That
+// token changes nothing. An admin may save a second one for a server, with
+// Websites only access there (tokens.go): with it this panel suspends, resumes
+// and makes websites on that server, by the few fixed requests in manage.go.
 package servers
 
 // Look is what a server answers at GET /api/v1/look. It leaves the server with

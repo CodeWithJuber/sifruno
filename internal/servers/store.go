@@ -184,7 +184,8 @@ type file struct {
 	Saved
 }
 
-// Store keeps the list in one file. One Store per folder.
+// Store keeps the list in one file, and the second tokens (tokens.go) in
+// another. One Store per folder.
 type Store struct {
 	dir string
 	mu  sync.Mutex
@@ -199,9 +200,17 @@ func Open(dir string) (*Store, error) {
 	}
 	s := &Store{dir: dir}
 	// What a stop in the middle of a write left behind: it holds tokens.
-	left, _ := filepath.Glob(s.Path() + ".tmp-*")
-	for _, path := range left {
-		_ = os.Remove(path)
+	for _, name := range []string{fileName, manageFileName} {
+		left, _ := filepath.Glob(filepath.Join(dir, name) + ".tmp-*")
+		for _, path := range left {
+			_ = os.Remove(path)
+		}
+	}
+	// A release from before the second tokens may have removed a server, or
+	// given it another address, and left its token. A file that cannot be read
+	// stays for the admin.
+	if saved, err := s.read(); err == nil {
+		_ = s.keepManage(saved.Servers)
 	}
 	return s, nil
 }
@@ -262,9 +271,20 @@ func (s *Store) update(expected uint64, change func([]Server) ([]Server, error))
 	if saved.Revision != expected {
 		return Saved{}, ErrStale
 	}
+	before := slices.Clone(saved.Servers)
 	list, err := change(saved.Servers)
 	if err != nil {
 		return Saved{}, err
+	}
+	// The second token of a server that is removed, or moves to another
+	// address, goes first: a stop in between leaves no token behind.
+	stays := func(v Server) bool {
+		return slices.ContainsFunc(list, func(n Server) bool { return n.ID == v.ID && n.Address == v.Address })
+	}
+	if slices.ContainsFunc(before, func(v Server) bool { return !stays(v) }) {
+		if err := s.keepManage(list); err != nil {
+			return Saved{}, err
+		}
 	}
 	next := Saved{Revision: saved.Revision + 1, Servers: list}
 	return next, s.write(next)
@@ -275,7 +295,12 @@ func (s *Store) write(saved Saved) error {
 	if err != nil || len(body) > maxFileBytes {
 		return errors.New("servers: the list could not be encoded")
 	}
-	tmp, err := os.CreateTemp(s.dir, fileName+".tmp-*")
+	return s.replace(fileName, body)
+}
+
+// replace writes a file of the folder in one step.
+func (s *Store) replace(name string, body []byte) error {
+	tmp, err := os.CreateTemp(s.dir, name+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -284,7 +309,7 @@ func (s *Store) write(saved Saved) error {
 	if err = errors.Join(err, tmp.Close()); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), s.Path())
+	return os.Rename(tmp.Name(), filepath.Join(s.dir, name))
 }
 
 // Add saves a new server.

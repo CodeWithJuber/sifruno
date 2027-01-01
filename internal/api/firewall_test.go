@@ -41,6 +41,9 @@ func (b *firewallBroker) SetFirewall(_ context.Context, in hostaccounts.Firewall
 		return hostaccounts.Firewall{}, hostaccounts.ErrConflict
 	}
 	b.server.Enabled, b.server.Mode = *in.Enabled, in.Mode
+	if in.CustomersMayChange != nil {
+		b.server.CustomersMayChange = *in.CustomersMayChange
+	}
 	b.server.Revision++
 	return b.server, nil
 }
@@ -82,7 +85,7 @@ func firewallFixture(t *testing.T) (siteFixture, *firewallBroker, Website) {
 	t.Helper()
 	f, runner, broker, _, site := actionsFixture(t)
 	b := &firewallBroker{sitesBroker: broker, sites: map[string]hostaccounts.SiteFirewall{},
-		server: hostaccounts.Firewall{Offered: true, Ready: true, Mode: "detect", RuleSet: hostaccounts.FirewallRuleSet, Revision: 1}}
+		server: hostaccounts.Firewall{Offered: true, Ready: true, Mode: "detect", RuleSet: hostaccounts.FirewallRuleSet, CustomersMayChange: true, Revision: 1}}
 	f.handler = New(Options{Operator: f.manager, Accounts: b, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	return f, b, site
 }
@@ -225,5 +228,48 @@ func TestFirewallForACustomer(t *testing.T) {
 	}
 	if len(b.asked) != 0 || len(b.siteIn) != 1 || len(b.eventOf) != 1 {
 		t.Fatalf("the Panel helper was asked %+v %+v %v", b.asked, b.siteIn, b.eventOf)
+	}
+}
+
+// The admin's setting "Customers may change the firewall on their
+// websites": off, a customer reads the setting and the events but changes
+// nothing, with a plain 403; the admin still changes it.
+func TestFirewallCustomersLocked(t *testing.T) {
+	f, b, site := firewallFixture(t)
+	admin, adminCSRF := websiteSignIn(t, f)
+	cookie, csrf := customerSession(t, f, admin, adminCSRF, "anna", loopback(f), site.AccountID)
+	if got := decodeAs[SiteFirewallReport](t, websiteRequest(f.handler, "GET", sitePath(site, "firewall"), nil, cookie, "")); !got.CanChange {
+		t.Fatalf("customers may change it by default: %+v", got)
+	}
+	server := decodeAs[FirewallReport](t, websiteRequest(f.handler, "POST", firewallPath, map[string]any{"enabled": false, "mode": "detect", "customers_may_change": false, "expected_revision": 1}, admin, adminCSRF))
+	if server.CustomersMayChange || b.asked[0].CustomersMayChange == nil || *b.asked[0].CustomersMayChange {
+		t.Fatalf("locked: %+v %+v", server, b.asked)
+	}
+	if got := decodeAs[SiteFirewallReport](t, websiteRequest(f.handler, "GET", sitePath(site, "firewall"), nil, cookie, "")); got.CanChange {
+		t.Fatalf("the customer's report: %+v", got)
+	}
+	w := websiteRequest(f.handler, "POST", sitePath(site, "firewall"), map[string]any{"off": true, "rules_off": []int{}, "expected_revision": 1}, cookie, csrf)
+	if w.Code != 403 || !strings.Contains(w.Body.String(), "Only an admin of this server can change the firewall on a website now, so nothing was changed.") || len(b.siteIn) != 0 {
+		t.Fatalf("a customer's change: %d %s %+v", w.Code, w.Body, b.siteIn)
+	}
+	if w := websiteRequest(f.handler, "GET", sitePath(site, "firewall/events"), nil, cookie, ""); w.Code != 200 {
+		t.Fatalf("the customer's events: %d %s", w.Code, w.Body)
+	}
+	// The admin: always.
+	if got := decodeAs[SiteFirewallReport](t, websiteRequest(f.handler, "GET", sitePath(site, "firewall"), nil, admin, "")); !got.CanChange {
+		t.Fatalf("the admin's report: %+v", got)
+	}
+	if got := decodeAs[SiteFirewallReport](t, websiteRequest(f.handler, "POST", sitePath(site, "firewall"), map[string]any{"off": true, "rules_off": []int{}, "expected_revision": 1}, admin, adminCSRF)); !got.Off || len(b.siteIn) != 1 {
+		t.Fatalf("the admin's change: %+v", got)
+	}
+	// Left out, the setting stays as it is; turned on again, the customer
+	// may change it.
+	decodeAs[FirewallReport](t, websiteRequest(f.handler, "POST", firewallPath, map[string]any{"enabled": false, "mode": "block", "expected_revision": 2}, admin, adminCSRF))
+	if b.asked[1].CustomersMayChange != nil || b.server.CustomersMayChange {
+		t.Fatalf("left out: %+v", b.asked[1])
+	}
+	decodeAs[FirewallReport](t, websiteRequest(f.handler, "POST", firewallPath, map[string]any{"enabled": false, "mode": "block", "customers_may_change": true, "expected_revision": 3}, admin, adminCSRF))
+	if got := decodeAs[SiteFirewallReport](t, websiteRequest(f.handler, "POST", sitePath(site, "firewall"), map[string]any{"off": false, "rules_off": []int{}, "expected_revision": 2}, cookie, csrf)); got.Off || !got.CanChange {
+		t.Fatalf("unlocked: %+v", got)
 	}
 }

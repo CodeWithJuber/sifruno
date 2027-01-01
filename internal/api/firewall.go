@@ -36,25 +36,29 @@ const (
 	firewallStale     = "The firewall setting changed after the page loaded it, so nothing changed. Reload the page, check the setting, then try again."
 	firewallRulesForm = "Rule IDs are numbers from the rule set's attack and response rules (911000 to 944999 and 950000 to 956999), each once, at most 50. Nothing was changed."
 	firewallModeForm  = "Choose detect (only log what the firewall matches) or block (refuse it). Nothing was changed."
+	firewallLocked    = "Only an admin of this server can change the firewall on a website now, so nothing was changed. Ask your host to make the change for you."
 	firewallReason    = "Changed on the panel's Security page"
 	siteFirewallWhy   = "Changed on the website's Security section"
 )
 
 // FirewallReport is the server's setting.
 type FirewallReport struct {
-	Offered  bool   `json:"offered" doc:"The server was set up with the firewall (the installer's --waf). Without it nothing here can change."`
-	Ready    bool   `json:"ready" doc:"The firewall's module and rule set are on the server."`
-	Enabled  bool   `json:"enabled" doc:"On for the server. Off until an admin turns it on."`
-	Mode     string `json:"mode" enum:"detect,block" doc:"detect: requests the rules match are logged and let through. block: they are refused with 403 and logged."`
-	RuleSet  string `json:"rule_set" doc:"The rule set, at paranoia level 1."`
-	Revision uint64 `json:"revision" doc:"Send it back as expected_revision with a change."`
+	Offered            bool   `json:"offered" doc:"The server was set up with the firewall (the installer's --waf). Without it nothing here can change."`
+	Ready              bool   `json:"ready" doc:"The firewall's module and rule set are on the server."`
+	Enabled            bool   `json:"enabled" doc:"On for the server. Off until an admin turns it on."`
+	Mode               string `json:"mode" enum:"detect,block" doc:"detect: requests the rules match are logged and let through. block: they are refused with 403 and logged."`
+	RuleSet            string `json:"rule_set" doc:"The rule set, at paranoia level 1."`
+	CustomersMayChange bool   `json:"customers_may_change" doc:"Customers and resellers may change the firewall on their own websites. On until an admin turns it off; while it is off their changes are refused (403) and an admin still can."`
+	Revision           uint64 `json:"revision" doc:"Send it back as expected_revision with a change."`
 }
 
-// FirewallChangeBody turns the firewall on or off, or changes its mode.
+// FirewallChangeBody turns the firewall on or off, or changes its mode or
+// the customers' setting.
 type FirewallChangeBody struct {
-	Enabled          bool   `json:"enabled"`
-	Mode             string `json:"mode" enum:"detect,block"`
-	ExpectedRevision uint64 `json:"expected_revision"`
+	Enabled            bool   `json:"enabled"`
+	Mode               string `json:"mode" enum:"detect,block"`
+	CustomersMayChange *bool  `json:"customers_may_change,omitempty" doc:"Left out: unchanged."`
+	ExpectedRevision   uint64 `json:"expected_revision"`
 }
 
 // SiteFirewallReport is one website's setting, with the server's.
@@ -63,6 +67,7 @@ type SiteFirewallReport struct {
 	ServerEnabled bool   `json:"server_enabled" doc:"The firewall is on for the server. While it is off, this website's setting is kept for when it is on."`
 	ServerMode    string `json:"server_mode" enum:"detect,block"`
 	ServerReady   bool   `json:"server_ready" doc:"The firewall's module and rule set are on the server. While the firewall is on and they are not, it checks no request."`
+	CanChange     bool   `json:"can_change" doc:"The session asking may change this setting: an admin always, a customer's or reseller's session while the admin lets customers change the firewall (customers_may_change on the server's setting)."`
 	Off           bool   `json:"off" doc:"The firewall is off for this website."`
 	RulesOff      []int  `json:"rules_off" doc:"Rules of the rule set left out for this website, by ID."`
 	WordPress     bool   `json:"wordpress" doc:"The rule set's WordPress exclusions are on for this website, so WordPress's own admin and editor are not refused. On by default for a WordPress website."`
@@ -146,7 +151,7 @@ func firewallError(err error) error {
 }
 
 func firewallReport(f hostaccounts.Firewall) FirewallReport {
-	return FirewallReport{Offered: f.Offered, Ready: f.Ready, Enabled: f.Enabled, Mode: f.Mode, RuleSet: f.RuleSet, Revision: f.Revision}
+	return FirewallReport{Offered: f.Offered, Ready: f.Ready, Enabled: f.Enabled, Mode: f.Mode, RuleSet: f.RuleSet, CustomersMayChange: f.CustomersMayChange, Revision: f.Revision}
 }
 
 // firewallHosts names the website each host name is for: its domains, with
@@ -234,7 +239,7 @@ func registerFirewall(a huma.API, o Options) {
 			changeCtx, cancel := context.WithTimeout(ctx, websiteChangeLimit)
 			defer cancel()
 			on := in.Body.Enabled
-			f, err := service.SetFirewall(changeCtx, hostaccounts.FirewallInput{Enabled: &on, Mode: in.Body.Mode, WordPressSites: wordpress, ExpectedRevision: in.Body.ExpectedRevision, Reason: firewallReason}, siteActor(ctx))
+			f, err := service.SetFirewall(changeCtx, hostaccounts.FirewallInput{Enabled: &on, Mode: in.Body.Mode, CustomersMayChange: in.Body.CustomersMayChange, WordPressSites: wordpress, ExpectedRevision: in.Body.ExpectedRevision, Reason: firewallReason}, siteActor(ctx))
 			if err != nil {
 				return nil, firewallError(err)
 			}
@@ -272,12 +277,20 @@ func registerFirewall(a huma.API, o Options) {
 		}
 		return service, site, nil
 	}
+	// customerLocked: the session is a customer's or reseller's (or an
+	// admin's viewing the panel as one), and the admin has turned off
+	// customers' changes to the firewall. An admin's own session is never
+	// locked.
+	customerLocked := func(ctx context.Context, server hostaccounts.Firewall) bool {
+		p, admitted := requestPrincipal(ctx)
+		return (!admitted || p.Restricted()) && !server.CustomersMayChange
+	}
 	siteReport := func(ctx context.Context, service hostaccounts.FirewallService, f hostaccounts.SiteFirewall) (*siteFirewallOutput, error) {
 		server, err := service.Firewall(ctx)
 		if err != nil {
 			return nil, firewallError(err)
 		}
-		return &siteFirewallOutput{Body: SiteFirewallReport{Offered: server.Offered, ServerEnabled: server.Enabled, ServerMode: server.Mode, ServerReady: server.Ready, Off: f.Off, RulesOff: slices.Clone(f.RulesOff), WordPress: f.WordPress, Revision: f.Revision}}, nil
+		return &siteFirewallOutput{Body: SiteFirewallReport{Offered: server.Offered, ServerEnabled: server.Enabled, ServerMode: server.Mode, ServerReady: server.Ready, CanChange: !customerLocked(ctx, server), Off: f.Off, RulesOff: slices.Clone(f.RulesOff), WordPress: f.WordPress, Revision: f.Revision}}, nil
 	}
 	huma.Register(a, huma.Operation{OperationID: "get-website-firewall", Method: http.MethodGet, Path: siteFirewallRoute, SkipValidateParams: true,
 		Summary: "The web application firewall's setting for one website"},
@@ -293,11 +306,18 @@ func registerFirewall(a huma.API, o Options) {
 			return siteReport(ctx, service, f)
 		})
 	huma.Register(a, huma.Operation{OperationID: "set-website-firewall", Method: http.MethodPost, Path: siteFirewallRoute, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
-		Summary: "Turn the web application firewall off or on for one website, or leave rules out"},
+		Summary: "Turn the web application firewall off or on for one website, or leave rules out", Description: "A customer's or reseller's session only while the server's setting has customers_may_change (403 otherwise); an admin always."},
 		func(ctx context.Context, in *siteFirewallChangeInput) (*siteFirewallOutput, error) {
 			service, site, err := target(ctx, in.AccountID)
 			if err != nil {
 				return nil, err
+			}
+			server, err := service.Firewall(ctx)
+			if err != nil {
+				return nil, firewallError(err)
+			}
+			if customerLocked(ctx, server) {
+				return nil, huma.Error403Forbidden(firewallLocked)
 			}
 			b := in.Body
 			rules := slices.Clone(b.RulesOff)

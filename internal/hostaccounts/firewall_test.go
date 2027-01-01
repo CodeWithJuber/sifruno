@@ -231,6 +231,46 @@ func TestFirewallServerSetting(t *testing.T) {
 	}
 }
 
+func TestFirewallCustomersSetting(t *testing.T) {
+	s, f, fw := firewallStore(t)
+	ctx := context.Background()
+	on, off, no, yes := true, false, false, true
+	if got, _ := s.getFirewall(ctx); !got.CustomersMayChange {
+		t.Fatalf("customers may not change it by default: %+v", got)
+	}
+	if _, err := s.setFirewall(ctx, FirewallInput{Enabled: &on, Mode: "block", ExpectedRevision: 1, Reason: "x"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	// The customers' setting alone renders nothing: a render here would
+	// be refused.
+	f.failure = "sites-reject"
+	got, err := s.setFirewall(ctx, FirewallInput{Enabled: &on, Mode: "block", CustomersMayChange: &no, ExpectedRevision: 2, Reason: "x"}, "test operator")
+	f.failure = ""
+	if err != nil || got.CustomersMayChange || got.Revision != 3 || !got.Enabled || fw.waf == nil {
+		t.Fatalf("locked: %+v %v", got, err)
+	}
+	// Left out: as it was. Kept across a new start.
+	if got, err = s.setFirewall(ctx, FirewallInput{Enabled: &on, Mode: "detect", ExpectedRevision: 3, Reason: "x"}, "test operator"); err != nil || got.CustomersMayChange || got.Mode != "detect" {
+		t.Fatalf("mode: %+v %v", got, err)
+	}
+	s.fwServer = firewallState{}
+	if err := s.readFirewall(); err != nil || !s.fwServer.CustomersLocked {
+		t.Fatalf("kept %+v %v", s.fwServer, err)
+	}
+	// On, with its files gone: the customers' setting and turning it off
+	// still change; the mode, which needs the files, does not.
+	fw.missing = true
+	if got, err = s.setFirewall(ctx, FirewallInput{Enabled: &on, Mode: "detect", CustomersMayChange: &yes, ExpectedRevision: 4, Reason: "x"}, "test operator"); err != nil || !got.CustomersMayChange || got.Ready {
+		t.Fatalf("unlocked while not ready: %+v %v", got, err)
+	}
+	if _, err := s.setFirewall(ctx, FirewallInput{Enabled: &on, Mode: "block", ExpectedRevision: 5, Reason: "x"}, "test operator"); !errors.Is(err, ErrFirewallMissing) {
+		t.Fatalf("mode while not ready: %v", err)
+	}
+	if got, err = s.setFirewall(ctx, FirewallInput{Enabled: &off, Mode: "detect", ExpectedRevision: 5, Reason: "x"}, "test operator"); err != nil || got.Enabled {
+		t.Fatalf("off while not ready: %+v %v", got, err)
+	}
+}
+
 func TestFirewallWebsiteSetting(t *testing.T) {
 	s, f, _ := firewallStore(t)
 	ctx := context.Background()
@@ -328,8 +368,11 @@ func TestFirewallHTTP(t *testing.T) {
 		handler(s).ServeHTTP(w, req)
 		return w.Code, w.Body.String()
 	}
-	if code, out := call("GET", "/v1/firewall", ""); code != 200 || !strings.Contains(out, `"offered":true`) {
+	if code, out := call("GET", "/v1/firewall", ""); code != 200 || !strings.Contains(out, `"offered":true`) || !strings.Contains(out, `"customers_may_change":true`) {
 		t.Fatalf("%d %s", code, out)
+	}
+	if code, out := call("POST", "/v1/firewall", `{"input":{"enabled":false,"mode":"detect","customers_may_change":false,"wordpress_sites":[],"expected_revision":1,"reason":"x"},"actor":"test operator"}`); code != 200 || !strings.Contains(out, `"customers_may_change":false`) || !strings.Contains(out, `"revision":2`) {
+		t.Fatalf("the customers' setting: %d %s", code, out)
 	}
 	if code, out := call("GET", "/v1/firewall/events", ""); code != 200 || strings.Count(out, `"host"`) != 36 {
 		t.Fatalf("%d %s", code, out)

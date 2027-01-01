@@ -12,7 +12,8 @@ import (
 // The broker's routes for the web application firewall (firewall.go):
 //
 //	GET  /v1/firewall                        the server's setting
-//	POST /v1/firewall                        enabled, mode, wordpress_sites, expected_revision, reason
+//	POST /v1/firewall                        enabled, mode, customers_may_change (may be left out),
+//	                                         wordpress_sites, expected_revision, reason
 //	GET  /v1/firewall/events                 the requests it last matched, every website's
 //	GET  /v1/accounts/{id}/firewall          one website's setting
 //	POST /v1/accounts/{id}/firewall          off, rules_off, wordpress, expected_revision, reason
@@ -51,7 +52,7 @@ func serveFirewall(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 			Input FirewallInput `json:"input"`
 			Actor string        `json:"actor"`
 		}
-		if decodeBodyWithin(w, r, &in, []string{"enabled", "mode", "wordpress_sites", "expected_revision", "reason"}, maxFirewallRequestBytes) != nil {
+		if decodeBodyWithin(w, r, &in, []string{"enabled", "mode", "customers_may_change", "wordpress_sites", "expected_revision", "reason"}, maxFirewallRequestBytes) != nil {
 			writeError(w, ErrInvalid)
 			return
 		}

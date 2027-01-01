@@ -35,9 +35,12 @@ func firewallSiteKey(id string) []byte { return []byte("site/" + id) }
 // firewallState is the server's setting as the broker keeps it. Revision 0
 // is a server that never changed it: off, in Detect only, revision 1.
 type firewallState struct {
-	Enabled  bool   `json:"enabled"`
-	Mode     string `json:"mode"`
-	Revision uint64 `json:"revision"`
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
+	// CustomersLocked: customers may not change the firewall on their
+	// websites. False, the zero value, is the default: they may.
+	CustomersLocked bool   `json:"customers_locked,omitempty"`
+	Revision        uint64 `json:"revision"`
 }
 
 func (f firewallState) settled() firewallState {
@@ -258,7 +261,7 @@ func (s *store) changeFirewall(ctx context.Context, items []record, subject stri
 // firewallNow is the server's setting as an answer. s.mu is held.
 func (s *store) firewallNow() Firewall {
 	f := s.fwServer.settled()
-	out := Firewall{Offered: s.firewall != nil, Enabled: f.Enabled, Mode: f.Mode, RuleSet: FirewallRuleSet, Revision: f.Revision}
+	out := Firewall{Offered: s.firewall != nil, Enabled: f.Enabled, Mode: f.Mode, RuleSet: FirewallRuleSet, CustomersMayChange: !f.CustomersLocked, Revision: f.Revision}
 	if s.firewall != nil {
 		out.Ready = s.firewall.FirewallReady() == nil
 	}
@@ -278,7 +281,9 @@ func (s *store) getFirewall(ctx context.Context) (Firewall, error) {
 }
 
 // setFirewall turns the firewall on or off for the server, or changes its
-// mode, and marks the websites the panel names as WordPress.
+// mode or whether customers may change it on their websites, and marks the
+// websites the panel names as WordPress. Only the last setting changed
+// needs no new web config: it is saved alone.
 func (s *store) setFirewall(ctx context.Context, in FirewallInput, actor string) (Firewall, error) {
 	if snapshotReentry(ctx, s) {
 		return Firewall{}, ErrConflict
@@ -295,7 +300,9 @@ func (s *store) setFirewall(ctx context.Context, in FirewallInput, actor string)
 	if in.ExpectedRevision != now.Revision || now.Revision == ^uint64(0) {
 		return Firewall{}, ErrConflict
 	}
-	if *in.Enabled && s.firewall.FirewallReady() != nil {
+	// Turning it on, or changing the mode it checks in, needs its files;
+	// turning it off, or the customers' setting, does not.
+	if *in.Enabled && (!now.Enabled || in.Mode != now.Mode) && s.firewall.FirewallReady() != nil {
 		return Firewall{}, ErrFirewallMissing
 	}
 	items, err := s.mutationReady(ctx)
@@ -320,15 +327,26 @@ func (s *store) setFirewall(ctx context.Context, in FirewallInput, actor string)
 		f.Revision++
 		sites[id] = f
 	}
-	next := firewallState{Enabled: *in.Enabled, Mode: in.Mode, Revision: now.Revision}
-	if next.Enabled == now.Enabled && next.Mode == now.Mode && len(sites) == 0 {
+	next := firewallState{Enabled: *in.Enabled, Mode: in.Mode, CustomersLocked: now.CustomersLocked, Revision: now.Revision}
+	if in.CustomersMayChange != nil {
+		next.CustomersLocked = !*in.CustomersMayChange
+	}
+	if next == now && len(sites) == 0 {
 		return s.firewallNow(), nil
 	}
 	next.Revision++
-	if err := s.changeFirewall(ctx, items, "", next, sites); err != nil {
+	if next.Enabled == now.Enabled && next.Mode == now.Mode && len(sites) == 0 && !s.fwApplying {
+		// The customers' setting alone: nothing for the web server. (With
+		// an earlier change not yet known to be in force, the full path
+		// below renders it again.)
+		if err := s.saveFirewall(next, nil, nil); err != nil {
+			return Firewall{}, ErrUnavailable
+		}
+		s.fwServer = next
+	} else if err := s.changeFirewall(ctx, items, "", next, sites); err != nil {
 		return Firewall{}, err
 	}
-	fmt.Fprintf(os.Stderr, "sifruno broker: firewall: on=%t mode=%s by %q (%s)\n", next.Enabled, next.Mode, actor, in.Reason)
+	fmt.Fprintf(os.Stderr, "sifruno broker: firewall: on=%t mode=%s customers_may_change=%t by %q (%s)\n", next.Enabled, next.Mode, !next.CustomersLocked, actor, in.Reason)
 	return s.firewallNow(), nil
 }
 

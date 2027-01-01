@@ -82,22 +82,28 @@ type Firewall struct {
 	// While it is false the server's module block is not rendered: a
 	// firewall that is on but not ready protects nothing, and the page
 	// says so.
-	Ready    bool   `json:"ready"`
-	Enabled  bool   `json:"enabled"`
-	Mode     string `json:"mode"`
-	RuleSet  string `json:"rule_set"`
-	Revision uint64 `json:"revision"`
+	Ready   bool   `json:"ready"`
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
+	RuleSet string `json:"rule_set"`
+	// CustomersMayChange: a website's customer (or reseller) may change the
+	// firewall on its website. On until an admin turns it off; the panel's
+	// API refuses their changes while it is off.
+	CustomersMayChange bool   `json:"customers_may_change"`
+	Revision           uint64 `json:"revision"`
 }
 
 // FirewallInput changes the server's setting. WordPressSites names the
 // websites that run WordPress, which then keep the WordPress exclusion
-// plugin on; one the broker does not know is left out.
+// plugin on; one the broker does not know is left out. CustomersMayChange
+// nil leaves that setting as it is.
 type FirewallInput struct {
-	Enabled          *bool    `json:"enabled"`
-	Mode             string   `json:"mode"`
-	WordPressSites   []string `json:"wordpress_sites"`
-	ExpectedRevision uint64   `json:"expected_revision"`
-	Reason           string   `json:"reason"`
+	Enabled            *bool    `json:"enabled"`
+	Mode               string   `json:"mode"`
+	CustomersMayChange *bool    `json:"customers_may_change,omitempty"`
+	WordPressSites     []string `json:"wordpress_sites"`
+	ExpectedRevision   uint64   `json:"expected_revision"`
+	Reason             string   `json:"reason"`
 }
 
 // SiteFirewall is one website's own setting.

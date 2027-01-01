@@ -355,7 +355,7 @@
 //     changed on the way goes back to the choice of the context.
 //   - src/http/httpvhost.cpp configVHContextList and compareContext: the
 //     contexts are sorted by name before they are read, whatever their order
-//     in the file, so the name carries the order (folderLead).
+//     in the file, so the name carries the order (leadingGroups).
 //   - src/http/httpreq.cpp processNewReqData: the vhost's accessControl is
 //     asked before the address is known, the challenge path included, and
 //     contexts of the challenge path skip rewriting (SKIP_REWRITE).
@@ -381,8 +381,8 @@
 // config test passes, and protected and converted folders, in each other
 // too, answer 401, 403 and 200 as access.go and protect.go expect, for
 // addresses up to 32 KB, for index files and scripts, and for the names
-// closed below a protected folder. The empty groups before an expression
-// change nothing but the order. Pages cached while no folder had a rule meet
+// closed below a folder with a rule, protected or converted. The empty groups
+// before an expression change nothing but the order. Pages cached while no folder had a rule meet
 // the rules afterwards: 403 in a folder closed to everyone, for a closed name
 // and behind a folder's own context, 401 without the password, 403 for an
 // address outside the list, and never an answer from the cache in a folder

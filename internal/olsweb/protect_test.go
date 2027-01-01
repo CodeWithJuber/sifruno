@@ -142,6 +142,41 @@ func TestProtectedFolderBesideConvertedOnes(t *testing.T) {
 	}
 }
 
+// A name closed in a folder is closed to everyone, to somebody who passes the
+// rule of a folder around it too, on a website without protected folders as on
+// one with them. OpenLiteSpeed goes by the contexts' names, so the folders'
+// own names must not decide it.
+func TestClosedNamesComeBeforeTheFolderAroundThem(t *testing.T) {
+	deny := &DenyNames{Names: []string{"secret.txt"}}
+	for name, around := range map[string]Folder{
+		"password":              {Hosts: HostsAll, Realm: &FolderRealm{Name: "Old", UserFile: RealmFile("blog", 1)}},
+		"password and a name":   {Hosts: HostsAll, Realm: &FolderRealm{Name: "Old", UserFile: RealmFile("blog", 1)}, Deny: &DenyNames{Names: []string{"other.txt"}}},
+		"some addresses":        {Hosts: HostsOnly, Networks: []string{"192.0.2.0/24"}},
+		"all but some":          {Hosts: HostsExcept, Networks: []string{"192.0.2.0/24"}},
+		"addresses, a password": {Hosts: HostsOnly, Networks: []string{"192.0.2.0/24"}, Realm: &FolderRealm{Name: "Old", UserFile: RealmFile("blog", 1)}},
+	} {
+		for _, inner := range []string{"-a/", "0/", "@/", "A.b/", "_/", "b/", "b/c/", "~/"} {
+			for with, protected := range map[string][]ProtectedFolder{"": nil, " beside a protected folder": {own("/zz/")}} {
+				around.Path = "/a/"
+				s := baseServer()
+				s.Sites[0].Folders = []Folder{around, {Path: "/a/" + inner, Hosts: HostsAll, Deny: deny}}
+				s.Sites[0].Protected = protected
+				conf := vhost(t, s)
+				for _, path := range []string{"/a/" + inner + "secret.txt", "/a/" + inner + "x/secret.txt", "/a/" + inner + "secret.txt/x"} {
+					if answering(t, conf, path) != closedBody {
+						t.Errorf("%s%s: %s is not closed", name, with, path)
+					}
+				}
+				for _, path := range []string{"/a/" + inner + "page.txt", "/a/secret.txt"} {
+					if got := answering(t, conf, path); got == "" || got == closedBody {
+						t.Errorf("%s%s: %s does not get the rule of /a/", name, with, path)
+					}
+				}
+			}
+		}
+	}
+}
+
 const closedBody = "  location                /var/lib/sifruno-suspended/\n  allowBrowse             0\n  accessControl  {\n    allow                 ALL\n    deny                  ALL\n  }\n  rewrite  {\n    enable                0\n  }"
 
 // rulesOfEachKind is a site with one folder of each kind, and its protected

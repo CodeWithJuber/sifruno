@@ -165,8 +165,9 @@ func protectedAt(protected []ProtectedFolder, path string) (int, bool) {
 
 // OpenLiteSpeed sorts a vhost's contexts by their names before it reads them
 // (HttpVHost::configVHContextList, compareContext) and takes the first regex
-// that matches. Where folders can lie in each other, which a protected and a
-// converted one can, the name has to carry the order: folderLead puts empty
+// that matches. Rules can lie in each other: a name closed below a folder with
+// a rule of its own, a converted folder in a protected one or around it. So
+// the name carries the order on every website: leadingGroups puts empty
 // groups, which match nothing and change nothing, before the expression, and
 // the context with more of them comes first.
 const (
@@ -177,16 +178,8 @@ const (
 	leadAround    = 0 // every other converted folder, one around it included
 )
 
-// folderLead is what a folder's expression starts with. A site without
-// protected folders has none that lie in each other, and needs no order.
-func folderLead(v site, order int) string {
-	if len(v.Protected) == 0 {
-		return ""
-	}
-	return leadingGroups(order)
-}
-
-func leadingGroups(n int) string { return strings.Repeat("(?:)", n) }
+// leadingGroups is what the expression of a context of this order starts with.
+func leadingGroups(order int) string { return strings.Repeat("(?:)", order) }
 
 func ownRealm(i int) string { return fmt.Sprintf("%sown%d", NamePrefix, i+1) }
 
@@ -200,7 +193,7 @@ func renderProtected(b *bytes.Buffer, v site) {
 		if c, ok := coveringFolder(v.Folders, p.Path); ok {
 			f.Hosts, f.Networks = c.Hosts, c.Networks
 		}
-		writeFolderContext(b, v, folderLead(v, leadProtected), f, folderRealm{block: ownRealm(i), name: ProtectedRealmName, required: "valid-user"})
+		writeFolderContext(b, v, leadingGroups(leadProtected), f, folderRealm{block: ownRealm(i), name: ProtectedRealmName, required: "valid-user"})
 	}
 }
 

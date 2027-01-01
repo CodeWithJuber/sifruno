@@ -48,10 +48,11 @@ import (
 // grammar or the regex treats specially, apart from '.', which is written
 // as [.].
 //
-// OpenLiteSpeed tries the regex contexts in the order of the config and
-// takes the first that matches (src/http/httpcontext.cpp
-// HttpContext::match), so the names' contexts answer 403 before a folder's
-// context could admit a client. The regex sees the decoded, cleaned path
+// OpenLiteSpeed sorts the contexts by name and takes the first regex that
+// matches (src/http/httpvhost.cpp configVHContextList,
+// src/http/httpcontext.cpp HttpContext::match), and the names carry the order
+// (leadingGroups): the names' contexts answer 403 before the context of any
+// folder around them admits a client. The regex sees the decoded, cleaned path
 // (src/http/httpreq.cpp normalizeDecodedReqPath). A names context at the
 // site root leaves out the certificate challenge path
 // (/.well-known/acme-challenge/ and a token of base64url characters), which
@@ -407,7 +408,7 @@ func renderFolders(b *bytes.Buffer, v site) {
 	for i, p := range v.Protected {
 		realmBlock(b, ownRealm(i), p.UserFile)
 	}
-	// The first regex context that matches answers.
+	// The first regex context that matches answers, by name (leadingGroups).
 	if len(v.Protected) > 0 || slices.ContainsFunc(v.Folders, func(f Folder) bool { return f.whole() && f.Hosts != HostsNone }) {
 		writeClosedContext(b, leadingGroups(leadCoded)+codedDots)
 	}
@@ -415,7 +416,7 @@ func renderFolders(b *bytes.Buffer, v site) {
 		if f.Deny == nil {
 			continue
 		}
-		writeClosedContext(b, folderLead(v, leadDenied)+denyPattern(f))
+		writeClosedContext(b, leadingGroups(leadDenied)+denyPattern(f))
 	}
 	for i, f := range v.Folders {
 		if !f.whole() {
@@ -440,7 +441,7 @@ func renderFolders(b *bytes.Buffer, v site) {
 				realm = folderRealm{block: ownRealm(own), name: ProtectedRealmName, required: "valid-user"}
 			}
 		}
-		writeFolderContext(b, v, folderLead(v, lead), f, realm)
+		writeFolderContext(b, v, leadingGroups(lead), f, realm)
 	}
 	renderProtected(b, v)
 }

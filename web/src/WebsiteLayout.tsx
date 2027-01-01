@@ -125,9 +125,17 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
   // Arriving at the panel, and at each of its pages: start at the page's
   // name. An address that names a part of a page (#limits) starts there.
+  // On a slow server the website is read only after the reader has opened
+  // something, such as Switch website: the focus stays there.
   const arrivedAt = useRef(anchor);
   arrivedAt.current = anchor;
-  useEffect(() => { if (domain && !arrivedAt.current) headingRef.current?.focus({ preventScroll: true }); }, [domain, tab]);
+  const named = useRef<string>(undefined);
+  useEffect(() => {
+    const justRead = domain !== named.current;
+    named.current = domain;
+    if (!domain || arrivedAt.current || (justRead && document.activeElement?.closest("[role=dialog][data-open]"))) return;
+    headingRef.current?.focus({ preventScroll: true });
+  }, [domain, tab]);
   useLateLanding(landsItself);
   // Arriving from "Switch website": also say the new website's name, since
   // a tab may move focus to its own heading once it has read.

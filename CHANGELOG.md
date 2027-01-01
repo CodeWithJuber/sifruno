@@ -15,6 +15,34 @@
   the Panel helper, or the warnings and errors of every program on the server.
   Find a word in them, or copy them. Only admins see them: a log can name mail
   addresses and visitors' IP addresses.
+- **`sifruno-uninstall` takes the panel off a server and keeps what it hosts.**
+  Without an option it only says what goes, what goes on working, what stops
+  (such as certificate renewals, with the date of the first that ends) and what
+  stays. With `--yes` it removes the panel and its two services; while work runs
+  or a move is not finished it refuses. Websites, databases, mail and backups
+  stay, and the command it prints at the end installs the panel again with them.
+- **A reading guide for a person who reviews the code** (`docs/review-guide.md`).
+
+### Fixed
+
+- **A move no longer calls a slow page different.** When a page does not answer in
+  time, on the old server or here, the comparison says that it was not compared,
+  and what to do: press Compare again. The website is still not ready to switch
+  until every page was compared and is equal.
+- **Forms look the same in Safari as in Chrome.** Safari left an empty stretch
+  above some groups of fields. The status dot stays with the first line of its
+  words, and the Copy button of a command sits next to its heading on a phone.
+
+## [0.9.6] - 2027-01-01
+
+A panel for each website, apart from the server's, and a newer mail server.
+On a server with email the update also brings the newer mail server: it makes a
+copy of the mail first, so it needs that much free disk space, and email does not
+answer for about half a minute. Senders try again by themselves. Otherwise there
+is nothing to do before you update.
+
+### Added
+
 - **Each website has a panel of its own.** Its first page shows every tool under
   a heading: files and backups, domains and SSL, email, databases, software and
   scripts, statistics and logs. Each opens the very part of the page it names,
@@ -84,6 +112,11 @@
 
 ### Changed
 
+- **The mail server is Stalwart 1.4.0** (was 1.3.2). Mailboxes, mail, forwarders
+  and passwords stay, and so does the older mail server with its mail, until the
+  next such update, so that you can go back.
+- **New WordPress websites get LiteSpeed Cache 7.9.6** (was 7.9.5). Websites that
+  have it update it as they update their other plugins.
 - **The admin's menu is about the server only:** websites, customers, backups,
   health and the panel itself. Files is gone from it, because files belong to one
   website and are in its panel. The server's menu is dark and a website's is
@@ -104,6 +137,19 @@
 
 ### Fixed
 
+- **An update that is cut off no longer leaves email stopped or empty.** When the
+  installer ends while the mail server is stopped, such as when the SSH connection
+  is lost or the disk is full, it puts the older mail server back and starts it.
+  After a power cut, the next run finishes that first. Mail kept from an earlier
+  email hosting is copied before the newer mail server opens it. Needs human
+  review: what moves the mail as root in `install.sh`.
+- **The room for the copy of the mail is measured on the disk the copy goes to**,
+  and half a copy from a run that was cut off no longer counts against it.
+- **An update no longer ends without a word when a file goes away while the
+  installer measures the size of the mail or of the panel's own state.** The
+  nightly copy of the mail had the same fault.
+- **The commands to go back to the older mail server**, and to put a copy of the
+  mail back, stop where a line fails. Paste all of them at once.
 - **A website above 90% of its disk limit keeps working.** Sifruno set a warning
   limit a tenth under every website's disk limit. Linux refuses every new file of
   a website that stays above such a warning limit for seven days, so uploads

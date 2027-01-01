@@ -11,20 +11,24 @@ const formatURL = moduleURL(read("./format.ts"));
 const sitesURL = moduleURL('export const validSession = (v) => typeof v === "object" && v !== null && typeof v.csrf_token === "string";');
 const websitesURL = moduleURL('export const validAccountId = (v) => /^[a-f0-9]{32}$/.test(v);');
 const yourHostURL = moduleURL(read("./your-host.ts"));
-const g = await import(moduleURL(read("./site-git.ts").replace('"./format"', JSON.stringify(formatURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./websites-api"', JSON.stringify(websitesURL)).replace('"./your-host"', JSON.stringify(yourHostURL))));
+const i18nURL = moduleURL(read("./i18n.ts"));
+const previewsURL = moduleURL(read("./git-previews.ts").replace('"@/lib/format"', JSON.stringify(formatURL)).replace('"@/lib/i18n"', JSON.stringify(i18nURL)));
+const gp = await import(previewsURL);
+const g = await import(moduleURL(read("./site-git.ts").replace('"./git-previews"', JSON.stringify(previewsURL)).replace('"@/lib/i18n"', JSON.stringify(i18nURL)).replace('"./format"', JSON.stringify(formatURL)).replace('"./sites-api"', JSON.stringify(sitesURL)).replace('"./websites-api"', JSON.stringify(websitesURL)).replace('"./your-host"', JSON.stringify(yourHostURL))));
 const routes = JSON.parse(read("./customer-routes.json"));
 
 const id = "a".repeat(32);
 const question = "c".repeat(64);
 const manual = { available: true, on: false, minutes: 5, checked: "" };
 const automatic = (change = {}) => ({ available: true, on: true, minutes: 5, checked: "2026-12-26T12:00:00Z", ...change });
+const noPreviews = { available: true, unavailable: "", on: false, minutes: 5, days: 14, most: 3, user: "", password: "", checked: "", list: [], waiting: [] };
 const key = `ssh-ed25519 ${"A".repeat(68)} example.com`;
 const source = (change = {}) => ({ url: "git@github.com:owner/site.git", branch: "main", folder: "", into: "public_html", ...change });
 const last = (change = {}) => ({ commit: "abcdef0123456789abcdef0123456789abcdef01", subject: "First", author: "A Person", committed: "2026-12-26T10:00:00Z", deployed: "2026-12-26T10:01:00Z", files: 2, source: source(), ...change });
-const git = (change = {}) => ({ connected: true, source: source(), public_key: key, host_key: "", automatic: manual, last: last(), ...change });
+const git = (change = {}) => ({ connected: true, source: source(), public_key: key, host_key: "", automatic: manual, previews: noPreviews, last: last(), ...change });
 const run = (change = {}) => ({ placed: true, added: 0, changed: 0, removed: 0, restored: 0, taken: 0, taken_names: [], edited: 0, edited_names: [], submodules: 0, lfs: false, question: "", ...change });
 const stopped = (change = {}) => run({ placed: false, taken: 1, taken_names: ["a"], question, ...change });
-const off = { connected: false, source: { url: "", branch: "", folder: "", into: "" }, public_key: "", host_key: "", automatic: manual };
+const off = { connected: false, source: { url: "", branch: "", folder: "", into: "" }, public_key: "", host_key: "", automatic: manual, previews: noPreviews };
 
 // The tables of internal/sitefiles/git_test.go, read from there: the form
 // must accept what the server accepts, and refuse what it refuses.
@@ -133,6 +137,52 @@ test("automatic deploys: what the server says, and the words", () => {
   assert.match(g.automaticUnavailable(true, "Example Hosting"), /needs Deploy now\. Ask Example Hosting \(your host\) to look at it\.$/);
   assert.equal(g.automaticWaits(waiting), "Commit bbbbbbb was not deployed: 1 file is already there and did not come from Git. Press Deploy now to see them and choose.");
   assert.equal(g.automaticWaits({ ...waiting, taken: 2, edited: 1 }), "Commit bbbbbbb was not deployed: 2 files are already there and did not come from Git, and 1 file was changed on the website. Press Deploy now to see them and choose.");
+});
+
+const pull = (number, change = {}) => ({ number, branch: `topic-${number}`, state: "ready", url: `https://pr${number}-abcdef.203-0-113-9.sslip.io/`, secure: true, commit: "b".repeat(40), live: "b".repeat(40), subject: "New menu", updated: "2026-12-26T11:00:00Z", submodules: 0, lfs: false, links: 0, ...change });
+const previews = (change = {}) => ({ ...noPreviews, on: true, user: "preview", password: "abcdefghjkmnpqrstuvw", checked: "2026-12-26T12:00:00Z", list: [pull(2), pull(1)], waiting: [], ...change });
+
+test("previews: what the server says, and nothing else", () => {
+  const parse = (v) => g.parseSiteGit(git({ previews: v }))?.previews;
+  const problem = { detail: "The Git host did not answer.", technical: "", since: "2026-12-26T11:00:00Z" };
+  for (const good of [previews(), previews({ problem }), previews({ waiting: [{ number: 9, branch: "late" }] }), previews({ list: [pull(1, { state: "failed", live: "", updated: "", subject: "", secure: false, url: "http://pr1-abcdef.203-0-113-9.sslip.io/", problem })] })]) assert.deepEqual(parse(good), good);
+  // What the server leaves out when it is empty.
+  const { unavailable: _, user: _u, password: _p, checked: _c, ...short } = noPreviews;
+  assert.deepEqual(parse(short), noPreviews);
+  const row = (change) => previews({ list: [pull(1, change)] });
+  for (const bad of [undefined, null, {}, previews({ password: "" }), previews({ list: null }), previews({ checked: "soon" }), previews({ waiting: [{ number: 0, branch: "x" }] }), row({ state: "odd" }), row({ commit: "b" }), row({ live: undefined }), row({ links: -1 }), row({ problem: {} }),
+    row({ url: "javascript:alert(1)" }), row({ url: "https://example.com/x" }), row({ url: "http://pr1.example.com/" }), row({ url: "https://user:pass@example.com/" })]) {
+    assert.equal(parse(bad), undefined, JSON.stringify(bad));
+  }
+});
+
+test("previews: the words for each state", () => {
+  const label = (change) => gp.previewStateWords(pull(1, change));
+  assert.deepEqual(label(), { tone: "success", label: "Ready" });
+  assert.deepEqual(label({ state: "failed" }), { tone: "warning", label: "Not up to date" });
+  assert.deepEqual(label({ state: "failed", live: "" }), { tone: "danger", label: "Not made" });
+  for (const state of ["making", "updating", "removing"]) assert.equal(gp.previewsMoving(previews({ list: [pull(1, { state })] })), true, state);
+  assert.equal(gp.previewsMoving(previews()), false);
+  assert.equal(gp.previewsMoving(previews({ checked: "", list: [] })), true, "the first look");
+  assert.match(gp.previewsHint(noPreviews), /\(forks\) never do\.$/);
+  assert.match(gp.previewsHint(previews()), /every 5 minutes\. A preview goes when its branch is deleted, or after 14 days without a new commit\. Turning this off removes them all\.$/);
+  assert.doesNotMatch(gp.previewsHint(previews(), false, false), /Turning this off/, "a customer has no switch");
+  assert.match(gp.previewsHint(previews(), true), /^This website is suspended/);
+  assert.equal(gp.previewLeftOut(pull(1)), "");
+  assert.equal(gp.previewLeftOut(pull(1, { submodules: 1, lfs: true, links: 2 })), "1 submodule is not in it. Large files in Git LFS are not in it. 2 links of the repository are not in it.");
+  assert.match(gp.previewsWaiting(previews({ waiting: [{ number: 9, branch: "late" }] })), /^Waiting for room: #9 \(late\)\. A website has at most 3 previews/);
+  const problem = { detail: "x", technical: "git: no", since: "2026-12-26T11:00:00Z" };
+  assert.equal(gp.previewProblem(pull(4, { problem }), "Why.").what, "The preview of pull request 4 could not be updated");
+  assert.equal(gp.previewProblem(pull(4, { problem, live: "" }), "Why.").what, "The preview of pull request 4 could not be made");
+  assert.match(gp.previewProblem(pull(4, { problem }), "Why.").technical, /^Since .*\ngit: no$/s);
+});
+
+test("only an admin has the switch for previews", async () => {
+  assert.equal(routes[g.gitRoute("previews")], "adminOnly");
+  const on = await withFetch([session, { body: git({ previews: previews() }) }], () => g.setGitPreviews(id, true));
+  assert.deepEqual(on.sent[1], { url: `/api/v1/websites/sites/${id}/git/previews`, method: "POST", body: { on: true }, csrf: "token" });
+  const not = await withFetch([session, { body: git() }], () => g.setGitPreviews(id, true));
+  assert.match(not.value.error.technical, /did not match the Git contract/);
 });
 
 test("the key's way there is the Git host's own", () => {

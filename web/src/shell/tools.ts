@@ -263,7 +263,7 @@ export function websiteToolGroups(input: ToolListInput): ToolTileGroup[] {
 // are lib/settings-sections.ts. `id` is the section element's id and the
 // address's hash (/settings#alerts), `heading` its heading's id.
 
-export type SettingsSectionId = "your-business" | "customer-notice" | "alerts" | "ai-help" | "customers-php" | "terminals" | "panel-address" | "ai-spending" | "other-settings";
+export type SettingsSectionId = "your-business" | "customer-notice" | "alerts" | "ai-help" | "ai-assistants" | "customers-php" | "terminals" | "panel-address" | "ai-spending" | "other-settings";
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -283,6 +283,7 @@ export const settingsSections: readonly SettingsSection[] = [
   { id: "customer-notice", label: msg("Notice to customers"), heading: "customer-notice-heading", keywords: "message all customers announcement maintenance holiday banner email all users tell everyone", needs: "POST /api/v1/customer-notice" },
   { id: "alerts", label: msg("Alerts"), heading: "alerts-heading", keywords: "alert webhook notifications notify messages server checks email smtp outgoing mail", needs: "GET /api/v1/alerts" },
   { id: "ai-help", label: msg("AI help"), heading: "ai-help-heading", keywords: "ai help explain error log claude anthropic model", needs: "GET /api/v1/ai-help" },
+  { id: "ai-assistants", label: msg("AI assistants"), heading: "ai-assistants-heading", keywords: "mcp ai assistant connect claude cursor model context protocol", needs: "GET /api/v1/mcp" },
   { id: "customers-php", label: msg("What customers may change"), heading: "customers-php-heading", keywords: "customers' php settings allow highest", needs: "GET /api/v1/websites/php-limits" },
   { id: "terminals", label: msg("Terminals on websites"), heading: "terminals-heading", keywords: "terminal shell ssh command line allow turn on", needs: "GET /api/v1/websites/terminals" },
   { id: "panel-address", label: msg("Panel address"), heading: "panel-address-heading", keywords: "panel address host name domain https lets encrypt port 8443 url", needs: "GET /api/v1/settings/panel-address" },

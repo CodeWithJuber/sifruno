@@ -357,3 +357,75 @@ func TestUnbanTakesABatchAndCountsWhatWasBlocked(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// A stock AlmaLinux 9: sshd_config includes sshd_config.d/*.conf, whose
+// 50-redhat.conf includes the crypto policy, a symlink into /usr/share. It
+// reads when every link is root's in a folder only root can change and the
+// file it ends at passes trustedFile; not otherwise.
+func TestAnSSHIncludeThatIsASymlinkReads(t *testing.T) {
+	root := t.TempDir()
+	put := func(name, text string) string {
+		t.Helper()
+		p := filepath.Join(root, name)
+		must(t, os.MkdirAll(filepath.Dir(p), 0755))
+		must(t, os.WriteFile(p, []byte(text), 0644))
+		return p
+	}
+	policy := put("usr/share/crypto-policies/DEFAULT/opensshserver.txt", "Ciphers aes256-gcm@openssh.com\n")
+	link := filepath.Join(root, "etc/crypto-policies/back-ends/opensshserver.config")
+	must(t, os.MkdirAll(filepath.Dir(link), 0755))
+	must(t, os.Symlink(policy, link))
+	put("etc/ssh/sshd_config.d/50-redhat.conf", "Include "+link+"\nSyslogFacility AUTHPRIV\n")
+	put("etc/ssh/sshd_config.d/60-port.conf", "Port 2222\n")
+	main := put("etc/ssh/sshd_config", "Include "+filepath.Join(root, "etc/ssh/sshd_config.d/*.conf")+"\n")
+
+	var folders, files []string
+	checks := rootFiles{
+		folderOK:  func(dir string) error { folders = append(folders, dir); return nil },
+		fileOK:    func(p string) error { files = append(files, p); return nil },
+		rootOwned: func(os.FileInfo) bool { return true },
+	}
+	reader := func(r rootFiles) sshConfigReader { return sshConfigReader{read: r.read, glob: filepath.Glob} }
+	if got, err := reader(checks).ports(main); err != nil || !slices.Equal(got, []int{2222}) {
+		t.Fatalf("%v %v", got, err)
+	}
+	if !slices.Contains(folders, filepath.Dir(link)) || !slices.Contains(files, policy) || slices.Contains(files, link) {
+		t.Fatalf("the link's folder and the file it ends at were not checked: %v %v", folders, files)
+	}
+	// A relative link, as ln -s ../../usr/... makes, reads the same.
+	must(t, os.Remove(link))
+	rel, _ := filepath.Rel(filepath.Dir(link), policy)
+	must(t, os.Symlink(rel, link))
+	if _, err := reader(checks).ports(main); err != nil {
+		t.Fatal(err)
+	}
+	for name, r := range map[string]rootFiles{
+		"a link not root's": {folderOK: checks.folderOK, fileOK: checks.fileOK, rootOwned: func(os.FileInfo) bool { return false }},
+		"a link in a folder others can change": {folderOK: func(dir string) error {
+			if dir == filepath.Dir(link) {
+				return ErrUnavailable
+			}
+			return nil
+		}, fileOK: checks.fileOK, rootOwned: checks.rootOwned},
+		"a file others can change": {folderOK: checks.folderOK, fileOK: func(p string) error {
+			if p == policy {
+				return ErrUnavailable
+			}
+			return nil
+		}, rootOwned: checks.rootOwned},
+	} {
+		if got, err := reader(r).ports(main); err == nil {
+			t.Errorf("%s was read: %v", name, got)
+		}
+	}
+	// Links that go round and round end, refused.
+	loop := filepath.Join(root, "etc/ssh/loop")
+	must(t, os.Symlink(loop, loop))
+	if _, err := checks.read(loop); err == nil {
+		t.Fatal("a symlink loop was read")
+	}
+	// The real checks: a temporary folder is not root's alone.
+	if _, err := readRootFile(main); err == nil {
+		t.Fatal("a file in a folder others can change was read")
+	}
+}

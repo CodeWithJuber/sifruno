@@ -363,10 +363,60 @@ func rootProcess(dir string) bool {
 }
 
 // readRootFile reads a file only root can change, in folders only root can
-// change: sshd_config and the files it includes.
+// change (trustedFile), following a symlink when the link is root's and in
+// such a folder too, at most 8 in a row. EL9's sshd_config.d/50-redhat.conf
+// includes /etc/crypto-policies/back-ends/opensshserver.config, a symlink
+// to /usr/share/crypto-policies/DEFAULT/opensshserver.txt: refusing every
+// symlink made the SSH ports unreadable on a stock server.
 func readRootFile(path string) ([]byte, error) {
-	if _, err := trustedFile(path, false); err != nil {
-		return nil, err
+	return rootFiles{
+		folderOK: authority,
+		fileOK: func(p string) error {
+			_, err := trustedFile(p, false)
+			return err
+		},
+		rootOwned: func(info os.FileInfo) bool {
+			st, ok := info.Sys().(*syscall.Stat_t)
+			return ok && st.Uid == 0
+		},
+	}.read(path)
+}
+
+// rootFiles holds readRootFile's checks, which a test replaces: a test's
+// temporary folder is not root's alone.
+type rootFiles struct {
+	folderOK  func(dir string) error
+	fileOK    func(path string) error
+	rootOwned func(os.FileInfo) bool
+}
+
+func (r rootFiles) read(path string) ([]byte, error) {
+	for hop := 0; ; hop++ {
+		if !filepath.IsAbs(path) {
+			return nil, ErrUnavailable
+		}
+		path = filepath.Clean(path)
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			break
+		}
+		if hop == 8 || r.folderOK(filepath.Dir(path)) != nil || !r.rootOwned(info) {
+			return nil, ErrUnavailable
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		path = target
+	}
+	if r.fileOK(path) != nil {
+		return nil, ErrUnavailable
 	}
 	return os.ReadFile(path)
 }

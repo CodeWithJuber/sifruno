@@ -1,3 +1,4 @@
+import type { Say } from "@/lib/i18n";
 import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteDetail, WebsiteHttps } from "./websites-api";
 import { formatWhen, jobFailure } from "./site-backups-api";
@@ -5,6 +6,9 @@ import type { JobResult, SiteBackups } from "./site-backups-api";
 import { awaitsFirstNightly, backupDaysOld, certificatesOff, lastBackupAt, renewalOverdue, tabsFor } from "./site-page";
 import type { HealthLine, SiteTab, SiteTabId } from "./site-page";
 import type { AliasHttps } from "./site-domains-api";
+
+// A sentence kept as data; it is translated where it is drawn (lib/i18n.ts).
+const msg = <Text extends string>(text: Text): Text => text;
 
 // What a website's page shows first: its state, certificate and last backup
 // as status lights (a dot in the state's tone, the state in words, and the
@@ -14,13 +18,17 @@ import type { AliasHttps } from "./site-domains-api";
 export type Tone = "ok" | "attention" | "problem" | "neutral";
 export interface Fact { id: "state" | "https" | "backup"; tone: Tone; text: string; when?: string }
 
+// Without a translator the words are the English as written, with each
+// {name} filled in.
+const english: Say = (text, params) => text.replace(/\{(\w+)\}/g, (whole, name: string) => params && name in params ? String(params[name]) : whole);
+
 export function stateFact(state: string): Fact {
   switch (state) {
-    case "active": return { id: "state", tone: "ok", text: "Live" };
-    case "suspended": return { id: "state", tone: "attention", text: "Suspended" };
-    case "recovery_required": return { id: "state", tone: "problem", text: "Needs review" };
-    case "partly_deleted": return { id: "state", tone: "problem", text: "Partly deleted" };
-    default: return { id: "state", tone: "neutral", text: "Status unknown" };
+    case "active": return { id: "state", tone: "ok", text: msg("Live") };
+    case "suspended": return { id: "state", tone: "attention", text: msg("Suspended") };
+    case "recovery_required": return { id: "state", tone: "problem", text: msg("Needs review") };
+    case "partly_deleted": return { id: "state", tone: "problem", text: msg("Partly deleted") };
+    default: return { id: "state", tone: "neutral", text: msg("Status unknown") };
   }
 }
 
@@ -33,10 +41,10 @@ export function stateFact(state: string): Fact {
 // list and Domains and SSL show this light.
 export function certificateFact(https: WebsiteHttps, now: Date = new Date(), certificatesOffHere = false): Fact {
   const state = httpsState(https, now);
-  if (state.kind === "off") return { id: "https", tone: "attention", text: certificatesOffHere ? "No certificate" : "No certificate yet" };
-  if (state.kind === "expired") return { id: "https", tone: "problem", text: "Certificate expired", when: dayLabel(state.since) };
-  if (!state.until) return { id: "https", tone: "ok", text: "HTTPS" };
-  return { id: "https", tone: renewalOverdue(state.until, now) ? "attention" : "ok", text: "HTTPS until", when: dayLabel(state.until) };
+  if (state.kind === "off") return { id: "https", tone: "attention", text: certificatesOffHere ? msg("No certificate") : msg("No certificate yet") };
+  if (state.kind === "expired") return { id: "https", tone: "problem", text: msg("Certificate expired"), when: dayLabel(state.since) };
+  if (!state.until) return { id: "https", tone: "ok", text: msg("HTTPS") };
+  return { id: "https", tone: renewalOverdue(state.until, now) ? "attention" : "ok", text: msg("HTTPS until"), when: dayLabel(state.until) };
 }
 
 // Said of a website the backups were listed for and none was found.
@@ -45,7 +53,7 @@ export const noBackupYet = "There is no backup of the website yet.";
 // only the list's last_backup, the panel's own record of its backup jobs,
 // which "says nothing of the backups kept" (Website.LastBackup in
 // internal/api/websites.go). The website's Backups page lists those.
-export const noBackupRecord = "The panel has no record of a backup of it.";
+export const noBackupRecord = msg("The panel has no record of a backup of it.");
 
 // What is known of a website's backups. Its page reads them all
 // (SiteBackups); a customer's Home has only the last backup the Websites
@@ -193,10 +201,10 @@ export const searchFromRows = 2;
 // (active), Suspended, and Needs attention for the rest (needs review,
 // partly deleted, or a state this panel does not know).
 export const websiteStatusOptions: readonly { value: WebsiteStatusFilter; label: string }[] = [
-  { value: "all", label: "All statuses" },
-  { value: "live", label: "Live" },
-  { value: "suspended", label: "Suspended" },
-  { value: "attention", label: "Needs attention" },
+  { value: "all", label: msg("All statuses") },
+  { value: "live", label: msg("Live") },
+  { value: "suspended", label: msg("Suspended") },
+  { value: "attention", label: msg("Needs attention") },
 ];
 
 // The plan filter's choices: each plan that a website of the list is on, by
@@ -210,8 +218,8 @@ export function websitePlanOptions(sites: readonly PlannedWebsite[], asked: stri
   const wanted = asked.toLowerCase();
   if (asked && wanted !== noPlan && !names.has(wanted)) names.set(wanted, asked);
   const choices = [...names.values()].sort((a, b) => a.localeCompare(b)).map((name) => ({ value: name, label: name }));
-  if (wanted === noPlan || sites.some(withoutPlan)) choices.push({ value: noPlan, label: "Custom, no plan" });
-  return asked || choices.length > 1 ? [{ value: "", label: "Any plan" }, ...choices] : [];
+  if (wanted === noPlan || sites.some(withoutPlan)) choices.push({ value: noPlan, label: msg("Custom, no plan") });
+  return asked || choices.length > 1 ? [{ value: "", label: msg("Any plan") }, ...choices] : [];
 }
 
 interface PlannedWebsite { state: string; plan?: { name: string }; plan_unknown?: boolean }
@@ -227,12 +235,12 @@ function onPlan(site: PlannedWebsite, asked: string): boolean {
 
 // The order's choices; the server's own order is the first.
 export const websiteSortOptions: readonly { value: WebsiteSort; label: string }[] = [
-  { value: "newest", label: "Newest first" },
-  { value: "name", label: "Name, A to Z" },
-  { value: "disk", label: "Most disk space used" },
-  { value: "full", label: "Closest to its disk limit" },
-  { value: "traffic", label: "Most traffic this month" },
-  { value: "php", label: "Oldest PHP version" },
+  { value: "newest", label: msg("Newest first") },
+  { value: "name", label: msg("Name, A to Z") },
+  { value: "disk", label: msg("Most disk space used") },
+  { value: "full", label: msg("Closest to its disk limit") },
+  { value: "traffic", label: msg("Most traffic this month") },
+  { value: "php", label: msg("Oldest PHP version") },
 ];
 
 // The websites in the order asked for. One whose use or PHP version the
@@ -251,7 +259,8 @@ export function sortWebsites<T extends { domain: string; php_version?: string; u
 }
 
 // The table's own name, for a screen reader.
-export const websitesCaption = (sort: WebsiteSort): string => `Your websites, ${{ newest: "newest first", name: "by name, A to Z", disk: "most disk space used first", full: "closest to the disk limit first", traffic: "most traffic this month first", php: "oldest PHP version first" }[sort]}`;
+const captions: Record<WebsiteSort, string> = { newest: msg("Your websites, newest first"), name: msg("Your websites, by name, A to Z"), disk: msg("Your websites, most disk space used first"), full: msg("Your websites, closest to the disk limit first"), traffic: msg("Your websites, most traffic this month first"), php: msg("Your websites, oldest PHP version first") };
+export const websitesCaption = (sort: WebsiteSort, say: Say = english): string => say(captions[sort]);
 
 export function websiteStatusGroup(state: string): Exclude<WebsiteStatusFilter, "all"> {
   return state === "active" ? "live" : state === "suspended" ? "suspended" : "attention";
@@ -316,22 +325,22 @@ export function filterWebsites<T extends ListedWebsite>(sites: readonly T[], fil
 // What was asked, for the sentence that says nothing matches ("None of
 // the 12 websites matches …"): the search "shop", the status Suspended,
 // "No customer", the plan Starter.
-export function websiteFilterWords(filter: WebsiteListFilter): string {
+export function websiteFilterWords(filter: WebsiteListFilter, say: Say = english): string {
   const query = filter.query.trim();
   return [
-    ...(query ? [`the search "${query}"`] : []),
-    ...(filter.status !== "all" ? [`the status ${websiteStatusOptions.find((option) => option.value === filter.status)?.label ?? filter.status}`] : []),
-    ...(filter.customer === "none" ? ['"No customer"'] : []),
-    ...(filter.plan ? [filter.plan.toLowerCase() === noPlan ? '"Custom, no plan"' : `the plan ${filter.plan}`] : []),
+    ...(query ? [say('the search "{query}"', { query })] : []),
+    ...(filter.status !== "all" ? [say("the status {status}", { status: say(websiteStatusOptions.find((option) => option.value === filter.status)?.label ?? filter.status) })] : []),
+    ...(filter.customer === "none" ? [`"${say("No customer")}"`] : []),
+    ...(filter.plan ? [filter.plan.toLowerCase() === noPlan ? `"${say("Custom, no plan")}"` : say("the plan {plan}", { plan: filter.plan })] : []),
   ].join(", ");
 }
 
 // "12 websites", or "3 of 12 websites" while a search or filter is on, so
 // the count never reads as the whole list when it is not.
-export function websitesCountText(shown: number, total: number, filtered: boolean): string {
+export function websitesCountText(shown: number, total: number, filtered: boolean, say: Say = english): string {
   if (total === 0) return "";
-  const all = total === 1 ? "1 website" : `${total} websites`;
-  return filtered ? `${shown} of ${all}` : all;
+  const all = total === 1 ? say("1 website") : say("{n} websites", { n: total });
+  return filtered ? say("{shown} of {all}", { shown, all }) : all;
 }
 
 // The Customer column of one website, as names that can each be a link. It

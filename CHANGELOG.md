@@ -4,6 +4,14 @@
 
 ### Added
 
+- **The panel in Roman Urdu and Hindi.** Everyone who signs in can choose the
+  panel's language on their account page, and it is kept for that browser. This
+  first part covers the sign-in screen, the menus, the customer's Home, the
+  Websites list and the names of actions in search. Search also takes Roman Urdu
+  and Hindi words, such as "email banao", whatever the language. Domain, Email,
+  Backup, SSL, DNS, PHP and WordPress keep their names. Every other screen, and
+  the server's error messages, are still in English. To add or fix a line, see
+  [docs/translations.md](docs/translations.md).
 - **Make several mailboxes at once.** On a website's Email page, **Make several**
   takes a list with a name on each line, typed, pasted or opened from a CSV file,
   as cPanel's Address Importer does. A line can also give a password and a size

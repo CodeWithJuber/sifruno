@@ -67,7 +67,10 @@ export function reasonBody(raw: string, changing: boolean): { reason?: string } 
 
 // "Reason: “Invoice 1042 is unpaid”": the admin's words, marked as quoted.
 // The screens put the quoted words in their own element (dir="auto").
-export const reasonPrefix = "Reason:";
+// A sentence kept as data; it is translated where it is drawn.
+const msg = <Text extends string>(text: Text): Text => text;
+
+export const reasonPrefix = msg("Reason:");
 export function reasonSentence(reason: string): string {
   return `${reasonPrefix} “${reason}”`;
 }

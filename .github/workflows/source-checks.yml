@@ -93,6 +93,9 @@ jobs:
           npm run panel:build
       - name: Node tests (UI contracts, scripts and lab harness reports)
         run: node --test web/src/lib/*.test.mjs scripts/*.test.mjs lab/*/*.test.mjs
+      # A missing translation warns; a broken placeholder fails.
+      - name: Translation catalogs
+        run: node scripts/i18n-check.mjs
       - name: Approved brand integrity
         run: npm run brand:check
       - name: Packaging and whitespace checks

@@ -1,5 +1,6 @@
 import { reasonPrefix } from "@/lib/suspend-reason";
 import { cn } from "cn";
+import { t } from "@/lib/i18n";
 
 // The admin's reason for a suspension, as its customer reads it: "Reason:"
 // then the admin's own words in quotes. They are user text: isolated with
@@ -9,6 +10,6 @@ import { cn } from "cn";
 // Websites page.
 export function SuspensionReason({ reason, className = "", testId = "suspension-reason" }: { reason: string; className?: string; testId?: string }) {
   return <span className={cn("block min-w-0 wrap-anywhere", className)} data-testid={testId}>
-    {reasonPrefix} “<bdi dir="auto" data-testid={`${testId}-text`}>{reason}</bdi>”
+    {t(reasonPrefix)} “<bdi dir="auto" data-testid={`${testId}-text`}>{reason}</bdi>”
   </span>;
 }

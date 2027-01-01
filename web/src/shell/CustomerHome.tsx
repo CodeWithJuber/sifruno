@@ -17,6 +17,8 @@ import type { CustomerAttention, CustomerSite, CustomerUsage } from "@/shell/hom
 import { SuspensionReason } from "@/websites/SuspensionReason";
 import { useCustomerHome } from "@/shell/use-home";
 import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
+import { useLanguage } from "@/hooks/use-language";
+import { t } from "@/lib/i18n";
 
 // A customer's Home. With one website its panel is the home (its Overview
 // has all of this and every tool), so Home goes straight there. With several,
@@ -37,18 +39,18 @@ function Domain({ name }: { name: string }) {
 // A link that leaves the panel: a new tab, said to screen readers too.
 function ExternalButton({ href, label, domain, testId, onClick }: { href: string; label: string; domain: string; testId: string; onClick?: (event: MouseEvent) => void }) {
   return <a href={href} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })} onClick={onClick} data-testid={testId}>
-    {label}<span className="sr-only"> <Domain name={domain} /> (opens in a new tab)</span><ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" />
+    {label}<span className="sr-only"> <Domain name={domain} /> {t("(opens in a new tab)")}</span><ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" />
   </a>;
 }
 
 function AttentionList({ items, lead }: { items: CustomerAttention[]; lead?: string }) {
   return <section className={`${panel} min-w-0 overflow-hidden`} aria-labelledby="customer-attention-heading" data-testid="customer-attention">
-    <h2 id="customer-attention-heading" className="px-4 pt-4 pb-3 md:px-6">Needs attention <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span></h2>
+    <h2 id="customer-attention-heading" className="px-4 pt-4 pb-3 md:px-6">{t("Needs attention")} <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span></h2>
     <ul role="list" className="border-t border-border">
       {items.map((item) => <li key={item.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 border-t border-border px-4 py-3 first:border-t-0 md:px-6" data-testid={`customer-attention-${item.id}`} data-tone={item.tone}>
         {item.tone === "danger" ? <CircleAlert className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-5 shrink-0 text-warning" aria-hidden="true" />}
         <div className="min-w-0 flex-1 basis-56">
-          <h3 className="text-sm font-medium wrap-anywhere text-foreground"><span className="sr-only">{item.tone === "danger" ? "Problem: " : "Warning: "}</span>{item.title}</h3>
+          <h3 className="text-sm font-medium wrap-anywhere text-foreground"><span className="sr-only">{item.tone === "danger" ? t("Problem:") : t("Warning:")}{" "}</span>{item.title}</h3>
           <div className="text-sm wrap-anywhere text-muted-foreground">{item.detail}</div>
           {item.reason && <SuspensionReason reason={item.reason} className="mt-1 text-sm text-foreground" testId="customer-attention-reason" />}
           <div className="mt-1 text-sm wrap-anywhere text-foreground">{item.next}</div>
@@ -63,6 +65,7 @@ function AttentionList({ items, lead }: { items: CustomerAttention[]; lead?: str
 // state and HTTPS in words; and the disk space it uses with this month's
 // traffic. A gauge near its limit says so in words too.
 function WebsiteRow({ site, usage }: { site: CustomerSite; usage?: CustomerUsage }) {
+  useLanguage();
   const wordPressClick = useWordPressAdminClick();
   return <li className="flex min-w-0 flex-col gap-3 px-4 py-4 md:px-6" data-testid="customer-website" data-account-id={site.id}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
@@ -77,14 +80,14 @@ function WebsiteRow({ site, usage }: { site: CustomerSite; usage?: CustomerUsage
         </div>
       </div>
       {(site.to || site.visit || site.admin) && <div className="flex min-w-0 flex-wrap gap-2">
-        {site.visit && <ExternalButton href={site.visit} label="Visit website" domain={site.domain} testId="customer-website-visit" />}
-        {site.admin && <ExternalButton href={site.admin} label={site.kind === "WordPress" ? "WordPress admin" : "Open admin"} domain={site.domain} testId="customer-website-admin" onClick={site.signIn && wordPressClick(site.signIn, site.admin)} />}
-        {site.to && <Link to={site.to} className={buttonVariants({ variant: "secondary", size: "sm" })} data-testid="customer-open-panel">Open panel<span className="sr-only"> of <Domain name={site.domain} /></span></Link>}
+        {site.visit && <ExternalButton href={site.visit} label={t("Visit website")} domain={site.domain} testId="customer-website-visit" />}
+        {site.admin && <ExternalButton href={site.admin} label={site.kind === "WordPress" ? t("WordPress admin") : t("Open admin")} domain={site.domain} testId="customer-website-admin" onClick={site.signIn && wordPressClick(site.signIn, site.admin)} />}
+        {site.to && <Link to={site.to} className={buttonVariants({ variant: "secondary", size: "sm" })} data-testid="customer-open-panel">{t("Open panel")}<span className="sr-only">: <Domain name={site.domain} /></span></Link>}
       </div>}
     </div>
     {usage && <dl className="m-0 flex min-w-0 flex-wrap items-center gap-x-8 gap-y-2 text-sm" data-testid={`customer-usage-${site.id}`} data-tone={usage.tone}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <dt className="text-muted-foreground" id={`customer-disk-${site.id}`}>Disk</dt>
+        <dt className="text-muted-foreground" id={`customer-disk-${site.id}`}>{t("Disk")}</dt>
         <dd className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           {usage.usage && usage.usage.disk_limit_bytes > 0 && <Meter value={usage.usage.disk_used_bytes} max={usage.usage.disk_limit_bytes} aria-labelledby={`customer-website-${site.id} customer-disk-${site.id}`} />}
           <span className="tabular-nums">{usage.disk}</span>
@@ -92,7 +95,7 @@ function WebsiteRow({ site, usage }: { site: CustomerSite; usage?: CustomerUsage
         </dd>
       </div>
       {usage.traffic && <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
-        <dt className="text-muted-foreground">Traffic</dt>
+        <dt className="text-muted-foreground">{t("Traffic")}</dt>
         <dd className="m-0 min-w-0 tabular-nums">{usage.traffic}</dd>
       </div>}
     </dl>}
@@ -105,11 +108,11 @@ const listLimit = 5;
 function Websites({ sites, usage }: { sites: CustomerSite[]; usage: CustomerUsage[] }) {
   const listed = sites.slice(0, listLimit);
   return <section className="flex min-w-0 flex-col gap-3" aria-labelledby="customer-websites-heading" data-testid="customer-websites">
-    <h2 id="customer-websites-heading">{sites.length > 1 ? "Your websites" : "Your website"}</h2>
+    <h2 id="customer-websites-heading">{sites.length > 1 ? t("Your websites") : t("Your website")}</h2>
     <ul role="list" className={`${panel} min-w-0 divide-y divide-border`}>
       {listed.map((site) => <WebsiteRow key={site.id} site={site} usage={usage.find((u) => u.id === site.id)} />)}
     </ul>
-    {sites.length > listed.length && <Link to="/websites" className="w-fit text-sm font-medium text-primary underline-offset-4 hover:underline" data-testid="customer-all-websites">All websites ({sites.length.toLocaleString()})</Link>}
+    {sites.length > listed.length && <Link to="/websites" className="w-fit text-sm font-medium text-primary underline-offset-4 hover:underline" data-testid="customer-all-websites">{t("All websites ({n})", { n: sites.length.toLocaleString() })}</Link>}
   </section>;
 }
 
@@ -123,17 +126,18 @@ function Help({ text }: { text: string }) {
 }
 
 function Loading() {
-  return <div className={`${panel} flex flex-col gap-3 p-4 md:p-6`} role="status" aria-label="Loading your websites…">
+  return <div className={`${panel} flex flex-col gap-3 p-4 md:p-6`} role="status" aria-label={t("Loading your websites…")}>
     <Skeleton className="h-7 w-1/2" /><Skeleton className="h-5 w-full" /><Skeleton className="h-5 w-2/3" />
   </div>;
 }
 
 export function CustomerHome() {
+  useLanguage();
   const home = useCustomerHome();
   // The host by its name, when the admin set one (Settings, Your business).
   const { hostContact, viewer } = useShell();
   const makes = makesWebsites(viewer.session);
-  const noWebsites = customerNoWebsitesFor(hostNameOf(hostContact), makes);
+  const noWebsites = customerNoWebsitesFor(hostNameOf(hostContact), makes, t);
   const lead = home.primary?.source === "attention" ? home.attention.find((item) => item.action)?.id : undefined;
   // Replaced, not added, so Back does not land here and jump forward again.
   const only = home.view === "one" && !viewer.session?.reseller ? home.sites[0]?.to : undefined;
@@ -147,7 +151,7 @@ export function CustomerHome() {
         <EmptyTitle level={2}>{noWebsites.title}</EmptyTitle>
         <EmptyDescription className="wrap-anywhere">{noWebsites.detail}</EmptyDescription>
       </EmptyHeader>
-      {makes && <EmptyContent><Link to="/websites/new" className={buttonVariants({ variant: "default" })} data-testid="customer-new-website">New website</Link></EmptyContent>}
+      {makes && <EmptyContent><Link to="/websites/new" className={buttonVariants({ variant: "default" })} data-testid="customer-new-website">{t("New website")}</Link></EmptyContent>}
     </Empty>}
     {home.attention.length > 0 && <AttentionList items={home.attention} lead={lead} />}
     {home.sites.length > 0 && <Websites sites={home.sites} usage={home.usage} />}

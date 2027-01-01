@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LanguageSetting } from "@/components/language-setting";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -666,6 +667,7 @@ export function CustomerAccount() {
   return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="customer-account">
     {/* Always in the page, so a message is announced when it appears. */}
     <div role="status" className="text-sm text-foreground" data-testid="account-changed">{done && <Alert variant="success" role={undefined}><CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{done}</AlertTitle></Alert>}</div>
+    <LanguageSetting />
     <SettingRows labelledBy="account-methods" testId={own ? "account-passkeys" : undefined}>
       <div className="flex flex-col gap-1 py-4">
         <h2 id="account-methods" ref={methodsHeading} tabIndex={-1} className="outline-none">{own ? "How you sign in" : "Your login"}</h2>

@@ -23,6 +23,8 @@ import { getPhpStatus } from "@/lib/wordpress-api";
 import { useShell } from "@/shell/context";
 import { problemFrom, useRead } from "@/websites/state";
 import type { Problem } from "@/websites/state";
+import { useLanguage } from "@/hooks/use-language";
+import { t } from "@/lib/i18n";
 
 // Several websites at once, in the admin's Websites list: the ticked ones,
 // the bar under the list that says what can be done with them, and the two
@@ -301,11 +303,12 @@ function ChangeForm({ websites, siteOf, onRunning, onClose, onChanged, onFinishe
 // The websites the list shows, in its order, for a spreadsheet. Made in the
 // browser from what the list has read; nothing is asked of the server.
 export function DownloadList({ sites, customers }: { sites: readonly Website[]; customers: ReadonlyMap<string, readonly string[]> | "none" | "unknown" }) {
+  useLanguage();
   const save = () => {
     const url = URL.createObjectURL(new Blob([websitesFile(sites, customers)], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url; link.download = websitesFileName(new Date()); link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  return <Button type="button" variant="ghost" size="sm" className="w-fit text-muted-foreground" onClick={save} data-testid="websites-download"><Download aria-hidden="true" />Download this list (CSV)</Button>;
+  return <Button type="button" variant="ghost" size="sm" className="w-fit text-muted-foreground" onClick={save} data-testid="websites-download"><Download aria-hidden="true" />{t("Download this list (CSV)")}</Button>;
 }

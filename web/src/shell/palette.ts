@@ -40,6 +40,9 @@ export interface PaletteCommand {
 export type PaletteAct =
   | { verb: "view-as"; username: string }
   | { verb: "suspend" | "resume"; accountId: string };
+// A sentence kept as data; it is translated where it is drawn.
+const msg = <Text extends string>(text: Text): Text => text;
+
 export interface PaletteGroup { value: string; items: PaletteCommand[] }
 
 // The website fields a tool needs to know where it goes; the admin's
@@ -176,7 +179,7 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
     .flatMap((login): PaletteCommand[] => [{
       id: `customer-${login.username}`,
       label: customerCommandLabel(login.username, sitesOf(login).map((site) => site.domain), login.name ?? ""),
-      hint: "Customer",
+      hint: msg("Customer"),
       // The list filters again on these words (paletteMatch), so they hold
       // everything the login was found by.
       search: [login.username, login.name ?? "", login.email ?? "", ...peopleTexts(login), ...namesOf(login), resellerText(login), "customer login"].filter(Boolean).join(" "),
@@ -185,7 +188,7 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
     }, ...(viewAs ? [{
       id: `view-as-${login.username}`,
       label: `View as ${login.username}`,
-      hint: "Action",
+      hint: msg("Action"),
       search: ["view as", login.username, login.name ?? "", login.email ?? "", ...peopleTexts(login), ...namesOf(login), resellerText(login), "customer login"].filter(Boolean).join(" "),
       act: { verb: "view-as" as const, username: login.username },
     }] : [])]);
@@ -270,7 +273,7 @@ export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAc
   const several = usable.length > 1;
   return tools.flatMap((tool): PaletteCommand[] => {
     if (!access.opens(tool)) return [];
-    const base = { id: `tool-${tool.id}`, label: tool.label, hint: "Tool", search: toolSearchText(tool) };
+    const base = { id: `tool-${tool.id}`, label: tool.label, hint: msg("Tool"), search: toolSearchText(tool) };
     if (tool.target.kind === "account") return [{ ...base, to: "/account" }];
     const first = usable.find((site) => !leftOut(tool, access.toolsOff?.(site)));
     if (!first) return [];
@@ -311,7 +314,7 @@ export function adminToolCommands(websites: readonly PaletteWebsite[], query: st
       if (!words.every((_, i) => hits[i] || inNames[i])) continue;
       const place = toolPlace(tool, site, tabSegment);
       if (!place) continue;
-      const entry = { id: `tool-${site.account_id}-${tool.id}`, label: `${site.domain} › ${tool.label}`, hint: "Tool", search: `${names} ${own}`, ...place, ...(tool.serverToo ? { after: true as const } : {}) };
+      const entry = { id: `tool-${site.account_id}-${tool.id}`, label: `${site.domain} › ${tool.label}`, hint: msg("Tool"), search: `${names} ${own}`, ...place, ...(tool.serverToo ? { after: true as const } : {}) };
       found[labelSays(tool.label, toolWords) ? 0 : labelNames(tool.label, toolWords) ? 1 : 2].push(entry);
     }
   }
@@ -339,8 +342,8 @@ export function plansHelp(restricted: boolean, hostCan: string): string {
 export function settingsCommands(): PaletteCommand[] {
   return settingsSections.map((section) => ({
     id: `settings-${section.id}`,
-    label: `Settings › ${section.label}`,
-    hint: "Settings",
+    label: `${msg("Settings")} › ${section.label}`,
+    hint: msg("Settings"),
     search: `${section.label} settings ${section.keywords}`,
     to: "/settings",
     toHash: section.id,
@@ -350,16 +353,16 @@ export function settingsCommands(): PaletteCommand[] {
 export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   const can = (page: string) => input.pages.some((p) => p.id === page);
   const actions: PaletteCommand[] = [
-    ...(can("new-website") ? [{ id: "new-website", label: "New website", hint: "Action", search: "new website create add site wordpress php", to: "/websites/new" }] : []),
-    ...(can("move-website") ? [{ id: "move-website", label: "Move a website here", hint: "Action", search: "move a website here cpanel copy migrate bring", to: "/websites/move" }] : []),
-    ...(input.admin && can("customers") ? [{ id: "customer-login", label: "Give a customer a login", hint: "Action", search: "give a customer a login customer login setup link new customer", to: "/customers" }] : []),
-    ...(input.admin && can("customers") ? [{ id: "customer-websites", label: "Suspend or resume a customer's websites", hint: "Action", search: "suspend or resume a customer's websites pause unpaid take offline bring online customer", to: "/customers" }] : []),
-    ...(input.admin && can("admins") ? [{ id: "add-admin", label: "Add an admin", hint: "Action", search: "add an admin administrator team second invite", to: "/security/admins" }] : []),
-    ...(input.admin && can("api-tokens") ? [{ id: "api-token", label: "Create an API token", hint: "Action", search: "create an api token whmcs billing key", to: "/security/api-tokens" }] : []),
-    ...(input.admin && can("backup-storage") ? [{ id: "backups", label: "Set up or check backups", hint: "Action", search: "backups backup storage restore test", to: "/server/backups" }] : []),
-    { id: "theme", label: input.theme === "light" ? "Switch to dark theme" : "Switch to light theme", hint: "Action", search: "theme dark light appearance", run: "theme" },
-    { id: "refresh", label: "Refresh data", hint: "Action", search: "refresh reload update data", run: "refresh" },
-    ...(input.signedIn ? [{ id: "sign-out", label: "Sign out", hint: "Action", search: "sign out log out logout", run: "sign-out" as const }] : []),
+    ...(can("new-website") ? [{ id: "new-website", label: msg("New website"), hint: msg("Action"), search: "new website create add site wordpress php", to: "/websites/new" }] : []),
+    ...(can("move-website") ? [{ id: "move-website", label: msg("Move a website here"), hint: msg("Action"), search: "move a website here cpanel copy migrate bring", to: "/websites/move" }] : []),
+    ...(input.admin && can("customers") ? [{ id: "customer-login", label: msg("Give a customer a login"), hint: msg("Action"), search: "give a customer a login customer login setup link new customer", to: "/customers" }] : []),
+    ...(input.admin && can("customers") ? [{ id: "customer-websites", label: msg("Suspend or resume a customer's websites"), hint: msg("Action"), search: "suspend or resume a customer's websites pause unpaid take offline bring online customer", to: "/customers" }] : []),
+    ...(input.admin && can("admins") ? [{ id: "add-admin", label: msg("Add an admin"), hint: msg("Action"), search: "add an admin administrator team second invite", to: "/security/admins" }] : []),
+    ...(input.admin && can("api-tokens") ? [{ id: "api-token", label: msg("Create an API token"), hint: msg("Action"), search: "create an api token whmcs billing key", to: "/security/api-tokens" }] : []),
+    ...(input.admin && can("backup-storage") ? [{ id: "backups", label: msg("Set up or check backups"), hint: msg("Action"), search: "backups backup storage restore test", to: "/server/backups" }] : []),
+    { id: "theme", label: input.theme === "light" ? msg("Switch to dark theme") : msg("Switch to light theme"), hint: msg("Action"), search: "theme dark light appearance", run: "theme" },
+    { id: "refresh", label: msg("Refresh data"), hint: msg("Action"), search: "refresh reload update data", run: "refresh" },
+    ...(input.signedIn ? [{ id: "sign-out", label: msg("Sign out"), hint: msg("Action"), search: "sign out log out logout", run: "sign-out" as const }] : []),
   ];
   // "suspend shop" looks for the website shop, not one named suspend.
   const typedWords = wordsOf(input.query ?? "");
@@ -370,13 +373,13 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
     const base = `/websites/sites/${site.account_id}`;
     const off = input.tools?.toolsOff?.(site) ?? [];
     return [
-      { id: `site-${site.account_id}`, label: site.domain, hint: "Website", search: `${words} website site`, to: base },
-      ...(off.includes("files") ? [] : [{ id: `site-${site.account_id}-files`, label: `${site.domain} › Files`, hint: "Website", search: `${words} files file manager`, to: `${base}/files` }]),
-      ...(off.includes("backups") ? [] : [{ id: `site-${site.account_id}-backups`, label: `${site.domain} › Backups`, hint: "Website", search: `${words} backups restore`, to: `${base}/backups` }]),
+      { id: `site-${site.account_id}`, label: site.domain, hint: msg("Website"), search: `${words} website site`, to: base },
+      ...(off.includes("files") ? [] : [{ id: `site-${site.account_id}-files`, label: `${site.domain} › ${msg("Files")}`, hint: msg("Website"), search: `${words} files file manager`, to: `${base}/files` }]),
+      ...(off.includes("backups") ? [] : [{ id: `site-${site.account_id}-backups`, label: `${site.domain} › ${msg("Backups")}`, hint: msg("Website"), search: `${words} backups restore`, to: `${base}/backups` }]),
       // After the entries that only open something, so typing a domain
       // never leads with one that changes the website.
-      ...(input.acts?.changeState && site.state === "active" ? [{ id: `site-${site.account_id}-suspend`, label: `${site.domain} › Suspend website…`, hint: "Action", search: `${words} suspend take offline`, act: { verb: "suspend" as const, accountId: site.account_id } }] : []),
-      ...(input.acts?.changeState && site.state === "suspended" ? [{ id: `site-${site.account_id}-resume`, label: `${site.domain} › Resume website`, hint: "Action", search: `${words} resume bring online`, act: { verb: "resume" as const, accountId: site.account_id } }] : []),
+      ...(input.acts?.changeState && site.state === "active" ? [{ id: `site-${site.account_id}-suspend`, label: `${site.domain} › ${msg("Suspend website…")}`, hint: msg("Action"), search: `${words} suspend take offline`, act: { verb: "suspend" as const, accountId: site.account_id } }] : []),
+      ...(input.acts?.changeState && site.state === "suspended" ? [{ id: `site-${site.account_id}-resume`, label: `${site.domain} › ${msg("Resume website")}`, hint: msg("Action"), search: `${words} resume bring online`, act: { verb: "resume" as const, accountId: site.account_id } }] : []),
     ];
   });
   const typed = input.query ?? "";
@@ -394,9 +397,9 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   const pageCommands = input.pages.filter((p) => !["files", "email"].includes(p.id) || !onNoPlan(p.id)).map((p) => {
     const place = input.placeLabel(p);
     const label = place ? `${place} › ${p.label}` : p.label;
-    return { id: `page-${p.id}`, label, hint: "Page", search: `${label} ${p.keywords ?? ""}`.trim(), to: p.path };
+    return { id: `page-${p.id}`, label, hint: msg("Page"), search: `${label} ${p.keywords ?? ""}`.trim(), to: p.path };
   });
-  const services = input.services.map((s) => ({ id: `service-${s.id}`, label: s.display_name || s.name, hint: "Service", search: `${s.name} ${s.display_name} service`, to: "/server" }));
+  const services = input.services.map((s) => ({ id: `service-${s.id}`, label: s.display_name || s.name, hint: msg("Service"), search: `${s.name} ${s.display_name} service`, to: "/server" }));
   // A customer comes to use a tool, so its tools lead. The admin's lead
   // when one is named by what is typed and nothing else shown is ("ssl",
   // "php", "limits", "cron"), unless the server has the same reading ("disk",
@@ -408,16 +411,16 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   const shown = (c: PaletteCommand) => paletteMatch(c.search, typed);
   const toolsLead = tools.length > 0 && (Boolean(input.tools)
     || (tools.some((c) => !c.after && labelNames(c.label, typed)) && ![...actions, ...sites, ...customers, ...settings, ...pageCommands.filter((c) => c.id !== "page-server-logs")].some((c) => shown(c) && labelNames(c.label, typed))));
-  const toolGroup = tools.length ? [{ value: "Tools", items: tools }] : [];
+  const toolGroup = tools.length ? [{ value: msg("Tools"), items: tools }] : [];
   const groups: PaletteGroup[] = [
     ...(toolsLead ? toolGroup : []),
-    { value: "Actions", items: actions },
-    ...(sites.length ? [{ value: "Websites", items: sites }] : []),
-    ...(customers.length ? [{ value: "Customers", items: customers }] : []),
-    ...(settings.length ? [{ value: "Settings", items: settings }] : []),
-    { value: "Pages", items: pageCommands },
+    { value: msg("Actions"), items: actions },
+    ...(sites.length ? [{ value: msg("Websites"), items: sites }] : []),
+    ...(customers.length ? [{ value: msg("Customers"), items: customers }] : []),
+    ...(settings.length ? [{ value: msg("Settings"), items: settings }] : []),
+    { value: msg("Pages"), items: pageCommands },
     ...(toolsLead ? [] : toolGroup),
-    ...(services.length ? [{ value: "Services", items: services }] : []),
+    ...(services.length ? [{ value: msg("Services"), items: services }] : []),
   ];
   // A website's Files or Backups is both a tool and one of the website's
   // own entries ("bakery files"): shown once, where it comes first.

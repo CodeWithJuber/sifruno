@@ -77,13 +77,13 @@ type Website struct {
 	// WaitsFirstNightly comes from the same record
 	// (sitebackups.Manager.WaitsFirstNightly), in the list only.
 	WaitsFirstNightly *bool `json:"waits_first_nightly,omitempty" doc:"True when the website is waiting for its first nightly backup: the nightly backup takes it (its hosting account is active or suspended and the Panel helper reports its PHP version), no backup of it has ended yet, nightly or Back up now, and the nightly backups are on time, so the next one backs it up. False once a backup of it has ended, for a website the nightly backup does not take, after a night that found no backup storage set up (until it is set up), and while the nightly backups are late (neither the night due last nor the one before it has finished): then the website has no backup and none is sure to come. In the list only; left out for a partly deleted website and when the panel runs without backups."`
-	// Move comes from the job that made the website (websiteMove), in the
-	// list only.
 	// CopyOf and Copies come from the jobs that made the websites
 	// (website_copy.go).
 	CopyOf *WebsiteCopyOf `json:"copy_of,omitempty" doc:"The website this one is a test copy of. Left out for a website that is no test copy."`
 	Copies []WebsiteCopy  `json:"copies,omitempty" doc:"The website's test copies on this server, newest first; for a customer's session those it has. Left out when there are none."`
-	Move   *WebsiteMove   `json:"move,omitempty" doc:"The move that brought the website here from another server, read from the move's own record, so it is there however many websites were created or moved since. In the list only, and only for an admin: left out for a customer's session and for an admin viewing the panel as a customer, whose list never shows moves. Left out for a website made with New website and for a partly deleted website."`
+	// Move comes from the job that made the website (websiteMove), in the
+	// list only.
+	Move *WebsiteMove `json:"move,omitempty" doc:"The move that brought the website here from another server, read from the move's own record, so it is there however many websites were created or moved since. In the list only, and only for an admin: left out for a customer's session and for an admin viewing the panel as a customer, whose list never shows moves. Left out for a website made with New website and for a partly deleted website."`
 }
 
 // WebsiteMove is where the move that made a website is, in the words the

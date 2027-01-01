@@ -22,6 +22,7 @@ func (b *heldBroker) CheckWordPressCopy(context.Context, string, hostaccounts.Wo
 }
 
 func (b *heldBroker) CopyWordPress(_ context.Context, _ string, in hostaccounts.WordPressCopyInput, _ string) (hostaccounts.WordPressCopyResult, error) {
+	b.wait()
 	return hostaccounts.WordPressCopyResult{Revision: in.ExpectedRevision, Version: "7.1.5", Replaced: []hostaccounts.WordPressCopyAddress{}}, nil
 }
 

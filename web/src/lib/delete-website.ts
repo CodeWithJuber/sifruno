@@ -35,6 +35,7 @@ export interface DeleteSite {
   state: string;
   aliases: readonly unknown[];
   redirect_count: number;
+  copies?: readonly { domain: string }[];
 }
 
 // "a, b and c"; more than limit names are counted.
@@ -79,6 +80,7 @@ export function deleteLists(site: DeleteSite, known: DeleteKnown): DeleteLists {
     ...(known.backups && known.snapshots !== 0 ? [`${known.snapshots === undefined ? "Any backups of it" : "Its backups"} on your backup storage. An admin can restore them into another website, from the Backups page, under Bring back a deleted website or a lost server.`] : []),
     known.logins === undefined ? "Any customer login that opens it, without this website"
       : known.logins.length === 0 ? "" : `${known.logins.length === 1 ? "The customer login" : "The customer logins"} ${nameList(known.logins)}, without this website`,
+    ...(site.copies?.length ? [`Its test ${site.copies.length === 1 ? "copy" : "copies"} ${nameList(site.copies.map((copy) => copy.domain))}, ${site.copies.length === 1 ? "a website of its own" : "each a website of its own"}`] : []),
     "Its entries in Activity",
     "Its DNS records at the domain's registrar or DNS host. Change them there.",
   ].filter(Boolean);

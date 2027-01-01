@@ -82,7 +82,11 @@ export interface WebsiteJob {
   app: JobApp | null;
   // The reseller a website is made for; null for an admin's own.
   for: MadeFor | null;
+  // The website this one is made a test copy of; null for every other.
+  copy_of: CopiedFrom | null;
 }
+// note: for an admin, whose list the finished copy could not go on.
+export interface CopiedFrom { account_id: string; domain: string; note: string }
 // customer: the reseller's customer it was asked for, or "". given: whose
 // list the finished website is on, "" until that is decided; a reseller's job
 // still runs until then. why: for an admin, when nobody has it.
@@ -305,6 +309,12 @@ function parseMadeFor(v: unknown): MadeFor | null | undefined {
   return { login: v.login, customer: (v.customer as string | undefined) ?? "", given: (v.given as MadeFor["given"] | undefined) ?? "", why: (v.why as string | undefined) ?? "" };
 }
 
+function parseCopiedFrom(v: unknown): CopiedFrom | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !text(v.account_id) || !/^[a-f0-9]{32}$/.test(v.account_id) || !text(v.domain) || !v.domain || v.domain.length > 253 || !optionalText(v.note)) return undefined;
+  return { account_id: v.account_id, domain: v.domain, note: (v.note as string | undefined) ?? "" };
+}
+
 export function parseJob(v: unknown): WebsiteJob | undefined {
   if (!object(v)) return undefined;
   const known = (websiteKinds as readonly unknown[]).includes(v.kind) || v.kind === "migration";
@@ -316,7 +326,8 @@ export function parseJob(v: unknown): WebsiteJob | undefined {
   const kind = v.kind as JobKind;
   const error = parseError(v.error), result = parseResult(v.result, kind);
   const migration = parseMigration(v.migration), madeFor = parseMadeFor(v.for);
-  const app = parseJobApp(v.app);
+  const app = parseJobApp(v.app), copyOf = parseCopiedFrom(v.copy_of);
+  if (copyOf === undefined || (copyOf !== null && kind !== "wordpress")) return undefined;
   if (error === undefined || result === undefined || migration === undefined || madeFor === undefined || (kind === "migration") !== (migration !== null)) return undefined;
   if (app === undefined || (kind === "app") !== (app !== null)) return undefined;
   if (!optionalText(v.actor) || !date(v.created_at) || !date(v.updated_at) || !(v.php_version === undefined || v.php_version === "" || phpVersion(v.php_version))) return undefined;
@@ -324,7 +335,7 @@ export function parseJob(v: unknown): WebsiteJob | undefined {
   return {
     id: v.id, kind, domain: v.domain, username: v.username, php_version: (v.php_version as string | undefined) ?? "", state: v.state as JobState,
     steps: steps as JobStep[], error, result, actor: (v.actor as string | undefined) ?? "",
-    created_at: v.created_at, updated_at: v.updated_at, migration, app, for: madeFor,
+    created_at: v.created_at, updated_at: v.updated_at, migration, app, for: madeFor, copy_of: copyOf,
   };
 }
 
@@ -359,11 +370,13 @@ export class WordPressApiError extends Error {
 }
 
 // move is a step of Move a website here: its page offers Try again, and the
-// server sends the next step for each failure of the old server.
-export type Operation = "create" | "read" | "list" | "move";
+// server sends the next step for each failure of the old server. copy is a
+// website made as a test copy of another.
+export type Operation = "create" | "copy" | "read" | "list" | "move";
 
 const whatFailed: Record<Operation, string> = {
   create: "The website was not created.",
+  copy: "No test copy was made.",
   read: "The setup progress could not be loaded.",
   list: "Recent website setups could not be loaded.",
   move: "The move did not go ahead.",
@@ -388,21 +401,26 @@ function explainMove(status: number, detail: string): { why: string; next: strin
   }
 }
 
+// The button that starts a test copy (websites/TestCopySection.tsx).
+export const copyButton = "Make the test copy";
+
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
   if (operation === "move") return explainMove(status, detail);
-  const read = operation !== "create";
+  const read = operation !== "create" && operation !== "copy";
+  const press = operation === "copy" ? copyButton : "Create website";
   const keepsRunning = read ? " The setup keeps running on the server." : "";
   // The server's detail is the reason whenever it sent one.
   const versions = "Reload the page and try again. If it happens again, the panel and the server may be different versions.";
   switch (status) {
     case 400: return { why: detail || "The server could not read the request.", next: versions };
-    case 401: return { why: "Your sign-in has ended.", next: read ? `Sign in again to see the progress.${keepsRunning}` : "Sign in again, then press Create website. Your entries are kept." };
+    case 401: return { why: "Your sign-in has ended.", next: read ? `Sign in again to see the progress.${keepsRunning}` : operation === "copy" ? "Sign in again, then make the test copy again." : "Sign in again, then press Create website. Your entries are kept." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
-    case 404: return { why: detail || "The address may be wrong, or the setup record was removed.", next: "Check the address, or start again from New website." };
+    case 404: if (operation === "copy") return { why: detail || "The website is not on this server any more.", next: "Open Websites and choose the website again." };
+      return { why: detail || "The address may be wrong, or the setup record was removed.", next: "Check the address, or start again from New website." };
     case 409: return { why: detail || "Another website is being created right now, or this domain is already in use.", next: "Do what the message above says, then try again." };
     case 413: return { why: detail || "The request was too large for the server.", next: "Shorten the site title or the password, then try again." };
     case 415: return { why: detail || "The server did not accept the request format.", next: versions };
-    case 422: return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then press Create website again." };
+    case 422: return { why: detail || "The server did not accept one of the values.", next: `Fix the value the message names, then press ${press} again.` };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
     case 503: return { why: detail || "The part of the server that creates accounts or databases is not available right now.", next: `Try again in a minute. If it keeps failing, check the Sifruno services and this server's website setup.${keepsRunning}` };
     default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: `Try again. If it keeps failing, check the Sifruno service log.${keepsRunning}` };
@@ -441,10 +459,10 @@ export async function request(operation: Operation, url: string, options: Reques
       const seconds = Math.round(options.timeoutMs / 1000);
       if (timedOut) {
         const next = operation === "move" ? "Check that the old server answers, then press Try again."
-          : operation === "create"
+          : operation === "create" || operation === "copy"
           ? "Wait a minute, then try again. If the domain is reported as in use, the first try worked."
           : "This page tries again by itself. The setup keeps running on the server.";
-        throw new WordPressApiError(0, options.what ?? (operation === "create" ? "The panel could not confirm the new website." : whatFailed[operation]), `The server did not answer within ${seconds} seconds.`, next, `${where}: no answer within ${seconds} s`);
+        throw new WordPressApiError(0, options.what ?? (operation === "create" ? "The panel could not confirm the new website." : operation === "copy" ? "The panel could not confirm the test copy." : whatFailed[operation]), `The server did not answer within ${seconds} seconds.`, next, `${where}: no answer within ${seconds} s`);
       }
       throw new WordPressApiError(0, failed, options.signal?.aborted ? "The request was cancelled." : "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${options.signal?.aborted ? "cancelled" : "network error"}`);
     }
@@ -483,16 +501,20 @@ const unexpected = (operation: Operation, where: string) =>
 
 // The CSRF token comes from the current session, as for every other change
 // the panel makes.
-export async function csrfToken(signal?: AbortSignal): Promise<string> {
+export async function csrfToken(signal?: AbortSignal, operation: "create" | "copy" = "create"): Promise<string> {
+  const ended = (technical: string) => {
+    const { why, next } = explain(operation, 401, "");
+    return new WordPressApiError(401, whatFailed[operation], why, next, technical);
+  };
   let value: unknown;
   try {
-    value = await request("create", "/api/v1/session", { timeoutMs: readTimeoutMs, signal });
+    value = await request(operation, "/api/v1/session", { timeoutMs: readTimeoutMs, signal });
   } catch (error) {
-    if (error instanceof WordPressApiError && error.status === 401) throw new WordPressApiError(401, whatFailed.create, "Your sign-in has ended.", "Sign in again, then press Create website. Your entries are kept.", "GET /api/v1/session returned HTTP 401");
+    if (error instanceof WordPressApiError && error.status === 401) throw ended("GET /api/v1/session returned HTTP 401");
     throw error;
   }
-  if (!validSession(value)) throw unexpected("create", "GET /api/v1/session");
-  if (!value.authenticated) throw new WordPressApiError(401, whatFailed.create, "Your sign-in has ended.", "Sign in again, then press Create website. Your entries are kept.", "GET /api/v1/session: not signed in");
+  if (!validSession(value)) throw unexpected(operation, "GET /api/v1/session");
+  if (!value.authenticated) throw ended("GET /api/v1/session: not signed in");
   return value.csrf_token;
 }
 
@@ -512,18 +534,29 @@ const extras = (options: CreateOptions, quota?: string) => ({
 
 // create sends one website. A busy server can start the setup and still answer
 // too late, so after a timeout the setup it runs for that domain is the answer.
-async function create(url: string, kind: WebsiteJob["kind"], body: { domain: string }, csrf: string, signal?: AbortSignal): Promise<WebsiteJob> {
+async function create(url: string, kind: WebsiteJob["kind"], body: { domain: string }, csrf: string, signal?: AbortSignal, operation: "create" | "copy" = "create"): Promise<WebsiteJob> {
   let job: WebsiteJob | undefined;
   try {
-    job = parseJobResponse(await request("create", url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal }));
+    job = parseJobResponse(await request(operation, url, { method: "POST", body, csrf, timeoutMs: createTimeoutMs, signal }));
   } catch (error) {
     if (!(error instanceof WordPressApiError) || error.status !== 0 || signal?.aborted) throw error;
     const jobs = await listWebsiteJobs({ signal }).catch(() => []);
     job = jobs.find((found) => found.domain === body.domain && found.kind === kind && found.state === "running");
     if (!job) throw error;
   }
-  if (!job || job.domain !== body.domain || job.kind !== kind) throw unexpected("create", `POST ${url}`);
+  if (!job || job.domain !== body.domain || job.kind !== kind) throw unexpected(operation, `POST ${url}`);
   return job;
+}
+
+// createTestCopy starts a test copy of a WordPress website on a domain of its
+// own; all else comes from the website. revision is the website's, as the page
+// read it.
+export async function createTestCopy(source: { account_id: string; revision: number }, domain: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteJob> {
+  const wrong = checkDomain(domain);
+  if (wrong) throw new WordPressApiError(422, whatFailed.copy, wrong, `Fix the domain, then press ${copyButton} again.`, "not sent: domain failed the panel's checks", { errors: [{ location: "body.domain" }] });
+  const csrf = await csrfToken(options.signal, "copy");
+  const body = { domain, expected_revision: source.revision };
+  return create(`/api/v1/websites/sites/${source.account_id}/copy`, "wordpress", body, csrf, options.signal, "copy");
 }
 
 export async function createWordPressSite(input: WordPressInput, options: CreateOptions = {}): Promise<WebsiteJob> {

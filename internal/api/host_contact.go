@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"sifruno/internal/brand"
 	"sifruno/internal/hostcontact"
 )
 
@@ -17,7 +18,8 @@ import (
 // an admin's own session saves it (adminOnly), with Origin and the CSRF
 // header. An API token is refused on both, as on Updates: the route is
 // outside the token areas (tokenArea in sites.go), and a billing script
-// has no use for it.
+// has no use for it. A brand (brand.go) stands in for what is saved here when a
+// customer reads it.
 
 const hostContactPath = "/api/v1/host-contact"
 
@@ -26,7 +28,7 @@ type HostContact struct {
 	Name     string `json:"name" doc:"The host's business name, as customers see it; empty when not set."`
 	Email    string `json:"email" doc:"The support email address; empty when not set."`
 	Phone    string `json:"phone" doc:"The support phone number; empty when not set."`
-	URL      string `json:"url" doc:"The support page, an https:// address; empty when not set."`
+	URL      string `json:"url" doc:"The support page, an https:// address (from a brand also http://); empty when not set."`
 	Revision uint64 `json:"revision" doc:"The saved record's revision, which a save names as expected_revision; 0 when never saved."`
 }
 
@@ -77,8 +79,19 @@ func hostContactUnreadable(ctx context.Context, store *hostcontact.Store, err er
 func registerHostContact(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "get-host-contact", Method: http.MethodGet, Path: hostContactPath, SkipValidateParams: true,
 		Summary:     "The host's name and support contact",
-		Description: "Any signed-in session: an admin's, a customer's, or an admin's viewing as a customer (no session: 401; an API token: 403). The business that runs this server, as its customers see it. Every field is optional; an empty one is not set."},
+		Description: "Any signed-in session: an admin's, a customer's, or an admin's viewing as a customer (no session: 401; an API token: 403). The business that runs this server, as its customers see it: the brand's name and support (/api/v1/brand) stand in for the saved ones, and a reseller's customer whose reseller has a brand reads that alone. An admin's own session reads what is saved. Every field is optional; an empty one is not set."},
 		func(ctx context.Context, _ *struct{}) (*hostContactOutput, error) {
+			var over brand.Brand
+			if p, admitted := requestPrincipal(ctx); admitted && p.Restricted() {
+				b, alone, err := contactBrand(o, p.Login)
+				if err != nil {
+					return nil, huma.Error503ServiceUnavailable(brandUnknown)
+				}
+				if alone {
+					return &hostContactOutput{Body: hostContactBody(hostcontact.Saved{Contact: b.Contact()})}, nil
+				}
+				over = b
+			}
 			if o.HostContact == nil {
 				return nil, huma.Error503ServiceUnavailable(hostContactUnavailable)
 			}
@@ -86,6 +99,7 @@ func registerHostContact(a huma.API, o Options) {
 			if err != nil {
 				return nil, hostContactUnreadable(ctx, o.HostContact, err, false)
 			}
+			saved.Contact = over.Over(saved.Contact)
 			return &hostContactOutput{Body: hostContactBody(saved)}, nil
 		})
 

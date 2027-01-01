@@ -113,6 +113,7 @@ One word for one thing, in every sentence:
 | log | سجل | update | تحديث |
 | firewall | جدار حماية | technical details | التفاصيل التقنية |
 | check (of security) | فحص | malware | البرمجيات الخبيثة |
+| brand | علامة تجارية | accent colour | اللون المميز |
 
 These stay in Latin letters: SSL, HTTPS, DNS, PHP, API, WordPress, phpMyAdmin,
 Let's Encrypt, Sifruno, and every file name and command. A button is a noun of

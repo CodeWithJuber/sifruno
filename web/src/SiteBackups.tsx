@@ -21,6 +21,7 @@ import { websiteBackupState } from "@/lib/backup-status";
 import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, listFailure, restoreEffect, retention, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
+import { usePageTitle } from "@/hooks/use-product-name";
 import { TechnicalDetails } from "@/BackupParts";
 import { BackupFilesDialog } from "@/SiteBackupFiles";
 import { usePlanToolsOff } from "@/websites/plan-tools";
@@ -258,10 +259,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   const data = b.data;
 
   const domain = data?.domain;
-  useEffect(() => {
-    if (!domain) return;
-    document.title = `Backups · ${domain} · Sifruno`;
-  }, [domain]);
+  usePageTitle("Backups", domain);
 
   if (!data) return <div className="flex w-full flex-col gap-4" data-testid="site-backups">
     {b.problem

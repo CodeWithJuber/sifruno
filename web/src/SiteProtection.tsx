@@ -16,6 +16,7 @@ import { PasswordField } from "@/email/parts";
 import { emptyFields, maxNote, protectionRoutes } from "@/lib/site-protection-api";
 import type { FieldProblems, FileRule, ProtectedFolder, ProtectionField } from "@/lib/site-protection-api";
 import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
+import { usePageTitle } from "@/hooks/use-product-name";
 import { useShell } from "@/shell/context";
 import { BusyButton } from "@/websites/busy-button";
 import { useHostName } from "@/websites/state";
@@ -183,10 +184,7 @@ export function SiteProtection({ accountId }: { accountId: string }) {
   const foldersHeading = "protected-folders-heading", blockedHeading = "blocked-addresses-heading";
 
   const domain = p.data?.site.domain;
-  useEffect(() => {
-    if (!domain) return;
-    document.title = `Protection · ${domain} · Sifruno`;
-  }, [domain]);
+  usePageTitle("Protection", domain);
 
   const region = <div aria-live="polite" className="sr-only" data-testid="protection-announcer">{p.announcement}</div>;
   if (!p.data) return <div className="flex w-full flex-col gap-4" data-testid="site-protection">

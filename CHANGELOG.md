@@ -22,6 +22,12 @@
   read is "Not known" and counts neither way. An admin can set a check aside
   with a reason, and bring it back. Nothing new is asked of the server or of
   the internet for it.
+- **Your own brand.** Under **Settings**, **Brand customers see**, an admin sets
+  a name, a PNG or WebP logo, where customers get help and an accent colour.
+  Customers and the sign-in page then show it in place of Sifruno, and the
+  email with a setup link names it; admins keep seeing Sifruno. A reseller sets
+  its own on **Account**, which only its customers see, in place of yours. One
+  press removes a brand again. With none set, nothing changes.
 
 ### Fixed
 

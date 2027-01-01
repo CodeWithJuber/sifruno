@@ -54,6 +54,7 @@ import { ActionMenu, BusyButton, Outcome } from "./WebsitesPage";
 import type { MenuAction } from "./WebsitesPage";
 import { RetryButton } from "@/components/retry-button";
 import { useRetry } from "@/hooks/use-retry";
+import { usePageTitle } from "@/hooks/use-product-name";
 
 // One website's Files page: the hosting account's real home folder. Every
 // change runs on the server as the website's own user, so the account's
@@ -242,10 +243,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const hash = useLocation({ select: (location) => location.hash });
   // Read on arrival only; following the link later is the section's concern.
   const arrivedAtSection = useRef(hash === sftpAnchor || hash === gitAnchor);
-  useEffect(() => {
-    if (!domain) return;
-    document.title = `Files · ${domain} · Sifruno`;
-  }, [domain]);
+  usePageTitle("Files", domain);
 
   // A folder the platform keeps (OpenLiteSpeed's .lsns) is read-only here.
   const locked = folder && folder.path === path ? folder.locked : undefined;

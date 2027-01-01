@@ -42,6 +42,7 @@ import (
 	"sifruno/internal/siteterminal"
 	"sifruno/internal/siteuse"
 	"sifruno/internal/spacemail"
+	"sifruno/internal/statuspage"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
@@ -139,6 +140,10 @@ type Options struct {
 	// CustomerNotice keeps the admin's notice to every customer
 	// (customer_notice.go). Nil answers 503 on its routes.
 	CustomerNotice *customernotice.Store
+	// StatusPage is the page that tells anyone whether the services work,
+	// once an admin turned it on (status_page.go). Nil: there is none, and
+	// the routes that set it answer 503.
+	StatusPage *statuspage.Page
 	// SecurityAdvice keeps which checks of the Security page's first card an
 	// admin set aside, and why (security_advice.go). Nil: every check counts,
 	// and setting one aside answers 503.

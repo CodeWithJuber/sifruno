@@ -36,6 +36,7 @@ import (
 	"sifruno/internal/dnshost"
 	"sifruno/internal/dnssecond"
 	"sifruno/internal/gitauto"
+	"sifruno/internal/gitpreviews"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/hostpkgs"
@@ -786,6 +787,22 @@ func run() error {
 			fmt.Fprintln(os.Stderr, "automatic Git deploys: off, websites are deployed by hand only:", listErr)
 		}
 	}
+	// Previews of pull requests. A list that cannot be read stops them and
+	// leaves the ones there are as they are, never the panel off.
+	var gitPreviews *gitpreviews.Runner
+	if *accountsSocket != "" {
+		previewConfig := gitpreviews.Config{Dir: filepath.Join(dir, "git-previews"), Broker: hostaccounts.NewClient(*accountsSocket).(gitpreviews.Broker), Address: *dnsIP, Log: func(line string) { fmt.Fprintln(os.Stderr, line) }}
+		if certificates != nil {
+			previewConfig.Certificates = certificates
+		}
+		var listErr error
+		gitPreviews, listErr = gitpreviews.Open(previewConfig)
+		if listErr != nil {
+			fmt.Fprintln(os.Stderr, "Git previews: off, none is made, updated or removed:", listErr)
+		} else if siteBackups != nil {
+			siteBackups.LeaveOut(gitPreviews.Is)
+		}
+	}
 	// Terminals on websites, for admins: off until one turns them on.
 	var terminals *siteterminal.Hub
 	if *accountsSocket != "" {
@@ -793,7 +810,7 @@ func run() error {
 			return err
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, OwnCertificates: ownCertificates, MalwareWeekly: malwareWeekly, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Brands: brands, CustomerNotice: customerNotice, SecurityAdvice: securityAdvice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, GitPreviews: gitPreviews, Terminals: terminals, Certificates: siteCertificates, OwnCertificates: ownCertificates, MalwareWeekly: malwareWeekly, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Brands: brands, CustomerNotice: customerNotice, SecurityAdvice: securityAdvice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -866,6 +883,11 @@ func run() error {
 		deploysDone := make(chan struct{})
 		go func() { defer close(deploysDone); gitDeploys.Run(ctx) }()
 		defer func() { stop(); <-deploysDone }()
+	}
+	if gitPreviews != nil {
+		previewsDone := make(chan struct{})
+		go func() { defer close(previewsDone); gitPreviews.Run(ctx) }()
+		defer func() { stop(); <-previewsDone }()
 	}
 	if aiHelpAuto != nil {
 		// A change on its way when the panel stops is written down; the next

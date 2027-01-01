@@ -209,6 +209,7 @@ var activityVariants = map[string][]string{
 	"change-malware-weekly": {"on", "off"},
 
 	"set-website-git-automatic": {"on", "off"},
+	"set-website-git-previews":  {"on", "off"},
 	// "stopped" and "raised" are AI help's own (ai_help_auto.go).
 	"set-website-ai-help-automatic": {"on", "off", "stopped"},
 	"set-website-php-settings":      {"raised"},

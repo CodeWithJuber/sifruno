@@ -24,6 +24,7 @@ import (
 	"sifruno/internal/compat"
 	"sifruno/internal/customernotice"
 	"sifruno/internal/gitauto"
+	"sifruno/internal/gitpreviews"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/mailmove"
@@ -193,6 +194,9 @@ type Options struct {
 	// GitAuto deploys new commits by itself for the websites that ask for it
 	// (website_git.go). Nil: it cannot be turned on.
 	GitAuto *gitauto.Runner
+	// GitPreviews makes previews of pull requests (website_git_previews.go).
+	// Nil: they cannot be turned on.
+	GitPreviews *gitpreviews.Runner
 	// Terminals holds the terminals admins have open on websites
 	// (website_terminal.go). Nil answers 503 on its routes.
 	Terminals *siteterminal.Hub

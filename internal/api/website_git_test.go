@@ -322,7 +322,7 @@ func TestWebsiteGitExplainsRefusals(t *testing.T) {
 		t.Errorf("the status of a suspended website: %d %s", w.Code, w.Body.String())
 	}
 	calls := len(broker.calls)
-	for action, body := range map[string]any{"connect": gitForm(), "deploy": map[string]any{"replace": strings.Repeat("c", 64)}, "automatic": map[string]any{"on": true}, "disconnect": map[string]any{}} {
+	for action, body := range map[string]any{"connect": gitForm(), "deploy": map[string]any{"replace": strings.Repeat("c", 64)}, "automatic": map[string]any{"on": true}, "previews": map[string]any{"on": true}, "disconnect": map[string]any{}} {
 		if w := websiteRequest(f.handler, "POST", sitePath(site, "git/"+action), body, cookie, csrf); w.Code != 409 || problemDetail(t, w) != gitSuspended {
 			t.Errorf("%s on a suspended website: %d %s", action, w.Code, w.Body.String())
 		}
@@ -381,7 +381,7 @@ func TestWebsiteGitAdmission(t *testing.T) {
 	if w := rawRequest(f.handler, "GET", sitePath(site, "git"), "", nil, 0, nil, "", created.Token); w.Code != 403 || problemError(t, w) != "token_not_allowed" {
 		t.Errorf("a token reads the settings: %d %s", w.Code, w.Body.String())
 	}
-	for _, action := range []string{"connect", "deploy", "automatic", "disconnect"} {
+	for _, action := range []string{"connect", "deploy", "automatic", "previews", "disconnect"} {
 		if w := rawRequest(f.handler, "POST", sitePath(site, "git/"+action), "application/json", strings.NewReader("{}"), 2, nil, "", created.Token); w.Code != 403 || problemError(t, w) != "token_not_allowed" {
 			t.Errorf("a token's %s: %d %s", action, w.Code, w.Body.String())
 		}

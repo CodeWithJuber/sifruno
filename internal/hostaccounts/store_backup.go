@@ -451,6 +451,9 @@ func (s *store) setBackupTarget(ctx context.Context, in BackupTargetInput, actor
 	if s.backup == nil {
 		return BackupTargetResult{}, ErrUnavailable
 	}
+	if err := addOnlyRefused(t); err != nil {
+		return BackupTargetResult{}, err
+	}
 	// A target change does not wait behind a running backup: it would apply
 	// long after the caller gave up, with the password shown to no one.
 	if !s.backupMu.TryLock() {
@@ -465,30 +468,27 @@ func (s *store) setBackupTarget(ctx context.Context, in BackupTargetInput, actor
 	if err := s.cleanBackupLeftovers(work); err != nil {
 		return BackupTargetResult{}, err
 	}
-	old, _, err := s.target()
-	if err != nil {
-		return BackupTargetResult{}, err
-	}
 	initialized, lock, err := s.backup.SetTarget(work, t)
 	if err != nil {
 		return BackupTargetResult{}, err
 	}
-	s.measure(work, t, lock)
-	result := BackupTargetResult{Initialized: initialized}
-	if !old.PasswordSaved {
-		if result.Password, err = s.backup.Password(); err != nil {
-			return BackupTargetResult{}, err
-		}
-	}
-	// Writing this answer does not count as the admin having the password:
+	// The storage's host keys are in place: it is saved before anything
+	// else is asked of it. Writing this answer does not count as the admin having the password:
 	// a dropped answer would lose it. It stays available until the admin
 	// confirms saving it, which a target change keeps.
 	saved, err := s.updateTarget(func(cur storedTarget, found bool) (storedTarget, error) {
-		return storedTarget{Target: t, PasswordSaved: found && cur.PasswordSaved, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC(), Lock: lock}, nil
+		return storedTarget{Target: t, PasswordSaved: found && cur.PasswordSaved, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC(), Lock: lock.afterTarget(cur, t)}, nil
 	})
 	if err != nil {
 		return BackupTargetResult{}, err
 	}
+	result := BackupTargetResult{Initialized: initialized}
+	if !saved.PasswordSaved {
+		if result.Password, err = s.backup.Password(); err != nil {
+			return BackupTargetResult{}, err
+		}
+	}
+	saved = s.measure(work, saved)
 	key, ready, err := s.backupKey(work)
 	if err != nil {
 		return BackupTargetResult{}, err
@@ -511,6 +511,9 @@ func (s *store) openBackupTarget(ctx context.Context, in BackupOpenInput, actor 
 	}
 	if s.backup == nil {
 		return BackupStatus{}, ErrUnavailable
+	}
+	if err := addOnlyRefused(t); err != nil {
+		return BackupStatus{}, err
 	}
 	// Nothing may run restic while its password changes.
 	if !s.backupMu.TryLock() {
@@ -552,24 +555,57 @@ func (s *store) openBackupTarget(ctx context.Context, in BackupOpenInput, actor 
 	if err != nil {
 		return BackupStatus{}, err
 	}
-	s.measure(work, t, lock)
-	if _, err = s.updateTarget(func(storedTarget, bool) (storedTarget, error) {
-		return storedTarget{Target: t, PasswordSaved: true, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC(), Lock: lock}, nil
-	}); err != nil {
+	// The password and the host keys are in place: saved first, as above.
+	saved, err := s.updateTarget(func(cur storedTarget, _ bool) (storedTarget, error) {
+		return storedTarget{Target: t, PasswordSaved: true, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC(), Lock: lock.afterTarget(cur, t)}, nil
+	})
+	if err != nil {
 		return BackupStatus{}, err
 	}
+	s.measure(work, saved)
 	return s.backupStatus(work)
 }
 
-// measure adds to a new target's check how much the storage holds.
-func (s *store) measure(ctx context.Context, t BackupTarget, lock *BackupLock) {
-	if lock != nil {
-		// A slow storage leaves the change itself the time it needs.
-		if end, ok := ctx.Deadline(); !ok || time.Until(end) > storedTimeout+15*time.Second {
-			lock.Stored = s.backup.Stored(ctx, t)
-		}
-		*lock = *lock.after(nil)
+// addOnlyRefused is the refusal of a target that this server can never be
+// held to only adding to.
+func addOnlyRefused(t BackupTarget) error {
+	if !t.AppendOnly {
+		return nil
 	}
+	if why, detail := addOnlyProblem(t); why != "" {
+		return notLocked(BackupLock{Why: why, Detail: detail})
+	}
+	return nil
+}
+
+// measure adds to a target that was just saved how much the storage holds,
+// and answers the target as it is then. The target counts as changed without
+// it: the nightly check reads it again.
+func (s *store) measure(ctx context.Context, saved storedTarget) storedTarget {
+	if saved.Lock == nil {
+		return saved
+	}
+	// A slow storage leaves the answer the time it needs.
+	if end, ok := ctx.Deadline(); ok && time.Until(end) <= storedTimeout+15*time.Second {
+		return saved
+	}
+	stored := s.backup.Stored(ctx, saved.Target)
+	if stored == nil {
+		return saved
+	}
+	measured, err := s.updateTarget(func(cur storedTarget, found bool) (storedTarget, error) {
+		if !found || cur.Lock == nil || !sameTarget(cur.Target, saved.Target) {
+			return storedTarget{}, ErrConflict
+		}
+		lock := *cur.Lock
+		lock.Stored = stored
+		cur.Lock = &lock
+		return cur, nil
+	})
+	if err != nil {
+		return saved
+	}
+	return measured
 }
 
 // checkBackupLock asks the append-only storage again for what it must

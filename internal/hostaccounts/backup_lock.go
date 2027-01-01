@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -45,18 +46,23 @@ const (
 
 // BackupLock is what the last check of an append-only target found. Detail
 // is the end of what ssh or the storage said, and LockedAt the last check
-// that found it Locked. Why is a fixed word. Not locked: the key opens sftp
-// or runs a command of its own choice, a file was deleted or overwritten, or
-// a delete was answered with something other than a refusal (not_refused).
+// that found it Locked. NotLockedAt is the last that found it Not locked,
+// while none since has found it Locked: an answer that is Not known does not
+// take that back. Why is a fixed word. Not locked: the key opens sftp or
+// runs a command of its own choice, a file was deleted or overwritten, a
+// delete was answered with something other than a refusal (not_refused), the
+// folder is or may hold a home (folder, and home when the backup user's
+// login files were seen there), or the backups go there as root.
 // Not known: no connect, a timeout or another answer, an old last check or
 // never one, or the tools on this server are missing.
 type BackupLock struct {
-	State     string        `json:"state"`
-	Why       string        `json:"why,omitempty"`
-	Detail    string        `json:"detail,omitempty"`
-	CheckedAt *time.Time    `json:"checked_at,omitempty"`
-	LockedAt  *time.Time    `json:"locked_at,omitempty"`
-	Stored    *BackupStored `json:"stored,omitempty"`
+	State       string        `json:"state"`
+	Why         string        `json:"why,omitempty"`
+	Detail      string        `json:"detail,omitempty"`
+	CheckedAt   *time.Time    `json:"checked_at,omitempty"`
+	LockedAt    *time.Time    `json:"locked_at,omitempty"`
+	NotLockedAt *time.Time    `json:"not_locked_at,omitempty"`
+	Stored      *BackupStored `json:"stored,omitempty"`
 }
 
 // BackupStored is how much the storage holds: nothing on this server makes
@@ -81,6 +87,13 @@ func (t storedTarget) lockNow(now time.Time) *BackupLock {
 	if !t.Target.AppendOnly {
 		return nil
 	}
+	if why, detail := addOnlyProblem(t.Target); why != "" {
+		l := BackupLock{State: NotLocked, Why: why, Detail: detail}
+		if t.Lock != nil {
+			l.CheckedAt, l.Stored = t.Lock.CheckedAt, t.Lock.Stored
+		}
+		return &l
+	}
 	if t.Lock == nil || t.Lock.CheckedAt == nil {
 		return &BackupLock{State: LockUnknown, Why: "never"}
 	}
@@ -93,15 +106,108 @@ func (t storedTarget) lockNow(now time.Time) *BackupLock {
 
 // after is a new answer with what an older one still tells.
 func (l BackupLock) after(old *BackupLock) *BackupLock {
-	if l.State == Locked {
+	switch {
+	case l.State == Locked:
 		l.LockedAt = l.CheckedAt
-	} else if old != nil {
-		l.LockedAt = old.LockedAt
+	case old != nil:
+		l.LockedAt, l.NotLockedAt = old.LockedAt, old.NotLockedAt
+		if old.State == NotLocked && l.NotLockedAt == nil {
+			l.NotLockedAt = old.CheckedAt
+		}
+	}
+	if l.State == NotLocked {
+		l.NotLockedAt = l.CheckedAt
 	}
 	if l.Stored == nil && old != nil {
 		l.Stored = old.Stored
 	}
 	return &l
+}
+
+// afterTarget is the first answer about t, with what is still true when t
+// was the target already; nil for an SFTP one.
+func (l *BackupLock) afterTarget(cur storedTarget, t BackupTarget) *BackupLock {
+	if l == nil {
+		return nil
+	}
+	if !sameTarget(cur.Target, t) {
+		return l.after(nil)
+	}
+	return l.after(cur.Lock)
+}
+
+// CanDelete says whether the last definite answer was Not locked: this
+// server could delete there, and no check since has found that it cannot.
+func (l BackupLock) CanDelete() bool { return l.State == NotLocked || l.NotLockedAt != nil }
+
+// What an add-only folder may not be. rclone refuses to delete and to
+// change, and lets this server add a file under any name in the folder and
+// below it. So nothing that another program reads and acts on may ever
+// belong there: no home with its login files, no folder of the system's own,
+// and none that a web server serves.
+var (
+	// addOnlySystem are whole trees of the system's own, and root's home.
+	addOnlySystem = []string{"bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "proc", "root", "run", "sbin", "sys", "tmp", "usr"}
+	// addOnlyVar are the trees under /var that programs read, such as the
+	// users' crontabs in spool.
+	addOnlyVar = []string{"cache", "db", "empty", "lock", "log", "mail", "run", "spool", "tmp", "www"}
+	// addOnlyWeb are folders that web servers serve.
+	addOnlyWeb = []string{"public_html", "htdocs", "httpdocs", "cgi-bin"}
+	// addOnlyHomes are the usual names of a folder that holds homes.
+	addOnlyHomes = regexp.MustCompile(`^(home[0-9]*|homes|users|Users)$`)
+)
+
+// addOnlyProblem says why a target cannot be one this server can only add
+// to, whatever the storage server answers: "root" or "folder", with a
+// sentence for it, or nothing. It goes by names alone, so it cannot know
+// every home: the check looks for login files as well (homeFiles).
+func addOnlyProblem(t BackupTarget) (why, detail string) {
+	if t.User == "root" {
+		return "root", "the backup user on the storage server is root"
+	}
+	if !addOnlyFolder(t.User, t.Path) {
+		return "folder", t.Path + " is, or may hold, a home or a folder that other programs read"
+	}
+	return "", ""
+}
+
+// addOnlyFolder takes a folder below another one, such as
+// /srv/backups/this-server, that is no home by its name. Its twin for the
+// form is checkAddOnlyFolder in web/src/lib/site-backups-api.ts; both are
+// tested with testdata/add-only-folders.json.
+func addOnlyFolder(user, folder string) bool {
+	parts := strings.Split(strings.TrimPrefix(folder, "/"), "/")
+	n := len(parts)
+	if n < 2 || parts[n-1] == user || slices.Contains(addOnlySystem, parts[0]) {
+		return false
+	}
+	for i, part := range parts {
+		// /home/NAME is a home; a folder inside it is not.
+		if strings.HasPrefix(part, ".") || slices.Contains(addOnlyWeb, part) || (addOnlyHomes.MatchString(part) && n-i <= 2) {
+			return false
+		}
+	}
+	switch parts[0] {
+	case "var":
+		// /var/NAME and /var/lib/NAME are homes of system users.
+		return n > 2 && !slices.Contains(addOnlyVar, parts[1]) && (parts[1] != "lib" || n > 3)
+	case "srv":
+		return parts[1] != "www" && parts[1] != "http"
+	}
+	return true
+}
+
+// homeFiles are files that a sign-in, its shell or rclone reads from the
+// user's home. One that the key can see means that the folder is that home,
+// or holds it.
+func homeFiles(user string) []string {
+	var files []string
+	for _, home := range []string{"/", "/" + user + "/", "/home/" + user + "/"} {
+		for _, file := range []string{".ssh/authorized_keys", ".ssh/authorized_keys2", ".ssh/rc", ".ssh/environment", ".profile", ".bash_profile", ".bash_login", ".bashrc", ".bash_logout", ".zshenv", ".cshrc", ".config/rclone/rclone.conf"} {
+			files = append(files, home+file)
+		}
+	}
+	return files
 }
 
 // sameTarget says whether both are one storage, asked with one set of host

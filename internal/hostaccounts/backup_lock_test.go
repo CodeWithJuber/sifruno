@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -34,7 +35,7 @@ func TestHeardTellsTheKeysProgramFromSFTPAndAShell(t *testing.T) {
 func TestLockNowNeverTrustsAnOldAnswer(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) *time.Time { v := now.Add(d); return &v }
-	locked := storedTarget{Target: BackupTarget{AppendOnly: true}}
+	locked := storedTarget{Target: BackupTarget{User: "sifbackup", Path: "/srv/backups/web1", AppendOnly: true}}
 	for name, c := range map[string]struct {
 		lock       *BackupLock
 		state, why string
@@ -247,5 +248,163 @@ func TestLockCheckHTTPContract(t *testing.T) {
 	}
 	if rec := call("/v1/backup/open", in); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil || !got.Target.AppendOnly || got.Lock == nil {
 		t.Fatalf("open: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Storage this server can only add to needs a folder of its own. One that
+// is or holds a home, or that the system or a web server reads, is refused
+// before anything is asked of the storage. The panel's form reads the same
+// table (web/src/lib/site-backups-api.test.mjs). SFTP storage takes them
+// all, as before.
+func TestAddOnlyStorageNeedsAFolderOfItsOwn(t *testing.T) {
+	raw, err := os.ReadFile("testdata/add-only-folders.json")
+	var table struct {
+		User           string
+		Taken, Refused []string
+	}
+	if err != nil || json.Unmarshal(raw, &table) != nil || len(table.Taken) == 0 || len(table.Refused) == 0 {
+		t.Fatal("the table cannot be read", err)
+	}
+	s, f := backupStore(t)
+	f.lock = BackupLock{State: Locked}
+	ctx := context.Background()
+	in := lockedInput()
+	in.User = table.User
+	refused := func(err error, why string) bool {
+		var failed *BackupError
+		return errors.As(err, &failed) && failed.Step == "not_locked" && strings.HasPrefix(failed.Detail, why+": ")
+	}
+	for _, in.Path = range table.Refused {
+		if _, err := s.setBackupTarget(ctx, in, "admin"); !refused(err, "folder") {
+			t.Errorf("%s: %v", in.Path, err)
+		}
+		open := BackupOpenInput{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, KnownHosts: in.KnownHosts, AppendOnly: true, Password: strings.Repeat("P", 43), Reason: "Open"}
+		if _, err := s.openBackupTarget(ctx, open, "admin"); !refused(err, "folder") {
+			t.Errorf("open %s: %v", in.Path, err)
+		}
+	}
+	root := lockedInput()
+	root.User = "root"
+	if _, err := s.setBackupTarget(ctx, root, "admin"); !refused(err, "root") {
+		t.Errorf("as root: %v", err)
+	}
+	if got, err := s.backupStatus(ctx); err != nil || got.Configured {
+		t.Fatalf("a refused storage was saved: %+v %v", got, err)
+	}
+	for _, in.Path = range table.Taken {
+		if _, err := s.setBackupTarget(ctx, in, "admin"); err != nil {
+			t.Errorf("%s: %v", in.Path, err)
+		}
+	}
+	plain := targetInput()
+	for _, plain.Path = range table.Refused {
+		if _, err := s.setBackupTarget(ctx, plain, "admin"); err != nil {
+			t.Errorf("SFTP in %s: %v", plain.Path, err)
+		}
+	}
+}
+
+// Storage saved before its folder was refused is never called Locked.
+func TestASavedFolderThatIsRefusedIsNotLocked(t *testing.T) {
+	s, f := backupStore(t)
+	f.lock = BackupLock{State: Locked}
+	ctx := context.Background()
+	if _, err := s.setBackupTarget(ctx, lockedInput(), "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.updateTarget(func(cur storedTarget, _ bool) (storedTarget, error) {
+		cur.Target.Path = "/home/" + cur.Target.User
+		return cur, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.backupStatus(ctx); err != nil || got.Lock.State != NotLocked || got.Lock.Why != "folder" {
+		t.Fatalf("status: %+v %v", got.Lock, err)
+	}
+	if got, err := s.checkBackupLock(ctx, BackupLockInput{Reason: "Check"}, "admin"); err != nil || got.Lock.State != NotLocked || got.Lock.Why != "folder" {
+		t.Fatalf("check: %+v %v", got.Lock, err)
+	}
+}
+
+// The host keys (and for Open the password) are in place when the storage
+// has opened, so the storage is saved before its size is read: a broker that
+// stops while it reads must not wake up with the old storage and new keys.
+func TestNewStorageIsSavedBeforeItIsMeasured(t *testing.T) {
+	s, f := backupStore(t)
+	f.lock, f.stored = BackupLock{State: Locked}, &BackupStored{Bytes: 5, Backups: 1}
+	ctx := context.Background()
+	in := lockedInput()
+	measured := 0
+	f.measuring = func() {
+		measured++
+		if got, found, err := s.target(); err != nil || !found || got.Target.Path != in.Path || got.Lock == nil || got.Lock.State != Locked {
+			t.Errorf("measured before %s was saved: %+v %v %v", in.Path, got.Target, found, err)
+		}
+	}
+	got, err := s.setBackupTarget(ctx, in, "admin")
+	if err != nil || got.Password == "" || got.Status.Lock.Stored == nil || got.Status.Lock.Stored.Bytes != 5 {
+		t.Fatalf("set-up: %+v %v", got, err)
+	}
+	if _, err := s.confirmBackupPassword(ctx, BackupPasswordInput{Reason: "Saved"}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	in.Path = "/srv/backups/opened"
+	open, err := s.openBackupTarget(ctx, BackupOpenInput{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, KnownHosts: in.KnownHosts, AppendOnly: true, Password: strings.Repeat("P", 43), Replace: true, Reason: "Open"}, "admin")
+	if err != nil || open.Lock.Stored == nil || open.Lock.Stored.Bytes != 5 {
+		t.Fatalf("open: %+v %v", open.Lock, err)
+	}
+	if measured != 2 {
+		t.Fatalf("measured %d times", measured)
+	}
+	// What was true of the same storage stays when it is saved again and
+	// cannot be read.
+	f.stored = nil
+	if got, err = s.setBackupTarget(ctx, in, "admin"); err != nil || got.Status.Lock.Stored == nil {
+		t.Fatalf("saved again: %+v %v", got.Status.Lock, err)
+	}
+}
+
+// A storage found Not locked stays so until a check finds it Locked: a
+// check that did not get through, and saving the same storage again, say
+// nothing else.
+func TestNotLockedStandsUntilLocked(t *testing.T) {
+	s, f := backupStore(t)
+	ctx := context.Background()
+	f.lock = BackupLock{State: Locked}
+	if _, err := s.setBackupTarget(ctx, lockedInput(), "admin"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(state, why string) *BackupLock {
+		t.Helper()
+		f.lock = BackupLock{State: state, Why: why}
+		got, err := s.checkBackupLock(ctx, BackupLockInput{Reason: "Check"}, "admin")
+		if err != nil || got.Lock.State != state {
+			t.Fatalf("%s: %+v %v", state, got.Lock, err)
+		}
+		return got.Lock
+	}
+	if got := check(LockUnknown, "timeout"); got.NotLockedAt != nil || got.CanDelete() {
+		t.Fatalf("not known after locked: %+v", got)
+	}
+	open := check(NotLocked, "deleted")
+	if open.NotLockedAt == nil || !open.NotLockedAt.Equal(*open.CheckedAt) || open.LockedAt == nil || !open.CanDelete() {
+		t.Fatalf("not locked: %+v", open)
+	}
+	for range 2 {
+		if got := check(LockUnknown, "timeout"); got.NotLockedAt == nil || !got.NotLockedAt.Equal(*open.CheckedAt) || !got.CanDelete() {
+			t.Fatalf("not known after not locked: %+v", got)
+		}
+	}
+	f.lock = BackupLock{State: LockUnknown, Why: "connect"}
+	if got, err := s.setBackupTarget(ctx, lockedInput(), "admin"); err != nil || !got.Status.Lock.CanDelete() {
+		t.Fatalf("saved again: %+v %v", got.Status.Lock, err)
+	}
+	if got := check(Locked, ""); got.NotLockedAt != nil || got.CanDelete() {
+		t.Fatalf("locked again: %+v", got)
+	}
+	// A record from before the time was kept.
+	at := time.Now().Add(-time.Hour)
+	if got := (BackupLock{State: LockUnknown}).after(&BackupLock{State: NotLocked, CheckedAt: &at}); !got.CanDelete() {
+		t.Fatalf("an older record: %+v", got)
 	}
 }

@@ -6,16 +6,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -69,7 +73,7 @@ func (f *fakeStorage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		json.NewEncoder(w).Encode(list)
-	case r.Method == "GET" && there:
+	case (r.Method == "GET" || r.Method == "HEAD") && there:
 		io.WriteString(w, body)
 	case r.Method == "POST" && there && f.appendOnly && !f.changes:
 		w.WriteHeader(403)
@@ -200,6 +204,46 @@ func TestCheckLockGivesThreeAnswers(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A folder in which the login files of the backup's user are seen is its
+// home, or holds it: what this server adds there, the next sign-in could
+// read. They are only looked for, by fixed names and before anything is
+// written, and an answer that does not say stays Not known.
+func TestCheckLockLooksForLoginFiles(t *testing.T) {
+	user := lockedTarget(t).User
+	for _, file := range []string{"/.ssh/authorized_keys", "/.bashrc", "/.profile", "/" + user + "/.ssh/authorized_keys", "/" + user + "/.bashrc", "/home/" + user + "/.bashrc"} {
+		e, tools, _ := testEngine(t)
+		f := lockedStorage()
+		f.files[file] = "a login file"
+		e.ssh = f.ssh
+		if got := e.CheckLock(context.Background(), lockedTarget(t)); got.State != NotLocked || got.Why != "home" || !strings.Contains(got.Detail, file) {
+			t.Fatalf("%s: %+v", file, got)
+		}
+		var failed *BackupError
+		if _, _, err := e.SetTarget(context.Background(), lockedTarget(t)); !errors.As(err, &failed) || failed.Step != "not_locked" || !strings.HasPrefix(failed.Detail, "home: ") || len(tools.ran) != 0 {
+			t.Fatalf("set-up with %s: %v after %d runs of restic", file, err, len(tools.ran))
+		}
+		for _, asked := range f.asked {
+			if !strings.HasPrefix(asked, "HEAD /") {
+				t.Fatalf("%s: asked %v", file, f.asked)
+			}
+		}
+	}
+	for _, code := range []int{500, 403, 301} {
+		e, _, _ := testEngine(t)
+		f := lockedStorage()
+		f.answer["HEAD /.bashrc"] = code
+		e.ssh = f.ssh
+		if got := e.CheckLock(context.Background(), lockedTarget(t)); got.State != LockUnknown || got.Why != "answer" {
+			t.Fatalf("%d: %+v", code, got)
+		}
+		// One that is seen settles it, also when another is not known.
+		f.files["/"+user+"/.profile"] = "a login file"
+		if got := e.CheckLock(context.Background(), lockedTarget(t)); got.State != NotLocked || got.Why != "home" {
+			t.Fatalf("%d and a file: %+v", code, got)
+		}
 	}
 }
 
@@ -501,5 +545,150 @@ func TestAppendOnlyStorageWithTheRealPrograms(t *testing.T) {
 	tie("")
 	if got := e.CheckLock(ctx, target); got.State != NotLocked || got.Why != "deleted" {
 		t.Fatalf("without --append-only: %+v", got)
+	}
+}
+
+// The same through a real sshd on this machine alone, as an ordinary process
+// of an ordinary user: what the storage's side of the set-up decides is its
+// key's line and its folder, and the check has to see each of them.
+func TestAppendOnlyStorageOverSSH(t *testing.T) {
+	restic, rclone, sshd := os.Getenv("SIFRUNO_TEST_RESTIC"), os.Getenv("SIFRUNO_TEST_RCLONE"), os.Getenv("SIFRUNO_TEST_SSHD")
+	if restic == "" || rclone == "" || sshd == "" {
+		t.Skip("set SIFRUNO_TEST_RESTIC, SIFRUNO_TEST_RCLONE and SIFRUNO_TEST_SSHD to the programs' paths")
+	}
+	// An sshd that is not root's signs in only its own user. Root runs it as
+	// the one in SIFRUNO_TEST_SSH_USER, who needs a shell.
+	name := os.Getenv("SIFRUNO_TEST_SSH_USER")
+	who, err := user.Current()
+	if name != "" {
+		who, err = user.Lookup(name)
+	}
+	if err != nil || who.Uid == "0" {
+		t.Skip("set SIFRUNO_TEST_SSH_USER to an ordinary user with a shell")
+	}
+	uid, _ := strconv.Atoi(who.Uid)
+	gid, _ := strconv.Atoi(who.Gid)
+	ctx := context.Background()
+	dir := t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.Chmod(filepath.Dir(dir), 0755))
+	folder := func(p string) string { must(os.MkdirAll(p, 0700)); must(os.Chown(p, uid, gid)); return p }
+	file := func(p, text string, mode os.FileMode) {
+		must(os.WriteFile(p, []byte(text), mode))
+		must(os.Chown(p, uid, gid))
+	}
+	program, err := os.ReadFile(rclone)
+	must(err)
+	file(dir+"/rclone", string(program), 0755)
+	// A folder of its own; a home; and a folder that holds the home.
+	store, above := folder(dir+"/store"), folder(dir+"/above")
+	home := folder(above + "/" + who.Username)
+	folder(home + "/.ssh")
+	file(home+"/.bashrc", "# the user's own\n", 0600)
+	file(home+"/.ssh/authorized_keys", "# the user's own\n", 0600)
+
+	hostKey := dir + "/host_key"
+	must(exec.Command("/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", hostKey).Run())
+	must(os.Chown(hostKey, uid, gid))
+	public, err := os.ReadFile(hostKey + ".pub")
+	must(err)
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	must(err)
+	port := free.Addr().(*net.TCPAddr).Port
+	must(free.Close())
+	file(dir+"/sshd_config", fmt.Sprintf("ListenAddress 127.0.0.1:%d\nHostKey %s\nPidFile none\nAuthorizedKeysFile %s/keys\nStrictModes no\nUsePAM no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nSubsystem sftp internal-sftp\n", port, hostKey, dir), 0600)
+	server := exec.Command(sshd, "-D", "-e", "-f", dir+"/sshd_config")
+	server.Dir = "/"
+	if os.Getuid() == 0 {
+		server.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	}
+	log := &strings.Builder{}
+	server.Stderr = log
+	must(server.Start())
+	defer func() { _ = server.Process.Kill(); _ = server.Wait() }()
+	for range 100 {
+		if c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			c.Close()
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	e, _, _ := testEngine(t)
+	e.ssh = startSSH
+	e.run = func(ctx context.Context, c backupCommand) ([]byte, int, error) {
+		c.path = restic
+		return runBackupCommand(ctx, c)
+	}
+	key, _, err := e.Status(ctx)
+	must(err)
+	in := lockedInput()
+	in.Host, in.Port, in.User, in.KnownHosts = "127.0.0.1", port, who.Username, string(public)
+	target, ok := validBackupTarget(in, "admin")
+	if !ok {
+		t.Fatal("the target was refused")
+	}
+	serve := func(limit, folder string) string {
+		return `restrict,command="` + dir + "/rclone serve restic --stdio " + limit + folder + `" `
+	}
+	for _, c := range []struct{ name, line, why string }{
+		{"a key that is not tied", "", "sftp"},
+		{"the user's home", serve("--append-only ", home), "home"},
+		{"a folder that holds the home", serve("--append-only ", above), "home"},
+		{"rclone may delete", serve("", store), "deleted"},
+	} {
+		file(dir+"/keys", c.line+key+"\n", 0600)
+		var failed *BackupError
+		if _, _, err := e.SetTarget(ctx, target); !errors.As(err, &failed) || failed.Step != "not_locked" || !strings.HasPrefix(failed.Detail, c.why+": ") {
+			t.Fatalf("%s: %v %s\n%s", c.name, err, errorDetail(err), log)
+		}
+	}
+	// Nothing was written into the home or above it.
+	for p, want := range map[string]int{home: 2, above: 1} {
+		if got, _ := os.ReadDir(p); len(got) != want {
+			t.Fatalf("%s holds %v", p, got)
+		}
+	}
+	file(dir+"/keys", serve("--append-only ", store)+key+"\n", 0600)
+	if _, lock, err := e.SetTarget(ctx, target); err != nil || lock.State != Locked {
+		t.Fatalf("a folder of its own: %+v %s\n%s", lock, errorDetail(err), log)
+	}
+	site := t.TempDir()
+	must(os.WriteFile(site+"/index.php", []byte("<?php\n"), 0600))
+	for _, args := range [][]string{{"backup", "--host", backupHost, site}, {"restore", "latest", "--target", t.TempDir(), "--verify"}} {
+		if out, code, err := e.restic(ctx, target, knownHosts, time.Minute, nil, args...); err != nil || code != 0 {
+			t.Fatalf("%s: %d %v %s", args[0], code, err, out)
+		}
+	}
+	made, err := os.ReadDir(store + "/snapshots")
+	if err != nil || len(made) != 1 {
+		t.Fatalf("backups there: %v %v", made, err)
+	}
+	if out, code, err := e.restic(ctx, target, knownHosts, time.Minute, nil, "forget", made[0].Name()); err != nil || code == 0 || !strings.Contains(string(out), "403") {
+		t.Fatalf("forget ended with %d: %v %s", code, err, out)
+	}
+	if _, err := os.Stat(store + "/snapshots/" + made[0].Name()); err != nil {
+		t.Fatal("the backup is gone", err)
+	}
+	if got := e.Stored(ctx, target); got == nil || got.Backups != 1 {
+		t.Fatalf("stored: %+v", got)
+	}
+	// The folder in use turns out to be a home later on.
+	file(store+"/.profile", "# a login file\n", 0600)
+	if got := e.CheckLock(ctx, target); got.State != NotLocked || got.Why != "home" {
+		t.Fatalf("with a login file: %+v", got)
+	}
+	must(os.Remove(store + "/.profile"))
+	if got := e.CheckLock(ctx, target); got.State != Locked {
+		t.Fatalf("without it: %+v", got)
+	}
+	_ = server.Process.Kill()
+	if got := e.CheckLock(ctx, target); got.State != LockUnknown || got.Why != "connect" {
+		t.Fatalf("with sshd gone: %+v", got)
 	}
 }

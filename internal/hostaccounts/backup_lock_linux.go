@@ -104,13 +104,29 @@ func lockAnswer(state, why string, said []byte) BackupLock {
 // CheckLock answers whether this server can delete or change anything on
 // the append-only target. It asks with the key the backups use.
 func (e *resticEngine) CheckLock(ctx context.Context, t BackupTarget) BackupLock {
+	if why, detail := addOnlyProblem(t); why != "" {
+		return lockAnswer(NotLocked, why, []byte(detail))
+	}
 	if e.prepare() != nil || e.tools() != nil {
 		return lockAnswer(LockUnknown, "tools", nil)
 	}
 	if l := e.keyTied(ctx, t, knownHosts); l.State != Locked {
 		return l
 	}
-	return e.refusesDeletes(ctx, t, knownHosts)
+	l := e.holdsNoHome(ctx, t, knownHosts)
+	if l.State == NotLocked {
+		return l
+	}
+	return bothAnswers(l, e.refusesDeletes(ctx, t, knownHosts))
+}
+
+// bothAnswers is Locked only when both are; Not locked comes before Not
+// known.
+func bothAnswers(a, b BackupLock) BackupLock {
+	if b.State == NotLocked || a.State == Locked {
+		return b
+	}
+	return a
 }
 
 // keyTied asks the storage server for SFTP and for a command of this
@@ -250,6 +266,51 @@ func (r *storageREST) do(method, path, body string, max int64) (int, []byte) {
 	return res.StatusCode, b
 }
 
+// statusWords says what was answered to what.
+func statusWords(what string, code int) []byte {
+	return []byte(what + " was answered with " + http.StatusText(code) + " (" + strconv.Itoa(code) + ")")
+}
+
+// unclear is the answer when a request on r was not answered (code 0), or
+// with something the check does not understand.
+func (r *storageREST) unclear(what string, code int) BackupLock {
+	if code != 0 {
+		return lockAnswer(LockUnknown, "answer", statusWords(what, code))
+	}
+	late := r.ctx.Err() != nil
+	r.line.close()
+	if late {
+		return lockAnswer(LockUnknown, "timeout", r.line.said())
+	}
+	return lockAnswer(LockUnknown, "connect", r.line.said())
+}
+
+// holdsNoHome looks whether the backup user's login files can be seen in the
+// folder. It asks for no content and writes nothing. Locked here means that
+// none of them is there.
+func (e *resticEngine) holdsNoHome(ctx context.Context, t BackupTarget, hosts string) BackupLock {
+	ctx, cancel := context.WithTimeout(ctx, lockStepTimeout)
+	defer cancel()
+	r, err := e.openREST(ctx, t, hosts)
+	if err != nil {
+		return lockAnswer(LockUnknown, "connect", nil)
+	}
+	defer r.line.close()
+	answer := lockAnswer(Locked, "", nil)
+	for _, file := range homeFiles(t.User) {
+		switch code, _ := r.do(http.MethodHead, file, "", 4<<10); {
+		case code == http.StatusOK:
+			return lockAnswer(NotLocked, "home", []byte("the storage has the login file "+t.Path+file))
+		case code == http.StatusNotFound:
+		case code == 0:
+			return r.unclear("Looking for "+file, code)
+		case answer.State == Locked:
+			answer = r.unclear("Looking for "+file, code)
+		}
+	}
+	return answer
+}
+
 // refusesDeletes asks the storage to delete and to overwrite the check's
 // own file, and to delete files of each of restic's kinds under names that
 // belong to nothing. An append-only storage refuses each before it looks
@@ -263,20 +324,7 @@ func (e *resticEngine) refusesDeletes(ctx context.Context, t BackupTarget, hosts
 		return lockAnswer(LockUnknown, "connect", nil)
 	}
 	defer r.line.close()
-	said := func(what string, code int) []byte {
-		return []byte(what + " was answered with " + http.StatusText(code) + " (" + strconv.Itoa(code) + ")")
-	}
-	unclear := func(what string, code int) BackupLock {
-		if code != 0 {
-			return lockAnswer(LockUnknown, "answer", said(what, code))
-		}
-		late := ctx.Err() != nil
-		r.line.close()
-		if late {
-			return lockAnswer(LockUnknown, "timeout", r.line.said())
-		}
-		return lockAnswer(LockUnknown, "connect", r.line.said())
-	}
+	said, unclear := statusWords, r.unclear
 	done := func(code int) bool { return code >= 200 && code < 300 }
 
 	// The file is made the first time and refused as already there later.

@@ -319,6 +319,7 @@ type fakeBackup struct {
 	copies      []copiedState
 	lock        BackupLock // what a check of an append-only target finds
 	stored      *BackupStored
+	measuring   func()
 	checking    func() // while the storage is asked
 }
 
@@ -368,7 +369,12 @@ func (f *fakeBackup) CheckLock(_ context.Context, t BackupTarget) BackupLock {
 	}
 	return *f.answer(t)
 }
-func (f *fakeBackup) Stored(context.Context, BackupTarget) *BackupStored { return f.stored }
+func (f *fakeBackup) Stored(context.Context, BackupTarget) *BackupStored {
+	if f.measuring != nil {
+		f.measuring()
+	}
+	return f.stored
+}
 func (f *fakeBackup) Backup(_ context.Context, _ BackupTarget, r record, dbs []string) (Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -554,6 +554,10 @@ func (e *resticEngine) lockBefore(ctx context.Context, t BackupTarget, hosts str
 		return nil, ErrUnavailable
 	}
 	l := e.keyTied(ctx, t, hosts)
+	if l.State == Locked {
+		// Before restic makes a repository in what may be a home.
+		l = e.holdsNoHome(ctx, t, hosts)
+	}
 	if l.State == NotLocked {
 		return nil, notLocked(l)
 	}
@@ -561,10 +565,10 @@ func (e *resticEngine) lockBefore(ctx context.Context, t BackupTarget, hosts str
 }
 
 func (e *resticEngine) lockAfter(ctx context.Context, t BackupTarget, hosts string, tied *BackupLock) (*BackupLock, error) {
-	if tied == nil || tied.State != Locked {
-		return tied, nil
+	if tied == nil {
+		return nil, nil
 	}
-	l := e.refusesDeletes(ctx, t, hosts)
+	l := bothAnswers(*tied, e.refusesDeletes(ctx, t, hosts))
 	if l.State == NotLocked {
 		return nil, notLocked(l)
 	}

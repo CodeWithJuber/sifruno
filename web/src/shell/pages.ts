@@ -18,7 +18,7 @@ import type { SiteTabId } from "../lib/site-page";
 // person's Account is at the foot. testId keeps the ids the browser QA
 // scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "dns" | "certificates";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "firewall" | "settings" | "updates" | "servers" | "dns" | "certificates";
 
 export interface Page {
   id: PageId;
@@ -123,6 +123,8 @@ export const pages: readonly Page[] = [
   { id: "security", path: "/security", label: "Security", title: "Security", subtitle: "Sessions signed in to this panel.", icon: ShieldCheck, testId: "nav-access", menu: "main", group: "panel", keywords: "sessions sign out" },
   { id: "admins", path: "/security/admins", label: "Admins", title: "Admins", subtitle: "Who can do everything on this server.", icon: ShieldUser, testId: "nav-admins", parent: "security", keywords: "add another admin administrator team invite staff second reset remove" },
   { id: "api-tokens", path: "/security/api-tokens", label: "API tokens", title: "API tokens", subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", parent: "security", keywords: "whmcs billing api key" },
+  // The firewall and sign-in blocking (Firewall.tsx): admins only.
+  { id: "firewall", path: "/security/firewall", label: "Firewall", title: "Firewall and sign-in blocking", subtitle: "What this server lets in from the internet, and addresses blocked after too many failed sign-ins.", icon: Shield, testId: "nav-firewall", parent: "security", keywords: "firewall firewalld fail2ban ban banned blocked ip address brute force ssh ports open unblock whitelist allowlist" },
   { id: "settings", path: "/settings", label: "Settings", title: "Settings", subtitle: "", icon: Settings, testId: "nav-budget", menu: "main", group: "panel", keywords: "ai spending budget limit" },
   // Updating Sifruno itself: admins only (the server refuses customers).
   { id: "updates", path: "/updates", label: "Updates", title: "Updates", subtitle: "", icon: CircleArrowUp, testId: "nav-updates", menu: "main", group: "panel", keywords: "update upgrade version release new sifruno" },
@@ -220,7 +222,7 @@ export function menuEntry(page: Page | undefined): PageId | undefined {
 // own page lists only the sessions. They are not main-menu pages, so
 // sidebarSections keeps its meaning. A customer's menu has none of them, a
 // reseller's New website when it makes websites.
-export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"], customers: ["plans"], security: ["admins", "api-tokens"] };
+export const menuActions: Partial<Record<PageId, readonly PageId[]>> = { websites: ["new-website", "move-website"], customers: ["plans"], security: ["admins", "api-tokens", "firewall"] };
 
 export function sidebarActions(under: Page, role: MenuRole = "admin", makes = role === "admin"): Page[] {
   const shown = visiblePages(role, makes);

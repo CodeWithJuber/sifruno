@@ -84,6 +84,12 @@
 - **Forms look the same in Safari as in Chrome.** Safari left an empty stretch
   above some groups of fields. The status dot stays with the first line of its
   words, and the Copy button of a command sits next to its heading on a phone.
+- **Folders that a website's own `.htaccess` closes or protects hold more
+  firmly.** Their rule now holds however the address is written, their pages are
+  kept out of the page cache, and a file name closed in a subfolder stays closed
+  inside a folder with a password or an address list. This came with websites
+  moved from another panel. Existing websites get it when the Panel helper starts
+  after the update.
 
 ## [0.9.6] - 2027-01-01
 

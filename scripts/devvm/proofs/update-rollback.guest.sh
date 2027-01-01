@@ -4,7 +4,8 @@
 # the real programs, units and state: install.sh keeps the old release,
 # sifruno-rollback puts it back and undoes that, the panel's and the
 # broker's records stay unless --restore-state asks for the old ones, and a
-# kept release that cannot start leaves a way out. Prints PASS/FAIL per
+# kept release that cannot start leaves a way out, and a release from
+# before malware scanning is refused while files are in quarantine. Prints PASS/FAIL per
 # check, and what it read.
 # shellcheck disable=SC2317 # the helpers are called through check
 set -uo pipefail
@@ -168,7 +169,30 @@ check "both services run and the panel answers" bash -c "$(declare -f running an
 rm -rf -- "${STORE:?}/$BROKEN"
 
 echo
-echo "## 8. Labels, and tidying up"
+echo "## 8. A release from before malware scanning, with files in quarantine"
+# The quarantine folder of malware scanning is in /home. The Panel helper of a
+# release from before it will not start beside it, so the release is refused
+# before anything stops.
+OLDER=20000101-000000-000000002
+QUARANTINE=/home/.sifruno-quarantine
+made=
+if [ ! -e "$QUARANTINE" ]; then install -d -m 0700 "$QUARANTINE"; made=yes; fi
+LAST="$(newest)"
+cp -a "$STORE/$LAST" "$STORE/$OLDER"
+printf '#!/bin/false\n' >"$STORE/$OLDER/bin/hostbroker"
+out="$("$ROLLBACK" "$OLDER" 2>&1)"
+status=$?
+sed 's/^/  /' <<<"$out"
+check "it is refused" test "$status" -ne 0
+check "it says why and what to do" grep -q "before malware scanning" <<<"$out"
+check "nothing was stopped: both services run and the panel answers" bash -c "$(declare -f running answers); running && answers"
+check "the newer programs are still in place" test "$(sums)" = "$NEW_SUMS"
+check "the current release was not kept again" test "$(newest)" = "$LAST"
+rm -rf -- "${STORE:?}/$OLDER"
+[ -z "$made" ] || rmdir "$QUARANTINE"
+
+echo
+echo "## 9. Labels, and tidying up"
 check "the programs have the label bin_t" bash -c '! ls -Z "$0"/bin | grep -v :bin_t:' "$INSTALLED"
 # shellcheck disable=SC2086 # a date and a time
 denials="$(ausearch --input-logs -m AVC,USER_AVC -ts $STARTED 2>/dev/null </dev/null | grep 'denied' | grep -E 'sifruno|hostbroker|rollback' || true)"

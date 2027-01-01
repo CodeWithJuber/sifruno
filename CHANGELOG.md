@@ -169,6 +169,12 @@
 
 ### Fixed
 
+- **Going back to a release from before malware scanning no longer stops the
+  Panel helper.** Once a scan has moved a file away, the quarantine folder is in
+  `/home`, and the Panel helper of an older release will not start beside a
+  folder that is no website's home. `sifruno-rollback` now checks this before it
+  stops anything, refuses such a release, and says how to move the folder away
+  and back.
 - **Updates waits for the Panel helper instead of giving up.** When the helper
   did not answer once, the page said that the state of an update could not be
   read, stopped asking, and offered Update now again, also while an update ran.

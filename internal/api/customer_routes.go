@@ -415,6 +415,16 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/customer-notice":  customerOpen,
 	"POST /api/v1/customer-notice": adminOnly,
 
+	// The status page's settings (status_page.go). The page itself is for
+	// everyone and is not in this table: the gate answers it before it asks
+	// who is there, and only while the page is on.
+	"GET /api/v1/status-page/settings":         adminOnly,
+	"POST /api/v1/status-page/settings":        adminOnly,
+	"POST /api/v1/status-page/messages":        adminOnly,
+	"POST /api/v1/status-page/messages/update": adminOnly,
+	"POST /api/v1/status-page/messages/close":  adminOnly,
+	"POST /api/v1/status-page/messages/remove": adminOnly,
+
 	// Alerts (alerts.go): what needs attention names every website on the
 	// server, and the settings hold the webhook address, a secret. Admin
 	// only, reading included.

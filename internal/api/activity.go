@@ -205,6 +205,8 @@ var activityVariants = map[string][]string{
 	// Emails to customers about disk space.
 	"save-customer-emails": {"on", "off"},
 	"send-ai-help":         {"not-answered"},
+	"save-status-page":     {"on", "off"},
+	"write-status-message": {"problem", "maintenance"},
 	// The weekly malware scan of every website.
 	"change-malware-weekly": {"on", "off"},
 

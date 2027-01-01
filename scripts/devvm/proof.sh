@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -342,6 +342,12 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 reseller, and is told why; turning the reseller off leaves its
                 customer signed in. Screens in light and dark, left to right
                 and right to left, at 1440 and 390 px.
+  several-websites
+                Several websites at once, with the same panel and broker: the
+                admin makes three, ticks two in the Websites list and suspends
+                them with one reason, resumes them, puts all three on a plan
+                and downloads the list. What visitors get and what systemd
+                enforces is read from the server. It deletes the three.
   reseller-websites
                 Websites a reseller makes, with the same panel and broker: an
                 admin makes two plans and a reseller that may have two websites
@@ -1923,7 +1929,7 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  customer-login | customer-people | customer-resellers | reseller-websites | website-use | try-again | git-deploy | terminal | container)
+  customer-login | customer-people | customer-resellers | reseller-websites | several-websites | website-use | try-again | git-deploy | terminal | container)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""

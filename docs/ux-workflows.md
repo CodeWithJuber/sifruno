@@ -103,6 +103,9 @@ Account       at the foot
 | Find out why a website fails | The website's Logs, and **AI help** there once it is on in Settings: the Admin reads what is sent before it goes |
 | Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
+| Suspend, resume or change the plan of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
+| Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
+| Give the list to someone | Websites > **Download this list (CSV)** |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
 | Who did that | Activity |

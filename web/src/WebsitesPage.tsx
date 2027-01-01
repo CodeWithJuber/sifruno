@@ -34,12 +34,13 @@ import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { containerRoutes } from "@/lib/website-container";
 import type { Website, WebsiteSuspension } from "@/lib/websites-api";
 import {
-  certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, stateFact, websiteFilterActive, websiteFilterWords,
-  websiteListFilter, websiteListSearch, websitesCountText, websiteStatusOptions,
+  certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, sortWebsites, stateFact, websiteFilterActive, websiteFilterWords,
+  websiteListFilter, websiteListSearch, websitesCaption, websitesCountText, websiteSortOptions, websiteStatusOptions,
 } from "@/lib/website-view";
-import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteStatusFilter } from "@/lib/website-view";
+import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteSort, WebsiteStatusFilter } from "@/lib/website-view";
 import { replaceRow, rowEntries, rowProblemWhat, stateDone, stateFailed, viewAsFailed } from "@/lib/website-rows";
 import type { RowAccess, RowCustomers, RowEntry } from "@/lib/website-rows";
+import { canTick, tickedOf, tickShown } from "@/lib/several-websites";
 import { contactHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useRecentMoves } from "@/move/MoveHistory";
 import { useShell } from "@/shell/context";
@@ -51,6 +52,8 @@ import { PhpSettingsRows } from "@/websites/PhpSettingsSection";
 import { BusyButton } from "@/websites/busy-button";
 import { DeleteWebsite } from "@/websites/DeleteWebsite";
 import { MakeButton, OwnJobs, useMaking } from "@/websites/MakeWebsites";
+import { DownloadList, TickBox, useSeveral } from "@/websites/SeveralWebsites";
+import type { Several } from "@/websites/SeveralWebsites";
 import { useSiteActions } from "@/websites/use-site-actions";
 import type { SiteAction, SiteActionsProps } from "@/websites/use-site-actions";
 import { problemFrom, useAnnouncer, useChange, useHostName, useRead } from "@/websites/state";
@@ -285,8 +288,10 @@ export function WebsitesList() {
   // names) or "No customer" cannot be answered yet. The list waits, so no
   // row shows that is about to go.
   const waiting = column?.state === "reading" && active && (filter.customer === "none" || filter.query.trim() !== "");
-  const shown = sites ? filterWebsites(sites, filter, whose) : [];
-  const clear = () => setFilter(noWebsiteFilter);
+  const shown = sites ? sortWebsites(filterWebsites(sites, filter, whose), filter.sort) : [];
+  const clear = () => setFilter({ ...noWebsiteFilter, sort: asked.sort });
+  const many = Boolean(sites && sites.length >= searchFromRows);
+  const several = useSeveral(sites, shown, replace, retry);
   const empty = sites?.length === 0;
   return <div className="flex w-full flex-col gap-4" data-testid="websites-page">
     {(canMove || canCreate) && !empty && <PageActions>
@@ -294,7 +299,7 @@ export function WebsitesList() {
       {maker ? <MakeButton allowance={making.allowance} failed={making.failed} /> : canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
     </PageActions>}
     <OwnJobs lines={making.lines} />
-    {sites && (sites.length >= searchFromRows || websiteFilterActive(asked)) && <ListFilter asked={asked} column={column} onChange={setFilter} onClear={clear} />}
+    {sites && (many || websiteFilterActive(asked)) && <ListFilter asked={asked} column={column} onChange={setFilter} onClear={clear} />}
     {/* How many are listed: seen while a search or a filter hides some. */}
     <div className={active && shown.length > 0 && !waiting ? "text-sm text-muted-foreground tabular-nums" : "sr-only"} role="status" data-testid="websites-count">
       {sites ? websitesCountText(shown.length, sites.length, active && !waiting) : ""}
@@ -313,12 +318,15 @@ export function WebsitesList() {
     {sites && sites.length === 0 && <NoWebsites canCreate={canCreate} canMove={canMove} restricted={viewer.restricted} make={maker ? <MakeButton allowance={making.allowance} failed={making.failed} /> : undefined} />}
     {sites && sites.length > 0 && !waiting && shown.length === 0 && <NoMatch filter={filter} total={sites.length} onClear={clear} />}
     {rows.notice}
-    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} moves={into.rows} />}
+    {several.notice}
+    {sites && !waiting && shown.length > 0 && <SiteTable sites={shown} sort={filter.sort} column={column} actionsOf={rows.actionsOf} busyId={rows.busyId} moves={into.rows} several={several.offered && many ? several : undefined} />}
+    {many && several.bar}
+    {many && !waiting && shown.length > 0 && <DownloadList sites={shown} customers={!column ? "none" : whose ?? "unknown"} />}
     {rows.dialog}
   </div>;
 }
 
-// The search box and the filters. The Customer filter is the admin's; while
+// The search box, the filters and the order. The Customer filter is the admin's; while
 // the customers could not be read it cannot be answered, and the problem
 // above the list says so.
 function ListFilter({ asked, column, onChange, onClear }: { asked: WebsiteListFilter; column: CustomerColumn | undefined; onChange: (next: WebsiteListFilter, typing?: boolean) => void; onClear: () => void }) {
@@ -336,6 +344,9 @@ function ListFilter({ asked, column, onChange, onClear }: { asked: WebsiteListFi
       <NativeSelectOption value="any">Any customer</NativeSelectOption>
       <NativeSelectOption value="none">No customer</NativeSelectOption>
     </NativeSelect>}
+    <NativeSelect aria-label="Order" value={asked.sort} onChange={(event) => onChange({ ...asked, sort: event.target.value as WebsiteSort })} data-testid="websites-sort">
+      {websiteSortOptions.map((option) => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}
+    </NativeSelect>
     {websiteFilterActive(asked) && <Button type="button" variant="ghost" onClick={onClear} data-testid="websites-clear">Clear</Button>}
   </div>;
 }
@@ -503,7 +514,8 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
 // there is room for it; the plan and the PHP version come with more room. On
 // a phone each row is the name with its menu, then what is worth seeing in a
 // list: the state, whose it is, the disk space. The certificate shows only
-// when something is wrong with it.
+// when something is wrong with it. With several, an admin's list has a box on
+// each row, and one over them all (websites/SeveralWebsites.tsx).
 const stacked = "@max-[42rem]:block";
 const stackedCell = "@max-[42rem]:flex @max-[42rem]:min-w-0 @max-[42rem]:items-baseline @max-[42rem]:gap-x-2 @max-[42rem]:p-0";
 const stackedLabel = "@max-[42rem]:before:content-[attr(data-label)] @max-[42rem]:before:text-muted-foreground";
@@ -525,18 +537,21 @@ function TypeLine({ site }: { site: Website }) {
     : <>WordPress <span className="tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</span>;
 }
 
-function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website[]; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, RowMark> }) {
+function SiteTable({ sites, sort, column, actionsOf, busyId, moves, several }: { sites: Website[]; sort: WebsiteSort; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, RowMark>; several?: Several }) {
   const certificatesOff = certificatesOffOn(sites);
   const now = new Date();
   // An admin's list names each website's plan; a customer's does when one is on a plan.
   const plans = Boolean(column) || sites.some((site) => site.plan);
+  const ticked = several ? tickedOf(sites, several.ticked) : "none";
   return <div className={`${panel} @container overflow-hidden`}>
     {/* Focusable so a keyboard can scroll it if the table is ever wider than the panel. */}
     <div className="overflow-x-auto focus-visible:-outline-offset-2" role="region" aria-label="Your websites" tabIndex={0}>
       <table className={`w-full caption-bottom text-sm ${stacked}`} data-testid="websites-table">
-        <caption className="sr-only">Your websites, newest first</caption>
+        <caption className="sr-only">{websitesCaption(sort)}</caption>
         <TableHeader className="@max-[42rem]:hidden">
           <TableRow className="hover:bg-transparent">
+            {several && <TableHead scope="col" className="w-8 pe-0"><TickBox label="Tick every website in this list" checked={ticked === "all"} some={ticked === "some"} testId="tick-all"
+              onChange={(on) => several.setTicked(tickShown(sites, several.ticked, on))} /></TableHead>}
             <TableHead scope="col">Website</TableHead>
             {column && <TableHead scope="col">Customer</TableHead>}
             {plans && <TableHead scope="col" className={wide}>Plan</TableHead>}
@@ -546,14 +561,17 @@ function SiteTable({ sites, column, actionsOf, busyId, moves }: { sites: Website
             <TableHead scope="col"><span className="sr-only">Panel and actions</span></TableHead>
           </TableRow>
         </TableHeader>
-        <tbody className={`${stacked} [&_tr:last-child]:border-0`}>
+        {/* A control that takes the focus stays clear of the bar at the bottom of the screen. */}
+        <tbody className={cn(stacked, "[&_tr:last-child]:border-0", several && several.ticked.size > 0 && "[&_a]:scroll-mb-32 [&_button]:scroll-mb-32")}>
           {sites.map((site) => {
             const https = certificateFact(site.https, now, certificatesOff);
             const gone = site.state === "partly_deleted";
-            return <TableRow key={site.account_id} data-testid="website-row" data-domain={site.domain} data-account-id={site.account_id} aria-busy={busyId === site.account_id || undefined}
+            return <TableRow key={site.account_id} data-testid="website-row" data-domain={site.domain} data-account-id={site.account_id} aria-busy={busyId === site.account_id || undefined} data-state={several && canTick(site) && several.ticked.has(site.account_id) ? "selected" : undefined}
               className="@max-[42rem]:relative @max-[42rem]:flex @max-[42rem]:flex-wrap @max-[42rem]:items-baseline @max-[42rem]:gap-x-4 @max-[42rem]:gap-y-1 @max-[42rem]:px-4 @max-[42rem]:py-3 @max-[42rem]:hover:bg-transparent">
+              {several && <TableCell className="w-8 pe-0 @max-[42rem]:absolute @max-[42rem]:start-4 @max-[42rem]:top-3 @max-[42rem]:p-0">{canTick(site) && <TickBox label={`Tick ${site.domain}`} checked={several.ticked.has(site.account_id)} testId="tick-website"
+                onChange={(on) => several.setTicked(tickShown([site], several.ticked, on))} />}</TableCell>}
               {/* In the table the name keeps room for about 18 letters, so the Customer column does not squeeze a short domain onto two lines. */}
-              <th scope="row" className="px-3 py-3 text-start align-middle font-medium text-foreground @min-[42rem]:min-w-44 @max-[42rem]:min-h-7 @max-[42rem]:basis-full @max-[42rem]:p-0 @max-[42rem]:pe-10">
+              <th scope="row" className={cn("px-3 py-3 text-start align-middle font-medium text-foreground @min-[42rem]:min-w-44 @max-[42rem]:min-h-7 @max-[42rem]:basis-full @max-[42rem]:p-0 @max-[42rem]:pe-10", several && "@max-[42rem]:ps-8")}>
                 <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere text-primary underline-offset-4 hover:underline" translate="no" data-testid="website-name-link">{site.domain}</Link>
                 <TypeLine site={site} />
                 <OtherDomains site={site} />

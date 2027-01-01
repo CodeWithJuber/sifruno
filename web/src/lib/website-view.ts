@@ -166,17 +166,18 @@ export function needsAttention(lines: HealthLine[]): HealthLine[] {
 
 // ---- The websites list ----------------------------------------------------------
 
-// Search and filters for the list of websites. They are kept in the address
-// (?q=, ?status=, ?customer=), so a reload or a shared link shows the same
-// list. Only what the list already knows is offered: a website's name and
+// Search, filters and order of the list of websites. They are kept in the
+// address (?q=, ?status=, ?customer=, ?sort=), so a reload or a shared link
+// shows the same list. Only what the list already knows is offered: a website's name and
 // other domains, its state and, for an admin, the customer logins that can
 // open it.
 
 export type WebsiteStatusFilter = "all" | "live" | "suspended" | "attention";
 export type WebsiteCustomerFilter = "any" | "none";
-export interface WebsiteListFilter { query: string; status: WebsiteStatusFilter; customer: WebsiteCustomerFilter }
+export type WebsiteSort = "newest" | "name" | "disk" | "full";
+export interface WebsiteListFilter { query: string; status: WebsiteStatusFilter; customer: WebsiteCustomerFilter; sort: WebsiteSort }
 
-export const noWebsiteFilter: WebsiteListFilter = { query: "", status: "all", customer: "any" };
+export const noWebsiteFilter: WebsiteListFilter = { query: "", status: "all", customer: "any", sort: "newest" };
 
 // A list with fewer rows than this is read at a glance and gets no search
 // box, unless the address already carries a filter.
@@ -192,6 +193,27 @@ export const websiteStatusOptions: readonly { value: WebsiteStatusFilter; label:
   { value: "attention", label: "Needs attention" },
 ];
 
+// The order's choices; the server's own order is the first.
+export const websiteSortOptions: readonly { value: WebsiteSort; label: string }[] = [
+  { value: "newest", label: "Newest first" },
+  { value: "name", label: "Name, A to Z" },
+  { value: "disk", label: "Most disk space used" },
+  { value: "full", label: "Closest to its disk limit" },
+];
+
+// The websites in the order asked for. One whose use the server did not
+// report, or that has no disk limit to be close to, comes last; equal ones
+// keep the order they came in.
+export function sortWebsites<T extends { domain: string; usage?: { disk_used_bytes: number; disk_limit_bytes: number } }>(sites: readonly T[], sort: WebsiteSort): T[] {
+  if (sort === "newest") return [...sites];
+  if (sort === "name") return [...sites].sort((a, b) => a.domain.localeCompare(b.domain));
+  const measure = ({ usage }: T) => !usage ? -1 : sort === "disk" ? usage.disk_used_bytes : usage.disk_limit_bytes ? usage.disk_used_bytes / usage.disk_limit_bytes : -1;
+  return [...sites].sort((a, b) => measure(b) - measure(a));
+}
+
+// The table's own name, for a screen reader.
+export const websitesCaption = (sort: WebsiteSort): string => `Your websites, ${{ newest: "newest first", name: "by name, A to Z", disk: "most disk space used first", full: "closest to the disk limit first" }[sort]}`;
+
 export function websiteStatusGroup(state: string): Exclude<WebsiteStatusFilter, "all"> {
   return state === "active" ? "live" : state === "suspended" ? "suspended" : "attention";
 }
@@ -206,21 +228,23 @@ const words = (query: string): string[] => query.toLowerCase().split(/\s+/).filt
 // What the address asks for. A value it does not know reads as no filter,
 // so an old or mistyped link still shows the list.
 export function websiteListFilter(search: Readonly<Record<string, unknown>>): WebsiteListFilter {
-  const status = searchText(search.status);
+  const status = searchText(search.status), sort = searchText(search.sort);
   return {
     query: searchText(search.q).slice(0, maxQuery),
     status: status === "live" || status === "suspended" || status === "attention" ? status : "all",
     customer: searchText(search.customer) === "none" ? "none" : "any",
+    sort: sort === "name" || sort === "disk" || sort === "full" ? sort : "newest",
   };
 }
 
 // The filter as the address keeps it: only what differs from the whole
-// list. undefined takes the key out of the address.
-export function websiteListSearch(filter: WebsiteListFilter): { q: string | undefined; status: string | undefined; customer: string | undefined } {
+// list, newest first. undefined takes the key out of the address.
+export function websiteListSearch(filter: WebsiteListFilter): { q: string | undefined; status: string | undefined; customer: string | undefined; sort: string | undefined } {
   return {
     q: filter.query.trim() ? filter.query.slice(0, maxQuery) : undefined,
     status: filter.status === "all" ? undefined : filter.status,
     customer: filter.customer === "any" ? undefined : filter.customer,
+    sort: filter.sort === "newest" ? undefined : filter.sort,
   };
 }
 

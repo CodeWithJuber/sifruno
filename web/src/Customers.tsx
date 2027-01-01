@@ -895,7 +895,7 @@ export function Customers({ mine }: { mine: boolean }) {
   const openClose = (login: CustomerLogin) => { if (underOf(login).length > 0) { open({ view: "reseller-stays", login }); return; } setCloseNotice(undefined); setJobOutcome(undefined); setClosing(login); setCloseOpen(true); };
   const closeButton = useCallback(() => closing ? document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(closing.username)}"] [data-testid="login-actions"]`) ?? listHeading.current : null, [closing]);
   // Focus goes back to the row's menu button the job was opened from.
-  const rowButton = () => websitesJob ? document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(websitesJob.login.username)}"] [data-testid="login-actions"]`) : null;
+  const rowButton = () => websitesJob?.login ? document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(websitesJob.login.username)}"] [data-testid="login-actions"]`) : null;
   const navigate = useNavigate();
   // /customers?new=1&website=<id>&username=<name> opens the job, from New
   // website or its ready page. The values leave the address once the job is

@@ -354,27 +354,43 @@ const filter = (change = {}) => ({ ...view.noWebsiteFilter, ...change });
 
 test("the address is read into a filter, and anything unknown is no filter", () => {
   assert.deepEqual(view.websiteListFilter({}), view.noWebsiteFilter);
-  assert.deepEqual(view.websiteListFilter({ q: "shop", status: "suspended", customer: "none" }), { query: "shop", status: "suspended", customer: "none" });
+  assert.deepEqual(view.websiteListFilter({ q: "shop", status: "suspended", customer: "none", sort: "disk" }), { query: "shop", status: "suspended", customer: "none", sort: "disk" });
   // The router reads ?q=12 as a number and ?q=true as a boolean.
   assert.equal(view.websiteListFilter({ q: 12 }).query, "12");
   assert.equal(view.websiteListFilter({ q: true }).query, "true");
-  assert.deepEqual(view.websiteListFilter({ q: ["a"], status: "deleted", customer: "alice" }), view.noWebsiteFilter);
+  assert.deepEqual(view.websiteListFilter({ q: ["a"], status: "deleted", customer: "alice", sort: "oldest" }), view.noWebsiteFilter);
   assert.deepEqual(view.websiteListFilter({ status: 1, customer: null }), view.noWebsiteFilter);
   assert.equal(view.websiteListFilter({ q: "x".repeat(300) }).query.length, 100);
 });
 
 test("the address keeps only what differs from the whole list, and round-trips", () => {
-  assert.deepEqual(view.websiteListSearch(view.noWebsiteFilter), { q: undefined, status: undefined, customer: undefined });
-  assert.deepEqual(view.websiteListSearch(filter({ query: "   " })), { q: undefined, status: undefined, customer: undefined });
-  const chosen = { query: "shop ", status: "attention", customer: "none" };
-  assert.deepEqual(view.websiteListSearch(chosen), { q: "shop ", status: "attention", customer: "none" });
+  assert.deepEqual(view.websiteListSearch(view.noWebsiteFilter), { q: undefined, status: undefined, customer: undefined, sort: undefined });
+  assert.deepEqual(view.websiteListSearch(filter({ query: "   " })), { q: undefined, status: undefined, customer: undefined, sort: undefined });
+  const chosen = { query: "shop ", status: "attention", customer: "none", sort: "full" };
+  assert.deepEqual(view.websiteListSearch(chosen), { q: "shop ", status: "attention", customer: "none", sort: "full" });
   assert.deepEqual(view.websiteListFilter(view.websiteListSearch(chosen)), chosen);
   for (const option of view.websiteStatusOptions) assert.equal(view.websiteListFilter({ status: option.value }).status, option.value);
+  for (const option of view.websiteSortOptions) assert.equal(view.websiteListFilter({ sort: option.value }).sort, option.value);
+});
+
+test("the order: as the server gave them, by name, by disk use, or by how close to the limit", () => {
+  const used = (domain, disk_used_bytes, disk_limit_bytes) => ({ domain, ...(disk_limit_bytes === undefined ? {} : { usage: { disk_used_bytes, disk_limit_bytes } }) });
+  const list = [used("m.example", 50, 100), used("b.example", 300, 1000), used("z.example"), used("a.example", 400, 0), used("c.example", 60, 50)];
+  const order = (sort) => view.sortWebsites(list, sort).map((site) => site.domain[0]).join("");
+  assert.equal(order("newest"), "mbzac");
+  assert.equal(order("name"), "abcmz");
+  assert.equal(order("disk"), "abcmz");
+  // No limit to be close to, or no reading: last, in the order they came.
+  assert.equal(order("full"), "cmbza");
+  assert.equal(list.map((site) => site.domain[0]).join(""), "mbzac");
+  assert.equal(view.websitesCaption("newest"), "Your websites, newest first");
+  for (const option of view.websiteSortOptions) assert.match(view.websitesCaption(option.value), /^Your websites, [a-z]/);
 });
 
 test("a filter is active when it can hide a website", () => {
   assert.equal(view.websiteFilterActive(view.noWebsiteFilter), false);
   assert.equal(view.websiteFilterActive(filter({ query: "  " })), false);
+  assert.equal(view.websiteFilterActive(filter({ sort: "disk" })), false);
   assert.equal(view.websiteFilterActive(filter({ query: "a" })), true);
   assert.equal(view.websiteFilterActive(filter({ status: "live" })), true);
   assert.equal(view.websiteFilterActive(filter({ customer: "none" })), true);
@@ -430,7 +446,7 @@ test("an empty result says what was asked", () => {
   assert.equal(view.websiteFilterWords(filter({ query: " shop " })), 'the search "shop"');
   assert.equal(view.websiteFilterWords(filter({ status: "attention" })), "the status Needs attention");
   assert.equal(view.websiteFilterWords(filter({ customer: "none" })), '"No customer"');
-  assert.equal(view.websiteFilterWords({ query: "shop", status: "suspended", customer: "none" }), 'the search "shop", the status Suspended, "No customer"');
+  assert.equal(view.websiteFilterWords(filter({ query: "shop", status: "suspended", customer: "none" })), 'the search "shop", the status Suspended, "No customer"');
   assert.equal(view.websiteFilterWords(view.noWebsiteFilter), "");
 });
 

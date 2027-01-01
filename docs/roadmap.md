@@ -65,6 +65,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Alerts by email and setup links by email, through your SMTP account | Done: [run](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
 | A reseller makes websites for its customers | Done: [run](proofs/README.md#a-reseller-makes-websites-on-the-dev-vm) |
 | A panel for each website, with all its tools on one page, apart from the admin's server panel. The admin and the customer open the same one | Built, not yet run on the dev VM |
+| Several websites at once in the Websites list: suspend, resume, another plan; its order, and the list as a file | Built, not yet run on the dev VM |
 
 ## Phase 3: tools for developers
 

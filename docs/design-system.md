@@ -138,7 +138,7 @@ Put a Lucide icon first (`CircleCheck`, `TriangleAlert`, `CircleAlert`, `Info`),
 
 ### Table (`ui/table.tsx`)
 
-Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give column headers `scope="col"`. The container scrolls sideways on a phone instead of the page. Put row actions in the last cell, `text-end`, as `sm` outline or ghost buttons. A selected row uses `data-state="selected"`. Cells wrap by default, so a long domain does not widen the table; add `whitespace-nowrap` to a cell that must stay on one line (a date, a size, a row of buttons).
+Flat rows with a bottom border, 12px cell padding, 12px muted headers. Give column headers `scope="col"`. The container scrolls sideways on a phone instead of the page. Put row actions in the last cell, `text-end`, as `sm` outline or ghost buttons. A selected row uses `data-state="selected"`. Where several rows can be changed at once, each has a `Checkbox` in its first cell, the head has one over them all, and what can be done with them is a bar that sticks to the foot of the screen under the list (`websites/SeveralWebsites.tsx`): it says how many are ticked and how many of those the list does not show, offers only what changes one of them, and goes with the last tick. Cells wrap by default, so a long domain does not widen the table; add `whitespace-nowrap` to a cell that must stay on one line (a date, a size, a row of buttons).
 
 ### Tabs (`ui/tabs.tsx`)
 

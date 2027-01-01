@@ -23,6 +23,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { PanelLeftIcon, XIcon } from "lucide-react"
+import { t } from "@/lib/i18n";
 
 // Sifruno: side is a physical edge; the shell passes "right" in a right-to-left
 // page, so the border between menu and content is drawn with physical classes.
@@ -193,11 +194,11 @@ function Sidebar({
             }
           >
             <XIcon aria-hidden="true" />
-            <span className="sr-only">Close menu</span>
+            <span className="sr-only">{t("Close menu")}</span>
           </SheetClose>
           <SheetHeader className="sr-only">
-            <SheetTitle>Menu</SheetTitle>
-            <SheetDescription>The panel's pages.</SheetDescription>
+            <SheetTitle>{t("Menu")}</SheetTitle>
+            <SheetDescription>{t("The panel's pages.")}</SheetDescription>
           </SheetHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </SheetContent>

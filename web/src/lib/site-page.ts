@@ -4,6 +4,9 @@ import { diskUse } from "./site-tools-api";
 import { actorLabel, formatWhen, recentBackupHours } from "./site-backups-api";
 import type { JobResult, SiteBackups } from "./site-backups-api";
 
+// A sentence kept as data; it is translated where it is drawn (lib/i18n.ts).
+const msg = <Text extends string>(text: Text): Text => text;
+
 // One website's page: which tabs it shows in Simple and Advanced view, the
 // Overview's health checklist and its recent activity. Everything here is
 // built from what the API reports; nothing is guessed.
@@ -37,22 +40,22 @@ export interface SiteTab {
 const siteRead = "GET /api/v1/websites/sites/{account_id}";
 
 export const siteTabs: readonly SiteTab[] = [
-  { id: "overview", label: "Overview", segment: "", needs: [siteRead, `${siteRead}/usage`, `${siteRead}/backups`] },
-  { id: "files", label: "Files", segment: "files", needs: [siteRead, `${siteRead}/files`], tools: ["files", "git"] },
+  { id: "overview", label: msg("Overview"), segment: "", needs: [siteRead, `${siteRead}/usage`, `${siteRead}/backups`] },
+  { id: "files", label: msg("Files"), segment: "files", needs: [siteRead, `${siteRead}/files`], tools: ["files", "git"] },
   // The panel's certificate state, for the note beside Open phpMyAdmin.
-  { id: "databases", label: "Databases", segment: "databases", needs: [siteRead, `${siteRead}/databases`, "GET /api/v1/session/passkey-login"], tools: ["databases"] },
-  { id: "domains", label: "Domains and SSL", segment: "domains", needs: [siteRead] },
+  { id: "databases", label: msg("Databases"), segment: "databases", needs: [siteRead, `${siteRead}/databases`, "GET /api/v1/session/passkey-login"], tools: ["databases"] },
+  { id: "domains", label: msg("Domains and SSL"), segment: "domains", needs: [siteRead] },
   // Folders that ask for a password, and blocked addresses.
-  { id: "protection", label: "Protection", segment: "protection", needs: [siteRead, `${siteRead}/protection`], tools: ["domains"] },
+  { id: "protection", label: msg("Protection"), segment: "protection", needs: [siteRead, `${siteRead}/protection`], tools: ["domains"] },
   // The website's mailboxes, or, where the server hosts no email, where its
   // email lives.
-  { id: "email", label: "Email", segment: "email", needs: [siteRead, `${siteRead}/email`], tools: ["email"] },
-  { id: "backups", label: "Backups", segment: "backups", needs: [`${siteRead}/backups`], tools: ["backups"] },
-  { id: "cron", label: "Cron jobs", segment: "cron", advancedOnly: true, needs: [siteRead, `${siteRead}/cron`], tools: ["cron"] },
-  { id: "logs", label: "Logs", segment: "logs", advancedOnly: true, needs: [siteRead, `${siteRead}/logs/{kind}`], tools: ["logs"] },
-  { id: "terminal", label: "Terminal", segment: "terminal", advancedOnly: true, adminOnly: true, needs: [siteRead, "GET /api/v1/websites/terminals", `POST ${siteRead.slice(4)}/terminals`] },
+  { id: "email", label: msg("Email"), segment: "email", needs: [siteRead, `${siteRead}/email`], tools: ["email"] },
+  { id: "backups", label: msg("Backups"), segment: "backups", needs: [`${siteRead}/backups`], tools: ["backups"] },
+  { id: "cron", label: msg("Cron jobs"), segment: "cron", advancedOnly: true, needs: [siteRead, `${siteRead}/cron`], tools: ["cron"] },
+  { id: "logs", label: msg("Logs"), segment: "logs", advancedOnly: true, needs: [siteRead, `${siteRead}/logs/{kind}`], tools: ["logs"] },
+  { id: "terminal", label: msg("Terminal"), segment: "terminal", advancedOnly: true, adminOnly: true, needs: [siteRead, "GET /api/v1/websites/terminals", `POST ${siteRead.slice(4)}/terminals`] },
   // In Simple view Settings also shows the cron jobs and logs.
-  { id: "settings", label: "Settings", segment: "settings", needs: [siteRead, `${siteRead}/cron`, `${siteRead}/logs/{kind}`] },
+  { id: "settings", label: msg("Settings"), segment: "settings", needs: [siteRead, `${siteRead}/cron`, `${siteRead}/logs/{kind}`] },
 ];
 
 export function siteTab(id: SiteTabId): SiteTab {
@@ -238,7 +241,7 @@ export function renewalOverdue(until: Date, now: Date): boolean {
 // dns-help.ts, held equal by the tests), say the same.
 export const folderChanged = {
   cause: "The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the website may not load.",
-  renameBack: "If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html.",
+  renameBack: msg("If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html."),
   hostCan: "make the website use public_html as it is now",
 } as const;
 

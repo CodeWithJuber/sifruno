@@ -522,9 +522,12 @@ type Operation = "list" | "read" | "disk" | "php" | "install" | "suspend" | "res
 const changes: readonly Operation[] = ["disk", "php", "install", "suspend", "resuspend", "reason", "resume", "folder", "delete", "note"];
 const isChange = (operation: Operation) => changes.includes(operation);
 
+// A sentence kept as data; it is translated where it is drawn.
+const msg = <Text extends string>(text: Text): Text => text;
+
 const whatFailed: Record<Operation, string> = {
   disk: "The disk limit was not increased.",
-  list: "Your websites could not be loaded.",
+  list: msg("Your websites could not be loaded."),
   read: "This website could not be loaded.",
   php: "The PHP version was not changed.",
   install: "The PHP version was not installed.",

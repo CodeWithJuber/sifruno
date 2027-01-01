@@ -842,7 +842,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
     // waits_first_nightly, as on the admin's Home.
     const age = backupAge(site, now);
     if (age?.state === "old") {
-      add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: say("{domain}: not backed up for over {days} days", { domain: name, days: recentBackupHours / 24 }), detail: age.days === 1 ? say("The last backup is 1 day old, {when}.", { when: age.when }) : say("The last backup is {days} days old, {when}.", { days: age.days, when: age.when }),
+      add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: say("{domain}: not backed up for over {n} days", { domain: name, n: recentBackupHours / 24 }), detail: age.days === 1 ? say("The last backup is 1 day old, {when}.", { when: age.when }) : say("The last backup is {n} days old, {when}.", { n: age.days, when: age.when }),
         next: `${hosted(msg("Only {name} (your host) can run a backup now."), msg("Only your host can run a backup now."))} ${contactYourHost}`, ...openTab(site, "backups") });
     } else if (age?.state === "none") {
       add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: say("{domain}: no backup yet", { domain: name }), detail: say(noBackupRecord),

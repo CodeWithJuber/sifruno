@@ -1,4 +1,4 @@
-import { Activity, Archive, ArrowRightLeft, Ban, ChartColumn, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, FolderLock, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, StickyNote, TableProperties, UserRound, Users } from "lucide-react";
+import { Activity, Archive, ArrowRightLeft, Ban, ChartColumn, CircleArrowUp, CirclePause, Clock, Code, Container, Copy, Cpu, Database, ExternalLink, FileWarning, Folder, FolderLock, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, StickyNote, TableProperties, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -52,6 +52,9 @@ export interface Tool {
   // Only an admin in its own view has it: a customer's login does not have
   // the part it opens (a website's PHP version and Limits on Settings).
   adminOnly?: true;
+  // Only a login that makes websites has it: an admin's, and a reseller's that
+  // an admin lets (makesWebsites in lib/auth-api.ts).
+  makers?: true;
   // Only websites of this type have it.
   kind?: "wordpress" | "php";
   // Its part of the page is there only while the website runs.
@@ -94,7 +97,7 @@ export const websiteTools: readonly Tool[] = [
   { id: "protected-folders", label: msg("Protected folders"), description: "Ask visitors of a folder for a user name and a password.", group: "domains", icon: FolderLock, keywords: "password protect folder directory privacy htpasswd htaccess basic auth private members lock", target: tab("protection", "protected-folders"), plan: "domains" },
   { id: "blocked-addresses", label: msg("Blocked addresses"), description: "Keep visitors from an IP address or network out.", group: "domains", icon: Ban, keywords: "ip blocker block deny ban address network range cidr hacker bot firewall", target: tab("protection", "blocked-addresses"), plan: "domains" },
 
-  { id: "mailboxes", label: msg("Mailboxes"), description: "Make a mailbox, change its password or size.", group: "email", icon: Mails, keywords: "email mail mailbox account webmail inbox imap smtp roundcube", target: tab("email", "email-mailboxes"), plan: "email" },
+  { id: "mailboxes", label: msg("Mailboxes"), description: "Make a mailbox, set its password or an automatic reply.", group: "email", icon: Mails, keywords: "email mail mailbox account webmail inbox imap smtp roundcube autoresponder automatic reply vacation away out of office spam filter junk", target: tab("email", "email-mailboxes"), plan: "email" },
   { id: "forwarders", label: msg("Forwarders"), description: "Pass mail on to another address.", group: "email", icon: Forward, keywords: "email forward forwarder catch-all default address", target: tab("email", "email-forwarders"), plan: "email" },
   { id: "mail-records", label: msg("Mail DNS records"), description: "What makes your mail arrive and be trusted.", group: "email", icon: MailCheck, keywords: "email mx spf dkim dmarc deliverability spam", target: tab("email", "email-records"), plan: "email" },
 
@@ -104,6 +107,7 @@ export const websiteTools: readonly Tool[] = [
 
   { id: "wordpress-admin", label: msg("WordPress admin"), description: "Sign in to WordPress's own dashboard.", group: "software", icon: Gauge, keywords: "wp-admin wp admin dashboard plugins themes posts", target: { kind: "wordpress-admin" }, searchOnly: true },
   { id: "wordpress-updates", label: msg("WordPress updates"), description: "Update WordPress, its plugins and its themes.", group: "software", icon: CircleArrowUp, keywords: "wordpress update plugin theme core version", target: tab("overview", "wordpress-updates"), adminOnly: true, activeOnly: true, kind: "wordpress", serverToo: true },
+  { id: "test-copy", label: msg("Test copy"), description: "Try a change on a second website before your visitors see it.", group: "software", icon: Copy, keywords: "staging clone duplicate copy test try sandbox development wordpress", target: tab("overview", "test-copy"), makers: true, activeOnly: true, kind: "wordpress" },
   { id: "php-version", label: msg("PHP version"), description: "Change the PHP version the website runs.", group: "software", icon: Code, keywords: "php version change upgrade downgrade install multiphp", target: tab("settings", "php-version"), adminOnly: true },
   { id: "php-settings", label: msg("PHP settings"), description: "The limits PHP applies to each request to the website.", group: "software", icon: SlidersHorizontal,
     keywords: "php.ini ini memory_limit upload_max_filesize post_max_size max_execution_time max_input_time max_input_vars upload size largest upload memory per request run time timeout form fields",
@@ -210,6 +214,8 @@ export interface ToolListInput {
   // An admin in its own view: it has the adminOnly tools, and its own login
   // is not one of the website's tools.
   admin: boolean;
+  // Whether this login makes websites (the makers tools).
+  makes?: boolean;
   // viewer.can: whether this login may use a route of the server's customer table.
   can: (route: string) => boolean;
   // Whether this login has the page, as the website panel's menu lists it
@@ -230,7 +236,7 @@ export const leftOut = (tool: Tool, toolsOff: readonly string[] = []): boolean =
 // The tools this login can open for this website, in websiteTools' order.
 export function websiteToolTiles(input: ToolListInput): ToolTile[] {
   const opens = (tool: Tool): boolean => {
-    if (tool.searchOnly || (tool.adminOnly && !input.admin) || leftOut(tool, input.toolsOff)) return false;
+    if (tool.searchOnly || (tool.adminOnly && !input.admin) || (tool.makers && !input.makes) || leftOut(tool, input.toolsOff)) return false;
     if (tool.target.kind === "account") return !input.admin && input.accountNeeds.every(input.can);
     if (input.site.state === "partly_deleted" || (tool.activeOnly && input.site.state !== "active")) return false;
     return tool.target.kind !== "tab" || input.opensTab(tool.target.tab);

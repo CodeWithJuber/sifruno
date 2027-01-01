@@ -114,12 +114,14 @@ func checkedEmail(e EmailDomain, id string) (EmailDomain, error) {
 		len(e.Mailboxes) > maxMailboxes || len(e.Forwarders) > maxForwarders || e.CatchAll != "" && !validForwardAddress(e.CatchAll) ||
 		e.ForwardersOff && len(e.Forwarders)+len(e.Missing) > 0 || len(e.Missing) > maxMissing || e.MissingMore < 0 || len(e.Records) > maxEmailRecords || len(e.Recent) > recentEmailEvents ||
 		e.Hosted && (!e.Available || e.Unanswered || !validDomain(e.MailHost) || !validEmailAllowance(e.AllowanceMB) || !validEmailVersion(e.Version)) ||
-		!e.Hosted && (len(e.Mailboxes) > 0 || len(e.Forwarders) > 0 || e.CatchAll != "" || e.Version != "" || e.ForwardersOff || len(e.Records) > 0 || e.AllowanceMB != 0) {
+		e.SettingsOff && e.RepliesUnread ||
+		!e.Hosted && (e.SettingsOff || e.RepliesUnread || len(e.Mailboxes) > 0 || len(e.Forwarders) > 0 || e.CatchAll != "" || e.Version != "" || e.ForwardersOff || len(e.Records) > 0 || e.AllowanceMB != 0) {
 		return EmailDomain{}, ErrUnavailable
 	}
 	seen := map[string]bool{}
 	for _, m := range e.Mailboxes {
-		if !validMailboxName(m.Name) || seen[m.Name] || m.QuotaMB == 0 || !m.NamedBy.valid() {
+		if !validMailboxName(m.Name) || seen[m.Name] || m.QuotaMB == 0 || !m.NamedBy.valid() ||
+			m.Reply != nil && (e.SettingsOff || e.RepliesUnread || !validReplyDay(m.Reply.From) || !validReplyDay(m.Reply.Until)) {
 			return EmailDomain{}, ErrUnavailable
 		}
 		seen[m.Name] = true

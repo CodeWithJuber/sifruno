@@ -368,3 +368,95 @@ func TestAWebsiteThatCannotBeSavedIsOnNoList(t *testing.T) {
 		t.Fatal("what could not be saved is served")
 	}
 }
+
+// A test copy a reseller makes is of a website it has, and goes to it and to
+// those of its customers who have that website.
+func TestAResellersCopyGoesToWhoHasItsWebsite(t *testing.T) {
+	f := resellerFixture(t)
+	f.makes(t, "agency", 4, planA)
+	f.adds(t, f.agency, "garage", siteB)
+	copyOf := func(source string) NewWebsite {
+		site := f.wants(t, "agency", "")
+		site.CopyOf = source
+		return site
+	}
+	take := func(int, int) error { return nil }
+	if err := f.m.AdmitWebsite(copyOf(siteA), planA, take); err != nil {
+		t.Fatalf("its own website: %v", err)
+	}
+	var refused *WebsiteRefusal
+	for _, other := range []string{siteC, siteD, siteE} {
+		if err := f.m.AdmitWebsite(copyOf(other), planA, take); !errors.As(err, &refused) || refused.Status != 404 {
+			t.Errorf("a website that is not its own: %v", err)
+		}
+	}
+	// The number holds for a copy as for any website: take is told it.
+	if err := f.m.AdmitWebsite(copyOf(siteA), planA, func(has, most int) error {
+		if has != 2 || most != 4 {
+			t.Errorf("has %d of %d", has, most)
+		}
+		return errors.New("full")
+	}); err == nil {
+		t.Error("the number was not asked about")
+	}
+
+	given, err := f.m.GiveWebsite(copyOf(siteA), siteE)
+	if err != nil || !given.Reseller || !given.Customer {
+		t.Fatalf("given %+v, %v", given, err)
+	}
+	for name, want := range map[string][]string{"agency": {siteA, siteB, siteE}, "bakery": {siteA, siteE}, "garage": {siteB}, "cafe": {siteC}, "rival": {siteD}} {
+		if got := f.websitesOf(name); !slices.Equal(got, want) {
+			t.Errorf("%s has %v, want %v", name, got, want)
+		}
+	}
+
+	// The website was taken from it while the copy was made.
+	if w := f.asAdmin("bakery/websites", jsonBody(websitesBody(siteE))); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	if w := f.asAdmin("agency/websites", jsonBody(websitesBody(siteB, siteE))); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	before := f.m.customers.Load()
+	if given, err = f.m.GiveWebsite(copyOf(siteA), siteF); err != nil || given.Reseller || given.Customer || !strings.Contains(given.Why, "did not have the website") || f.m.customers.Load() != before {
+		t.Fatalf("given %+v, %v", given, err)
+	}
+}
+
+// An admin's copy goes to everybody who has the website, and to nobody else.
+func TestAnAdminsCopyGoesToWhoHasItsWebsite(t *testing.T) {
+	f := resellerFixture(t)
+	for range 2 { // the second time changes nothing
+		if why, err := f.m.GiveCopy(siteA, siteE); err != nil || why != "" {
+			t.Fatalf("%q, %v", why, err)
+		}
+		for name, want := range map[string][]string{"agency": {siteA, siteB, siteE}, "bakery": {siteA, siteE}, "cafe": {siteC}, "rival": {siteD}, "florist": {siteD}} {
+			if got := f.websitesOf(name); !slices.Equal(got, want) {
+				t.Errorf("%s has %v, want %v", name, got, want)
+			}
+		}
+	}
+	// A website nobody has is a copy nobody has.
+	before := f.m.customers.Load()
+	if why, err := f.m.GiveCopy(siteF, siteF); err != nil || why != "" || f.m.customers.Load() != before {
+		t.Fatalf("%q, %v", why, err)
+	}
+	// What cannot be saved is on no list.
+	if _, err := f.m.GiveCopy(siteA, "not an ID"); err == nil || f.m.customers.Load() != before {
+		t.Fatalf("saved: %v", err)
+	}
+	// A reseller whose list is full does not get it, and neither does its
+	// customer: a reseller has every website its customers have.
+	many := []string{siteD}
+	for i := range maxCustomerSites - 1 {
+		many = append(many, fmt.Sprintf("%032x", i+1))
+	}
+	if w := f.asAdmin("rival/websites", jsonBody(websitesBody(many...))); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	before = f.m.customers.Load()
+	why, err := f.m.GiveCopy(siteD, siteF)
+	if err != nil || !strings.HasPrefix(why, "Not on the list of rival, florist,") || f.m.customers.Load() != before {
+		t.Fatalf("%q, %v", why, err)
+	}
+}

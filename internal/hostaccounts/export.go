@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -293,9 +294,16 @@ func createDumpUserSQL(db, user, password string) string {
 }
 
 // exportDumpArgs dumps one database as the temporary user from its option
-// file: tables and rows only, as a backup's dump (dumpArgs).
-func exportDumpArgs(cnf, db string) []string {
-	return []string{"--defaults-file=" + cnf, "--single-transaction", "--skip-triggers", "--hex-blob", "--no-tablespaces", "--default-character-set=utf8mb4", "--", db}
+// file: tables and rows only, as a backup's dump (dumpArgs). A statement limit
+// above zero ends each statement of the dump that runs longer, waiting for a
+// table's lock included: MariaDB's max_statement_time, in whole seconds.
+// mariadb-dump 10.11 has no option for the lock wait alone.
+func exportDumpArgs(cnf, db string, statement time.Duration) []string {
+	args := []string{"--defaults-file=" + cnf, "--single-transaction", "--skip-triggers", "--hex-blob", "--no-tablespaces", "--default-character-set=utf8mb4"}
+	if seconds := int64(statement / time.Second); seconds > 0 {
+		args = append(args, "--max-statement-time="+strconv.FormatInt(seconds, 10))
+	}
+	return append(args, "--", db)
 }
 
 // exportCron is the account's jobs as cpmove writes them.

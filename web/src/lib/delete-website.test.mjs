@@ -47,6 +47,13 @@ test("the lists with everything known: other domains, a customer, backups set up
   ]);
 });
 
+test("a website's test copies stay, each a website of its own", () => {
+  const stays = (copies) => d.deleteLists(site({ copies }), {}).stays;
+  assert.ok(stays([{ domain: "test.example.com" }]).includes("Its test copy test.example.com, a website of its own"));
+  assert.ok(stays([{ domain: "test.example.com" }, { domain: "new.example.org" }]).includes("Its test copies test.example.com and new.example.org, each a website of its own"));
+  assert.deepEqual([undefined, []].map((copies) => stays(copies).filter((line) => line.includes("test cop"))), [[], []]);
+});
+
 test("the lists say less, never more, when a part is not known", () => {
   const lists = d.deleteLists(site(), {});
   assert.equal(lists.gone[1], "The database made with the website, or the databases copied in when it was moved here, with their database users");

@@ -12,6 +12,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
+import { copyWebsiteRoute, makesWebsites } from "@/lib/auth-api";
 import { formatNumber } from "@/lib/format";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { containerRoutes } from "@/lib/website-container";
@@ -54,6 +55,7 @@ import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { SiteTerminal } from "@/websites/SiteTerminal";
+import { CopyLines, TestCopySection } from "@/websites/TestCopy";
 import { switchedHere, takeSwitched } from "@/websites/WebsiteSwitcher";
 import { WebsiteTools } from "@/websites/WebsiteTools";
 import { SiteCronSection, SiteLogsSection } from "./SiteTools";
@@ -234,6 +236,7 @@ function WebsiteHeader({ site, facts, customers, headingRef }: { site: WebsiteDe
         <dd className="text-foreground tabular-nums" data-testid="site-header-php">{site.php_version || "—"}</dd>
       </div>}
     </dl>
+    <CopyLines site={site} />
     {customers && <CustomerLine key={site.account_id} customers={customers} site={site} />}
     <NoteLine site={site} />
   </header>;
@@ -390,6 +393,9 @@ export function WebsiteOverviewTab() {
   const resources = useResourceUse(site.account_id, canResources);
   // The update check runs WP-CLI as the website's user: an admin's, on a live WordPress website.
   const canCheckUpdates = site.kind === "wordpress" && site.state === "active" && !viewer.restricted && viewer.can(wordPressUpdatesRoute);
+  // A copy says what is held on it to everybody who has it.
+  const makes = makesWebsites(viewer.session) && viewer.can(copyWebsiteRoute);
+  const hasTestCopy = site.kind === "wordpress" && site.state === "active" && (makes || Boolean(site.copy_of));
   return <TabBody testId="website-overview">
     <h2 className="sr-only">Overview</h2>
     <CustomerNotice />
@@ -424,6 +430,7 @@ export function WebsiteOverviewTab() {
     {!partly && viewer.can(usageHistoryRoute) && <div id="disk-traffic" className="scroll-mt-20 min-w-0"><UsageHistorySection key={site.account_id} accountId={site.account_id} /></div>}
     {canResources && <div id="cpu-memory" className="scroll-mt-20 min-w-0"><ResourceHistorySection key={site.account_id} accountId={site.account_id} read={resources} /></div>}
     {canCheckUpdates && <div id="wordpress-updates" className="scroll-mt-20 min-w-0"><WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} onEnded={() => { reloadUsage(); reloadBackups(); }} /></div>}
+    {hasTestCopy && <div id="test-copy" className="scroll-mt-20 min-w-0"><TestCopySection key={site.account_id} site={site} makes={makes} /></div>}
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-activity`} data-testid="site-activity">
       <h3 id={`${ids}-activity`}>Recent activity</h3>
       <ol className="m-0 flex list-none flex-col gap-2 p-0">
@@ -504,8 +511,8 @@ function DetailsSection() {
       {/* A customer whose plan leaves SFTP out has no use for its username. */}
       {!toolsOff.includes("files") && <><dt className={fact}>{viewer.restricted ? "SFTP username" : "Hosting account"}</dt><dd className={value} data-testid="website-username"><code>{site.username}</code></dd>
       {site.kind === "php" && <><dt className={fact}>SFTP</dt><dd className={value} data-testid="website-files">As <code>{site.username}</code>, with an SSH key, into <code>public_html</code></dd></>}</>}
-      {/* A partly deleted website no longer runs, so it sends nothing. */}
-      {site.kind === "wordpress" && site.state !== "partly_deleted" && <WordPressEmail accountId={site.account_id} restricted={viewer.restricted} page={!toolsOff.includes("email")} />}
+      {/* A partly deleted website no longer runs, so it sends nothing; a test copy's own section says that its mail is held. */}
+      {site.kind === "wordpress" && site.state !== "partly_deleted" && !site.copy_of && <WordPressEmail accountId={site.account_id} restricted={viewer.restricted} page={!toolsOff.includes("email")} />}
     </dl>
     <Disclosure label="Technical details" bodyClassName="max-w-none">
       <dl className={list}>

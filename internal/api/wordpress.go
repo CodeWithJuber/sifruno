@@ -92,6 +92,8 @@ var wizardFields = map[string][]wizardField{
 	"folder":      {{name: "expected_revision", whole: true}},
 	"note":        {{name: "note"}, {name: "expected_note_revision", whole: true}},
 	"delete":      {{name: "confirm_domain"}, {name: "expected_revision", whole: true}},
+	// A test copy of a WordPress website (website_copy.go).
+	"copy": {{name: "domain"}, {name: "expected_revision", whole: true}},
 	// The site page's domains and redirects.
 	"domain-add":      {{name: "domain"}, {name: "expected_revision", whole: true}},
 	"domain-remove":   {{name: "domain"}, {name: "expected_revision", whole: true}},

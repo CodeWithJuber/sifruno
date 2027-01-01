@@ -84,6 +84,23 @@
   sign-in** in a plan's form to take it away from its customers, whose button then
   opens WordPress's own sign-in page. WordPress has to be in the website's
   public_html folder, not in a folder below it.
+- **A test copy of a WordPress website.** Press **Make a test copy** on a
+  website's Overview, choose its domain (the form suggests `test.` and the
+  website's own), and get a second WordPress website with the same pages,
+  pictures, plugins, themes, users and settings, to try an update or a new design
+  on. The website stays up and is not changed. The copy is a new website like any
+  other, on the same plan, and counts as one. It is made not to act as the
+  original: search engines are asked to stay away, the mail WordPress would send
+  is held, its timed jobs do not run, and it has a database login and keys of its
+  own. What still can go out is an order or a payment, and a plugin that sends
+  through a service of its own: turn those off on the copy first. Admins have it,
+  and resellers who may make websites. Cron jobs, email, Deploy from Git and other
+  databases are not copied. A network of websites (multisite), a WordPress that
+  does not start and a website too large for the disk are refused before anything
+  is made. A copy that takes too long stops, says which step and what to do, and
+  the next copy of that website can start after 5 minutes. Putting a copy live in
+  place of the website is not in this version.
+  cPanel's WP Toolkit calls this Clone or Staging.
 - **Protected folders.** On a website's new **Protection** page, name a folder of
   it and a user name and password, and the browser asks every visitor for them
   before it opens the folder or anything in it, PHP included. Add more users, give
@@ -199,6 +216,16 @@ is nothing to do before you update.
   website on the plan; only a phpMyAdmin that is open already stays open for up to
   an hour. What is set up already keeps working, the nightly backups go on, and an
   admin keeps every tool. Plans you have now leave nothing out.
+- **A mailbox can answer by itself.** In its menu on the Email page, turn on an
+  automatic reply with a subject, a text and, if you like, a first and a last day.
+  Each sender gets it once in 30 days, and again after you change it or the
+  mailbox's spam settings; mailing lists, bounces, spam and other automatic
+  replies never do. The list of mailboxes says when one is on.
+- **Each mailbox has its own spam settings.** Mail that looks like spam goes to
+  its Junk folder, as today, or to the inbox. Name up to 100 senders, by address
+  or by domain, who are never spam, and 100 who always are. A mail server set up
+  before this release gets both when it is updated. Needs human review: the root
+  broker, and a second key for the mail server that the installer makes.
 
 ### Changed
 

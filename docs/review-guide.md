@@ -56,9 +56,9 @@ If you have one day, read stops 1 to 4. They are about 10,200 lines, and everyth
 - Which calls ask for the password or a passkey again, and which should.
 - Secrets are compared in constant time and kept as hashes, or encrypted where the panel needs them back.
 
-### 6. Running something as the website's user (about 1,900 lines)
+### 6. Running something as the website's user (about 2,200 lines)
 
-`wordpress_linux.go`, `apps_linux.go`, `terminal_linux.go`, `container_linux.go`, `container_unit.go`.
+`wordpress_linux.go`, `wordpress_copy_linux.go`, `apps_linux.go`, `terminal_linux.go`, `container_linux.go`, `container_unit.go`.
 
 - The step down to the user is complete before the first byte of the website's code runs: user, group, supplementary groups, environment, open files.
 - What the website prints back is data. It is bounded, and it decides nothing for root.

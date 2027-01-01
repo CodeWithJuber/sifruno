@@ -318,25 +318,7 @@ func (m *Manager) Snapshots(ctx context.Context, id string) ([]hostaccounts.Snap
 
 // Schedule names when the nightly backup runs, and the server's timezone.
 func (m *Manager) Schedule() (string, string) {
-	return twoDigits(NightlyHour) + ":" + twoDigits(NightlyMinute), zoneName(m.loc, m.now())
-}
-
-// zoneName names the server's timezone: Go calls the system zone "Local",
-// so its name comes from TZ or from the /etc/localtime link, else the
-// zone's abbreviation and offset.
-func zoneName(loc *time.Location, now time.Time) string {
-	if loc != time.Local {
-		return loc.String()
-	}
-	if tz := strings.TrimPrefix(os.Getenv("TZ"), ":"); tz != "" && !strings.HasPrefix(tz, "/") {
-		return tz
-	}
-	if target, err := os.Readlink("/etc/localtime"); err == nil {
-		if _, name, ok := strings.Cut(target, "zoneinfo/"); ok && name != "" {
-			return name
-		}
-	}
-	return now.In(loc).Format("MST (UTC-07:00)")
+	return twoDigits(NightlyHour) + ":" + twoDigits(NightlyMinute), hostaccounts.ZoneName(m.loc, m.now())
 }
 
 // Server returns the server-wide results.

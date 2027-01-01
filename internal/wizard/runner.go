@@ -41,6 +41,7 @@ type Broker struct {
 	hostaccounts.AppService
 	hostaccounts.PHPSettingsService
 	hostaccounts.CronService
+	hostaccounts.WordPressCopyService
 }
 
 // Certificates gets a certificate for the site and installs it on the
@@ -120,6 +121,15 @@ type Runner struct {
 	// phpPoll is how often the web step asks again while another PHP
 	// install holds the broker.
 	phpPoll time.Duration
+	// copyPoll is how often a copy that is taken away asks the broker again,
+	// copyClear how long at a time, and clearing whether ClearCopies runs.
+	copyPoll, copyClear time.Duration
+	clearing            bool
+	// copyRest is how long a website whose test copy failed waits before
+	// another copy of it can start, and resting when each may start again,
+	// by the website's account ID, under mu. It is kept in memory only.
+	copyRest time.Duration
+	resting  map[string]time.Time
 	// migrations is nil until EnableMigrations (migrate.go).
 	migrations *MigrationOptions
 }
@@ -128,7 +138,7 @@ type Runner struct {
 // the certificate service. certificates may be nil: the "ssl" step is then
 // skipped and sites use http.
 func New(accounts Accounts, databases Databases, store *Store, certificates Certificates) *Runner {
-	return &Runner{accounts: accounts, databases: databases, certificates: certificates, store: store, running: map[string]string{}, digits: randomDigits, limit: jobLimit, waits: map[string]time.Duration{StepWeb: webWait, StepSSL: sslWait, StepWordPress: installWait, StepPlaceholder: pageWait, StepApp: hostaccounts.AppTimeout + 2*time.Minute}, phpPoll: phpPollEvery}
+	return &Runner{accounts: accounts, databases: databases, certificates: certificates, store: store, running: map[string]string{}, digits: randomDigits, limit: jobLimit, waits: map[string]time.Duration{StepWeb: webWait, StepSSL: sslWait, StepWordPress: installWait, StepPlaceholder: pageWait, StepApp: hostaccounts.AppTimeout + 2*time.Minute}, phpPoll: phpPollEvery, copyPoll: copyPollEvery, copyClear: copyClearLimit, copyRest: copyRestLimit, resting: map[string]time.Time{}}
 }
 
 // phpVersions is the broker's typed PHP versions operations
@@ -205,6 +215,11 @@ func (r *Runner) start(ctx context.Context, in Input, actor string, asked *Asked
 			return Job{}, err
 		}
 	}
+	if in.Copy != nil {
+		if err = r.readSource(&in, accounts); err != nil {
+			return Job{}, err
+		}
+	}
 	taken := func(format string, args ...any) error {
 		return &Refusal{Reason: ErrConflict, Detail: fmt.Sprintf(format, args...), Field: "domain"}
 	}
@@ -234,6 +249,16 @@ func (r *Runner) start(ctx context.Context, in Input, actor string, asked *Asked
 		job.App = &JobApp{ID: app.ID, Name: app.Name, Version: app.Version}
 		job.Steps[len(job.Steps)-1].Title = "Install " + app.Name
 	}
+	limit := r.limit
+	if in.Copy != nil {
+		job.CopyOf = &CopyOf{AccountID: in.Copy.AccountID, Domain: in.Copy.account.Domain}
+		for i, step := range job.Steps {
+			if title, ok := copyStepTitles[step.Name]; ok {
+				job.Steps[i].Title = title
+			}
+		}
+		limit = max(limit, copyLimit)
+	}
 	if asked != nil {
 		job.For = &For{Login: asked.For.Login, Since: asked.For.Since, Customer: asked.For.Customer}
 	}
@@ -245,7 +270,7 @@ func (r *Runner) start(ctx context.Context, in Input, actor string, asked *Asked
 	r.running[in.Domain] = id
 	r.mu.Unlock()
 	reserved = false
-	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.limit)
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	// The run keeps the passwords; the goroutine captures the domain, not
 	// the input, and Start drops its own references. Go strings cannot be
 	// zeroed: dropping a reference lets the memory be reused, it does not
@@ -271,7 +296,7 @@ func (r *Runner) reserve(domain string) error {
 		return refuse(ErrConflict, "A website for %s is being created right now. Wait for that job to finish.", domain)
 	}
 	if len(r.running) >= maxRunning {
-		return refuse(ErrConflict, "Another website is being created right now. Wait for it to finish, then try again.")
+		return refuse(ErrConflict, "%s", r.waitText())
 	}
 	r.running[domain] = ""
 	return nil
@@ -329,6 +354,9 @@ type run struct {
 	dbCreated   bool
 	userCreated bool
 
+	// copySize is what the source of a copy takes, in words.
+	copySize string
+
 	// migration is a migration job's own state (migrate.go), nil otherwise.
 	migration *migrationRun
 	// skipDetail is the technical detail of the step about to be skipped:
@@ -359,10 +387,13 @@ func (j *run) execute(ctx context.Context) {
 	case KindApp:
 		last = j.app
 	}
+	if j.copying() {
+		last = j.copySource
+	}
 	steps := []func(context.Context) (string, *stepError){j.account, j.web, j.ssl, j.database, last}
 	for i, step := range steps {
 		j.begin(i)
-		stepCtx, cancel := stepContext(ctx, j.runner.waits[j.job.Steps[i].Name])
+		stepCtx, cancel := stepContext(ctx, j.stepWait(j.job.Steps[i].Name))
 		message, failure := step(stepCtx)
 		expired := stepCtx.Err() != nil
 		cancel()
@@ -373,6 +404,9 @@ func (j *run) execute(ctx context.Context) {
 				if j.in.Kind == KindPHP {
 					failure.next = "Try again. If it is slow again, check the server's load."
 				}
+				if j.copying() {
+					failure.next = "Make the test copy again after " + minutesText(j.runner.copyRest) + ". If it is slow again, check the server's load."
+				}
 				if j.in.Kind == KindApp {
 					failure.next = "Try again. If it is slow again, check the server's load and its connection to the app's project."
 				}
@@ -382,7 +416,7 @@ func (j *run) execute(ctx context.Context) {
 					// leaves them.
 					failure.next = "The database or user " + j.job.Username + dbSuffix + " may have been left on the server. Remove it if it is there, then create the website again."
 				}
-				if j.job.Steps[i].Name == StepAccount {
+				if j.job.Steps[i].Name == StepAccount && !j.copying() { // a copy's is found by its name
 					// The broker may have made the account after the panel
 					// stopped waiting; the job never learnt its ID, so undo
 					// cannot remove it.
@@ -404,6 +438,9 @@ func (j *run) execute(ctx context.Context) {
 		scheme = "https://"
 	}
 	j.job.State = StateSucceeded
+	if j.copying() {
+		j.runner.copyEnded(j.job.CopyOf.AccountID, false)
+	}
 	switch j.in.Kind {
 	case KindPHP:
 		j.job.Result = &Result{URL: scheme + j.in.Domain + "/", AccountID: j.accountID}
@@ -417,13 +454,16 @@ func (j *run) execute(ctx context.Context) {
 		j.job.Result = &Result{URL: scheme + j.in.Domain + "/", AdminURL: scheme + j.in.Domain + "/wp-admin/", WordPressVersion: j.wpVersion, AccountID: j.accountID}
 	}
 	j.touch()
-	if j.job.For != nil {
+	if j.job.ungiven() {
 		j.runner.giveFinished()
 	}
 }
 
 // reasons are what the job tells the broker it is doing, for the journal.
 func (j *run) reasons() (create, undo string) {
+	if j.copying() {
+		return copyReason(j.job.CopyOf.Domain), copyUndoReason(j.job.CopyOf.Domain)
+	}
 	if j.in.Kind == KindApp {
 		return appReason, appUndoReason
 	}
@@ -461,6 +501,11 @@ func (j *run) end(i int, state, message string) {
 
 // account creates the hosting account, trying a new name on a conflict.
 func (j *run) account(ctx context.Context) (string, *stepError) {
+	if j.copying() {
+		if failure := j.checkCopied(ctx); failure != nil {
+			return "", failure
+		}
+	}
 	base := usernameBase(j.in.Domain)
 	var last error
 	for try := 0; try < usernameTries; try++ {
@@ -475,10 +520,12 @@ func (j *run) account(ctx context.Context) (string, *stepError) {
 			continue
 		}
 		reason, _ := j.reasons()
+		j.askingFor(name)
 		a, err := j.runner.accounts.Create(ctx, hostaccounts.CreateInput{Username: name, Domain: j.in.Domain, Reason: reason}, j.actor)
 		if err == nil {
 			j.accountID, j.revision = a.ID, a.Revision
 			j.job.Username = a.Username
+			j.gotAccount()
 			on, failure := j.putOnPlan(ctx, a, j.in.Plan)
 			if failure != nil {
 				return "", failure
@@ -486,6 +533,7 @@ func (j *run) account(ctx context.Context) (string, *stepError) {
 			return "Created the hosting account " + a.Username + on + ".", nil
 		}
 		last = err
+		j.notMade(err)
 		if errors.Is(err, hostaccounts.ErrMailHostName) {
 			return "", &stepError{why: mailHostName(j.in.Domain), next: "Use another domain for the website.", technical: j.technical(err)}
 		}
@@ -502,7 +550,7 @@ func (j *run) account(ctx context.Context) (string, *stepError) {
 		return "", &stepError{why: fmt.Sprintf("The %d account names tried (starting with %s) are already in use on this server.", usernameTries, base), next: "Try again; the panel picks new names each time.", technical: j.technical(last)}
 	case errors.Is(last, hostaccounts.ErrRecovery):
 		return "", &stepError{why: "The Panel helper stopped part-way and needs a check before anything else changes.", next: recoveryNext(j.again()), technical: j.technical(last)}
-	case errors.Is(last, hostaccounts.ErrUnavailable):
+	case errors.Is(last, hostaccounts.ErrUnavailable) && !j.copying():
 		return "", &stepError{why: "The Panel helper did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.in.Domain, j.again()), technical: j.technical(last)}
 	default:
 		return "", j.brokerFailure(last)
@@ -520,6 +568,9 @@ type planSetter interface {
 // account step, so a failure removes the account with the job's undo.
 func (j *run) putOnPlan(ctx context.Context, a hostaccounts.Account, plan *Plan) (string, *stepError) {
 	if plan == nil {
+		if j.copying() {
+			return j.takeLimits(ctx, a)
+		}
 		return "", nil
 	}
 	failed := &stepError{why: "The hosting account was made, but the plan " + plan.Name + " could not be put on it.", next: "Try again. If it happens again, check the Panel helper's log (journalctl -u sifruno-broker), or leave the plan out."}
@@ -568,6 +619,9 @@ const checkWebServer = "As root on this server, run /usr/local/lsws/bin/openlite
 func (j *run) again() string {
 	if j.migration != nil {
 		return "move the website again"
+	}
+	if j.copying() {
+		return "make the test copy again"
 	}
 	return "create the website again"
 }
@@ -948,6 +1002,9 @@ var stepWhat = map[string]string{
 
 // what says what failed, for a migration's database step in its own words.
 func (j *run) what(step string) string {
+	if j.copying() {
+		return "No test copy was made."
+	}
 	if j.migration != nil && step == StepDatabase {
 		return "The databases could not be copied."
 	}
@@ -959,7 +1016,7 @@ func (j *run) what(step string) string {
 func (j *run) fail(i int, f *stepError) {
 	now := timestamp(time.Now())
 	// Every text the job records passes the scrub, whichever path built it.
-	why, next := redact(f.why, j.secrets...), redact(f.next, j.secrets...)
+	why, next := j.words(redact(f.why, j.secrets...)), j.words(redact(f.next, j.secrets...))
 	step := &j.job.Steps[i]
 	step.State = StepFailed
 	step.Message = why
@@ -969,8 +1026,15 @@ func (j *run) fail(i int, f *stepError) {
 	}
 	j.job.Error = &Failure{Step: step.Name, What: j.what(step.Name), Why: why, Next: next, Technical: scrub(f.technical, j.secrets...)}
 	j.touch()
-	left, notes := j.undo()
-	if len(left) > 0 {
+	var left, notes []string
+	if j.copying() {
+		left, notes = j.clearCopy()
+	} else {
+		left, notes = j.undo()
+	}
+	if len(left) > 0 && j.copying() {
+		j.job.Error.Next = "Still on the server: " + strings.Join(left, ", ") + copyStill + next
+	} else if len(left) > 0 {
 		j.job.Error.Next = "These could not be removed and are still on the server: " + strings.Join(left, ", ") + ". Remove them by hand, then " + j.again() + "."
 	}
 	if len(notes) > 0 {
@@ -978,6 +1042,13 @@ func (j *run) fail(i int, f *stepError) {
 	}
 	j.job.State = StateFailed
 	j.touch()
+	if j.copying() {
+		// From when the running slot is free again, after the clearing.
+		j.runner.copyEnded(j.job.CopyOf.AccountID, true)
+	}
+	if j.job.unfinishedCopy() {
+		j.runner.ClearCopies()
+	}
 }
 
 // undo removes what this job created and nothing else: the database user,
@@ -985,7 +1056,11 @@ func (j *run) fail(i int, f *stepError) {
 // web server). Each removal is tried even if an earlier one failed. It has
 // its own time limit, so a job that ran out of time can still clean up.
 func (j *run) undo() (left, notes []string) {
-	ctx, cancel := context.WithTimeout(context.Background(), undoLimit)
+	limit := undoLimit
+	if j.copying() {
+		limit = j.runner.copyClear
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	owner := j.job.Username
 	if j.migration != nil {
@@ -1029,27 +1104,7 @@ func (j *run) undo() (left, notes []string) {
 	if j.accountID == "" {
 		return left, notes
 	}
-	// Delete at the account's current revision: a step that timed out may
-	// have changed the account after the job last saw it. If the list cannot
-	// be read, the newest revision the job saw is the best guess.
-	revision, gone := j.revision, false
-	if items, err := j.runner.accounts.List(ctx); err == nil {
-		gone = true
-		for _, a := range items {
-			if a.ID == j.accountID {
-				revision, gone = a.Revision, false
-				break
-			}
-		}
-	}
-	var err error
-	if !gone {
-		_, reason := j.reasons()
-		_, err = j.runner.accounts.Delete(ctx, j.accountID, hostaccounts.DeleteInput{ExpectedRevision: revision, Reason: reason}, j.actor)
-		if errors.Is(err, hostaccounts.ErrNotFound) {
-			gone, err = true, nil
-		}
-	}
+	gone, err := j.deleteMade(ctx)
 	// The certificate goes with the account: the broker removes its files.
 	for _, name := range []string{StepSSL, StepWeb, StepAccount} {
 		i := j.index(name)

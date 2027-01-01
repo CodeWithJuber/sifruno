@@ -106,6 +106,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 - **A page per website.** Tabs for Overview, Domains and SSL, Protection, Files, Databases, Backups, Cron jobs, Logs, Terminal and Settings.
 - **Domains and PHP:** other domains and redirects, "Always use HTTPS", and the PHP version and settings of each website.
 - **WordPress admin in one press:** wp-admin opens in a new tab, signed in, for the admin and the website's customer, with no WordPress password.
+- **A test copy of a WordPress website:** a second website with the same pages, plugins and users, to try a change on, closed to search engines and with its mail held.
 - **Protection:** a user name and a password for a folder of a website, and addresses whose visitors are refused.
 - **WordPress updates:** which core, plugin and theme updates there are, and "Update all" after a backup.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
@@ -118,7 +119,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 **DNS and email**, each installed only when you ask for it
 
 - **DNS** (`--dns`): zones on this server with PowerDNS, with their records edited in the panel or taken over from a cPanel, Cloudflare or BIND zone file, a check of the domain's name servers, DNSSEC, and a second name server on another machine.
-- **Email** (`--email`): mailboxes, forwarders and a catch-all for a website's domain on the Stalwart mail server, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. Webmail (Roundcube) opens at the mail server's own name, `https://mail.example.com/`, with the mailbox's address and password.
+- **Email** (`--email`): mailboxes, forwarders and a catch-all for a website's domain on the Stalwart mail server, automatic replies and spam settings for each mailbox, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. Webmail (Roundcube) opens at the mail server's own name, `https://mail.example.com/`, with the mailbox's address and password.
 
 **Backups and moves**
 

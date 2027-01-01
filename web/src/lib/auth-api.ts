@@ -187,6 +187,8 @@ export const allows = (session: AuthSession | null, route: string) => !restricte
 // one: the server refuses that.
 export const makeWebsiteRoute = "POST /api/v1/websites/wordpress";
 export const makesWebsites = (session: AuthSession | null) => allows(session, makeWebsiteRoute) && !session?.view_as;
+// The same logins make test copies of the websites they have.
+export const copyWebsiteRoute = "POST /api/v1/websites/sites/{account_id}/copy";
 
 // On the server itself the panel is reached through loopback; anywhere else it
 // came through the HTTPS listener, where only password sign-in works.

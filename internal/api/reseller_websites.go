@@ -43,12 +43,16 @@ func madeFor(p operator.Principal) wizard.For {
 // giveWebsites is how the wizard hands a finished website over
 // (wizard.Runner.GiveWith).
 func giveWebsites(logins *operator.Manager) wizard.Give {
-	return func(f wizard.For, accountID string) (string, string, error) {
+	return func(f wizard.For, copyOf, accountID string) (string, string, error) {
+		if f.Login == "" {
+			why, err := logins.GiveCopy(copyOf, accountID)
+			return "", why, err
+		}
 		since, err := time.Parse(time.RFC3339Nano, f.Since)
 		if err != nil {
 			return wizard.GivenNobody, "The job does not say which login asked for this website. Nobody has it on a list: give it to a customer on the Customers page.", nil
 		}
-		given, err := logins.GiveWebsite(operator.NewWebsite{Login: f.Login, Since: since, Customer: f.Customer}, accountID)
+		given, err := logins.GiveWebsite(operator.NewWebsite{Login: f.Login, Since: since, Customer: f.Customer, CopyOf: copyOf}, accountID)
 		switch {
 		case err != nil:
 			return "", "", err
@@ -97,13 +101,15 @@ func startResellerWebsite(ctx context.Context, o Options, p operator.Principal, 
 		return nil, huma.Error403Forbidden("You are viewing the panel as a customer, so no website was started. Go back to your admin view first, then try again.")
 	case !p.MakesWebsites():
 		return nil, huma.Error403Forbidden("Your login does not make websites, so none was started. Ask your host for a website.")
+	case in.Copy != nil && !slices.Contains(p.Makes.Plans, planRef):
+		return nil, huma.Error409Conflict(websiteCopyPlan)
 	case planRef == "":
 		// A limit of its own is refused with it: with a plan the strict check
 		// already did.
 		return nil, fieldRefusal("plan", "Choose one of your plans: a website you make takes its limits from one. No website was started.")
 	case !slices.Contains(p.Makes.Plans, planRef):
 		return nil, fieldRefusal("plan", "This plan is not one of yours, so no website was started. Choose one from the list.")
-	case !slices.Contains(installedPHP(), in.PHPVersion):
+	case in.Copy == nil && !slices.Contains(installedPHP(), in.PHPVersion):
 		// Installing one changes the server for everyone.
 		return nil, fieldRefusal("php_version", "This PHP version is not on this server, so no website was started. Choose one from the list, or ask your host for another.")
 	}
@@ -127,6 +133,9 @@ func startResellerWebsite(ctx context.Context, o Options, p operator.Principal, 
 	who := madeFor(p)
 	who.Customer = customer
 	site := operator.NewWebsite{Login: p.Login, Since: p.Since, Customer: customer}
+	if in.Copy != nil {
+		site.CopyOf = in.Copy.AccountID
+	}
 	job, err := o.Wizard.StartFor(ctx, in, siteActor(ctx), wizard.Asked{
 		For: who,
 		Admit: func(take func(has, most int) error) error {

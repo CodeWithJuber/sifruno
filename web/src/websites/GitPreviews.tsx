@@ -7,7 +7,7 @@ import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/
 import { StatusLight } from "@/components/ui/status-light";
 import { Switch } from "@/components/ui/switch";
 import { formatDateTime } from "@/lib/format";
-import { noPreviews, previewLeftOut, previewProblem, previewsHint, previewStateWords, previewsWaiting } from "@/lib/git-previews";
+import { noPreviews, previewLeftOut, previewProblem, previewsEnded, previewsHint, previewsPrivate, previewStateWords, previewsUnknown, previewsWaiting } from "@/lib/git-previews";
 import type { GitPreview, GitPreviews as Previews } from "@/lib/git-previews";
 import { t } from "@/lib/i18n";
 import { serverWordsForCustomer } from "@/lib/your-host";
@@ -25,6 +25,8 @@ export function GitPreviews({ previews, suspended, saving, may, locked, problem,
   const words = (text: string) => viewer.restricted ? serverWordsForCustomer(text, hostName) : text;
   const { on, list } = previews;
   if (!on && list.length === 0 && viewer.restricted) return null;
+  const unknown = previewsUnknown(previews);
+  const ended = previewsEnded(previews);
   const canSwitch = !viewer.restricted && (previews.available || on);
   return <section className="flex min-w-0 flex-col gap-3 border-t border-border pt-3" aria-labelledby={`${ids}-name`} data-testid="git-previews" data-on={String(on)}>
     {canSwitch
@@ -40,26 +42,29 @@ export function GitPreviews({ previews, suspended, saving, may, locked, problem,
         <p className="text-sm text-muted-foreground" data-testid="git-previews-hint">{previews.available || on ? previewsHint(previews, suspended, false) : previews.unavailable}</p>
       </div>}
     {problem && <ProblemAlert problem={problem} testId="git-previews-change-problem" />}
+    {unknown && <ProblemAlert problem={unknown} testId="git-previews-unknown" />}
     {previews.problem && <ProblemAlert testId="git-previews-problem" problem={{
       what: t("The panel could not look for pull requests"), why: `${words(previews.problem.detail)} ${t("The panel goes on trying by itself.")}`, next: "",
       technical: [`${t("Since")} ${formatDateTime(previews.problem.since)}`, previews.problem.technical].filter(Boolean).join("\n"), status: 0,
     }} />}
     {on && list.length > 0 && <div className="flex flex-col gap-1" data-testid="git-previews-sign-in">
       <p className="text-sm text-muted-foreground">{t("Every preview asks for this user name and password. Search engines do not get in.")}</p>
+      {previews.private && <p className="text-sm text-muted-foreground" data-testid="git-previews-private">{previewsPrivate()}</p>}
       <dl className="flex flex-col gap-1">
         <CopyFact label={t("User name")} value={previews.user} testId="git-previews-user" />
         <CopyFact label={t("Password")} value={previews.password} testId="git-previews-password" />
       </dl>
     </div>}
     {list.length > 0 && <ul className="flex flex-col divide-y divide-border border-y border-border" aria-labelledby={`${ids}-name`} data-testid="git-previews-list">
-      {list.map((one) => <PreviewRow key={one.number + one.branch} preview={one} words={words} />)}
+      {list.map((one) => <PreviewRow key={one.number + one.branch} preview={one} inside={previews.private} words={words} />)}
     </ul>}
-    {on && !suspended && list.length === 0 && previews.checked !== "" && !previews.problem && previews.waiting.length === 0 && <p className="text-sm text-muted-foreground" data-testid="git-previews-none">{noPreviews()}</p>}
+    {on && !suspended && list.length === 0 && previews.checked !== "" && !previews.problem && previews.waiting.length === 0 && ended.length === 0 && <p className="text-sm text-muted-foreground" data-testid="git-previews-none">{noPreviews()}</p>}
     {on && previews.waiting.length > 0 && <p className="text-sm text-foreground wrap-anywhere" data-testid="git-previews-waiting">{previewsWaiting(previews)}</p>}
+    {on && ended.map((sentence) => <p key={sentence} className="text-sm text-muted-foreground wrap-anywhere" data-testid="git-previews-ended">{sentence}</p>)}
   </section>;
 }
 
-function PreviewRow({ preview, words }: { preview: GitPreview; words: (text: string) => string }) {
+function PreviewRow({ preview, inside, words }: { preview: GitPreview; inside: boolean; words: (text: string) => string }) {
   const state = previewStateWords(preview);
   const leftOut = previewLeftOut(preview);
   // Its address answers once it has files, and not while it is suspended or
@@ -81,7 +86,7 @@ function PreviewRow({ preview, words }: { preview: GitPreview; words: (text: str
     {preview.live && <p className="wrap-anywhere text-muted-foreground">
       {preview.subject && <><bdi translate="no" data-testid="git-preview-subject">{preview.subject}</bdi> · </>}{t("updated {when}", { when: formatDateTime(preview.updated) })}
     </p>}
-    {opens && !preview.secure && <p className="text-muted-foreground" data-testid="git-preview-plain">{t("It has no certificate yet, so its address starts with http:// and the password is not protected on the way. The panel asks for one again every hour.")}</p>}
+    {opens && !preview.secure && !inside && <p className="text-muted-foreground" data-testid="git-preview-plain">{t("It has no certificate yet, so its address starts with http:// and the password is not protected on the way. The panel asks for one again every hour.")}</p>}
     {leftOut && <p className="text-muted-foreground" data-testid="git-preview-left-out">{leftOut}</p>}
     {problem
       ? <div className="mt-1"><ProblemAlert problem={{ ...problem, technical: `${problem.technical}\n${commits}` }} testId="git-preview-problem" /></div>

@@ -15,9 +15,17 @@ export interface GitPreview extends GitPull {
   live: string; subject: string; updated: string;
   submodules: number; lfs: boolean; links: number; problem?: PreviewProblem;
 }
+// A pull request whose preview was removed before it: by age, or by hand.
+export interface EndedPull extends GitPull { why: "age" | "hand" }
 export interface GitPreviews {
-  available: boolean; unavailable: string; on: boolean; minutes: number; days: number; most: number;
+  available: boolean; unavailable: string; on: boolean; minutes: number; days: number; most: number; daily: number;
+  // The server's address is inside a private network.
+  private: boolean;
   user: string; password: string; checked: string; problem?: PreviewProblem; list: GitPreview[]; waiting: GitPull[];
+  // When the next of those waiting can be made, when the day's limit is why.
+  until: string; ended: EndedPull[];
+  // For an admin: addresses of previews that are on no website's list.
+  unknown: string[];
 }
 
 const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -35,6 +43,11 @@ function parseProblem(v: unknown): PreviewProblem | undefined {
 
 function parsePull(v: unknown): GitPull | undefined {
   return object(v) && count(v.number) && v.number > 0 && text(v.branch) && v.branch !== "" ? { number: v.number, branch: v.branch } : undefined;
+}
+
+function parseEnded(v: unknown): EndedPull | undefined {
+  const pull = parsePull(v);
+  return pull && object(v) && (v.why === "age" || v.why === "hand") ? { ...pull, why: v.why } : undefined;
 }
 
 function parsePreview(v: unknown): GitPreview | undefined {
@@ -55,24 +68,27 @@ const all = <T,>(v: unknown, parse: (one: unknown) => T | undefined): T[] | unde
 };
 
 export function parseGitPreviews(v: unknown): GitPreviews | undefined {
-  if (!object(v) || typeof v.available !== "boolean" || typeof v.on !== "boolean" || !count(v.minutes) || !count(v.days) || !count(v.most)) return undefined;
-  const [unavailable, user, password, checked] = [maybe(v.unavailable), maybe(v.user), maybe(v.password), maybe(v.checked)];
+  if (!object(v) || typeof v.available !== "boolean" || typeof v.on !== "boolean" || !count(v.minutes) || !count(v.days) || !count(v.most) || !count(v.daily) || typeof v.private !== "boolean") return undefined;
+  const [unavailable, user, password, checked, until] = [maybe(v.unavailable), maybe(v.user), maybe(v.password), maybe(v.checked), maybe(v.until)];
   const list = all(v.list, parsePreview);
   const waiting = all(v.waiting, parsePull);
+  const ended = all(v.ended, parseEnded);
+  const unknown = all(v.unknown, (one) => text(one) && one !== "" ? one : undefined);
   const problem = v.problem === undefined ? undefined : parseProblem(v.problem);
-  if (unavailable === undefined || user === undefined || password === undefined || checked === undefined || (checked !== "" && !moment(checked)) || !list || !waiting) return undefined;
+  if (unavailable === undefined || user === undefined || password === undefined || checked === undefined || (checked !== "" && !moment(checked)) || until === undefined || (until !== "" && !moment(until)) || !list || !waiting || !ended || !unknown) return undefined;
   if ((v.problem !== undefined && !problem) || (v.on && (user === "" || password === ""))) return undefined;
-  return { available: v.available, unavailable, on: v.on, minutes: v.minutes, days: v.days, most: v.most, user, password, checked, list, waiting, ...(problem ? { problem } : {}) };
+  return { available: v.available, unavailable, on: v.on, minutes: v.minutes, days: v.days, most: v.most, daily: v.daily, private: v.private, user, password, checked, list, waiting, until, ended, unknown, ...(problem ? { problem } : {}) };
 }
 
 // Whether the panel is at work on them, so the page looks again soon.
-export const previewsMoving = (p: GitPreviews) => (p.on && p.checked === "") || p.list.some((one) => one.state === "making" || one.state === "updating" || one.state === "removing");
+export const previewsMoving = (p: GitPreviews) => (p.on && p.checked === "" && !p.problem) || p.list.some((one) => one.state === "making" || one.state === "updating" || one.state === "removing");
 
 // canSwitch: whether the reader has the switch beside these words.
 export function previewsHint(p: GitPreviews, suspended = false, canSwitch = true): string {
   if (!p.on) return t("Each open pull request from a branch of this repository gets a copy of the website's files at an address of its own, behind a password. Pull requests from other people's copies of the repository (forks) never do.");
   if (suspended) return t("This website is suspended, and its previews with it. They come back when it is resumed.");
   const ends = [t("A preview goes when its branch is deleted, or after {days} days without a new commit.", { days: formatNumber(p.days) }), canSwitch ? t("Turning this off removes them all.") : ""].filter(Boolean).join(" ");
+  if (p.checked === "" && p.problem) return ends;
   if (p.checked === "") return `${t("The panel looks at the repository now.")} ${ends}`;
   return `${t("Last looked at the repository {when}. The panel looks every {minutes} minutes.", { when: formatRelative(p.checked), minutes: formatNumber(p.minutes) })} ${ends}`;
 }
@@ -101,11 +117,35 @@ export function previewLeftOut(p: GitPreview): string {
 }
 
 export const previewProblem = (p: GitPreview & { problem: PreviewProblem }, why: string) => ({
-  what: p.live ? t("The preview of pull request {number} could not be updated", { number: p.number }) : t("The preview of pull request {number} could not be made", { number: p.number }),
+  what: p.state === "removing" ? t("The preview of pull request {number} could not be removed", { number: p.number })
+    : p.live ? t("The preview of pull request {number} could not be updated", { number: p.number })
+    : t("The preview of pull request {number} could not be made", { number: p.number }),
   why: `${why} ${t("The panel goes on trying by itself.")}`, next: "", technical: [`${t("Since")} ${formatDateTime(p.problem.since)}`, p.problem.technical].filter(Boolean).join("\n"), status: 0,
 });
 
+const pulls = (list: readonly GitPull[]) => list.map((one) => `#${one.number} (${one.branch})`).join(", ");
+
 export function previewsWaiting(p: GitPreviews): string {
-  const which = p.waiting.map((one) => `#${one.number} (${one.branch})`).join(", ");
+  const which = pulls(p.waiting);
+  if (p.until !== "") return t("Waiting: {which}. A website gets at most {daily} new previews in 24 hours. The next one can be made from {when}.", { which, daily: formatNumber(p.daily), when: formatDateTime(p.until) });
   return t("Waiting for room: {which}. A website has at most {most} previews at once, and the server has a limit too. Close a pull request and delete its branch to make room.", { which, most: formatNumber(p.most) });
 }
+
+// previewsEnded: a pull request that is still there and has no preview any
+// more. Without it the page would say that none is open.
+export function previewsEnded(p: GitPreviews): string[] {
+  const [age, hand] = [p.ended.filter((one) => one.why === "age"), p.ended.filter((one) => one.why === "hand")];
+  return [
+    age.length > 0 ? t("Removed after {days} days without a new commit: {which}. The next commit on a branch brings its preview back.", { days: formatNumber(p.days), which: pulls(age) }) : "",
+    hand.length > 0 ? t("Somebody deleted the hosting account of the preview: {which}. The next commit on a branch brings its preview back.", { which: pulls(hand) }) : "",
+  ].filter(Boolean);
+}
+
+// previewsUnknown: the panel's list was lost, or an older one came back.
+export const previewsUnknown = (p: GitPreviews) => p.unknown.length === 0 ? undefined : {
+  what: t("Some previews belong to no website"),
+  why: t("These hosting accounts look like previews, but no website's list has them, so the panel does not update, remove or back them up: {which}. The list was lost, or an older one came back.", { which: p.unknown.join(", ") }),
+  next: t("Delete them under Hosting accounts."), technical: "", status: 0,
+};
+
+export const previewsPrivate = () => t("This server's address is inside a private network, so previews open only there and get no certificate. Their addresses start with http://, and the password is not protected on the way.");

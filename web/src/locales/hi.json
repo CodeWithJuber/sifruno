@@ -718,5 +718,13 @@
   "Commit in the preview": "Preview में commit",
   "Previews were not changed.": "Previews नहीं बदले।",
   "Previews are on. The first ones are here in a few minutes.": "Previews चालू हैं। पहले वाले कुछ मिनट में यहाँ होंगे।",
-  "Previews are off. The ones there were are being removed.": "Previews बंद हैं। जो थे, वे हटाए जा रहे हैं।"
+  "Previews are off. The ones there were are being removed.": "Previews बंद हैं। जो थे, वे हटाए जा रहे हैं।",
+  "The preview of pull request {number} could not be removed": "Pull request {number} का preview हटाया नहीं जा सका",
+  "Waiting: {which}. A website gets at most {daily} new previews in 24 hours. The next one can be made from {when}.": "इंतज़ार में: {which}। एक website को 24 घंटे में ज़्यादा से ज़्यादा {daily} नए previews मिलते हैं। अगला {when} से बन सकता है।",
+  "Removed after {days} days without a new commit: {which}. The next commit on a branch brings its preview back.": "{days} दिन तक कोई नया commit न आने पर हटाए गए: {which}। Branch पर अगला commit आने पर उसका preview लौट आता है।",
+  "Somebody deleted the hosting account of the preview: {which}. The next commit on a branch brings its preview back.": "किसी ने preview का hosting account मिटा दिया: {which}। Branch पर अगला commit आने पर उसका preview लौट आता है।",
+  "Some previews belong to no website": "कुछ previews किसी website के नहीं हैं",
+  "These hosting accounts look like previews, but no website's list has them, so the panel does not update, remove or back them up: {which}. The list was lost, or an older one came back.": "ये hosting accounts previews जैसे दिखते हैं, पर किसी website की सूची में नहीं हैं, इसलिए पैनल इन्हें update नहीं करता, हटाता नहीं और इनका Backup नहीं लेता: {which}। सूची खो गई थी, या कोई पुरानी सूची लौट आई।",
+  "Delete them under Hosting accounts.": "इन्हें Hosting accounts में जाकर मिटा दें।",
+  "This server's address is inside a private network, so previews open only there and get no certificate. Their addresses start with http://, and the password is not protected on the way.": "इस server का पता एक private network के अंदर है, इसलिए previews सिर्फ़ वहीं खुलते हैं और उन्हें certificate नहीं मिलता। उनके पते http:// से शुरू होते हैं, और रास्ते में पासवर्ड सुरक्षित नहीं है।"
 }

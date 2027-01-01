@@ -718,5 +718,13 @@
   "Commit in the preview": "Preview mein commit",
   "Previews were not changed.": "Previews nahin badle.",
   "Previews are on. The first ones are here in a few minutes.": "Previews chalu hain. Pehle wale kuchh minute mein yahan honge.",
-  "Previews are off. The ones there were are being removed.": "Previews band hain. Jo the, woh hataye ja rahe hain."
+  "Previews are off. The ones there were are being removed.": "Previews band hain. Jo the, woh hataye ja rahe hain.",
+  "The preview of pull request {number} could not be removed": "Pull request {number} ka preview hataya nahin ja saka",
+  "Waiting: {which}. A website gets at most {daily} new previews in 24 hours. The next one can be made from {when}.": "Intezar mein: {which}. Ek website ko 24 ghante mein zyada se zyada {daily} naye previews milte hain. Agla {when} se ban sakta hai.",
+  "Removed after {days} days without a new commit: {which}. The next commit on a branch brings its preview back.": "{days} din tak koi naya commit na aane par hataye gaye: {which}. Branch par agla commit aane par uska preview laut aata hai.",
+  "Somebody deleted the hosting account of the preview: {which}. The next commit on a branch brings its preview back.": "Kisi ne preview ka hosting account delete kar diya: {which}. Branch par agla commit aane par uska preview laut aata hai.",
+  "Some previews belong to no website": "Kuchh previews kisi website ke nahin hain",
+  "These hosting accounts look like previews, but no website's list has them, so the panel does not update, remove or back them up: {which}. The list was lost, or an older one came back.": "Yeh hosting accounts previews jaise dikhte hain, par kisi website ki list mein nahin hain, isliye panel inhein update nahin karta, hatata nahin aur inka backup nahin leta: {which}. List kho gayi thi, ya koi purani list laut aayi.",
+  "Delete them under Hosting accounts.": "Inhein Hosting accounts mein ja kar delete kar dein.",
+  "This server's address is inside a private network, so previews open only there and get no certificate. Their addresses start with http://, and the password is not protected on the way.": "Is server ka pata ek private network ke andar hai, isliye previews sirf wahin khulte hain aur unhein certificate nahin milta. Unke pate http:// se shuru hote hain, aur raaste mein password mehfooz nahin hai."
 }

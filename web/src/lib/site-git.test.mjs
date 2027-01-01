@@ -21,7 +21,7 @@ const id = "a".repeat(32);
 const question = "c".repeat(64);
 const manual = { available: true, on: false, minutes: 5, checked: "" };
 const automatic = (change = {}) => ({ available: true, on: true, minutes: 5, checked: "2026-12-26T12:00:00Z", ...change });
-const noPreviews = { available: true, unavailable: "", on: false, minutes: 5, days: 14, most: 3, user: "", password: "", checked: "", list: [], waiting: [] };
+const noPreviews = { available: true, unavailable: "", on: false, minutes: 5, days: 14, most: 3, daily: 10, private: false, user: "", password: "", checked: "", list: [], waiting: [], until: "", ended: [], unknown: [] };
 const key = `ssh-ed25519 ${"A".repeat(68)} example.com`;
 const source = (change = {}) => ({ url: "git@github.com:owner/site.git", branch: "main", folder: "", into: "public_html", ...change });
 const last = (change = {}) => ({ commit: "abcdef0123456789abcdef0123456789abcdef01", subject: "First", author: "A Person", committed: "2026-12-26T10:00:00Z", deployed: "2026-12-26T10:01:00Z", files: 2, source: source(), ...change });
@@ -145,18 +145,19 @@ const previews = (change = {}) => ({ ...noPreviews, on: true, user: "preview", p
 test("previews: what the server says, and nothing else", () => {
   const parse = (v) => g.parseSiteGit(git({ previews: v }))?.previews;
   const problem = { detail: "The Git host did not answer.", technical: "", since: "2026-12-26T11:00:00Z" };
-  for (const good of [previews(), previews({ problem }), previews({ waiting: [{ number: 9, branch: "late" }] }), previews({ list: [pull(1, { state: "failed", live: "", updated: "", subject: "", secure: false, url: "http://pr1-abcdef.203-0-113-9.sslip.io/", problem })] })]) assert.deepEqual(parse(good), good);
+  for (const good of [previews(), previews({ problem }), previews({ waiting: [{ number: 9, branch: "late" }], until: "2026-12-27T12:00:00Z" }), previews({ private: true, ended: [{ number: 4, branch: "old", why: "age" }, { number: 3, branch: "b", why: "hand" }], unknown: ["pr1-abcdef.203-0-113-9.sslip.io"] }), previews({ list: [pull(1, { state: "failed", live: "", updated: "", subject: "", secure: false, url: "http://pr1-abcdef.203-0-113-9.sslip.io/", problem })] })]) assert.deepEqual(parse(good), good);
   // What the server leaves out when it is empty.
-  const { unavailable: _, user: _u, password: _p, checked: _c, ...short } = noPreviews;
+  const { unavailable: _, user: _u, password: _p, checked: _c, until: _t, ...short } = noPreviews;
   assert.deepEqual(parse(short), noPreviews);
   const row = (change) => previews({ list: [pull(1, change)] });
-  for (const bad of [undefined, null, {}, previews({ password: "" }), previews({ list: null }), previews({ checked: "soon" }), previews({ waiting: [{ number: 0, branch: "x" }] }), row({ state: "odd" }), row({ commit: "b" }), row({ live: undefined }), row({ links: -1 }), row({ problem: {} }),
+  for (const bad of [undefined, null, {}, previews({ password: "" }), previews({ list: null }), previews({ daily: "10" }), previews({ private: undefined }), previews({ until: "soon" }), previews({ ended: [{ number: 4, branch: "old", why: "odd" }] }), previews({ unknown: [""] }), previews({ checked: "soon" }), previews({ waiting: [{ number: 0, branch: "x" }] }), row({ state: "odd" }), row({ commit: "b" }), row({ live: undefined }), row({ links: -1 }), row({ problem: {} }),
     row({ url: "javascript:alert(1)" }), row({ url: "https://example.com/x" }), row({ url: "http://pr1.example.com/" }), row({ url: "https://user:pass@example.com/" })]) {
     assert.equal(parse(bad), undefined, JSON.stringify(bad));
   }
 });
 
 test("previews: the words for each state", () => {
+  const problem = { detail: "x", technical: "git: no", since: "2026-12-26T11:00:00Z" };
   const label = (change) => gp.previewStateWords(pull(1, change));
   assert.deepEqual(label(), { tone: "success", label: "Ready" });
   assert.deepEqual(label({ state: "failed" }), { tone: "warning", label: "Not up to date" });
@@ -164,6 +165,8 @@ test("previews: the words for each state", () => {
   for (const state of ["making", "updating", "removing"]) assert.equal(gp.previewsMoving(previews({ list: [pull(1, { state })] })), true, state);
   assert.equal(gp.previewsMoving(previews()), false);
   assert.equal(gp.previewsMoving(previews({ checked: "", list: [] })), true, "the first look");
+  assert.equal(gp.previewsMoving(previews({ checked: "", list: [], problem })), false, "a first look that failed");
+  assert.match(gp.previewsHint(previews({ checked: "", problem })), /^A preview goes/);
   assert.match(gp.previewsHint(noPreviews), /\(forks\) never do\.$/);
   assert.match(gp.previewsHint(previews()), /every 5 minutes\. A preview goes when its branch is deleted, or after 14 days without a new commit\. Turning this off removes them all\.$/);
   assert.doesNotMatch(gp.previewsHint(previews(), false, false), /Turning this off/, "a customer has no switch");
@@ -171,7 +174,19 @@ test("previews: the words for each state", () => {
   assert.equal(gp.previewLeftOut(pull(1)), "");
   assert.equal(gp.previewLeftOut(pull(1, { submodules: 1, lfs: true, links: 2 })), "1 submodule is not in it. Large files in Git LFS are not in it. 2 links of the repository are not in it.");
   assert.match(gp.previewsWaiting(previews({ waiting: [{ number: 9, branch: "late" }] })), /^Waiting for room: #9 \(late\)\. A website has at most 3 previews/);
-  const problem = { detail: "x", technical: "git: no", since: "2026-12-26T11:00:00Z" };
+  const day = gp.previewsWaiting(previews({ waiting: [{ number: 9, branch: "late" }], until: "2026-12-27T12:00:00Z" }));
+  assert.match(day, /^Waiting: #9 \(late\)\. A website gets at most 10 new previews in 24 hours\. The next one can be made from .*2026/);
+  assert.doesNotMatch(day, /branch to make room/);
+  assert.deepEqual(gp.previewsEnded(previews()), []);
+  assert.deepEqual(gp.previewsEnded(previews({ ended: [{ number: 9, branch: "c", why: "age" }, { number: 4, branch: "old", why: "age" }, { number: 3, branch: "b", why: "hand" }] })), [
+    "Removed after 14 days without a new commit: #9 (c), #4 (old). The next commit on a branch brings its preview back.",
+    "Somebody deleted the hosting account of the preview: #3 (b). The next commit on a branch brings its preview back.",
+  ]);
+  assert.equal(gp.previewProblem(pull(4, { problem, state: "removing" }), "Why.").what, "The preview of pull request 4 could not be removed");
+  assert.equal(gp.previewsUnknown(previews()), undefined);
+  const lost = gp.previewsUnknown(previews({ unknown: ["pr1-abcdef.203-0-113-9.sslip.io"] }));
+  assert.match(lost.why, /pr1-abcdef\.203-0-113-9\.sslip\.io/);
+  assert.match(lost.next, /Hosting accounts/);
   assert.equal(gp.previewProblem(pull(4, { problem }), "Why.").what, "The preview of pull request 4 could not be updated");
   assert.equal(gp.previewProblem(pull(4, { problem, live: "" }), "Why.").what, "The preview of pull request 4 could not be made");
   assert.match(gp.previewProblem(pull(4, { problem }), "Why.").technical, /^Since .*\ngit: no$/s);

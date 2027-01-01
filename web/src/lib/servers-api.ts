@@ -19,10 +19,11 @@ export interface Reading {
 export interface ServerProblem { what: string; why: string; next: string; technical: string }
 // manage: a token for managing websites there is saved.
 export interface Entry { id: string; name: string; address: string; manage: boolean }
-// The website this panel last asked that server to make. Without a job_id its
-// answer was lost.
-export interface Creating { domain: string; job_id?: string }
-export interface Other extends Entry { asked_at: string; reading?: Reading; problem?: ServerProblem; creating?: Creating }
+// What this panel asked that server for and is not known to be done. going:
+// without a job_id its answer is waited for. detail says why it failed, or what
+// is not known.
+export interface Change { id: string; kind: "create" | "suspend" | "resume"; domain: string; website_id?: string; state: "going" | "failed" | "unknown"; job_id?: string; detail: string }
+export interface Other extends Entry { asked_at: string; reading?: Reading; problem?: ServerProblem; changes: Change[] }
 export interface ServerList { servers: Entry[]; revision: number; max: number }
 // manage_problem: the file of the second tokens, when it cannot be read.
 export interface Readings { this: Reading; others: Other[]; revision: number; manage_problem?: string }
@@ -171,17 +172,20 @@ export function parseList(v: unknown): ServerList | undefined {
   return servers.some((s) => s === undefined) ? undefined : { servers: servers as Entry[], revision: v.revision, max: v.max };
 }
 
+const parseChange = (v: unknown): Change[] => object(v) && text(v.id, 64) && text(v.domain, 253) && (v.kind === "create" || v.kind === "suspend" || v.kind === "resume") && (v.state === "going" || v.state === "failed" || v.state === "unknown")
+  ? [{ id: v.id, kind: v.kind, domain: v.domain, state: v.state, detail: words(v.detail), ...(validId(v.website_id) ? { website_id: v.website_id } : {}), ...(validId(v.job_id) ? { job_id: v.job_id } : {}) }] : [];
+
 function parseOther(v: unknown): Other | undefined {
   const entry = parseEntry(v);
   if (!entry || !object(v) || !text(v.asked_at, 40)) return undefined;
-  const creating = object(v.creating) && text(v.creating.domain, 253) ? { creating: { domain: v.creating.domain, ...(validId(v.creating.job_id) ? { job_id: v.creating.job_id } : {}) } } : {};
+  const changes = Array.isArray(v.changes) ? v.changes.flatMap(parseChange) : [];
   if (object(v.problem)) {
     const p = v.problem;
     if (!text(p.what) || !text(p.why) || !text(p.next) || !text(p.technical)) return undefined;
-    return { ...entry, ...creating, asked_at: v.asked_at, problem: { what: p.what, why: p.why, next: p.next, technical: p.technical } };
+    return { ...entry, changes, asked_at: v.asked_at, problem: { what: p.what, why: p.why, next: p.next, technical: p.technical } };
   }
   const reading = parseReading(v.reading);
-  return reading && { ...entry, ...creating, asked_at: v.asked_at, reading };
+  return reading && { ...entry, changes, asked_at: v.asked_at, reading };
 }
 
 export function parseReadings(v: unknown): Readings | undefined {
@@ -206,6 +210,7 @@ export const whatFailed = {
   create: "The website was not made",
   job: "That server could not be asked how far it is",
   find: "That server could not be asked for the website",
+  dismiss: "The note was not dismissed",
 } as const;
 export type Operation = keyof typeof whatFailed;
 
@@ -227,14 +232,24 @@ export class ServersError extends Error {
   // The change was sent and may have been done. It is not sent again: the page
   // reads the website there instead.
   readonly unknown: boolean;
-  constructor(status: number, what: string, why: string, next: string, technical: string, field?: string, unknown = false) {
+  // Asking the same again soon may work: no answer in time, not reached, or
+  // asked to wait. Of a read only.
+  readonly later: boolean;
+  constructor(status: number, what: string, why: string, next: string, technical: string, field?: string, unknown = false, later = false) {
     super(what);
     this.name = "ServersError";
     this.status = status; this.why = why; this.next = next; this.technical = technical;
     this.unknown = unknown;
+    this.later = later;
     if (field) this.field = field;
   }
 }
+
+const lookFirst = "Look at the website there before you try again.";
+// The server's own sentences about a change that is not known to be done: what
+// that server said, when it said something. What the title and the next step
+// say already is left out.
+export const unknownWhy = (detail: string) => detail.replace(/^It is not known whether .+?\. /, "").replace(lookFirst, "").trim();
 
 const serverText = (v: unknown, limit: number): string => typeof v === "string" ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
 
@@ -244,8 +259,8 @@ async function request<T>(operation: Operation, parse: (v: unknown) => T | undef
   const what = whatFailed[operation];
   if (method === "POST" && !options.csrf) throw new ServersError(401, what, "Your sign-in has ended.", "Sign in again, then try again.", "not sent: no session");
   const unsure = notKnown[operation];
-  const lost = (why: string, technical: string) => new ServersError(0, unsure ?? what, why,
-    unsure ? "Look at the website there before you try again." : method === "POST" ? "Reload the page to see what is saved." : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${technical}`, undefined, Boolean(unsure));
+  const lost = (why: string, technical: string, later = true) => new ServersError(0, unsure ?? what, why,
+    unsure ? lookFirst : method === "POST" ? "Reload the page to see what is saved." : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${technical}`, undefined, Boolean(unsure), later && !unsure);
   const signals = [AbortSignal.timeout(options.timeoutMs ?? 30000), ...(options.signal ? [options.signal] : [])];
   let response: Response;
   try {
@@ -269,16 +284,15 @@ async function request<T>(operation: Operation, parse: (v: unknown) => T | undef
     // Something in front of the panel gave up waiting; the panel goes on.
     if (unsure && response.status >= 500 && !code && !detail) throw lost("The panel's own answer did not arrive.", `HTTP ${response.status}`);
     const unknown = Boolean(unsure) && code === "outcome_unknown";
-    if (unknown) throw new ServersError(response.status, unsure!, "That server got the request, and its answer did not arrive. It was not sent again, and it may still finish there.",
-      "Look at the website there before you try again.", `${where} returned HTTP ${response.status} (${code})${technical ? `; ${technical}` : ""}`, undefined, true);
+    if (unknown) throw new ServersError(response.status, unsure!, unknownWhy(detail), lookFirst, `${where} returned HTTP ${response.status} (${code})${technical ? `; ${technical}` : ""}`, undefined, true);
     throw new ServersError(response.status, what,
       signedOut ? "Your sign-in has ended." : detail || `The server answered with an error (HTTP ${response.status}).`,
       signedOut ? "Sign in again, then try again." : detail ? "" : "Try again. If it keeps failing, check the Sifruno service log.",
       `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}${technical ? `; ${technical}` : ""}`,
-      location.startsWith("body.") ? location.slice(5) : undefined);
+      location.startsWith("body.") ? location.slice(5) : undefined, false, code === "server_later" || response.status >= 500 && !code && !detail);
   }
   const state = parse(value);
-  if (state === undefined) throw lost("The server's answer was not in the form the panel expects.", "response did not match the contract");
+  if (state === undefined) throw lost("The server's answer was not in the form the panel expects.", "response did not match the contract", false);
   return state;
 }
 
@@ -334,6 +348,41 @@ export function parseJob(v: unknown): Job | undefined {
 // The public address of a website that was made there, from its domain only.
 export const siteAddress = (job: Job) => `${job.https ? "https" : "http"}://${job.domain}/`;
 
+// A note the page shows after a dialog has closed. Only what is known to be
+// done is told as a success.
+export interface Said { tone?: "failed" | "unsure"; done: string; more?: string }
+
+export function jobSaid(job: Job, server: string): Said {
+  return job.state === "succeeded" ? { done: `${job.domain} was made on ${server}.` }
+    : { tone: "failed", done: `${job.domain} was not made on ${server}.`, more: "Its panel has the whole story, under New website." };
+}
+
+// What is said on Close after a suspend or resume whose answer was lost. now
+// is a look from after the change, and is left out when that look failed or is
+// not over.
+export function lostSaid(domain: string, server: string, wanted: "suspended" | "active", now?: Website): Said {
+  if (now && now.state === wanted) return { done: `${domain} is ${wanted} on ${server} now.` };
+  const done = `It is not known whether ${domain} was ${wanted === "suspended" ? "suspended" : "resumed"} on ${server}.`;
+  return { tone: "unsure", done, more: now && foundState(now, wanted).text };
+}
+
+// The website's password is not kept in the page once its request was sent.
+export const withoutPassword = (v: NewWebsite): NewWebsite => ({ ...v, admin_password: "" });
+
+// How long to wait before a read is asked again that may work later: 5 seconds,
+// then twice as long each time, up to 2 minutes. tries counts from 0.
+export const retryPause = (tries: number) => Math.min(120000, 5000 * 2 ** tries);
+
+// A change in words: what happened, before the domain, and whether its answer
+// is still waited for.
+const changeLeads: Record<Change["kind"], Record<Change["state"], string>> = {
+  create: { going: "Being made there:", failed: "Not made there:", unknown: "Not known whether it is being made there:" },
+  suspend: { going: "Being suspended there:", failed: "Not suspended there:", unknown: "Not known whether it was suspended there:" },
+  resume: { going: "Being resumed there:", failed: "Not resumed there:", unknown: "Not known whether it was resumed there:" },
+};
+export const changeLead = (c: Change) => changeLeads[c.kind][c.state];
+export const waiting = (c: Change) => c.state === "going" && !c.job_id;
+
 // What a second look found, after a suspend or resume whose answer was lost.
 export function foundState(now: Website, wanted: "suspended" | "active"): { done: boolean; text: string } {
   const is = now.state === "suspended" ? "suspended" : now.state === "active" ? "active" : "in need of a repair";
@@ -351,3 +400,5 @@ export const setWebsiteState = (id: string, website: Website, state: "suspended"
     body: { state, domain: website.domain, expected_revision: website.revision, ...(state === "suspended" && reason ? { reason } : {}) } });
 export const createWebsite = (id: string, v: NewWebsite, csrf: string) => request("create", parseJob, { url: websitesURL(id), timeoutMs: createTimeoutMs, body: v, csrf });
 export const readJob = (id: string, job: string, options: { signal?: AbortSignal } = {}) => request("job", parseJob, { url: jobURL(id, job), timeoutMs: askTimeoutMs, signal: options.signal });
+// Answers nothing. The note is this panel's own; that server is not asked.
+export const dismissChange = (id: string, change: string, csrf: string) => request("dismiss", () => true, { url: `${serverURL(id)}/changes/${encodeURIComponent(change)}/dismiss`, body: {}, csrf });

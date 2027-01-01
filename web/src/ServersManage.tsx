@@ -12,8 +12,8 @@ import { StepList } from "@/components/job-steps";
 import { ProblemAlert } from "@/components/problem-alert";
 import { RetryButton } from "@/components/retry-button";
 import { ShowSecret } from "@/components/show-secret";
-import { createWebsite, findWebsite, foundState, readJob, readWebsite, removeManage, saveManage, ServersError, serverName, setWebsiteState, siteAddress, whatFailed } from "@/lib/servers-api";
-import type { Job, Managed, NewWebsite, Other, Website } from "@/lib/servers-api";
+import { createWebsite, findWebsite, foundState, jobSaid, lostSaid, readJob, readWebsite, removeManage, retryPause, saveManage, ServersError, serverName, setWebsiteState, siteAddress, unknownWhy, whatFailed, withoutPassword } from "@/lib/servers-api";
+import type { Job, Managed, NewWebsite, Other, Said, Website } from "@/lib/servers-api";
 import { reasonCount, reasonHint, reasonLabel, reasonProblem, trimReason } from "@/lib/suspend-reason";
 import { checkAdminEmail, checkAdminPassword, checkAdminUser, checkDomain, checkPhpVersion, checkTitle, defaultPhpVersion, phpVersions } from "@/lib/wordpress-api";
 import { useShell } from "@/shell/context";
@@ -28,7 +28,6 @@ import "./new-website.css";
 // once. When its answer is lost the form does not offer it again: it reads
 // the website on that server and says what it is now.
 
-export type Said = { done: string; more?: string };
 type Close = { onDone: (message: Said) => void; onCancel: () => void };
 
 const useCsrf = () => useShell().viewer.session?.csrf_token ?? "";
@@ -114,32 +113,35 @@ export function StopManageForm({ server, revision, onDone, onCancel }: { server:
 
 // ---- Suspend and resume -------------------------------------------------------
 
-// The website as that server has it now. again is for a second look, after a
-// change whose answer was lost.
+// The website as that server has it now: the last look's answer, or nothing
+// while there is none. A new look takes the old answer away first, so a state
+// from before a change is never shown after it.
 function useWebsiteThere(site: Managed) {
   const [now, setNow] = useState<Website>();
   const [problem, setProblem] = useState<Problem>();
-  const live = useRef(true);
+  const [looking, setLooking] = useState(true);
+  const round = useRef(0);
   const look = async () => {
-    try {
-      const value = await readWebsite(site.server, site.id);
-      if (live.current) { setNow(value); setProblem(undefined); }
-    } catch (error) {
-      if (live.current) setProblem(problemFrom(error, whatFailed.website));
-    }
+    const mine = ++round.current;
+    setNow(undefined); setLooking(true);
+    const [value, error] = await readWebsite(site.server, site.id).then((v) => [v, undefined] as const, (e: unknown) => [undefined, e] as const);
+    if (round.current !== mine) return;
+    setNow(value); setProblem(value ? undefined : problemFrom(error, whatFailed.website)); setLooking(false);
   };
-  useEffect(() => { live.current = true; void look(); return () => { live.current = false; }; }, []); // once for each opening
-  return { now, problem, look };
+  useEffect(() => { void look(); return () => { round.current += 1; }; }, []); // once for each opening
+  return { now, problem, looking, look };
 }
 
-export function StateForm({ site, onDone, onCancel }: { site: Managed } & Close) {
+// lost is a change from before whose answer was lost: what was asked for, and
+// what this panel's server says of it.
+export function StateForm({ site, lost, onDone, onCancel }: { site: Managed; lost?: { wanted: "suspended" | "active"; detail: string } } & Close) {
   const csrf = useCsrf();
   const ids = useId();
   const there = useWebsiteThere(site);
   const change = useChange<"state">();
   const [reason, setReason] = useState("");
   // What was asked for, once its answer was lost.
-  const [asked, setAsked] = useState<"suspended" | "active">();
+  const [asked, setAsked] = useState(lost?.wanted);
   const busy = Boolean(change.busy);
   const failed = change.failed("state");
   const now = there.now;
@@ -150,27 +152,31 @@ export function StateForm({ site, onDone, onCancel }: { site: Managed } & Close)
     if (busy || !now) return;
     if (wrong) { document.getElementById(`${ids}-reason`)?.focus(); return; }
     void change.run("state", wanted === "suspended" ? whatFailed.suspend : whatFailed.resume,
-      () => setWebsiteState(site.server, now, wanted, trimReason(reason), csrf).catch(async (error: unknown) => {
-        if (error instanceof ServersError && error.unknown) { setAsked(wanted); await there.look(); }
+      () => setWebsiteState(site.server, now, wanted, trimReason(reason), csrf).catch((error: unknown) => {
+        // The form tells this at once; the second look goes its own way.
+        if (error instanceof ServersError && error.unknown) { setAsked(wanted); void there.look(); }
         throw error;
       }),
       (after) => { onDone({ done: `${after.domain} was ${wanted === "suspended" ? "suspended" : "resumed"} on ${site.serverName}.`, more: after.warning ? `That server says: ${after.warning}` : undefined }); return ""; });
   };
-  const close = () => asked ? onDone({ done: `The list shows ${site.domain} as that server has it now.` }) : onCancel();
 
   if (asked) {
     const found = now && foundState(now, asked);
     return <div className="grid min-w-0 gap-4" data-testid="server-state-unknown">
       <Head title={<Name>{site.domain}</Name>} />
-      {failed && <ProblemAlert problem={failed} testId="server-state-problem" />}
+      {failed ? <ProblemAlert problem={failed} testId="server-state-problem" /> : <Alert variant="warning" data-testid="server-state-problem">
+        <TriangleAlert aria-hidden="true" /><AlertTitle>{`It is not known whether the website was ${asked === "suspended" ? "suspended" : "resumed"}`}</AlertTitle>
+        {lost?.detail && <AlertDescription className="wrap-anywhere">{unknownWhy(lost.detail)}</AlertDescription>}
+      </Alert>}
       <div role="status">{there.problem
         ? <ProblemAlert problem={there.problem} testId="server-state-look-problem" />
-        : found && <Alert variant={found.done ? "success" : "info"} role={undefined} data-testid="server-state-found" data-done={found.done}>
+        : !found ? <span className="text-sm text-muted-foreground" data-testid="server-state-looking">Asking that server what the website is now…</span>
+        : <Alert variant={found.done ? "success" : "info"} role={undefined} data-testid="server-state-found" data-done={found.done}>
           {found.done ? <CircleCheck aria-hidden="true" /> : <Info aria-hidden="true" />}<AlertTitle className="wrap-anywhere">{found.text}</AlertTitle>
         </Alert>}</div>
       <DialogFooter>
-        <RetryButton size="default" onRetry={there.look} data-testid="server-state-look">Look again</RetryButton>
-        <Button type="button" onClick={close} data-testid="server-state-close">Close</Button>
+        <RetryButton size="default" onRetry={there.look} retrying={there.looking} data-testid="server-state-look">Look again</RetryButton>
+        <Button type="button" onClick={() => onDone(lostSaid(site.domain, site.serverName, asked, now))} data-testid="server-state-close">Close</Button>
       </DialogFooter>
     </div>;
   }
@@ -232,7 +238,7 @@ export function CreateForm({ server, onDone, onCancel, onAsked }: { server: Othe
     void change.run("create", whatFailed.create, () => createWebsite(server.id, values, csrf).catch((error: unknown) => {
       if (error instanceof ServersError) {
         const at = error.field;
-        if (error.unknown) { setLost(true); onAsked(); } else if (isField(at)) setWrong({ [at]: error.why });
+        if (error.unknown) { setLost(true); setValues(withoutPassword); onAsked(); } else if (isField(at)) setWrong({ [at]: error.why });
       }
       throw error;
     }), (made) => { setJob(made); setValues(empty); onAsked(); return ""; });
@@ -250,7 +256,8 @@ export function CreateForm({ server, onDone, onCancel, onAsked }: { server: Othe
     id: `${ids}-${key}`, disabled: busy, value: values[key], autoCapitalize: "none", spellCheck: false, "data-testid": `server-create-${key}`,
     "aria-invalid": wrong[key] ? true : undefined, "aria-describedby": [hint && `${ids}-${key}-hint`, wrong[key] && `${ids}-${key}-error`].filter(Boolean).join(" ") || undefined,
   } as const);
-  const set = (key: keyof NewWebsite, value: string) => { setValues((current) => ({ ...current, [key]: value })); setWrong((current) => ({ ...current, [key]: undefined })); };
+  // The last refusal is about what was typed before.
+  const set = (key: keyof NewWebsite, value: string) => { change.reset(); setValues((current) => ({ ...current, [key]: value })); setWrong((current) => ({ ...current, [key]: undefined })); };
   const text = (key: keyof NewWebsite, label: string, hint = "", more: { type?: string; autoComplete?: string; inputMode?: "url"; lower?: boolean } = {}) => {
     const { lower, ...rest } = more;
     return field(key, label, hint, <Input {...bind(key, hint)} type="text" autoComplete="off" {...rest} onChange={(event) => set(key, lower ? event.target.value.trim().toLowerCase() : event.target.value)} />);
@@ -280,7 +287,8 @@ export function CreateForm({ server, onDone, onCancel, onAsked }: { server: Othe
 }
 
 // A new website whose answer was lost. Nothing here asks for it again.
-export function LostView({ server, domain, problem, onDone, onCancel }: { server: Other; domain: string; problem?: Problem } & Close) {
+// detail is what this panel's server says of it, when it was asked for before.
+export function LostView({ server, domain, problem, detail = "", onDone, onCancel }: { server: Other; domain: string; problem?: Problem; detail?: string } & Close) {
   const [found, setFound] = useState<Website | "none">();
   const [failed, setFailed] = useState<Problem>();
   const name = serverName(server);
@@ -297,7 +305,7 @@ export function LostView({ server, domain, problem, onDone, onCancel }: { server
     {problem
       ? <ProblemAlert problem={problem} testId="server-create-problem" />
       : <Alert variant="warning"><TriangleAlert aria-hidden="true" /><AlertTitle>It is not known whether this website is being made</AlertTitle>
-        <AlertDescription className="wrap-anywhere">{`This panel asked ${name} to make it, and the answer did not arrive. It was not asked again.`}</AlertDescription></Alert>}
+        <AlertDescription className="wrap-anywhere">{unknownWhy(detail)}</AlertDescription></Alert>}
     <div role="status">{failed
       ? <ProblemAlert problem={failed} testId="server-create-look-problem" />
       : found && <Alert variant={there ? "success" : "info"} role={undefined} data-testid="server-create-found" data-found={there}>
@@ -312,40 +320,48 @@ export function LostView({ server, domain, problem, onDone, onCancel }: { server
   </div>;
 }
 
-// The making of a website there, read every two seconds until it has ended.
+// The making of a website there, read every two seconds until it has ended. A
+// server that is slow, off or asks to wait is asked again later and later;
+// after any other answer, such as a refused token, it is not asked until the
+// person says so.
 export function JobView({ server, jobId, domain, first, onDone, onCancel }: { server: Other; jobId: string; domain: string; first?: Job } & Close) {
   const [job, setJob] = useState<Job | undefined>(first);
   const [problem, setProblem] = useState<Problem>();
+  const [again, setAgain] = useState(false);
   const [round, setRound] = useState(0);
   const name = serverName(server);
   useEffect(() => {
     let live = true;
     let timer: number | undefined;
+    let tries = 0;
     const controller = new AbortController();
     const poll = async () => {
       try {
         const next = await readJob(server.id, jobId, { signal: controller.signal });
         if (!live) return;
+        tries = 0;
         setJob(next); setProblem(undefined);
         if (next.state === "running") timer = window.setTimeout(() => void poll(), 2000);
       } catch (error) {
         if (!live) return;
-        const found = problemFrom(error, whatFailed.job);
-        setProblem(found);
-        // A server that is slow for a moment is asked again; reading changes nothing.
-        if (found.status === 0 || found.status === 503) timer = window.setTimeout(() => void poll(), 5000);
+        const later = error instanceof ServersError && error.later;
+        setProblem(problemFrom(error, whatFailed.job)); setAgain(later);
+        if (later) timer = window.setTimeout(() => void poll(), retryPause(tries++));
       }
     };
     void poll();
     return () => { live = false; window.clearTimeout(timer); controller.abort(); };
   }, [server.id, jobId, round]);
   const ended = job !== undefined && job.state !== "running";
-  const close = () => ended ? onDone(job.state === "succeeded" ? { done: `${domain} was made on ${name}.` } : { done: `${domain} was not made on ${name}.`, more: "Its panel has the whole story, under New website." }) : onCancel();
+  const close = () => ended ? onDone(jobSaid(job, name)) : onCancel();
   return <div className="grid min-w-0 gap-4" data-testid="server-job" data-state={job?.state}>
     <Head title={<>{job?.state === "succeeded" ? "Made:" : job?.state === "failed" ? "Not made:" : "Making"} <Name>{domain}</Name></>}>
       {ended ? <>On <Name>{name}</Name>.</> : <><Name>{name}</Name> does it. You can close this: it goes on there, and the Servers page leads back here.</>}
     </Head>
     {problem && <ProblemAlert problem={problem} onReload={() => setRound((n) => n + 1)} testId="server-job-problem" />}
+    {problem && !ended && <div role="status" className="text-sm text-muted-foreground" data-testid="server-job-asking" data-again={again}>{again
+      ? "This page asks that server again by itself."
+      : "This page has stopped asking that server. If it was making the website, it goes on with it."}</div>}
     {job?.failure && <ProblemAlert problem={{ ...job.failure, status: 0 }} testId="server-job-failure" />}
     {job ? <StepList steps={job.steps} ended={ended} /> : !problem && <Skeleton className="h-32" />}
     <div role="status" className="sr-only">{job?.state === "succeeded" ? "The website was made." : job?.state === "failed" ? "The website was not made." : ""}</div>

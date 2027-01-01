@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
-import { CircleCheck, ExternalLink, Hourglass, LoaderCircle, Plus, Search, Server } from "lucide-react";
+import { CircleAlert, CircleCheck, ExternalLink, Hourglass, LoaderCircle, Plus, Search, Server, TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,11 +15,11 @@ import { ProblemAlert } from "@/components/problem-alert";
 import { RowGroup, RowItem, RowMenu } from "@/components/row-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { formatBytes, formatNumber } from "@/lib/format";
-import { addServer, changeServer, hostOf, missingFrom, needingAttention, offerWords, percent, problems, readRoute, readServers, reasonLabel, removeServer, searchRows, serverName, thisName, websiteRows, whatFailed } from "@/lib/servers-api";
-import type { Creating, Field as FieldName, Managed, Other, Reading, Readings, Row, Space, Values } from "@/lib/servers-api";
+import { addServer, changeLead, changeServer, dismissChange, hostOf, missingFrom, needingAttention, offerWords, percent, problems, readRoute, readServers, reasonLabel, removeServer, searchRows, serverName, thisName, waiting, websiteRows, whatFailed } from "@/lib/servers-api";
+import type { Change, Field as FieldName, Managed, Other, Reading, Readings, Row, Said, Space, Values } from "@/lib/servers-api";
 import { CreateForm, JobView, LostView, ManageForm, StateForm, StopManageForm } from "@/ServersManage";
-import type { Said } from "@/ServersManage";
 import { useShell } from "@/shell/context";
+import { BusyButton } from "@/websites/busy-button";
 import { useChange, useRead } from "@/websites/state";
 
 // Servers: one list of this server and the other Sifruno servers an admin
@@ -34,9 +34,11 @@ const row = "flex min-w-0 flex-col gap-3 py-4";
 const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />;
 // The most websites listed at once; the search finds the rest.
 const shownRows = 100;
+// A note's look, by how it ended.
+const tones = { failed: { variant: "destructive", icon: CircleAlert }, unsure: { variant: "warning", icon: TriangleAlert }, success: { variant: "success", icon: CircleCheck } } as const;
 
 type ServerView = "change" | "remove" | "manage" | "stop" | "create";
-type DialogState = { view: "add" } | { view: ServerView; server: Other } | { view: "creating"; server: Other; creating: Creating } | { view: "state"; site: Managed };
+type DialogState = { view: "add" } | { view: ServerView; server: Other } | { view: "asked"; server: Other; change: Change } | { view: "state"; site: Managed };
 
 export function Servers() {
   const { viewer, setOtherServers } = useShell();
@@ -49,27 +51,38 @@ export function Servers() {
   const others = data?.others.length;
   useEffect(() => { if (others !== undefined) setOtherServers(others); }, [others, setOtherServers]);
 
+  // A change that was closed while its answer is waited for: the page asks this
+  // server how it ended.
+  const wait = !dialog && data?.others.some((o) => o.changes.some(waiting)) ? data : undefined;
+  const { retry } = read;
+  useEffect(() => {
+    if (!wait) return;
+    const timer = window.setTimeout(() => void retry(), 5000);
+    return () => window.clearTimeout(timer);
+  }, [wait, retry]);
+
   if (!allowed) return null;
+  const tone = tones[said?.tone ?? "success"];
   const open = (next: DialogState) => { setSaid(undefined); setDialog(next); };
   const done = (message: Said) => { setDialog(undefined); setSaid(message); void read.retry(); };
   // A dialog about a website can be closed while that server is at work: the
   // list is read again, so it says what was asked for.
   const close = () => {
-    if (dialog?.view === "state" || dialog?.view === "create" || dialog?.view === "creating") void read.retry();
+    if (dialog?.view === "state" || dialog?.view === "create" || dialog?.view === "asked") void read.retry();
     setDialog(undefined);
   };
   return <div className="flex w-full flex-col gap-6" data-testid="servers">
     <PageActions><Button onClick={() => open({ view: "add" })} disabled={!data} data-testid="add-server"><Plus aria-hidden="true" data-icon="inline-start" />Add a server</Button></PageActions>
-    <div role="status" className="empty:sr-only" data-testid="servers-notice">{said && <Alert variant="success" role={undefined}>
-      <CircleCheck aria-hidden="true" /><AlertTitle className="wrap-anywhere">{said.done}</AlertTitle>{said.more && <AlertDescription className="wrap-anywhere">{said.more}</AlertDescription>}
+    <div role="status" className="empty:sr-only" data-testid="servers-notice">{said && <Alert variant={tone.variant} role={undefined} data-tone={said.tone ?? "success"}>
+      <tone.icon aria-hidden="true" /><AlertTitle className="wrap-anywhere">{said.done}</AlertTitle>{said.more && <AlertDescription className="wrap-anywhere">{said.more}</AlertDescription>}
     </Alert>}</div>
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} retrying={read.loading} testId="servers-problem" />}
     {!data && !read.problem && <div role="status" aria-label="Asking the servers…" className="flex flex-col gap-3"><Skeleton className="h-28" /><Skeleton className="h-28" /></div>}
-    {data?.manage_problem && <ProblemAlert testId="servers-manage-unread" problem={{ what: "Websites on other servers cannot be managed now", why: "The file with the tokens for it could not be read, so none of them is used. Looking at the servers works as before.", next: "Move the file named under Technical details out of the way, then save those tokens again.", technical: data.manage_problem, status: 0 }} />}
+    {data?.manage_problem && <ProblemAlert testId="servers-manage-unread" problem={{ what: "Websites on other servers cannot be managed now", why: "The file with the tokens for it could not be read, so none of them is used. Removing a server and changing the address of one wait too. Looking at the servers works as before.", next: "Move the file named under Technical details out of the way, then save those tokens again.", technical: data.manage_problem, status: 0 }} />}
     {data && <>
       <ul role="list" className="@container min-w-0 divide-y divide-border rounded-lg border border-border bg-card px-4 md:px-6" aria-label="Servers">
         <li className="min-w-0"><ThisServer reading={data.this} /></li>
-        {data.others.map((o) => <li key={o.id} className="min-w-0"><OtherServer server={o} onOpen={(view) => open({ view, server: o })} onCreating={(creating) => open({ view: "creating", server: o, creating })} /></li>)}
+        {data.others.map((o) => <li key={o.id} className="min-w-0"><OtherServer server={o} onOpen={(view) => open({ view, server: o })} onAsked={(change) => open({ view: "asked", server: o, change })} onDismissed={read.retry} /></li>)}
       </ul>
       {data.others.length === 0 && <AddHint />}
       <Websites readings={data} onState={(site) => open({ view: "state", site })} />
@@ -91,9 +104,13 @@ function DialogView({ dialog, revision, onDone, onCancel, onAsked }: { dialog: D
     case "manage": return <ManageForm server={dialog.server} revision={revision} {...ends} />;
     case "stop": return <StopManageForm server={dialog.server} revision={revision} {...ends} />;
     case "create": return <CreateForm server={dialog.server} onAsked={onAsked} {...ends} />;
-    case "creating": return dialog.creating.job_id
-      ? <JobView server={dialog.server} jobId={dialog.creating.job_id} domain={dialog.creating.domain} {...ends} />
-      : <LostView server={dialog.server} domain={dialog.creating.domain} {...ends} />;
+    case "asked": {
+      const { server, change } = dialog;
+      if (change.job_id) return <JobView server={server} jobId={change.job_id} domain={change.domain} {...ends} />;
+      if (!change.website_id) return <LostView server={server} domain={change.domain} detail={change.detail} {...ends} />;
+      return <StateForm site={{ server: server.id, serverName: serverName(server), address: server.address, id: change.website_id, domain: change.domain }}
+        lost={{ wanted: change.kind === "suspend" ? "suspended" : "active", detail: change.detail }} {...ends} />;
+    }
     case "state": return <StateForm site={dialog.site} {...ends} />;
   }
 }
@@ -152,7 +169,28 @@ function ThisServer({ reading }: { reading: Reading }) {
   </article>;
 }
 
-function OtherServer({ server, onOpen, onCreating }: { server: Other; onOpen: (view: ServerView) => void; onCreating: (creating: Creating) => void }) {
+// A change that is not known to be done: it goes on, failed, or nobody knows.
+function AskedChange({ server, change, onAsked, onDismissed }: { server: Other; change: Change; onAsked: (change: Change) => void; onDismissed: () => Promise<unknown> }) {
+  const csrf = useShell().viewer.session?.csrf_token ?? "";
+  const dismissal = useChange<"dismiss">();
+  const failed = dismissal.failed("dismiss");
+  const going = change.state === "going";
+  const Icon = going ? Hourglass : TriangleAlert;
+  return <div className="flex min-w-0 flex-col gap-2 text-sm" data-testid="server-asked" data-kind={change.kind} data-state={change.state}>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="flex min-w-0 items-center gap-2"><Icon className={`size-4 shrink-0 ${going ? "text-muted-foreground" : "text-warning"}`} aria-hidden="true" />
+        <span className="min-w-0 wrap-anywhere">{changeLead(change)} <bdi translate="no">{change.domain}</bdi></span></span>
+      {change.job_id && <Button variant="outline" size="sm" onClick={() => onAsked(change)} data-testid="server-asked-open">See how far it is</Button>}
+      {change.state === "unknown" && <Button variant="outline" size="sm" onClick={() => onAsked(change)} data-testid="server-asked-open">{change.kind === "create" ? "Look for it there" : "Look at it there"}</Button>}
+      {!going && <BusyButton type="button" variant="ghost" size="sm" busy={Boolean(dismissal.busy)} busyLabel="Dismissing…" data-testid="server-asked-dismiss"
+        onClick={() => void dismissal.run("dismiss", whatFailed.dismiss, () => dismissChange(server.id, change.id, csrf).then(onDismissed), () => "")}>Dismiss<span className="sr-only"> the note about {change.domain}</span></BusyButton>}
+    </div>
+    {change.state === "failed" && change.detail && <div className="max-w-prose wrap-anywhere text-muted-foreground">{change.detail}</div>}
+    {failed && <ProblemAlert problem={failed} testId="server-asked-problem" />}
+  </div>;
+}
+
+function OtherServer({ server, onOpen, onAsked, onDismissed }: { server: Other; onOpen: (view: ServerView) => void; onAsked: (change: Change) => void; onDismissed: () => Promise<unknown> }) {
   const name = serverName(server);
   const reading = server.reading;
   return <article className={row} data-testid="server-card" data-address={server.address}>
@@ -184,10 +222,7 @@ function OtherServer({ server, onOpen, onCreating }: { server: Other; onOpen: (v
     <div className="text-sm text-muted-foreground" data-testid="server-access" data-manage={server.manage}>{server.manage
       ? "From here you can look at it, and suspend, resume and make websites there."
       : "From here you can only look at it."}</div>
-    {server.creating && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-sm" data-testid="server-creating">
-      <span className="flex min-w-0 items-center gap-2"><Hourglass className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{server.creating.job_id ? "Asked to make" : "Not known whether it is making"} <bdi translate="no">{server.creating.domain}</bdi></span></span>
-      <Button variant="outline" size="sm" onClick={() => onCreating(server.creating!)} data-testid="server-creating-open">{server.creating.job_id ? "See how far it is" : "Look for it there"}</Button>
-    </div>}
+    {server.changes.map((change) => <AskedChange key={change.id} server={server} change={change} onAsked={onAsked} onDismissed={onDismissed} />)}
     {server.problem && <ProblemAlert problem={{ ...server.problem, status: 0 }} testId="server-problem" />}
   </article>;
 }

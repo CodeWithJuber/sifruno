@@ -294,6 +294,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "unblock-address": "Unblocked an address blocked from signing in",
   "set-never-block": "Changed the addresses never blocked from signing in",
   "start-firewall": "Turned the firewall on",
+  "dismiss-security-check": "Set a security check aside",
+  "bring-back-security-check": "Brought a security check back",
   // Static sites (old)
   "create-site": "Created a static site",
   "import-site-archive": "Imported a static site from a ZIP file",

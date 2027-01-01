@@ -33,6 +33,7 @@ import (
 	"sifruno/internal/phplimits"
 	"sifruno/internal/plans"
 	"sifruno/internal/platform"
+	"sifruno/internal/securityadvice"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/servers"
 	"sifruno/internal/sitebackups"
@@ -133,6 +134,10 @@ type Options struct {
 	// CustomerNotice keeps the admin's notice to every customer
 	// (customer_notice.go). Nil answers 503 on its routes.
 	CustomerNotice *customernotice.Store
+	// SecurityAdvice keeps which checks of the Security page's first card an
+	// admin set aside, and why (security_advice.go). Nil: every check counts,
+	// and setting one aside answers 503.
+	SecurityAdvice *securityadvice.Store
 	// PHPLimits keeps how far customers may change their websites' PHP
 	// settings (php_limits.go). Nil: they change none, and its own routes
 	// answer 503.
@@ -229,6 +234,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerUpdates(api, o)
 	registerHostingServices(api, o)
 	registerSecurity(api, o)
+	registerSecurityAdvice(api, o)
 	registerHostContact(api, o)
 	registerCustomerNotice(api, o)
 	registerPlans(api, o)

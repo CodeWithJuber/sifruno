@@ -121,6 +121,7 @@ function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: P
                   <SiteLink website={w} />{w.standing !== "same" && <span className="text-muted-foreground">{standingWords[w.standing]}</span>}
                 </li>)}
               </ul>
+              <Link to="/websites" search={{ plan: plan.name }} className="mt-2 inline-block text-primary underline-offset-4 hover:underline" data-testid="plan-websites-list">Show {plan.websites.length === 1 ? "it" : "them"} in Websites</Link>
             </Disclosure>}
       </div>
       {canChange && <div className="@max-3xl:absolute @max-3xl:end-0 @max-3xl:top-0 @3xl:-mt-1">

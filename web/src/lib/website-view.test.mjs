@@ -368,7 +368,7 @@ const filter = (change = {}) => ({ ...view.noWebsiteFilter, ...change });
 
 test("the address is read into a filter, and anything unknown is no filter", () => {
   assert.deepEqual(view.websiteListFilter({}), view.noWebsiteFilter);
-  assert.deepEqual(view.websiteListFilter({ q: "shop", status: "suspended", customer: "none", sort: "disk" }), { query: "shop", status: "suspended", customer: "none", sort: "disk" });
+  assert.deepEqual(view.websiteListFilter({ q: "shop", status: "suspended", customer: "none", plan: "Starter", sort: "disk" }), { query: "shop", status: "suspended", customer: "none", plan: "Starter", sort: "disk" });
   // The router reads ?q=12 as a number and ?q=true as a boolean.
   assert.equal(view.websiteListFilter({ q: 12 }).query, "12");
   assert.equal(view.websiteListFilter({ q: true }).query, "true");
@@ -378,10 +378,10 @@ test("the address is read into a filter, and anything unknown is no filter", () 
 });
 
 test("the address keeps only what differs from the whole list, and round-trips", () => {
-  assert.deepEqual(view.websiteListSearch(view.noWebsiteFilter), { q: undefined, status: undefined, customer: undefined, sort: undefined });
-  assert.deepEqual(view.websiteListSearch(filter({ query: "   " })), { q: undefined, status: undefined, customer: undefined, sort: undefined });
-  const chosen = { query: "shop ", status: "attention", customer: "none", sort: "full" };
-  assert.deepEqual(view.websiteListSearch(chosen), { q: "shop ", status: "attention", customer: "none", sort: "full" });
+  assert.deepEqual(view.websiteListSearch(view.noWebsiteFilter), { q: undefined, status: undefined, customer: undefined, plan: undefined, sort: undefined });
+  assert.deepEqual(view.websiteListSearch(filter({ query: "   " })), { q: undefined, status: undefined, customer: undefined, plan: undefined, sort: undefined });
+  const chosen = { query: "shop ", status: "attention", customer: "none", plan: "Big sites", sort: "full" };
+  assert.deepEqual(view.websiteListSearch(chosen), { q: "shop ", status: "attention", customer: "none", plan: "Big sites", sort: "full" });
   assert.deepEqual(view.websiteListFilter(view.websiteListSearch(chosen)), chosen);
   for (const option of view.websiteStatusOptions) assert.equal(view.websiteListFilter({ status: option.value }).status, option.value);
   for (const option of view.websiteSortOptions) assert.equal(view.websiteListFilter({ sort: option.value }).sort, option.value);
@@ -454,6 +454,43 @@ test("without the customers, nothing is hidden for a reason the list cannot show
   assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "alice" })), []);
   // An empty map is an answer: no website has a customer.
   assert.deepEqual(view.filterWebsites(listedSites, filter({ customer: "none" }), new Map()), listedSites);
+});
+
+// A list with two plans, a website without one, and a partly deleted one.
+const planned = [
+  { ...listed("a", "blog.example.com"), plan: { name: "Starter" } },
+  { ...listed("b", "shop.example.com"), plan: { name: "Business" } },
+  listed("c", "own.example.org"),
+  listed("d", "gone.example.org", "partly_deleted"),
+  { ...listed("e", "old.example.org"), plan: { name: "Starter" } },
+];
+
+test("the list can be narrowed to one plan, or to the websites without one", () => {
+  assert.deepEqual(domains(view.filterWebsites(planned, filter({ plan: "Starter" }))), ["blog.example.com", "old.example.org"]);
+  assert.deepEqual(domains(view.filterWebsites(planned, filter({ plan: "starter", query: "old" }))), ["old.example.org"]);
+  assert.deepEqual(domains(view.filterWebsites(planned, filter({ plan: view.noPlan }))), ["own.example.org"]);
+  assert.deepEqual(view.filterWebsites(planned, filter({ plan: "Gone" })), []);
+  assert.equal(view.websiteFilterActive(filter({ plan: "Starter" })), true);
+  assert.equal(view.websiteFilterWords(filter({ query: "shop", plan: "Starter" })), 'the search "shop", the plan Starter');
+  assert.equal(view.websiteFilterWords(filter({ plan: view.noPlan })), '"Custom, no plan"');
+});
+
+test("a website whose plan the server could not tell is not hidden by it", () => {
+  const unknown = [{ ...listed("a", "blog.example.com"), plan_unknown: true }, planned[1]];
+  assert.deepEqual(domains(view.filterWebsites(unknown, filter({ plan: "Starter" }))), ["blog.example.com"]);
+  assert.deepEqual(domains(view.filterWebsites(unknown, filter({ plan: view.noPlan }))), ["blog.example.com"]);
+});
+
+test("the plan choices are the plans of the list, and none when there is nothing to tell apart", () => {
+  const values = (sites, asked = "") => view.websitePlanOptions(sites, asked).map((option) => option.value);
+  assert.deepEqual(view.websitePlanOptions(planned, ""), [{ value: "", label: "Any plan" }, { value: "Business", label: "Business" }, { value: "Starter", label: "Starter" }, { value: "custom", label: "Custom, no plan" }]);
+  assert.deepEqual(values([planned[0], planned[4]]), []);
+  assert.deepEqual(values([planned[2], planned[3]]), []);
+  assert.deepEqual(values([planned[0], planned[2]]), ["", "Starter", "custom"]);
+  // What a link asks for is a choice, also when no website is on it.
+  assert.deepEqual(values([planned[0]], "Old name"), ["", "Old name", "Starter"]);
+  assert.deepEqual(values([planned[0]], "starter"), ["", "Starter"]);
+  assert.deepEqual(values([planned[0]], "Custom"), ["", "Starter", "custom"]);
 });
 
 test("the count says how many of how many while a filter is on", () => {

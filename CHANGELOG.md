@@ -44,6 +44,9 @@
   server's own addresses. cPanel calls it IP Blocker. Customers have both where
   their plan has more domains and redirects. The page also lists the rules that
   came with a website's `.htaccess` files, to read only.
+- **The Websites list can show one plan only**, or the websites without a plan, and
+  a plan on the Plans page leads to its websites there, where several can be changed
+  at once or downloaded as a list.
 - **A reading guide for a person who reviews the code** (`docs/review-guide.md`).
 
 ### Fixed

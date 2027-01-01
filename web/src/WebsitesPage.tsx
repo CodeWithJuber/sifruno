@@ -35,7 +35,7 @@ import { containerRoutes } from "@/lib/website-container";
 import type { Website, WebsiteNote, WebsiteSuspension } from "@/lib/websites-api";
 import { noNote, noteChanged, noteNotKnown, notePreview, noteSaved, notesNotKnown, withNote } from "@/lib/website-note";
 import {
-  certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, sortWebsites, stateFact, websiteFilterActive, websiteFilterWords,
+  certificateFact, customerNames, filterWebsites, noWebsiteFilter, searchFromRows, sortWebsites, stateFact, websitePlanOptions, websiteFilterActive, websiteFilterWords,
   websiteListFilter, websiteListSearch, websitesCaption, websitesCountText, websiteSortOptions, websiteStatusOptions,
 } from "@/lib/website-view";
 import type { Fact, Tone, WebsiteCustomerFilter, WebsiteListFilter, WebsiteSort, WebsiteStatusFilter } from "@/lib/website-view";
@@ -304,7 +304,7 @@ export function WebsitesList() {
       {maker ? <MakeButton allowance={making.allowance} failed={making.failed} /> : canCreate && <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>}
     </PageActions>}
     <OwnJobs lines={making.lines} />
-    {sites && (many || websiteFilterActive(asked)) && <ListFilter asked={asked} column={column} onChange={setFilter} onClear={clear} />}
+    {sites && (many || websiteFilterActive(asked)) && <ListFilter asked={asked} column={column} plans={websitePlanOptions(sites, asked.plan)} onChange={setFilter} onClear={clear} />}
     {/* How many are listed: seen while a search or a filter hides some. */}
     <div className={active && shown.length > 0 && !waiting ? "text-sm text-muted-foreground tabular-nums" : "sr-only"} role="status" data-testid="websites-count">
       {sites ? websitesCountText(shown.length, sites.length, active && !waiting) : ""}
@@ -334,8 +334,8 @@ export function WebsitesList() {
 
 // The search box, the filters and the order. The Customer filter is the admin's; while
 // the customers could not be read it cannot be answered, and the problem
-// above the list says so.
-function ListFilter({ asked, column, onChange, onClear }: { asked: WebsiteListFilter; column: CustomerColumn | undefined; onChange: (next: WebsiteListFilter, typing?: boolean) => void; onClear: () => void }) {
+// above the list says so. plans: none when the list has no two to tell apart.
+function ListFilter({ asked, column, plans, onChange, onClear }: { asked: WebsiteListFilter; column: CustomerColumn | undefined; plans: readonly { value: string; label: string }[]; onChange: (next: WebsiteListFilter, typing?: boolean) => void; onClear: () => void }) {
   return <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Find a website" data-testid="websites-filter">
     <div className="relative min-w-0 grow basis-64">
       <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -349,6 +349,9 @@ function ListFilter({ asked, column, onChange, onClear }: { asked: WebsiteListFi
     {column && <NativeSelect aria-label="Customer" value={asked.customer} disabled={column.state === "failed"} onChange={(event) => onChange({ ...asked, customer: event.target.value as WebsiteCustomerFilter })} data-testid="websites-customer-filter">
       <NativeSelectOption value="any">Any customer</NativeSelectOption>
       <NativeSelectOption value="none">No customer</NativeSelectOption>
+    </NativeSelect>}
+    {plans.length > 0 && <NativeSelect aria-label="Plan" className="max-w-full" value={plans.find((option) => option.value.toLowerCase() === asked.plan.toLowerCase())?.value ?? ""} onChange={(event) => onChange({ ...asked, plan: event.target.value })} data-testid="websites-plan-filter">
+      {plans.map((option) => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}
     </NativeSelect>}
     <NativeSelect aria-label="Order" value={asked.sort} onChange={(event) => onChange({ ...asked, sort: event.target.value as WebsiteSort })} data-testid="websites-sort">
       {websiteSortOptions.map((option) => <NativeSelectOption key={option.value} value={option.value}>{option.label}</NativeSelectOption>)}

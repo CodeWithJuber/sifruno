@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs inside the dev VM as root (proof.sh staging copies it in, and
-# wordpress-updates.guest.sh, which starts the broker and the panel).
+# Runs inside the dev VM as root (proof.sh staging and proof.sh copy-live copy
+# it in, and wordpress-updates.guest.sh, which starts the broker and the panel).
 #   staging.guest.sh start DIR PORT       start the broker and the panel
 #   staging.guest.sh seed USER DOMAIN     a post with a picture, a second user, a
 #                                         plugin, a serialized setting with the
@@ -17,9 +17,17 @@
 #   staging.guest.sh post USER TITLE      publish a post
 #   staging.guest.sh page DOMAIN [PATH]   what a visitor gets: status, then page
 #   staging.guest.sh watch-start DOMAIN   ask for its home page every second
-#   staging.guest.sh watch-stop           how often, and every answer but 200
+#   staging.guest.sh watch-stop           how often, every answer but 200, which
+#                                         answers there were, and the last
 #   staging.guest.sh fill USER | empty USER  1200 MB in the website, and gone again
+#   staging.guest.sh storage KEY          let the broker's KEY into the stand-in
+#                                         backup storage; prints its host key
+#   staging.guest.sh kept USER            what a copy that is put live has to leave:
+#                                         a sum of wp-config.php, the folder's inode
+#   staging.guest.sh mark USER            a file in its theme, as a change on a copy
+#   staging.guest.sh marked USER          whether it is there, and what of a copy is
 #   staging.guest.sh restart-broker       the Panel helper starts again
+#   staging.guest.sh restart-panel        the panel is killed and starts again
 #   staging.guest.sh left DOMAIN USER     what is left of a copy on the server
 #   staging.guest.sh finish DOMAIN...     delete what the run left, stop both
 # No password or key is printed.
@@ -140,6 +148,8 @@ case "${1:-}" in
     watch_stop
     echo "asked=$(wc -l < "$SEEN")"
     echo "other=$(grep -cv '^200$' "$SEEN")"
+    echo "answers=$(LC_ALL=C sort -u "$SEEN" | paste -sd ' ')"
+    echo "last=$(tail -n 1 "$SEEN")"
     rm -f -- "$SEEN"
     ;;
   fill)
@@ -149,6 +159,36 @@ case "${1:-}" in
   empty)
     need_user "$2"
     runuser -u "$2" -- rm -f -- "/home/$2/public_html/wp-content/uploads/proof-fill"
+    ;;
+  storage) exec "$BIN/panel-screens.guest.sh" storage "$2" ;;
+  kept)
+    need_user "$2"
+    echo "config=$(sha256sum < "/home/$2/public_html/wp-config.php" | cut -c1-64)"
+    echo "inode=$(stat -c %i "/home/$2/public_html")"
+    ;;
+  mark)
+    need_user "$2"
+    theme="$(wp "$2" theme list --status=active --field=name 2>/dev/null)"
+    [[ "$theme" =~ ^[a-z0-9-]+$ ]] || exit 1
+    echo 'changed on the copy' | runuser -u "$2" -- tee "/home/$2/public_html/wp-content/themes/$theme/proof-mark.txt" >/dev/null
+    ;;
+  marked)
+    need_user "$2"
+    root="/home/$2/public_html"
+    echo "mark=$(find "$root/wp-content/themes" -name proof-mark.txt | wc -l)"
+    echo "mail_held=$(find "$root/wp-content/mu-plugins" -name 'sifruno*' 2>/dev/null | wc -l)"
+    echo "closed=$(wp "$2" eval 'echo "open";' 2>/dev/null | grep -qx open && echo no || echo yes)"
+    ;;
+  restart-panel)
+    pid="$(pgrep -xo sifruno)" || { echo "the panel does not run" >&2; exit 1; }
+    dir="$(readlink "/proc/$pid/cwd")"
+    mapfile -d '' args < "/proc/$pid/cmdline"
+    kill -KILL "$pid"
+    for _ in $(seq 1 60); do pgrep -x sifruno >/dev/null || break; sleep 1; done
+    # shellcheck disable=SC2016 # the inner shell expands them
+    runuser -u sifpanel -- sh -c 'cd "$1" && shift && nohup "$@" >> panel.log 2>&1 &' sh "$dir" "${args[@]}"
+    for _ in $(seq 1 60); do after="$(pgrep -xo sifruno)" && break; sleep 1; done
+    if [ -n "${after:-}" ] && [ "$after" != "$pid" ]; then echo restarted; else echo "not restarted"; fi
     ;;
   restart-broker)
     # As wordpress-updates.guest.sh starts it.
@@ -176,11 +216,13 @@ case "${1:-}" in
     shift
     watch_stop
     rm -f -- "$SEEN"
+    # The backups proof.sh copy-live made.
+    [[ "${1%%.*}" =~ ^stag[0-9]+$ ]] && rm -rf -- "/srv/sifruno-backup-target/${1%%.*}"
     # Deletes the accounts with these domains and stops both.
     exec "$BIN/wordpress-login.guest.sh" finish "$@"
     ;;
   *)
-    echo "usage: staging.guest.sh start DIR PORT | seed USER DOMAIN | state USER | digest USER | names USER DOMAIN SOURCE-USER | secrets USER OTHER | mail USER | post USER TITLE | page DOMAIN [PATH] | watch-start DOMAIN | watch-stop | fill USER | empty USER | restart-broker | left DOMAIN USER | finish DOMAIN..." >&2
+    echo "usage: staging.guest.sh start DIR PORT | seed USER DOMAIN | state USER | digest USER | names USER DOMAIN SOURCE-USER | secrets USER OTHER | mail USER | post USER TITLE | page DOMAIN [PATH] | watch-start DOMAIN | watch-stop | fill USER | empty USER | storage KEY | kept USER | mark USER | marked USER | restart-broker | restart-panel | left DOMAIN USER | finish DOMAIN..." >&2
     exit 2
     ;;
 esac

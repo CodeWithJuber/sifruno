@@ -1,0 +1,346 @@
+// A test copy that is put live over its website, run by `proof.sh copy-live`
+// against a panel in the dev VM that runs as sifpanel with the real broker,
+// MariaDB and backup storage. The wizard makes a WordPress website and its test
+// copy; both are changed, and the admin puts the copy live in the browser:
+// everything, back again from the backup the page leads to, then the files only.
+// What the website holds is read on the server and as a visitor, which is asked
+// for its page every second. Then the Panel helper is restarted in the middle,
+// and the panel is killed in the middle: the website is put back by itself.
+// It deletes its websites however it ends, and stops itself after 90 minutes.
+// It prints no password, key, link or code.
+//   node copy-live.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
+import { execFileSync } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const [origin, keyFile, outDir, domain, guestCommand, chrome] = process.argv.slice(2);
+mkdirSync(outDir, { recursive: true });
+const copyDomain = `test.${domain}`;
+const customer = `client${Date.now().toString(36).slice(-4)}`;
+const title = "Sifruno copy live proof";
+const deadline = Date.now() + 90 * 60 * 1000;
+// What is left of the run, at most `ms`: no wait outlasts the run.
+const within = (ms) => Math.max(1000, Math.min(ms, deadline - Date.now()));
+const checks = [], errors = [];
+const check = (name, ok, detail = "") => { checks.push(Boolean(ok)); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? ` (${detail})` : ""}`); return Boolean(ok); };
+const need = (name, ok, detail) => { if (!check(name, ok, detail)) throw new Error(`cannot go on: ${name}`); };
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const guest = (...words) => execFileSync(guestCommand, words, { encoding: "utf8", timeout: 900_000, stdio: ["ignore", "pipe", "inherit"] }).trim();
+const values = (text) => Object.fromEntries(text.split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+const oneLine = (text) => text.replace(/\s+/g, " ").trim();
+
+// RFC 6238 with the panel's parameters, to act as the authenticator app.
+function totp(secret, step) {
+  let bits = "";
+  for (const c of secret) bits += "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(step));
+  const h = createHmac("sha1", key).update(msg).digest();
+  return String((h.readUInt32BE(h[h.length - 1] & 15) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+const code = (secret) => totp(secret, Math.floor((Date.now() - 2000) / 30000));
+
+const browser = await chromium.launch({ headless: true, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, ...(chrome ? { executablePath: chrome } : {}) });
+async function open() {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(60_000);
+  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|503)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  return page;
+}
+let page = await open();
+const admins = page.context();
+// Being stopped, or out of time, is a failed step like any other: the page is
+// gone, the step that needs it fails, and the end of the run cleans up.
+const stop = (why) => { console.log(`  stopped: ${why}`); void page.close(); };
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(signal));
+const watchdog = setTimeout(() => stop("90 minutes are over"), within(Infinity));
+process.stdout.on("error", () => {});
+const by = (id) => page.getByTestId(id);
+
+const callIn = (tab, method, url, body) => tab.evaluate(async ({ method, url, body }) => {
+  const headers = { Accept: "application/json" };
+  if (method !== "GET") {
+    headers["Content-Type"] = "application/json";
+    headers["X-CSRF-Token"] = (await (await fetch("/api/v1/session")).json()).csrf_token;
+  }
+  const response = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await response.text();
+  let json; try { json = JSON.parse(text); } catch { /* not JSON */ }
+  return { status: response.status, text, json };
+}, { method, url, body });
+const call = (method, url, body) => callIn(page, method, url, body);
+const sites = async () => (await call("GET", "/api/v1/websites/sites")).json?.sites ?? [];
+const siteOf = async (name) => (await sites()).find((s) => s.domain === name);
+const readJob = async (id) => (await call("GET", `/api/v1/websites/jobs/${id}`)).json?.job;
+async function ended(id) {
+  let job = await readJob(id);
+  while ((!job || job.state === "running") && Date.now() < deadline) { await sleep(3000); job = await readJob(id) ?? job; }
+  return job;
+}
+
+// Waits for a part of a page. The emulated VM can take longer than a page
+// waits for a busy server; the page then says so and offers "Try again",
+// which this presses as a person would.
+async function shows(ready, tab = page) {
+  const part = tab.getByTestId(ready).first();
+  const again = tab.getByRole("button", { name: "Try again", exact: true }).first();
+  for (let tries = 0; tries < 5; tries++) {
+    await part.or(again).first().waitFor({ timeout: within(120_000) });
+    if (await part.isVisible()) return;
+    await again.click();
+    // The page gives the server 10 seconds again.
+    await part.waitFor({ timeout: 12_000 }).catch(() => {});
+  }
+  await part.waitFor({ timeout: within(120_000) });
+}
+
+// The page as it is, at a phone's and a desktop's width and right to left:
+// nothing runs out at the side.
+async function shoot(name) {
+  for (const [width, height] of [[390, 844], [1440, 900]]) for (const dir of ["rtl", "ltr"]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate((dir) => { document.documentElement.dir = dir; }, dir);
+    await sleep(500);
+    const wide = await page.evaluate(() => Math.max(...[document.documentElement, ...document.querySelectorAll('[role="dialog"]')].map((e) => e.scrollWidth - e.clientWidth)));
+    check(`${name} fits at ${width} px, ${dir}`, wide <= 1, `${wide} px too wide`);
+    await page.screenshot({ path: join(outDir, `${width}-${dir}-${name}.png`) });
+  }
+}
+
+// What a visitor gets, asked a few times: WordPress and the web server can
+// take a moment after a change.
+async function visit(name, path = "", words = title) {
+  let status = "", body = "";
+  for (let tries = 0; tries < 10 && Date.now() < deadline; tries++) {
+    [status, ...body] = guest("page", name, path).split("\n");
+    body = body.join("\n");
+    if (status === "200" && body.includes(words)) break;
+    await sleep(3000);
+  }
+  return { ok: status === "200" && body.includes(words), status, body };
+}
+// A page's addresses under a name, however they are written.
+const addressesOf = (body, name) => (body.match(/(?:\/\/|\\\/\\\/|%2F%2F)[a-z0-9.-]+/gi) ?? []).filter((address) => address.replace(/^.*(?:\/|%2F)/i, "") === name).length;
+
+// How putting the copy live goes, or went last. A panel that starts again does
+// not answer for a while.
+const live = async (id) => (await call("GET", `/api/v1/websites/sites/${id}/put-live`).catch(() => ({}))).json;
+async function reaches(id, phase) {
+  for (let now = await live(id); Date.now() < deadline; now = await live(id)) {
+    if (now?.running?.phase === phase) return true;
+    if (now && !now.running) return false; // it ended before
+    await sleep(300);
+  }
+  return false;
+}
+async function result(id) {
+  for (let now = await live(id); Date.now() < deadline; now = await live(id)) {
+    if (now && !now.running) return now.last;
+    await sleep(3000);
+  }
+}
+// Opens the dialog on one of the two pages.
+async function openDialog(id) {
+  await page.goto("about:blank");
+  await page.goto(`${origin}/websites/sites/${id}#test-copy`);
+  await shows("put-live-open");
+  await by("put-live-open").first().click();
+}
+async function start(id, what) {
+  await openDialog(id);
+  await by(`put-live-what-${what}`).click();
+  await by("put-live-confirm").fill(domain);
+  const answer = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/put-live"));
+  await by("put-live-start").click();
+  return (await answer).status();
+}
+
+try {
+  console.log("## The admin signs in");
+  const adminPassword = `qa copylive ${randomBytes(12).toString("hex")}`;
+  await page.goto(origin + "/");
+  await by("setup-key").waitFor();
+  await page.getByLabel("Access key", { exact: true }).fill(readFileSync(keyFile, "utf8").trim());
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await by("setup-account").waitFor();
+  await page.getByLabel("Username", { exact: true }).fill("admin");
+  await page.getByLabel("Password", { exact: true }).fill(adminPassword);
+  await page.getByLabel("Password again", { exact: true }).fill(adminPassword);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await by("setup-code").waitFor();
+  const secret = (await by("setup-secret").textContent()).replace(/\s+/g, "");
+  await page.getByLabel("6-digit code from the app", { exact: true }).fill(totp(secret, Math.floor(Date.now() / 30000)));
+  await page.getByRole("button", { name: "Create admin account", exact: true }).click();
+  await by("signed-in-as").waitFor({ timeout: within(180_000) });
+  check("the admin is signed in", true);
+
+  console.log("## The wizard makes a WordPress website and its test copy");
+  const started = await call("POST", "/api/v1/websites/wordpress", { domain, title, admin_user: "proofadmin", admin_email: "proof@proof.test", admin_password: randomBytes(15).toString("base64url"), php_version: "8.3" });
+  need("the wizard starts", started.status === 202, `HTTP ${started.status} ${started.text.slice(0, 300)}`);
+  const first = await ended(started.json.job.id);
+  need(`${domain} is made`, first.state === "succeeded", JSON.stringify(first.error ?? ""));
+  let site = await siteOf(domain);
+  const user = site.username, id = site.account_id;
+  need("it gets a post with a picture, a user, a plugin and a setting with its address", guest("seed", user, domain).endsWith("seeded"));
+  const asked = await call("POST", `/api/v1/websites/sites/${id}/copy`, { domain: copyDomain, expected_revision: site.revision });
+  need("the copy starts", asked.status === 202, `HTTP ${asked.status} ${asked.text.slice(0, 300)}`);
+  const made = await ended(asked.json.job.id);
+  need(`${copyDomain} is made`, made.state === "succeeded", JSON.stringify(made.error ?? ""));
+  const copy = await siteOf(copyDomain);
+
+  console.log("## Without backup storage it does not start");
+  if ((await live(id)).configured) console.log("  the storage of a proof that ran before is still set, so this is not looked at");
+  else {
+    await openDialog(copy.account_id);
+    await by("put-live-no-storage").waitFor();
+    check("the dialog says what to set up, with the way there", await by("put-live-set-up-storage").isVisible() && await by("put-live-start").count() === 0);
+    await shoot("no-storage");
+    site = await siteOf(domain);
+    const refused = await call("POST", `/api/v1/websites/sites/${id}/put-live`, { copy_account_id: copy.account_id, what: "both", confirm_domain: domain, expected_revision: site.revision, expected_copy_revision: copy.revision });
+    check("nor does the server start it", refused.status === 409 && refused.text.includes("Backup storage is not set up"), `HTTP ${refused.status} ${refused.text.slice(0, 200)}`);
+  }
+  const storage = (await call("GET", "/api/v1/websites/backup-storage")).json;
+  const knownHosts = guest("storage", storage.public_key);
+  const save = () => call("POST", "/api/v1/websites/backup-storage", { host: "127.0.0.1", port: 22, user: "sifbackup", path: `/srv/sifruno-backup-target/${domain.split(".")[0]}`, known_hosts: knownHosts });
+  let saved = await save();
+  for (let tries = 0; tries < 60 && saved.status === 409 && saved.text.includes("Try again when it has finished"); tries++) { await sleep(5000); saved = await save(); }
+  need("the admin sets up backup storage", saved.status === 200, `HTTP ${saved.status}`);
+  if (saved.json?.password) await call("POST", "/api/v1/websites/backup-storage/password-saved", {});
+
+  console.log("## Both are changed, and everything of the copy goes live");
+  guest("post", copy.username, "Changed on the copy");
+  guest("mark", copy.username);
+  guest("post", user, "Written on the website since");
+  const was = values(guest("state", user)), kept = guest("kept", user);
+  await openDialog(copy.account_id);
+  await by("put-live-lost").waitFor();
+  const everything = oneLine(await by("put-live-form").innerText());
+  check("the dialog names both, and says what is lost", everything.includes(domain) && everything.includes(copyDomain) && /Orders, comments, posts.*gone from the live website/.test(everything), everything);
+  await shoot("dialog-everything");
+  await by("put-live-what-files").click();
+  check("with the files only it says what stays", /Orders, comments, posts and uploads stay/.test(oneLine(await by("put-live-lost").innerText())));
+  await by("put-live-confirm").fill(copyDomain);
+  await by("put-live-start").click();
+  await page.getByText(`Type ${domain} exactly`).waitFor();
+  check("the copy's domain does not confirm it", await by("put-live-running").count() === 0);
+  await shoot("dialog-files");
+  guest("watch-start", domain);
+  need("it starts", await start(copy.account_id, "both") === 202);
+  await shows("put-live-running");
+  await shoot("running");
+  const both = await result(id);
+  let watched = values(guest("watch-stop"));
+  need("the copy is live", both?.website === "live", JSON.stringify(both));
+  console.log(`  the page says: ${both.message}`);
+  await shows("put-live-result");
+  await shoot("done");
+  check("visitors got the page, or 503 while it was filled, and the page at the end", watched.answers === "200 503" && watched.last === "200", JSON.stringify(watched));
+  let now = values(guest("state", user)), named = values(guest("names", user, copyDomain, copy.username)), marks = values(guest("marked", user));
+  check("it has what was changed on the copy", now.posts.includes("Changed on the copy") && marks.mark === "1", now.posts);
+  check("and not what came to it since", !now.posts.includes("Written on the website since"), now.posts);
+  check("it keeps its address, its search engine setting and its timed jobs", ["home", "siteurl", "blog_public", "cron_off", "setting"].every((key) => now[key] === was[key]), JSON.stringify(now));
+  check("its wp-config.php and its folder are the same", guest("kept", user) === kept);
+  check("no address or folder of the copy is in its database or files", named.database === "0" && named.files === "0", JSON.stringify(named));
+  check("what held the copy's mail is not in it, and the copy keeps its own", marks.mail_held === "0" && values(guest("marked", copy.username)).mail_held !== "0", JSON.stringify(marks));
+  check("everything in it is its own user's", now.foreign === "0", now.foreign);
+  const visited = await visit(domain, "?s=Changed", "Changed on the copy");
+  check("a visitor sees it under the website's address", visited.ok && addressesOf(visited.body, copyDomain) === 0, `HTTP ${visited.status}`);
+  check("the copy is as it was", (await visit(copyDomain)).ok && values(guest("state", copy.username)).posts.includes("Changed on the copy"));
+
+  console.log("## The way back");
+  await by("put-live-open-backup").click();
+  await shows("before-copy");
+  await shoot("way-back");
+  await page.locator("[data-testid=snapshot-row][data-asked]").getByTestId("restore-snapshot").click();
+  await by("restore-confirm").fill(domain);
+  await by("confirm-restore").click();
+  let back;
+  for (let tries = 0; tries < 200 && Date.now() < deadline; tries++) { back = (await call("GET", `/api/v1/websites/sites/${id}/backups`)).json; if (back && !back.running && back.last_restore) break; await sleep(3000); }
+  check("the backup made just before is restored", back?.last_restore?.status === "succeeded", JSON.stringify(back?.last_restore));
+  now = values(guest("state", user));
+  check("what came to the website since the copy is there again", now.posts === was.posts, now.posts);
+  check("the page no longer says that the copy is live", (await live(id)).last === null);
+
+  console.log("## The files only");
+  const filesBefore = guest("digest", user).split("\n");
+  need("it starts on the website's own page", await start(id, "files") === 202);
+  const files = await result(id);
+  need("the files are live", files?.website === "live", JSON.stringify(files));
+  const filesAfter = guest("digest", user).split("\n");
+  check("the database is the same", filesAfter[1] === filesBefore[1]);
+  check("the copy's change to a file is there", values(guest("marked", user)).mark === "1" && filesAfter[0] !== filesBefore[0]);
+  check("so are the website's uploads", values(guest("state", user)).pictures === was.pictures && (await visit(domain)).ok);
+
+  for (const [what, words] of [["restart-broker", "The Panel helper is restarted in the middle"], ["restart-panel", "The panel is killed in the middle"]]) {
+    console.log(`## ${words}`);
+    guest("post", user, `Before ${what}`);
+    const before = guest("digest", user);
+    need("it starts", await start(copy.account_id, "both") === 202);
+    need("the website is being filled", await reaches(id, "filling"));
+    await sleep(3000);
+    check("it stops and starts again", guest(what) === "restarted");
+    const broken = await result(id);
+    check("the website is put back by itself", broken?.website === "restored", `${JSON.stringify(broken)}; a copy that was live before is no proof, so run it again`);
+    console.log(`  the page says: ${broken?.message} ${broken?.next ?? ""}`);
+    check("its files and its database are as they were", guest("digest", user) === before);
+    check("it answers", (await visit(domain)).ok);
+    await page.goto(`${origin}/websites/sites/${id}#test-copy`);
+    await shows("put-live-result");
+    await shoot(what);
+  }
+
+  console.log("## A customer who has the website and not the copy");
+  const login = await call("POST", "/api/v1/session/customers", { username: customer, websites: [id] });
+  need("the admin makes the login", login.status === 200, `HTTP ${login.status}`);
+  const tab = await open();
+  await tab.goto(`${origin}/setup#${login.json.setup_link.split("#")[1]}`);
+  const theirs = (await tab.getByTestId("customer-setup-secret").textContent()).replace(/\s+/g, "");
+  await tab.getByLabel("Password", { exact: true }).fill(`qa client ${randomBytes(12).toString("hex")}`);
+  await tab.getByTestId("customer-setup-code").fill(code(theirs));
+  await tab.getByTestId("customer-setup-submit").click();
+  await tab.getByTestId("customer-setup-welcome").waitFor();
+  site = await siteOf(domain);
+  const not = await callIn(tab, "POST", `/api/v1/websites/sites/${id}/put-live`, { copy_account_id: copy.account_id, what: "both", confirm_domain: domain, expected_revision: site.revision, expected_copy_revision: copy.revision });
+  check("cannot put it live", not.status === 404, `HTTP ${not.status}`);
+  const seen = await callIn(tab, "GET", `/api/v1/websites/sites/${id}/put-live`);
+  check("and does not read its name", seen.status === 200 && !seen.text.includes(copyDomain), seen.text.slice(0, 300));
+  await tab.context().close();
+} catch (error) {
+  check("the run finishes", false, error.stack);
+  await page.screenshot({ path: join(outDir, "failed-run.png"), fullPage: true }).catch(() => {});
+}
+clearTimeout(watchdog);
+check("no page errors", errors.length === 0, errors.join("; "));
+try {
+  console.log("## The websites are deleted");
+  page = await admins.newPage(); // the run's own may be closed
+  await page.goto(origin + "/");
+  // A website still being made is let finish, for a while.
+  for (let tries = 0; tries < 60; tries++) {
+    const jobs = (await call("GET", "/api/v1/websites/jobs")).json?.jobs ?? [];
+    if (!jobs.some((j) => j.state === "running")) break;
+    await sleep(5000);
+  }
+  const mine = [copyDomain, domain];
+  for (const name of mine) for (let tries = 0; tries < 12; tries++) {
+    const left = await siteOf(name);
+    if (!left) break;
+    const answer = await call("POST", `/api/v1/websites/sites/${left.account_id}/delete`, { confirm_domain: name, expected_revision: left.revision });
+    if (answer.status !== 409) break;
+    await sleep(10_000);
+  }
+  const listed = (await call("GET", "/api/v1/websites/sites")).json?.sites;
+  check("no website of this run is left", Array.isArray(listed) && !listed.some((s) => mine.includes(s.domain)));
+} catch (error) {
+  check("no website of this run is left", false, `${error.message}; the guest script tries again`);
+} finally {
+  await browser.close();
+}
+const failures = checks.filter((ok) => !ok).length;
+console.log(`${checks.length - failures} passed, ${failures} failed`);
+process.exit(failures ? 1 : 0);

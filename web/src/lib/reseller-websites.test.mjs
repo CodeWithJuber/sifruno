@@ -155,6 +155,8 @@ test("a finished website says whose it is, and the next step when it is nobody e
   assert.equal(whose({}).give, true);
   assert.equal(whose({ customer: "bakery", given: "customer" }).give, false);
   assert.match(whose({ customer: "bakery", given: "customer" }).text, /on your list and on bakery's/);
+  // A test copy names no customer, and says so without an empty name.
+  assert.deepEqual(whose({ customer: "", given: "customer" }), { title: "Your customers can open it too", text: "The copy is on your list, and on the list of each of your customers who has the website.", give: false });
   const missed = whose({ customer: "bakery" });
   assert.equal(missed.give, true);
   assert.match(missed.title, /not given to bakery/);

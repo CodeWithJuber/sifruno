@@ -71,6 +71,23 @@
   sign-in** in a plan's form to take it away from its customers, whose button then
   opens WordPress's own sign-in page. WordPress has to be in the website's
   public_html folder, not in a folder below it.
+- **A test copy of a WordPress website.** Press **Make a test copy** on a
+  website's Overview, choose its domain (the form suggests `test.` and the
+  website's own), and get a second WordPress website with the same pages,
+  pictures, plugins, themes, users and settings, to try an update or a new design
+  on. The website stays up and is not changed. The copy is a new website like any
+  other, on the same plan, and counts as one. It is made not to act as the
+  original: search engines are asked to stay away, the mail WordPress would send
+  is held, its timed jobs do not run, and it has a database login and keys of its
+  own. What still can go out is an order or a payment, and a plugin that sends
+  through a service of its own: turn those off on the copy first. Admins have it,
+  and resellers who may make websites. Cron jobs, email, Deploy from Git and other
+  databases are not copied. A network of websites (multisite), a WordPress that
+  does not start and a website too large for the disk are refused before anything
+  is made. A copy that takes too long stops, says which step and what to do, and
+  the next copy of that website can start after 5 minutes. Putting a copy live in
+  place of the website is not in this version.
+  cPanel's WP Toolkit calls this Clone or Staging.
 - **Protected folders.** On a website's new **Protection** page, name a folder of
   it and a user name and password, and the browser asks every visitor for them
   before it opens the folder or anything in it, PHP included. Add more users, give

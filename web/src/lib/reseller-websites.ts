@@ -83,6 +83,8 @@ export function jobLines(jobs: readonly WebsiteJob[], now = Date.now()): JobLine
 // what was done when it was ready and not what happened since, so the words
 // stay true afterwards. give: no customer got it, so that is the next step.
 export function whoseNow(made: MadeFor): { title: string; text: string; give: boolean } {
+  // A test copy is asked for no customer: it is on the lists its website is on.
+  if (made.given === "customer" && !made.customer) return { title: "Your customers can open it too", text: "The copy is on your list, and on the list of each of your customers who has the website.", give: false };
   if (made.given === "customer") return { title: `${made.customer} can open it too`, text: `The website is on your list and on ${made.customer}'s.`, give: false };
   if (made.customer) return { title: `It was not given to ${made.customer}`, text: `${made.customer} was not your customer any more when the website was ready, or could not get another one. It is on your list.`, give: true };
   return { title: "It is on your list", text: "Give it to a customer, and they can open it from their own login.", give: true };

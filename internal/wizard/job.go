@@ -47,6 +47,8 @@ type Job struct {
 	// has. Once that account is gone, Websites lists the site as partly
 	// deleted with this revision until a second delete removes the rest.
 	DeleteRevision uint64 `json:"delete_revision,omitempty"`
+	// CopyOf is set for a test copy (copy.go): the website it was made of.
+	CopyOf *CopyOf `json:"copy_of,omitempty"`
 	// Migration is a migration job's record (migrate.go), nil for the
 	// other kinds.
 	Migration *Migration `json:"migration,omitempty"`
@@ -232,6 +234,7 @@ func (j Job) clone() Job {
 		a := *j.App
 		j.App = &a
 	}
+	j.CopyOf = j.CopyOf.clone()
 	return j
 }
 
@@ -244,8 +247,8 @@ type Store struct {
 	jobs []Job // oldest first
 	// forRaw is forFile as it was last read or written, nil without one.
 	forRaw []byte
-	// appsRaw is appsFile likewise.
-	appsRaw []byte
+	// appsRaw is appsFile likewise, and copyRaw copyFile.
+	appsRaw, copyRaw []byte
 }
 
 type storeData struct {
@@ -309,6 +312,9 @@ func OpenStore(dir string) (*Store, error) {
 		return nil, err
 	}
 	if err = s.readApps(); err != nil {
+		return nil, err
+	}
+	if err = s.readCopies(); err != nil {
 		return nil, err
 	}
 	changed := false
@@ -418,6 +424,10 @@ func interrupted(j Job, now string) Job {
 	}
 	j.State = StateFailed
 	j.Error = &Failure{Step: failed, What: restartWhat, Why: restartWhy, Next: restartNext, Technical: "job was running when the panel stopped; nothing was undone"}
+	if j.CopyOf != nil {
+		at, _ := time.Parse(timestampStyle, now)
+		j = interruptedCopy(j, j.UpdatedAt, at)
+	}
 	j.UpdatedAt = now
 	return j
 }
@@ -631,6 +641,9 @@ func (s *Store) writeLocked() error {
 		return err
 	}
 	if err := s.writeAppsLocked(); err != nil {
+		return err
+	}
+	if err := s.writeCopiesLocked(); err != nil {
 		return err
 	}
 	jobs := make([]Job, len(s.jobs))

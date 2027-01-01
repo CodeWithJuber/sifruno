@@ -583,6 +583,26 @@ On a website's **Protection** page, **Protect a folder** asks every visitor for 
 - A website has at most 32 folders with such rules, those from its `.htaccess` files included, with 64 users in all, and 64 blocked addresses or networks.
 - Both stay through a suspension, a restore of the website's files and a new PHP version. They go with the website when it is deleted. A website's backup and the cPanel backup file do not hold them. While an app in a container answers for the website, its folders are not reached, so none can be protected; blocked addresses hold.
 
+### A test copy of a WordPress website
+
+On a WordPress website's **Overview**, **Make a test copy** makes a second website with the same pages, pictures, plugins, themes, users and settings. Admins have it, and resellers who may make websites. Point the copy's domain to this server as for a new website; a subdomain such as `test.example.com` needs a DNS record of its own.
+
+- The copy is a new website: its own hosting account, database and certificate, on the same plan and for the same customers. It counts as a website wherever they are counted, and its domain follows the rules of a new website's.
+- The website stays up and is only read. Nothing that changes on one of the two changes on the other. A page that is saved while the copy is made may not be on it.
+- **Mail is held.** A small plugin in the copy, `wp-content/mu-plugins/sifruno-test-copy.php`, holds every mail that WordPress would send, password resets too. Delete the file in **Files** to let the copy send mail. It does not hold what a plugin sends through a service of its own, such as a newsletter service, and it does not stop an order or a payment: turn such plugins off on the copy, or put the payment plugin in its test mode, before you try a shop there.
+- **Timed jobs are off**, such as scheduled posts: `DISABLE_WP_CRON` is set in the copy's `wp-config.php`, and a visit to `wp-cron.php` does nothing. To try one, run it in WP-CLI.
+- **Search engines are asked to stay away** ("Discourage search engines" in WordPress's Reading settings). Anyone who knows the domain can still open the copy. To close it, protect its folders on the **Protection** page.
+- The copy has a database login and WordPress keys of its own, so a sign-in on one is none on the other. Usernames and passwords are the same. Other passwords and keys that the website keeps in its settings or in `wp-config.php`, such as a payment service's, are copied with them.
+- The website's addresses become the copy's in the whole database and in `wp-config.php`. An address inside a theme's or a plugin's own files is not changed.
+- Not copied: cron jobs, mailboxes, **Deploy from Git**, other databases, SFTP keys, and the website's other domains and redirects. Protected folders and blocked addresses are.
+- No `wp-config.php` in a folder below `public_html` is copied, nor an old one such as `wp-config.php.bak`, because they hold the website's database password. A second WordPress in such a folder comes without its settings.
+- Refused before anything is made, with the reason: a network of websites (multisite), a WordPress that does not start, one whose database or uploads are elsewhere, and a website with too little room for its copy on the server or in its plan.
+- One website is made at a time on a server, so another new website waits until a copy is ready. If the panel or the panel helper restarts meanwhile, the job says so and takes away what it had made; start it again.
+- A copy has three hours at most. Changing its addresses runs the website's must-use plugins and `wp-config.php`, so each step of that has 15 minutes, and reading one table of its database has 10 minutes, a table the website keeps locked included. A copy that goes past one of these stops, says which, and takes away what it had made. After a copy of a website fails, the next copy of that website can start after 5 minutes.
+- Deleting a copy is deleting a website. Delete the website and its copy stays, and the other way round.
+
+Putting a copy live in place of the website is not in this version. When you like a change, make it on the website too.
+
 ### Which visitor's address a website sees
 
 A website's PHP (`REMOTE_ADDR`), its `.htaccess` rules, its access log and an app in a container get the address the request came from. For a request that comes through Cloudflare that is the visitor's address: OpenLiteSpeed knows Cloudflare's own addresses and takes the visitor's from them. A program on this server, another website's PHP for example, is seen as this server, whatever address its request names.

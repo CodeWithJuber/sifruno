@@ -30,7 +30,7 @@ const panel = "rounded-lg border border-border bg-card";
 const linkButton = (variant: "default" | "outline", size: "default" | "sm" = "default") => cn(buttonVariants({ variant, size }));
 
 // How many websites the reseller has, may have, and is waiting for.
-const useAllowance = (enabled: boolean) => useRead<Allowance>(undefined, (signal) => getAllowance({ signal }), allowanceFailed, enabled);
+export const useAllowance = (enabled: boolean) => useRead<Allowance>(undefined, (signal) => getAllowance({ signal }), allowanceFailed, enabled);
 
 // ---- The Websites page ------------------------------------------------------------
 

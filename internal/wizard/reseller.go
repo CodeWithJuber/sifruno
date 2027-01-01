@@ -2,6 +2,7 @@ package wizard
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -217,17 +218,20 @@ func (r *Runner) Making(f For) int {
 	return making
 }
 
-// ungiven reports whether the job made a website for a reseller and nobody
-// decided yet whose it becomes.
+// ungiven reports whether the job made a website for a reseller, or a test
+// copy, and nobody decided yet whose it becomes.
 func (j Job) ungiven() bool {
-	return j.For != nil && j.For.Given == "" && j.namesSite() && j.Result != nil && j.Result.AccountID != ""
+	waits := j.For != nil && j.For.Given == "" || j.For == nil && j.CopyOf != nil && !j.CopyOf.given
+	return waits && j.namesSite() && j.Result != nil && j.Result.AccountID != ""
 }
 
 // Give puts a finished website on the lists of whom it was made for, and
-// answers one of the Given values, with why when it is GivenNobody. It must
-// answer the same when it is asked again. An error means that nothing was
-// saved and it is worth asking again.
-type Give func(f For, accountID string) (given, why string, err error)
+// answers one of the Given values, with why when it is GivenNobody. copyOf is
+// the website a test copy was made of, or "": whoever has that gets the copy.
+// For one an admin made f is empty, and so is given. It must answer the same when it is
+// asked again. An error means that nothing was saved and it is worth asking
+// again.
+type Give func(f For, copyOf, accountID string) (given, why string, err error)
 
 // GiveWith sets what hands finished websites over, and hands over what a
 // panel that stopped had left.
@@ -257,19 +261,31 @@ func (r *Runner) giveFinished() {
 		return
 	}
 	for _, j := range r.store.pick(maxSucceeded, Job.ungiven) {
-		given, why, err := give(*j.For, j.Result.AccountID)
+		who, copyOf := For{}, ""
+		if j.For != nil {
+			who = *j.For
+		}
+		if j.CopyOf != nil {
+			copyOf = j.CopyOf.AccountID
+		}
+		given, why, err := give(who, copyOf, j.Result.AccountID)
 		if err != nil {
-			fmt.Fprintf(logOutput, "website job %s: %s is ready, but putting it on the list of %s failed, and is tried again: %v\n", j.ID, j.Domain, j.For.Login, err)
+			fmt.Fprintf(logOutput, "website job %s: %s is ready, but putting it on the list of %s failed, and is tried again: %v\n", j.ID, j.Domain, cmp.Or(who.Login, "its website's customers"), err)
 			continue
 		}
 		// The list is saved; the job is asked for again when this is not.
 		if _, err := r.store.update(j.ID, func(j *Job) error {
 			if j.For != nil {
 				j.For.Given, j.For.Why = given, why
+			} else if j.CopyOf != nil {
+				j.CopyOf.Note = why
+			}
+			if j.CopyOf != nil {
+				j.CopyOf.given = true
 			}
 			return nil
 		}); err != nil {
-			fmt.Fprintf(logOutput, "website job %s: %s is on the list of %s, but the job could not record it: %v\n", j.ID, j.Domain, j.For.Login, err)
+			fmt.Fprintf(logOutput, "website job %s: %s is on the list of %s, but the job could not record it: %v\n", j.ID, j.Domain, cmp.Or(who.Login, "its website's customers"), err)
 		}
 	}
 }
@@ -329,6 +345,9 @@ var resellerSSL = []acme.Reason{acme.ReasonRateLimit, acme.ReasonName, acme.Reas
 // on the reseller's list: until then the job still runs.
 func (j Job) ForReseller() Job {
 	j = j.clone()
+	if j.CopyOf != nil {
+		j.CopyOf.Note = ""
+	}
 	if j.For != nil {
 		j.For.Since, j.For.Why = "", ""
 		switch {
@@ -352,6 +371,15 @@ func (j Job) ForReseller() Job {
 			if j.Error.What == restartWhat {
 				failed.What, failed.Why = restartWhat, "The panel stopped before the website was finished."
 				failed.Next = resellerLeft
+			}
+			if j.CopyOf != nil {
+				failed.What = j.Error.What
+				if j.CopyOf.owner != nil {
+					failed.Why, failed.Next = j.CopyOf.owner.Why, j.CopyOf.owner.Next
+				}
+				if j.Error.What == copyRestartWhat && j.Error.Next != copyRestartOld {
+					failed.Why, failed.Next = j.Error.Why, j.Error.Next
+				}
 			}
 		}
 		j.Error = failed
@@ -379,6 +407,9 @@ func (j Job) withoutServerWords() Job {
 		}
 		if s.State == StepFailed {
 			s.Message, s.Technical = resellerWhy, ""
+			if j.CopyOf != nil && j.CopyOf.owner != nil {
+				s.Message = j.CopyOf.owner.Why
+			}
 		}
 	}
 	return j
@@ -387,7 +418,8 @@ func (j Job) withoutServerWords() Job {
 // Settle waits, at most limit, for a new website that is being made, so that
 // a panel that is stopped does not leave half of one: a job the panel stops in
 // the middle of fails, and an admin clears up after it (interrupted). A move
-// is not waited for, since it can take hours.
+// and a test copy are not waited for, since they can take hours; what half a
+// copy left is removed when the panel starts again (ClearCopies).
 func (r *Runner) Settle(limit time.Duration) {
 	for end := time.Now().Add(limit); r.makingOne() && time.Now().Before(end); {
 		time.Sleep(100 * time.Millisecond)
@@ -398,7 +430,7 @@ func (r *Runner) makingOne() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, id := range r.running {
-		if j, ok := r.store.Get(id); ok && j.Kind != KindMigration {
+		if j, ok := r.store.Get(id); ok && j.Kind != KindMigration && j.CopyOf == nil {
 			return true
 		}
 	}

@@ -385,7 +385,7 @@ export function AppShell() {
   const toolAccess = useMemo<ToolAccess | undefined>(() => {
     if (!limited) return undefined;
     const can = (route: string) => allows(session, route);
-    const opens = (tool: Tool) => tool.target.kind === "tab" ? siteTab(tool.target.tab).needs.every(can)
+    const opens = (tool: Tool) => tool.makers && !makesWebsites(session) ? false : tool.target.kind === "tab" ? siteTab(tool.target.tab).needs.every(can)
       : tool.target.kind === "account" ? (pageById("account").needs ?? []).every(can) : true;
     return { segment: (tab) => siteTab(tab).segment, opens, toolsOff: (site) => toolsOffFor(site, true) };
   }, [limited, session]);

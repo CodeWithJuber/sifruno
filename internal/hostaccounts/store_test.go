@@ -37,6 +37,9 @@ type fakeNative struct {
 	// them; realmsRemoved lists the sites RemoveSiteRealms emptied.
 	realms        map[string]map[string][]byte
 	realmsRemoved []string
+	// ownRealms are the user files of the page's protected folders
+	// (protection_test.go).
+	ownRealms map[string]map[string][]byte
 	// webGranted and realmGrants list, in order, the usernames
 	// GrantWebAccess and the sites GrantSiteRealms were called for;
 	// grantRefused is a username GrantWebAccess fails for.

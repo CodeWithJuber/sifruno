@@ -212,8 +212,9 @@ var activityVariants = map[string][]string{
 	"set-website-php-settings":      {"raised"},
 	"save-website-terminals":        {"on", "off"},
 	// Nobody was signed in yet: WordPress has several administrators.
-	"open-website-wordpress": {"choice"},
-	"close-website-terminal": terminalEndWords(),
+	"open-website-wordpress":    {"choice"},
+	"change-website-protection": {"protect-folder", "add-user", "set-password", "remove-user", "unprotect-folder", "block-address", "unblock-address"},
+	"close-website-terminal":    terminalEndWords(),
 }
 
 // noteActivityID adds to the change's entry an id its address does not

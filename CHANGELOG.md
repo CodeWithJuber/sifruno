@@ -9,7 +9,7 @@
   those seconds. A service that is stopped has **Start…**. While a backup, a copy or
   another change needs the service, nothing is restarted unless you choose
   **Restart anyway**, and a web server whose settings have an error is left
-  running. Needs human review: the root broker.
+  running.
 - **The server's logs in the panel**, on the new **Logs** tab of Server health: the
   last 300 lines of the web server, databases, email, DNS, cron, SSH, the panel or
   the Panel helper, or the warnings and errors of every program on the server.
@@ -21,6 +21,29 @@
   stays. With `--yes` it removes the panel and its two services; while work runs
   or a move is not finished it refuses. Websites, databases, mail and backups
   stay, and the command it prints at the end installs the panel again with them.
+- **WordPress admin opens signed in.** Press **WordPress admin** on a website and a
+  new tab opens its wp-admin, signed in as its administrator, with no WordPress
+  password. With more than one administrator the panel asks which one. Admins, the
+  website's customer and its reseller can use it. The link works once and for a
+  minute, no WordPress password is changed and no plugin stays behind. Activity
+  says who opened it and as which WordPress user. When WordPress is broken, too
+  slow or uses an address that is not the website's, the panel says so and what to
+  do. Every plan has it, also the ones you have now: untick **WordPress admin
+  sign-in** in a plan's form to take it away from its customers, whose button then
+  opens WordPress's own sign-in page. WordPress has to be in the website's
+  public_html folder, not in a folder below it.
+- **Protected folders.** On a website's new **Protection** page, name a folder of
+  it and a user name and password, and the browser asks every visitor for them
+  before it opens the folder or anything in it, PHP included. Add more users, give
+  one a new password, remove one, or take the protection off again. cPanel calls
+  it Directory Privacy.
+- **Blocked addresses.** On the same page, block an IPv4 address or a network such
+  as `203.0.113.0/24`, with a note if you like: its visitors get an error page
+  (403) on the whole website. Behind Cloudflare too, it is the visitor's own
+  address that counts. The panel asks before you block yourself, and refuses this
+  server's own addresses. cPanel calls it IP Blocker. Customers have both where
+  their plan has more domains and redirects. The page also lists the rules that
+  came with a website's `.htaccess` files, to read only.
 - **A reading guide for a person who reviews the code** (`docs/review-guide.md`).
 
 ### Fixed
@@ -115,17 +138,6 @@ is nothing to do before you update.
   website on the plan; only a phpMyAdmin that is open already stays open for up to
   an hour. What is set up already keeps working, the nightly backups go on, and an
   admin keeps every tool. Plans you have now leave nothing out.
-- **WordPress admin opens signed in.** Press **WordPress admin** on a website and a
-  new tab opens its wp-admin, signed in as its administrator, with no WordPress
-  password. With more than one administrator the panel asks which one. Admins, the
-  website's customer and its reseller can use it. The link works once and for a
-  minute, no WordPress password is changed and no plugin stays behind. Activity
-  says who opened it and as which WordPress user. When WordPress is broken, too
-  slow or uses an address that is not the website's, the panel says so and what to
-  do. Every plan has it, also the ones you have now: untick **WordPress admin
-  sign-in** in a plan's form to take it away from its customers, whose button then
-  opens WordPress's own sign-in page. WordPress has to be in the website's
-  public_html folder, not in a folder below it.
 
 ### Changed
 

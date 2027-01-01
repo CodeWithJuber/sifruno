@@ -98,6 +98,8 @@ var wizardFields = map[string][]wizardField{
 	"redirect-add":    {{name: "from"}, {name: "to"}, {name: "status", whole: true}, {name: "expected_revision", whole: true}},
 	"redirect-remove": {{name: "from"}, {name: "expected_revision", whole: true}},
 	"always-https":    {{name: "always_https", flag: true}, {name: "expected_revision", whole: true}},
+	// Protected folders and blocked addresses (website_protection.go).
+	"protection": {{name: "change"}, {name: "expected_revision", whole: true}, {name: "folder", optional: true}, {name: "user", optional: true}, {name: "password", optional: true}, {name: "address", optional: true}, {name: "note", optional: true}, {name: "confirm_own_address", flag: true, optional: true}},
 	// A one-time sign-in link for the website's customer (website_sign_in.go).
 	"sign-in-link": {},
 	// The customer login a website's client signs in with (website_login.go).

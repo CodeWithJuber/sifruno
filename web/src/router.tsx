@@ -70,6 +70,15 @@ function SiteDomainsRoute() {
   const { accountId } = siteDomainsRoute.useParams();
   return <SiteDomains key={accountId} accountId={accountId} />;
 }
+
+// The Protection page: folders with a password, and blocked addresses.
+const SiteProtection = lazy(() => import("@/SiteProtection").then((m) => ({ default: m.SiteProtection })));
+const siteProtectionRoute = createRoute({ getParentRoute: () => websiteRoute, path: "protection", component: SiteProtectionRoute });
+function SiteProtectionRoute() {
+  const { accountId } = siteProtectionRoute.useParams();
+  return <SiteProtection key={accountId} accountId={accountId} />;
+}
+
 // The Files page. The folder is in the address (?path=), so back, reload and
 // shared links open the same folder.
 const SiteFiles = lazy(() => import("@/SiteFiles").then((m) => ({ default: m.SiteFiles })));
@@ -99,7 +108,7 @@ const routeTree = rootRoute.addChildren([
   websiteJobRoute,
   route("/websites/move", MoveWebsiteView),
   moveJobRoute,
-  websiteRoute.addChildren([siteOverviewRoute, siteDomainsRoute, siteEmailRoute, siteFilesRoute, siteDatabasesRoute, siteBackupsRoute, siteCronRoute, siteLogsRoute, siteTerminalRoute, siteSettingsRoute]),
+  websiteRoute.addChildren([siteOverviewRoute, siteDomainsRoute, siteProtectionRoute, siteEmailRoute, siteFilesRoute, siteDatabasesRoute, siteBackupsRoute, siteCronRoute, siteLogsRoute, siteTerminalRoute, siteSettingsRoute]),
   route("/websites/static", ShellRendered),
   route("/websites/static/files", ShellRendered),
   route("/websites/files", FilesView),

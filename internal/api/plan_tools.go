@@ -40,6 +40,8 @@ var planTools = map[string]string{
 
 	"POST /api/v1/websites/sites/{account_id}/redirect-add":    plans.ToolDomains,
 	"POST /api/v1/websites/sites/{account_id}/redirect-remove": plans.ToolDomains,
+	"GET /api/v1/websites/sites/{account_id}/protection":       plans.ToolDomains,
+	"POST /api/v1/websites/sites/{account_id}/protection":      plans.ToolDomains,
 
 	"GET /api/v1/websites/sites/{account_id}/dns":                 plans.ToolDNS,
 	"POST /api/v1/websites/sites/{account_id}/dns/records":        plans.ToolDNS,

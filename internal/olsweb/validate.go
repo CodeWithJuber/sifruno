@@ -310,6 +310,12 @@ func validateSite(field string, in Site, workers int) (site, error) {
 	if err := checkFolders(field, in.Name, in.Folders); err != nil {
 		return site{}, err
 	}
+	if err := checkProtected(field, in.Name, in.Folders, in.Protected); err != nil {
+		return site{}, err
+	}
+	if err := checkBlocked(field, in.Blocked); err != nil {
+		return site{}, err
+	}
 	if err := checkMoved(field, in.HtaccessRedirects, in.ErrorPages); err != nil {
 		return site{}, err
 	}

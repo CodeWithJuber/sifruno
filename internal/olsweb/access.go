@@ -375,17 +375,29 @@ func addressList(networks []string) string {
 	return strings.Join(out, ", ")
 }
 
-// renderFolders writes an active site's realms and protected folders.
+// folderRealm is the password check a folder's context names: a realm block
+// of the vhost, what the browser is told, and who may pass.
+type folderRealm struct{ block, name, required string }
+
+// realmBlock writes one realm of the vhost.
+func realmBlock(b *bytes.Buffer, name, userFile string) {
+	fmt.Fprintf(b, "\nrealm %s {\n", name)
+	b.WriteString("  userDB  {\n")
+	fmt.Fprintf(b, "    %-21s %s\n", "location", userFile)
+	b.WriteString("  }\n")
+	b.WriteString("}\n")
+}
+
+// renderFolders writes an active site's realms, converted folders and
+// protected folders (protect.go).
 func renderFolders(b *bytes.Buffer, v site) {
 	for i, f := range v.Folders {
-		if f.Realm == nil {
-			continue
+		if f.Realm != nil {
+			realmBlock(b, fmt.Sprintf("%srealm%d", NamePrefix, i+1), f.Realm.UserFile)
 		}
-		fmt.Fprintf(b, "\nrealm %srealm%d {\n", NamePrefix, i+1)
-		b.WriteString("  userDB  {\n")
-		fmt.Fprintf(b, "    %-21s %s\n", "location", f.Realm.UserFile)
-		b.WriteString("  }\n")
-		b.WriteString("}\n")
+	}
+	for i, p := range v.Protected {
+		realmBlock(b, ownRealm(i), p.UserFile)
 	}
 	// The names' contexts come first: the first regex context that matches
 	// answers.
@@ -393,7 +405,7 @@ func renderFolders(b *bytes.Buffer, v site) {
 		if f.Deny == nil {
 			continue
 		}
-		b.WriteString("\ncontext exp:" + denyPattern(f) + " {\n")
+		b.WriteString("\ncontext exp:" + folderLead(v, leadDenied) + denyPattern(f) + " {\n")
 		// As a closed folder's: the empty root-owned folder, never a name
 		// in the tenant's document root.
 		kv(b, "location", SuspendedDocRoot+"/")
@@ -407,50 +419,72 @@ func renderFolders(b *bytes.Buffer, v site) {
 		if !f.whole() {
 			continue
 		}
-		b.WriteString("\ncontext exp:" + folderPattern(f) + " {\n")
-		if f.Hosts == HostsNone {
-			// A closed folder serves nothing, so its location is the empty
-			// root-owned SuspendedDocRoot: OpenLiteSpeed then looks for the
-			// context's .htaccess there, not at a name in the tenant's
-			// document root, which it would read as root when the config
-			// loads (HttpContext::config, configRewriteRule).
-			kv(b, "location", SuspendedDocRoot+"/")
-			kv(b, "allowBrowse", "0")
-		} else {
-			kv(b, "allowBrowse", "1")
-			if f.Realm != nil {
-				kv(b, "realm", fmt.Sprintf("%srealm%d", NamePrefix, i+1))
-				kv(b, "authName", f.Realm.Name)
-				required := "valid-user"
-				if len(f.Realm.Users) > 0 {
-					required = "user " + strings.Join(f.Realm.Users, " ")
-				}
-				kv(b, "required", required)
+		var realm folderRealm
+		if f.Realm != nil {
+			realm = folderRealm{block: fmt.Sprintf("%srealm%d", NamePrefix, i+1), name: f.Realm.Name, required: "valid-user"}
+			if len(f.Realm.Users) > 0 {
+				realm.required = "user " + strings.Join(f.Realm.Users, " ")
 			}
-			b.WriteString("  accessControl  {\n")
-			switch f.Hosts {
-			case HostsAll:
-				fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
-			case HostsOnly:
-				fmt.Fprintf(b, "    %-21s %s\n", "allow", addressList(f.Networks))
-				fmt.Fprintf(b, "    %-21s %s\n", "deny", "ALL")
-			case HostsExcept:
-				fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
-				fmt.Fprintf(b, "    %-21s %s\n", "deny", addressList(f.Networks))
+		}
+		lead := leadAround
+		if own, ok := protectedAt(v.Protected, f.Path); ok {
+			if v.Protected[own].Path == f.Path {
+				continue // renderProtected writes one context for both
 			}
-			b.WriteString("  }\n")
+			// A converted folder inside a protected one keeps its rule, and
+			// asks for the protected folder's password unless it has its own.
+			lead = leadInside
+			if f.Realm == nil {
+				realm = folderRealm{block: ownRealm(own), name: ProtectedRealmName, required: "valid-user"}
+			}
 		}
-		b.WriteString("  rewrite  {\n")
-		fmt.Fprintf(b, "    %-21s %s\n", "enable", "0")
-		b.WriteString("  }\n")
-		if f.Hosts != HostsNone {
-			// The regex context inherits only the vhost's PHP settings, and
-			// wins over a plain context for the same paths, so it carries
-			// what every PHP folder at or above it gives (phpfolders.go).
-			writeContextPHPIni(b, mergedPHPSettings(v.PHPFolders, f.Path))
-		}
-		b.WriteString("}\n")
+		writeFolderContext(b, v, folderLead(v, lead), f, realm)
 	}
+	renderProtected(b, v)
+}
+
+// writeFolderContext writes the one context of a folder whose rule covers
+// the folder itself.
+func writeFolderContext(b *bytes.Buffer, v site, lead string, f Folder, realm folderRealm) {
+	b.WriteString("\ncontext exp:" + lead + folderPattern(f) + " {\n")
+	if f.Hosts == HostsNone {
+		// A closed folder serves nothing, so its location is the empty
+		// root-owned SuspendedDocRoot: OpenLiteSpeed then looks for the
+		// context's .htaccess there, not at a name in the tenant's
+		// document root, which it would read as root when the config
+		// loads (HttpContext::config, configRewriteRule).
+		kv(b, "location", SuspendedDocRoot+"/")
+		kv(b, "allowBrowse", "0")
+	} else {
+		kv(b, "allowBrowse", "1")
+		if realm.block != "" {
+			kv(b, "realm", realm.block)
+			kv(b, "authName", realm.name)
+			kv(b, "required", realm.required)
+		}
+		b.WriteString("  accessControl  {\n")
+		switch f.Hosts {
+		case HostsAll:
+			fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
+		case HostsOnly:
+			fmt.Fprintf(b, "    %-21s %s\n", "allow", addressList(f.Networks))
+			fmt.Fprintf(b, "    %-21s %s\n", "deny", "ALL")
+		case HostsExcept:
+			fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
+			fmt.Fprintf(b, "    %-21s %s\n", "deny", addressList(f.Networks))
+		}
+		b.WriteString("  }\n")
+	}
+	b.WriteString("  rewrite  {\n")
+	fmt.Fprintf(b, "    %-21s %s\n", "enable", "0")
+	b.WriteString("  }\n")
+	if f.Hosts != HostsNone {
+		// The regex context inherits only the vhost's PHP settings, and
+		// wins over a plain context for the same paths, so it carries
+		// what every PHP folder at or above it gives (phpfolders.go).
+		writeContextPHPIni(b, mergedPHPSettings(v.PHPFolders, f.Path))
+	}
+	b.WriteString("}\n")
 }
 
 // checkFolderListeners refuses a folder closed to some networks only
@@ -474,6 +508,9 @@ func checkFolderListeners(listeners []Listener, sites []Site) error {
 		return nil
 	}
 	for i, s := range sites {
+		if len(s.Blocked) > 0 {
+			return fieldErr(fmt.Sprintf("sites[%d].blocked", i), "blocked addresses need IPv4 listeners only: an IPv6 listener sees IPv4 clients as ::ffff: addresses the rule misses")
+		}
 		for j, f := range s.Folders {
 			if f.Hosts == HostsExcept {
 				return fieldErr(fmt.Sprintf("sites[%d].folders[%d].hosts", i, j), "a folder closed to some networks needs IPv4 listeners only: an IPv6 listener sees IPv4 clients as ::ffff: addresses its deny list misses")

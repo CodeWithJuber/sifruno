@@ -2,6 +2,7 @@ package olsweb
 
 import (
 	"bytes"
+	"fmt"
 	"regexp"
 )
 
@@ -56,7 +57,11 @@ func checkApp(field string, a *App) error {
 // decided before: the connection's own, or the one named by a proxy it
 // trusts, Cloudflare or the ones in the server's own configuration, but not
 // by the server itself (renderServer).
-func renderApp(b *bytes.Buffer, a *App) {
+//
+// The blocked networks are in the vhost's rewrite rules, which a WebSocket
+// never meets: OpenLiteSpeed hands it on before them, after the access check
+// of its context. So the context refuses them too (protect.go).
+func renderApp(b *bytes.Buffer, a *App, blocked []string) {
 	name := NamePrefix + a.Name
 	b.WriteString("\nextprocessor " + name + " {\n")
 	kv(b, "type", "proxy")
@@ -77,6 +82,12 @@ func renderApp(b *bytes.Buffer, a *App) {
 	kv(b, "extraHeaders", "<<<END_headers")
 	b.WriteString("RequestHeader unset X-Forwarded-For\nRequestHeader unset X-Real-IP\nRequestHeader unset Forwarded\n")
 	b.WriteString("  END_headers\n")
+	if len(blocked) > 0 {
+		b.WriteString("  accessControl  {\n")
+		fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
+		fmt.Fprintf(b, "    %-21s %s\n", "deny", addressList(blocked))
+		b.WriteString("  }\n")
+	}
 	b.WriteString("}\n")
 
 	b.WriteString("\nwebsocket / {\n")

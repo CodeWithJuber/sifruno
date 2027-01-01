@@ -926,6 +926,8 @@ func (s *store) serverCopyAccounts(ctx context.Context) ([]byte, error) {
 		if d, ok := decodeSiteDomains(r.Domains); ok {
 			a.Aliases, a.Redirects = d.Aliases, d.Redirects
 		}
+		own := recordOwnProtection(r)
+		a.Protected, a.Blocked = own.names(), own.Blocked
 		if a.Cron, err = s.cronJobs(r.Account.ID, r.Cron); err != nil {
 			return nil, err
 		}

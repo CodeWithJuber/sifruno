@@ -29,6 +29,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | --- | --- |
 | New website wizard, WordPress and PHP | Done: [dev VM](proofs/phase1-wordpress-wizard.txt), [a real server](proofs/README.md#phase-1-on-a-real-server-2026-11-25) |
 | Domains, redirects, certificates, "Always use HTTPS" | Done: [domains](proofs/real-server-2026-11-25/site-domains.txt), [certificates](proofs/real-server-2026-11-25/auto-certificates.txt), [HTTPS](proofs/real-server-2026-11-25/always-https.txt) |
+| Protected folders (a password for a folder) and blocked addresses | Built, not yet run on the dev VM (`proof.sh folder-guard`) |
 | Files, cron jobs, logs, disk and traffic | Done: [files](proofs/README.md#the-file-manager-on-the-dev-vm), [the rest](proofs/real-server-2026-11-25/site-tools.txt) |
 | Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
 | Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |

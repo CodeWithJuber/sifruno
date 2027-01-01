@@ -72,6 +72,14 @@ _Avoid_: parked domain, addon domain, domain pointer
 **Redirect**:
 A rule that sends visitors from a path or a **Domain** of a **Website** to another address.
 
+**Protected folder**:
+A folder of a **Website** that the browser asks a visitor a user name and a password for, as it does for all that lies in it. Its users are not **Database users** and have no sign-in to the **Panel**.
+_Avoid_: directory privacy, password-protected directory
+
+**Blocked address**:
+An IPv4 address or network whose visitors get an error page on a whole **Website**.
+_Avoid_: IP blocker, banned IP, deny rule
+
 **Certificate**:
 What lets browsers open a **Domain** over HTTPS without a warning. The "Domains and SSL" page keeps "SSL" in its name only because owners look for that word.
 _Avoid_: SSL certificate, TLS certificate (in panel text)

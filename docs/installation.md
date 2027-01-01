@@ -566,6 +566,18 @@ On a website's **Domains** page, **Add domain** makes another domain show the sa
 
 For one website the panel asks at most once an hour, because Let's Encrypt limits how often a server may ask. A domain you add within an hour of the last request gets its certificate when that hour is over. Until then `https://` on that domain gives the browser's certificate warning; no server can show a page of its own there without a certificate for the name. To avoid the wait, add all domains at once. If the panel restarts during that hour, the certificate comes with a later check, within 12 hours. `journalctl -u sifruno | grep acme:` says what the panel asked for and when it asks again.
 
+### A password for a folder, and blocked addresses
+
+On a website's **Protection** page, **Protect a folder** asks every visitor for a user name and a password before the folder opens, and for all that lies in it, PHP included, on every domain of the website. **Block an address** gives the visitors of an IPv4 address or network an error page (403) on the whole website. Both hold within seconds, and the web server goes on answering meanwhile. Customers have the page when their plan has **More domains, redirects and protection**.
+
+- The folder must exist in the website's files, and its name is written with the same capitals. A page that WordPress makes, such as `/shop`, is no folder: set a password for it in WordPress. Nobody can name `..`, a percent sign or a link, and a protected folder cannot lie in another one.
+- The rules are kept by the panel helper and in the web server's own settings, not in the website's files, so nothing the website runs can take them off. Passwords are kept as bcrypt hashes. The web server does not use `.htaccess` rewrite rules inside a protected folder.
+- A page of the folder that LiteSpeed Cache kept earlier is not shown from the cache any more, and the folder's pages are not kept in it.
+- Let's Encrypt reaches `/.well-known/acme-challenge/` on a protected or blocking website, so certificates are renewed as before.
+- A blocked address is the visitor's own, as in the access log (see below). This server's own addresses are refused, because the website's cron jobs use them. Websites are served over IPv4 only, so an IPv6 address is refused too; a visitor who reaches Cloudflare over IPv6 can only be blocked there.
+- A website has at most 32 folders with such rules, those from its `.htaccess` files included, with 64 users in all, and 64 blocked addresses or networks.
+- Both stay through a suspension, a restore of the website's files and a new PHP version. They go with the website when it is deleted. A website's backup and the cPanel backup file do not hold them. While an app in a container answers for the website, its folders are not reached, so none can be protected; blocked addresses hold.
+
 ### Which visitor's address a website sees
 
 A website's PHP (`REMOTE_ADDR`), its `.htaccess` rules, its access log and an app in a container get the address the request came from. For a request that comes through Cloudflare that is the visitor's address: OpenLiteSpeed knows Cloudflare's own addresses and takes the visitor's from them. A program on this server, another website's PHP for example, is seen as this server, whatever address its request names.
@@ -731,7 +743,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 | Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
-| Each website's address, plan, limits, PHP version, other addresses, redirects, SFTP keys, cron jobs, automatic Git deploys and app in a container | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page. An app in a container is not in it: its files come back in `app-data`, and you enter its image, port, command and variables again |
+| Each website's address, plan, limits, PHP version, other addresses, redirects, protected folders, blocked addresses, SFTP keys, cron jobs, automatic Git deploys and app in a container | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page. Of a protected folder it lists the users, not their passwords: give each a new one. An app in a container is not in it: its files come back in `app-data`, and you enter its image, port, command and variables again |
 
 With a [second name server](#second-name-server), stop PowerDNS there before you install the new server with `--dns-second` (**If this server loses its zones**).
 

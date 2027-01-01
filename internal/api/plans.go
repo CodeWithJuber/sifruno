@@ -58,7 +58,7 @@ type PlanEntry struct {
 	ID            string        `json:"id"`
 	Name          string        `json:"name"`
 	Limits        PlanLimits    `json:"limits"`
-	ToolsOff      []string      `json:"tools_off" doc:"The tools the customers of its websites cannot use in the panel: files (the file manager and SFTP keys), git, backups (restoring and downloading), domains (more domains, and redirects), dns, email, databases, cron, logs or wordpress (WordPress admin, signed in). Empty when they can use all."`
+	ToolsOff      []string      `json:"tools_off" doc:"The tools the customers of its websites cannot use in the panel: files (the file manager and SFTP keys), git, backups (restoring and downloading), domains (more domains, redirects, protected folders and blocked addresses), dns, email, databases, cron, logs or wordpress (WordPress admin, signed in). Empty when they can use all."`
 	Websites      []PlanWebsite `json:"websites" doc:"The websites on the plan, by domain."`
 	OtherAccounts []string      `json:"other_accounts" doc:"Domains of hosting accounts on the plan that are not websites of this panel."`
 }

@@ -29,11 +29,13 @@
 //     root .htaccess as a phpIniOverride block (phpini.go), namespace 2 and
 //     cgroups 2 when an active site asks for
 //     them, a static context that maps /.well-known/acme-challenge/ to
-//     ACMEChallengeDir, an active site's protected folders (access.go), one
+//     ACMEChallengeDir, an active site's protected folders, converted
+//     (access.go) and made in the panel (protect.go), one
 //     plain static context with its own phpIniOverride for each PHP folder
 //     a migration carried that no protected folder covers (phpfolders.go),
 //     a "module cache" block, and a rewrite
-//     block with .htaccess autoload plus vhost-level deny rules, then the
+//     block with .htaccess autoload plus one rule that refuses the site's
+//     blocked addresses (protect.go) and the vhost-level deny rules, then the
 //     site's redirects (redirect.go: a domain redirect is two RewriteCond
 //     lines, on the Host header and leaving the challenge path alone, and a
 //     RewriteRule; a path redirect is one RewriteRule; each [R=301|302,L]),
@@ -339,6 +341,31 @@
 //     default, parseNetmask refuses /32 and /128); src/lsr/ls_pcreg.c
 //     ls_pcresub_compile (a location template never fails to compile).
 //
+// Read 2027-01-01, tag v1.9.6, for the panel's protected folders and blocked
+// addresses; the files named here say the same in v1.9.4 where the notes
+// above name it:
+//
+//   - src/http/httpsession.cpp smProcessReq: the order of a request, the
+//     vhost's rewrite rules, the context, the context's rules, the modules'
+//     URI_MAP hook, the file, the access check and the handler; an address
+//     changed on the way goes back to the choice of the context.
+//   - src/http/httpvhost.cpp configVHContextList and compareContext: the
+//     contexts are sorted by name before they are read, whatever their order
+//     in the file, so the name carries the order (folderLead).
+//   - src/http/httpreq.cpp processNewReqData: the vhost's accessControl is
+//     asked before the address is known, the challenge path included, and
+//     contexts of the challenge path skip rewriting (SKIP_REWRITE).
+//   - src/http/httpsession.cpp, WebSocket: an upgrade is handed on once its
+//     context's access check has passed, without the rewrite rules.
+//   - src/http/requestvars.cpp: REMOTE_ADDR is the session's peer address
+//     (getPeerAddrString), which useIpInProxyHeader has replaced by the
+//     visitor's when the connection is a trusted proxy's, as for the log.
+//   - src/modules/cache/cache.cpp: the lookup runs at the URI_MAP hook in
+//     1.9.6 (the earlier hook is compiled only with USE_RECV_REQ_HEADER_HOOK);
+//     noCacheUrl is read at server and vhost level, one part of an address a
+//     line, looked for in the decoded address after rewriting, and a match
+//     is neither looked up nor stored (isUrlExclude, bypassUrimapHook).
+//
 // # Unverified
 //
 // Not confirmed on an official page or by running a server:
@@ -355,6 +382,9 @@
 //     already reads public_html/.htaccess (HttpContext::config); the
 //     context's rewriting is off, so no rule from it runs. A closed
 //     folder's location is SuspendedDocRoot, so neither happens for it.
+//   - That the empty groups before a protected folder's expression, its
+//     noCacheUrl lines, and the access lists of an app's context do what
+//     protect.go says: the folder-guard dev VM proof runs them.
 //   - The exact bytes Render produces have not been loaded by OpenLiteSpeed
 //     from this package's tests; the tests check them against the grammar
 //     above, not against a server.

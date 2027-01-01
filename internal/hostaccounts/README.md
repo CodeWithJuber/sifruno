@@ -1322,6 +1322,66 @@ Limits for now:
   allows (`internal/phplimits`): the panel holds a customer's change to
   that before it calls this operation, which checks only the ranges above.
 
+## Protected folders and blocked addresses
+
+A live site's page sets two kinds of rules, apart from the ones in the
+website's own files (see "Access rules from .htaccess" and Migration):
+
+- a folder that asks for a user name and a password, with everything below
+  it, PHP included;
+- an IPv4 address or network (at least a /8) that gets 403 on the whole
+  website, with an optional note.
+
+`ChangeProtection` (`POST /v1/accounts/{id}/protection`) makes one change:
+`protect_folder`, `add_user`, `set_password`, `remove_user`,
+`unprotect_folder`, `block_address` or `unblock_address`, each with exactly
+its own fields. `CheckProtectionInput` is the one check, the panel's and the
+broker's. What a person types becomes a path or a network in
+`ProtectedFolderPath` and `BlockedNetworkOf` and nowhere else; the broker
+takes only what they return. The path is refused, not repaired, when it
+holds `..`, `.`, `//`, `%`, `\`, a space or a name that starts with a dot.
+How OpenLiteSpeed matches a request against it is in `olsweb/protect.go`.
+
+The folder must be there: the site helper looks as the website's own user
+and goes through no link. An address that a program only makes up, such as
+WordPress's `/shop/`, is refused, since the same page has other addresses.
+Capitals count, as on the disk.
+
+The record keeps the set (`protection`, canonical JSON, empty for none) and
+the one being installed (`protection_next`), as the PHP settings do. A
+password is hashed here with bcrypt and kept as the hash alone, in the record
+and in a user file in `olsweb.RealmRoot`, root's, which the web server user
+may read. It is in no log, error, journal row or answer. A user file is named
+after its content, so a change writes a new one beside the one in use; the
+old one goes when the config names the new one. Each start makes the files
+again from the record and removes the ones no set names.
+
+`Protection` (`GET /v1/accounts/{id}/protection`) answers the revision, the
+folders with their users' names, the blocked networks, the rules of the
+website's own files to read (`file_rules`), whether an app in a container
+answers (`container`) and how many more of each fit.
+
+A change that is well formed but cannot be made here answers 409
+`protection_refused` with a `reason` (the `Refused...` constants in
+`protection.go`) and the folder, user or address it is about in `detail`.
+Two are worth knowing: a network that holds one of this server's own
+addresses, or 127.0.0.0/8, is refused, because the jobs and programs here
+open their own website; and a folder inside one that the website's files
+close to everyone stays closed. Otherwise the checks, the journal (action
+`protection`, target `protection=<sha256 of the set>`), the config test, the
+rollback and the finish at the next start are those of a PHP settings change.
+
+Bounds: 32 folders with the converted ones (`olsweb.MaxFoldersPerSite`), 64
+users of all folders together, 64 blocked networks. A rule of an `.htaccess`
+file that comes later takes the room that is left, and is listed under "not
+applied" when there is none.
+
+A suspended website keeps its set and gets it back. A website's backup does
+not hold it, and a restore leaves the one in force. `accounts.json` of a
+server copy lists the folders, the users' names and the addresses, without
+the hashes. In a website whose app runs in a container the app answers every
+path: a folder cannot be protected there, blocked addresses hold.
+
 ## Certificates
 
 `SetCertificate` (`POST /v1/accounts/{id}/certificate`) installs a finished
@@ -2297,8 +2357,9 @@ server is lost. One snapshot, tagged `server-state`, of one folder:
   broker runs (`Tx.WriteTo`, under the broker lock, to local disk), and the
   marker files.
 - `accounts.json`: each website's user name, address, plan, limits, PHP
-  version, other addresses, redirects, SFTP keys and scheduled jobs, for a
-  person to read.
+  version, other addresses, redirects, protected folders with their users'
+  names, blocked addresses, SFTP keys and scheduled jobs, for a person to
+  read.
 - `install-options`: the installer's, when it saved any.
 
 The folder, `<state>/backup/server/<id>` (root, 0700), is made for the copy,

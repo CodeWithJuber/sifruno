@@ -150,8 +150,11 @@ func validNote(n AccessNote) bool {
 // whole list still passes olsweb.CheckFolders, which also keeps each
 // recorded password folder at its place (its user file is named by it);
 // added and skipped list the rules that went in and those that did not.
-// A rule with a password is always skipped (htaccess.LiveRules).
-func accessFolders(site string, recorded []olsweb.Folder, rules []htaccess.FolderRule) (folders []olsweb.Folder, added, skipped []htaccess.FolderRule) {
+// A rule with a password is always skipped (htaccess.LiveRules). own is how
+// many folders the site's page protects, which count against the same bound:
+// one can be added only while the rules that are there fit beside it, and a
+// rule that comes later finds the room that is left.
+func accessFolders(site string, recorded []olsweb.Folder, rules []htaccess.FolderRule, own int) (folders []olsweb.Folder, added, skipped []htaccess.FolderRule) {
 	folders = slices.Clone(recorded)
 	for _, rule := range rules {
 		if slices.ContainsFunc(recorded, func(f olsweb.Folder) bool { return f.Path == rule.Path }) {
@@ -164,7 +167,7 @@ func accessFolders(site string, recorded []olsweb.Folder, rules []htaccess.Folde
 		mapped, _ := protectionFolders(site, []htaccess.FolderRule{rule})
 		at, _ := slices.BinarySearchFunc(folders, rule.Path, func(f olsweb.Folder, path string) int { return strings.Compare(f.Path, path) })
 		next := slices.Insert(slices.Clone(folders), at, mapped[0])
-		if len(next) > olsweb.MaxFoldersPerSite || olsweb.CheckFolders(site, next) != nil {
+		if len(next)+own > olsweb.MaxFoldersPerSite || olsweb.CheckFolders(site, next) != nil {
 			skipped = append(skipped, rule)
 			continue
 		}
@@ -182,7 +185,7 @@ func checkedAccess(site string, public fileIdentity, live htaccess.LiveConversio
 	for _, r := range live.Refused {
 		entry.Notes = append(entry.Notes, accessNote(r))
 	}
-	_, added, skipped := accessFolders(site, nil, live.Rules)
+	_, added, skipped := accessFolders(site, nil, live.Rules, 0)
 	entry.Rules = append(entry.Rules, added...)
 	for _, rule := range skipped {
 		entry.Notes = append(entry.Notes, accessNote(htaccess.FileRefusal{File: rule.File, Reason: "access rules this server's web server configuration cannot carry"}))
@@ -567,7 +570,7 @@ func (s *store) siteAccessRules(ctx context.Context, id string) (SiteAccessRules
 			return out, nil
 		}
 		out.ChangedAt = entry.ChangedAt
-		_, added, skipped := accessFolders(siteName(id), recordProtection(r).Folders, entry.Rules)
+		_, added, skipped := accessFolders(siteName(id), recordProtection(r).Folders, entry.Rules, len(recordOwnProtection(r).Folders))
 		for _, rule := range added {
 			out.Applied = append(out.Applied, MigrationFolder{File: "public_html/" + rule.File, Path: rule.Path, Rule: ruleText(rule)})
 		}

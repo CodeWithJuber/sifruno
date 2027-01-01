@@ -232,6 +232,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsiteDomains(api, o)
 	registerDNSCheck(api, o)
 	registerWebsitePHPSettings(api, o)
+	registerWebsiteProtection(api, o)
 	registerPHPLimits(api, o)
 	registerWebsiteWordPressUpdates(api, o)
 	registerWebsiteWordPressLogin(api, o)
@@ -770,8 +771,9 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		// The host name the request came to, already checked: a panel host
-		// name over HTTPS (operator.Remote), else loopback.
-		r = r.WithContext(context.WithValue(r.Context(), requestHostKey{}, requestHost{name: host, remote: remote}))
+		// name over HTTPS (operator.Remote), else loopback. And the address
+		// it came from.
+		r = r.WithContext(context.WithValue(r.Context(), requestHostKey{}, requestHost{name: host, remote: remote, from: requestFrom(r)}))
 		mux.ServeHTTP(w, r)
 	})
 	return handler, mux

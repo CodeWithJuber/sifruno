@@ -19,7 +19,9 @@ var errWebAccessSkipped = errors.New("some websites were left out")
 // such a change writes nothing.
 //
 // The entry replaces the one of the old user on the home and public_html,
-// and on the realm files of protected folders. Files a move from another
+// and on the realm files of protected folders. The ones of the folders a
+// person protected on the site's page are made again where they are missing,
+// and the ones no set names are removed (protection.go). Files a move from another
 // server made readable for that server's web user (grantWebRead) keep their
 // entry for the old user: only the account's own files tell which they are.
 //
@@ -47,6 +49,9 @@ func (s *store) grantWebAccessAtStart(ctx context.Context) error {
 			continue
 		}
 		if s.native.GrantWebAccess(ctx, r) != nil {
+			skipped = errWebAccessSkipped
+		}
+		if s.ownRealmsAtStart(ctx, r) != nil {
 			skipped = errWebAccessSkipped
 		}
 		if r.Folders != "" && s.native.GrantSiteRealms(ctx, siteName(r.Account.ID)) != nil {

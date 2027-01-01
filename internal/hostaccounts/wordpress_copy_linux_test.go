@@ -77,6 +77,8 @@ func newCopyBench(t *testing.T) *copyBench {
 		"index.php": "<?php // the shop", "wp-config.php": shopConfig, "wp-config.php.bak": shopConfig, ".wp-config.php.swp": shopConfig,
 		"wp-content/uploads/2026/shirt.jpg": "a picture", "wp-content/cache/page.html": "a page of the shop", "wp-content/object-cache.php": "<?php // the shop's cache",
 		"wp-content/plugins/shop/wp-config-sample.php": "<?php // a plugin's own file",
+		"blog/wp-config.php": shopConfig, "blog/wp-config.php.bak": shopConfig, "blog/.wp-config.php.swp": shopConfig, "blog/wp-config-old.bak": shopConfig,
+		"wp-content/plugins/shop/backups/wp-config.php.orig": shopConfig, "blog/wp-config-sample.php": "<?php // WordPress's own sample", "blog/index.php": "<?php // the blog",
 		".user.ini": "auto_prepend_file = '" + b.from.Home + "/public_html/wordfence-waf.php'\n",
 		".htaccess": "RewriteCond %{HTTP_HOST} !^www\\.fixture\\.test$\nRewriteRule (.*) https://www.fixture.test/$1 [R=301,L]\n",
 	} {
@@ -192,15 +194,26 @@ func TestCopyWordPress(t *testing.T) {
 	if info, err := os.Stat(filepath.Join(b.to.PublicHTML, "wp-config.php")); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("wp-config.php: %v %v", info, err)
 	}
-	if read("wp-content/uploads/2026/shirt.jpg") != "a picture" || read("wp-content/plugins/shop/wp-config-sample.php") == "" || read("wp-content/mu-plugins/sifruno-test-copy.php") != string(wordPressCopyMail) ||
+	if read("wp-content/uploads/2026/shirt.jpg") != "a picture" || read("wp-content/plugins/shop/wp-config-sample.php") == "" || read("blog/wp-config-sample.php") == "" || read("blog/index.php") == "" ||
+		read("wp-content/mu-plugins/sifruno-test-copy.php") != string(wordPressCopyMail) ||
 		!strings.Contains(read(".user.ini"), b.to.Home+"/public_html/wordfence-waf.php") || !strings.Contains(read(".htaccess"), `!^test\.fixture\.test$`) {
 		t.Error("a file of the copy is not as it should be")
 	}
-	for _, left := range []string{"wp-config.php.bak", ".wp-config.php.swp", "wp-content/cache", "wp-content/object-cache.php"} {
+	// No file of the copy has the source's database password.
+	for _, left := range []string{"wp-config.php.bak", ".wp-config.php.swp", "wp-content/cache", "wp-content/object-cache.php",
+		"blog/wp-config.php", "blog/wp-config.php.bak", "blog/.wp-config.php.swp", "blog/wp-config-old.bak", "wp-content/plugins/shop/backups/wp-config.php.orig"} {
 		if _, err := os.Lstat(filepath.Join(b.to.PublicHTML, left)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("the copy has %s: %v", left, err)
 		}
 	}
+	filepath.WalkDir(b.to.PublicHTML, func(path string, d os.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if body, _ := os.ReadFile(path); strings.Contains(string(body), "the-shop-password") {
+				t.Errorf("the copy's %s has the source's database password", path)
+			}
+		}
+		return nil
+	})
 	if target, err := os.Readlink(filepath.Join(b.to.PublicHTML, "link")); err != nil || target != "/etc/passwd" {
 		t.Errorf("a link is not copied as one: %q %v", target, err)
 	}

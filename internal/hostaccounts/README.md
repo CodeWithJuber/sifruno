@@ -1734,7 +1734,12 @@ request and ends when the caller goes away; the panel then removes the account.
   dump's folder are on the backup leftover list before they are made, and the
   backup lock is held until they are gone.
 - Left out (`wordPressCopyLeft`): every `wp-config*` at the top, the page and
-  object caches with their drop-ins, `wp-content/debug.log`.
+  object caches with their drop-ins, `wp-content/debug.log`. In every folder
+  below (`wordPressCopyLeftBelow`): `wp-config.php` and the old ones an editor
+  or a plugin keeps (`wp-config.php*`, `.wp-config.php*`, `wp-config*.bak`,
+  `.old`, `.orig`, `.save`), which hold the source's database password; only
+  the top one is written for the copy, so a WordPress in a folder below comes
+  without its settings. `wp-config-sample.php` stays.
 - In this order: the source's closed folders, protected folders and blocked
   addresses are set on the copy, a `wp-config.php` that answers 503 is written,
   then the database, the files, the copy's own `wp-config.php` (still 503, mode

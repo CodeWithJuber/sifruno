@@ -141,21 +141,34 @@ const (
 	wordPressConfigFile     = "public_html/wp-config.php"
 )
 
-// wordPressCopyLeft are the files of public_html a copy leaves out, as tar
-// reads them from there: every wp-config.php with the source's password in it,
-// also an editor's or a plugin's old one; the page and object caches and their
-// drop-ins, which would answer with the source's pages or share its cache; and
-// WordPress's own error log. A sign-in of the panel's is good for one visit of
-// the source.
+// wordPressCopyLeft are the files at the top of public_html a copy leaves out,
+// as tar reads them from there: every wp-config* there, the source's own
+// wp-config.php with its password and an editor's or a plugin's old one (the
+// copy gets a wp-config.php of its own, written from the source's); the page
+// and object caches and their drop-ins, which would answer with the source's
+// pages or share its cache; and WordPress's own error log. A sign-in of the
+// panel's is good for one visit of the source.
 var wordPressCopyLeft = []string{"wp-config*", ".wp-config*", "sifruno-login-*.php", "wp-content/cache", "wp-content/litespeed", "wp-content/advanced-cache.php", "wp-content/object-cache.php", "wp-content/debug.log"}
+
+// wordPressCopyLeftBelow are names a copy leaves out in every folder below the
+// top too: a wp-config.php, and what an editor or a plugin kept of one, holds
+// the source's database password, and only the top one is written for the
+// copy. A WordPress in a folder below public_html comes without its settings.
+// wp-config-sample.php, which has none, stays.
+var wordPressCopyLeftBelow = []string{"wp-config.php*", ".wp-config.php*", "wp-config*.bak", "wp-config*.old", "wp-config*.orig", "wp-config*.save"}
 
 // wordPressCopyPackArgs reads public_html as tar to standard output. A name
 // with a link in it stays a link; a file the user may not read is left out with
-// a warning.
+// a warning. tar takes --anchored and --no-anchored for the --exclude options
+// after them.
 func wordPressCopyPackArgs(public string) []string {
-	args := []string{"--create", "--file=-", "--directory=" + public, "--format=gnu", "--sparse", "--one-file-system", "--ignore-failed-read", "--anchored", "--wildcards", "--no-wildcards-match-slash"}
+	args := []string{"--create", "--file=-", "--directory=" + public, "--format=gnu", "--sparse", "--one-file-system", "--ignore-failed-read", "--wildcards", "--no-wildcards-match-slash", "--anchored"}
 	for _, left := range wordPressCopyLeft {
 		args = append(args, "--exclude=./"+left)
+	}
+	args = append(args, "--no-anchored")
+	for _, left := range wordPressCopyLeftBelow {
+		args = append(args, "--exclude="+left)
 	}
 	return append(args, "--", ".")
 }
@@ -167,11 +180,14 @@ func wordPressCopyUnpackArgs(public string) []string {
 }
 
 // wordPressCopySizeArgs is what the files take on the disk, which is what a
-// disk limit counts.
+// disk limit counts. du matches a pattern without a / at the end of any path.
 func wordPressCopySizeArgs(public string) []string {
 	args := []string{"--summarize", "--block-size=1", "--one-file-system"}
 	for _, left := range wordPressCopyLeft {
 		args = append(args, "--exclude="+public+"/"+left)
+	}
+	for _, left := range wordPressCopyLeftBelow {
+		args = append(args, "--exclude="+left)
 	}
 	return append(args, "--", public)
 }

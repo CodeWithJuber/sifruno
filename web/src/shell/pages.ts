@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, Signpost, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -18,7 +18,7 @@ import type { SiteTabId } from "../lib/site-page";
 // person's Account is at the foot. testId keeps the ids the browser QA
 // scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "dns";
 
 export interface Page {
   id: PageId;
@@ -99,6 +99,9 @@ export const pages: readonly Page[] = [
   { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "", icon: Mail, testId: "nav-email", parent: "websites", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: websitesRead },
   // Backup storage is the job "Backups"; its address stays under /server.
   { id: "backup-storage", path: "/server/backups", label: "Backups", title: "Backups", subtitle: "", icon: DatabaseBackup, testId: "nav-backup-storage", menu: "main", group: "server", keywords: "backup storage restore test nightly sftp" },
+  // Every website's DNS zone in one list (DnsZones.tsx). Records are changed
+  // on a website's own Domains and SSL page, which each row opens.
+  { id: "dns", path: "/server/dns", label: "DNS", title: "DNS", subtitle: "", icon: Signpost, testId: "nav-dns", menu: "main", group: "server", keywords: "dns zones zone records name servers nameservers ns1 dnssec registrar" },
   // The server's health: its readings, services, storage and network. Its
   // entry sits under the Server heading, so it names the job, not the
   // server again, and the page's heading is Server health, so the menu

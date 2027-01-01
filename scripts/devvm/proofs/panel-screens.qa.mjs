@@ -230,6 +230,25 @@ try {
   await shoot("dns-zone");
 
   const other = await make(`other-${domain}`);
+  console.log("## The server's DNS page: every website's zone in one list");
+  const dnsRow = (name) => page.locator(`[data-testid="dns-page-row"][data-domain="${name}"]`);
+  await open("/server/dns", "dns-page-table");
+  const sets = (await call("GET", `/api/v1/websites/sites/${id}/dns`)).json.record_sets.length;
+  check("the website's zone is listed as hosted here", (await dnsRow(domain).getAttribute("data-state")) === "hosted");
+  check("with as many records as its own page has", (await dnsRow(domain).getByTestId("dns-page-records").innerText()).trim() === String(sets), `${await dnsRow(domain).getByTestId("dns-page-records").innerText()} against ${sets}`);
+  check("nothing in it needs a look", (await dnsRow(domain).getAttribute("data-needs")) === null);
+  check("the website without a zone is listed as not hosted here", (await dnsRow(`other-${domain}`).getAttribute("data-state")) === "none");
+  const named = await by("dns-page-nameserver").allInnerTexts(), served = guest("dig", domain, "NS").split(/\s+/).map((name) => name.replace(/\.$/, ""));
+  check("the page names the two name servers that dig reads from the zone", named.length === 2 && [...named].sort().join() === [...served].sort().join(), `${named.join()} against ${served.join()}`);
+  await shoot("dns-page");
+  await by("dns-page-show").selectOption("none");
+  await dnsRow(domain).waitFor({ state: "detached" });
+  check("the filter leaves the websites whose DNS is elsewhere, and the address keeps it", await dnsRow(`other-${domain}`).isVisible() && page.url().endsWith("/server/dns?show=none"), page.url());
+  await by("dns-page-show").selectOption("all");
+  await by("dns-page-search").fill(domain);
+  await dnsRow(domain).getByTestId("dns-page-open").click();
+  await by("dns-hosted").waitFor();
+  check("its button opens the DNS records on the website's own page", new URL(page.url()).pathname === `/websites/sites/${id}/domains` && page.url().endsWith("#dns"), page.url());
   const mailHost = guest("mail-host");
   if (mailHost) {
     console.log(`## Its email, on the real mail server ${mailHost}`);

@@ -25,6 +25,11 @@
 - **The Websites list can be put in order:** newest, name, most disk space used or
   closest to its disk limit. **Download this list** gives it as a CSV file with the
   customers, plan, disk use and traffic of each website.
+- **A DNS page for the whole server**, under Server in the menu. It shows the two
+  name servers a registrar has to name, and every website's domain with whether
+  its DNS is hosted here, how many records it has and whether it is signed. Search
+  it, or show only the domains that need attention: a zone that names other name
+  servers, or one that could not be read. Each row opens that website's records.
 
 ### Changed
 

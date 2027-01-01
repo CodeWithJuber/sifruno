@@ -77,6 +77,7 @@ Websites and customers
   Customers   Plans
 Server
   Backups
+  DNS
   Health
   Servers     your other Sifruno servers; in the menu once there is one, before that from Settings
 This panel
@@ -101,6 +102,7 @@ Account       at the foot
 | Run an app in Node.js, Python or another language | A PHP website's **App in a container**: name its image. The server needs `install.sh --containers` first |
 | Look around as the website's own user | The website's **Terminal** page, once **Terminals on websites** is on in Settings |
 | Find out why a website fails | The website's Logs, and **AI help** there once it is on in Settings: the Admin reads what is sent before it goes |
+| See or find a domain's DNS records | Server > DNS: every website's zone, with a search; the row opens its records |
 | Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
 | Suspend, resume or change the plan of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |

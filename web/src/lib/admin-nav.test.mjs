@@ -53,7 +53,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   assert.deepEqual(shape(adminMenu("")), [
     ["", [["Home"]]],
     ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Customers", "› Plans"]]],
-    ["Server", [["Backups"], ["Health"]]],
+    ["Server", [["Backups"], ["DNS"], ["Health"]]],
     ["This panel", [["Security", "› Admins", "› API tokens"], ["Settings"], ["Updates"], ["Activity"]]],
   ]);
   // Admins and API tokens are reached from Security in the menu, light
@@ -64,8 +64,9 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   assert.deepEqual(shape(adminMenu("token")), [["This panel", [["Security", "› API tokens"]]]]);
   assert.deepEqual(shape(adminMenu("api")), [["This panel", [["Security", "› API tokens"]]]]);
   // "server" still finds the server's own page in the menu, Health, after
-  // moving a website here from another server.
-  assert.deepEqual(shape(adminMenu("server")), [["Websites and customers", [["Websites", "› Move a website here"]]], ["Server", [["Health"]]]]);
+  // moving a website here from another server and DNS, where the name
+  // servers are.
+  assert.deepEqual(shape(adminMenu("server")), [["Websites and customers", [["Websites", "› Move a website here"]]], ["Server", [["DNS"], ["Health"]]]]);
   // No label in the admin's menu repeats the heading it sits under.
   for (const section of adminMenu("").sections) for (const entry of section.entries) assert.notEqual(entry.page.label, section.label, entry.page.id);
   // A customer's menu has neither job.

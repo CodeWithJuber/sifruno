@@ -143,7 +143,11 @@ async function becomes(h, wanted) {
   while (!got.every((s) => s === wanted) && Date.now() - since < 120_000) { await sleep(2000); got = answers(h); }
   return { ok: got.every((s) => s === wanted), got: got.join(" ") };
 }
-const normal = (h) => [withInput("", "ask", h, "GET", at(h)), withInput("", "ask", h, "GET", `${at(h)}?s=sourdough+bread`), withInput("name=Anna&message=Two+loaves+please%2C+thanks%21", "ask", h, "POST", `${at(h)}?q=contact`, "application/x-www-form-urlencoded")].map((s) => Number(s.trim()));
+// A page, a search and a contact form. The form's fields are named as
+// Contact Form 7 names them: WordPress reads its own query variables (name,
+// p, s and others) from a POST's body too, and name=Anna asks it for the
+// post called "anna", which is not there (404).
+const normal = (h) => [withInput("", "ask", h, "GET", at(h)), withInput("", "ask", h, "GET", `${at(h)}?s=sourdough+bread`), withInput("your-name=Anna&your-message=Two+loaves+please%2C+thanks%21", "ask", h, "POST", `${at(h)}?q=contact`, "application/x-www-form-urlencoded")].map((s) => Number(s.trim()));
 
 let admin, serverFirewall;
 try {
@@ -211,7 +215,8 @@ try {
     const got = await becomes(h, 403);
     check(`${h === domain ? "WordPress" : "PHP"}: SQL injection ${attacks.map(([where]) => where).join(", ")} gets 403`, got.ok, got.got);
   }
-  check("a visitor's ordinary pages, search and form still get 200 on both", [...normal(domain), ...normal(neighbour)].every((s) => s === 200), [...normal(domain), ...normal(neighbour)].join(" "));
+  const ordinary = [...normal(domain), ...normal(neighbour)];
+  check("a visitor's ordinary pages, search and form still get 200 on both", ordinary.every((s) => s === 200), ordinary.join(" "));
   const wpRun = withInput(`${wpPassword}\n`, "wp", domain, "proofadmin");
   console.log(wpRun.trim().split("\n").map((l) => `  ${l}`).join("\n"));
   check("WordPress: the administrator signs in", /^signin 302 to=\S*\/wp-admin\/?$/m.test(wpRun), wpRun);

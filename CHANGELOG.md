@@ -37,11 +37,12 @@
   with **View as customer**.
 - **A plan says what its customers can use.** Untick Files and SFTP, Deploy from
   Git, Backups, more domains and redirects, DNS records, Email, Databases, Cron
-  jobs or Logs in the plan's form, and those pages are gone from the panel of its
-  websites' customers and refused by the server. It counts as soon as you save,
-  for every website on the plan. What is set up already keeps working, the
-  nightly backups go on, and an admin keeps every tool. Plans you have now leave
-  nothing out.
+  jobs or Logs in the plan's form, and its websites' customers no longer find them
+  in their panel, and the server refuses them. Without more domains and redirects
+  they still see the ones they have. It counts as soon as you save, for every
+  website on the plan; only a phpMyAdmin that is open already stays open for up to
+  an hour. What is set up already keeps working, the nightly backups go on, and an
+  admin keeps every tool. Plans you have now leave nothing out.
 
 ### Changed
 

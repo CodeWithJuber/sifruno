@@ -266,6 +266,12 @@ test("a customer's search leaves out what the plan leaves out, or opens the firs
   assert.ok(find([less], "databases"));
   assert.equal(place(find([less, shop], "backups")), tab(shop, "backups"));
   assert.equal(place(find([less, shop], "databases")), tab(bakery, "databases", "database-list").replace("#database-list", ""));
+  // Files asks which website, and only tools that come with Files go there:
+  // Git opens the website whose plan has it.
+  const noGit = { ...bakery, plan: { name: "Starter", tools_off: ["git"] } }, noFiles = { ...shop, plan: { name: "Business", tools_off: ["files"] } };
+  for (const tool of ["files", "sftp"]) assert.equal(place(find([noGit, noFiles], tool)), "/websites/files");
+  const git = find([noGit, noFiles], "git");
+  assert.ok(git.label.startsWith(shop.domain) && git.to.startsWith(`/websites/sites/${shop.account_id}/files`), JSON.stringify(git));
   // An admin in its own view has no such access, so every website has every tool.
   assert.ok(palette.adminToolCommands([less], "git").length > 0);
   // The websites' own entries too.

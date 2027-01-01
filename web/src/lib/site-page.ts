@@ -429,7 +429,8 @@ export function lastBackupAt(backups: Pick<SiteBackups, "snapshots" | "last_back
 // internal/sitebackups/manager.go, backupReadySite in
 // internal/api/backups.go): its line promises no nightly backup, and the
 // step is that check, on its Settings page or by its host.
-function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean, createdAt?: string, state?: string): HealthLine {
+// canOpen: whether a customer's plan has the Backups page.
+function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolean, createdAt?: string, state?: string, canOpen = true): HealthLine {
   const line = (state: HealthState, detail: string, act?: Act): HealthLine => ({ id: "backups", label: "Recent backup", state, detail, ...(act ?? (state === "attention" || state === "problem" ? (restricted ? { host: "run a backup now" } : { fix: "backups" as const }) : {})) });
   const data = backups.data;
   if (!data) return backups.failed ? line("unknown", "The backups could not be read.") : line("checking", "Checking…");
@@ -439,7 +440,7 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
   const failed = data.last_backup?.status === "failed" ? Date.parse(data.last_backup.finished_at) : NaN;
   if (Number.isFinite(failed) && (last === undefined || failed > last)) {
     // The Backups page shows what the failed backup said, to both readers.
-    return line("problem", `The last backup failed, ${formatWhen(data.last_backup!.finished_at, data.timezone)}.`, restricted ? { fix: "backups", host: "run a backup now" } : { fix: "backups" });
+    return line("problem", `The last backup failed, ${formatWhen(data.last_backup!.finished_at, data.timezone)}.`, restricted ? { ...(canOpen ? { fix: "backups" as const } : {}), host: "run a backup now" } : { fix: "backups" });
   }
   const skipped = state === "recovery_required";
   const nightly = skipped ? `The nightly backup skips this website until its hosting account is checked.${restricted ? "" : " Its Settings page says what to do."}` : `Backups run every night at ${data.nightly_at || "02:30"}.`;
@@ -460,9 +461,9 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
 // no hosting account left to check, so it has the one line that says so.
 // restricted: the reader is a customer (the shell's viewer.restricted), so
 // no line sends it to a screen or an action only an admin has.
-export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false, canFiles = true): HealthLine[] {
+export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false, canFiles = true, canBackups = true): HealthLine[] {
   if (site.state === "partly_deleted") return [servingLine(site, restricted, canFiles)];
-  return [servingLine(site, restricted, canFiles), httpsLine(site, now, restricted, canFiles), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state), diskLine(usage, restricted, canFiles)];
+  return [servingLine(site, restricted, canFiles), httpsLine(site, now, restricted, canFiles), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state, canBackups), diskLine(usage, restricted, canFiles)];
 }
 
 // ---- Recent activity ------------------------------------------------------------

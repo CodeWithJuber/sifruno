@@ -72,7 +72,7 @@ export function PlanRow({ site, onChanged, onReload, announcer }: { site: Websit
           {plans.data.plans.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>)}
         </NativeSelect>
         <FieldDescription id={`${ids}-effect`} data-testid="site-plan-effect">
-          {picked ? `${planWords(picked)} Changing the plan restarts the website’s PHP.` : "Custom leaves the limits as they are."}
+          {picked ? `${planWords(picked)} Changing the plan restarts the website’s PHP.` : `Custom leaves the limits as they are.${site.plan?.tools_off ? " Its customers can then use every tool." : ""}`}
         </FieldDescription>
       </Field>
       {failure && <ProblemAlert problem={failure} testId="site-plan-change-problem" retryLabel="Reload this website" onReload={() => { change.reset(); setChosen(undefined); setOpen(false); plans.retry(); onReload(); }} />}

@@ -105,6 +105,14 @@ test("the view is read and saved safely, and starts Simple when storage fails", 
   assert.equal(page.saveViewMode("simple", throwing), false);
 });
 
+test("a failed backup leads to Backups only where the reader has that page", () => {
+  const failed = { data: backups({ snapshots: [], last_backup: { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", message: "It stopped." } }), failed: false };
+  const backup = (...who) => line(page.healthChecklist(site(), ok, failed, now, ...who), "backups");
+  assert.equal(backup(false).fix, "backups");
+  assert.deepEqual([backup(true).fix, backup(true).host], ["backups", "run a backup now"]);
+  assert.deepEqual([backup(true, true, false).fix, backup(true, true, false).host], [undefined, "run a backup now"]);
+});
+
 test("a healthy site passes every line, in a fixed order", () => {
   const lines = page.healthChecklist(site(), { data: usage(2 * gib, 10 * gib), failed: false },
     { data: backups({ last_backup: job("backup", "succeeded", "2026-11-24T02:31:00Z") }), failed: false }, now);

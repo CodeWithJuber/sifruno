@@ -372,7 +372,7 @@ export function WebsiteOverviewTab() {
   const partly = site.state === "partly_deleted";
   const toolsOff = usePlanToolsOff();
   const canFiles = siteTab("files").needs.every(viewer.can) && !toolsOff.includes("files");
-  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles));
+  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles, !toolsOff.includes("backups")));
   const canResources = !partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use");
   const resources = useResourceUse(site.account_id, canResources);
   // The update check runs WP-CLI as the website's user: an admin's, on a live WordPress website.

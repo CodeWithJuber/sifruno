@@ -93,6 +93,8 @@ test("the line after a deploy says what changed", () => {
 test("what a deploy leaves out is said", () => {
   assert.equal(g.deployLeftOut(run()), undefined);
   assert.match(g.deployLeftOut(run({ submodules: 1 })), /^1 submodule \(another repository inside this one\) was left out/);
+  // A customer whose plan has no SFTP and no file manager is not sent there.
+  assert.doesNotMatch(g.deployLeftOut(run({ submodules: 1 }), false), /SFTP|file manager/);
   assert.match(g.deployLeftOut(run({ submodules: 2 })), /^2 submodules \(other repositories inside this one\) were left out/);
   assert.match(g.deployLeftOut(run({ lfs: true })), /^The repository keeps large files in Git LFS, which is not fetched/);
 });

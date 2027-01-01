@@ -397,7 +397,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
       </ul>
       <div className={`flex flex-col gap-2 border-t border-border ${rowPad}`}>
         <PointDomain site={site} fine={!mainNeedsRecord} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} />
-        {!mayChange && <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="domains-not-in-plan">This website’s plan does not include more domains or redirects. If you need one, ask {hostLabel(hostName)}.</div>}
+        {!mayChange && <div className="text-sm text-muted-foreground wrap-anywhere" data-testid="domains-not-in-plan">This website’s plan does not include changing its domains and redirects. To add or remove one, ask {hostLabel(hostName)}.</div>}
         {d.stillPending && <div className="text-sm text-muted-foreground" data-testid="domains-still-pending">A domain still has no certificate. Reload the page later to check again.</div>}
         {!adding && !removing && domainsSaid && <div className="wrap-anywhere"><Outcome text={domainsSaid} testId="domains-notice" /></div>}
       </div>

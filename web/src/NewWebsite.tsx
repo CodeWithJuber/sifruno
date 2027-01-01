@@ -31,6 +31,7 @@ import { OwnPlanChoice, PlanChoice } from "@/websites/PlanChoice";
 import { useShell } from "@/shell/context";
 import { useNewSitePhp } from "@/websites/use-new-site-php";
 import { useHostName, useRead } from "@/websites/state";
+import { PlanToolsOff, usePlanToolsOff, useReadToolsOff } from "@/websites/plan-tools";
 import { usePointTo } from "@/websites/use-site-domains";
 import "./new-website.css";
 import { RetryButton } from "@/components/retry-button";
@@ -334,7 +335,9 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
   const { errors, announcement, bind, markEdited, clearRefusal, refuse } = useUserValidity(values, checks);
   const wordpress = values.kind === "wordpress";
   const php_site = values.kind === "php";
-  const withDatabase = php_site && values.database === "create";
+  // A reseller's plan can leave databases out; an admin has every tool.
+  const noDatabases = Boolean(maker?.plans.find((p) => p.id === plan)?.tools_off.includes("databases"));
+  const withDatabase = php_site && !noDatabases && values.database === "create";
   // What signs in at the end, for the field's words; a PHP site has none.
   const signsIn = wordpress ? "WordPress" : app?.name;
 
@@ -401,7 +404,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
     const input = { ...values, quota_mib: plan ? "" : diskMiB(values.quota_mib) };
     try {
       const job = input.kind === "php"
-        ? await createPhpSite({ domain: input.domain, php_version: input.php_version, quota_mib: input.quota_mib, database: input.database, database_password: input.database === "create" ? input.database_password : "" }, options)
+        ? await createPhpSite({ domain: input.domain, php_version: input.php_version, quota_mib: input.quota_mib, database: withDatabase ? "create" : "none", database_password: withDatabase ? input.database_password : "" }, options)
         : app ? await createAppSite({ ...input, app: app.id }, app, options) : await createWordPressSite(input, options);
       // saveDraft copies the non-secret fields only.
       saveDraft(job.id, { ...input, quota_mib: plan ? "" : values.quota_mib, app: app?.id ?? "" });
@@ -469,7 +472,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
               value={values.title} onChange={(e) => change("title", e.target.value)} />
             <FieldProblem name="title" message={errors.title} />
           </Field>}
-          {php_site && <div className="flex flex-col gap-4" data-testid="database-choice">
+          {php_site && !noDatabases && <div className="flex flex-col gap-4" data-testid="database-choice">
             <label className="flex w-fit items-start gap-3 text-sm font-medium text-foreground pointer-coarse:min-h-11">
               <Checkbox className="translate-y-0.5" checked={withDatabase} onCheckedChange={(checked) => choose("database", checked ? "create" : "none")} />
               <span>Create a database</span>
@@ -639,6 +642,7 @@ function PointNewDomain({ domain, accountId }: { domain: string; accountId?: str
 }
 
 function UploadFiles({ job }: { job: WebsiteJob }) {
+  if (usePlanToolsOff().includes("files")) return null;
   const placeholder = job.steps.find((step) => step.name === "placeholder");
   return <div className="flex flex-col gap-2 text-sm" data-testid="upload-files">
     <div className="text-foreground">Put your files in <code translate="no">public_html</code>; <code translate="no">index.php</code> or <code translate="no">index.html</code> is the start page.</div>
@@ -672,6 +676,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   const [signIn, setSignIn] = useState<{ jobId: string; user: string }>();
   const { attempt, retry, settle } = useRetry();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const toolsOff = useReadToolsOff(reseller ? job?.result?.account_id : undefined);
 
   // Poll every 2 s while the job runs and stop once it has ended. A failed
   // read is retried after 5 s unless it cannot succeed by waiting (signed out,
@@ -791,9 +796,10 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     const mayGive = Boolean(whose?.give && result.account_id) && !viewer.session?.view_as;
     // The one main button: the next thing to do. Without HTTPS the domain does
     // not point here yet, so the new website's own links do not open.
-    const lead = customer || mayGive ? "" : !secure || !result.account_id ? "manage" : php ? "files" : "admin";
+    const upload = php && !toolsOff.includes("files");
+    const lead = customer || mayGive ? "" : !secure || !result.account_id || (php && !upload) ? "manage" : php ? "files" : "admin";
     const signsInAs = !php && signIn?.jobId === job.id ? signIn.user : "";
-    return <section className={`${panel} ${column}`} data-testid="job-succeeded" data-kind={job.kind}>
+    return <PlanToolsOff.Provider value={toolsOff}><section className={`${panel} ${column}`} data-testid="job-succeeded" data-kind={job.kind}>
       <div className="flex items-start gap-3">
         <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />
         <div className="flex min-w-0 flex-col gap-1">
@@ -833,7 +839,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         {!php && <a href={result.admin_url} target="_blank" rel="noopener noreferrer" className={linkButton(lead === "admin" ? "default" : "outline")} data-testid="open-admin">
           {app ? "Open admin" : "WordPress admin"}<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>}
-        {php && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} search={{ path: "public_html" }} className={linkButton(lead === "files" ? "default" : "outline")} data-testid="open-files">Upload files</Link>}
+        {upload && result.account_id && <Link to="/websites/sites/$accountId/files" params={{ accountId: result.account_id }} search={{ path: "public_html" }} className={linkButton(lead === "files" ? "default" : "outline")} data-testid="open-files">Upload files</Link>}
         <a href={result.url} target="_blank" rel="noopener noreferrer" className={linkButton("outline")} data-testid="open-site">
           {app ? "Open" : "Open website"}<ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens in a new tab)</span>
         </a>
@@ -850,7 +856,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         {php && <UploadFiles job={job} />}
         {app && <p className="text-sm" data-testid="app-after">The panel does not update {app.name}: use its own admin pages.{app.id === "nextcloud" && <> People’s files are in <code translate="no">nextcloud-data</code> in the website’s home folder; backups include them.</>}</p>}
       </div>
-    </section>;
+    </section></PlanToolsOff.Provider>;
   }
 
   // Failed (or ended without a usable result).

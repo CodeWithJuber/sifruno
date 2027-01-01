@@ -253,8 +253,8 @@ function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) =
 
 // A customer's tools (shell/tools.ts), each opening its place for the
 // customer's website. With one website (the usual case) a tool goes straight
-// there. With several, File manager opens the website picker that Files
-// already is, and every other tool opens its tab of the first website by
+// there. With several, File manager and SFTP access open the website picker
+// that Files already is, and every other tool opens its tab of the first website by
 // domain, whose name the entry carries ("bakery.example.com › Databases");
 // typing another website's domain lists that one's own Files and Backups.
 // A tool this login may not open, or one with no place for the website
@@ -271,7 +271,7 @@ export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAc
     if (tool.target.kind === "account") return [{ ...base, to: "/account" }];
     const first = usable.find((site) => !leftOut(tool, access.toolsOff?.(site)));
     if (!first) return [];
-    if (several && tool.target.kind === "tab" && tool.target.tab === "files") return [{ ...base, to: "/websites/files" }];
+    if (several && tool.plan === "files") return [{ ...base, to: "/websites/files" }];
     const place = toolPlace(tool, first, access.segment);
     if (!place) return [];
     const named = several ? { label: `${first.domain} › ${tool.label}`, search: `${base.search} ${first.domain}` } : {};

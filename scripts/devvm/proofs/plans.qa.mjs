@@ -248,6 +248,9 @@ try {
   console.log("## The website is deleted");
   page = await context.newPage(); // the run's own may be closed
   await page.goto(origin + "/");
+  // A run that stopped while it viewed the panel as the customer may not
+  // delete anything there. Answers the same when nobody is viewed.
+  await call("POST", "/api/v1/session/view-as/end", {});
   // A website is listed once its job is done; one stopped before that still
   // makes it.
   await until("the website's job to end", 900, async () => !(await call("GET", "/api/v1/websites/jobs")).json?.jobs?.some((j) => j.domain === domain && j.state === "running"));

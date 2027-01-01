@@ -13,6 +13,15 @@
   lines stay from left to right. Counts take the right Arabic plural, and search
   takes Arabic words with or without the hamza. No native speaker has checked
   the Arabic yet ([docs/translations.md](docs/translations.md)).
+- **How safe is this server.** The **Security** page opens with a score, such as
+  "7 of 10 checks are good", and the checks that need work first. Each says what
+  was found, why it matters, and opens the screen that puts it right: two-step
+  sign-in for admins, the firewall, sign-in blocking, suspicious files, old PHP
+  versions, updates, the web application firewall, certificates, backups, the
+  weekly malware scan, unused API tokens and alerts. What the panel could not
+  read is "Not known" and counts neither way. An admin can set a check aside
+  with a reason, and bring it back. Nothing new is asked of the server or of
+  the internet for it.
 
 ### Fixed
 
@@ -27,6 +36,9 @@
   turn on, neither with `--protect-signins` nor on the **Firewall** page, and
   failed sign-ins were not blocked. If you turned it on in 0.9.7, look at
   **Security**, **Firewall** after this update to see that it is on.
+- **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
+  pointed the wrong way and a switch that was on lost its knob, because the
+  browser was told to lay out Roman Urdu from right to left like Urdu script.
 
 ## [0.9.7] - 2027-01-01
 

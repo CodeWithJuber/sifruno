@@ -112,6 +112,7 @@ One word for one thing, in every sentence:
 | cron job | مهمة مجدولة | terminal | الطرفية |
 | log | سجل | update | تحديث |
 | firewall | جدار حماية | technical details | التفاصيل التقنية |
+| check (of security) | فحص | malware | البرمجيات الخبيثة |
 
 These stay in Latin letters: SSL, HTTPS, DNS, PHP, API, WordPress, phpMyAdmin,
 Let's Encrypt, Sifruno, and every file name and command. A button is a noun of
@@ -128,6 +129,7 @@ panel is translated, `--strict` becomes the rule.
 - The customer's Home.
 - The Websites list: filters, sorting, columns, empty states and the row menu.
 - The Language setting and the action names in search.
+- "How safe is this server" on the Security page.
 
 ## What is still in English
 
@@ -136,7 +138,7 @@ panel is translated, `--strict` becomes the rule.
 - [ ] The admin's and reseller's Home.
 - [ ] A website's own pages: Overview, Files, Databases, Domains and SSL, Email,
       Backups, Cron jobs, Logs, Settings.
-- [ ] The rest of the account page, Security, Customers, Plans.
+- [ ] The rest of the account page, the rest of Security, Customers, Plans.
 - [ ] The New website wizard and moving a website here.
 - [ ] From the Websites list: the suspend and note dialogs, changes to several
       websites at once, and the downloaded file.
@@ -156,4 +158,6 @@ These were written without a native reader's review:
 - "Miyaad khatam" / "मियाद ख़त्म" for a certificate that expired.
 - "Takneeki tafseel" for "Technical details".
 - "Band karo" and "Chalu karo" for "Suspend" and "Resume".
+- "Alag rakho" / "अलग रखें" for "Set aside", and "mashkook files" / "संदिग्ध
+  फ़ाइलें" for suspicious files.
 - The search words in `synonyms.ts`.

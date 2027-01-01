@@ -29,7 +29,7 @@ const words: Readonly<Record<string, string>> = {
   "page-storage": "jagah disk bhar gayi जगह مساحة القرص ممتلئ",
   "page-network": "traffic नेटवर्क الشبكة الترافيك",
   "page-server-logs": "server ki galti गलती سجلات اخطاء السيرفر",
-  "page-security": "hifazat kaun login hai सुरक्षा امان حماية من دخل",
+  "page-security": "hifazat mehfooz kaun login hai सुरक्षा सुरक्षित امان حماية محمي من دخل",
   "page-admins": "admin banao एडमिन مدير مسؤول",
   "page-api-tokens": "token banao टोकन رمز توكن",
   "page-settings": "setting badlo सेटिंग बदलो اعدادات ضبط",

@@ -108,6 +108,8 @@ type fakeStalwart struct {
 	hashes map[string]string
 	// signIn answers a mailbox's own request with this status, unless 0.
 	signIn func(address, password string) int
+	// What mailboxes do by themselves (mailsettings_test.go).
+	fakeMailSettings
 }
 
 // opens is whether password opens the mailbox.
@@ -277,8 +279,16 @@ func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, f.redirect, http.StatusTemporaryRedirect)
 		return
 	}
+	if r.URL.Path == exchangePath && !f.down {
+		f.exchange(w, r)
+		return
+	}
 	if address, password, ok := r.BasicAuth(); ok && !f.down && r.Method == "POST" && r.URL.Path == "/jmap/" {
 		f.asMailbox(w, r, address, password)
+		return
+	}
+	if r.Header.Get("Authorization") == "Bearer "+testSettingsKey && !f.down && r.Method == "POST" && r.URL.Path == "/jmap/" {
+		f.withSettingsKey(w, r)
 		return
 	}
 	if f.down || r.Method != "POST" || r.URL.Path != "/jmap/" || r.Header.Get("Authorization") != "Bearer "+testStalwartKey {
@@ -304,7 +314,7 @@ func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		object, verb, _ := strings.Cut(method, "/")
-		if object == "x:MailingList" && f.oldRole {
+		if object == "x:MailingList" && f.oldRole || settingsObjects[object] {
 			out = append(out, []any{"error", map[string]any{"type": "forbidden", "description": "a text of Stalwart's own"}, call[2]})
 			continue
 		}

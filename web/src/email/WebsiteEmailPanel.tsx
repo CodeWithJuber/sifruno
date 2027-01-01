@@ -15,6 +15,8 @@ import type { EmailView } from "@/lib/email-page";
 import { dayLabel } from "@/lib/websites-api";
 import { actorWords, address, changeForwarder, createForwarder, createMailbox, deleteForwarder, deleteMailbox, disableEmail, dnsSummary, enableEmail, givenMb, imapPort, maxMailboxes, recentChanges, setAllowance, setCatchAll, setMailboxPassword, setMailboxQuota, smtpPort, webmailSignIn, writeEmailDns } from "@/lib/website-email-api";
 import type { Forwarder, Mailbox, WebsiteEmail } from "@/lib/website-email-api";
+import { replyLine, replyOutcome, setReply, setSpam } from "@/lib/mailbox-settings";
+import type { MailboxSettings } from "@/lib/mailbox-settings";
 import { useShell } from "@/shell/context";
 import { Outcome } from "@/WebsitesPage";
 import { usePlanRoom } from "@/websites/plan-tools";
@@ -25,14 +27,15 @@ import { MailMoveCard } from "./MailMoveCard";
 import { linkedTo, panel, sizeOf } from "./parts";
 import { SeveralMailboxesDialog } from "./SeveralMailboxes";
 import { MailRecords } from "./records";
+import { ReplyDialog, SettingsOff, SpamDialog } from "./settings";
 
 // One website's email on a server that hosts it: how it stands in one line,
 // then its mailboxes, forwarders and catch-all, how to set up a mail program,
 // the DNS records, and for an admin the allowance and turning it off. Every
 // change answers with the email as it is now, which replaces the page's read.
 
-type Change = "enable" | "allowance" | "disable" | "create" | "password" | "quota" | "delete" | "forward" | "forward-change" | "forward-delete" | "catch-all" | "dns";
-type Open = { kind: "allowance" | "disable" | "create" | "several" | "forward" | "catch-all" } | { kind: "forward-change" | "forward-delete"; forwarder: Forwarder } | { kind: "password" | "quota" | "delete"; mailbox: Mailbox } | undefined;
+type Change = "enable" | "allowance" | "disable" | "create" | "password" | "quota" | "delete" | "reply" | "spam" | "forward" | "forward-change" | "forward-delete" | "catch-all" | "dns";
+type Open = { kind: "allowance" | "disable" | "create" | "several" | "forward" | "catch-all" } | { kind: "forward-change" | "forward-delete"; forwarder: Forwarder } | { kind: "password" | "quota" | "delete" | "reply" | "spam"; mailbox: Mailbox } | undefined;
 
 const route = (action: string) => `POST /api/v1/websites/sites/{account_id}/email/${action}`;
 
@@ -67,14 +70,19 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
     if (next?.kind === "delete") reload();
   };
   const close = () => setOpen(undefined);
+  const shut = () => { setOpen(undefined); window.requestAnimationFrame(() => (document.getElementById("email-mailboxes-heading") ?? offHeading.current)?.focus()); };
   const apply = (name: Change, failed: string, work: () => Promise<WebsiteEmail>, done: string) =>
     change.run(name, failed, work, (next) => { replace(next); return done; }).then((ok) => {
-      if (ok) { setOpen(undefined); window.requestAnimationFrame(() => (document.getElementById("email-mailboxes-heading") ?? offHeading.current)?.focus()); }
+      if (ok) shut();
       // A refusal often means the page is behind, and a DNS write that
       // stopped midway has changed some records: read it again.
       else reload();
       return ok;
     });
+  // A change of one mailbox's own settings answers with those: the list, which
+  // says who replies, is read again.
+  const applySettings = (name: "reply" | "spam", failed: string, work: () => Promise<MailboxSettings>, done: (next: MailboxSettings) => string) =>
+    void change.run(name, failed, work, done).then((ok) => { if (ok) shut(); reload(); });
   const admin = allows("enable") || allows("disable");
   const off = !email.hosted;
   // A suspended website's forwarders and catch-all go on, and the host may
@@ -106,7 +114,8 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
             const full = address(m.name, email.domain), usedMb = m.used_bytes / (1024 * 1024);
             // A suspended website's mailboxes cannot sign in.
             const signIn = email.live ? webmailSignIn(email.webmail_url, full) : undefined;
-            const canChange = email.live && (allows("mailboxes/password") || allows("mailboxes/quota") || allows("mailboxes/delete"));
+            const settings = !email.settings_off;
+            const canChange = email.live && (allows("mailboxes/password") || allows("mailboxes/quota") || settings && allows("mailboxes/reply") || allows("mailboxes/delete"));
             return <li key={m.name} className="flex items-center gap-3 py-3 text-sm" data-testid="mailbox" data-name={m.name}>
               <div className="flex min-w-0 grow flex-col gap-1">
                 <bdi translate="no" className="self-start font-medium wrap-anywhere">{full}</bdi>
@@ -114,11 +123,15 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
                   {sizeOf(usedMb)} of {sizeOf(m.quota_mb)} used
                   {usedMb >= m.quota_mb * 0.9 && <StatusLight tone="warning" label={usedMb >= m.quota_mb ? "Full" : "Almost full"} />}
                 </span>
+                {/* A suspended website's mailboxes reply to nobody. */}
+                {m.reply && email.live && <StatusLight tone="info" label={<span data-testid="mailbox-replies">{replyLine(m.reply)}</span>} />}
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {signIn && <a href={signIn} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "ghost", size: "sm" })} data-testid="open-webmail-mailbox">Webmail<span className="sr-only"> for {full} (opens in a new tab)</span></a>}
                 {canChange && <RowMenu label={`Actions for ${full}`} disabled={busy} testId="mailbox-actions">
                   {allows("mailboxes/password") && <RowItem testId="open-password" onClick={() => show({ kind: "password", mailbox: m })}>New password</RowItem>}
+                  {settings && allows("mailboxes/reply") && <RowItem testId="open-reply" onClick={() => show({ kind: "reply", mailbox: m })}>Automatic reply</RowItem>}
+                  {settings && allows("mailboxes/spam") && <RowItem testId="open-spam" onClick={() => show({ kind: "spam", mailbox: m })}>Spam settings</RowItem>}
                   {allows("mailboxes/quota") && <RowItem testId="open-size" onClick={() => show({ kind: "quota", mailbox: m })}>Change size</RowItem>}
                   {allows("mailboxes/delete") && <RowItem danger testId="open-delete-mailbox" onClick={() => show({ kind: "delete", mailbox: m })}>Delete mailbox</RowItem>}
                 </RowMenu>}
@@ -126,6 +139,8 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
             </li>;
           })}
         </ul>}
+      {email.mailboxes.length > 0 && email.settings_off && allows("mailboxes/reply") && <SettingsOff host={view === "customer" ? hostName ?? "your host" : undefined} />}
+      {email.mailboxes.length > 0 && email.live && email.replies_unread && <p className="text-sm text-muted-foreground" data-testid="replies-unread">Which mailboxes reply automatically could not be read just now. Reload the page to try again, or open a mailbox's automatic reply to see why.</p>}
     </section>}
 
     {!off && <section id="email-forwarders" aria-labelledby="email-forwarders-heading" className={panel} data-testid="email-forwarders">
@@ -227,6 +242,10 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
       onSave={(quotaMb) => void apply("quota", "The size was not changed.", () => setMailboxQuota(email, open.mailbox.name, quotaMb), `Changed the size of ${address(open.mailbox.name, email.domain)}.`)} />}
     {open?.kind === "delete" && <DeleteMailboxDialog email={email} mailbox={email.mailboxes.find((m) => m.name === open.mailbox.name) ?? open.mailbox} busy={change.busy === "delete"} problem={change.failed("delete")} onClose={close}
       onDelete={() => void apply("delete", "The mailbox was not deleted.", () => deleteMailbox({ ...email, version: seen }, open.mailbox.name), `Deleted ${address(open.mailbox.name, email.domain)}.`)} />}
+    {open?.kind === "reply" && <ReplyDialog email={email} mailbox={open.mailbox} busy={change.busy === "reply"} problem={change.failed("reply")} onClose={close}
+      onSave={(shown, draft) => applySettings("reply", "The automatic reply was not changed.", () => setReply(shown, draft), replyOutcome)} />}
+    {open?.kind === "spam" && <SpamDialog email={email} mailbox={open.mailbox} busy={change.busy === "spam"} problem={change.failed("spam")} onClose={close}
+      onSave={(shown, spam) => applySettings("spam", "The spam settings were not changed.", () => setSpam(shown, spam), (next) => `Saved the spam settings of ${address(next.name, next.domain)}.`)} />}
     {open?.kind === "forward" && <ForwarderDialog email={email} busy={change.busy === "forward"} problem={change.failed("forward")} onClose={close}
       onSave={(name, to) => void apply("forward", "The forwarder was not made.", () => createForwarder(email, name, to), `Made the forwarder ${address(name, email.domain)}.`)} />}
     {open?.kind === "forward-change" && <ForwarderDialog email={email} forwarder={open.forwarder} busy={change.busy === "forward-change"} problem={change.failed("forward-change")} onClose={close}

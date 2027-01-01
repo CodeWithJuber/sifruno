@@ -510,6 +510,8 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			json.NewEncoder(w).Encode(result)
 		case emailRoutePattern.MatchString(r.URL.Path):
 			serveEmail(ctx, w, r, s)
+		case mailSettingsPattern.MatchString(r.URL.Path):
+			serveMailSettings(ctx, w, r, s)
 		case containerRoutePattern.MatchString(r.URL.Path):
 			serveContainer(ctx, w, r, s)
 		case mailMovePattern.MatchString(r.URL.Path):
@@ -1330,6 +1332,12 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "email_stale", 409
 	case errors.Is(err, ErrForwardersOff):
 		code, status = "forwarders_off", 409
+	case errors.Is(err, ErrMailSettingsOff):
+		code, status = "mail_settings_off", 409
+	case errors.Is(err, ErrExchangeOn):
+		code, status = "mail_exchange_on", 409
+	case errors.Is(err, ErrReplyDays):
+		code, status = "reply_days", 422
 	case errors.Is(err, ErrMailboxLimit):
 		code, status = "mailbox_limit", 409
 	case errors.Is(err, ErrEmailAllowance):

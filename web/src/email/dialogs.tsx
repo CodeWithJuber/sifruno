@@ -21,11 +21,13 @@ import { PasswordField, SizeField, sizeOf } from "./parts";
 
 interface Common { email: WebsiteEmail; busy: boolean; problem?: Problem; onClose: () => void }
 
+// confirm: left out while there is nothing to send, when what a dialog is
+// about could not be read.
 export function Shell({ title, description, busy, problem, onClose, onSubmit, confirm, busyLabel, cancel = "Cancel", danger, disabled, testId, children }: {
   title: ReactNode; description: ReactNode; busy: boolean; problem?: Problem; onClose: () => void; onSubmit: () => void;
-  confirm: string; busyLabel: string; cancel?: string; danger?: boolean; disabled?: boolean; testId: string; children?: ReactNode;
+  confirm?: string; busyLabel: string; cancel?: string; danger?: boolean; disabled?: boolean; testId: string; children?: ReactNode;
 }) {
-  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!busy && !disabled) onSubmit(); };
+  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (confirm && !busy && !disabled) onSubmit(); };
   return <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
     <DialogContent className="sm:max-w-md" showCloseButton={false} data-testid={testId}>
       <form method="post" className="contents" onSubmit={submit} noValidate>
@@ -37,7 +39,7 @@ export function Shell({ title, description, busy, problem, onClose, onSubmit, co
         {problem && <ProblemAlert problem={problem} testId={`${testId}-problem`} />}
         <DialogFooter>
           <DialogClose render={<Button type="button" variant="outline" />} disabled={busy}>{cancel}</DialogClose>
-          <BusyButton type="submit" variant={danger ? "destructive" : "default"} busy={busy} busyLabel={busyLabel} disabled={disabled} data-testid={`${testId}-confirm`}>{confirm}</BusyButton>
+          {confirm && <BusyButton type="submit" variant={danger ? "destructive" : "default"} busy={busy} busyLabel={busyLabel} disabled={disabled} data-testid={`${testId}-confirm`}>{confirm}</BusyButton>}
         </DialogFooter>
       </form>
     </DialogContent>

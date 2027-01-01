@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	bolt "go.etcd.io/bbolt"
 	"golang.org/x/crypto/bcrypt"
 	"sifruno/internal/htaccess"
 	"sifruno/internal/olsweb"
@@ -78,6 +79,9 @@ func TestFolderProtectionFromFirstUserToLast(t *testing.T) {
 		after := recordFor(t, s, id)
 		if after.Pending != nil || after.ProtectionNext != "" {
 			t.Fatalf("%s: left pending %+v", step, after.Pending)
+		}
+		if want := 1 + min(len(users), 1); after.Version != want {
+			t.Fatalf("%s: record of version %d, want %d", step, after.Version, want)
 		}
 		guarded := siteOf(t, f.sites, id).Protected
 		files := slices.Collect(maps.Keys(f.ownRealms[site]))
@@ -249,7 +253,7 @@ func TestBlockedNetworkOf(t *testing.T) {
 	for typed, word := range map[string]string{
 		"": "203.0.113.7", "example.com": "203.0.113.7", "1.2.3": "203.0.113.7", "1.2.3.256": "203.0.113.7", "01.2.3.4": "203.0.113.7", "1.2.3.4/33": "203.0.113.7", "1.2.3.4/": "203.0.113.7",
 		"1.2.3.*": "203.0.113.7", "1.2.3.4-1.2.3.9": "203.0.113.7", "1.2.3.4 1.2.3.5": "203.0.113.7", "1.2.3.4/08": "203.0.113.7",
-		"2001:db8::1": "IPv6", "2001:db8::/32": "IPv6", "::ffff:1.2.3.4": "IPv6", "::/0": "IPv6", "fe80::1%eth0": "IPv6",
+		"2001:db8::1": "only IPv4 addresses can be blocked here", "2001:db8::/32": "at Cloudflare", "::ffff:1.2.3.4": "IPv6", "::/0": "IPv6", "fe80::1%eth0": "IPv6",
 		"0.0.0.0/0": "every address", "1.2.3.4/0": "every address", "8.0.0.0/7": "too large", "203.0.113.7/24": "203.0.113.0/24",
 	} {
 		if got, problem := BlockedNetworkOf(typed); got != "" || !strings.Contains(problem, word) {
@@ -675,7 +679,7 @@ func TestInterruptedProtectionIsFinished(t *testing.T) {
 		t.Fatalf("failed apply: %v", err)
 	}
 	p := recordFor(t, s, id)
-	if p.Pending == nil || p.Pending.Action != "protection" || p.Protection != "" || p.ProtectionNext == "" || p.Pending.Target != protectionDigest(p.ProtectionNext) {
+	if p.Pending == nil || p.Pending.Action != "protection" || p.Version != 2 || p.Protection != "" || p.ProtectionNext == "" || p.Pending.Target != protectionDigest(p.ProtectionNext) {
 		t.Fatalf("not durable: %+v", p)
 	}
 	if strings.Contains(p.Pending.Target, "$2") || len(webSites([]record{p}, "", nil)[0].Protected) != 1 {
@@ -684,7 +688,7 @@ func TestInterruptedProtectionIsFinished(t *testing.T) {
 	f.failure, f.ownRealms = "", nil
 	start()
 	done := recordFor(t, s, id)
-	if done.Pending != nil || done.Protection != p.ProtectionNext || done.ProtectionNext != "" || done.Account.Revision != r.Account.Revision+1 || !passwordOf(f, id, "anna", folderPassword) {
+	if done.Pending != nil || done.Version != 2 || done.Protection != p.ProtectionNext || done.ProtectionNext != "" || done.Account.Revision != r.Account.Revision+1 || !passwordOf(f, id, "anna", folderPassword) {
 		t.Fatalf("not finished: %+v", done)
 	}
 	if h := historyActions(t, s, id); h[len(h)-1] != "protection:reconciled" {
@@ -711,7 +715,7 @@ func TestInterruptedProtectionIsFinished(t *testing.T) {
 	}
 	f.failure = "sites-reject"
 	start()
-	if got := recordFor(t, s, id); got.Pending != nil || got.Protection != "" || got.ProtectionNext != "" || got.Account != before.Account || len(f.ownRealms[site]) != 0 {
+	if got := recordFor(t, s, id); got.Pending != nil || got.Version != 1 || got.Protection != "" || got.ProtectionNext != "" || got.Account != before.Account || len(f.ownRealms[site]) != 0 {
 		t.Fatalf("rejected at start: %+v", got)
 	}
 	if h := historyActions(t, s, id); h[len(h)-1] != "protection:rejected" {
@@ -779,6 +783,49 @@ func TestStoredProtectionIsChecked(t *testing.T) {
 	}
 	if !validStoredProtection(id, `{"folders":[`+folder("/a/")+`,`+folder("/b/")+`]}`) {
 		t.Fatal("the cases' base is refused")
+	}
+}
+
+// TestProtectedRecordHasItsOwnVersion: a record with a protection set is of
+// version 2, whatever its history holds, and a version that is not the
+// record's own is refused.
+func TestProtectedRecordHasItsOwnVersion(t *testing.T) {
+	s, _, r := guardedFixture(t)
+	id := r.Account.ID
+	store := func(r record) {
+		t.Helper()
+		raw, _ := json.Marshal(r)
+		if err := s.db.Update(func(tx *bolt.Tx) error { return tx.Bucket(accountBucket).Put([]byte(id), raw) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := change(t, s, id, ProtectionInput{Change: BlockAddress, Address: "203.0.113.7/32"}); err != nil {
+		t.Fatal(err)
+	}
+	blocked := recordFor(t, s, id)
+	if blocked.Version != 2 {
+		t.Fatalf("version %d with a blocked address", blocked.Version)
+	}
+	for _, version := range []int{0, 1, 3} {
+		other := blocked
+		other.Version = version
+		store(other)
+		if _, err := s.records(); !errors.Is(err, ErrRecovery) {
+			t.Errorf("version %d with a blocked address: %v", version, err)
+		}
+	}
+	store(blocked)
+	if err := change(t, s, id, ProtectionInput{Change: UnblockAddress, Address: "203.0.113.7/32"}); err != nil {
+		t.Fatal(err)
+	}
+	plain := recordFor(t, s, id)
+	if plain.Version != 1 {
+		t.Fatalf("version %d without a set", plain.Version)
+	}
+	plain.Version = 2
+	store(plain)
+	if _, err := s.records(); !errors.Is(err, ErrRecovery) {
+		t.Errorf("version 2 without a set: %v", err)
 	}
 }
 

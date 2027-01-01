@@ -58,10 +58,12 @@ const (
 	MaxFolderPassword = 72
 	// MaxBlockedNote bounds the note of a blocked address.
 	MaxBlockedNote = 80
-	// folderPasswordCost is bcrypt's: a check takes about 20 ms of a core.
+	// folderPasswordCost is bcrypt's: a check takes about 16 ms of a core.
 	// OpenLiteSpeed checks a password in the process that serves every
 	// website's requests and remembers a right one, so each step up doubles
-	// what a stream of wrong ones costs every website here.
+	// what a stream of wrong ones costs every website here. A step down would
+	// halve what it costs to guess a password from a hash that got out, and 8
+	// is the least for that.
 	folderPasswordCost = 8
 	// maxProtectionBytes bounds a set as the record holds it, quoted inside
 	// the record. The largest allowed set, each note full of characters JSON
@@ -232,7 +234,7 @@ func BlockedNetworkOf(typed string) (network, problem string) {
 		return "", form
 	}
 	if a, _, _ := strings.Cut(name, "/"); strings.Contains(a, ":") {
-		return "", "This is an IPv6 address. Websites here are reached over IPv4 only, so no visitor comes from it. Block the visitor's IPv4 address."
+		return "", "This is an IPv6 address, and only IPv4 addresses can be blocked here. A visitor who comes through Cloudflare over IPv6 can be blocked at Cloudflare."
 	}
 	p, err := netip.ParsePrefix(name)
 	if a, e := netip.ParseAddr(name); e == nil {
@@ -439,6 +441,18 @@ func validStoredProtection(id, encoded string) bool {
 func protectionDigest(encoded string) string {
 	sum := sha256.Sum256([]byte(encoded))
 	return "protection=" + hex.EncodeToString(sum[:])
+}
+
+// version is the version a record is stored with: 2 with a protection set or
+// one being installed, otherwise 1. A release that takes version 1 only
+// refuses such a record, so none that cannot keep the set serves the website
+// without it. What a later release adds that must not be left out takes the
+// next number, which this one refuses.
+func (r record) version() int {
+	if r.Protection != "" || r.ProtectionNext != "" {
+		return 2
+	}
+	return 1
 }
 
 // recordOwnProtection is the set a record's website is rendered with: the one
@@ -791,6 +805,7 @@ func (s *store) changeProtection(ctx context.Context, id string, in ProtectionIn
 	}
 	r.Pending = &pending{Action: "protection", Target: protectionDigest(encoded), Actor: actor, Reason: in.Reason}
 	r.ProtectionNext = encoded
+	r.Version = r.version()
 	next := append([]record(nil), items...)
 	next[index] = r
 	sites := s.sites(next, "", s.access)
@@ -811,6 +826,7 @@ func (s *store) changeProtection(ctx context.Context, id string, in ProtectionIn
 	case errors.Is(e, ErrWebRejected):
 		operation := *r.Pending
 		r.Pending, r.ProtectionNext = nil, ""
+		r.Version = r.version()
 		if _, e := s.resultEvent(r, operation, "rejected"); e != nil {
 			return Account{}, ErrRecovery
 		}
@@ -821,6 +837,7 @@ func (s *store) changeProtection(ctx context.Context, id string, in ProtectionIn
 		return Account{}, ErrRecovery
 	}
 	r.Protection, r.ProtectionNext = encoded, ""
+	r.Version = r.version()
 	r.Account.Revision++
 	r.Account.UpdatedAt = time.Now().UTC()
 	r.Actor, r.Reason = actor, in.Reason
@@ -877,6 +894,7 @@ func (s *store) finishProtection(ctx context.Context, items []record, r record) 
 	switch {
 	case errors.Is(e, ErrWebRejected):
 		r.Pending, r.ProtectionNext = nil, ""
+		r.Version = r.version()
 		if _, e := s.resultEvent(r, operation, "rejected"); e != nil {
 			return ErrRecovery
 		}
@@ -887,6 +905,7 @@ func (s *store) finishProtection(ctx context.Context, items []record, r record) 
 		return nil
 	}
 	r.Protection, r.ProtectionNext = r.ProtectionNext, ""
+	r.Version = r.version()
 	r.Account.Revision++
 	r.Account.UpdatedAt = time.Now().UTC()
 	r.Actor, r.Reason = operation.Actor, operation.Reason

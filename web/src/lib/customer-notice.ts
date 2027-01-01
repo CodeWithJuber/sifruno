@@ -92,7 +92,7 @@ export const whatFailed: Record<Operation, string> = {
 };
 
 // message is what happened; why and next are shown under it; technical goes
-// under "Technical details". stale: another admin saved it since.
+// under "Technical details". stale: someone saved it since.
 export class CustomerNoticeError extends Error {
   readonly status: number;
   readonly why: string;
@@ -112,14 +112,15 @@ function serverText(v: unknown, limit: number): string {
 }
 
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string } {
-  const again = operation === "read" ? "try again" : "save again";
+  const again = operation === "save" ? "save again" : "try again";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: operation === "save" ? "Sign in again, then save again. What you wrote is still in the form until you leave the page." : "Sign in again." };
     case 403: return { why: detail || "Only an admin of this server can write to its customers.", next: "Reload the page, sign in as an admin if asked, and try again." };
-    case 409: return { why: "Another admin changed it after this page loaded it.", next: "Load what is saved now, then make your change again." };
-    case 413: case 422: return { why: detail || "The server did not accept it.", next: "Put right what the message says, then save again." };
+    case 409: return { why: "Someone changed it after this page loaded it.", next: "Load what is saved now, then make your change again." };
+    case 413: case 422: return { why: detail || "The server did not accept it.", next: `Put right what the message says, then ${again}.` };
     case 429: return { why: "Too many requests in a short time.", next: `Wait a minute, then ${again}.` };
-    case 503: return { why: detail || "The panel cannot keep the notice right now.", next: "Try again in a minute. If it keeps failing, check the Sifruno service log." };
+    // A damaged file: the server's own sentence says what to do about it.
+    case 503: return /out of the way/.test(detail) ? { why: detail, next: "" } : { why: detail || "The panel cannot keep the notice right now.", next: "Try again in a minute. If it keeps failing, check the Sifruno service log." };
     default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
   }
 }

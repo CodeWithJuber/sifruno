@@ -90,12 +90,17 @@ test("nothing is sent for an empty text or without a session", async () => {
   }
 });
 
-test("a failure says what happened, why and what next; another admin's save can be loaded", async () => {
+test("a failure says what happened, why and what next; someone else's save can be loaded", async () => {
   const stale = (await withFetch([[409, { detail: "x" }]], () => cn.saveCustomerNotice("a", "", 1, "csrf"))).value.error;
-  assert.deepEqual([stale.message, stale.why, stale.next, stale.stale], ["The notice was not saved.", "Another admin changed it after this page loaded it.", "Load what is saved now, then make your change again.", true]);
+  assert.deepEqual([stale.message, stale.why, stale.next, stale.stale], ["The notice was not saved.", "Someone changed it after this page loaded it.", "Load what is saved now, then make your change again.", true]);
   const damaged = (await withFetch([[503, { detail: "The file is damaged.", errors: [{ message: "/state/customer-notice/notice.json: x" }] }]], () => cn.getCustomerNotice())).value.error;
   assert.deepEqual([damaged.message, damaged.why, damaged.stale], ["The notice could not be loaded.", "The file is damaged.", false]);
   assert.match(damaged.technical, /HTTP 503; \/state\/customer-notice/);
+  // The server's own sentence says what to do about a damaged file, so no second step is added.
+  const moved = (await withFetch([[503, { detail: "It is damaged. Move the file named under Technical details out of the way, then write the notice again." }]], () => cn.getCustomerNotice())).value.error;
+  assert.deepEqual([moved.why, moved.next], ["It is damaged. Move the file named under Technical details out of the way, then write the notice again.", ""]);
+  const refused = (await withFetch([[429, {}]], () => cn.removeCustomerNotice(1, "csrf"))).value.error;
+  assert.equal(refused.next, "Wait a minute, then try again.");
   const lost = (await withFetch([new TypeError("network")], () => cn.removeCustomerNotice(1, "csrf"))).value.error;
   assert.equal(lost.message, "The panel could not confirm the change.");
   assert.equal(lost.next, "Reload the page to see what customers see now.");

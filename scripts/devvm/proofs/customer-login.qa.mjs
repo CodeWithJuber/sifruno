@@ -311,6 +311,8 @@ try {
     await overview();
     check("after its end the customer no longer sees it, and the admin still does", (await readBy(cust)).text === "" && (await cust.getByTestId("customer-notice").count()) === 0 && (await readBy(admin)).text === text);
     await admin.goto(origin + "/settings#customer-notice");
+    // The page was there already, so only a reload reads the new end.
+    await admin.reload();
     await shows(admin, "customer-notice-state");
     check("Settings says it has ended", (await admin.getByTestId("customer-notice-state").innerText()).startsWith("It ended on "));
     await admin.getByTestId("customer-notice-remove").click();

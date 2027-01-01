@@ -114,6 +114,8 @@ test("another PHP version: one refusal leaves the rest to be tried, a lost answe
   assert.equal(lost.unsure, true);
   assert.match(lost.halt, /could not tell whether the last change was made/);
   assert.equal(many.phpFailure(error(503, undefined, "The account service did not answer, so the panel cannot tell whether the change was made.")).unsure, true);
+  // The server's words when a website's disk quota is not known (websites.go, websiteNoQuota): refused, not unknown, and the helper says the same of each.
+  assert.deepEqual(many.phpFailure(error(503, undefined, "The Panel helper did not report this site's disk quota, so the panel cannot change PHP and keep the quota. Nothing changed. Update and restart the Panel helper, then try again.")), { unsure: false, halt: "the server cannot change websites right now, and each would get the same answer" });
   const checked = many.phpFailure(error(503, undefined, "The server refuses every other change until someone has checked it. Nothing changed."));
   assert.deepEqual([checked.unsure, /until someone has checked it/.test(checked.halt)], [false, true]);
 

@@ -61,7 +61,7 @@ export function CustomerNoticeSettings() {
   const [checked, setChecked] = useState(false);
   const [open, setOpen] = useState(false);
   // The notice the form was opened on, or that was loaded into it after
-  // another admin's save: a save names its revision, not the newest one read.
+  // someone else's save: a save names its revision, not the newest one read.
   const [from, setFrom] = useState<Notice>();
   const [stale, setStale] = useState(false);
   const loadSaved = useRef(false);
@@ -69,6 +69,15 @@ export function CustomerNoticeSettings() {
   const change = useChange<"save" | "remove">();
   const focus = useRowForm(open);
   const fill = (notice: Notice) => { setFrom(notice); setWords(notice.text); setStay(firstStay(notice)); setChecked(false); setStale(false); };
+  // The button that was pressed goes away with the notice, and so would the
+  // keyboard's place: it goes on to the one that stays.
+  const pressedGone = useRef(false);
+  useEffect(() => {
+    if (change.busy || !pressedGone.current) return;
+    pressedGone.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.id === "panel-main") (open ? field : focus.button).current?.focus();
+  });
   useEffect(() => {
     if (!data || !loadSaved.current) return;
     loadSaved.current = false;
@@ -94,9 +103,10 @@ export function CustomerNoticeSettings() {
   };
   const takeDown = () => data && void change.run("remove", whatFailed.remove, () => removeCustomerNotice(data.revision, csrf).catch(noteStale), (saved) => {
     replace(saved);
+    pressedGone.current = true;
     return "Taken down. Customers no longer see it.";
   });
-  const reload = () => { loadSaved.current = open; change.reset(); setStale(false); retry(); };
+  const reload = () => { loadSaved.current = open; pressedGone.current = true; change.reset(); setStale(false); retry(); };
 
   const failure = change.failed("save") ?? change.failed("remove");
   return <section id="customer-notice" aria-labelledby="customer-notice-heading" className="flex scroll-mt-20 flex-col gap-3" data-testid="customer-notice-settings">
@@ -113,7 +123,7 @@ export function CustomerNoticeSettings() {
           <FieldGroup className="gap-4">
             <Field data-invalid={shownWrong ? true : undefined}>
               <FieldLabel htmlFor={`${ids}-text`}>Notice</FieldLabel>
-              <Textarea ref={field} id={`${ids}-text`} dir="auto" rows={5} className="max-h-[40dvh] min-h-28" value={words} readOnly={Boolean(change.busy)} onChange={(event) => setWords(event.target.value)}
+              <Textarea ref={field} id={`${ids}-text`} dir="auto" rows={5} className="max-h-[40dvh] min-h-28" value={words} readOnly={Boolean(change.busy)} onChange={(event) => { loadSaved.current = false; setWords(event.target.value); }}
                 aria-invalid={shownWrong ? true : undefined} aria-describedby={`${ids}-hint ${ids}-count${shownWrong ? ` ${ids}-error` : ""}`} data-testid="customer-notice-field" />
               <FieldDescription id={`${ids}-hint`}>They read it on their Home and on each website's Overview.</FieldDescription>
               <div id={`${ids}-count`} className="text-xs text-muted-foreground tabular-nums">{noteCount(words)}</div>

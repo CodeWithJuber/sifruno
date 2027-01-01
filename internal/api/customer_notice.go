@@ -113,6 +113,10 @@ func registerCustomerNotice(a huma.API, o Options) {
 				if until, err = time.Parse(time.RFC3339, in.Body.Until); err != nil {
 					return nil, huma.Error422UnprocessableEntity(customerNoticeUntil, &huma.ErrorDetail{Location: "body.until", Message: "until is not RFC 3339"})
 				}
+				// The store reads the zero time as "no end".
+				if until.IsZero() {
+					return nil, huma.Error422UnprocessableEntity(customerNoticeUntil, &huma.ErrorDetail{Location: "body.until", Message: "until is the zero time"})
+				}
 			}
 			now := time.Now()
 			saved, err := o.CustomerNotice.Save(*in.Body.Text, until, p.Admin, *in.Body.ExpectedRevision, now)

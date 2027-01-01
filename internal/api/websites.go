@@ -243,7 +243,7 @@ const (
 	websiteRecovery    = "The hosting account has an unfinished change, and the server refuses every other change until someone has checked it. Nothing changed."
 	websiteNoAnswer    = "The server did not answer, so the panel cannot tell whether the change was made. Reload the page to see the website as it is now."
 	websiteRefused     = "The server refused the request as invalid, so nothing changed."
-	websiteNoQuota     = "The Panel helper did not report this site's disk quota, so the panel cannot change PHP and keep the quota. Update and restart the Panel helper, then try again."
+	websiteNoQuota     = "The Panel helper did not report this site's disk quota, so the panel cannot change PHP and keep the quota. Nothing changed. Update and restart the Panel helper, then try again."
 	websiteNotActive   = "Only a live website can change its PHP version. Resume the website first."
 	websitePartly      = "This website's hosting account is already deleted, so nothing else can change. Whoever runs this server can delete the website again to remove what is left."
 	partlyDeleted      = "partly_deleted"

@@ -185,7 +185,10 @@ try {
   check("the list shows the plan on each row", (await by("website-plan").allInnerTexts()).every((text) => text === "Large"), (await by("website-plan").allInnerTexts()).join());
 
   step("6. Two of the three get another PHP version");
-  const versions = (await call("GET", "/api/v1/websites/php-versions")).value.installed ?? [], other = versions.find((version) => version !== "8.3");
+  let versions = (await call("GET", "/api/v1/websites/php-versions")).value.installed ?? [];
+  // The installer puts in 8.3 only.
+  if (versions.join() === "8.3") versions = (await call("POST", "/api/v1/websites/php-versions", { version: "8.4" })).value.installed ?? versions;
+  const other = versions.find((version) => version !== "8.3");
   check("the server has a PHP version beside 8.3 to change to", Boolean(other), versions.join());
   if (other) {
     const runs = async () => { const all = await listed(); return domains.map((name) => guest("php", name, all.find((site) => site.domain === name).username)); };
@@ -210,7 +213,7 @@ try {
     check("their plan and disk limit are as they were", (await listed()).every((site) => site.plan?.name === "Large" && site.plan?.standing === "same"), JSON.stringify((await listed()).map((site) => site.plan)));
     await by("websites-sort").selectOption("php");
     await page.waitForURL(/sort=php/);
-    const order = await by("website-row").evaluateAll((rows) => rows.map((one) => one.dataset.domain)), last = Number(other.split(".")[1]) < 3 ? order[2] : order[0];
+    const order = await by("website-row").evaluateAll((rows) => rows.map((one) => one.dataset.domain)), last = Number(other) < 8.3 ? order[2] : order[0];
     check("the order Oldest PHP version puts 8.3 where it belongs", last === domains[2], order.join());
     await shoot("by-php");
   }

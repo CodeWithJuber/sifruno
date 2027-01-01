@@ -186,6 +186,7 @@ func TestCustomerNoticeSaveRefusals(t *testing.T) {
 		{"an end that has passed", customerNoticeSave("Closed.", at(-time.Hour), 1), 422, "has passed already", "body.until"},
 		{"an end in two years", customerNoticeSave("Closed.", at(2*365*24*time.Hour), 1), 422, "more than a year from now", "body.until"},
 		{"an end that is no time", customerNoticeSave("Closed.", "Friday", 1), 422, "was not a date and time", "body.until"},
+		{"an end at the zero time", customerNoticeSave("Closed.", "0001-01-01T00:00:00Z", 1), 422, "was not a date and time", "body.until"},
 		{"an older revision", customerNoticeSave("From an old tab", "", 0), 409, "Another admin changed the notice", ""},
 		{"no revision", `{"text":"a","until":""}`, 422, "did not say what the notice is", ""},
 		{"no text", `{"until":"","expected_revision":1}`, 422, "did not say what the notice is", ""},

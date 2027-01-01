@@ -27,6 +27,7 @@ const lookPath = "/api/v1/look"
 const (
 	lookWait       = 3500 * time.Millisecond
 	lookUpdateWait = time.Second
+	lookUpdateKept = 24 * time.Hour
 )
 
 // The thresholds are Home's (web/src/shell/home-model.ts and lib): a
@@ -98,8 +99,17 @@ func lookOf(ctx context.Context, o Options) servers.Look {
 // lookUpdate asks the release feed, which may ask GitHub. It goes on by
 // itself after the wait, so that the Updates page never finds a request that
 // this one cut off.
+//
+// For an AI assistant it asks nobody: a model decides when to ask, and how
+// often. What the panel learned within a day is its answer.
 func lookUpdate(ctx context.Context, o Options) string {
 	if o.Releases == nil {
+		return servers.UpdateUnknown
+	}
+	if mcpAsked(ctx) {
+		if latest, ok := o.Releases.Known(); ok && time.Since(latest.CheckedAt) < lookUpdateKept {
+			return lookUpdateWord(latest)
+		}
 		return servers.UpdateUnknown
 	}
 	answer := make(chan updates.Latest, 1)
@@ -107,13 +117,18 @@ func lookUpdate(ctx context.Context, o Options) string {
 	go func() { answer <- o.Releases.Latest(detached, false) }()
 	select {
 	case latest := <-answer:
-		switch {
-		case latest.State == updates.Found && latest.Installable && newer(latest.Tag, version.Current()):
-			return servers.UpdateAvailable
-		case latest.State == updates.Found || latest.State == updates.None:
-			return servers.UpdateNone
-		}
+		return lookUpdateWord(latest)
 	case <-time.After(lookUpdateWait):
+	}
+	return servers.UpdateUnknown
+}
+
+func lookUpdateWord(latest updates.Latest) string {
+	switch {
+	case latest.State == updates.Found && latest.Installable && newer(latest.Tag, version.Current()):
+		return servers.UpdateAvailable
+	case latest.State == updates.Found || latest.State == updates.None:
+		return servers.UpdateNone
 	}
 	return servers.UpdateUnknown
 }

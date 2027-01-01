@@ -34,10 +34,15 @@
   branch, and goes when the branch is deleted or after 14 days without a commit.
   A pull request from a fork never gets one. A preview has its own Linux user
   and cannot read the website's files; it has no database. Before going back to
-  an older release, turn previews off.
+  an older release, turn previews off: `sifruno-rollback` refuses a release
+  whose Panel helper could not read this server's records, and changes nothing.
 
 ### Fixed
 
+- **A Git host cannot fill the memory of a website.** For **Deploy from Git**,
+  the panel reads a repository's list of branches with a limit of 40 MB, which
+  did not work: a Git host that went on answering could take all the memory the
+  website's plan allows, for up to a minute.
 - **The firewall turns on on a fresh AlmaLinux 9.9.** `install.sh
   --protect-signins`, and **Turn on** under **Security**, **Firewall**, stopped
   with "did not list its zones" where firewalld had never run: its list there

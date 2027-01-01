@@ -455,8 +455,13 @@ func (n *linuxSystem) Plan(ctx context.Context, name string, last int) (int, int
 // user's and group's, and the owners of the trash's entries. ErrConflict: a
 // user, group or home already has the name.
 func (n *linuxSystem) usedIDs(ctx context.Context, name string) (map[int]bool, error) {
-	if ctx == nil || ctx.Err() != nil || !validUsername(name) {
+	if ctx == nil || !validUsername(name) {
 		return nil, ErrInvalid
+	}
+	// A busy host can use up the request's time before this: nothing is wrong
+	// with what was asked.
+	if ctx.Err() != nil {
+		return nil, ErrUnavailable
 	}
 	if supportedNSS() != nil || supportedUseraddDefaults() != nil {
 		return nil, ErrUnavailable

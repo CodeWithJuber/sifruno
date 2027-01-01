@@ -652,6 +652,41 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/wordpress-login"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/wordpress-login")
+			if !idPattern.MatchString(id) {
+				writeError(w, ErrInvalid)
+				return
+			}
+			var in struct {
+				Input WordPressLoginInput `json:"input"`
+				Actor string              `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"expected_revision", "secret_sha256", "user_id"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			// One WP-CLI run, then one small file.
+			if e := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(wordPressLoginTimeout + fileTimeout + time.Minute)); e != nil && !errors.Is(e, http.ErrNotSupported) {
+				writeError(w, ErrUnavailable)
+				return
+			}
+			result, err := s.wordPressLogin(ctx, id, in.Input, in.Actor)
+			var failed *WordPressLoginError
+			if errors.As(err, &failed) {
+				w.WriteHeader(422)
+				json.NewEncoder(w).Encode(struct {
+					Error  string `json:"error"`
+					Reason string `json:"reason"`
+					Detail string `json:"detail"`
+				}{"wordpress_login_failed", failed.Reason, failed.Detail})
+				return
+			}
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(result)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/placeholder"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/placeholder")
 			if !idPattern.MatchString(id) {

@@ -1565,6 +1565,47 @@ the broker does not.
   tenant's rights. The `.htaccess` rules are read again afterwards, as after
   the install, because plugins ship their own.
 
+## WordPress sign-in
+
+`WordPressLogin` (`POST /v1/accounts/{id}/wordpress-login`, input
+`expected_revision`, `secret_sha256` and `user_id`, which may be left out)
+makes one sign-in to a live site's wp-admin. The panel makes a random secret
+and gives it to the browser; the broker only ever gets its SHA-256. No
+WordPress password is read, made or changed, and no plugin is installed.
+
+- It counts as a file operation of the account, so it is refused (409) for a
+  suspended website and while an install, an update or a restore runs. The
+  account's record does not change. A website whose domain an app in a
+  container answers is refused before any of its code runs.
+- One WP-CLI run, a script fixed in code (`wordPressLoginScript`), asks
+  WordPress for its own address and its administrators, as the account's user,
+  with `--skip-plugins --skip-themes`, 45 seconds and 64 KiB of output. What it
+  prints is the site's claim: the address must be http or https on the site's
+  own domain or an alias, with no port, path or user, or nothing is made; a
+  name that cannot be shown is left out.
+- With several administrators and no `user_id` the answer is the list (at most
+  100, `more` when there are others) and nothing is made.
+- Else the file helper writes `public_html/sifruno-login-<32 hex>.php` as a new
+  file: never through a link, never over something that is there. It is
+  `wordpress_login.php` with one line of JSON after `__halt_compiler()`: the
+  hash, the end (one minute) and the user's ID. The answer is its address.
+- The page takes the secret from the part of the link after `#`, which a
+  browser sends to no server, and posts it to itself. The first POST, right or
+  wrong, empties the file under a lock before anything is checked, so a link
+  works once. It then loads WordPress without plugins and theme
+  (`WP_INSTALLING`), checks that the user is an administrator, and lets
+  WordPress set its own cookies. What the site's code prints is never sent. A
+  used, ended or wrong link gets a plain page that says to press the button
+  again.
+- `hostbroker-wordpress-login-v1` in the state file holds a record of each file
+  before it is written. A sweep at the broker's start and every minute removes
+  the file three minutes after it was made, used or not, also from a suspended
+  website; until then it is what answers a second use. A link that the site's
+  user put at its name is not followed. At most 20 are kept for a website.
+- A failure answers 422 `wordpress_login_failed` with a `reason`
+  (`wordPressLoginReasons`) and a `detail`; no WordPress answers 409
+  `not_wordpress`.
+
 ## Apps
 
 `InstallApp` (`POST /v1/accounts/{id}/app`) installs Joomla or Nextcloud into

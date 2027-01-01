@@ -788,6 +788,7 @@ func registerWebsiteEmail(mux *routeMux, a huma.API, o Options) {
 		}
 		return WebsiteEmailDNS{State: "hosted", Serial: z.Serial}, z.RecordSets
 	}
+	registerWebsiteMailHealth(a, o, emailSite, zone)
 	// keep is what the host keeps of the zone from a customer.
 	keep := func(account hostaccounts.Account) hostaccounts.DNSKeep {
 		return hostaccounts.DNSKeep{Aliases: siteAliases(account), Server: slices.Concat(dnsPanelHosts(ownHosts(o), account.Domain), dnsZoneNameservers(o.DNSNameservers, account.Domain))}

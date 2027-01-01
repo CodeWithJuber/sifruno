@@ -57,6 +57,7 @@ var planTools = map[string]string{
 	"POST /api/v1/websites/sites/{account_id}/email/forwarders/delete":  plans.ToolEmail,
 	"POST /api/v1/websites/sites/{account_id}/email/catch-all":          plans.ToolEmail,
 	"POST /api/v1/websites/sites/{account_id}/email/dns":                plans.ToolEmail,
+	"GET /api/v1/websites/sites/{account_id}/email/health":              plans.ToolEmail,
 
 	"GET /api/v1/websites/sites/{account_id}/databases":                        plans.ToolDatabases,
 	"POST /api/v1/websites/sites/{account_id}/databases":                       plans.ToolDatabases,

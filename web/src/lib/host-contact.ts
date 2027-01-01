@@ -115,7 +115,10 @@ function pageText(href: string): string {
 
 export function contactView(c: Pick<HostContact, ContactField> | undefined): ContactView {
   if (!c) return {};
-  const ok = (field: ContactField) => typeof c[field] === "string" && c[field] !== "" && fieldProblem(field, c[field]) === "";
+  // A brand's support page (brand.ts) may be http://, which the form for these
+  // details does not take.
+  const checked = (field: ContactField) => field === "url" ? c.url.replace(/^http:\/\//, "https://") : c[field];
+  const ok = (field: ContactField) => typeof c[field] === "string" && c[field] !== "" && fieldProblem(field, checked(field)) === "";
   return {
     ...(ok("name") ? { name: c.name } : {}),
     ...(ok("email") ? { email: { text: c.email, href: mailto(c.email) } } : {}),

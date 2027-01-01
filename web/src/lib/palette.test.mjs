@@ -216,6 +216,15 @@ test("every website tool opens a tab the website's page has, at a part that exis
   assert.deepEqual(palette.adminToolCommands([shop], "shop docker"), []);
 });
 
+test("Arabic is found without its hamza and vowel signs, and with them", () => {
+  assert.equal(palette.paletteMatch("إنشاء موقع", "انشاء"), true);
+  assert.equal(palette.paletteMatch("انشاء موقع", "إنشاء موقع"), true);
+  assert.equal(palette.paletteMatch("استعادة نسخة", "استعاده نسخه"), true);
+  assert.equal(palette.paletteMatch("الموزّعون", "الموزعون"), true);
+  assert.equal(palette.paletteMatch("قواعد البيانات", "بريد"), false);
+  assert.equal(palette.labelNames("إضافة مدير", "اضافة"), true);
+});
+
 test("labelNames: what is typed names a label's words, their singular, or their start", () => {
   assert.equal(palette.labelNames("bakery.example.com › Databases", "data"), true);
   assert.equal(palette.labelNames("bakery.example.com › Databases", "database"), true);

@@ -359,7 +359,7 @@ func registerPlans(a huma.API, o Options) {
 	})
 	huma.Register(a, huma.Operation{OperationID: "set-website-plan", Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/plan", MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Put a website on a plan",
-		Description: "Gives the website the plan's disk limit and then its plan name and other limits, each the broker's typed operation. A smaller disk limit is refused, and nothing changes, when the website uses nine tenths of it or more: the server keeps the last tenth as a warning margin. An empty plan takes the plan off and leaves the limits."},
+		Description: "Gives the website the plan's disk limit and then its plan name and other limits, each the broker's typed operation. A smaller disk limit is refused, and nothing changes, when the website already uses that much. An empty plan takes the plan off and leaves the limits."},
 		func(ctx context.Context, in *websitePlanInput) (*websiteOutput, error) {
 			using.RLock()
 			defer using.RUnlock()
@@ -539,9 +539,9 @@ func setPlanDisk(ctx context.Context, o Options, account hostaccounts.Account, p
 		if err != nil {
 			return none, huma.Error503ServiceUnavailable("The Panel helper did not say how much disk the website uses, so its disk limit was not lowered. Nothing changed. Try again.", technical(err))
 		}
-		// Above the soft limit the website could write for a limited time only.
-		if used, room := (usage.DiskUsedKiB+1023)/1024, hostaccounts.SoftQuotaMiB(want); used >= int64(room) {
-			return none, huma.Error409Conflict(fmt.Sprintf("The website uses %s of disk, and the plan %s has room for less than %s: its disk limit is %s, and the server keeps the last tenth of it as a warning margin. Nothing changed. Free some space on the website, or choose a plan with more disk.", plans.SizeText(used), plan.Name, plans.SizeText(room), plans.SizeText(want)))
+		// At its limit the website could save nothing.
+		if used := (usage.DiskUsedKiB + 1023) / 1024; used >= int64(want) {
+			return none, huma.Error409Conflict(fmt.Sprintf("The website uses %s of disk, and the disk limit of the plan %s is %s. A website at its limit cannot save anything, so nothing changed. Free some space on the website, or choose a plan with more disk.", plans.SizeText(used), plan.Name, plans.SizeText(want)))
 		}
 	}
 	res, err := web.SetWeb(ctx, account.ID, hostaccounts.WebInput{PHPVersion: account.Web.PHPVersion, QuotaMiB: want, ExpectedRevision: account.Revision, Reason: websitePlanReason}, siteActor(ctx))

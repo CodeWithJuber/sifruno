@@ -270,6 +270,9 @@ type nativeSystem interface {
 	// RemoveSiteRealms removes the site's directory in olsweb.RealmRoot and
 	// everything in it, without following a link. None there is no error.
 	RemoveSiteRealms(ctx context.Context, site string) error
+	// RemoveSoftQuotas takes the soft disk limit that releases up to 0.9.5
+	// set off each of these users. It does not touch the disk limit.
+	RemoveSoftQuotas(ctx context.Context, uids []int) error
 	// SyncLimits makes the drop-ins match want, one per account UID, removes
 	// the broker's drop-in of every other account-range UID, and reloads
 	// systemd once if anything changed.

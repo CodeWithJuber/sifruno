@@ -39,10 +39,13 @@ type fakeNative struct {
 	webGranted   []string
 	realmGrants  []string
 	grantRefused string
-	users        map[string]record
-	calls        int
-	failure      string
-	changed      bool
+	// softQuotasRemoved lists the users of each RemoveSoftQuotas call.
+	softQuotasRemoved [][]int
+	softQuotaErr      error
+	users             map[string]record
+	calls             int
+	failure           string
+	changed           bool
 	// refuseState names a state SetState fails to set, changing nothing.
 	refuseState string
 	// stateTimeLeft is how long the context of the last SetState had left.

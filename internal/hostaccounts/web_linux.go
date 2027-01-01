@@ -446,11 +446,32 @@ func (n *linuxSystem) GrantWebAccess(_ context.Context, r record) error {
 	return nil
 }
 
-// setQuota sets the hard limit and a soft limit 10% lower; 0 removes both.
+// setQuota sets the disk limit; 0 removes it. There is no soft limit under
+// it: once a user is above one for the filesystem's grace time, which is
+// seven days unless someone changed it, XFS refuses every write, as if the
+// limit itself were reached.
 func (n *linuxSystem) setQuota(ctx context.Context, uid, hardMiB int) error {
-	limit := fmt.Sprintf("limit -u bsoft=%dm bhard=%dm %d", SoftQuotaMiB(hardMiB), hardMiB, uid)
+	limit := fmt.Sprintf("limit -u bsoft=0 bhard=%dm %d", hardMiB, uid)
 	_, e := n.command(ctx, xfsQuota, "-x", "-c", limit, n.opts.HomesDir)
 	return e
+}
+
+// softQuotaBatch is how many users one xfs_quota removes the soft limit of.
+const softQuotaBatch = 200
+
+// RemoveSoftQuotas takes the soft limit off each user and leaves the disk
+// limit as it is: xfs_quota changes only the limits a command names.
+func (n *linuxSystem) RemoveSoftQuotas(ctx context.Context, uids []int) error {
+	for batch := range slices.Chunk(uids, softQuotaBatch) {
+		args := []string{"-x"}
+		for _, uid := range batch {
+			args = append(args, "-c", fmt.Sprintf("limit -u bsoft=0 %d", uid))
+		}
+		if _, e := n.command(ctx, xfsQuota, append(args, n.opts.HomesDir)...); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 func (n *linuxSystem) quotaEnforced(ctx context.Context) bool {

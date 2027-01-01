@@ -131,6 +131,13 @@ from a Plesk backup file. Nothing to do before you update.
 
 ### Fixed
 
+- **A website above 90% of its disk limit keeps working.** Sifruno set a warning
+  limit a tenth under every website's disk limit. Linux refuses every write of a
+  website that stays above such a warning limit for seven days: uploads, orders
+  and log-ins stopped while the panel showed space left. Now there is only the
+  disk limit itself. Every website gets this when the server is updated, and one
+  that was stuck writes again at once. A smaller plan is refused only when the
+  website already uses all the disk space it gives.
 - **A website whose disk is full is now called full**, on its page, on Home and in
   the alerts. Its use stops just short of the limit, because the server refuses
   the write that would pass it, so the panel said "100%" but never "full".

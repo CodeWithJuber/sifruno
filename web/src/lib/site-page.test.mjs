@@ -56,14 +56,14 @@ const job = (kind, status, finished, change = {}) => ({ kind, status, started_at
 const line = (lines, id) => lines.find((l) => l.id === id);
 const ok = { failed: false };
 
-test("Simple view shows the seven everyday pages; Advanced adds Cron jobs and Logs before Settings", () => {
-  assert.deepEqual(page.tabsFor("simple", "active").map((t) => t.id), ["overview", "files", "databases", "domains", "email", "backups", "settings"]);
-  assert.deepEqual(page.tabsFor("advanced", "active").map((t) => t.id), ["overview", "files", "databases", "domains", "email", "backups", "cron", "logs", "settings"]);
+test("Simple view shows the eight everyday pages; Advanced adds Cron jobs and Logs before Settings", () => {
+  assert.deepEqual(page.tabsFor("simple", "active").map((t) => t.id), ["overview", "files", "databases", "domains", "protection", "email", "backups", "settings"]);
+  assert.deepEqual(page.tabsFor("advanced", "active").map((t) => t.id), ["overview", "files", "databases", "domains", "protection", "email", "backups", "cron", "logs", "settings"]);
 });
 
 test("an Advanced tab opened by its address in Simple view stays while it is current", () => {
-  assert.deepEqual(page.tabsFor("simple", "active", "logs").map((t) => t.id), ["overview", "files", "databases", "domains", "email", "backups", "logs", "settings"]);
-  assert.deepEqual(page.tabsFor("simple", "active", "cron").map((t) => t.id), ["overview", "files", "databases", "domains", "email", "backups", "cron", "settings"]);
+  assert.deepEqual(page.tabsFor("simple", "active", "logs").map((t) => t.id), ["overview", "files", "databases", "domains", "protection", "email", "backups", "logs", "settings"]);
+  assert.deepEqual(page.tabsFor("simple", "active", "cron").map((t) => t.id), ["overview", "files", "databases", "domains", "protection", "email", "backups", "cron", "settings"]);
 });
 
 test("a partly deleted site has only Overview and Settings", () => {

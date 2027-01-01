@@ -176,7 +176,7 @@ test("the header shows state, certificate and backup, or only the state of a par
 
 test("every section is a tab, and a customer's login has a Settings page to read its PHP settings", () => {
   const ids = (tabs) => tabs.map((tab) => tab.id);
-  const all = ["overview", "files", "databases", "domains", "email", "backups", "cron", "logs", "settings"];
+  const all = ["overview", "files", "databases", "domains", "protection", "email", "backups", "cron", "logs", "settings"];
   assert.deepEqual(ids(view.websiteSections("active", true)), all);
   // An admin in its own view has Terminal too, on a website that still runs.
   assert.deepEqual(ids(view.websiteSections("active", true, undefined, true, true)), [...all.slice(0, -1), "terminal", "settings"]);
@@ -204,7 +204,7 @@ test("a plan takes its pages from the menu; Files stays while it has Git", () =>
   assert.deepEqual(menu("git"), whole);
   assert.deepEqual(menu("files", "git"), whole.filter((id) => id !== "files"));
   // Domains and SSL keeps the certificate and where the domain points.
-  assert.deepEqual(menu("domains", "dns"), whole);
+  assert.deepEqual(menu("domains", "dns"), whole.filter((id) => id !== "protection"));
   // The page being shown has no way around the plan.
   assert.ok(!ids(view.websiteSections("active", false, "cron", true, false, ["cron"])).includes("cron"));
 });

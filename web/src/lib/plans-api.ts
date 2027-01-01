@@ -50,7 +50,7 @@ export const planTools: readonly { id: string; label: string; detail?: string }[
   { id: "files", label: "Files and SFTP", detail: "The file manager and the SFTP keys." },
   { id: "git", label: "Deploy from Git" },
   { id: "backups", label: "Backups", detail: "Restoring and downloading them. Backups are made either way." },
-  { id: "domains", label: "More domains and redirects", detail: "Adding and removing them." },
+  { id: "domains", label: "More domains, redirects and protection", detail: "Adding and removing them. Protection is folders with a password, and blocked addresses." },
   { id: "dns", label: "DNS records" },
   { id: "email", label: "Email" },
   { id: "databases", label: "Databases", detail: "An open phpMyAdmin stays open for up to an hour." },

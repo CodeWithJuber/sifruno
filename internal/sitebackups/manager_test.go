@@ -228,6 +228,22 @@ func TestNightlyBackupsPruneAndDrillRotation(t *testing.T) {
 	}
 }
 
+// A preview of a pull request is an account like any other, and the nights
+// leave it out.
+func TestTheNightLeavesPreviewsOut(t *testing.T) {
+	b := &fakeBroker{configured: true, accounts: []hostaccounts.Account{site("b", "beta", true), site("a", "alpha", true)}, drill: hostaccounts.DrillResult{Passed: true, Files: 9, Subset: "1/8"}}
+	m, now := testManager(t, b)
+	m.LeaveOut(func(id string) bool { return id == strings.Repeat("a", 32) })
+	*now = now.Add(31 * time.Minute)
+	m.RunDue(context.Background(), *now)
+	if want := []string{"backup b [beta_shop,beta_wp] scheduler", "prune", "drill b"}; !slices.Equal(b.calls, want) {
+		t.Fatalf("the night: %q, want %q", b.calls, want)
+	}
+	if m.st.LastNightlyRun == "" {
+		t.Fatal("the night never ends")
+	}
+}
+
 // A panel stopped during the night goes on with the sites not yet done
 // when it is back; the weekly work waits until every site is done.
 func TestANightResumesAfterARestart(t *testing.T) {

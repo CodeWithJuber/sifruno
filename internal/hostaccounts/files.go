@@ -76,11 +76,15 @@ type FileCopy = sitefiles.CopyResult
 
 // GitSource is where a website's files come from and where they go;
 // GitStatus is a website's Git settings, its public key and its last deploy
-// (sitefiles.GitStatus).
+// (sitefiles.GitStatus). GitPulls are the pull requests of its repository's own
+// branches, and GitPack is one of those branches, packed.
 type (
 	GitSource = sitefiles.GitSource
 	GitStatus = sitefiles.GitStatus
 	GitRun    = sitefiles.GitRun
+	GitPull   = sitefiles.GitPull
+	GitPulls  = sitefiles.GitPulls
+	GitPack   = sitefiles.GitPack
 )
 
 // GitDeployInput answers with Replace the question a deploy stopped with

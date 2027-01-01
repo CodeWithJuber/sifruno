@@ -175,6 +175,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/php":             adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/disk":            adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/plan":            adminOnly,
+	"GET /api/v1/websites/dns-zones":                           adminOnly,     // every website's
 	"GET /api/v1/websites/plans":                               resellerMakes, // its own plans
 	"POST /api/v1/websites/plans":                              adminOnly,
 	"POST /api/v1/websites/plans/{id}":                         adminOnly,

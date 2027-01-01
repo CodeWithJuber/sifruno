@@ -51,6 +51,7 @@
   "GET /api/v1/websites/apps": "resellerMakes",
   "GET /api/v1/websites/backup-storage": "adminOnly",
   "GET /api/v1/websites/backup-storage/old-websites": "adminOnly",
+  "GET /api/v1/websites/dns-zones": "adminOnly",
   "GET /api/v1/websites/jobs": "resellerMakes",
   "GET /api/v1/websites/jobs/{id}": "resellerMakes",
   "GET /api/v1/websites/migrations/sources/{id}": "adminOnly",

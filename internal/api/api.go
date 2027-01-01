@@ -215,6 +215,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerPHPLimits(api, o)
 	registerWebsiteWordPressUpdates(api, o)
 	registerWebsiteDNS(api, o)
+	registerDNSZones(api, o)
 	registerWebsiteEmail(mux, api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)

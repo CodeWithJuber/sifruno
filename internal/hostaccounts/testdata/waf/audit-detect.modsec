@@ -403,4 +403,3 @@ ModSecurity: Warning. Matched "Operator `Ge' with parameter `5' against variable
 ModSecurity: Warning. Matched "Operator `Gt' with parameter `0' against variable `TX:DETECTION_INBOUND_ANOMALY_SCORE' (Value: `15' ) [file "/etc/sifruno/waf/sifruno-waf.conf"] [line "83"] [id "200030"] [rev ""] [msg "Sifruno request"] [data "POST 200 /wp-login.php"] [severity "0"] [ver ""] [maturity "0"] [accuracy "0"] [hostname "plain.test"] [uri "/wp-login.php"] [unique_id "179880998849.165835"] [ref ""]
 
 ---qdgOvXkj---Z--
-

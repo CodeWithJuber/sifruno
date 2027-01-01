@@ -10,27 +10,27 @@ Loading LiteSpeed/1.9.6 Open (lsquic 4.12.1, modgzip 1.1, cache 1.66, mod_securi
 [Module: mod_security mod_security 1.5] has been initialized successfully
 --- status by request and website (plain: WAF on; rulesoff: 941100 941110 941160 942100 off; off: WAF off; wordpress: exclusion plugin on)
 request                  plain     rulesoff  off       wordpress
-normal-get               200       200       200       200      
-normal-form-post         200       200       200       200      
-normal-json-post         200       200       200       200      
-sqli-query               403       200       200       403      
-sqli-query-union         403       403       200       403      
-sqli-form-post           403       200       200       403      
-sqli-json-post           403       200       200       403      
-sqli-multipart-post      403       200       200       403      
-xss-query                403       403       200       403      
-xss-json-post            403       403       200       403      
-path-traversal-arg       403       403       200       403      
-path-traversal-uri       400       400       400       400      
-lfi-in-header            403       403       200       403      
-php-in-header            403       403       200       403      
-shell-in-cookie          403       403       200       403      
-shell-in-referer         403       403       200       403      
-shell-in-referer-2       200       200       200       200      
-shell-in-user-agent      200       200       200       200      
-shellshock-user-agent    400       400       400       400      
-shell-form-post          403       403       200       403      
-wp-login-pwd-script      403       200       200       200      
+normal-get               200       200       200       200
+normal-form-post         200       200       200       200
+normal-json-post         200       200       200       200
+sqli-query               403       200       200       403
+sqli-query-union         403       403       200       403
+sqli-form-post           403       200       200       403
+sqli-json-post           403       200       200       403
+sqli-multipart-post      403       200       200       403
+xss-query                403       403       200       403
+xss-json-post            403       403       200       403
+path-traversal-arg       403       403       200       403
+path-traversal-uri       400       400       400       400
+lfi-in-header            403       403       200       403
+php-in-header            403       403       200       403
+shell-in-cookie          403       403       200       403
+shell-in-referer         403       403       200       403
+shell-in-referer-2       200       200       200       200
+shell-in-user-agent      200       200       200       200
+shellshock-user-agent    400       400       400       400
+shell-form-post          403       403       200       403
+wp-login-pwd-script      403       200       200       200
 --- OpenLiteSpeed's own 400s (not the module's)
       4 Status 400: CVE-2014-6271, CVE-2014-7169 signature detected in request header!
       4 Status 400: invalid decoded request URI!
@@ -82,27 +82,27 @@ Loading LiteSpeed/1.9.6 Open (lsquic 4.12.1, modgzip 1.1, cache 1.66, mod_securi
 [Module: mod_security mod_security 1.5] has been initialized successfully
 --- status by request and website (plain: WAF on; rulesoff: 941100 941110 941160 942100 off; off: WAF off; wordpress: exclusion plugin on)
 request                  plain     rulesoff  off       wordpress
-normal-get               200       200       200       200      
-normal-form-post         200       200       200       200      
-normal-json-post         200       200       200       200      
-sqli-query               200       200       200       200      
-sqli-query-union         200       200       200       200      
-sqli-form-post           200       200       200       200      
-sqli-json-post           200       200       200       200      
-sqli-multipart-post      200       200       200       200      
-xss-query                200       200       200       200      
-xss-json-post            200       200       200       200      
-path-traversal-arg       200       200       200       200      
-path-traversal-uri       400       400       400       400      
-lfi-in-header            200       200       200       200      
-php-in-header            200       200       200       200      
-shell-in-cookie          200       200       200       200      
-shell-in-referer         200       200       200       200      
-shell-in-referer-2       200       200       200       200      
-shell-in-user-agent      200       200       200       200      
-shellshock-user-agent    400       400       400       400      
-shell-form-post          200       200       200       200      
-wp-login-pwd-script      200       200       200       200      
+normal-get               200       200       200       200
+normal-form-post         200       200       200       200
+normal-json-post         200       200       200       200
+sqli-query               200       200       200       200
+sqli-query-union         200       200       200       200
+sqli-form-post           200       200       200       200
+sqli-json-post           200       200       200       200
+sqli-multipart-post      200       200       200       200
+xss-query                200       200       200       200
+xss-json-post            200       200       200       200
+path-traversal-arg       200       200       200       200
+path-traversal-uri       400       400       400       400
+lfi-in-header            200       200       200       200
+php-in-header            200       200       200       200
+shell-in-cookie          200       200       200       200
+shell-in-referer         200       200       200       200
+shell-in-referer-2       200       200       200       200
+shell-in-user-agent      200       200       200       200
+shellshock-user-agent    400       400       400       400
+shell-form-post          200       200       200       200
+wp-login-pwd-script      200       200       200       200
 --- OpenLiteSpeed's own 400s (not the module's)
       4 Status 400: CVE-2014-6271, CVE-2014-7169 signature detected in request header!
       4 Status 400: invalid decoded request URI!
@@ -200,7 +200,7 @@ limits.test     403  GET    refused      930100 930110 930110 930110 930120 9321
 limits.test     403  POST   refused      930100 930110 930110 930110 930120 932160 949110  /app/f
 limits.test     403  GET    refused      942100 949110  /app/?token=abc123&id=1%27%20OR%20%271%27%3D%271
 limits.test     400  POST   refused      200002  /app/save
-limits.test     -    -      no-details     
+limits.test     -    -      no-details
 limits.test     403  POST   refused      930100 930110 930120 932160 949110  /app/login
 [data ""]
 [data "Matched Data: ../ found within ARGS:q: ../../etc/passwd ---fakefake---a-- [01/jan/2027:00:00:00 0000] 1 10.9.9.9 1 other.test 80 "]

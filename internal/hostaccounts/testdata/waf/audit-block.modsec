@@ -403,4 +403,3 @@ ModSecurity: Access denied with code 403 (phase 2). Matched "Operator `Ge' with 
 ModSecurity: Warning. Matched "Operator `Gt' with parameter `0' against variable `TX:DETECTION_INBOUND_ANOMALY_SCORE' (Value: `15' ) [file "/etc/sifruno/waf/sifruno-waf.conf"] [line "83"] [id "200030"] [rev ""] [msg "Sifruno request"] [data "POST 403 /wp-login.php"] [severity "0"] [ver ""] [maturity "0"] [accuracy "0"] [hostname "plain.test"] [uri "/wp-login.php"] [unique_id "179880998485.164782"] [ref ""]
 
 ---EkUtPAhi---Z--
-

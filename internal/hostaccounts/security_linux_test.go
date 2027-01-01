@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeCommands answers the Linux side's commands as a server would, and
@@ -29,8 +31,17 @@ func (f *fakeCommands) run(cmd *exec.Cmd) ([]byte, int) {
 	return []byte(out), status
 }
 
+// lines answers as run does, a line at a time.
+func (f *fakeCommands) lines(cmd *exec.Cmd, each func(string)) int {
+	out, status := f.run(cmd)
+	for line := range strings.Lines(string(out)) {
+		each(strings.TrimSuffix(line, "\n"))
+	}
+	return status
+}
+
 func (f *fakeCommands) security() *linuxSecurity {
-	return &linuxSecurity{run: f.run, program: func(string) bool { return true }}
+	return &linuxSecurity{zone: time.UTC, run: f.run, lines: f.lines, program: func(string) bool { return true }}
 }
 
 func (f *fakeCommands) called(prefix string) []string {
@@ -218,5 +229,97 @@ func TestSSHPortsComeFromTheRunningSshdToo(t *testing.T) {
 	os.Remove(filepath.Join(proc, "net", "tcp"))
 	if got, err = sshdListening(proc); err == nil {
 		t.Fatalf("a missing table was read: %v", got)
+	}
+}
+
+// fail2ban's answer is read line by line: 20000 blocked addresses read
+// (the page keeps 500 of each jail and counts the rest), where a read held
+// whole stopped at 1 MiB.
+func TestAJailBlockingThousandsStillReads(t *testing.T) {
+	var many strings.Builder
+	for i := range 20000 {
+		fmt.Fprintf(&many, "10.%d.%d.%d \t2027-01-01 10:57:43 + 3600 = 2027-01-01 11:57:43\n", i/65536, i/256%256, i%256)
+	}
+	f := &fakeCommands{answer: func(line string) (string, int) {
+		switch line {
+		case "systemctl show --timestamp=unix --property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,MainPID -- firewalld.service fail2ban.service pdns.service stalwart.service":
+			unit := func(id, active, sub string) string {
+				return "Id=" + id + "\nLoadState=loaded\nActiveState=" + active + "\nSubState=" + sub + "\nUnitFileState=enabled\n"
+			}
+			return unit("firewalld.service", "inactive", "dead") + "\n" + unit("fail2ban.service", "active", "running") + "\n" +
+				unit("pdns.service", "inactive", "dead") + "\n" + unit("stalwart.service", "inactive", "dead"), 0
+		case "fail2ban-client status":
+			return "Status\n|- Number of jail:\t2\n`- Jail list:\tsifruno-panel, sifruno-sshd\n", 0
+		case "fail2ban-client get sifruno-sshd banip --with-time":
+			return many.String(), 0
+		case "fail2ban-client get sifruno-panel banip --with-time":
+			return "192.0.2.9 \t2027-01-01 10:57:43 + 3600 = 2027-01-01 11:57:43\n2001:db8::1 \t2027-01-01 10:57:43 + 3600 = 2027-01-01 11:57:43\n", 0
+		}
+		return "", 1
+	}}
+	l := f.security()
+	n := 0
+	if err := l.EachBlocked(context.Background(), func(BlockedAddress) { n++ }); err != nil || n != 20001 {
+		t.Fatalf("%d %v", n, err)
+	}
+	host, err := l.Read(context.Background())
+	shown := map[string]int{}
+	for _, a := range host.blocked {
+		shown[a.Jail]++
+	}
+	if err != nil || host.blockedTotal != 20001 || shown["sifruno-sshd"] != maxBlockedShown || shown["sifruno-panel"] != 1 {
+		t.Fatalf("%d %v %v", host.blockedTotal, shown, err)
+	}
+	// One line that does not read fails the read, not a guess.
+	many.WriteString("garbage\n")
+	if err := l.EachBlocked(context.Background(), func(BlockedAddress) {}); err == nil {
+		t.Fatal("a broken answer was read")
+	}
+}
+
+func TestSecurityLinesHasNoLimitOnLines(t *testing.T) {
+	// 300000 lines, about 2 MiB: more than securityRun keeps.
+	n := 0
+	if status := securityLines(exec.Command("/usr/bin/seq", "1", "300000"), func(string) { n++ }); status != 0 || n != 300000 {
+		t.Fatalf("%d %d", status, n)
+	}
+	if status := securityLines(exec.Command("/usr/bin/false"), func(string) {}); status != 1 {
+		t.Fatalf("%d", status)
+	}
+	// A line over 4 KiB is not an answer fail2ban gives.
+	if status := securityLines(exec.Command("/usr/bin/head", "-c", "100000", "/dev/zero"), func(string) {}); status != -1 {
+		t.Fatalf("%d", status)
+	}
+}
+
+func TestUnbanTakesABatchAndCountsWhatWasBlocked(t *testing.T) {
+	f := &fakeCommands{answer: func(line string) (string, int) {
+		if strings.HasPrefix(line, "fail2ban-client set sifruno-sshd unbanip ") {
+			return "2\n", 0
+		}
+		return "", 1
+	}}
+	l := f.security()
+	if n, err := l.Unban(context.Background(), "sifruno-sshd", []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"}); n != 2 || err != nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	if !slices.Equal(f.calls, []string{"fail2ban-client set sifruno-sshd unbanip 192.0.2.1 192.0.2.2 192.0.2.3"}) {
+		t.Fatalf("%v", f.calls)
+	}
+	many := make([]string, maxUnbanBatch+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("192.0.2.%d", i+1)
+	}
+	for _, bad := range [][]string{nil, many, {"192.0.2.1", "--all"}, {"192.0.2.0/24"}, {"2001:db8::1"}} {
+		if _, err := l.Unban(context.Background(), "sifruno-sshd", bad); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%v: %v", bad, err)
+		}
+	}
+	if _, err := l.Unban(context.Background(), "sshd", []string{"192.0.2.1"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("%v", err)
+	}
+	var failed *SecurityFailedError
+	if _, err := l.Unban(context.Background(), "sifruno-panel", []string{"192.0.2.1"}); !errors.As(err, &failed) || failed.Step != "unblock" {
+		t.Fatalf("%v", err)
 	}
 }

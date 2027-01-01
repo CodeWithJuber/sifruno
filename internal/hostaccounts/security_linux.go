@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,8 +27,10 @@ import (
 //   - `systemctl enable --now fail2ban.service`, and for the firewall
 //     `systemctl enable --now firewalld.service`, or `disable --now` when
 //     it ran without the SSH port;
-//   - `fail2ban-client status`, `get JAIL banip --with-time`,
-//     `set JAIL unbanip ADDRESS` and `reload`, for Sifruno's jails;
+//   - `fail2ban-client status`, `get JAIL banip --with-time` (read line by
+//     line, so any number of blocked addresses reads),
+//     `set JAIL unbanip ADDRESS...` (up to maxUnbanBatch) and `reload`, for
+//     Sifruno's jails;
 //   - `firewall-cmd --list-all-zones` while it runs;
 //   - `firewall-offline-cmd --list-all-zones`, and `--zone=ZONE
 //     --add-service` and `--add-port` for each zone in use, before it
@@ -66,14 +69,17 @@ type linuxSecurity struct {
 	zone *time.Location
 	// run runs one command built by updateCommand (securityRun); program
 	// says whether a program is root's (rootProgram). Tests replace both.
-	run     func(*exec.Cmd) ([]byte, int)
+	run func(*exec.Cmd) ([]byte, int)
+	// lines runs a command whose answer can be long (the addresses a
+	// jail blocks), handing each line of its output to each.
+	lines   func(cmd *exec.Cmd, each func(string)) int
 	program func(string) bool
 	// proc is where the running sshd is looked for: /proc, or a test's.
 	proc string
 }
 
 func newLinuxSecurity() *linuxSecurity {
-	return &linuxSecurity{zone: time.Local, run: securityRun, program: rootProgram, proc: "/proc"}
+	return &linuxSecurity{zone: time.Local, run: securityRun, lines: securityLines, program: rootProgram, proc: "/proc"}
 }
 
 // securityRun runs one command and answers what it printed, at most
@@ -90,6 +96,37 @@ func securityRun(cmd *exec.Cmd) ([]byte, int) {
 		return out.Bytes(), exit.ExitCode()
 	}
 	return out.Bytes(), -1
+}
+
+// securityLines runs cmd and hands each line of its output to each, with
+// no limit on how many lines there are and none of them held; its errors
+// are dropped. A line over 4 KiB fails the run (-1), as does a failure to
+// start or an answer that is not whole.
+func securityLines(cmd *exec.Cmd, each func(string)) int {
+	stdout, err := cmd.StdoutPipe()
+	if err != nil || cmd.Start() != nil {
+		return -1
+	}
+	scan := bufio.NewScanner(stdout)
+	scan.Buffer(make([]byte, 4096), 4096)
+	for scan.Scan() {
+		each(scan.Text())
+	}
+	broken := scan.Err() != nil
+	if broken {
+		_, _ = io.Copy(io.Discard, stdout) // so it can end
+	}
+	err = cmd.Wait()
+	var exit *exec.ExitError
+	switch {
+	case broken:
+		return -1
+	case err == nil:
+		return 0
+	case errors.As(err, &exit) && exit.ExitCode() >= 0:
+		return exit.ExitCode()
+	}
+	return -1
 }
 
 func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
@@ -145,17 +182,61 @@ func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 			continue
 		}
 		host.jails = append(host.jails, j.jail)
-		out, status = l.run(updateCommand(ctx, fail2banClient, "get", j.jail, "banip", "--with-time"))
-		if status != 0 {
-			return host, ErrUnavailable
-		}
-		blocked, err := f2bBanList(out, j, l.zone)
+		shown := 0
+		err := l.jailBlocked(ctx, j, func(a BlockedAddress) {
+			if host.blockedTotal++; shown < maxBlockedShown {
+				host.blocked = append(host.blocked, a)
+				shown++
+			}
+		})
 		if err != nil {
 			return host, err
 		}
-		host.blocked = append(host.blocked, blocked...)
 	}
 	return host, nil
+}
+
+func (l *linuxSecurity) EachBlocked(ctx context.Context, each func(BlockedAddress)) error {
+	if ctx == nil || each == nil || !l.program(fail2banClient) {
+		return ErrUnavailable
+	}
+	out, status := l.run(updateCommand(ctx, fail2banClient, "status"))
+	if status != 0 {
+		return ErrUnavailable
+	}
+	jails, err := f2bJailList(out)
+	if err != nil {
+		return err
+	}
+	for _, name := range jails {
+		if j, ok := jailOfName(name); ok {
+			if err := l.jailBlocked(ctx, j, each); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// jailBlocked reads what one jail blocks, line by line (f2bBanLine): a
+// line that does not read fails the whole read.
+func (l *linuxSecurity) jailBlocked(ctx context.Context, j signinJail, each func(BlockedAddress)) error {
+	var bad bool
+	status := l.lines(updateCommand(ctx, fail2banClient, "get", j.jail, "banip", "--with-time"), func(line string) {
+		if bad {
+			return
+		}
+		a, ok, err := f2bBanLine(line, j, l.zone)
+		if err != nil {
+			bad = true
+		} else if ok {
+			each(a)
+		}
+	})
+	if status != 0 || bad {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 // SSHPorts is every port sshd_config names (sshConfigReader), and every
@@ -475,24 +556,29 @@ func (l *linuxSecurity) Apply(ctx context.Context, files *signinFiles) error {
 	return nil
 }
 
-func (l *linuxSecurity) Unban(ctx context.Context, jail, address string) error {
-	if _, ok := jailOfName(jail); !ok || ctx == nil {
-		return ErrInvalid
+// Unban asks fail2ban-client to unblock the addresses; it answers how
+// many of them the jail blocked, which is not checked further.
+func (l *linuxSecurity) Unban(ctx context.Context, jail string, addresses []string) (int, error) {
+	if _, ok := jailOfName(jail); !ok || ctx == nil || len(addresses) == 0 || len(addresses) > maxUnbanBatch {
+		return 0, ErrInvalid
 	}
-	if v, ok := parseSingleAddress(address); !ok || v != address {
-		return ErrInvalid
+	for _, a := range addresses {
+		if v, ok := parseSingleAddress(a); !ok || v != a {
+			return 0, ErrInvalid
+		}
 	}
 	if !l.program(fail2banClient) {
-		return ErrUnavailable
+		return 0, ErrUnavailable
 	}
-	out, status := l.run(updateCommand(ctx, fail2banClient, "set", jail, "unbanip", address))
+	out, status := l.run(updateCommand(ctx, fail2banClient, append([]string{"set", jail, "unbanip"}, addresses...)...))
 	if status != 0 {
-		return securityFailed("unblock", out, "fail2ban-client could not unblock the address.")
+		return 0, securityFailed("unblock", out, "fail2ban-client could not unblock the address.")
 	}
-	if n, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && n == 0 {
-		return ErrNotFound
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || n < 0 {
+		return 0, ErrUnavailable
 	}
-	return nil
+	return n, nil
 }
 
 func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening) error {

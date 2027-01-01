@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -349,19 +350,20 @@ func TestSSHPortsAreReadFromSshdConfig(t *testing.T) {
 
 // fakeSecurity is a server with firewalld and fail2ban as the test says.
 type fakeSecurity struct {
-	mu        sync.Mutex
-	host      securityHost
-	ssh       []int
-	sshErr    error
-	applied   []*signinFiles
-	applyErr  error
-	unbanned  []string
-	unbanErr  error
-	opened    []firewallOpening
-	startErr  error
-	installed int
-	installGo chan struct{} // closed: the install ends
-	installOK bool
+	mu         sync.Mutex
+	host       securityHost
+	ssh        []int
+	sshErr     error
+	applied    []*signinFiles
+	applyErr   error
+	unbanned   []string
+	unbanCalls int
+	unbanErr   error
+	opened     []firewallOpening
+	startErr   error
+	installed  int
+	installGo  chan struct{} // closed: the install ends
+	installOK  bool
 	// firewalld before the install, and the calls that keep it off at boot.
 	fwPresent    bool
 	fwPresentErr error
@@ -387,7 +389,21 @@ func (f *fakeSecurity) Read(context.Context) (securityHost, error) {
 	defer f.mu.Unlock()
 	h := f.host
 	h.blocked = slices.Clone(f.host.blocked)
+	h.blockedTotal = len(h.blocked)
+	if len(h.blocked) > maxBlockedShown {
+		h.blocked = h.blocked[:maxBlockedShown]
+	}
 	return h, nil
+}
+
+func (f *fakeSecurity) EachBlocked(_ context.Context, each func(BlockedAddress)) error {
+	f.mu.Lock()
+	blocked := slices.Clone(f.host.blocked)
+	f.mu.Unlock()
+	for _, a := range blocked {
+		each(a)
+	}
+	return nil
 }
 
 func (f *fakeSecurity) SSHPorts() ([]int, error) { return f.ssh, f.sshErr }
@@ -418,19 +434,26 @@ func (f *fakeSecurity) Apply(_ context.Context, files *signinFiles) error {
 	return nil
 }
 
-func (f *fakeSecurity) Unban(_ context.Context, jail, address string) error {
+func (f *fakeSecurity) Unban(_ context.Context, jail string, addresses []string) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.unbanned = append(f.unbanned, jail+" "+address)
-	if f.unbanErr != nil {
-		return f.unbanErr
+	if len(addresses) == 0 || len(addresses) > maxUnbanBatch {
+		return 0, ErrInvalid
 	}
-	i := slices.IndexFunc(f.host.blocked, func(b BlockedAddress) bool { return b.Jail == jail && b.Address == address })
-	if i < 0 {
-		return ErrNotFound
+	f.unbanCalls++
+	n := 0
+	for _, address := range addresses {
+		f.unbanned = append(f.unbanned, jail+" "+address)
+		if f.unbanErr != nil {
+			return 0, f.unbanErr
+		}
+		i := slices.IndexFunc(f.host.blocked, func(b BlockedAddress) bool { return b.Jail == jail && b.Address == address })
+		if i >= 0 {
+			f.host.blocked = slices.Delete(f.host.blocked, i, i+1)
+			n++
+		}
 	}
-	f.host.blocked = slices.Delete(f.host.blocked, i, i+1)
-	return nil
+	return n, nil
 }
 
 func (f *fakeSecurity) StartFirewall(_ context.Context, open firewallOpening) error {
@@ -578,6 +601,38 @@ func TestUnblockAndNeverBlock(t *testing.T) {
 	st, err = s.setNeverBlock(context.Background(), NeverBlockInput{Addresses: []string{"198.51.100.0/24", "192.0.2.9"}}, "admin")
 	if err != nil || len(st.Blocked) != 0 || !bytes.Contains(f.applied[len(f.applied)-1].jails, []byte("ignoreip = 127.0.0.1/8 ::/0 192.0.2.1 198.51.100.0/24 192.0.2.9\n")) {
 		t.Fatalf("%+v %v", st, err)
+	}
+}
+
+// Thousands of blocked addresses: the page gets the first 500 and the
+// total, and the never-block list still unblocks every one it covers, in
+// batches, shown or not. Turning blocking on and the firewall on still work.
+func TestManyBlockedAddressesBreakNothing(t *testing.T) {
+	s, f := securityStore(t)
+	readyHost(f)
+	at := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	for i := range 3000 {
+		jail, service := "sifruno-sshd", "ssh"
+		if i%3 == 0 {
+			jail, service = "sifruno-panel", "panel"
+		}
+		f.host.blocked = append(f.host.blocked, BlockedAddress{Address: fmt.Sprintf("10.1.%d.%d", i/250, i%250+1), Service: service, Jail: jail, Since: at, Until: at.Add(time.Duration(i) * time.Second)})
+	}
+	f.host.blocked = append(f.host.blocked, BlockedAddress{Address: "192.0.2.77", Service: "ssh", Jail: "sifruno-sshd", Since: at, Until: at.Add(time.Hour)})
+	st, err := s.securityState(context.Background())
+	if err != nil || len(st.Blocked) != maxBlockedShown || st.BlockedTotal != 3001 {
+		t.Fatalf("%d of %d: %v", len(st.Blocked), st.BlockedTotal, err)
+	}
+	if _, err = s.setSigninBlocking(context.Background(), SigninBlockingInput{On: true}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	st, err = s.setNeverBlock(context.Background(), NeverBlockInput{Addresses: []string{"10.1.0.0/16"}}, "admin")
+	if err != nil || st.BlockedTotal != 1 || len(st.Blocked) != 1 || st.Blocked[0].Address != "192.0.2.77" {
+		t.Fatalf("%d left: %+v %v", st.BlockedTotal, st.Blocked, err)
+	}
+	// 1000 panel and 2000 SSH addresses, at most maxUnbanBatch a call.
+	if f.unbanCalls != 30 || len(f.unbanned) != 3000 {
+		t.Fatalf("%d calls for %d addresses", f.unbanCalls, len(f.unbanned))
 	}
 }
 
@@ -840,4 +895,19 @@ func TestBrokerSecurityStateIsCheckedAgain(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+}
+
+// f2bBanList reads a whole answer (f2bBanLine).
+func f2bBanList(out []byte, j signinJail, zone *time.Location) ([]BlockedAddress, error) {
+	list := []BlockedAddress{}
+	for _, line := range strings.Split(string(out), "\n") {
+		a, ok, err := f2bBanLine(line, j, zone)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			list = append(list, a)
+		}
+	}
+	return list, nil
 }

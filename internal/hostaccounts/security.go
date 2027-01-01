@@ -48,6 +48,9 @@ const (
 	signinBanMax    = 7 * 24 * time.Hour
 	maxNeverBlock   = 64
 	maxBlockedShown = 500
+	// maxUnbanBatch is how many addresses one fail2ban-client unbanip
+	// takes.
+	maxUnbanBatch = 100
 
 	// panelPublicPort is the panel's HTTPS port when the installer was given
 	// --panel-host (its PANEL_HTTPS_LISTEN); without it the panel listens on
@@ -114,8 +117,11 @@ var mailPorts = []string{"25/tcp", "465/tcp", "587/tcp", "993/tcp"}
 type SecurityState struct {
 	Firewall FirewallState  `json:"firewall"`
 	Blocking SigninBlocking `json:"blocking"`
-	// Blocked is every address Sifruno's jails block now, soonest end first.
-	Blocked []BlockedAddress `json:"blocked"`
+	// Blocked is what Sifruno's jails block now, soonest end first: the
+	// first maxBlockedShown of BlockedTotal. The never-block list unblocks
+	// every address it covers, shown or not.
+	Blocked      []BlockedAddress `json:"blocked"`
+	BlockedTotal int              `json:"blocked_total"`
 	// NeverBlock is the admin's list; ServerAddresses are this server's own
 	// IPv4 addresses, which are never blocked either.
 	NeverBlock      []string `json:"never_block"`
@@ -257,9 +263,12 @@ type securityHost struct {
 	fail2banInstalled bool
 	fail2banRunning   bool
 	jails             []string // Sifruno's, of those fail2ban runs
-	blocked           []BlockedAddress
-	dns               bool // PowerDNS is installed: port 53 opens
-	email             bool // Stalwart is installed: the mail ports open
+	// blocked is at most maxBlockedShown addresses of each jail, in
+	// fail2ban's order; blockedTotal counts them all.
+	blocked      []BlockedAddress
+	blockedTotal int
+	dns          bool // PowerDNS is installed: port 53 opens
+	email        bool // Stalwart is installed: the mail ports open
 }
 
 // signinFiles are the two files with what they hold.
@@ -295,9 +304,12 @@ type securitySystem interface {
 	// nil removes them and has it forget Sifruno's jails. What is already
 	// so is not written again. It fails with a *SecurityFailedError.
 	Apply(ctx context.Context, files *signinFiles) error
-	// Unban unblocks one address in one jail of the list: ErrNotFound when
-	// the jail does not block it.
-	Unban(ctx context.Context, jail, address string) error
+	// EachBlocked calls each for every address a jail of the list blocks,
+	// however many, holding none of them.
+	EachBlocked(ctx context.Context, each func(BlockedAddress)) error
+	// Unban unblocks 1 to maxUnbanBatch addresses in one jail of the list,
+	// answering how many of them it blocked.
+	Unban(ctx context.Context, jail string, addresses []string) (int, error)
 	// StartFirewall opens what is asked in the saved settings of every zone
 	// in use (the default zone, and each one an interface or a source is
 	// bound to), starts firewalld, and checks that every zone in use then
@@ -508,34 +520,31 @@ func f2bJailList(out []byte) ([]string, error) {
 // "192.0.2.2 \t2027-01-01 10:57:43 + 3600 = 2027-01-01 11:57:43".
 var banLine = regexp.MustCompile(`^(\S+)\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \+ -?\d+ = (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$`)
 
-// f2bBanList reads that answer for one jail of the list; times are the
-// server's local time (zone). A blocked IPv6 address is left out: Sifruno
-// blocks IPv4 only, and the page cannot unblock it.
-func f2bBanList(out []byte, j signinJail, zone *time.Location) ([]BlockedAddress, error) {
-	list := []BlockedAddress{}
-	for _, line := range strings.Split(string(out), "\n") {
-		if line = strings.TrimSpace(line); line == "" {
-			continue
-		}
-		m := banLine.FindStringSubmatch(line)
-		if m == nil {
-			return nil, ErrUnavailable
-		}
-		since, e1 := time.ParseInLocation(time.DateTime, m[2], zone)
-		until, e2 := time.ParseInLocation(time.DateTime, m[3], zone)
-		if e1 != nil || e2 != nil {
-			return nil, ErrUnavailable
-		}
-		address, ok := parseSingleAddress(m[1])
-		if !ok {
-			if a, err := netip.ParseAddr(m[1]); err == nil && a.Is6() {
-				continue
-			}
-			return nil, ErrUnavailable
-		}
-		list = append(list, BlockedAddress{Address: address, Service: j.service, Jail: j.jail, Since: since.UTC(), Until: until.UTC()})
+// f2bBanLine reads one line of that answer for one jail of the list; times
+// are the server's local time (zone). A blank line, and a blocked IPv6
+// address (Sifruno blocks IPv4 only and the page cannot unblock it), read
+// as nothing (false).
+func f2bBanLine(line string, j signinJail, zone *time.Location) (BlockedAddress, bool, error) {
+	if line = strings.TrimSpace(line); line == "" {
+		return BlockedAddress{}, false, nil
 	}
-	return list, nil
+	m := banLine.FindStringSubmatch(line)
+	if m == nil {
+		return BlockedAddress{}, false, ErrUnavailable
+	}
+	since, e1 := time.ParseInLocation(time.DateTime, m[2], zone)
+	until, e2 := time.ParseInLocation(time.DateTime, m[3], zone)
+	if e1 != nil || e2 != nil {
+		return BlockedAddress{}, false, ErrUnavailable
+	}
+	address, ok := parseSingleAddress(m[1])
+	if !ok {
+		if a, err := netip.ParseAddr(m[1]); err == nil && a.Is6() {
+			return BlockedAddress{}, false, nil
+		}
+		return BlockedAddress{}, false, ErrUnavailable
+	}
+	return BlockedAddress{Address: address, Service: j.service, Jail: j.jail, Since: since.UTC(), Until: until.UTC()}, true, nil
 }
 
 var (
@@ -753,7 +762,7 @@ func (r sshConfigReader) file(path string, depth int, ports, listen *[]int) erro
 func validSecurityState(st SecurityState) bool {
 	f, b := st.Firewall, st.Blocking
 	if f.Services == nil || f.Ports == nil || b.Jails == nil || b.Services == nil || st.Blocked == nil || st.NeverBlock == nil ||
-		st.ServerAddresses == nil || st.SSHPorts == nil || st.Opens == nil || len(st.Blocked) > maxBlockedShown ||
+		st.ServerAddresses == nil || st.SSHPorts == nil || st.Opens == nil || len(st.Blocked) > maxBlockedShown || st.BlockedTotal < len(st.Blocked) ||
 		len(st.NeverBlock) > maxNeverBlock || len(st.ServerAddresses) > 256 || len(st.SSHPorts) > 64 {
 		return false
 	}
@@ -1006,6 +1015,7 @@ func (s *store) securityState(ctx context.Context) (SecurityState, error) {
 	if len(out.Blocked) > maxBlockedShown {
 		out.Blocked = out.Blocked[:maxBlockedShown]
 	}
+	out.BlockedTotal = max(host.blockedTotal, len(out.Blocked))
 	return out, nil
 }
 
@@ -1038,11 +1048,20 @@ func (s *store) changeSettings(ctx context.Context, before, next securitySetting
 	return nil
 }
 
-// unblockCovered unblocks every blocked address that the list covers.
-func (s *store) unblockCovered(ctx context.Context, host securityHost, list []string) {
-	for _, a := range host.blocked {
+// unblockCovered unblocks every blocked address that the list covers,
+// also those the page does not show, maxUnbanBatch at a time.
+func (s *store) unblockCovered(ctx context.Context, list []string) {
+	covered := map[string][]string{}
+	if s.security.EachBlocked(ctx, func(a BlockedAddress) {
 		if coveredBy(a.Address, list) {
-			_ = s.security.Unban(ctx, a.Jail, a.Address)
+			covered[a.Jail] = append(covered[a.Jail], a.Address)
+		}
+	}) != nil {
+		return
+	}
+	for jail, addresses := range covered {
+		for batch := range slices.Chunk(addresses, maxUnbanBatch) {
+			_, _ = s.security.Unban(ctx, jail, batch)
 		}
 	}
 }
@@ -1186,8 +1205,10 @@ func (s *store) unblock(ctx context.Context, in UnblockInput, actor string) (Sec
 	defer cancel()
 	j, _ := findSigninJail(in.Service)
 	address, _ := parseSingleAddress(in.Address)
-	if err := s.security.Unban(work, j.jail, address); err != nil {
+	if n, err := s.security.Unban(work, j.jail, []string{address}); err != nil {
 		return SecurityState{}, err
+	} else if n == 0 {
+		return SecurityState{}, ErrNotFound
 	}
 	return s.securityState(context.WithoutCancel(ctx))
 }
@@ -1221,9 +1242,7 @@ func (s *store) setNeverBlock(ctx context.Context, in NeverBlockInput, actor str
 	if err := s.changeSettings(work, before, next); err != nil {
 		return SecurityState{}, err
 	}
-	if host, err := s.security.Read(work); err == nil {
-		s.unblockCovered(work, host, next.NeverBlock)
-	}
+	s.unblockCovered(work, next.NeverBlock)
 	return s.securityState(context.WithoutCancel(ctx))
 }
 

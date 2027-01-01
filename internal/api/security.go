@@ -35,7 +35,8 @@ const (
 type SecurityReport struct {
 	Firewall        SecurityFirewall  `json:"firewall"`
 	Blocking        SecurityBlocking  `json:"blocking"`
-	Blocked         []SecurityBlocked `json:"blocked" doc:"Every address blocked now, soonest end first."`
+	Blocked         []SecurityBlocked `json:"blocked" doc:"The addresses blocked now, soonest end first: at most the first 500 of blocked_total."`
+	BlockedTotal    int               `json:"blocked_total" doc:"How many addresses are blocked now, shown or not. The never-block list unblocks every one it covers."`
 	NeverBlock      []string          `json:"never_block" doc:"The admin's list of IPv4 addresses and networks that are never blocked."`
 	ServerAddresses []string          `json:"server_addresses" doc:"This server's own IPv4 addresses, which are never blocked either."`
 	SSHPorts        []int             `json:"ssh_ports" doc:"The ports sshd listens on: those sshd_config names, and those the running sshd listens on. Empty when either could not be read: then the firewall is not turned on."`
@@ -285,7 +286,7 @@ func securityReport(ctx context.Context, st hostaccounts.SecurityState) Security
 		Firewall: SecurityFirewall{Installed: st.Firewall.Installed, Running: st.Firewall.Running, Zone: st.Firewall.Zone, Services: st.Firewall.Services, Ports: st.Firewall.Ports,
 			Zones: make([]SecurityZone, len(st.Firewall.Zones))},
 		Blocking: SecurityBlocking(st.Blocking),
-		Blocked:  make([]SecurityBlocked, len(st.Blocked)), NeverBlock: st.NeverBlock, ServerAddresses: st.ServerAddresses,
+		Blocked:  make([]SecurityBlocked, len(st.Blocked)), BlockedTotal: st.BlockedTotal, NeverBlock: st.NeverBlock, ServerAddresses: st.ServerAddresses,
 		SSHPorts: st.SSHPorts, Opens: st.Opens,
 		Install:     SecurityInstall{State: st.Install.State, StartedAt: st.Install.StartedAt, EndedAt: st.Install.EndedAt, Detail: st.Install.Detail},
 		YourAddress: yourAddress(ctx),

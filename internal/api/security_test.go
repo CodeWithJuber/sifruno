@@ -60,8 +60,8 @@ func securityFixture(t *testing.T) (siteFixture, Website) {
 	securityNow = hostaccounts.SecurityState{
 		Firewall: hostaccounts.FirewallState{Installed: true, Running: true, Zone: "public", Services: []string{"http", "https", "ssh"}, Ports: []string{"8443/tcp"},
 			Zones: []hostaccounts.FirewallZone{{Name: "public", Default: true, Services: []string{"http", "https", "ssh"}, Ports: []string{"8443/tcp"}}, {Name: "internal", Services: []string{"ssh"}, Ports: []string{}}}},
-		Blocking:   hostaccounts.SigninBlocking{Installed: true, Running: true, On: true, Jails: []string{"sifruno-sshd"}, Services: []string{"ssh", "panel"}, MaxRetry: 5, FindTimeMinutes: 10, BanTimeMinutes: 60},
-		Blocked:    []hostaccounts.BlockedAddress{{Address: "198.51.100.7", Service: "ssh", Jail: "sifruno-sshd", Since: at, Until: at.Add(time.Hour)}},
+		Blocking: hostaccounts.SigninBlocking{Installed: true, Running: true, On: true, Jails: []string{"sifruno-sshd"}, Services: []string{"ssh", "panel"}, MaxRetry: 5, FindTimeMinutes: 10, BanTimeMinutes: 60},
+		Blocked:  []hostaccounts.BlockedAddress{{Address: "198.51.100.7", Service: "ssh", Jail: "sifruno-sshd", Since: at, Until: at.Add(time.Hour)}}, BlockedTotal: 1200,
 		NeverBlock: []string{"203.0.113.0/24"}, ServerAddresses: []string{"192.0.2.1"}, SSHPorts: []int{22}, Opens: []string{"http", "https", "22/tcp"},
 		Install: hostaccounts.SecurityInstall{State: "installed", OperationID: strings.Repeat("a", 32), Actor: "admin:quinn", StartedAt: at, EndedAt: at.Add(time.Minute)},
 	}
@@ -74,7 +74,7 @@ func TestSecurityPageAndChanges(t *testing.T) {
 	cookie, csrf := websiteSignIn(t, f)
 	w := websiteRequest(f.handler, "GET", securityPath, nil, cookie, "")
 	var got SecurityReport
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.YourAddress != "127.0.0.1" || !got.YourAddressSafe || len(got.Blocked) != 1 || got.Blocked[0].Jail != "sifruno-sshd" ||
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.YourAddress != "127.0.0.1" || !got.YourAddressSafe || len(got.Blocked) != 1 || got.BlockedTotal != 1200 || got.Blocked[0].Jail != "sifruno-sshd" ||
 		len(got.Firewall.Zones) != 2 || got.Firewall.Zones[1].Name != "internal" || got.Firewall.Zones[1].Ports == nil {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}

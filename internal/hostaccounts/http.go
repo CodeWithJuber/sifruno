@@ -55,6 +55,9 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 		case securityRoute(r.URL.Path):
 			// Firewall and sign-in blocking (http_security.go).
 			serveSecurity(ctx, w, r, s)
+		case mailQueueRoute(r.URL.Path):
+			// The messages that wait to leave the server (http_mailqueue.go).
+			serveMailQueue(ctx, w, r, s)
 		case malwareRoute(r.URL.Path):
 			// Malware scanning (http_malware.go): ClamAV's install, a
 			// website's scans and its quarantine.
@@ -1351,6 +1354,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "email_stale", 409
 	case errors.Is(err, ErrForwardersOff):
 		code, status = "forwarders_off", 409
+	case errors.Is(err, ErrMailQueueOld):
+		code, status = "mail_queue_old", 409
 	case errors.Is(err, ErrMailSettingsOff):
 		code, status = "mail_settings_off", 409
 	case errors.Is(err, ErrExchangeOn):

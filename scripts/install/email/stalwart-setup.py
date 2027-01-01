@@ -63,11 +63,21 @@ DAY = 24 * HOUR
 # caller give an account only permissions the caller holds itself, which is
 # why it needs User's. ActionCreate with ReloadTlsCertificates lets it load
 # a renewed certificate and run no other action.
+#
+# Needs human review: the four QueuedMessage rights are for the mail queue
+# (internal/hostaccounts/mailqueue_linux.go), to list what waits to leave the
+# server, try it again and remove it. In Stalwart 1.4.0 "Get" has a second
+# effect: it also opens a waiting message's stored text to whoever knows its
+# blob id (jmap/src/blob/download.rs:347), and the same right tells that id
+# when it is asked for. So the limit is the broker's: it asks for the
+# envelope's fields by name, never for blobId, and has no download. Stalwart
+# has no narrower right for a list without the text.
 BROKER_PERMISSIONS = (
     ["sysDomain" + v for v in ("Get", "Query", "Create", "Update", "Destroy")]
     + ["sysAccount" + v for v in ("Get", "Query", "Create", "Update", "Destroy")]
     + ["sysMailingList" + v for v in ("Get", "Query", "Create", "Update", "Destroy")]
     + ["sysDkimSignature" + v for v in ("Get", "Query", "Destroy")]
+    + ["sysQueuedMessage" + v for v in ("Get", "Query", "Update", "Destroy")]
     + ["sysActionCreate", "actionReloadTlsCertificates"]
 )
 

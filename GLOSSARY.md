@@ -147,7 +147,7 @@ Where mail goes that is sent to an address of the **Domain** that does not exist
 _Avoid_: default address
 
 **Automatic reply**:
-The answer a **Mailbox** gives by itself to who writes to it, once in 30 days for each.
+The answer a **Mailbox** gives by itself to who writes to it, once in 30 days for each, and again after it or the spam settings are changed.
 _Avoid_: autoresponder, vacation message, out-of-office
 
 **Webmail**:

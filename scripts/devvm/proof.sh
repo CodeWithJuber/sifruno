@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | white-label | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | locked-backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | white-label | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -168,6 +168,16 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 its title again, a restore of the database alone leaves no
                 later page in the page cache, the restore drill passes, and
                 no password is in any process's arguments.
+  locked-backups
+                Backups this server cannot delete: a second account on the
+                VM, reached over SSH, is the storage, with the panel's own
+                lines. Keys that open SFTP, a shell or a deleting rclone are
+                refused; then a website is backed up, listed, restored and
+                drilled; root with the server's key and password tries to
+                delete the backups in every way it has, and none goes; the
+                check says Not locked and Not known when that is so; a lock
+                left by a killed restic stops no backup; the clean-up on the
+                storage removes an old backup and no newer one.
   lost-server   Losing the server: an old server (a broker with its own
                 state folder) backs up a WordPress site whose database has a
                 view, trigger, function, procedure and event, and copies its
@@ -1997,6 +2007,37 @@ RESET
     transcript="$OUT/backups-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0
     "$HERE/vm.sh" ssh /opt/sifruno-proof/backups.guest.sh | tee "$transcript" || status=$?
+    echo "Transcript: $transcript"
+    exit "$status"
+    ;;
+  locked-backups)
+    stage="$(mktemp -d)"
+    trap 'rm -rf -- "$stage"' EXIT
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    build "$stage/dbdrive" ./scripts/devvm/dbdrive
+    # The lines the panel shows for the storage server, from the panel's own
+    # code; the guest puts the server's key in place of PUBLICKEY.
+    node --input-type=module -e '
+      const [lib, out, user, folder] = process.argv.slice(1);
+      const { writeFileSync } = await import("node:fs");
+      const locked = await import(lib);
+      const cleanup = locked.lockedCleanup(user, folder);
+      const files = { "folder-command": locked.lockedFolderCommand(user, folder), "key-line": locked.lockedKeyLine("PUBLICKEY", folder), "password-command": cleanup.passwordCommand, "password-file": cleanup.passwordFile, cron: cleanup.cron };
+      for (const [name, text] of Object.entries(files)) writeFileSync(`${out}/locked-${name}`, text.endsWith("\n") ? text : `${text}\n`);
+    ' "$REPO/web/src/lib/locked-storage.ts" "$stage" siflocked /srv/sifruno-locked-backups/proof
+    # Stop a broker an earlier proof left running before its binary is
+    # replaced. Its state stays on disk.
+    "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
+    for file in hostbroker brokerdrive dbdrive locked-folder-command locked-key-line locked-password-command locked-password-file locked-cron; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" put "$HERE/proofs/locked-backups.guest.sh" /opt/sifruno-proof/locked-backups.guest.sh
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/dbdrive /opt/sifruno-proof/locked-backups.guest.sh; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    transcript="$OUT/locked-backups-$(date -u +%Y%m%dT%H%M%SZ).txt"
+    status=0
+    "$HERE/vm.sh" ssh /opt/sifruno-proof/locked-backups.guest.sh | tee "$transcript" || status=$?
     echo "Transcript: $transcript"
     exit "$status"
     ;;

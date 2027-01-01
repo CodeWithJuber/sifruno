@@ -231,11 +231,12 @@ rb_reverse_swaps() {
 # password for the whole website, which a release from before previews takes
 # for damage and does not start with. 3 is an account change that is not
 # finished, which the helper itself goes on with. A release from before the
-# check answers 2; then the panel's own list of previews decides.
+# check answers 2, and a helper can crash or hang (124, or 137 when it also
+# ignores the end of its time): then the panel's own list of previews decides.
 rb_readable() {
   local copy=$RB_STORE/$rb_name out status=0
   [[ -e $copy/sifruno-broker/hostaccounts.db ]] || return 0
-  out="$("$selected/bin/hostbroker" --check-state "$copy/sifruno-broker" --homes /home 2>&1)" || status=$?
+  out="$(/usr/bin/timeout --kill-after=5 60 "$selected/bin/hostbroker" --check-state "$copy/sifruno-broker" --homes /home 2>&1)" || status=$?
   case $status in
     0|3) return 0 ;;
     1) printf '%s\n' "$out" >&2 ;;
@@ -359,7 +360,7 @@ rb_main() {
   if [[ $state == yes ]]; then
     echo "WARNING: restoring state loses later panel changes: settings, sign-ins, certificates, jobs. The accounts match; their files and databases stay as they are now."
   else
-    echo "Keep current panel and broker state."
+    echo "Keep current panel and broker state. Before replacing anything, the command asks that release's Panel helper whether it can read this server's records, and may refuse."
   fi
   if [[ $dry == no ]]; then rb_restore; fi
 }

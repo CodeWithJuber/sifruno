@@ -50,6 +50,7 @@ if [[ $1 == --rebind-state ]]; then : > "$2/rebound"; fi
     .replaceAll("/home/.sifruno-quarantine", root + "/home/.sifruno-quarantine")
     .replaceAll(/\/(var\/lib|usr\/local\/lib)\/sif|\/etc\/(systemd\/system|sifruno)/g, path => root + path)
     .replaceAll(/\/usr\/(bin|sbin)\/(systemctl|curl|restorecon|selinuxenabled|df|du|cp|sleep)\b/g, (_, dir, tool) => `${root}/${tool}`)
+    .replaceAll("timeout --kill-after=5 60 ", "timeout --kill-after=5 1 ")
     .replaceAll("$EUID", "0").replaceAll("0:0:700", `${process.getuid()}:${process.getgid()}:700`);
   write("/install.sh", scratch("install.sh"));
   write("/bin/sifruno-rollback", scratch("sifruno-rollback"), 0o755);
@@ -163,6 +164,7 @@ linux("keep three private releases and restore the oldest even when undo needs i
   const calls = () => read(root + "/calls");
   const before = calls();
   assert.match(rollback(["--dry-run", name]), /state/);
+  assert.match(rollback(["--dry-run", name]), /asks that release's Panel helper whether it can read this server's records, and may refuse/);
   assert.equal(calls(), before);
   write(`${bin}/new-only`, "new");
   const output = rollback([name]);
@@ -443,6 +445,28 @@ linux("going back with the current records is refused before anything changes wh
   assert.equal(read(root + ui), "v1.0.0");
   assert.equal(read(root + broker), "v2.0.0");
 });
+
+for (const [what, body] of [["hangs", "exec /usr/bin/sleep 20"], ["crashes", "kill -SEGV $$"]]) {
+  linux(`a kept helper that ${what} at the check stops going back while there are previews`, t => {
+    const { root, install, keep, rollback, names, write } = fixture(t);
+    const previews = "/var/lib/sifpanel/state/git-previews/previews.json";
+    install("v1.0.0");
+    keep();
+    const [name] = names();
+    install("v2.0.0");
+    write(`/var/lib/sifruno-rollback/${name}/bin/hostbroker`, `#!/bin/bash\n${body}\n`, 0o755);
+    write(previews, JSON.stringify({ version: 1, websites: { s: { previews: [{ number: 7, username: "pv01234567" }] } } }, null, 2));
+    write("/calls", "");
+    assert.match(rollback([name], false), /cannot read this server's records, so nothing changed/);
+    for (const file of [ui, panel, broker, options, ...units]) assert.equal(read(root + file), "v2.0.0");
+    assert.deepEqual(names(), [name], "a refusal leaves no extra copy");
+    assert.match(read(root + "/calls"), /stop [^]*start sifruno-broker\.service sifruno\.service\n$/);
+
+    rmSync(root + previews);
+    rollback([name]);
+    assert.equal(read(root + ui), "v1.0.0");
+  });
+}
 
 linux("an unfinished account change does not stop going back", t => {
   const { root, install, keep, rollback, names, write } = fixture(t);

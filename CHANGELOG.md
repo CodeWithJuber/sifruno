@@ -11,8 +11,8 @@
   and the names of actions in search. The other screens are still in English and
   read correctly in the right-to-left page; domains, paths, commands and log
   lines stay from left to right. Counts take the right Arabic plural, and search
-  takes Arabic words with or without the hamza. No native speaker has checked the Arabic yet
-  ([docs/translations.md](docs/translations.md)).
+  takes Arabic words with or without the hamza. No native speaker has checked
+  the Arabic yet ([docs/translations.md](docs/translations.md)).
 
 ### Fixed
 

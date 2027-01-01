@@ -81,6 +81,12 @@ readonly CONTAINER_PACKAGES=(podman util-linux-core)
 #   sha256sum coreruleset-4.32.0-minimal.tar.gz wordpress-rule-exclusions-plugin-1.2.0.tar.gz
 # The plugin publishes no release file of its own, so its tag's archive is
 # pinned. waf/sifruno-waf.conf names both folders, with their versions.
+# Each run also checks the installed folders against the *_TREE_SHA256 of
+# what the archives unpack to (crs-setup.conf made from its .example), and
+# puts the pinned rules back when they differ; waf_tree_sha256 makes it:
+#   tar -xzf coreruleset-4.32.0-minimal.tar.gz && cd coreruleset-4.32.0 &&
+#   cp crs-setup.conf.example crs-setup.conf &&
+#   find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
 readonly WAF_PACKAGE=ols-modsecurity
 readonly WAF_MODULE=/usr/local/lsws/modules/mod_security.so
 readonly WAF_DIR=/etc/sifruno/waf
@@ -90,6 +96,8 @@ readonly WAF_CRS_VERSION=4.32.0
 readonly WAF_CRS_SHA256=becbc0aee4c02ef34916127292805b6cc0fcb3f6335dbf1cfa82dbf8e0576f9c
 readonly WAF_WP_VERSION=1.2.0
 readonly WAF_WP_SHA256=8a1fc80dcf6030b13f856dcaa72dcac898b4375fe5a41689ed96d6e895929439
+readonly WAF_CRS_TREE_SHA256=66f3a9db4518a215e6c6f0d64d55dc279aaa9c67379e7f4212c3eea1805912b4
+readonly WAF_WP_TREE_SHA256=df4857444a1c5b623a32a7a6bd609647ab1984ccc625bdf0e42571393046eaa4
 # The broker runs this file only while its bytes match the sha512 pinned in
 # internal/hostaccounts/wordpress_linux.go (WP-CLI 3.0.1's published one).
 readonly WPCLI_VERSION=3.0.1
@@ -2019,35 +2027,110 @@ waf_unpack() {
   find "$work/tree" -type d -exec chmod 0755 {} + && find "$work/tree" -type f -exec chmod 0644 {} +
 }
 
+# The server's error log at NOTICE: OpenLiteSpeed writes each firewall rule
+# message there at INFO, and the package ships logLevel DEBUG, so one
+# request with many arguments would add close to 1 MB to it (lab,
+# docs/proofs/security-waf-lab). A level of NOTICE or quieter stays as it is.
+ols_error_log_notice() { # ols_error_log_notice FILE
+  awk '
+    /^errorlog[[:space:]]/ { inblock = 1; print; next }
+    inblock && /^[[:space:]]*\}/ { inblock = 0 }
+    inblock && $1 == "logLevel" && ($2 == "DEBUG" || $2 == "INFO") { sub(/logLevel[[:space:]]+[A-Z]+/, "logLevel             NOTICE") }
+    { print }
+  ' "$1"
+}
+
+waf_quiet_error_log() {
+  local next before after added
+  [ -f "$OLS_CONF" ] || return 0
+  next="$(ols_error_log_notice "$OLS_CONF")"
+  [ "$next" != "$(cat "$OLS_CONF")" ] || return 0
+  [ -n "$OLS_BACKUP" ] || OLS_BACKUP="$(backup_file "$OLS_CONF")"
+  # As step_ols_cgroups: in place, tested, the old file back on a new error.
+  before="$(ols_test_errors)"
+  cp -a -- "$OLS_CONF" "$OLS_CONF.old"
+  printf '%s\n' "$next" > "$OLS_CONF.new"
+  chown --reference="$OLS_CONF" "$OLS_CONF.new"
+  chmod --reference="$OLS_CONF" "$OLS_CONF.new"
+  mv -f -- "$OLS_CONF.new" "$OLS_CONF"
+  relabel "$OLS_CONF"
+  after="$(ols_test_errors)"
+  added="$(comm -13 <(printf '%s\n' "$before") <(printf '%s\n' "$after"))"
+  if [ -n "$added" ]; then
+    mv -f -- "$OLS_CONF.old" "$OLS_CONF"
+    relabel "$OLS_CONF"
+    printf '%s\n' "$added" | sed 's/^/  openlitespeed -t:/' >&2
+    die "OpenLiteSpeed's config test reports a new error with the server's error log at NOTICE, so the installer put the old $OLS_CONF back." \
+      "The installer changes the server-wide file only when OpenLiteSpeed accepts the result; the errors are above." \
+      "Fix what they name in $OLS_CONF, check it with $LSWS/bin/openlitespeed -t, then run this again."
+  fi
+  rm -f -- "$OLS_CONF.old"
+  if systemctl is-active --quiet lsws; then
+    systemctl reload lsws
+  fi
+  changed "OpenLiteSpeed: the server's error log at NOTICE, so the firewall's rule messages do not fill it (backup: $OLS_BACKUP)"
+}
+
+# waf_tree_sha256 DIR: the sha256 of the sorted sha256sum list of every
+# file in DIR, or "odd" when DIR is a link or holds anything but plain files
+# and folders, or "none" when it is not there.
+waf_tree_sha256() {
+  if [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }; then echo odd; return 0; fi
+  [ -d "$1" ] || { echo none; return 0; }
+  if [ -n "$(find "$1" -mindepth 1 ! -type f ! -type d -print -quit)" ]; then echo odd; return 0; fi
+  (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)
+}
+
+# waf_put_tree URL SHA256 TREE_SHA256 TOP [SETUP]: downloads and unpacks
+# TOP and puts it in WAF_DIR, unless the folder there already holds exactly
+# the pinned files. SETUP, if given, runs in the unpacked folder first.
+# Answers true when it wrote.
+waf_put_tree() {
+  local url="$1" sum="$2" tree="$3" top="$4" setup="${5:-}" work
+  [ "$(waf_tree_sha256 "$WAF_DIR/$top")" != "$tree" ] || return 1
+  work="$(mktemp -d)"
+  waf_unpack "$url" "$sum" "$top" "$work"
+  if [ -n "$setup" ]; then (cd "$work/tree/$top" && "$setup"); fi
+  if [ "$(waf_tree_sha256 "$work/tree/$top")" != "$tree" ]; then
+    rm -rf -- "$work"
+    die "The unpacked $top does not hold the files the installer pins." \
+      "Its download matched its sha256, so the two pins here disagree." \
+      "Report it with the installer's output; leave out --waf until then."
+  fi
+  rm -rf -- "${WAF_DIR:?}/$top"
+  mv -- "$work/tree/$top" "$WAF_DIR/$top"
+  rm -rf -- "$work"
+  return 0
+}
+
+# The rule set's settings, as it ships them: paranoia level 1, anomaly
+# scoring.
+waf_crs_setup() { cp -- crs-setup.conf.example crs-setup.conf; }
+
 # step_waf puts the rule set and its WordPress exclusions in WAF_DIR, each
 # in a folder named with its version, and the base file that reads them;
 # root's and read-only for the web server. The ModSecurity module came with
 # the packages. The firewall stays off until an admin turns it on: the
-# broker (--waf) writes the web server's module block then.
+# broker (--waf) writes the web server's module block then. Each run checks
+# the installed rules against their pins and puts them back if a file was
+# changed, added or taken away.
 step_waf() {
-  local crs="coreruleset-$WAF_CRS_VERSION" wp="wordpress-rule-exclusions-plugin-$WAF_WP_VERSION" work rotate
+  local crs="coreruleset-$WAF_CRS_VERSION" wp="wordpress-rule-exclusions-plugin-$WAF_WP_VERSION" rotate had
   [ -f "$WAF_MODULE" ] || die "OpenLiteSpeed's ModSecurity module is not at $WAF_MODULE." \
     "The package $WAF_PACKAGE puts it there, and the firewall needs it." \
     "Run dnf install $WAF_PACKAGE and look at what it says, then run this again; or leave out --waf."
   ensure_dir root root 0755 "$WAF_DIR"
-  if [ ! -f "$WAF_DIR/$crs/crs-setup.conf" ]; then
-    work="$(mktemp -d)"
-    waf_unpack "https://github.com/coreruleset/coreruleset/releases/download/v${WAF_CRS_VERSION}/coreruleset-${WAF_CRS_VERSION}-minimal.tar.gz" "$WAF_CRS_SHA256" "$crs" "$work"
-    # The rule set's settings, as it ships them: paranoia level 1,
-    # anomaly scoring.
-    cp -- "$work/tree/$crs/crs-setup.conf.example" "$work/tree/$crs/crs-setup.conf"
-    rm -rf -- "${WAF_DIR:?}/$crs"
-    mv -- "$work/tree/$crs" "$WAF_DIR/$crs"
-    rm -rf -- "$work"
-    changed "OWASP Core Rule Set $WAF_CRS_VERSION installed in $WAF_DIR/$crs"
+  had="$(waf_tree_sha256 "$WAF_DIR/$crs")"
+  if waf_put_tree "https://github.com/coreruleset/coreruleset/releases/download/v${WAF_CRS_VERSION}/coreruleset-${WAF_CRS_VERSION}-minimal.tar.gz" \
+    "$WAF_CRS_SHA256" "$WAF_CRS_TREE_SHA256" "$crs" waf_crs_setup; then
+    if [ "$had" = none ]; then changed "OWASP Core Rule Set $WAF_CRS_VERSION installed in $WAF_DIR/$crs"
+    else changed "OWASP Core Rule Set $WAF_CRS_VERSION put back in $WAF_DIR/$crs: its files differed from the pinned ones"; fi
   fi
-  if [ ! -f "$WAF_DIR/$wp/plugins/wordpress-rule-exclusions-before.conf" ]; then
-    work="$(mktemp -d)"
-    waf_unpack "https://github.com/coreruleset/wordpress-rule-exclusions-plugin/archive/refs/tags/v${WAF_WP_VERSION}.tar.gz" "$WAF_WP_SHA256" "$wp" "$work"
-    rm -rf -- "${WAF_DIR:?}/$wp"
-    mv -- "$work/tree/$wp" "$WAF_DIR/$wp"
-    rm -rf -- "$work"
-    changed "the rule set's WordPress exclusions $WAF_WP_VERSION installed in $WAF_DIR/$wp"
+  had="$(waf_tree_sha256 "$WAF_DIR/$wp")"
+  if waf_put_tree "https://github.com/coreruleset/wordpress-rule-exclusions-plugin/archive/refs/tags/v${WAF_WP_VERSION}.tar.gz" \
+    "$WAF_WP_SHA256" "$WAF_WP_TREE_SHA256" "$wp"; then
+    if [ "$had" = none ]; then changed "the rule set's WordPress exclusions $WAF_WP_VERSION installed in $WAF_DIR/$wp"
+    else changed "the rule set's WordPress exclusions $WAF_WP_VERSION put back in $WAF_DIR/$wp: their files differed from the pinned ones"; fi
   fi
   if put_file root root 0644 "$HERE/waf/sifruno-waf.conf" "$WAF_DIR/sifruno-waf.conf"; then
     changed "the firewall's base file $WAF_DIR/sifruno-waf.conf written"
@@ -2059,10 +2142,11 @@ step_waf() {
   cat > "$rotate" <<ROTATE
 # Written by the Sifruno installer (install.sh --waf); a new run rewrites it.
 # The web server keeps the log open, so it is copied and emptied in place.
+# The broker already moves it to audit.log.1 at 16 MiB; this is the backstop.
 $WAF_LOG_DIR/audit.log {
     weekly
     rotate 4
-    maxsize 100M
+    maxsize 20M
     compress
     delaycompress
     missingok
@@ -2073,6 +2157,7 @@ ROTATE
   if put_file root root 0644 "$rotate" "$WAF_LOGROTATE"; then changed "$WAF_LOGROTATE written"; fi
   rm -f -- "$rotate"
   relabel -R "$WAF_DIR" "$WAF_LOG_DIR"
+  waf_quiet_error_log
   echo "web application firewall: rules in $WAF_DIR, off until an admin turns it on in Security"
 }
 
@@ -2225,6 +2310,24 @@ listener $PMA_VHOST {
 CONF
 }
 
+# The web application firewall off in a vhost of the installer's own:
+# phpMyAdmin's and webmail's. Both are signed-in tools whose forms carry SQL
+# and HTML by design (an SQL query, a message's body), which the rule set
+# would refuse, and neither is a customer's website with its own Protection
+# page to switch rules off. They keep their own sign-in, and phpMyAdmin is
+# reached only through the panel's one-time link. OpenLiteSpeed reads the
+# block with or without the server's module block, and with mod_security.so
+# moved away (lab,
+# docs/proofs/security-waf-lab).
+waf_off_block() {
+  cat <<'BLOCK'
+module mod_security {
+  modsecurity             off
+  ls_enabled              1
+}
+BLOCK
+}
+
 # phpMyAdmin's vhost: its own lsphp 8.3 run as $PMA_USER through the CGI
 # daemon, PHP held to phpMyAdmin's folders and its errors logged to a file
 # only $PMA_USER writes (never shown on a page), no access log (a sign-in link's
@@ -2307,6 +2410,7 @@ RewriteRule ^/?(libraries|templates|vendor|sql|setup|examples|test)(/|$) - [F,L]
 RewriteRule ^/?(config\.inc\.php|composer\.(json|lock)|package\.json|yarn\.lock|babel\.config\.json|ChangeLog|README|LICENSE|CONTRIBUTING\.md|RELEASE-DATE-.*)$ - [F,L]
   END_rules
 }
+$(waf_off_block)
 CONF
 }
 
@@ -3846,6 +3950,7 @@ RewriteRule ^/?((index\.php)?|static\.php/.+)$ - [L]
 RewriteRule .* - [F,L]
   END_rules
 }
+$(waf_off_block)
 CONF
 }
 
@@ -4775,6 +4880,8 @@ print_waf_rollback() {
      module if nothing else uses it:
        rm -rf $WAF_DIR $WAF_LOG_DIR $WAF_LOGROTATE
        dnf remove $WAF_PACKAGE
+     It also set the server's error log in $OLS_CONF to logLevel NOTICE;
+     the backup of $OLS_CONF that the installer names has the old level.
 TEXT
 }
 
@@ -4992,7 +5099,7 @@ main() {
     echo "   -- no webmail: $MAIL_HOST is also the panel's name"
   fi
   if [ "$WAF" = yes ]; then
-    step "Install the web application firewall's rules in $WAF_DIR: the OWASP Core Rule Set $WAF_CRS_VERSION and its WordPress exclusions $WAF_WP_VERSION (pinned sha256), Sifruno's base file, the log folder $WAF_LOG_DIR and $WAF_LOGROTATE. It stays off until an admin turns it on in Security" step_waf
+    step "Install the web application firewall's rules in $WAF_DIR: the OWASP Core Rule Set $WAF_CRS_VERSION and its WordPress exclusions $WAF_WP_VERSION (pinned sha256), Sifruno's base file, the log folder $WAF_LOG_DIR and $WAF_LOGROTATE; the server's error log at NOTICE (backup, config test). It stays off until an admin turns it on in Security" step_waf
   elif [ "$DRY_RUN" = yes ]; then
     echo "   -- no web application firewall (it needs --waf)"
   fi

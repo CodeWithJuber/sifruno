@@ -79,7 +79,13 @@ test("the base file names the folders of the pinned versions", () => {
 
 // step_waf in a scratch tree: the fixed paths move under it, curl hands out
 // archives made here, and nothing reaches the network or this machine's /etc.
-function scratch(t, { crsSum, tamper } = {}) {
+// The sha256 of the sorted "sum  ./path" list of the files, as
+// waf_tree_sha256 makes it.
+const sha = (data) => createHash("sha256").update(data).digest("hex");
+const treeSum = (files) => sha(Object.keys(files).map((name) => `./${name}`).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
+  .map((path) => `${sha(files[path.slice(2)])}  ${path}\n`).join(""));
+
+function scratch(t, { crsSum, tamper, crsTree } = {}) {
   const root = mkdtempSync(join(tmpdir(), "sifruno-waf-step-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const make = (top, files) => {
@@ -90,8 +96,10 @@ function scratch(t, { crsSum, tamper } = {}) {
     return { archive, sum: createHash("sha256").update(readFileSync(archive)).digest("hex") };
   };
   const crsVersion = pin("WAF_CRS_VERSION"), wpVersion = pin("WAF_WP_VERSION");
-  const crs = make(tamper ? "something-else" : `coreruleset-${crsVersion}`, { "crs-setup.conf.example": "# setup\n", "rules/REQUEST-942-APPLICATION-ATTACK-SQLI.conf": "# rules\n" });
-  const wp = make(`wordpress-rule-exclusions-plugin-${wpVersion}`, { "plugins/wordpress-rule-exclusions-config.conf": "# config\n", "plugins/wordpress-rule-exclusions-before.conf": "# before\n" });
+  const crsFiles = { "crs-setup.conf.example": "# setup\n", "rules/REQUEST-942-APPLICATION-ATTACK-SQLI.conf": "# rules\n" };
+  const wpFiles = { "plugins/wordpress-rule-exclusions-config.conf": "# config\n", "plugins/wordpress-rule-exclusions-before.conf": "# before\n" };
+  const crs = make(tamper ? "something-else" : `coreruleset-${crsVersion}`, crsFiles);
+  const wp = make(`wordpress-rule-exclusions-plugin-${wpVersion}`, wpFiles);
   mkdirSync(join(root, "lsws/modules"), { recursive: true });
   writeFileSync(join(root, "lsws/modules/mod_security.so"), "module");
   const moved = source
@@ -101,6 +109,9 @@ function scratch(t, { crsSum, tamper } = {}) {
     .replace(/^readonly WAF_LOGROTATE=.*$/m, `readonly WAF_LOGROTATE=${root}/logrotate.d/sifruno-waf`)
     .replace(/^readonly WAF_CRS_SHA256=.*$/m, `readonly WAF_CRS_SHA256=${crsSum ?? crs.sum}`)
     .replace(/^readonly WAF_WP_SHA256=.*$/m, `readonly WAF_WP_SHA256=${wp.sum}`)
+    .replace(/^readonly WAF_CRS_TREE_SHA256=.*$/m, `readonly WAF_CRS_TREE_SHA256=${crsTree ?? treeSum({ ...crsFiles, "crs-setup.conf": crsFiles["crs-setup.conf.example"] })}`)
+    .replace(/^readonly WAF_WP_TREE_SHA256=.*$/m, `readonly WAF_WP_TREE_SHA256=${treeSum(wpFiles)}`)
+    .replace(/^readonly OLS_CONF=.*$/m, `readonly OLS_CONF=${root}/lsws/conf/httpd_config.conf`)
     .replace(/^HERE=.*$/m, `HERE=${fileURLToPath(new URL("./install", import.meta.url))}`);
   writeFileSync(join(root, "install.sh"), moved);
   mkdirSync(join(root, "logrotate.d"));
@@ -128,7 +139,7 @@ test("step_waf puts the pinned rule set, its WordPress exclusions and the base f
   assert.equal(readFileSync(join(root, "etc/waf/sifruno-waf.conf"), "utf8"), base);
   assert.equal(statSync(join(crs, "rules/REQUEST-942-APPLICATION-ATTACK-SQLI.conf")).mode & 0o777, 0o644);
   assert.equal(statSync(join(root, "log/sifruno-waf")).mode & 0o777, 0o700);
-  assert.match(readFileSync(join(root, "logrotate.d/sifruno-waf"), "utf8"), /\/log\/sifruno-waf\/audit\.log \{[\s\S]*copytruncate/);
+  assert.match(readFileSync(join(root, "logrotate.d/sifruno-waf"), "utf8"), /\/log\/sifruno-waf\/audit\.log \{[\s\S]*maxsize 20M[\s\S]*copytruncate/);
   assert.match(first.stdout, /Core Rule Set .* installed[\s\S]*WordPress exclusions .* installed[\s\S]*base file .* written/);
   assert.equal((first.stderr.match(/^curl /gm) ?? []).length, 2);
   // A second run downloads nothing and changes nothing.
@@ -136,6 +147,59 @@ test("step_waf puts the pinned rule set, its WordPress exclusions and the base f
   assert.equal(again.status, 0, again.stderr);
   assert.doesNotMatch(again.stderr, /^curl /m);
   assert.match(again.stdout, /CHANGES\n\n?$/);
+});
+
+test("each run puts back rules that were changed, added to or taken away", (t) => {
+  const { root, run } = scratch(t);
+  assert.equal(run().status, 0);
+  const crs = join(root, "etc/waf", `coreruleset-${pin("WAF_CRS_VERSION")}`), wp = join(root, "etc/waf", `wordpress-rule-exclusions-plugin-${pin("WAF_WP_VERSION")}`);
+  const rule = join(crs, "rules/REQUEST-942-APPLICATION-ATTACK-SQLI.conf");
+  for (const [what, spoil] of [
+    ["a changed rule", () => writeFileSync(rule, "SecRuleEngine Off\n")],
+    ["an added file", () => writeFileSync(join(crs, "rules/ZZZ-extra.conf"), "# extra\n")],
+    ["a missing file", () => rmSync(join(wp, "plugins/wordpress-rule-exclusions-config.conf"))],
+    ["a link", () => { rmSync(rule); execFileSync("ln", ["-s", "/dev/null", rule]); }],
+  ]) {
+    spoil();
+    const again = run();
+    assert.equal(again.status, 0, `${what}: ${again.stderr}`);
+    assert.match(again.stdout, /put back in .*: (its|their) files differed from the pinned ones/, what);
+    assert.equal(readFileSync(rule, "utf8"), "# rules\n", what);
+    assert.ok(!existsSync(join(crs, "rules/ZZZ-extra.conf")), what);
+    assert.ok(existsSync(join(wp, "plugins/wordpress-rule-exclusions-config.conf")), what);
+    assert.match(run().stdout, /CHANGES\n\n?$/, `${what}: the next run changes nothing`);
+  }
+});
+
+test("rules that unpack to other files than the pinned ones are refused", (t) => {
+  const { root, run } = scratch(t, { crsTree: "0".repeat(64) });
+  const out = run();
+  assert.notEqual(out.status, 0);
+  assert.match(out.stderr + out.stdout, /does not hold the files the installer pins/);
+  assert.ok(!existsSync(join(root, "etc/waf", `coreruleset-${pin("WAF_CRS_VERSION")}`)));
+});
+
+test("the server's error log goes to NOTICE, tested, and a quieter level stays", (t) => {
+  const { root, run } = scratch(t);
+  mkdirSync(join(root, "lsws/conf"), { recursive: true });
+  const conf = join(root, "lsws/conf/httpd_config.conf");
+  const shipped = "serverName x\nerrorlog logs/error.log {\n        logLevel             DEBUG\n        debugLevel           0\n}\n\nvirtualhost a {\n  logLevel DEBUG\n}\n";
+  writeFileSync(conf, shipped);
+  const stubs = `backup_file() { echo "$1.bak"; }; ols_test_errors() { :; }; systemctl() { return 1; }; chown() { :; }\n`;
+  const out = cleanBash(["-c", `source "${root}/install.sh"\n${stubs}waf_quiet_error_log; printf '%s\\n' "\${CHANGES[@]}"`], { encoding: "utf8", env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" } });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(readFileSync(conf, "utf8"), shipped.replace("logLevel             DEBUG", "logLevel             NOTICE"));
+  assert.match(out.stdout, /error log at NOTICE/);
+  for (const level of ["NOTICE", "WARN", "ERROR"]) {
+    writeFileSync(conf, shipped.replace("DEBUG", level));
+    cleanBash(["-c", `source "${root}/install.sh"\n${stubs}waf_quiet_error_log`], { encoding: "utf8", env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" } });
+    assert.equal(readFileSync(conf, "utf8"), shipped.replace("DEBUG", level), level);
+  }
+  // A new error from the config test puts the old file back.
+  writeFileSync(conf, shipped);
+  const failing = cleanBash(["-c", `source "${root}/install.sh"\nbackup_file() { echo "$1.bak"; }; ols_test_errors() { [ -e "${root}/tested" ] && echo " bad"; touch "${root}/tested"; }; chown() { :; }\nwaf_quiet_error_log`], { encoding: "utf8", env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1" } });
+  assert.notEqual(failing.status, 0);
+  assert.equal(readFileSync(conf, "utf8"), shipped);
 });
 
 test("a download that does not match its pin, or holds another folder, is refused and installs nothing", (t) => {
@@ -148,6 +212,21 @@ test("a download that does not match its pin, or holds another folder, is refuse
   const odd = other.run();
   assert.notEqual(odd.status, 0);
   assert.match(odd.stderr + odd.stdout, /does not hold the folder the installer expects/);
+});
+
+test("the firewall is off in phpMyAdmin's and webmail's vhosts", () => {
+  const off = /\nmodule mod_security \{\n +modsecurity +off\n +ls_enabled +1\n\}\n?$/;
+  const pma = sh("pma_ols_vhost").stdout;
+  assert.match(pma, /^docRoot /m);
+  assert.match(pma, off);
+  const webmail = sh('parse_args "$@"; webmail_ols_vhost', "--panel-host", "panel.example.com,203.0.113.10", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.example.com").stdout;
+  assert.match(webmail, /^docRoot /m);
+  assert.match(webmail, off);
+  // Once each, and nothing that would turn it on or load rules.
+  for (const vhost of [pma, webmail]) {
+    assert.equal(vhost.match(/^module mod_security/gm).length, 1);
+    assert.doesNotMatch(vhost, /modsecurity +on|modsecurity_rules/);
+  }
 });
 
 test("the release carries the base file, and install.sh wants it", () => {

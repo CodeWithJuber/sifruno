@@ -45,8 +45,9 @@ func CheckRestoredState(dir, homes string, rebind bool) ([]string, error) {
 	}
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		// Deletes move homes into the trash, which is no account's.
-		if entry.Name() != trashName {
+		// Deletes move homes into the trash, and malware scanning keeps its
+		// quarantine beside them; neither is an account's.
+		if entry.Name() != trashName && entry.Name() != quarantineName {
 			names = append(names, entry.Name())
 		}
 	}

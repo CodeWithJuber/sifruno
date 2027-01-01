@@ -346,6 +346,11 @@ type store struct {
 	// lets one restart run at a time, outside mu.
 	services    servicesSystem
 	servicesRun sync.Mutex
+	// malware installs ClamAV, runs scans and keeps the quarantine folder
+	// (malware.go; nil: off; the broker always sets it). scans is the
+	// queue of scans, one running at a time outside mu, and the install.
+	malware malwareSystem
+	scans   malwareState
 	// dns is PowerDNS's API (dns.go; nil: off; the broker always sets it).
 	// dnsMu lets one zone change run at a time, outside mu, so its checks
 	// hold until PowerDNS has made it.

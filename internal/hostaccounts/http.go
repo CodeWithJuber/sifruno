@@ -48,6 +48,10 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			// The services websites run on (http_services.go): what they do
 			// now, one of them started again, the end of a log.
 			serveServices(ctx, w, r, s)
+		case malwareRoute(r.URL.Path):
+			// Malware scanning (http_malware.go): ClamAV's install, a
+			// website's scans and its quarantine.
+			serveMalware(ctx, w, r, s)
 		case r.Method == "GET" && r.URL.Path == "/v1/web-preview":
 			if r.URL.ForceQuery || r.URL.RawPath != "" {
 				writeError(w, ErrInvalid)
@@ -1372,6 +1376,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "not_found", 404
 	case errors.Is(err, ErrProtectionRefused):
 		code, status = "protection_refused", 409
+	case errors.Is(err, ErrMalwareRefused):
+		code, status = "malware_refused", 409
 	case errors.Is(err, ErrWebRejected):
 		code, status = "web_rejected", 422
 	case errors.Is(err, ErrPHPMissing):
@@ -1406,6 +1412,9 @@ func writeError(w http.ResponseWriter, err error) {
 	var reason, detail string
 	if why := (*ProtectionError)(nil); errors.As(err, &why) {
 		reason, detail = why.Code, why.At
+	}
+	if why := (*MalwareError)(nil); errors.As(err, &why) {
+		reason, detail = why.Code, why.Detail
 	}
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(struct {

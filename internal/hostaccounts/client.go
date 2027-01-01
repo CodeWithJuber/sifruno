@@ -811,6 +811,11 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 				return err
 			}
 			return ErrUnavailable
+		case "malware_refused":
+			if err := readMalwareError(failure.Reason, failure.Detail); err != nil {
+				return err
+			}
+			return ErrUnavailable
 		case "mail_host_name":
 			return ErrMailHostName
 		case "dns_zone_hosted":

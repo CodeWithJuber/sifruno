@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createDatabaseUser, createSiteDatabase, deleteDatabaseUser, deleteSiteDatabase, listSiteDatabases, openPhpMyAdmin, setDatabaseUserPassword } from "@/lib/databases-api";
 import type { MadeFor, NameKind, NewDatabaseUser, PhpMyAdminLink, SiteDatabases } from "@/lib/databases-api";
+import { openWaitingTab } from "@/lib/new-tab";
 import { getWebsite } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { useAnnouncer, useChange, useRead } from "./state";
@@ -27,15 +28,10 @@ export function useSiteDatabases(accountId: string) {
   const apply = <T,>(name: DatabaseChange, failed: string, work: () => Promise<T>, done: (value: T) => string) =>
     change.run(name, failed, work, (value) => { read.retry(); return done(value); });
 
-  // The tab opens during the click, so a popup blocker lets it through, and
-  // gets its address when the panel answers; it loses its opener first.
+  // The tab opens during the click, and gets its address when the panel answers.
   const openPma = async () => {
     setBlocked(undefined);
-    const tab = window.open("", "_blank");
-    if (tab) {
-      tab.opener = null;
-      try { tab.document.title = "Opening phpMyAdmin…"; tab.document.body.textContent = "Opening phpMyAdmin…"; } catch { tab.blur(); /* Closed at once; checked again below. */ }
-    }
+    const tab = openWaitingTab("Opening phpMyAdmin…");
     return change.run("phpmyadmin", "phpMyAdmin did not open.", async () => {
       try { return await openPhpMyAdmin(accountId); } catch (error) { tab?.close(); throw error; }
     }, (link) => {

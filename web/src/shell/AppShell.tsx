@@ -24,6 +24,7 @@ import { openRoute } from "@/lib/terminal-api";
 import { siteActionsFor, websiteSections } from "@/lib/website-view";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
+import { hostNameOf } from "@/lib/your-host";
 import { AuthGate } from "@/shell/AuthGate";
 import { CommandPalette } from "@/shell/CommandPalette";
 import type { Command, CommandGroup } from "@/shell/CommandPalette";
@@ -38,6 +39,7 @@ import { PanelSidebar } from "@/shell/Sidebar";
 import type { SidebarWebsite } from "@/shell/Sidebar";
 import { customerSearchTools, websiteTools } from "@/shell/tools";
 import type { Tool } from "@/shell/tools";
+import { useWordPressAdminState } from "@/shell/use-wordpress-admin";
 import { splitServices } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 import { formatDateTime } from "@/lib/format";
@@ -356,8 +358,10 @@ export function AppShell() {
     : pageResources[page.id];
   const toggleTheme = useCallback(() => setTheme((value) => value === "light" ? "dark" : "light"), []);
   const signOutNow = useCallback(() => { void endSession(); }, [endSession]);
+  const viewer: Shell["viewer"] = { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) };
+  const { wordPressAdmin, view: wordPressAdminView } = useWordPressAdminState(viewer, hostNameOf(hostContact));
   const shell: Shell = { revision, refresh, server, services, platform, range, setRange, setPageResource, setWebsite, actionsSlot, setActionsSlot,
-    viewer: { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) }, viewAs, endViewAs, signOut: signOutNow, setSession: (session: AuthSession) => onSession(session, false),
+    viewer, viewAs, endViewAs, signOut: signOutNow, wordPressAdmin, setSession: (session: AuthSession) => onSession(session, false),
     hostContact, setHostContact, setOtherServers };
 
   // A restricted session's tools: each opens only where its login may read
@@ -424,9 +428,9 @@ export function AppShell() {
         if (act.verb === "view-as") { start(act); return; }
         const site = paletteSites.find((s) => s.account_id === act.accountId);
         if (site) start({ verb: act.verb, site });
-      } : c.run ? runs[c.run] : c.href ? () => { window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}), ...(c.toHash ? { hash: c.toHash } : {}) }),
+      } : c.run ? runs[c.run] : c.href ? () => { if (c.signIn && wordPressAdmin.signsIn(c.signIn)) wordPressAdmin.open(c.signIn, c.href!); else window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}), ...(c.toHash ? { hash: c.toHash } : {}) }),
     })) }));
-  }, [menuRole, makes, signedIn, auth.session, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate]);
+  }, [menuRole, makes, signedIn, auth.session, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate, wordPressAdmin]);
   // Enter in the sidebar's field: the full search, with the words typed.
   const searchEverything = useCallback(() => {
     setPaletteQuery(menuQuery.trim());
@@ -558,6 +562,7 @@ export function AppShell() {
         </div>
         <CommandPalette open={paletteOpen} onOpenChange={(open) => { setPaletteOpen(open); if (!open) setPaletteQuery(""); }} groups={commandGroups} query={paletteQuery} onQueryChange={setPaletteQuery}
           placeholder={limited ? "Search tools, websites and pages…" : findsCustomers ? "Search websites, customers, pages and actions…" : "Search websites, pages and actions…"} />
+        {wordPressAdminView}
       </SidebarProvider>
     </TooltipProvider>
   </ShellContext.Provider>;

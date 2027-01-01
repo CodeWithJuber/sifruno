@@ -234,6 +234,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsitePHPSettings(api, o)
 	registerPHPLimits(api, o)
 	registerWebsiteWordPressUpdates(api, o)
+	registerWebsiteWordPressLogin(api, o)
 	registerWebsiteDNS(api, o)
 	registerDNSZones(api, o)
 	registerWebsiteEmail(mux, api, o)
@@ -466,7 +467,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostingServicesMutation(r) || allowedHostContactMutation(r) || allowedCustomerNoticeMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedWordPressLoginMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostingServicesMutation(r) || allowedHostContactMutation(r) || allowedCustomerNoticeMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -554,6 +555,9 @@ func build(o Options) (http.Handler, *routeMux) {
 				if allowedWordPressUpdateMutation(r) {
 					prepare = prepareWordPressUpdateJSON
 				}
+				if allowedWordPressLoginMutation(r) {
+					prepare = prepareWordPressLoginJSON
+				}
 				if allowedDNSMutation(r) {
 					prepare = prepareDNSJSON
 				}
@@ -609,6 +613,9 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 			if isWordPressUpdatesRead(r) {
 				wait = wordPressUpdatesWait
+			}
+			if allowedWordPressLoginMutation(r) {
+				wait = wordPressLoginWait
 			}
 			if isBackupListRead(r) {
 				wait = backupListAnswerWait

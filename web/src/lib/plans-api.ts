@@ -56,6 +56,7 @@ export const planTools: readonly { id: string; label: string; detail?: string }[
   { id: "databases", label: "Databases", detail: "An open phpMyAdmin stays open for up to an hour." },
   { id: "cron", label: "Cron jobs" },
   { id: "logs", label: "Logs" },
+  { id: "wordpress", label: "WordPress admin sign-in", detail: "One press, without the WordPress password. The password works either way." },
 ];
 
 // "Not included: Deploy from Git, Cron jobs." and "" when nothing is left

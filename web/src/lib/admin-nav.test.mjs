@@ -133,6 +133,9 @@ test("a customer with one website: each tool opens its place for it", () => {
   assert.equal(byId.visit.href, bakery.url);
   assert.equal(byId.visit.to, undefined);
   assert.equal(byId["wordpress-admin"].href, bakery.admin_url);
+  // The shell signs in to that website's WordPress, where the login may.
+  assert.equal(byId["wordpress-admin"].signIn, bakery);
+  assert.deepEqual(commands.filter((c) => c.signIn).map((c) => c.id), ["tool-wordpress-admin"]);
   assert.ok(commands.every((c) => c.hint === "Tool"));
   // In Ctrl+K the tools lead, and "ftp" finds File manager first.
   const groups = palette.paletteGroups({ pages: pages.visiblePages("customer"), placeLabel: (p) => pages.pagePlace(p, "customer"), admin: false, signedIn: true, theme: "light",

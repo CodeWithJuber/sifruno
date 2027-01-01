@@ -322,6 +322,7 @@ test("a customer with two websites, one suspended: its websites, what needs atte
     assert.equal(s.to, `/websites/sites/${id(n)}`);
   }
   // A website that does not run is not offered as a place to visit.
+  assert.deepEqual(m.sites.map((s) => s.signIn?.account_id), [undefined, id(1)]);
   assert.deepEqual(m.sites.map((s) => [s.visit, s.admin, s.https?.word.replace(/ until .*/, "")]), [[undefined, undefined, undefined], ["https://bakery.example.com/", "https://bakery.example.com/wp-admin/", "HTTPS"]]);
 
   // The suspended website leads. Only the host can resume it, so it says so and offers no button.

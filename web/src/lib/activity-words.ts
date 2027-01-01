@@ -118,6 +118,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "delete-site-database-user": "Deleted a database user",
   "set-site-database-user-password": "Changed a database user's password",
   "open-site-phpmyadmin": "Opened phpMyAdmin",
+  "open-website-wordpress": "Opened WordPress admin, signed in",
+  "open-website-wordpress:choice": "Asked who can open WordPress admin",
   "create-website-sign-in-link": "Made a sign-in link for a website's customer",
   "ensure-website-customer-login": "Gave a website to its client's customer login",
   // DNS
@@ -369,7 +371,7 @@ export type Target =
   | { kind: "unlisted"; accountId: string }
   | { kind: "named"; label: string; value: string };
 
-const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", lines: "Log lines", service: "AI service" };
+const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service" };
 
 export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
   const out: Target[] = [];
@@ -387,7 +389,7 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
     for (const [id, domain] of domains ?? []) if (domain === recorded) made = id;
     out.push(made ? { kind: "website", accountId: made, domain: recorded } : { kind: "domain", domain: recorded });
   }
-  for (const key of ["username", "name", "user", "lines", "service"]) {
+  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service"]) {
     const value = e.ids[key];
     if (!value) continue;
     const label = key === "service" && e.route.startsWith("/api/v1/hosting-services/") ? "Service" : key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);

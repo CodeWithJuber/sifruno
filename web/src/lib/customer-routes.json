@@ -279,6 +279,7 @@
   "POST /api/v1/websites/sites/{account_id}/terminals": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/close": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/terminals/{terminal_id}/input": "adminOnly",
+  "POST /api/v1/websites/sites/{account_id}/wordpress-login": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/wordpress-updates": "adminOnly",
   "POST /api/v1/websites/terminals": "adminOnly",
   "POST /api/v1/websites/wordpress": "resellerMakes",

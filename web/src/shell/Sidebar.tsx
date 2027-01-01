@@ -17,6 +17,7 @@ import { menuView, paletteMatch, rankTools } from "@/shell/palette";
 import type { PaletteCommand } from "@/shell/palette";
 import { roleLabel, roleScope } from "@/shell/roles";
 import { websiteTools } from "@/shell/tools";
+import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 import { WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { cn } from "cn";
 
@@ -259,8 +260,10 @@ function MenuGroup({ label, children }: { label: string; children: ReactNode }) 
 function ToolLink({ tool, onOpen }: { tool: PaletteCommand; onOpen: () => void }) {
   const className = "flex h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-start text-sm text-sidebar-foreground/90 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-muted-foreground";
   const Icon = websiteTools.find((t) => `tool-${t.id}` === tool.id)?.icon ?? Wrench;
+  const wordPressClick = useWordPressAdminClick();
+  const click = tool.signIn && tool.href ? wordPressClick(tool.signIn, tool.href) : undefined;
   const body = <><Icon aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{tool.label}</span></>;
-  if (tool.href) return <a href={tool.href} target="_blank" rel="noopener noreferrer" className={className} data-testid={`menu-${tool.id}`}>
+  if (tool.href) return <a href={tool.href} target="_blank" rel="noopener noreferrer" className={className} onClick={click && ((event) => { click(event); if (event.defaultPrevented) onOpen(); })} data-testid={`menu-${tool.id}`}>
     {body}<ExternalLink aria-hidden="true" className="rtl:-scale-x-100" /><span className="sr-only"> (opens in a new tab)</span>
   </a>;
   return <Link to={tool.to ?? "/"} hash={tool.toHash} onClick={onOpen} className={className} data-testid={`menu-${tool.id}`}>{body}</Link>;

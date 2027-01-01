@@ -188,6 +188,10 @@ type nativeSystem interface {
 	// UpdateWordPress updates the parts named in the live site as the
 	// account's user (runWordPressUpdate).
 	UpdateWordPress(context.Context, record, UpdateWordPressInput) (UpdateWordPressResult, error)
+	// WordPressAdministrators reads WordPress's own address and its
+	// administrators in the live site as the account's user
+	// (readWordPressLogin). What it answers is the site's claim.
+	WordPressAdministrators(context.Context, record) (wordPressFound, error)
 	// ApplyWeb sets the account's quota and installs the full site list:
 	// written, tested, reloaded. A failed test restores the old files and
 	// the previous quota and returns ErrWebRejected. It must be safe to
@@ -376,6 +380,9 @@ type store struct {
 	// exports writes websites as cPanel backup files (store_export.go;
 	// nil engine: off).
 	exports exportState
+	// wordPressLogins makes one-time sign-ins to websites' WordPress
+	// (store_wordpress_login.go); what it keeps is in wordPressLoginBucket.
+	wordPressLogins wordPressLoginState
 	// certRoots are the authorities a certificate copied from an old
 	// server must chain to; nil is this system's trust store. Tests set
 	// their own.

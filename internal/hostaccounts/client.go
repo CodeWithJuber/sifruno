@@ -315,6 +315,27 @@ func (c *client) UpdateWordPress(ctx context.Context, id string, in UpdateWordPr
 	return out, nil
 }
 
+// WordPressLogin asks the broker for one sign-in to the account's live
+// WordPress. The broker gets the secret's SHA-256, never the secret. What
+// comes back is checked again here: a sign-in page or a list to choose from.
+func (c *client) WordPressLogin(ctx context.Context, id string, in WordPressLoginInput, actor string) (WordPressLogin, error) {
+	if !idPattern.MatchString(id) || !validWordPressLogin(in) || !validText(actor, 120) {
+		return WordPressLogin{}, ErrInvalid
+	}
+	var out WordPressLogin
+	err := c.send(ctx, c.slow, "POST", "/v1/accounts/"+id+"/wordpress-login", struct {
+		Input WordPressLoginInput `json:"input"`
+		Actor string              `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	if err != nil {
+		return WordPressLogin{}, err
+	}
+	if !validWordPressLoginAnswer(out) {
+		return WordPressLogin{}, ErrUnavailable
+	}
+	return out, nil
+}
+
 // InstallPlaceholder asks the broker to put the placeholder page into the
 // account's live site if its public_html is empty. A failed PHP run comes
 // back as an *InstallError for the "placeholder" step.
@@ -899,6 +920,11 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 				return ErrUnavailable
 			}
 			return &WordPressUpdateError{Step: failure.Step, Detail: installDetail([]byte(failure.Detail))}
+		case "wordpress_login_failed":
+			if !slices.Contains(wordPressLoginReasons, failure.Reason) {
+				return ErrUnavailable
+			}
+			return &WordPressLoginError{Reason: failure.Reason, Detail: installDetail([]byte(failure.Detail))}
 		case "containers_off":
 			return ErrContainersOff
 		case "container_failed":

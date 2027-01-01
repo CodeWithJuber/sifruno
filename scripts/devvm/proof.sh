@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -259,6 +259,22 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 minutes and deletes its website. Needs Node, Playwright's
                 Chromium (or SIFRUNO_PROOF_CHROME), the web packages and the
                 internet from the VM.
+  wordpress-login
+                WordPress admin, signed in: the wizard makes a WordPress
+                website and a PHP website, and one press on the website's
+                page opens wp-admin in a new tab, in a real browser. From
+                outside the VM the same link is tried again, changed, after
+                its minute, on the other website and twice at once. Then a
+                choice between two administrators, a WordPress that breaks,
+                one that hangs, an address that is not the website's, a
+                suspended website, a customer, and a plan without it. An
+                unused link's page goes after the broker started again. At
+                the end no such page is left, plugins, files and passwords
+                are as before, and no link's secret is in the website's
+                access log or any other. Stops itself after 60 minutes and
+                deletes both websites. Needs Node, Playwright's Chromium (or
+                SIFRUNO_PROOF_CHROME), the web packages and the internet
+                from the VM.
   whm-token     Root makes and revokes WHM API tokens with panelctl while the
                 panel runs as its own user: each counts at the next request.
                 While the panel cannot read the list, or it is damaged, no
@@ -1819,6 +1835,81 @@ GUEST
         touch "$stage/failed"
       fi
       if "$HERE/vm.sh" ssh "$guest_run finish $domain"; then : > "$stage/finished"; else touch "$stage/failed"; fi
+    } 2>&1 | tee "$transcript"
+    echo "Transcript: $transcript (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
+    ;;
+  wordpress-login)
+    stage="$(mktemp -d)"
+    tunnels=()
+    guest_run=/opt/sifruno-proof/wordpress-login.guest.sh
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/wplogin-$stamp"
+    domain="wplogin$$.proof.test"
+    other="wpother$$.proof.test"
+    # A run that stops early still has its websites, panel and broker taken
+    # away, and the VM's PHP settings put back.
+    # shellcheck disable=SC2317 # called by the EXIT trap below
+    finish_run() {
+      [ -e "$stage/finished" ] || [ ! -e "$stage/started" ] || "$HERE/vm.sh" ssh "$guest_run finish $domain $other" || true
+      for tunnel in "${tunnels[@]}"; do kill "$tunnel" 2>/dev/null || true; done
+      rm -rf -- "$stage"
+    }
+    trap finish_run EXIT
+    # One port for the panel, one for the web server's port 80.
+    read -r port web_port < <(python3 -c 'import socket
+s = [socket.socket() for _ in range(2)]
+for x in s: x.bind(("127.0.0.1", 0))
+print(*(x.getsockname()[1] for x in s))')
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its operator key from a
+    # file; a few seconds is enough to create it.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    # The guest runs this release's LSCache stores step from install.sh, and
+    # wordpress-updates.guest.sh starts the broker and the panel.
+    "$HERE/vm.sh" put "$REPO/scripts/install/install.sh" /opt/sifruno-proof/install.sh
+    "$HERE/vm.sh" put "$HERE/proofs/wordpress-updates.guest.sh" /opt/sifruno-proof/wordpress-updates.guest.sh
+    "$HERE/vm.sh" put "$HERE/proofs/wordpress-login.guest.sh" "$guest_run"
+    "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/install.sh /opt/sifruno-proof/wordpress-updates.guest.sh $guest_run; restorecon -R /opt/sifruno-proof"
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+# logs ID SINCE: the guest also needs to know where the panel's own log is.
+if [ "\$1" = logs ]; then set -- logs "\$2" "$guest" "\$3"; fi
+exec "$HERE/vm.sh" ssh "$guest_run\$(printf ' %q' "\$@")"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/wordpress-login-$stamp"
+    transcript="$run.txt"
+    # The panel binds the guest's loopback only; reach it through SSH on the
+    # same port number, so the browser's Origin matches the panel's address.
+    "$HERE/vm.sh" forward "$port" &
+    tunnels+=($!)
+    "$HERE/vm.sh" forward "$web_port" 80 &
+    tunnels+=($!)
+    : > "$stage/started"
+    {
+      if "$HERE/vm.sh" ssh "$guest_run start $guest $port"; then
+        for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+        (cd "$REPO" && node scripts/devvm/proofs/wordpress-login.qa.mjs "http://127.0.0.1:$port" "$web_port" "$stage/state/operator/access.key" "$run" "$domain" "$other" \
+          "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+      else
+        touch "$stage/failed"
+      fi
+      if "$HERE/vm.sh" ssh "$guest_run finish $domain $other"; then : > "$stage/finished"; else touch "$stage/failed"; fi
     } 2>&1 | tee "$transcript"
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]

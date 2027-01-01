@@ -115,6 +115,17 @@ is nothing to do before you update.
   website on the plan; only a phpMyAdmin that is open already stays open for up to
   an hour. What is set up already keeps working, the nightly backups go on, and an
   admin keeps every tool. Plans you have now leave nothing out.
+- **WordPress admin opens signed in.** Press **WordPress admin** on a website and a
+  new tab opens its wp-admin, signed in as its administrator, with no WordPress
+  password. With more than one administrator the panel asks which one. Admins, the
+  website's customer and its reseller can use it. The link works once and for a
+  minute, no WordPress password is changed and no plugin stays behind. Activity
+  says who opened it and as which WordPress user. When WordPress is broken, too
+  slow or uses an address that is not the website's, the panel says so and what to
+  do. Every plan has it, also the ones you have now: untick **WordPress admin
+  sign-in** in a plan's form to take it away from its customers, whose button then
+  opens WordPress's own sign-in page. WordPress has to be in the website's
+  public_html folder, not in a folder below it.
 
 ### Changed
 

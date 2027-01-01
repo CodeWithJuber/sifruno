@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// Hashes of the test password "Winter-boats-41 sing", made by crypt(3). A
-// Stalwart 1.3.2 signed in with the password for each of usable, and refused
-// a wrong one and the hash's text. For most of the others it made a mailbox
-// whose password was that text.
+// Hashes of the test password "Winter-boats-41 sing", made by crypt(3).
+// Stalwart 1.3.2 and 1.4.0 signed in with the password for each of usable, and
+// refused a wrong one and the hash's text. For most of the others they made a
+// mailbox whose password was that text.
 const sha512 = "$6$Ab3dEf6hIj9kLm2n$qyKxFkNa3JHr8.CCOQQc/RHeKnd5mqbnsbp2NmrZhAnlRc6xFW1nh5LQiTerS9Xk4lxTqfj4oPrC6/BntMR621"
 
 var usable = map[string]string{

@@ -1471,9 +1471,9 @@ database would not.
   `--skip-email`, then the LiteSpeed Cache plugin (steps `cache plugin` and
   `cache setting`), then `core version` for the result.
 - LiteSpeed Cache is how WordPress asks OpenLiteSpeed's cache module to keep
-  a page (see Websites). WP-CLI installs version 7.9.5, pinned in code, from
+  a page (see Websites). WP-CLI installs version 7.9.6, pinned in code, from
   wordpress.org as the site's user (`plugin install litespeed-cache
-  --version=7.9.5`), checks every file against wordpress.org's published
+  --version=7.9.6`), checks every file against wordpress.org's published
   checksums for that version (`plugin verify-checksums`, which must print
   `Verified 1 of 1 plugins.`, because WP-CLI also answers success when it
   could not fetch the checksums), activates it, and turns its "Cache
@@ -2493,8 +2493,8 @@ A forwarder is a Stalwart `MailingList`; an account has at most 50. With
 (`forwarder_not_found`). Lists Stalwart holds that this broker would not make
 are left alone and not shown, and go when email is turned off.
 
-What Stalwart 1.3.2 does with a forwarder, seen on a real server, and what
-the broker does about it:
+What Stalwart 1.3.2 and 1.4.0 do with a forwarder, seen on a real server of
+each, and what the broker does about it:
 
 - It takes mail for a forwarder whose address leads to a mailbox that does not
   exist, and drops it: the sender gets no error and no bounce, and the
@@ -2626,13 +2626,13 @@ What is particular about it:
   SSH connection and the request to Stalwart. No answer, error, journal row,
   file or log has it (`TestNoPasswordHashLeavesTheMove` searches them). The
   one exception is a move from a backup file, below.
-- Stalwart 1.3.2 takes a text it does not know as a hash as the password
-  itself: a mailbox that is locked on the old server (`!$6$...`) would open
-  with that text. So only whole hashes of the forms it was seen to check are
-  taken (`cpsource/mail.go`), and any other mailbox needs a new password. After
-  one is set, the broker signs in with the hash's text, over the management
-  port. Unless that is clearly refused, the mailbox gets a random password at
-  once, before the request is answered.
+- Stalwart 1.3.2 and 1.4.0 take a text they do not know as a hash as the
+  password itself: a mailbox that is locked on the old server (`!$6$...`) would
+  open with that text. So only whole hashes of the forms they were seen to
+  check are taken (`cpsource/mail.go`), and any other mailbox needs a new
+  password. After one is set, the broker signs in with the hash's text, over
+  the management port. Unless that is clearly refused, the mailbox gets a
+  random password at once, before the request is answered.
 - A mailbox begins with a random password that nobody is told. With it the
   broker makes the copy key: an app password that ends after 30 days and may
   only sign in over IMAP from 127.0.0.1, make folders, add messages, undo what

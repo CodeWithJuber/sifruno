@@ -67,8 +67,8 @@ func (p *stalwartJMAP) askAs(ctx context.Context, address, password, method stri
 }
 
 // SignsIn asks for nothing (Core/echo): the status says it. Stalwart 1.3.2
-// answers 401 to a wrong password, and 403 to the right one of a mailbox
-// that may not sign in.
+// and 1.4.0 answer 401 to a wrong password, and 403 to the right one of a
+// mailbox that may not sign in.
 func (p *stalwartJMAP) SignsIn(ctx context.Context, address, password string) (bool, error) {
 	status, _, err := p.postAs(ctx, address, password, jmapCall{"Core/echo", map[string]any{}})
 	switch {

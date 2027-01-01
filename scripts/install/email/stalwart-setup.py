@@ -239,9 +239,9 @@ def bring(jmap, kind, have, want):
     return bool(fields)
 
 
-# What can hold up mail on a new Stalwart 1.3.2, read from a fresh server. This
-# is one address with many websites behind it; Stalwart's numbers suit a
-# server for one organisation.
+# What can hold up mail on a new Stalwart 1.3.2 and 1.4.0, read from a fresh
+# server of each. This is one address with many websites behind it; Stalwart's
+# numbers suit a server for one organisation.
 #
 # Changed, for the reason that stands with each:
 #   25 messages an hour from one sender's domain to one address: off
@@ -294,7 +294,8 @@ OWN_ADDRESS = "Sifruno: this server's own address"
 # can wait three days. So one website has a fifth of it, about what leaves in
 # those days at 300 an hour, and one address a tenth of its size: mail for a
 # full mailbox waits in it as well. The rcpt in the first match is needed:
-# Stalwart 1.3.2 passes a rule over that has a sender's key and names none.
+# Stalwart 1.3.2 and 1.4.0 pass a rule over that has a sender's key and names
+# none.
 WHOLE_QUEUE = "Global queue quota"
 WEBSITE_SHARE = "Sifruno: one website's mail in the queue"
 ADDRESS_SHARE = "Sifruno: mail in the queue for one address"

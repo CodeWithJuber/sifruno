@@ -1,0 +1,188 @@
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:36503 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Two websites, a customer, and a backup
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl36444.proof.test is made
+PASS  the website other-cl36444.proof.test is made
+PASS  the admin sets up backup storage
+PASS  the website has a backup
+PASS  the admin makes a login for the customer
+
+## 2. The customer's setup link and Account page
+PASS  the setup link: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the setup link: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the setup link: the answer takes the problem away
+PASS  the customer's login is set up
+PASS  passkeys: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  passkeys: still no answer, so the problem stays, with the same button and the focus on it
+PASS  passkeys: the answer takes the problem away
+PASS  people who sign in: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  people who sign in: still no answer, so the problem stays, with the same button and the focus on it
+PASS  people who sign in: the answer takes the problem away
+PASS  a customer's own sessions: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a customer's own sessions: still no answer, so the problem stays, with the same button and the focus on it
+PASS  a customer's own sessions: the answer takes the problem away
+PASS  a customer's Home: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a customer's Home: still no answer, so the problem stays, with the same button and the focus on it
+PASS  a customer's Home: the answer takes the problem away
+PASS  a customer's log: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a customer's log: still no answer, so the problem stays, with the same button and the focus on it
+PASS  a customer's log: the answer takes the problem away
+
+## 3. An admin's lists and server pages
+PASS  the admin signs in in a browser
+PASS  the websites on Home: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the websites on Home: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the websites on Home: the answer takes the problem away
+PASS  the server's readings: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the server's readings: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the server's readings: the answer takes the problem away
+PASS  the panel's own records: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the panel's own records: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the panel's own records: the answer takes the problem away
+PASS  the list of websites: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the list of websites: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the list of websites: the answer takes the problem away
+PASS  a new website's setup: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a new website's setup: still no answer, so the problem stays, with the same button and the focus on it
+PASS  a new website's setup: the answer takes the problem away
+PASS  choosing a website for Files: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  choosing a website for Files: still no answer, so the problem stays, with the same button and the focus on it
+PASS  choosing a website for Files: the answer takes the problem away
+PASS  the plans: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the plans: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the plans: the answer takes the problem away
+PASS  the plans on New website: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the plans on New website: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the plans on New website: the answer takes the problem away
+PASS  the customers: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the customers: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the customers: the answer takes the problem away
+PASS  the plans for a reseller: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the plans for a reseller: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the plans for a reseller: the answer takes the problem away
+PASS  the sessions: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the sessions: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the sessions: the answer takes the problem away
+PASS  the admins: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the admins: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the admins: the answer takes the problem away
+PASS  updates: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  updates: still no answer, so the problem stays, with the same button and the focus on it
+PASS  updates: the answer takes the problem away
+
+## 4. An admin's website
+PASS  a website: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a website: still no answer, so the problem stays, with the same button and the focus on it
+PASS  a website: the answer takes the problem away
+PASS  whose website it is: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  whose website it is: still no answer, so the problem stays, with the same button and the focus on it
+PASS  whose website it is: the answer takes the problem away
+PASS  changing a website's customers: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  changing a website's customers: still no answer, so the problem stays, with the same button and the focus on it
+PASS  changing a website's customers: the answer takes the problem away
+PASS  switching to another website: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  switching to another website: still no answer, so the problem stays, with the same button and the focus on it
+PASS  switching to another website: the answer takes the problem away
+PASS  a folder in Files: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a folder in Files: still no answer, so the problem stays, with the same button and the focus on it
+  This website could not be loaded. The server did not answer within 10 seconds. Next step: Try again. If it keeps happening, check the server's load. Technical details Try again Pressing again.
+  This website could not be loaded. The server did not answer within 10 seconds. Next step: Try again. If it keeps happening, check the server's load. Technical details Try again Pressing again.
+PASS  a folder in Files: the answer takes the problem away
+  This website could not be loaded. The server did not answer within 10 seconds. Next step: Try again. If it keeps happening, check the server's load. Technical details Try again Pressing again.
+  This website could not be loaded. The server did not answer within 10 seconds. Next step: Try again. If it keeps happening, check the server's load. Technical details Try again Pressing again.
+PASS  SFTP access: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  SFTP access: still no answer, so the problem stays, with the same button and the focus on it
+PASS  SFTP access: the answer takes the problem away
+PASS  cron jobs: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  cron jobs: still no answer, so the problem stays, with the same button and the focus on it
+PASS  cron jobs: the answer takes the problem away
+PASS  PHP settings: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  PHP settings: still no answer, so the problem stays, with the same button and the focus on it
+  This website's PHP settings could not be loaded. The server did not answer within 10 seconds. Next step: Try again. If it keeps happening, check the server's load. Technical details Try again Pressing again.
+PASS  PHP settings: the answer takes the problem away
+PASS  a website's plan: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a website's plan: still no answer, so the problem stays, with the same button and the focus on it
+PASS  a website's plan: the answer takes the problem away
+PASS  a website's limits: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a website's limits: still no answer, so the problem stays, with the same button and the focus on it
+PASS  a website's limits: the answer takes the problem away
+  This website's PHP settings could not be loaded. The server did not answer within 10 seconds. Next step: Try again. If it keeps happening, check the server's load. Technical details Try again Pressing again.
+  This website's PHP settings could not be loaded. The server did not answer within 10 seconds. Next step: Try again. If it keeps happening, check the server's load. Technical details Try again Pressing again.
+PASS  AI help by itself: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  AI help by itself: still no answer, so the problem stays, with the same button and the focus on it
+PASS  AI help by itself: the answer takes the problem away
+
+## 5. Backups
+PASS  backup storage: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  backup storage: still no answer, so the problem stays, with the same button and the focus on it
+PASS  backup storage: the answer takes the problem away
+  The password was saved in an earlier proof: made-up answers for the next step.
+PASS  showing the backup password: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  showing the backup password: still no answer, so the problem stays, with the same button and the focus on it
+PASS  showing the backup password: the answer takes the problem away
+PASS  a lost server's websites: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a lost server's websites: still no answer, so the problem stays, with the same button and the focus on it
+PASS  a lost server's websites: the answer takes the problem away
+PASS  the files in a backup: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the files in a backup: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the files in a backup: the answer takes the problem away
+PASS  a folder in a backup that failed, opened again: the old problem is not shown while it is read
+
+## 6. Moves from an old server (a made-up answer)
+PASS  recent moves (the real answer): while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  recent moves (the real answer): still no answer, so the problem stays, with the same button and the focus on it
+PASS  recent moves (the real answer): the answer takes the problem away
+PASS  a move: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  a move: still no answer, so the problem stays, with the same button and the focus on it
+PASS  a move: the answer takes the problem away
+PASS  an open connection to an old server: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  an open connection to an old server: still no answer, so the problem stays, with the same button and the focus on it
+PASS  an open connection to an old server: the answer takes the problem away
+PASS  the next website's WHM login: the form stays while it connects, and the button shows it and keeps the focus
+PASS  the old server does not answer: the problem is said, and the login that was typed is still there
+PASS  starting the next website of a list: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  starting the next website of a list: still no answer, so the problem stays, with the same button and the focus on it
+PASS  starting the next website of a list: the answer takes the problem away
+PASS  a list stopped in another tab while a refused start is tried again: the connection is ended, so its key leaves the old server
+
+## 7. Old mail and AI help (a made-up answer)
+PASS  the mailboxes that were moved: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the mailboxes that were moved: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the mailboxes that were moved: the answer takes the problem away
+PASS  what was not copied of a mailbox: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  what was not copied of a mailbox: still no answer, so the problem stays, with the same button and the focus on it
+PASS  what was not copied of a mailbox: the answer takes the problem away
+PASS  the connection to an old mail server: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the connection to an old mail server: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the connection to an old mail server: the answer takes the problem away
+PASS  the mailboxes on an old mail server: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the mailboxes on an old mail server: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the mailboxes on an old mail server: the answer takes the problem away
+PASS  the text for AI help: while it tries, the button shows it, keeps the focus, and a second press starts nothing
+PASS  the text for AI help: still no answer, so the problem stays, with the same button and the focus on it
+PASS  the text for AI help: the answer takes the problem away
+
+## 8. The button in both themes, both directions, and on a phone
+PASS  account-trying-again: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 9. A setup step that expired
+PASS  the admin makes a second login
+  panel 59400 then 62411
+PASS  a setup that could not finish offers no new entry for the app: the one that was added stays, and so does Finish setup
+PASS  the step expired and the new entry does not come: the old entry is gone, and nothing speaks of a new one yet
+PASS  the panel says that the setup step expired, beside the new entry for the app
+PASS  with the new entry the setup finishes, and the message is gone
+
+43 screens pressed: the setup link, passkeys, people who sign in, a customer's own sessions, a customer's Home, a customer's log, the websites on Home, the server's readings, the panel's own records, the list of websites, a new website's setup, choosing a website for Files, the plans, the plans on New website, the customers, the plans for a reseller, the sessions, the admins, updates, a website, whose website it is, changing a website's customers, switching to another website, a folder in Files, SFTP access, cron jobs, PHP settings, a website's plan, a website's limits, AI help by itself, backup storage, showing the backup password, a lost server's websites, the files in a backup, recent moves (the real answer), a move, an open connection to an old server, starting the next website of a list, the mailboxes that were moved, what was not copied of a mailbox, the connection to an old mail server, the mailboxes on an old mail server, the text for AI help.
+PASS  no page reports a script error
+
+all checks passed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

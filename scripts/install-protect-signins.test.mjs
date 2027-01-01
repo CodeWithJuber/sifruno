@@ -23,7 +23,8 @@ function sh(script, args = []) {
 
 // Stand-ins, which log their calls on stderr (the installer sends the
 // programs' output to /dev/null): rpm finds nothing installed, sshd -T
-// prints the ports in $SSHD_PORTS, firewalld's clients log and answer.
+// prints the ports in $SSHD_PORTS, ss shows no running sshd, firewalld's
+// clients log and answer.
 const stubs = `
 log_call() { echo "CALL $*" >&2; }
 rpm() { return 1; }
@@ -32,6 +33,7 @@ dnf() { log_call dnf "$@"; }
 /usr/bin/firewall-offline-cmd() { case "$1" in --list-all-zones) printf '%b\n' "\${ZONES_SAVED:-public (default)\\n  interfaces: eth0\\n  services: ssh}" ;; *) log_call offline "$@" ;; esac; }
 /usr/bin/firewall-cmd() { local last="\${*: -1}" zone; zone="\${*#*--zone=}"; zone="\${zone%% *}"; case "$*" in --list-all-zones) printf '%b\n' "\${ZONES_RUNNING:-public (default, active)\\n  interfaces: eth0\\n  services: ssh}" ;; *--query-*) case " \${SHUT:-} " in *" $zone "*) return 1 ;; esac; case " $OPEN " in *" \${last##*=} "*) return 0 ;; *) return 1 ;; esac ;; *) log_call firewall-cmd "$@" ;; esac; }
 systemctl() { case "$*" in "is-active --quiet firewalld") [ "$RUNNING" = yes ] ;; *) log_call systemctl "$@" ;; esac; }
+/usr/sbin/ss() { :; }
 `;
 
 test("--protect-signins is refused with --no-firewall, and is off by default", () => {
@@ -56,6 +58,14 @@ test("the SSH ports come from sshd -T, and none refuses the option", () => {
   // port sshd listens on is in the listenaddress lines.
   assert.equal(sh(`${stubs}\nSSHD_PORTS=22 SSHD_LISTEN="0.0.0.0:2222 [::]:2222 [2001:db8::1]:2200" ssh_ports`).stdout, "22\n2200\n2222\n");
   assert.equal(sh(`${stubs}\nSSHD_LISTEN="0.0.0.0:99999 [::]:x" SSHD_PORTS=2022 ssh_ports`).stdout, "2022\n");
+  // The running sshd's ports too (a -p in /etc/sysconfig/sshd), but only
+  // root's /usr/sbin/sshd: pid 900 is a program named sshd in a website.
+  const ss = `
+/usr/sbin/ss() { printf '%s\\n' 'LISTEN 0 128 0.0.0.0:2200 0.0.0.0:* users:(("sshd",pid=812,fd=3))' 'LISTEN 0 128 [::]:22 [::]:* users:(("sshd",pid=812,fd=4))' 'LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("sshd",pid=900,fd=3))' 'LISTEN 0 128 0.0.0.0:3306 0.0.0.0:* users:(("mariadbd",pid=70,fd=20))'; }
+readlink() { case "$1" in /proc/812/exe) echo /usr/sbin/sshd ;; /proc/900/exe) echo /home/site1/sshd ;; esac; }
+stat() { echo 0; }
+`;
+  assert.equal(sh(`${stubs}${ss}\nSSHD_PORTS=22 ssh_ports`).stdout, "22\n2200\n");
   const none = sh(`${stubs}\nid() { echo 0; }\nSSHD_PORTS="" PROTECT_SIGNINS=yes preflight_protect_signins; echo "refusals=$REFUSALS"`);
   assert.match(none.stderr, /REFUSED: --protect-signins: the installer could not read which ports SSH listens on\./);
   assert.match(none.stdout, /refusals=1/);

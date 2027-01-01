@@ -170,6 +170,7 @@ readonly FIREWALL_CMD=/usr/bin/firewall-cmd
 # sshd to read the ports SSH listens on.
 readonly FIREWALL_OFFLINE_CMD=/usr/bin/firewall-offline-cmd
 readonly SSHD_BIN=/usr/sbin/sshd
+readonly SS_BIN=/usr/sbin/ss
 readonly PROTECT_PACKAGES=(firewalld fail2ban-server fail2ban-firewalld)
 # With --dns: PowerDNS Authoritative 5.1 from PowerDNS's own repository
 # (EL9 has no PowerDNS of its own), its zones in LMDB, and its HTTP API on
@@ -981,17 +982,41 @@ preflight_firewall() {
 # itself reads its config and the files it includes (sshd -T): each port
 # line, and the port of each listenaddress line ("0.0.0.0:2222",
 # "[::]:22"), since "ListenAddress 0.0.0.0:2222" makes sshd listen on 2222
-# whatever Port says. The Panel helper reads both too. It fails when it
-# names none: opening the firewall without them could lock the admin out.
+# whatever Port says; and the ports the running sshd listens on
+# (sshd_live_ports), such as one a -p in /etc/sysconfig/sshd added, which
+# sshd -T does not see. The Panel helper reads all three too. It fails
+# when sshd -T names none: opening the firewall without them could lock
+# the admin out.
 ssh_ports() {
-  local ports
+  local ports live
   ports="$("$SSHD_BIN" -T 2>/dev/null | awk '
     { p = "" }
     $1 == "port" { p = $2 }
     $1 == "listenaddress" { p = $2; sub(/.*:/, "", p) }
     p ~ /^[0-9]+$/ && p >= 1 && p <= 65535 { print p }' | sort -un)" || return 1
   [ -n "$ports" ] || return 1
+  live="$(sshd_live_ports)" || return 1
+  ports="$(printf '%s\n%s\n' "$ports" "$live" | grep -E '^[0-9]+$' | sort -un)" || return 1
+  [ -n "$ports" ] || return 1
   printf '%s\n' "$ports"
+}
+
+# sshd_live_ports prints the TCP ports the running sshd listens on, one a
+# line, from ss: each listening socket of a process that runs $SSHD_BIN as
+# root. A process named sshd that is another program, or not root's, is
+# left out, so a website's program cannot get a port opened. Without ss,
+# or with no sshd running, it prints nothing.
+sshd_live_ports() {
+  local _ address process pid
+  command -v "$SS_BIN" >/dev/null || return 0
+  "$SS_BIN" -Hltnp 2>/dev/null | while read -r _ _ _ address _ process; do
+    [[ "$process" =~ \(\"sshd\",pid=([0-9]+), ]] || continue
+    pid="${BASH_REMATCH[1]}"
+    [ "$(readlink "/proc/$pid/exe" 2>/dev/null)" = "$SSHD_BIN" ] || continue
+    [ "$(stat -c %u "/proc/$pid" 2>/dev/null)" = 0 ] || continue
+    [[ "${address##*:}" =~ ^[0-9]+$ ]] && printf '%s\n' "${address##*:}"
+  done
+  return 0
 }
 
 # Says what --protect-signins will do, and refuses when the SSH ports

@@ -16,7 +16,7 @@
     },
     "lock": {
       "state": "not_locked",
-      "message": "The folder is the backup user's home, or holds it: the storage server showed this server a sign-in file there. This server can add files to the folder, and files added to a home can give it the whole account, so the backups are not safe from it. Use a folder that holds only the backups, such as /srv/backups/this-server: not the backup user's home, and no folder above it. On the storage server, move the backups there and name that folder in the key's line. Here, choose Change and give the new folder. Then check again.",
+      "message": "The folder is the backup user's home, or holds it: the storage server showed this server a sign-in file there. This server can add files to the folder, and files added to a home can give it the whole account, so the backups are not safe from it. Use a folder that holds only the backups, such as /srv/backups/this-server: not the backup user's home, and no folder above it. Give that folder here, and run the lines the page then shows on the storage server. Backups that are there already can be moved into it. Then check again.",
       "technical": "the storage has the login file /srv/restic/.profile",
       "checked_at": "2026-12-30T02:31:00Z",
       "locked_at": null,

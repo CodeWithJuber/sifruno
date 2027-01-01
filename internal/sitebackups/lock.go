@@ -138,7 +138,7 @@ const sifrunoThere = "If that server runs Sifruno too, the line alone is not eno
 func notLockedNext(why string) string {
 	switch why {
 	case "home", "folder":
-		return "Use a folder that holds only the backups, such as /srv/backups/this-server: not the backup user's home, and no folder above it. On the storage server, move the backups there and name that folder in the key's line. Here, choose Change and give the new folder."
+		return "Use a folder that holds only the backups, such as /srv/backups/this-server: not the backup user's home, and no folder above it. Give that folder here, and run the lines the page then shows on the storage server. Backups that are there already can be moved into it."
 	case "root":
 		return "On the storage server, make a user for the backups alone, with the lines the panel shows, and give that user here."
 	}

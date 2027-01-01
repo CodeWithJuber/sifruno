@@ -284,7 +284,9 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/git/connect":          ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/git/deploy":           ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/git/automatic":        ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/git/disconnect":       ownWebsite,
+	// A preview is a hosting account of its own, beyond the website's plan.
+	"POST /api/v1/websites/sites/{account_id}/git/previews":   adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/git/disconnect": ownWebsite,
 	// An app in a container: its customer sees whether it runs and what it
 	// wrote, and only an admin sets it up or changes it.
 	"GET /api/v1/websites/sites/{account_id}/container":         ownWebsite,

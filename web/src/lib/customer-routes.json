@@ -305,6 +305,7 @@
   "POST /api/v1/websites/sites/{account_id}/git/connect": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/git/deploy": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/git/disconnect": "ownWebsite",
+  "POST /api/v1/websites/sites/{account_id}/git/previews": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/malware-keep": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/malware-put-back": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/malware-quarantine": "ownWebsite",

@@ -53,6 +53,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A customer changes PHP settings, as far as the admin allows | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
 | One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
 | WordPress admin opens signed in, in one press | Built, not yet run on the dev VM |
+| The panel in Roman Urdu and Hindi: sign-in, menus, the customer's Home, the Websites list ([translations](translations.md)) | Built, not yet run on the dev VM (`proof.sh translations`) |
 | WordPress "Check for updates" and "Update all" | Done: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm) |
 | Webmail, at the mail server's own name | Done: [run](proofs/README.md#webmail-on-the-dev-vm). Not shown: mail to and from the internet |
 

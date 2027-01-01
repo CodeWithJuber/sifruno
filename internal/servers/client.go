@@ -179,6 +179,7 @@ var (
 	domainForm  = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?)+$`)
 	states      = []string{"active", "suspended", "recovery_required", "partly_deleted"}
 	reasons     = []string{Repair, FolderChanged, CertificateExpired, CertificateNotRenewed, NoCertificate, Disk, Backup}
+	offers      = []string{OfferOn, OfferStopped, OfferOff, OfferUnknown}
 )
 
 // Other is the reason shown for one this release does not know.
@@ -202,6 +203,9 @@ func checked(body []byte) (*Look, bool) {
 	if out.Update != UpdateAvailable && out.Update != UpdateNone {
 		out.Update = UpdateUnknown
 	}
+	if in.Offers != nil {
+		out.Offers = &LookOffers{Websites: offer(in.Offers.Websites), Email: offer(in.Offers.Email), DNS: offer(in.Offers.DNS)}
+	}
 	seen := map[string]bool{}
 	for _, site := range in.Websites {
 		if len(out.Websites) == MaxSites {
@@ -224,6 +228,14 @@ func checked(body []byte) (*Look, bool) {
 	}
 	out.WebsiteCount = max(len(out.Websites), min(in.WebsiteCount, 1_000_000))
 	return out, true
+}
+
+// offer is a part's state; a word this release does not know is unknown.
+func offer(word string) string {
+	if slices.Contains(offers, word) {
+		return word
+	}
+	return OfferUnknown
 }
 
 func space(in *LookSpace) *LookSpace {

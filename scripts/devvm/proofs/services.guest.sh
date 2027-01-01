@@ -59,9 +59,10 @@ case "${1:-}" in
   mend) mend "$2" ;;
   last-line) tail -n 1 -- "$2" ;;
   journal)
-    logger -t sifproof -p user.err 'the disk of the proof is on fire'
-    logger -t sifproof -p user.warning "$(printf '<b>not bold</b> \033[31mred\033[0m end')"
-    logger -t sifproof -p user.info 'an ordinary line of the proof'
+    # $2 marks this run's lines, for the journal keeps those of runs before it.
+    logger -t sifproof -p user.err "the disk of the proof is on fire $2"
+    logger -t sifproof -p user.warning "$(printf '<b>not bold</b> \033[31mred\033[0m end %s' "$2")"
+    logger -t sifproof -p user.info "an ordinary line of the proof $2"
     ;;
   page) curl -s --max-time 60 -H "Host: $2" http://127.0.0.1/ ;;
   watch)

@@ -148,7 +148,7 @@ un_plan() {
   echo "    A website set to always use https still sends its visitors there after that day, and their browsers warn them"
   echo "  taking up changed .htaccess files: a folder closed later stays open, and changed rewrite rules wait for the web server's next restart"
   echo "Stays, for when Sifruno is installed again:"
-  echo "  /etc/sifruno and Sifruno's folders in /var/lib: accounts, settings, certificates and kept releases, with private keys"
+  echo "  /etc/sifruno and Sifruno's folders in /var/lib: accounts, settings, certificates, the keys for the mail and DNS servers and kept releases, with private keys"
   echo "  the settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB"
 }
 

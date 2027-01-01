@@ -3154,7 +3154,7 @@ step_stalwart_setup() {
   if dir_fresh "$STALWART_DATA"; then
     rm -f -- "$MAIL_ETC/setup"
   fi
-  if [ -s "$MAIL_ETC/api.key" ] && [ "$(cat "$MAIL_ETC/setup" 2>/dev/null)" = "$(stalwart_setup_id)" ]; then
+  if [ -s "$MAIL_ETC/api.key" ] && [ -s "$MAIL_ETC/settings.key" ] && [ "$(cat "$MAIL_ETC/setup" 2>/dev/null)" = "$(stalwart_setup_id)" ]; then
     echo "The mail server's settings are this release's; not touched"
     return 0
   fi
@@ -3170,7 +3170,7 @@ stalwart_setup() {
   if ! out="$(unshare --net -- /usr/bin/python3 -I "$HERE/email/stalwart-setup.py" setup \
     --binary "$STALWART_BIN" --config "$STALWART_ETC/config.json" --user "$STALWART_USER" --tls "$STALWART_TLS" \
     --mail-host "$MAIL_HOST" --rules "$STALWART_RULES" --backups "$STALWART_BACKUPS" \
-    --own-ips "$(own_ips)" --key-file "$MAIL_ETC/api.key" "$@" 2>&1)"; then
+    --own-ips "$(own_ips)" --settings-key-file "$MAIL_ETC/settings.key" --key-file "$MAIL_ETC/api.key" "$@" 2>&1)"; then
     stalwart_failed "The mail server's settings could not be set." \
       "Stalwart did not start for its setup, or refused a setting." "$out"
   fi
@@ -3354,7 +3354,7 @@ stalwart_run() {
 }
 
 step_stalwart_start() {
-  local units="$UNITS_WRITTEN" unit holders older status=0
+  local units="$UNITS_WRITTEN" unit holders older status=0 again=()
   # UNITS_WRITTEN restarts the panel and the broker, which these do not need.
   UNITS_WRITTEN=no
   write_unit "$STALWART_UNIT" "$(stalwart_unit)"
@@ -3375,15 +3375,18 @@ step_stalwart_start() {
     "The installer never stops a program it did not install, and the mail server was not started." \
     "Stop that program, then run this again."
   if stalwart_run; then stalwart_check || status=$?; else status=1; fi
-  if [ "$status" -eq 3 ]; then
-    # The saved key is not one this Stalwart knows: make a new one, once.
+  if [ "$status" -eq 3 ] || [ "$status" -eq 4 ]; then
+    # 3: a saved key is not one this Stalwart knows: make new ones, once.
+    # 4: somebody turned Exchange on, with which the key for the mailboxes'
+    # settings would open every mailbox: set the settings again, once.
+    if [ "$status" -eq 3 ]; then again=(--new-key); else echo "$STALWART_WRONG. It is turned off again."; fi
     status=0
-    stalwart_setup --new-key
+    stalwart_setup "${again[@]}"
     if stalwart_run; then stalwart_check || status=$?; else status=1; fi
   fi
   if [ "$status" -ne 0 ]; then
     stalwart_failed "The mail server does not work as it must." \
-      "After its start, its ports, its management port's certificate check or the broker's API key was not right." \
+      "After its start, its ports, its management port's certificate check, Exchange or the broker's API keys were not right." \
       "${STALWART_WRONG:-systemctl could not start $STALWART_UNIT}"
   fi
   STALWART_UNSETTLED=no
@@ -3393,7 +3396,7 @@ step_stalwart_start() {
   fi
   older="$(stalwart_older)"
   [ -z "$older" ] || echo "${older# }"
-  echo "The mail server listens on $(printf '%s\n' "${MAIL_PORTS[@]}" | join_words) as $STALWART_USER; $STALWART_API_LISTEN takes the broker's certificate and key, and nobody without them"
+  echo "The mail server listens on $(printf '%s\n' "${MAIL_PORTS[@]}" | join_words) as $STALWART_USER; $STALWART_API_LISTEN takes the broker's certificate and keys, and nobody without them"
 }
 
 # ------------------------------------------------------------------ webmail
@@ -4587,15 +4590,15 @@ print_email_rollback() {
      remove its units, programs and settings, and run the installer again
      without --email. The mail stays in $STALWART_DATA and its
      copies in $STALWART_BACKUPS. Leave the folder
-     $MAIL_ETC, without the API key: by it a later run with --email
+     $MAIL_ETC, without the API keys: by it a later run with --email
      knows the mail as its own and takes it up again. Without the folder that
-     run refuses, as it would for somebody else's mail server; and with the
-     key still in it, the broker would wait for a mail server that is gone.
+     run refuses, as it would for somebody else's mail server; and with
+     api.key still in it, the broker would wait for a mail server that is gone.
        systemctl disable --now $STALWART_UNIT $STALWART_BACKUPS_UNIT.timer
        rm $UNIT_DIR/$STALWART_UNIT $UNIT_DIR/$STALWART_BACKUPS_UNIT.service $UNIT_DIR/$STALWART_BACKUPS_UNIT.timer
        systemctl daemon-reload
        rm -f $STALWART_BIN $STALWART_BIN.previous* $STALWART_BACKUPS_BIN && rm -rf $STALWART_ETC
-       rm -f $MAIL_ETC/api.key
+       rm -f $MAIL_ETC/api.key $MAIL_ETC/settings.key
        semanage fcontext -d "$STALWART_BIN(-backups)?"   # where SELinux is on
      Remove $MAIL_ETC only together with $STALWART_DATA, once
      you do not need the mail.
@@ -4836,8 +4839,8 @@ main() {
   if [ "$EMAIL" = yes ]; then
     step "Install the mail server Stalwart $STALWART_VERSION at $STALWART_BIN (pinned sha256), its user $STALWART_USER, its folders and its spam rules" step_stalwart_files
     step "Make the certificates of the mail server's management port, and a self-signed one for $MAIL_HOST where there is none" step_stalwart_tls
-    step "Set the mail server's settings and make the broker's API key $MAIL_ETC/api.key (root, 0600), with the mail server cut off from the network" step_stalwart_setup
-    step "Write $STALWART_UNIT and the nightly $STALWART_BACKUPS_UNIT.timer, start them, check the mail ports, the certificate check and the key" step_stalwart_start
+    step "Set the mail server's settings and make the broker's API keys $MAIL_ETC/api.key and $MAIL_ETC/settings.key (root, 0600), with the mail server cut off from the network" step_stalwart_setup
+    step "Write $STALWART_UNIT and the nightly $STALWART_BACKUPS_UNIT.timer, start them, check the mail ports, the certificate check, the keys and that Exchange is off" step_stalwart_start
   fi
   # Before webmail: its vhost serves this folder, and OpenLiteSpeed's config
   # test refuses a path that is not there.

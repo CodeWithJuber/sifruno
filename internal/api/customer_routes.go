@@ -29,7 +29,8 @@ import (
 // website_dns_import.go, issue #159), the zone file a move kept included,
 // see and restore their backups, and download their website as a cPanel
 // backup file, read
-// their website's email, make and change its mailboxes and forwarders, choose
+// their website's email, make and change its mailboxes and forwarders, set a
+// mailbox's automatic reply and spam handling, choose
 // its catch-all and write its mail's records into its zone
 // (website_email.go, issue #158), check whether its mail should reach
 // inboxes (website_mail_health.go), and read the host's name and contact. It
@@ -221,6 +222,9 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/password":        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/quota":           ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/delete":          ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/email/mailboxes/{name}/settings":  ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/reply":           ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/spam":            ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/forwarders":                ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/forwarders/change":         ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/forwarders/delete":         ownWebsite,

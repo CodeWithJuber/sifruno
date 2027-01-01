@@ -203,6 +203,16 @@ is nothing to do before you update.
   website on the plan; only a phpMyAdmin that is open already stays open for up to
   an hour. What is set up already keeps working, the nightly backups go on, and an
   admin keeps every tool. Plans you have now leave nothing out.
+- **A mailbox can answer by itself.** In its menu on the Email page, turn on an
+  automatic reply with a subject, a text and, if you like, a first and a last day.
+  Each sender gets it once in 30 days, and again after you change it or the
+  mailbox's spam settings; mailing lists, bounces, spam and other automatic
+  replies never do. The list of mailboxes says when one is on.
+- **Each mailbox has its own spam settings.** Mail that looks like spam goes to
+  its Junk folder, as today, or to the inbox. Name up to 100 senders, by address
+  or by domain, who are never spam, and 100 who always are. A mail server set up
+  before this release gets both when it is updated. Needs human review: the root
+  broker, and a second key for the mail server that the installer makes.
 
 ### Changed
 

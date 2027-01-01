@@ -21,6 +21,7 @@ import (
 	"sifruno/internal/alerts"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
+	"sifruno/internal/customernotice"
 	"sifruno/internal/gitauto"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
@@ -122,6 +123,9 @@ type Options struct {
 	// HostContact keeps the host's name and support contact, which
 	// customers see (host_contact.go). Nil answers 503 on its routes.
 	HostContact *hostcontact.Store
+	// CustomerNotice keeps the admin's notice to every customer
+	// (customer_notice.go). Nil answers 503 on its routes.
+	CustomerNotice *customernotice.Store
 	// PHPLimits keeps how far customers may change their websites' PHP
 	// settings (php_limits.go). Nil: they change none, and its own routes
 	// answer 503.
@@ -206,6 +210,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerPHPVersions(api, o)
 	registerUpdates(api, o)
 	registerHostContact(api, o)
+	registerCustomerNotice(api, o)
 	registerPlans(api, o)
 	registerAlerts(api, o)
 	registerOutgoingEmail(api, o)
@@ -403,7 +408,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -450,7 +455,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedCustomerNoticeMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -460,7 +465,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -626,6 +631,23 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 			if mutation {
 				if !prepareStrictJSONWithin(w, r, hostContactFields, 8192) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+		}
+		if isCustomerNoticePath(r.URL.Path) {
+			// As the host's contact: any session reads it, and the customer
+			// table refuses a restricted one the POST (adminOnly), which also
+			// needs Origin and CSRF and only its own keys, rechecked after
+			// the body is read.
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				if !prepareStrictJSONWithin(w, r, customerNoticeFields, maxNoticeBody) {
 					return
 				}
 				if r, ok = admit(w, r, true); !ok {

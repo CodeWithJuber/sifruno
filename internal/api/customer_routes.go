@@ -326,6 +326,12 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/host-contact":  customerOpen,
 	"POST /api/v1/host-contact": adminOnly,
 
+	// The admin's notice to every customer (customer_notice.go): it is
+	// written for them, and says nothing about one of them. The route gives a
+	// customer only a notice that is shown now. Only an admin writes it.
+	"GET /api/v1/customer-notice":  customerOpen,
+	"POST /api/v1/customer-notice": adminOnly,
+
 	// Alerts (alerts.go): what needs attention names every website on the
 	// server, and the settings hold the webhook address, a secret. Admin
 	// only, reading included.

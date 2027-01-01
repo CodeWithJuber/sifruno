@@ -229,6 +229,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-revoke-api-token": "Revoked an API token",
   // This panel
   "save-host-contact": "Changed your business name and contact",
+  "save-customer-notice": "Changed the notice to customers",
   "save-alerts": "Changed the alert settings",
   "send-test-alert": "Sent a test alert",
   "send-test-alert:not-sent": "Tried to send a test alert, which was not delivered",

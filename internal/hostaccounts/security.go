@@ -130,13 +130,25 @@ type SecurityState struct {
 }
 
 // FirewallState is firewalld. Services and Ports are its default zone's
-// while it runs, else empty: nothing is filtered.
+// while it runs, else empty: nothing is filtered. Zones are every zone
+// traffic can reach while it runs, the default zone first: the default,
+// and each zone firewalld calls active or that an interface or a source is
+// bound to.
 type FirewallState struct {
-	Installed bool     `json:"installed"`
-	Running   bool     `json:"running"`
-	Zone      string   `json:"zone,omitempty"`
-	Services  []string `json:"services"`
-	Ports     []string `json:"ports"`
+	Installed bool           `json:"installed"`
+	Running   bool           `json:"running"`
+	Zone      string         `json:"zone,omitempty"`
+	Services  []string       `json:"services"`
+	Ports     []string       `json:"ports"`
+	Zones     []FirewallZone `json:"zones"`
+}
+
+// FirewallZone is one zone in use, with what it lets in.
+type FirewallZone struct {
+	Name     string   `json:"name"`
+	Default  bool     `json:"default"`
+	Services []string `json:"services"`
+	Ports    []string `json:"ports"`
 }
 
 // SigninBlocking is fail2ban. On is the admin's choice; Jails are
@@ -233,6 +245,7 @@ type securityHost struct {
 	zone              string
 	services          []string
 	ports             []string
+	zones             []FirewallZone // the zones in use, default first
 	fail2banInstalled bool
 	fail2banRunning   bool
 	jails             []string // Sifruno's, of those fail2ban runs
@@ -247,7 +260,7 @@ type signinFiles struct {
 	filter []byte
 }
 
-// firewallOpening is what turning firewalld on adds to its default zone
+// firewallOpening is what turning firewalld on adds to every zone in use
 // before it starts: services and ports, the SSH ports among them.
 type firewallOpening struct {
 	services []string
@@ -270,9 +283,11 @@ type securitySystem interface {
 	// Unban unblocks one address in one jail of the list: ErrNotFound when
 	// the jail does not block it.
 	Unban(ctx context.Context, jail, address string) error
-	// StartFirewall opens what is asked in the default zone's saved
-	// settings, starts firewalld, and checks that the SSH ports are let in;
-	// if not, it stops firewalld again. It fails with a *SecurityFailedError.
+	// StartFirewall opens what is asked in the saved settings of every zone
+	// in use (the default zone, and each one an interface or a source is
+	// bound to), starts firewalld, and checks that every zone in use then
+	// lets the SSH ports in; if not, it stops firewalld again. It fails
+	// with a *SecurityFailedError.
 	StartFirewall(ctx context.Context, open firewallOpening) error
 }
 
@@ -511,43 +526,114 @@ func f2bBanList(out []byte, j signinJail, zone *time.Location) ([]BlockedAddress
 var (
 	firewallWord = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$`)
 	firewallPort = regexp.MustCompile(`^[0-9]{1,5}(-[0-9]{1,5})?/(tcp|udp|sctp|dccp)$`)
-	// firewallZoneLine is --list-all's first line: "public (default, active)".
-	firewallZoneLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9_.+-]{0,63})(?: \([a-z, ]{1,40}\))?$`)
+	// firewallZoneLine starts a zone in --list-all-zones: "public (default,
+	// active)", "internal (active)", "block".
+	firewallZoneLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9_.+-]{0,63})(?: \(([a-z, ]{1,40})\))?$`)
 )
 
-// firewallList reads `firewall-cmd --list-all`: the zone from its first
-// line, and its services and ports.
-func firewallList(out []byte) (zone string, services, ports []string, err error) {
-	lines := strings.Split(string(out), "\n")
-	first := firewallZoneLine.FindStringSubmatch(strings.TrimSpace(lines[0]))
-	if first == nil {
-		return "", nil, nil, ErrUnavailable
-	}
-	zone, services, ports = first[1], nil, []string{}
-	for _, line := range lines[1:] {
-		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
-		if !ok {
-			continue
-		}
-		words := strings.Fields(value)
-		switch key {
-		case "services":
-			services = append([]string{}, words...)
-		case "ports":
-			ports = words
-		default:
-			continue
-		}
-		for _, w := range words {
-			if key == "services" && !firewallWord.MatchString(w) || key == "ports" && !firewallPort.MatchString(w) {
-				return "", nil, nil, ErrUnavailable
+// firewallZone is one zone of `--list-all-zones`: firewall-cmd's while
+// firewalld runs, firewall-offline-cmd's (its saved settings) before it
+// starts.
+type firewallZone struct {
+	name      string
+	isDefault bool // "(default)" after the name
+	active    bool // "(active)": firewalld runs and traffic reaches it
+	bound     bool // an interface or a source is bound to it
+	services  []string
+	ports     []string
+}
+
+// inUse says whether traffic can reach the zone: the default zone takes
+// every interface bound to no other; an active or bound one takes its own.
+func (z firewallZone) inUse() bool { return z.isDefault || z.active || z.bound }
+
+// firewallZones reads `--list-all-zones`: each zone's name line, then its
+// settings indented by two spaces. Rich rules and forward ports go on
+// lines of their own indented by a tab, and are skipped. Exactly one zone
+// is the default, and each names its services.
+func firewallZones(out []byte) ([]firewallZone, error) {
+	var zones []firewallZone
+	defaults := 0
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimRight(line, " \r")
+		switch {
+		case line == "":
+		case line[0] != ' ' && line[0] != '\t':
+			m := firewallZoneLine.FindStringSubmatch(line)
+			if m == nil {
+				return nil, ErrUnavailable
+			}
+			z := firewallZone{name: m[1]}
+			for _, word := range strings.Split(m[2], ",") {
+				switch strings.TrimSpace(word) {
+				case "default":
+					z.isDefault = true
+					defaults++
+				case "active":
+					z.active = true
+				}
+			}
+			zones = append(zones, z)
+		case strings.HasPrefix(line, "  ") && len(line) > 2 && line[2] != ' ' && line[2] != '\t' && len(zones) > 0:
+			key, value, ok := strings.Cut(line[2:], ":")
+			if !ok {
+				continue
+			}
+			z := &zones[len(zones)-1]
+			words := strings.Fields(value)
+			switch key {
+			case "interfaces", "sources":
+				z.bound = z.bound || len(words) > 0
+			case "services":
+				for _, w := range words {
+					if !firewallWord.MatchString(w) {
+						return nil, ErrUnavailable
+					}
+				}
+				z.services = append([]string{}, words...)
+			case "ports":
+				for _, w := range words {
+					if !firewallPort.MatchString(w) {
+						return nil, ErrUnavailable
+					}
+				}
+				z.ports = append([]string{}, words...)
 			}
 		}
 	}
-	if services == nil {
-		return "", nil, nil, ErrUnavailable
+	if len(zones) == 0 || defaults != 1 {
+		return nil, ErrUnavailable
 	}
-	return zone, services, ports, nil
+	for i := range zones {
+		if zones[i].services == nil {
+			return nil, ErrUnavailable
+		}
+		if zones[i].ports == nil {
+			zones[i].ports = []string{}
+		}
+	}
+	return zones, nil
+}
+
+// zonesInUse is what the page shows of the zones: those in use, the
+// default first.
+func zonesInUse(zones []firewallZone) []FirewallZone {
+	out := []FirewallZone{}
+	for _, z := range zones {
+		if z.inUse() {
+			out = append(out, FirewallZone{Name: z.name, Default: z.isDefault, Services: z.services, Ports: z.ports})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b FirewallZone) int {
+		switch {
+		case a.Default == b.Default:
+			return 0
+		case a.Default:
+			return -1
+		}
+		return 1
+	})
+	return out
 }
 
 // sshConfigFiles reads the ports sshd listens on: every Port line, and the
@@ -656,8 +742,23 @@ func validSecurityState(st SecurityState) bool {
 		len(st.NeverBlock) > maxNeverBlock || len(st.ServerAddresses) > 256 || len(st.SSHPorts) > 64 {
 		return false
 	}
-	if f.Zone != "" && !firewallWord.MatchString(f.Zone) {
+	if f.Zone != "" && !firewallWord.MatchString(f.Zone) || f.Zones == nil || len(f.Zones) > 64 {
 		return false
+	}
+	for _, z := range f.Zones {
+		if !firewallWord.MatchString(z.Name) || z.Services == nil || z.Ports == nil || len(z.Services) > 128 || len(z.Ports) > 128 {
+			return false
+		}
+		for _, w := range z.Services {
+			if !firewallWord.MatchString(w) {
+				return false
+			}
+		}
+		for _, w := range z.Ports {
+			if !firewallPort.MatchString(w) {
+				return false
+			}
+		}
 	}
 	for _, w := range f.Services {
 		if !firewallWord.MatchString(w) {
@@ -862,7 +963,7 @@ func (s *store) securityState(ctx context.Context) (SecurityState, error) {
 	}
 	open := s.openingFor(host, sshPorts)
 	out := SecurityState{
-		Firewall: FirewallState{Installed: host.firewallInstalled, Running: host.firewallRunning, Services: []string{}, Ports: []string{}},
+		Firewall: FirewallState{Installed: host.firewallInstalled, Running: host.firewallRunning, Services: []string{}, Ports: []string{}, Zones: []FirewallZone{}},
 		Blocking: SigninBlocking{
 			Installed: host.fail2banInstalled, Running: host.fail2banRunning, On: settings.On, Jails: []string{}, Services: s.coveredServices(),
 			MaxRetry: signinMaxRetry, FindTimeMinutes: int(signinFindTime / time.Minute), BanTimeMinutes: int(signinBanTime / time.Minute),
@@ -874,6 +975,7 @@ func (s *store) securityState(ctx context.Context) (SecurityState, error) {
 		out.Firewall.Zone = host.zone
 		out.Firewall.Services = append(out.Firewall.Services, host.services...)
 		out.Firewall.Ports = append(out.Firewall.Ports, host.ports...)
+		out.Firewall.Zones = append(out.Firewall.Zones, host.zones...)
 	}
 	for _, j := range host.jails {
 		if _, ok := jailOfName(j); ok && !slices.Contains(out.Blocking.Jails, j) {
@@ -1079,8 +1181,8 @@ func (s *store) setNeverBlock(ctx context.Context, in NeverBlockInput, actor str
 
 // startFirewall turns firewalld on: the web ports, the panel's, DNS and
 // mail where this server has them, and always the SSH ports are opened in
-// its saved settings first, and only then does it start. It is refused when
-// sshd_config cannot be read.
+// the saved settings of every zone in use first, and only then does it
+// start. It is refused when sshd_config cannot be read.
 func (s *store) startFirewall(ctx context.Context, actor string) (SecurityState, error) {
 	if ctx == nil || !validText(actor, 120) {
 		return SecurityState{}, ErrInvalid

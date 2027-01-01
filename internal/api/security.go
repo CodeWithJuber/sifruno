@@ -46,11 +46,19 @@ type SecurityReport struct {
 }
 
 type SecurityFirewall struct {
-	Installed bool     `json:"installed"`
-	Running   bool     `json:"running"`
-	Zone      string   `json:"zone,omitempty" doc:"The default zone, while firewalld runs."`
-	Services  []string `json:"services" doc:"The services the default zone lets in, while firewalld runs."`
-	Ports     []string `json:"ports" doc:"The ports the default zone lets in, while firewalld runs."`
+	Installed bool           `json:"installed"`
+	Running   bool           `json:"running"`
+	Zone      string         `json:"zone,omitempty" doc:"The default zone, while firewalld runs."`
+	Services  []string       `json:"services" doc:"The services the default zone lets in, while firewalld runs."`
+	Ports     []string       `json:"ports" doc:"The ports the default zone lets in, while firewalld runs."`
+	Zones     []SecurityZone `json:"zones" doc:"Every zone traffic can reach while firewalld runs, the default zone first: the default, and each one firewalld calls active or that an interface or a source is bound to."`
+}
+
+type SecurityZone struct {
+	Name     string   `json:"name"`
+	Default  bool     `json:"default"`
+	Services []string `json:"services"`
+	Ports    []string `json:"ports"`
 }
 
 type SecurityBlocking struct {
@@ -274,7 +282,8 @@ func securityProblem(err error) error {
 // securityReport puts the Panel helper's answer into the page's.
 func securityReport(ctx context.Context, st hostaccounts.SecurityState) SecurityReport {
 	out := SecurityReport{
-		Firewall: SecurityFirewall(st.Firewall),
+		Firewall: SecurityFirewall{Installed: st.Firewall.Installed, Running: st.Firewall.Running, Zone: st.Firewall.Zone, Services: st.Firewall.Services, Ports: st.Firewall.Ports,
+			Zones: make([]SecurityZone, len(st.Firewall.Zones))},
 		Blocking: SecurityBlocking(st.Blocking),
 		Blocked:  make([]SecurityBlocked, len(st.Blocked)), NeverBlock: st.NeverBlock, ServerAddresses: st.ServerAddresses,
 		SSHPorts: st.SSHPorts, Opens: st.Opens,
@@ -283,6 +292,9 @@ func securityReport(ctx context.Context, st hostaccounts.SecurityState) Security
 	}
 	for i, b := range st.Blocked {
 		out.Blocked[i] = SecurityBlocked(b)
+	}
+	for i, z := range st.Firewall.Zones {
+		out.Firewall.Zones[i] = SecurityZone(z)
 	}
 	if a, err := netip.ParseAddr(out.YourAddress); err == nil {
 		out.YourAddressSafe = a.IsLoopback() || slices.Contains(st.ServerAddresses, out.YourAddress)

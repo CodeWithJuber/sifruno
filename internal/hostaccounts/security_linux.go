@@ -27,9 +27,10 @@ import (
 //     it ran without the SSH port;
 //   - `fail2ban-client status`, `get JAIL banip --with-time`,
 //     `set JAIL unbanip ADDRESS` and `reload`, for Sifruno's jails;
-//   - `firewall-cmd --list-all` of the default zone while it runs;
-//   - `firewall-offline-cmd --get-default-zone`, `--add-service` and
-//     `--add-port` before it starts;
+//   - `firewall-cmd --list-all-zones` while it runs;
+//   - `firewall-offline-cmd --list-all-zones`, and `--zone=ZONE
+//     --add-service` and `--add-port` for each zone in use, before it
+//     starts;
 //   - `dnf-3 --assumeyes --quiet install fail2ban-server fail2ban-firewalld`.
 //
 // It writes signinJailFile and panelFilterFile, and no other file.
@@ -58,9 +59,15 @@ var securityUnits = []hostService{
 
 type linuxSecurity struct {
 	zone *time.Location
+	// run runs one command built by updateCommand (securityRun); program
+	// says whether a program is root's (rootProgram). Tests replace both.
+	run     func(*exec.Cmd) ([]byte, int)
+	program func(string) bool
 }
 
-func newLinuxSecurity() *linuxSecurity { return &linuxSecurity{zone: time.Local} }
+func newLinuxSecurity() *linuxSecurity {
+	return &linuxSecurity{zone: time.Local, run: securityRun, program: rootProgram}
+}
 
 // securityRun runs one command and answers what it printed, at most
 // maxSecurityOutput, and its exit status (-1: it did not run to its end).
@@ -80,10 +87,10 @@ func securityRun(cmd *exec.Cmd) ([]byte, int) {
 
 func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 	var host securityHost
-	if ctx == nil || !rootProgram(systemctl) {
+	if ctx == nil || !l.program(systemctl) {
 		return host, ErrUnavailable
 	}
-	out, status := securityRun(serviceStatesCommand(ctx, securityUnits))
+	out, status := l.run(serviceStatesCommand(ctx, securityUnits))
 	if status != 0 {
 		return host, ErrUnavailable
 	}
@@ -91,26 +98,33 @@ func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 	if err != nil {
 		return host, err
 	}
-	host.firewallInstalled = states[0].state != "" && rootProgram(firewallCmd) && rootProgram(firewallOfflineCmd)
+	host.firewallInstalled = states[0].state != "" && l.program(firewallCmd) && l.program(firewallOfflineCmd)
 	host.firewallRunning = host.firewallInstalled && states[0].state == "running"
-	host.fail2banInstalled = states[1].state != "" && rootProgram(fail2banClient)
+	host.fail2banInstalled = states[1].state != "" && l.program(fail2banClient)
 	host.fail2banRunning = host.fail2banInstalled && states[1].state == "running"
 	host.dns, host.email = states[2].present, states[3].present
 	if host.firewallRunning {
-		out, status = securityRun(updateCommand(ctx, firewallCmd, "--list-all"))
+		out, status = l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
 		if status != 0 {
 			return host, ErrUnavailable
 		}
-		if host.zone, host.services, host.ports, err = firewallList(out); err != nil {
+		zones, err := firewallZones(out)
+		if err != nil {
 			return host, err
 		}
+		for _, z := range zones {
+			if z.isDefault {
+				host.zone, host.services, host.ports = z.name, z.services, z.ports
+			}
+		}
+		host.zones = zonesInUse(zones)
 	}
 	if !host.fail2banRunning {
 		return host, nil
 	}
 	// fail2ban may run with its socket not there yet: then it blocks
 	// nothing yet either.
-	out, status = securityRun(updateCommand(ctx, fail2banClient, "status"))
+	out, status = l.run(updateCommand(ctx, fail2banClient, "status"))
 	if status != 0 {
 		return host, nil
 	}
@@ -124,7 +138,7 @@ func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 			continue
 		}
 		host.jails = append(host.jails, j.jail)
-		out, status = securityRun(updateCommand(ctx, fail2banClient, "get", j.jail, "banip", "--with-time"))
+		out, status = l.run(updateCommand(ctx, fail2banClient, "get", j.jail, "banip", "--with-time"))
 		if status != 0 {
 			return host, ErrUnavailable
 		}
@@ -243,7 +257,7 @@ func securityFailed(step string, out []byte, fallback string) error {
 }
 
 func (l *linuxSecurity) Apply(ctx context.Context, files *signinFiles) error {
-	if ctx == nil || !rootProgram(systemctl) || !rootProgram(fail2banClient) {
+	if ctx == nil || !l.program(systemctl) || !l.program(fail2banClient) {
 		return ErrUnavailable
 	}
 	var jails, filter []byte
@@ -260,13 +274,13 @@ func (l *linuxSecurity) Apply(ctx context.Context, files *signinFiles) error {
 		return &SecurityFailedError{Step: "write", Detail: "The file " + signinJailFile + " could not be written."}
 	}
 	if files != nil {
-		if out, status := securityRun(updateCommand(ctx, systemctl, "enable", "--now", "fail2ban.service")); status != 0 {
+		if out, status := l.run(updateCommand(ctx, systemctl, "enable", "--now", "fail2ban.service")); status != 0 {
 			return securityFailed("start", out, "systemctl could not start fail2ban.")
 		}
 	} else if !changedJails && !changedFilter {
 		return nil
 	}
-	out, status := securityRun(updateCommand(ctx, systemctl, "show", "--property=ActiveState", "--value", "--", "fail2ban.service"))
+	out, status := l.run(updateCommand(ctx, systemctl, "show", "--property=ActiveState", "--value", "--", "fail2ban.service"))
 	if status != 0 || strings.TrimSpace(string(out)) != "active" {
 		if files == nil {
 			return nil // not running: it reads the files when it starts
@@ -276,13 +290,13 @@ func (l *linuxSecurity) Apply(ctx context.Context, files *signinFiles) error {
 	if !changedJails && !changedFilter && files != nil {
 		// Already as asked; a fail2ban that runs without Sifruno's jails
 		// (started before the files were there) still reads them again.
-		if out, status = securityRun(updateCommand(ctx, fail2banClient, "status")); status == 0 {
+		if out, status = l.run(updateCommand(ctx, fail2banClient, "status")); status == 0 {
 			if names, err := f2bJailList(out); err == nil && slices.Contains(names, signinJails[0].jail) {
 				return nil
 			}
 		}
 	}
-	if out, status = securityRun(updateCommand(ctx, fail2banClient, "reload")); status != 0 {
+	if out, status = l.run(updateCommand(ctx, fail2banClient, "reload")); status != 0 {
 		return securityFailed("reload", out, "fail2ban could not read its settings again.")
 	}
 	return nil
@@ -295,10 +309,10 @@ func (l *linuxSecurity) Unban(ctx context.Context, jail, address string) error {
 	if v, ok := parseSingleAddress(address); !ok || v != address {
 		return ErrInvalid
 	}
-	if !rootProgram(fail2banClient) {
+	if !l.program(fail2banClient) {
 		return ErrUnavailable
 	}
-	out, status := securityRun(updateCommand(ctx, fail2banClient, "set", jail, "unbanip", address))
+	out, status := l.run(updateCommand(ctx, fail2banClient, "set", jail, "unbanip", address))
 	if status != 0 {
 		return securityFailed("unblock", out, "fail2ban-client could not unblock the address.")
 	}
@@ -309,44 +323,64 @@ func (l *linuxSecurity) Unban(ctx context.Context, jail, address string) error {
 }
 
 func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening) error {
-	if ctx == nil || len(open.ssh) == 0 || !rootProgram(systemctl) || !rootProgram(firewallCmd) || !rootProgram(firewallOfflineCmd) {
+	if ctx == nil || len(open.ssh) == 0 || !l.program(systemctl) || !l.program(firewallCmd) || !l.program(firewallOfflineCmd) {
 		return ErrUnavailable
 	}
-	out, status := securityRun(updateCommand(ctx, firewallOfflineCmd, "--get-default-zone"))
-	zone := strings.TrimSpace(string(out))
-	if status != 0 || !firewallWord.MatchString(zone) {
-		return securityFailed("open", out, "firewall-offline-cmd could not read the default zone.")
+	// Every zone in use, in the saved settings: the default zone takes each
+	// interface bound to no other, and a zone an interface or a source is
+	// bound to takes its own. Opening the default zone only would leave SSH
+	// shut on an interface in another zone.
+	out, status := l.run(updateCommand(ctx, firewallOfflineCmd, "--list-all-zones"))
+	saved, err := firewallZones(out)
+	if status != 0 || err != nil {
+		return securityFailed("open", out, "firewall-offline-cmd could not list firewalld's zones.")
 	}
-	add := func(flag, value string, pattern func(string) bool) error {
-		if !pattern(value) {
-			return ErrInvalid
+	for _, z := range saved {
+		if !z.inUse() {
+			continue
 		}
-		if out, status := securityRun(updateCommand(ctx, firewallOfflineCmd, "--zone="+zone, flag+value)); status != 0 {
-			return securityFailed("open", out, "firewall-offline-cmd could not open "+value+".")
+		add := func(flag, value string, pattern func(string) bool) error {
+			if !pattern(value) {
+				return ErrInvalid
+			}
+			if out, status := l.run(updateCommand(ctx, firewallOfflineCmd, "--zone="+z.name, flag+value)); status != 0 {
+				return securityFailed("open", out, "firewall-offline-cmd could not open "+value+" in zone "+z.name+".")
+			}
+			return nil
 		}
-		return nil
+		for _, s := range open.services {
+			if err := add("--add-service=", s, firewallWord.MatchString); err != nil {
+				return err
+			}
+		}
+		for _, p := range open.ports {
+			if err := add("--add-port=", p, firewallPort.MatchString); err != nil {
+				return err
+			}
+		}
 	}
-	for _, s := range open.services {
-		if err := add("--add-service=", s, firewallWord.MatchString); err != nil {
-			return err
-		}
-	}
-	for _, p := range open.ports {
-		if err := add("--add-port=", p, firewallPort.MatchString); err != nil {
-			return err
-		}
-	}
-	if out, status = securityRun(updateCommand(ctx, systemctl, "enable", "--now", "firewalld.service")); status != 0 {
-		securityRun(updateCommand(ctx, systemctl, "disable", "--now", "firewalld.service"))
+	if out, status = l.run(updateCommand(ctx, systemctl, "enable", "--now", "firewalld.service")); status != 0 {
+		l.run(updateCommand(ctx, systemctl, "disable", "--now", "firewalld.service"))
 		return securityFailed("start", out, "systemctl could not start firewalld.")
 	}
-	out, status = securityRun(updateCommand(ctx, firewallCmd, "--list-all"))
-	_, services, ports, err := firewallList(out)
-	if status != 0 || err != nil || !sshAdmitted(open.ssh, services, ports) {
+	// Each zone in use now, as firewalld runs it: NetworkManager may have
+	// put an interface in a zone the saved settings do not name.
+	out, status = l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
+	running, err := firewallZones(out)
+	var shut []string
+	for _, z := range running {
+		if z.inUse() && !sshAdmitted(open.ssh, z.services, z.ports) {
+			shut = append(shut, z.name)
+		}
+	}
+	if status != 0 || err != nil || len(shut) > 0 {
 		// Left running, it could lock SSH out: it stops, and the server is
 		// as it was.
-		securityRun(updateCommand(ctx, systemctl, "disable", "--now", "firewalld.service"))
-		return &SecurityFailedError{Step: "verify", Detail: "firewalld started without letting SSH in, so it was stopped again."}
+		l.run(updateCommand(ctx, systemctl, "disable", "--now", "firewalld.service"))
+		if len(shut) == 0 {
+			return &SecurityFailedError{Step: "verify", Detail: "firewall-cmd could not list the zones after the start, so firewalld was stopped again."}
+		}
+		return &SecurityFailedError{Step: "verify", Detail: "firewalld started without letting SSH in through zone " + strings.Join(shut, ", ") + ", so it was stopped again."}
 	}
 	return nil
 }

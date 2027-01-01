@@ -218,21 +218,49 @@ func TestFail2banAnswersAreRead(t *testing.T) {
 	}
 }
 
-func TestFirewalldListIsRead(t *testing.T) {
-	zone, services, ports, err := firewallList(securitySample(t, "firewall-list-all-alma9.txt"))
-	if err != nil || zone != "public" || !slices.Equal(services, []string{"cockpit", "dhcpv6-client", "http", "https", "ssh"}) || len(ports) != 0 {
-		t.Fatalf("%q %v %v %v", zone, services, ports, err)
+func TestFirewalldZonesAreRead(t *testing.T) {
+	zones, err := firewallZones(securitySample(t, "firewall-list-all-zones-alma9.txt"))
+	if err != nil || len(zones) != 6 {
+		t.Fatalf("%+v %v", zones, err)
 	}
-	zone, services, ports, err = firewallList(securitySample(t, "firewall-list-all-2.1.txt"))
-	if err != nil || zone != "public" || !slices.Equal(services, []string{"dhcpv6-client", "http", "ssh"}) || !slices.Equal(ports, []string{"8443/tcp", "2222/tcp"}) {
-		t.Fatalf("%q %v %v %v", zone, services, ports, err)
+	var inUse []string
+	for _, z := range zones {
+		if z.inUse() {
+			inUse = append(inUse, z.name)
+		}
 	}
-	if _, _, _, err = firewallList([]byte("public (active)\n  services: ssh $(reboot)\n")); err == nil {
-		t.Fatal("a strange service was read")
+	if !slices.Equal(inUse, []string{"internal", "public"}) {
+		t.Fatalf("in use: %v", inUse)
 	}
-	if _, _, _, err = firewallList([]byte("FirewallD is not running\n")); err == nil {
-		t.Fatal("an error was read as a zone")
+	shown := zonesInUse(zones)
+	if len(shown) != 2 || shown[0].Name != "public" || !shown[0].Default || !slices.Equal(shown[0].Ports, []string{"8443/tcp"}) ||
+		shown[1].Name != "internal" || !slices.Equal(shown[1].Services, []string{"cockpit", "dhcpv6-client", "mdns", "samba-client", "ssh"}) || shown[1].Ports == nil {
+		t.Fatalf("%+v", shown)
 	}
+	// Before firewalld starts: no zone is active, and the ones in use are
+	// the default and those an interface or a source is bound to.
+	saved, err := firewallZones(securitySample(t, "firewall-offline-list-all-zones-alma9.txt"))
+	if err != nil || len(zonesInUse(saved)) != 2 || saved[2].active || !saved[2].bound {
+		t.Fatalf("%+v %v", saved, err)
+	}
+	// firewalld 2.x adds lines; a tab starts a rich rule or a forward port.
+	two := "public (default, active)\n  target: default\n  ingress-priority: 0\n  egress-priority: 0\n  interfaces: eth0\n  sources: \n  services: ssh\n  ports: 2222/tcp 8443/tcp\n  forward-ports: \n\tport=80:proto=tcp:toport=8080:toaddr=\n  rich rules: \n\trule family=\"ipv4\" service name=\"http\" accept\n"
+	if zones, err = firewallZones([]byte(two)); err != nil || len(zones) != 1 || !slices.Equal(zones[0].ports, []string{"2222/tcp", "8443/tcp"}) {
+		t.Fatalf("%+v %v", zones, err)
+	}
+	for name, bad := range map[string]string{
+		"strange service": "public (default)\n  services: ssh $(reboot)\n",
+		"not running":     "FirewallD is not running\n",
+		"no default":      "public (active)\n  services: ssh\n  ports: \n",
+		"two defaults":    "a (default)\n  services: ssh\nb (default)\n  services: ssh\n",
+		"no services":     "public (default)\n  ports: 22/tcp\n",
+		"empty":           "",
+	} {
+		if _, err := firewallZones([]byte(bad)); err == nil {
+			t.Errorf("%s was read", name)
+		}
+	}
+	services, ports := []string{"ssh"}, []string{"2222/tcp"}
 	if !sshAdmitted([]int{22}, services, nil) || !sshAdmitted([]int{2222}, nil, ports) || sshAdmitted([]int{22, 2200}, services, ports) {
 		t.Fatal("sshAdmitted")
 	}
@@ -393,6 +421,7 @@ func (f *fakeSecurity) StartFirewall(_ context.Context, open firewallOpening) er
 		return f.startErr
 	}
 	f.host.firewallRunning, f.host.zone, f.host.services, f.host.ports = true, "public", open.services, open.ports
+	f.host.zones = []FirewallZone{{Name: "public", Default: true, Services: open.services, Ports: open.ports}}
 	return nil
 }
 

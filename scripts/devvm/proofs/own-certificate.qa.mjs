@@ -174,7 +174,7 @@ try {
 
   step("3. The customer: a key that is not the certificate's is refused, in plain words");
   const c = await open("the customer's browser");
-  await setUp(c, login.value.setup_link, customer);
+  const me = await setUp(c, login.value.setup_link, customer);
   const { page } = c, by = (id) => page.getByTestId(id);
   const domainsPage = `${base}/websites/sites/${site.account_id}/domains`;
   await page.goto(domainsPage);
@@ -256,12 +256,15 @@ try {
   const after = inGuest("log-since", String(mark), site.account_id).trim();
   console.log(after ? after.split("\n").map((l) => `    ${l}`).join("\n") : "    (the certificate manager wrote nothing about the website)");
   const attempt = inGuest("attempt", site.account_id).trim();
+  // The access key's session ends with a restart; password sessions are saved.
+  if (!(await admin.call("GET", "/api/v1/session")).value.authenticated) check("the admin signs in on the server again", (await admin.call("POST", "/api/v1/session/login", { username: root.name, password: root.password, totp_code: await code(root.secret) })).status === 200);
   check("the renewal check, free to act and with 20 days left, leaves it: still served", served(domain).includes(`fingerprint=${ours}`), served(domain));
   check("the certificate manager made no attempt for the website (its last attempt is the one moved back)", back !== "" && Date.parse(attempt) === Date.parse(back), `${attempt} ${back}`);
   check("and its log says nothing about asking for one", !/certificate installed|asks for|no certificate asked for/.test(after), after);
 
   step("7. The customer goes back to a free certificate");
-  await page.reload();
+  await page.goto(domainsPage);
+  if (!await by("own-certificate-section").waitFor({ timeout: 30_000 }).then(() => true, () => false)) check("the customer signs in again after the restart", await signIn(c, me, `/websites/sites/${site.account_id}/domains`) === 200);
   await by("free-certificate-open").waitFor();
   await by("free-certificate-open").click();
   await by("free-certificate-dialog").waitFor();

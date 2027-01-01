@@ -556,6 +556,55 @@ While a website is suspended nothing is read, sent or changed. It goes on when t
 
 **Where it is kept.** In `/var/lib/sifpanel/state/ai-help-automatic`, readable only by the panel: where it is on, the ceilings, what it did, and one-way codes of log lines, never their words except the few of PHP's own that the note shows. If the file is damaged, AI help does nothing by itself on any website, and the Sifruno service log says so. Move the file out of the way, run `systemctl restart sifruno`, and turn it on again where you want it. Bringing back an older copy of the panel's records can bring back an older choice here: look at **Settings > AI help**, which names the websites where it is on.
 
+### Connect an AI assistant
+
+An AI assistant that you already use, such as Claude or Cursor, can ask this panel about the server's websites, over the Model Context Protocol (MCP). It only reads: nothing it asks here changes a website or the server. It is off until an admin turns it on. This is not AI help, where the panel itself asks a model you chose.
+
+1. Turn it on under **Settings > AI assistants**. The page then shows the address, which is the panel's own with `/mcp` at the end.
+2. Make an API token for the assistant under **Security > API tokens**, one for each assistant. Its access decides what the assistant can read:
+
+   | Access | What the assistant can read | What else the token can do |
+   | --- | --- | --- |
+   | Look only | Disk and memory, whether an update is available, and each website's domain, state and why it needs a look | Nothing. Start with this one |
+   | Websites only, or Websites and client sign-in | The list of websites, and each one's versions, certificate, other domains, disk space, traffic and last backup | Create, suspend and delete websites through the API |
+   | Full admin access | The same, each website's backups and error log, and the server's health. Not whether an update is available | Nearly everything an admin can, through the API |
+
+   The assistant cannot use what is in the last column, but anyone who gets the token can. Keep it as you would a password.
+3. Give the assistant the address and the token. Claude Code reads this from `.mcp.json` in the project's folder, and Cursor from `.cursor/mcp.json`. Put the panel's address and your token in place of the two in capitals, and keep the file out of Git:
+
+   ```json
+   {
+     "mcpServers": {
+       "sifruno": {
+         "type": "http",
+         "url": "https://PANEL_ADDRESS/mcp",
+         "headers": {
+           "Authorization": "Bearer PASTE_YOUR_API_TOKEN_HERE"
+         }
+       }
+     }
+   }
+   ```
+
+Then ask, for example, "Which of my websites need a look?" or "Why does example.com show an error?".
+
+**What leaves the server.** Each answer goes to the assistant, and from there to the company that runs its model. Passwords, keys, visitors' addresses and the website's own names are taken out of error log lines first, as far as Sifruno can recognise them. No tool reads passwords, files, databases, emails, customers or the activity record.
+
+**Do not trust what the log says.** Websites and their visitors write the error log, so a stranger can put a sentence there that is meant for your assistant. Sifruno marks such text as data and not orders, but a model can still fall for it. That changes nothing here. Be careful when the same assistant can also change things elsewhere, and read what it wants to do before you let it.
+
+**If it does not connect:**
+
+- *"not found", or "An API token cannot use this part of the panel API":* it is turned off under **Settings > AI assistants**.
+- *401:* the token is wrong, revoked or has ended. Make a new one.
+- *A certificate error:* assistants refuse a certificate that browsers warn about. Give the panel a trusted one: see **Settings > Panel address**.
+- *It asks you to sign in through a browser:* such an assistant cannot connect yet. It must let you send an API token.
+- *It runs in a web page of another site:* the panel refuses requests from other sites' pages.
+- *429:* it asked too much at once. A token gets 30 requests at once, then two a second.
+
+**Activity** says who turned it on or off. What an assistant reads is not listed there, as no reading is; the token list shows when each token was last used. The switch is kept in `/var/lib/sifpanel/state/mcp`. If that file is damaged, assistants cannot connect, and the page in Settings says what to do.
+
+An older release has no `/mcp` and ignores the folder `mcp`; a newer one finds the switch as it was. API tokens work on in both.
+
 ### Terminal on a website
 
 An admin can open a command line in the browser on a website's page, as that website's own Linux user: `git`, `php` (the website's own version), `wp`, `composer` if the server has it, `tail -f` and so on. There is never a shell as root or as any other user. It is off until an admin turns it on.
@@ -853,7 +902,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 
 | What | How it comes back |
 |---|---|
-| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, whether AI assistants may connect, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, protected folders, blocked addresses, SFTP keys, cron jobs, automatic Git deploys and app in a container | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page. Of a protected folder it lists the users, not their passwords: give each a new one. An app in a container is not in it: its files come back in `app-data`, and you enter its image, port, command and variables again |
@@ -886,7 +935,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact customer-notice php-limits terminals alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
+   for name in operator host-contact customer-notice php-limits terminals mcp alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

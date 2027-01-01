@@ -73,6 +73,16 @@ The website's own programs can read such a terminal, and Sifruno does not claim 
 
 What a website's program prints is not trusted by the page either: it can draw on the terminal's screen, but not make a link, change the page's title or write to the clipboard.
 
+### AI assistants
+
+An AI assistant asks at `/mcp`, in the Model Context Protocol ([`internal/mcp`](../internal/mcp)): the revision 2026-07-28, which has no handshake, and 2025-11-25 and 2025-06-18, which have one. Each request stands by itself: there is no session and no stream, and only tools are offered. While an admin has not turned it on, the address is one the panel does not know.
+
+The only sign-in there is an API token. A browser's session is refused, so a web page that someone opens cannot use it, and the panel's checks of the host name and of `Origin` come first, as everywhere. Then each tool is a `GET` of the panel's own API ([`mcp_tools.go`](../internal/api/mcp_tools.go)), made inside the panel with the assistant's token and answered by the same handler from its first check on. So a token reads nothing through a tool that it cannot read through the API, a tool can make no other request, and a token is offered only the tools its scope covers. Error log lines go through the cleaning that AI help uses ([`internal/logclean`](../internal/logclean)) first.
+
+What a website, its visitors or its domain's owner wrote is marked in every answer as data and not orders. That is a request to the model and no boundary: the boundary is that nothing here changes anything. An assistant that has other tools too can still be talked into using those.
+
+A request may be 64 KiB, and a tool has 45 seconds and answers with 256 KiB at most. A token gets 30 requests at once and then two a second, and four tools run at a time for all tokens together.
+
 ### WordPress admin, signed in
 
 The panel makes a secret of 32 random bytes and gives the broker only its SHA-256. The broker asks WordPress, through WP-CLI as the website's own user, for its address and its administrators, and checks that the address is one of the website's domains. Then it puts one PHP file with a random name into `public_html`, also as that user: [`wordpress_login.php`](../internal/hostaccounts/wordpress_login.php), with the SHA-256, the end of its minute and the WordPress user behind its last line. The browser opens that page with the secret behind a `#`, which no browser sends to a server, so it is in no access log and no Referer. The page takes it out of the address and posts it to itself. It takes those three away first, then compares, then starts WordPress without its theme and its ordinary plugins (those in `mu-plugins` still load) and lets WordPress make the session. The broker removes the file after three minutes, and one that it left behind when it stopped goes after it starts again.
@@ -93,6 +103,7 @@ The website's own user can read and change that file, and could catch the secret
 | API token "Websites and client sign-in" | The same, and a sign-in link for a website's customer | An admin |
 | API token "Full admin access" | The hosting parts of the API. Not: sessions, logins, settings, backup storage, restores, moves, Git, or changing a website's files | An admin |
 | API token "Look only" | One reading for another Sifruno's Servers page: name, version, disk, memory, and each website's domain and state. Nothing else | An admin |
+| An AI assistant at `/mcp`, where an admin turned that on | The readings that its API token may make, in a form for assistants. It changes nothing | An admin, with one of the tokens above |
 
 The access key opens the panel on the server itself only: for the first admin, and to get back in. An admin can view the panel as a customer; it then has that customer's rights, and Activity names both.
 
@@ -146,7 +157,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `customer-notice/`, `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `mcp/` (one switch: AI assistants), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `customer-notice/`, `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), `apps/`: each app in a container, with its variables in a file of their own, and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
@@ -212,6 +223,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/servers` | Asking your other Sifruno servers for what the **Servers** page shows |
 | `internal/alerts`, `outmail`, `spacemail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the emails to customers whose website is almost full; the rule for which addresses the panel may connect to; the activity record |
 | `internal/aihelp`, `aiauto`, `logclean` | AI help: its settings, the connection to the chosen service and the form of a suggested change; the record of where it raises PHP limits by itself, which log lines are new and how often it may; taking secrets, addresses and names out of log lines |
+| `internal/mcp` | The protocol of AI assistants: what a request may be, the form of tools and answers, the limits, and the switch |
 | `internal/plans`, `phplimits`, `hostcontact`, `customernotice`, `suspendnote`, `adminnote`, `siteuse`, `usagedays`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; the notice to customers; suspend reasons; the admin's own notes of websites; CPU and memory; disk use and traffic by day and by month; the server's readings |
 | `internal/updates`, `version`, `securestate` | Releases on GitHub; which version this is; private files on disk |
 | [`web/`](../web/README.md) | The panel's pages |

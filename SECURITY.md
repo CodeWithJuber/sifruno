@@ -71,6 +71,12 @@ Sifruno for paying customers' sites yet.
   turning it on. That a visitor who can write into the log can cause requests
   and raises within those bounds is a known limit, which the guide and the
   switch say.
+- AI assistants at `/mcp`. In scope: an assistant that reads what its token may
+  not read through the API, or that changes anything; an answer while it is
+  off, or to a browser's session or another site's page; and a password, key or
+  visitor's address in an error log line that the cleaning should know. That
+  text in a log can mislead the assistant's model is a known limit, which the
+  guide and the page say.
 - The terminal on a website's page: a shell for anyone but an admin's own
   sign-in, as any user but that website's, or with more rights than the
   website has; another sign-in that reads or types in it; one that goes on

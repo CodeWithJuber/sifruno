@@ -47,6 +47,7 @@ If you have one day, read stops 1 to 4. They are about 10,200 lines, and everyth
 - Every route has an entry. `TestCustomerRouteTableCoversEveryRoute` fails when one has none, but only a person can say whether the entry is right. Read the table line by line.
 - Another customer's website gets the same answer as one that does not exist.
 - An admin who views the panel as a customer has that customer's rights.
+- `internal/api/mcp.go`: an AI assistant at `/mcp` gets in with a token only, and each of its tools is a `GET` through the same handler. Look for a way to make another request there.
 
 ### 5. Sign-in (about 7,300 lines)
 

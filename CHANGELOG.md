@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **AI assistants.** An assistant such as Claude or Cursor can connect to the
+  panel over MCP with an API token and ask about the server's websites: their
+  state, versions, certificates, disk space, traffic, backups and error logs,
+  and the server's health. It only reads, and sees no more than its token may
+  read in the API. Off until an admin turns it on under **Settings**, **AI
+  assistants**.
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

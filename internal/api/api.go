@@ -16,10 +16,12 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"sifruno/internal/activitylog"
+	"sifruno/internal/adminnote"
 	"sifruno/internal/aihelp"
 	"sifruno/internal/alerts"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
+	"sifruno/internal/customernotice"
 	"sifruno/internal/gitauto"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
@@ -35,9 +37,11 @@ import (
 	"sifruno/internal/sites"
 	"sifruno/internal/siteterminal"
 	"sifruno/internal/siteuse"
+	"sifruno/internal/spacemail"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
+	"sifruno/internal/usagedays"
 	"sifruno/internal/version"
 	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
@@ -121,6 +125,9 @@ type Options struct {
 	// HostContact keeps the host's name and support contact, which
 	// customers see (host_contact.go). Nil answers 503 on its routes.
 	HostContact *hostcontact.Store
+	// CustomerNotice keeps the admin's notice to every customer
+	// (customer_notice.go). Nil answers 503 on its routes.
+	CustomerNotice *customernotice.Store
 	// PHPLimits keeps how far customers may change their websites' PHP
 	// settings (php_limits.go). Nil: they change none, and its own routes
 	// answer 503.
@@ -133,6 +140,9 @@ type Options struct {
 	// Outmail sends email through the admin's account (outgoing_email.go).
 	// Nil answers 503 on its routes.
 	Outmail *outmail.Mailer
+	// SpaceMail writes to customers whose website runs out of disk space
+	// (space_mail.go). Nil answers 503 on its routes.
+	SpaceMail *spacemail.Sender
 	// AIHelp keeps the service that explains error logs (ai_help.go); off
 	// until an admin turns it on. Nil answers 503 on its routes.
 	// AIHelpClient makes the requests; nil is a client with no more limits
@@ -149,12 +159,18 @@ type Options struct {
 	// SuspendNotes keeps the reason an admin gave when suspending a
 	// website, which its customer is shown. Nil: no reason is kept.
 	SuspendNotes *suspendnote.Store
+	// Notes keeps the admin's note of each website, which only a signed-in
+	// admin reads (website_note.go). Nil: no note is kept.
+	Notes *adminnote.Store
 	// Activity keeps the record of changes the Activity page shows an
 	// admin. Nil: nothing is recorded.
 	Activity *activitylog.Store
 	// ResourceUse keeps each account's CPU and memory use (resource_use.go).
 	// Nil answers 503 on its route.
 	ResourceUse *siteuse.Monitor
+	// UsageHistory keeps each website's disk use and traffic by day and by
+	// month (usage_history.go). The page says so when it is nil.
+	UsageHistory *usagedays.Recorder
 	// GitAuto deploys new commits by itself for the websites that ask for it
 	// (website_git.go). Nil: it cannot be turned on.
 	GitAuto *gitauto.Runner
@@ -196,13 +212,16 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWizard(api, o)
 	registerMigrations(api, o)
 	registerWebsites(api, o)
+	registerWebsiteNote(api, o)
 	registerWebsiteSignIn(api, o)
 	registerWebsiteLogin(api, o)
 	registerPHPVersions(api, o)
 	registerUpdates(api, o)
 	registerHostContact(api, o)
+	registerCustomerNotice(api, o)
 	registerPlans(api, o)
 	registerAlerts(api, o)
+	registerSpaceMail(api, o)
 	registerOutgoingEmail(api, o)
 	registerAIHelp(api, o)
 	registerActivity(api, o)
@@ -215,6 +234,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerPHPLimits(api, o)
 	registerWebsiteWordPressUpdates(api, o)
 	registerWebsiteDNS(api, o)
+	registerDNSZones(api, o)
 	registerWebsiteEmail(mux, api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
@@ -222,6 +242,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerSiteExport(mux, api, o)
 	registerSiteTools(api, o)
 	registerResourceUse(api, o)
+	registerUsageHistory(api, o)
 	registerSFTPKeys(api, o)
 	registerWebsiteFiles(mux, api, o)
 	registerWebsiteGit(api, o)
@@ -397,7 +418,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -427,7 +448,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			w, r, done = recorder.watch(w, r)
 			defer done()
 		}
-		if !customerScope(w, r, mux, o.Operator) {
+		if !customerScope(w, r, mux, o) {
 			return
 		}
 		if !apiAdmitted(w, r, o.Operator, mux, remote) {
@@ -444,7 +465,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostContactMutation(r) || allowedCustomerNoticeMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -454,7 +475,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -620,6 +641,23 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 			if mutation {
 				if !prepareStrictJSONWithin(w, r, hostContactFields, 8192) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+		}
+		if isCustomerNoticePath(r.URL.Path) {
+			// As the host's contact: any session reads it, and the customer
+			// table refuses a restricted one the POST (adminOnly), which also
+			// needs Origin and CSRF and only its own keys, rechecked after
+			// the body is read.
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				if !prepareStrictJSONWithin(w, r, customerNoticeFields, maxNoticeBody) {
 					return
 				}
 				if r, ok = admit(w, r, true); !ok {

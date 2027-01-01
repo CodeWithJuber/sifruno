@@ -197,13 +197,13 @@ func TestPlanNeverSetsTheDiskBelowWhatIsUsed(t *testing.T) {
 	refused(503, "did not say how much disk")
 	p.broker.usage = []hostaccounts.SiteUsage{{AccountID: id, DiskUsedKiB: 3000 << 10}}
 	refused(409, "uses 3000 MB")
-	// Under the limit, but over the soft limit the server sets a tenth lower.
-	p.broker.usage[0].DiskUsedKiB = 1844 << 10
-	refused(409, "less than 1844 MB")
+	// At the limit, or so close that no whole MiB is left: it could save nothing.
+	p.broker.usage[0].DiskUsedKiB = 2047<<10 + 1
+	refused(409, "the disk limit of the plan Small is 2 GB")
 	p.broker.change(id, func(a *hostaccounts.Account) { a.State = "suspended" })
 	refused(409, "suspended")
 	p.broker.change(id, func(a *hostaccounts.Account) { a.State = "active" })
-	p.broker.usage[0].DiskUsedKiB = 1843 << 10
+	p.broker.usage[0].DiskUsedKiB = 2047 << 10
 	if w := p.put(t, id, "Small"); w.Code != 200 || p.account(t, id).Web.QuotaMiB != 2048 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}

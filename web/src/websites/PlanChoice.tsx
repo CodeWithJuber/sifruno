@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { getPlans, keptPlan, planFailed, planSummary, readPlansRoute } from "@/lib/plans-api";
+import { getPlans, keptPlan, planFailed, planWords, readPlansRoute } from "@/lib/plans-api";
 import type { Plan, PlanList } from "@/lib/plans-api";
 import { useShell } from "@/shell/context";
 import { useRead } from "@/websites/state";
@@ -36,7 +36,7 @@ export function PlanChoice({ id, value, onChange, none, disabled }: { id: string
   const picked = data?.plans.find((p) => p.id === value);
   return <Field>
     <FieldLabel htmlFor={id}>Plan</FieldLabel>
-    <FieldDescription className="text-start" id={`${id}-hint`}>{picked ? planSummary(picked.limits) : data ? none : "The plan chosen before is being looked up."}</FieldDescription>
+    <FieldDescription className="text-start" id={`${id}-hint`}>{picked ? planWords(picked) : data ? none : "The plan chosen before is being looked up."}</FieldDescription>
     {gone}
     <NativeSelect id={id} className="max-w-full" value={picked ? value : ""} disabled={disabled || !data} aria-describedby={`${id}-hint`} onChange={(event) => { setDropped(""); onChange(event.target.value); }} data-testid="plan-choice">
       <NativeSelectOption value="">{data ? "No plan" : "Loading the plans…"}</NativeSelectOption>
@@ -51,7 +51,7 @@ export function OwnPlanChoice({ control, plans, value, onChange, children }: { c
   const picked = plans.find((p) => p.id === value);
   return <Field data-invalid={control["aria-invalid"] === "true" ? true : undefined}>
     <FieldLabel htmlFor={control.id}>Plan</FieldLabel>
-    {picked && <FieldDescription className="text-start" id={`${control.id}-hint`}>{planSummary(picked.limits)}</FieldDescription>}
+    {picked && <FieldDescription className="text-start" id={`${control.id}-hint`}>{planWords(picked)}</FieldDescription>}
     <NativeSelect {...control} className="max-w-full" required value={picked ? value : ""} onChange={(event) => onChange(event.target.value)} data-testid="own-plan-choice">
       {(plans.length !== 1 || !picked) && <NativeSelectOption value="">Choose a plan</NativeSelectOption>}
       {plans.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>)}

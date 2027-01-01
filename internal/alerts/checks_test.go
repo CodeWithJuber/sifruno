@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -371,7 +372,7 @@ const gibKiB = 1 << 20 // 1 GiB in KiB, the unit the account service counts in
 // is never near; a suspended website is left out; one the usage read does
 // not name is unknown, not fine, and not a finding.
 func TestWebsiteDiskCheck(t *testing.T) {
-	near, full, none, paused, under, edge, brim, unread := site('a'), site('b'), site('c'), site('d'), site('e'), site('f'), site('8'), site('9')
+	near, full, none, paused, under, edge, brim, stopped, unread := site('a'), site('b'), site('c'), site('d'), site('e'), site('f'), site('8'), site('7'), site('9')
 	websites := &fakeWebsites{sites: []Website{
 		{ID: near, Domain: "shop.example.com"},
 		{ID: full, Domain: "blog.example.com"},
@@ -380,6 +381,7 @@ func TestWebsiteDiskCheck(t *testing.T) {
 		{ID: under, Domain: "under.example.com"},
 		{ID: edge, Domain: "edge.example.com"},
 		{ID: brim, Domain: "brim.example.com"},
+		{ID: stopped, Domain: "stopped.example.com"},
 		{ID: unread, Domain: "unread.example.com"},
 	}}
 	usage := &fakeUsage{items: []hostaccounts.SiteUsage{
@@ -388,18 +390,22 @@ func TestWebsiteDiskCheck(t *testing.T) {
 		{AccountID: none, DiskUsedKiB: 5 * gibKiB, DiskLimitKiB: 0},
 		{AccountID: paused, DiskUsedKiB: gibKiB, DiskLimitKiB: gibKiB},
 		{AccountID: under, DiskUsedKiB: gibKiB*8/10 - 1, DiskLimitKiB: gibKiB},
-		{AccountID: edge, DiskUsedKiB: 800, DiskLimitKiB: 1000},
-		{AccountID: brim, DiskUsedKiB: 9996, DiskLimitKiB: 10000},
+		{AccountID: edge, DiskUsedKiB: 800 << 10, DiskLimitKiB: 1000 << 10},
+		{AccountID: brim, DiskUsedKiB: gibKiB - 1024, DiskLimitKiB: gibKiB},
+		// What a server showed once XFS had refused a write for the limit.
+		{AccountID: stopped, DiskUsedKiB: 203924, DiskLimitKiB: 200 << 10},
 	}}
-	c := WebsiteDiskCheck{Websites: websites, Usage: usage}
+	var seen []WebsiteSpace
+	runs := 0
+	c := WebsiteDiskCheck{Websites: websites, Usage: usage, Seen: func(read []WebsiteSpace) { seen, runs = read, runs+1 }}
 	if c.Kind() != KindWebsiteDisk || KindWebsiteDisk != "website-disk" || WebsiteDiskNearPercent != 80 {
 		t.Fatalf("kind %q, near %d", c.Kind(), WebsiteDiskNearPercent)
 	}
 	got, err := c.Run(context.Background(), now)
-	if err != nil || len(got) != 4 {
+	if err != nil || len(got) != 5 {
 		t.Fatalf("%+v %v", got, err)
 	}
-	n, f, e, b := got[0], got[1], got[2], got[3]
+	n, f, e, b, s := got[0], got[1], got[2], got[3], got[4]
 	const next = " On the website's Settings page, increase the limit under Disk space if available, or delete unneeded files on the Files page."
 	if n.Key != "website-disk:"+near+":near" || n.Kind != KindWebsiteDisk || n.Website != near || n.Title != "shop.example.com has used 85% of its disk space" ||
 		n.Detail != "It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save."+next {
@@ -414,15 +420,33 @@ func TestWebsiteDiskCheck(t *testing.T) {
 		t.Fatalf("80%%: %+v", e)
 	}
 	// The percent is the one the website's own page and Home show for it
-	// (site-tools-api.ts: rounded, at most 100): 870 MiB of 1 GiB reads 85%
-	// above, and 99.96% that is not full reads 100% here, with the near key.
-	if b.Key != "website-disk:"+brim+":near" || b.Title != "brim.example.com has used 100% of its disk space" {
-		t.Fatalf("99.96%%: %+v", b)
+	// (site-tools-api.ts: rounded, and 100 only when full): 870 MiB of 1 GiB
+	// reads 85% above, and 99.9% with 1 MiB left reads 99% here.
+	if b.Key != "website-disk:"+brim+":near" || b.Title != "brim.example.com has used 99% of its disk space" {
+		t.Fatalf("99.9%%: %+v", b)
+	}
+	if s.Key != "website-disk:"+stopped+":full" || s.Title != "stopped.example.com has used all of its disk space" {
+		t.Fatalf("just short of the limit, where writes stop: %+v", s)
+	}
+	// Every website that was read goes to whoever writes to the customers: not
+	// the one without a limit, the suspended one, nor the one not reported.
+	if want := []WebsiteSpace{
+		{ID: near, Domain: "shop.example.com", Used: "870 MB", Limit: "1.0 GB", Percent: 85, Near: true},
+		{ID: full, Domain: "blog.example.com", Used: "1.0 GB", Limit: "1.0 GB", Percent: 100, Near: true, Full: true},
+		{ID: under, Domain: "under.example.com"},
+		{ID: edge, Domain: "edge.example.com", Used: "800 MB", Limit: "1000 MB", Percent: 80, Near: true},
+		{ID: brim, Domain: "brim.example.com", Used: "1023 MB", Limit: "1.0 GB", Percent: 99, Near: true},
+		{ID: stopped, Domain: "stopped.example.com", Used: "199 MB", Limit: "200 MB", Percent: 100, Near: true, Full: true},
+	}; runs != 1 || !slices.Equal(seen, want) {
+		t.Fatalf("seen in %d runs: %+v", runs, seen)
 	}
 	// Space freed: nothing.
 	usage.items = []hostaccounts.SiteUsage{{AccountID: full, DiskUsedKiB: gibKiB / 2, DiskLimitKiB: gibKiB}}
 	if got, err := c.Run(context.Background(), now); err != nil || len(got) != 0 {
 		t.Fatalf("freed: %+v %v", got, err)
+	}
+	if runs != 2 || !slices.Equal(seen, []WebsiteSpace{{ID: full, Domain: "blog.example.com"}}) {
+		t.Fatalf("freed, seen in %d runs: %+v", runs, seen)
 	}
 	// A failing usage read is an error, which keeps the earlier findings.
 	usage.err = errors.New("the account service did not answer")
@@ -433,11 +457,17 @@ func TestWebsiteDiskCheck(t *testing.T) {
 	if _, err := c.Run(context.Background(), now); err == nil {
 		t.Fatal("a failing website list is not an empty one")
 	}
+	if runs != 2 {
+		t.Fatal("a run that failed said that no website is near its limit")
+	}
 	// No live website: the usage is not read at all.
 	calls := usage.calls
 	websites.err, websites.sites = nil, []Website{{ID: paused, Domain: "paused.example.com", Suspended: true}}
 	if got, err := c.Run(context.Background(), now); err != nil || len(got) != 0 || usage.calls != calls {
 		t.Fatalf("only a suspended website: %+v %v, %d reads", got, err, usage.calls-calls)
+	}
+	if runs != 3 || len(seen) != 0 {
+		t.Fatalf("only a suspended website, seen in %d runs: %+v", runs, seen)
 	}
 	for _, unset := range []WebsiteDiskCheck{{}, {Websites: websites}, {Usage: usage}} {
 		if _, err := unset.Run(context.Background(), now); !errors.Is(err, ErrUnavailable) {

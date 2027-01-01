@@ -1,14 +1,16 @@
-import { otherNote, websitesCount } from "./customer-websites";
+import { haltReason, otherNote, outcomeKind, stopsTheRun, websitesCount } from "./customer-websites";
+import { planRunRest } from "./plans-api";
+import type { PlanRun } from "./plans-api";
 import { stateFact } from "./website-view";
 
 // Several websites at once in the admin's Websites list: which are ticked,
 // what the bar under the list offers for them, who is left out of a change
-// of plan, and the list as a file for a spreadsheet. Suspending and resuming
+// of plan or PHP version, and the list as a file for a spreadsheet. Suspending and resuming
 // the ticked ones is lib/customer-websites.ts, with its own dialog and run.
 // Pure pieces, so node tests check them without a browser;
 // websites/SeveralWebsites.tsx draws them.
 
-interface ListedSite { account_id: string; domain: string; state: string; plan?: { id?: string; name: string; standing?: "same" | "earlier" | "own" }; plan_unknown?: boolean; usage?: { disk_limit_bytes: number } }
+interface ListedSite { account_id: string; domain: string; state: string; plan?: { id?: string; name: string; standing?: "same" | "earlier" | "own" }; plan_unknown?: boolean; php_version?: string; site_folder_changed?: boolean; usage?: { disk_limit_bytes: number } }
 
 // ---- Ticking ------------------------------------------------------------------
 
@@ -72,16 +74,58 @@ export function planLeftOut(site: ListedSite, plan: string, diskMiB?: number): s
   return site.plan?.id === plan && (site.plan.standing ?? "same") === "same" ? "Left out: it is on this plan already." : "";
 }
 
-export function planRunText(done: number, total: number, plan: string | undefined): string {
-  const some = done === total ? total === 1 ? "The website is" : `${total === 2 ? "Both" : `All ${total}`} websites are` : done === 0 ? "No website is" : `${done} of ${total} websites ${done === 1 ? "is" : "are"}`;
-  return plan === undefined ? `${some} on no plan now.` : `${some} on ${plan} now.`;
+// total: how many were to change; leftOut: how many of the ticked ones were
+// not among them. None changed is never said to be "none is on the plan": one
+// that was left out may be on it. one, many: what is true of a changed one.
+function runText(run: PlanRun, total: number, one: string, many: string, leftOut: number): string {
+  const { done } = run;
+  const head = done === total ? total === 1 ? `The website ${one}.` : `${total === 2 ? "Both" : `All ${total}`} websites ${many}.`
+    : done === 0 ? run.unsure ? "No website is known to be changed." : "No website was changed."
+      : `${done} of ${total} websites ${done === 1 ? one : many}.`;
+  const left = leftOut ? `${leftOut === 1 ? "1 ticked website was" : `${leftOut} ticked websites were`} left out.` : "";
+  return [head, planRunRest(run), left].filter(Boolean).join(" ");
 }
+
+export function planRunText(run: PlanRun, total: number, plan: string | undefined, leftOut = 0): string {
+  const on = plan === undefined ? "on no plan now" : `on ${plan} now`;
+  return runText(run, total, `is ${on}`, `are ${on}`, leftOut);
+}
+
+// ---- Another PHP version ----------------------------------------------------------
+
+export const phpRoute = "POST /api/v1/websites/sites/{account_id}/php";
+export const phpVersionsRoute = "GET /api/v1/websites/php-versions";
+
+export const phpNow = (site: ListedSite): string => site.php_version ? `PHP ${site.php_version}` : "Not reported";
+
+// Why a website is left out of a change to this version, or "" when it
+// changes: what the website's own page says of it (phpChange in
+// websites-api.ts). An app that does not run on the version is not known
+// here; the server refuses it and says which versions it needs.
+export function phpLeftOut(site: ListedSite, version: string): string {
+  if (site.state === "suspended") return "Left out: its PHP version can only change while it is live.";
+  if (site.state !== "active") return otherNote(site.state);
+  if (site.site_folder_changed) return "Left out: its folder was changed from inside the hosting account. Open the website to put that right first.";
+  return version && site.php_version === version ? `Left out: it runs PHP ${version} already.` : "";
+}
+
+// What a failed change says about the websites after it, as planFailure in
+// plans-api.ts does for a plan. The error is a WebsitesApiError.
+export function phpFailure(error: unknown): { unsure: boolean; halt: string } {
+  const e = error as { status?: unknown; message?: string; why?: string; technical?: string } | undefined;
+  if (typeof e?.status !== "number") return { unsure: false, halt: "" };
+  const problem = { status: e.status, what: e.message ?? "", why: e.why ?? "", technical: e.technical ?? "" };
+  return { unsure: outcomeKind(problem) === "unknown", halt: stopsTheRun(problem) ? haltReason(problem) : "" };
+}
+
+export const phpRunText = (run: PlanRun, total: number, version: string, leftOut = 0): string => runText(run, total, `runs PHP ${version} now`, `run PHP ${version} now`, leftOut);
 
 // ---- The list as a file ------------------------------------------------------------
 
 interface FileSite extends ListedSite {
   kind: string; app?: { name: string }; php_version: string; created_at: string; aliases: readonly { name: string }[];
   usage?: { disk_used_bytes: number; disk_limit_bytes: number; traffic_bytes: number; traffic_month: string };
+  note?: { text: string }; note_unknown?: true;
 }
 
 // A cell a spreadsheet reads as text: quoted where it has to be, and never
@@ -95,18 +139,19 @@ const mb = (bytes: number): number => Math.round(bytes / (1024 * 1024));
 
 // The websites given, a line each, as CSV: what the list shows, and what it
 // has no room for. customers: "none" for a viewer whose list has no customers,
-// so the file has no such column; "unknown" when they could not be read, and
-// the column then says so.
+// so the file has neither that column nor the admin's notes; "unknown" when
+// they could not be read, and the column then says so.
 export function websitesFile(sites: readonly FileSite[], customers: ReadonlyMap<string, readonly string[]> | "none" | "unknown"): string {
   const whose = (values: string[]) => customers === "none" ? [] : values;
   const lines: (string | number)[][] = [
-    ["Domain", "Other domains", "Status", ...whose(["Customers"]), "Plan", "Type", "PHP version", "Disk used (MB)", "Disk limit (MB)", "Traffic (MB)", "Traffic month", "Created"],
+    ["Domain", "Other domains", "Status", ...whose(["Customers"]), "Plan", "Type", "PHP version", "Disk used (MB)", "Disk limit (MB)", "Traffic (MB)", "Traffic month", "Created", ...whose(["Note"])],
     ...sites.map((site) => [
       site.domain, site.aliases.map((alias) => alias.name).join(" "), stateFact(site.state).text,
       ...whose([typeof customers === "string" ? "Not known" : (customers.get(site.account_id) ?? []).join(" ")]),
       planNow(site), site.kind === "php" ? "PHP" : site.app?.name ?? "WordPress", site.php_version,
       site.usage ? mb(site.usage.disk_used_bytes) : "", site.usage?.disk_limit_bytes ? mb(site.usage.disk_limit_bytes) : "",
       site.usage ? mb(site.usage.traffic_bytes) : "", site.usage?.traffic_month ?? "", site.created_at,
+      ...whose([site.note?.text ?? (site.note_unknown ? "Not known" : "")]),
     ]),
   ];
   // The mark at the start tells Excel that the file is UTF-8.

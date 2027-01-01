@@ -574,6 +574,8 @@ test("one file or folder that was not brought back says what to do", () => {
   const copy = api.jobFailure({ ...item, message: "Restoring index.php as a copy stopped part way.", copy_as: "index-old.php" });
   assert.equal(copy.customerNext, "Delete files the website does not need, then restore it again. If it fails again, ask your host for help.");
   assert.match(api.jobFailure({ ...item, message: "It stopped. The access rights of a file or folder there do not let the website change it." }).customerNext, /^Change the access rights under Files, then restore it again\./);
+  // Nor is one whose plan leaves Files out sent to Files.
+  assert.equal(api.jobFailure({ ...item, message: "It stopped.", copy_as: "index-old.php" }, "HostLelo (your host)", false).customerNext, "Ask HostLelo (your host) to make room for it, then restore it again.");
   // What the backup does not have: the server's reason, then its own step.
   const lacks = api.jobFailure({ ...item, step: "snapshot", detail: "", message: "That file or folder is not in this backup, so the website was not changed. Open the backup's files again and choose it from the list." });
   assert.equal(lacks.why, "That file or folder is not in this backup, so the website was not changed.");

@@ -3,7 +3,8 @@
 // how the page moves there. The sections themselves (id, label, heading,
 // search words) are listed in shell/tools.ts, where Ctrl+K's search
 // (shell/palette.ts) reads them too. Each section is a part of the page
-// with its own component (Your business in HostContact.tsx, Alerts in
+// with its own component (Your business in HostContact.tsx, Notice to
+// customers in CustomerNotice.tsx, Alerts in
 // Alerts.tsx, AI help in AIHelp.tsx, What customers may change in
 // CustomersPhp.tsx, the switch of Terminals on websites in Terminals.tsx, AI
 // spending and Other settings in views.tsx); its heading

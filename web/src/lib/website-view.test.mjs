@@ -195,6 +195,20 @@ test("every section is a tab, and a customer's login has a Settings page to read
   assert.deepEqual(ids(view.websiteSections("partly_deleted", true, "overview", true)), ["overview", "settings"]);
 });
 
+test("a plan takes its pages from the menu; Files stays while it has Git", () => {
+  const ids = (tabs) => tabs.map((tab) => tab.id);
+  const menu = (...off) => ids(view.websiteSections("active", false, undefined, true, false, off));
+  const whole = menu();
+  for (const tool of ["databases", "email", "backups", "cron", "logs"]) assert.deepEqual(menu(tool), whole.filter((id) => id !== tool), tool);
+  assert.deepEqual(menu("files"), whole);
+  assert.deepEqual(menu("git"), whole);
+  assert.deepEqual(menu("files", "git"), whole.filter((id) => id !== "files"));
+  // Domains and SSL keeps the certificate and where the domain points.
+  assert.deepEqual(menu("domains", "dns"), whole);
+  // The page being shown has no way around the plan.
+  assert.ok(!ids(view.websiteSections("active", false, "cron", true, false, ["cron"])).includes("cron"));
+});
+
 test("the last backup failed only when no backup was made after it, as the header's light says", () => {
   const failedJob = (finished) => ({ kind: "backup", status: "failed", started_at: finished, finished_at: finished, actor: "scheduler", message: "The backup storage could not be reached." });
   const late = failedJob("2026-11-24T02:31:00Z");
@@ -385,6 +399,9 @@ test("the order: as the server gave them, by name, by disk use, or by how close 
   assert.equal(list.map((site) => site.domain[0]).join(""), "mbzac");
   assert.equal(view.websitesCaption("newest"), "Your websites, newest first");
   for (const option of view.websiteSortOptions) assert.match(view.websitesCaption(option.value), /^Your websites, [a-z]/);
+  // The oldest PHP version first, as versions and not as numbers; not reported: last.
+  const php = ["8.3", "", "7.4", "8.10", "8.3", "8.9"].map((php_version, n) => ({ domain: `${n}.example`, php_version }));
+  assert.equal(view.sortWebsites(php, "php").map((site) => site.domain[0]).join(""), "204531");
 });
 
 test("a filter is active when it can hide a website", () => {
@@ -415,6 +432,13 @@ test("search narrows by name and other domains, whatever the case, and keeps the
   assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "bakery shop" })), []);
   assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "nothing-like-this" })), []);
   assert.deepEqual(domains(view.filterWebsites(listedSites, filter({ query: "example", status: "suspended" }))), ["shop.example.com"]);
+});
+
+test("a search finds a website by the admin's note of it", () => {
+  const noted = listedSites.map((site) => site.domain === "shop.example.com" ? { ...site, note: { text: "Pays by bank\ntransfer" } } : site);
+  assert.deepEqual(domains(view.filterWebsites(noted, filter({ query: "TRANSFER" }))), ["shop.example.com"]);
+  assert.deepEqual(domains(view.filterWebsites(noted, filter({ query: "shop transfer" }))), ["shop.example.com"]);
+  assert.deepEqual(view.filterWebsites(listedSites, filter({ query: "transfer" })), []);
 });
 
 test("with the customers known, a search finds their names and No customer can be filtered for", () => {

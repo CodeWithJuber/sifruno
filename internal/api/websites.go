@@ -67,6 +67,10 @@ type Website struct {
 	RedirectCount int             `json:"redirect_count" doc:"How many redirects the website has; its own page lists them."`
 	// Suspension comes from the panel's own record (internal/suspendnote).
 	Suspension *WebsiteSuspension `json:"suspension,omitempty" doc:"Why and since when the website is suspended, when it was suspended on its page or through the state action. Only while state is suspended; left out otherwise."`
+	// Note comes from the panel's own record (internal/adminnote).
+	Note *WebsiteNote `json:"note,omitempty" doc:"The admin's note of the website. Only for an admin's own signed-in session: left out for a customer's session, for an admin viewing the panel as a customer and for an API token, and when there is none."`
+	// NoteUnknown keeps notes that could not be read from reading as none.
+	NoteUnknown bool `json:"note_unknown,omitempty" doc:"True when the panel could not read its notes, for a reader who may see them. Left out otherwise."`
 	// LastBackup comes from the panel's own record of its backup jobs
 	// (sitebackups.Manager), in the list only.
 	LastBackup *sitebackups.BackupResult `json:"last_backup,omitempty" doc:"The website's last backup as the panel recorded it, in the words of its Backups page: a failed one says what happened and why in plain words for the website's customer as well as an admin, with the admin's step and the Panel helper's words in detail. In the list only; read from the panel's record, never from the backup storage, so it says nothing of the backups kept there. Left out when no backup of the website has ended, for a partly deleted website, and when the panel runs without backups."`
@@ -239,7 +243,7 @@ const (
 	websiteRecovery    = "The hosting account has an unfinished change, and the server refuses every other change until someone has checked it. Nothing changed."
 	websiteNoAnswer    = "The server did not answer, so the panel cannot tell whether the change was made. Reload the page to see the website as it is now."
 	websiteRefused     = "The server refused the request as invalid, so nothing changed."
-	websiteNoQuota     = "The Panel helper did not report this site's disk quota, so the panel cannot change PHP and keep the quota. Update and restart the Panel helper, then try again."
+	websiteNoQuota     = "The Panel helper did not report this site's disk quota, so the panel cannot change PHP and keep the quota. Nothing changed. Update and restart the Panel helper, then try again."
 	websiteNotActive   = "Only a live website can change its PHP version. Resume the website first."
 	websitePartly      = "This website's hosting account is already deleted, so nothing else can change. Whoever runs this server can delete the website again to remove what is left."
 	partlyDeleted      = "partly_deleted"
@@ -272,7 +276,7 @@ const (
 
 var (
 	websiteAccountID  = regexp.MustCompile(websiteAccountForm)
-	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|plan|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|sign-in-link|customer-login)$`)
+	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|plan|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|sign-in-link|customer-login|note)$`)
 	websitePHP        = olsweb.PHPVersions
 	// phpRoot holds the lsphpNN packages; tests point it at a directory of
 	// their own.
@@ -285,6 +289,15 @@ func websiteAction(path string) string {
 		return m[1]
 	}
 	return ""
+}
+
+// websiteAnswer is the answer to a read of one website, and to a change of
+// it. The admin's note is read here, last: a change can take a while, and an
+// admin may have written the note meanwhile.
+func websiteAnswer(ctx context.Context, o Options, site Website, quotaMiB int, redirects []WebsiteRedirect) *websiteOutput {
+	one := []Website{site}
+	addNotes(ctx, o, one)
+	return &websiteOutput{Body: websiteDetail(one[0], quotaMiB, redirects, websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
 }
 
 // websiteDetail is a site with the PHP versions installed here and those
@@ -348,7 +361,7 @@ func registerWebsites(a huma.API, o Options) {
 		return huma.Operation{OperationID: id, Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/" + action, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}
 	}
 	detail := func(ctx context.Context, site Website, quotaMiB int) *websiteOutput {
-		return &websiteOutput{Body: websiteDetail(site, quotaMiB, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}
+		return websiteAnswer(ctx, o, site, quotaMiB, websiteRedirects(ctx, o, site))
 	}
 	huma.Register(a, op("list-websites", "/api/v1/websites/sites"), func(ctx context.Context, _ *struct{}) (*websiteListOutput, error) {
 		p, admitted := requestPrincipal(ctx)
@@ -745,6 +758,7 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 			sites[i].Suspension = suspensionFrom(ctx, o, sites[i], n)
 		}
 	}
+	addNotes(ctx, o, sites)
 	if usage := listUsage(ctx, o); usage != nil {
 		for i := range sites {
 			if sites[i].State != partlyDeleted {
@@ -772,8 +786,9 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 	return sites, nil
 }
 
-// findWebsite is the list's entry for one account, with the broker's account
-// behind it: 404 for an account that is not a listed website.
+// findWebsite is the list's entry for one account without its note
+// (websiteAnswer adds that), with the broker's account behind it: 404 for an
+// account that is not a listed website.
 func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccounts.Account, error) {
 	if !websiteAccountID.MatchString(id) {
 		return Website{}, hostaccounts.Account{}, huma.Error404NotFound(websiteNotFound)

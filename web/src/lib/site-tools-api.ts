@@ -210,17 +210,21 @@ export function serverClock(value: string, locale?: string): string {
 // gauge changes colour and the Overview says so.
 export const usageWarningPercent = 80;
 
+// A website is full when less than this is left: the file system refuses the
+// write that would pass the limit, so what is used stops just short of it.
+// websiteFullKiB in internal/alerts/checks.go is the same.
+const diskFullBytes = 1024 * 1024;
+
 // near: at or past usageWarningPercent of the limit (true when full, too).
+// percent: 100 only when full.
 export interface DiskUse { used: string; limit?: string; percent?: number; near: boolean; full: boolean }
 export function diskUse(usage: WebsiteUsage): DiskUse {
   const used = bytesLabel(usage.disk_used_bytes);
   if (usage.disk_limit_bytes <= 0) return { used, near: false, full: false };
-  const percent = Math.min(100, Math.round((usage.disk_used_bytes / usage.disk_limit_bytes) * 100));
-  return {
-    used, limit: bytesLabel(usage.disk_limit_bytes), percent,
-    near: usage.disk_used_bytes * 100 >= usage.disk_limit_bytes * usageWarningPercent,
-    full: usage.disk_used_bytes >= usage.disk_limit_bytes,
-  };
+  const near = usage.disk_used_bytes * 100 >= usage.disk_limit_bytes * usageWarningPercent;
+  const full = near && usage.disk_limit_bytes - usage.disk_used_bytes < diskFullBytes;
+  const percent = full ? 100 : Math.min(99, Math.round((usage.disk_used_bytes / usage.disk_limit_bytes) * 100));
+  return { used, limit: bytesLabel(usage.disk_limit_bytes), percent, near, full };
 }
 
 // "November 2026" from "2026-11".

@@ -328,7 +328,7 @@ func registerWebsiteDomains(a huma.API, o Options) {
 			return nil, websiteChangeError(err, "The web server's configuration test failed with this change, so nothing changed. Ask whoever runs this server to check the web server.")
 		}
 		site.Revision, site.AlwaysHTTPS = changed.Revision, !changed.PlainHTTP
-		return &websiteOutput{Body: websiteDetail(site, account.Web.QuotaMiB, websiteRedirects(ctx, o, site), websiteAccessRules(ctx, o, site), websitePointTo(o.ServerAddress))}, nil
+		return websiteAnswer(ctx, o, site, account.Web.QuotaMiB, websiteRedirects(ctx, o, site)), nil
 	})
 }
 
@@ -453,7 +453,7 @@ func applyDomains(ctx context.Context, o Options, t domainsTargetSite, next host
 	for _, r := range res.Domains.Redirects {
 		redirects = append(redirects, apiRedirect(r))
 	}
-	return &websiteOutput{Body: websiteDetail(updated, t.account.Web.QuotaMiB, redirects, websiteAccessRules(ctx, o, updated), websitePointTo(o.ServerAddress))}, nil
+	return websiteAnswer(ctx, o, updated, t.account.Web.QuotaMiB, redirects), nil
 }
 
 // customerMayAdd refuses a customer's new domain that reaches into somebody

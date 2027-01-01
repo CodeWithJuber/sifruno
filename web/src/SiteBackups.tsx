@@ -23,6 +23,7 @@ import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
 import { BackupFilesDialog } from "@/SiteBackupFiles";
+import { usePlanToolsOff } from "@/websites/plan-tools";
 import type { Problem } from "@/websites/state";
 import { useShell } from "@/shell/context";
 import { useSiteBackups, useSiteExport } from "@/websites/use-site-backups";
@@ -199,7 +200,7 @@ function AskRestoreDialog({ data, snapshot, login, onClose }: { data: Backups; s
 // is reading (restricted: a customer, or an admin viewing as one), with the
 // step, the admin's step and the server's own words under Technical details.
 function JobProblem({ result, testId, restricted, hostName }: { result: JobResult; testId: string; restricted: boolean; hostName?: string }) {
-  const failure = jobFailure(result, hostLabel(hostName));
+  const failure = jobFailure(result, hostLabel(hostName), !usePlanToolsOff().includes("files"));
   return <div className="flex flex-col gap-2 text-sm" data-testid={`${testId}-problem`}>
     <p className="text-muted-foreground">
       {failure.why && <><span data-testid={`${testId}-why`}>{restricted ? serverWordsForCustomer(failure.why, hostName) : failure.why}</span>{" "}</>}

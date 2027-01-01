@@ -201,7 +201,9 @@ var activityVariants = map[string][]string{
 	"email-setup-link":    {"not-sent", "unknown"},
 	"deploy-website-git":  {"stopped"},
 	"save-ai-help":        {"on", "off"},
-	"send-ai-help":        {"not-answered"},
+	// Emails to customers about disk space.
+	"save-customer-emails": {"on", "off"},
+	"send-ai-help":         {"not-answered"},
 
 	"set-website-git-automatic": {"on", "off"},
 	// "stopped" and "raised" are AI help's own (ai_help_auto.go).

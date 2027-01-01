@@ -45,9 +45,10 @@ var left = map[string]bool{
 	"operator/sessions.json":   true,
 	"whmapi-sessions.json":     true,
 	"phpmyadmin":               true,
-	// Each account's CPU and memory history: large, and of accounts a new
-	// server does not have.
+	// Each account's CPU and memory, and its disk use and traffic by day:
+	// large together, and of accounts a new server does not have.
 	"resource-use": true,
+	"usage-days":   true,
 	// Written from a transaction instead (sites.Store.Hold).
 	"sites/sites.db": true,
 }

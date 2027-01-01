@@ -3,7 +3,8 @@
 // page, a website made with one, moved to the other, and a changed plan applied
 // to it. What the server enforces is read from the account's systemd slice. It
 // also tries a plan with less disk than the website uses, and deleting a plan in
-// use. Screenshots at 1440 and 390 px; no page may scroll sideways. However it
+// use. Then the plan leaves tools out, and the panel is viewed as the website's
+// customer. Screenshots at 1440 and 390 px; no page may scroll sideways. However it
 // ends, a failed step or Ctrl-C included, it deletes the website and the file
 // it filled the disk with: the VM's /home is then as it was.
 //   node plans.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
@@ -185,6 +186,59 @@ try {
   await by("delete-plan-problem").waitFor();
   check("the answer names the website", (await by("delete-plan-problem").innerText()).includes(domain));
   await shoot("plan-in-use");
+
+  console.log("## What the plan's customers can use");
+  const customer = `plans-${run}`, api = `/api/v1/websites/sites/${id}`;
+  const made = await call("POST", "/api/v1/session/customers", { username: customer, websites: [id] });
+  check("the website has a customer", made.status < 300, `HTTP ${made.status} ${made.text.slice(0, 200)}`);
+  // Every page's own read, by the plan's word for the tool.
+  const reads = { files: `${api}/files?path=public_html`, git: `${api}/git`, dns: `${api}/dns`, email: `${api}/email`, databases: `${api}/databases`, cron: `${api}/cron`, logs: `${api}/logs/access` };
+  const answers = async () => Object.fromEntries(await Promise.all(Object.entries(reads).map(async ([tool, url]) => { const r = await call("GET", url); return [tool, { status: r.status, words: r.json?.detail ?? "" }]; })));
+  const left = ["git", "dns", "email", "cron"], words = "This website's plan does not include that. Ask your host if you need it.";
+  const refusedIn = (got) => Object.entries(got).filter(([, a]) => a.status === 403 && a.words === words).map(([tool]) => tool);
+  const view = async () => { const r = await call("POST", "/api/v1/session/view-as", { username: customer }); await page.goto(`${origin}/websites/sites/${id}`); await by("website-tools").waitFor(); return r.status; };
+  const back = async () => (await call("POST", "/api/v1/session/view-as/end", {})).status;
+  const before = await answers();
+  check("the panel answers every one of these reads for the admin", Object.values(before).every((a) => a.status === 200), JSON.stringify(before));
+  check("viewing as the customer begins", await view() === 200);
+  const whole = await answers();
+  check("with nothing left out the customer has them all", Object.values(whole).every((a) => a.status === 200), JSON.stringify(whole));
+  await back();
+  await page.goto(`${origin}/customers/plans`);
+  await card(business).getByTestId("plan-actions").click();
+  await by("edit-plan").click();
+  for (const tool of left) await by("plan-tools").locator(`[data-tool="${tool}"]`).click();
+  await shoot("plan-tools");
+  await by("save-plan").click();
+  await card(business).getByTestId("plan-left-out").waitFor();
+  check("the plan names what it leaves out", await card(business).getByTestId("plan-left-out").innerText() === "Not included: Deploy from Git, DNS records, Email, Cron jobs.", await card(business).getByTestId("plan-left-out").innerText());
+  check("the website's limits are as they were", slice().includes(`MemoryMax=${3 * 1024 ** 3}\n`) && (await siteOf(id)).quota_mib === 4096);
+  const own = await answers();
+  check("the admin keeps every tool", Object.values(own).every((a) => a.status === 200), JSON.stringify(own));
+  await view();
+  const less = await answers();
+  check("the server refuses the customer those four, in the plan's words, and answers the rest", JSON.stringify(refusedIn(less)) === JSON.stringify(left) && Object.entries(less).every(([tool, a]) => left.includes(tool) || a.status === 200), JSON.stringify(less));
+  const change = await call("POST", `${api}/cron`, { jobs: [], expected_revision: 0 });
+  check("and a change as well as a read", change.status === 403 && change.json?.detail === words, `HTTP ${change.status} ${change.text.slice(0, 200)}`);
+  const tiles = await by("website-tools").locator("a").allInnerTexts(), menu = await page.locator("nav a").allInnerTexts();
+  check("the customer's panel has no such tool", !tiles.some((t) => /Git|DNS|Mailboxes|Forwarders|Cron/.test(t)) && tiles.some((t) => /File manager/.test(t)) && tiles.some((t) => /Databases/.test(t)), tiles.join(", "));
+  check("nor such a page in its menu", !menu.some((t) => /^(Email|Cron jobs)$/.test(t.trim())) && menu.some((t) => t.trim() === "Files"), menu.join(", "));
+  await shoot("customer-panel-less");
+  await page.goto(`${origin}/websites/sites/${id}/email`);
+  await by("site-tab-not-in-plan").waitFor();
+  await shoot("customer-not-in-plan");
+  await back();
+  await page.goto(`${origin}/customers/plans`);
+  await card(business).getByTestId("plan-actions").click();
+  await by("edit-plan").click();
+  await by("plan-tools").locator('[data-tool="email"]').click();
+  await by("save-plan").click();
+  await card(business).getByTestId("plan-left-out").filter({ hasNotText: "Email" }).waitFor();
+  await view();
+  const again = await answers();
+  check("a tool put back is there from the next request on", again.email.status === 200 && JSON.stringify(refusedIn(again)) === JSON.stringify(["git", "dns", "cron"]), JSON.stringify(again));
+  await back();
+  check("the customer is deleted", (await call("POST", `/api/v1/session/customers/${customer}/delete`, {})).status < 300);
 } catch (error) {
   check("the run finishes", false, error.stack);
   await page.screenshot({ path: join(outDir, "failed.png"), fullPage: true }).catch(() => {});
@@ -194,6 +248,9 @@ try {
   console.log("## The website is deleted");
   page = await context.newPage(); // the run's own may be closed
   await page.goto(origin + "/");
+  // A run that stopped while it viewed the panel as the customer may not
+  // delete anything there. Answers the same when nobody is viewed.
+  await call("POST", "/api/v1/session/view-as/end", {});
   // A website is listed once its job is done; one stopped before that still
   // makes it.
   await until("the website's job to end", 900, async () => !(await call("GET", "/api/v1/websites/jobs")).json?.jobs?.some((j) => j.domain === domain && j.state === "running"));

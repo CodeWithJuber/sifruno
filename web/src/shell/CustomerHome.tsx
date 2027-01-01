@@ -9,6 +9,7 @@ import { StatusLight } from "@/components/ui/status-light";
 import { makesWebsites } from "@/lib/auth-api";
 import { hostNameOf } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
+import { CustomerNotice } from "@/shell/CustomerNotice";
 import { HomeHostContact } from "@/shell/HostContact";
 import { customerNoWebsitesFor } from "@/shell/home-model";
 import type { CustomerAttention, CustomerSite, CustomerUsage } from "@/shell/home-model";
@@ -135,6 +136,7 @@ export function CustomerHome() {
   const only = home.view === "one" && !viewer.session?.reseller ? home.sites[0]?.to : undefined;
   if (only) return <><Navigate to={only} replace /><Loading /></>;
   return <div className="flex min-w-0 flex-col gap-6" data-testid="customer-home" data-view={home.view}>
+    <CustomerNotice />
     {home.problem && <ProblemAlert problem={home.problem} onRetry={home.retry} retrying={home.reading} testId="customer-home-problem" />}
     {home.view === "loading" && <Loading />}
     {home.view === "none" && <Empty className={panel} data-testid="customer-no-websites">

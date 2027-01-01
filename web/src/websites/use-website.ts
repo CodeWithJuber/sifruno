@@ -5,6 +5,7 @@ import type { CustomerList } from "@/lib/customers-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { getSiteBackups } from "@/lib/site-backups-api";
 import type { SiteBackups } from "@/lib/site-backups-api";
+import { toolsOffFor } from "@/lib/site-page";
 import type { SiteTabId } from "@/lib/site-page";
 import { getUsage } from "@/lib/site-tools-api";
 import { deletedSummary, getWebsite } from "@/lib/websites-api";
@@ -35,7 +36,7 @@ export interface WebsiteCustomer { username: string; off: boolean }
 // of the page is not affected.
 export interface WebsiteCustomers { logins?: WebsiteCustomer[]; loading: boolean; failed: boolean; retry: () => Promise<void> }
 
-export type PatchWebsite = (fields: Pick<WebsiteDetail, "php_versions" | "php_installable"> | Pick<WebsiteDetail, "revision" | "limits">) => void;
+export type PatchWebsite = (fields: Pick<WebsiteDetail, "php_versions" | "php_installable"> | Pick<WebsiteDetail, "revision" | "limits"> | Pick<WebsiteDetail, "note" | "note_unknown">) => void;
 
 // Partial deletion keeps the account's last revision, so even a matching
 // reply can describe an account that no longer exists.
@@ -85,12 +86,14 @@ export function useWebsite(accountId: string, tab: SiteTabId, siteActions: boole
     site.updateData({ ...current, ...fields });
   };
   const data = site.data;
+  const toolsOff = useMemo(() => toolsOffFor(data, viewer.restricted), [data, viewer.restricted]);
   return {
     site: data, problem: site.problem, loading: site.loading, retry: site.retry, replace, patch,
     usage: usage.data, usageFailed: Boolean(usage.problem) && !usage.data, retryUsage: usage.retry,
     backups: backups.data, backupsFailed: Boolean(backups.problem) && !backups.data, backupsReading: backups.loading && !backups.data, retryBackups: backups.retry,
     facts: data ? headerFacts(data, backups.data, Boolean(backups.problem) && !backups.data) : [],
-    sections: data ? websiteSections(data.state, siteActions, tab, readsPhpSettings, !viewer.restricted && viewer.can(openRoute)) : [],
+    sections: data ? websiteSections(data.state, siteActions, tab, readsPhpSettings, !viewer.restricted && viewer.can(openRoute), toolsOff) : [],
+    toolsOff,
     customers,
     deleted, onDeleted, announcement, announcer,
   };

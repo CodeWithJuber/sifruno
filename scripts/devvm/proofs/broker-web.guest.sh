@@ -61,6 +61,7 @@ check "OpenLiteSpeed's user may traverse the home (ACL u:$ols_uid:--x)" bash -c 
 check "OpenLiteSpeed's user may read public_html (ACL u:$ols_uid:r-x)" bash -c "getfacl -n --omit-header /home/$SITE_USER/public_html | grep -qx 'user:$ols_uid:r-x'"
 check "the home and public_html keep mode 0750" bash -c "[ \"\$(stat -c %a /home/$SITE_USER /home/$SITE_USER/public_html | paste -sd ' ')\" = '750 750' ]"
 check "a 200 MiB hard quota is set" bash -c "xfs_quota -x -c 'quota -v -u -N -b $SITE_USER' /home | awk '{print \$4}' | grep -qx 204800"
+check "with no soft limit under it" bash -c "xfs_quota -x -c 'quota -v -u -N -b $SITE_USER' /home | awk '{print \$3}' | grep -qx 0"
 # The vhost name is "u" plus the first 31 characters of the account ID.
 vhost="$LSWS/conf/vhosts/sifruno-u${id:0:31}"
 check "the broker wrote the vhost config (0600)" bash -c "[ \"\$(stat -c %a $vhost/vhconf.conf)\" = 600 ]"

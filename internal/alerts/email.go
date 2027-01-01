@@ -301,8 +301,8 @@ func (e *Evaluator) EmailOn() bool {
 	return err == nil && set
 }
 
-// retryWait is how long after the n-th failure in a row the next try waits.
-func retryWait(n int) time.Duration {
+// RetryWait is how long after the n-th failure in a row the next try waits.
+func RetryWait(n int) time.Duration {
 	wait := Interval
 	for ; n > 1 && wait < maxRetryWait; n-- {
 		wait *= 2
@@ -351,7 +351,7 @@ func (r *EmailReader) waits(now time.Time, account uint64) bool {
 		return false
 	}
 	since := now.Sub(r.Last.At)
-	return since >= 0 && since < retryWait(r.Failures)-time.Minute
+	return since >= 0 && since < RetryWait(r.Failures)-time.Minute
 }
 
 // tried keeps what telling the address of changes came to.

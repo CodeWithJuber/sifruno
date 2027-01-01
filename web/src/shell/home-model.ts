@@ -8,7 +8,7 @@ import { backUpStep, daysNote } from "../lib/backup-status";
 import { certificatesOffCause, certificatesOffContact, certificatesOffNone, certificatesOffOn, certificatesSetUp, customerServer, plain, renewalCause, renewalNotice, renewalRetry } from "../lib/dns-help";
 import type { InstallerStep } from "../lib/dns-help";
 import { formatWhen } from "../lib/site-backups-api";
-import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab } from "../lib/site-page";
+import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab, tabLeftOut, toolsOffFor } from "../lib/site-page";
 import { diskUse, monthLabel } from "../lib/site-tools-api";
 import type { ApiToken, TokenList } from "../lib/tokens-api";
 import { limitsSummary, websiteKindName } from "../lib/websites-api";
@@ -322,7 +322,7 @@ export function homeModel(input: HomeInput): HomeModel {
   const certificates: Figure = {
     id: "certificates", label: "Certificates", value: active.length ? `${valid.length} of ${active.length}` : "–",
     detail: !active.length ? "None yet" : expired.length ? `${plural(expired.length, "expired", "expired")}` : valid.length < active.length ? `${plural(active.length - valid.length, "website has none", "websites have none")}` : next ? `Next ends ${day(next.until!.toISOString())}` : "All valid",
-    tone: !active.length ? "neutral" : expired.length ? "danger" : ending.length || valid.length < active.length ? "warning" : "success", to: "/websites",
+    tone: !active.length ? "neutral" : expired.length ? "danger" : ending.length || valid.length < active.length ? "warning" : "success", to: input.restricted ? "/websites" : "/server/certificates",
   };
   const drill = storage?.last_drill;
   const backups: Figure = !storage
@@ -428,7 +428,7 @@ export function homeModel(input: HomeInput): HomeModel {
   if (none.length) add({ id: "no-certificate", tone: "warning", impact: "soon", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
     detail: certificatesOff ? certificatesOffNone("this server", none.length) : "It comes once the domain points here.",
     ...(certificatesOff ? { install: certificatesSetUp } : {}),
-    action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
+    action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : input.restricted ? { label: "Open Websites", to: "/websites" } : { label: "Open Certificates", to: "/server/certificates" } });
   // An API token about to end, or ended and still listed: one item each,
   // with its name and day. Only for a viewer that reads the tokens.
   const tokens = input.tokens && !input.restricted ? data(input.tokens)?.items ?? [] : [];
@@ -696,7 +696,10 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const open = (id: CustomerJob | "overview") => siteTab(id).needs.every(input.can);
   const jobs = customerJobs.filter(open);
   const overview = open("overview");
-  const link = (site: Website, job: CustomerJob) => jobs.includes(job) && site.state !== "partly_deleted" ? sitePage(site, siteTab(job).segment) : undefined;
+  // The pages a website's plan leaves out are no step for its customer. Files
+  // can be there for Git alone: then it has no files to open.
+  const has = (site: Website, job: CustomerJob) => { const off = toolsOffFor(site, true); return !tabLeftOut(job, off) && !(job === "files" && off.includes("files")); };
+  const link = (site: Website, job: CustomerJob) => jobs.includes(job) && has(site, job) && site.state !== "partly_deleted" ? sitePage(site, siteTab(job).segment) : undefined;
 
   // The websites by state, the ones with a problem first, then by name.
   const order = { danger: 0, warning: 1, neutral: 2, info: 2, success: 3 };
@@ -833,7 +836,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
       ...(running ? { https: httpsWord(site, now) } : {}),
       ...(overview ? { to: sitePage(site) } : {}),
       // A partly deleted website has no hosting account, so no files, databases, backups or domains.
-      links: site.state === "partly_deleted" ? [] : jobs.map((job) => ({ id: job, label: siteTab(job).label, to: sitePage(site, siteTab(job).segment) })),
+      links: site.state === "partly_deleted" ? [] : jobs.filter((job) => has(site, job)).map((job) => ({ id: job, label: siteTab(job).label, to: sitePage(site, siteTab(job).segment) })),
       ...(running && site.url ? { visit: site.url } : {}),
       ...(running && site.kind !== "php" && site.admin_url ? { admin: site.admin_url } : {}),
       ...(site.php_version ? { php: site.php_version } : {}),

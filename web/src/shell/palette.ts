@@ -1,5 +1,5 @@
 import type { MenuSection, Page } from "./pages";
-import { adminWebsiteTools, customerSearchTools, settingsSections, tabSegment, toolExternal, toolHref, toolNameWords, toolSearchText, toolSection } from "./tools";
+import { adminWebsiteTools, customerSearchTools, leftOut, settingsSections, tabSegment, toolExternal, toolHref, toolNameWords, toolSearchText, toolSection } from "./tools";
 import type { Tool } from "./tools";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -49,6 +49,7 @@ export interface PaletteWebsite {
   state?: string;
   url?: string;
   admin_url?: string;
+  plan?: { tools_off?: readonly string[] };
 }
 
 // A customer login as the admin's search knows it: its username, the
@@ -72,6 +73,9 @@ export interface PaletteCustomer {
 export interface ToolAccess {
   segment: (tab: SiteTabId) => string;
   opens: (tool: Tool) => boolean;
+  // What the website's plan leaves out for this login (toolsOffFor in
+  // site-page.ts); nothing for an admin in its own view.
+  toolsOff?: (site: PaletteWebsite) => readonly string[];
 }
 
 export interface PaletteInput {
@@ -249,24 +253,25 @@ function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) =
 
 // A customer's tools (shell/tools.ts), each opening its place for the
 // customer's website. With one website (the usual case) a tool goes straight
-// there. With several, File manager opens the website picker that Files
-// already is, and every other tool opens its tab of the first website by
+// there. With several, File manager and SFTP access open the website picker
+// that Files already is, and every other tool opens its tab of the first website by
 // domain, whose name the entry carries ("bakery.example.com › Databases");
 // typing another website's domain lists that one's own Files and Backups.
 // A tool this login may not open, or one with no place for the website
-// (WordPress admin on a PHP website), is left out. Password and security
+// (WordPress admin on a PHP website), is left out. So is one that the plans
+// of all its websites leave out; else it opens the first website that has it. Password and security
 // is the login's own and needs no website. A website panel's menu filters
 // that one website's tools; tools is then the viewer's own list of them.
 export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAccess, tools: readonly Tool[] = customerSearchTools): PaletteCommand[] {
   const usable = websites.filter((site) => site.state !== "partly_deleted").sort(byDomain);
-  const first = usable[0];
   const several = usable.length > 1;
   return tools.flatMap((tool): PaletteCommand[] => {
     if (!access.opens(tool)) return [];
     const base = { id: `tool-${tool.id}`, label: tool.label, hint: "Tool", search: toolSearchText(tool) };
     if (tool.target.kind === "account") return [{ ...base, to: "/account" }];
+    const first = usable.find((site) => !leftOut(tool, access.toolsOff?.(site)));
     if (!first) return [];
-    if (several && tool.target.kind === "tab" && tool.target.tab === "files") return [{ ...base, to: "/websites/files" }];
+    if (several && tool.plan === "files") return [{ ...base, to: "/websites/files" }];
     const place = toolPlace(tool, first, access.segment);
     if (!place) return [];
     const named = several ? { label: `${first.domain} › ${tool.label}`, search: `${base.search} ${first.domain}` } : {};
@@ -360,10 +365,11 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   const sites = [...matching].sort(byDomain).slice(0, siteLimit).flatMap((site): PaletteCommand[] => {
     const words = siteNames(site).join(" ");
     const base = `/websites/sites/${site.account_id}`;
+    const off = input.tools?.toolsOff?.(site) ?? [];
     return [
       { id: `site-${site.account_id}`, label: site.domain, hint: "Website", search: `${words} website site`, to: base },
-      { id: `site-${site.account_id}-files`, label: `${site.domain} › Files`, hint: "Website", search: `${words} files file manager`, to: `${base}/files` },
-      { id: `site-${site.account_id}-backups`, label: `${site.domain} › Backups`, hint: "Website", search: `${words} backups restore`, to: `${base}/backups` },
+      ...(off.includes("files") ? [] : [{ id: `site-${site.account_id}-files`, label: `${site.domain} › Files`, hint: "Website", search: `${words} files file manager`, to: `${base}/files` }]),
+      ...(off.includes("backups") ? [] : [{ id: `site-${site.account_id}-backups`, label: `${site.domain} › Backups`, hint: "Website", search: `${words} backups restore`, to: `${base}/backups` }]),
       // After the entries that only open something, so typing a domain
       // never leads with one that changes the website.
       ...(input.acts?.changeState && site.state === "active" ? [{ id: `site-${site.account_id}-suspend`, label: `${site.domain} › Suspend website…`, hint: "Action", search: `${words} suspend take offline`, act: { verb: "suspend" as const, accountId: site.account_id } }] : []),
@@ -379,7 +385,10 @@ export function paletteGroups(input: PaletteInput): PaletteGroup[] {
   // the part.
   const settings = input.admin && can("settings") && word ? settingsCommands().filter((c) => paletteMatch(c.search, typed)) : [];
   const customers = input.admin && input.customers ? customerCommands(input.customers, input.websites, input.query ?? "", input.acts?.viewAs) : [];
-  const pageCommands = input.pages.map((p) => {
+  // Files and Email are one of the websites' own: with the tool on none of
+  // their plans there is nothing for a customer to open there.
+  const onNoPlan = (tool: string) => input.websites.length > 0 && input.websites.every((site) => input.tools?.toolsOff?.(site).includes(tool));
+  const pageCommands = input.pages.filter((p) => !["files", "email"].includes(p.id) || !onNoPlan(p.id)).map((p) => {
     const place = input.placeLabel(p);
     const label = place ? `${place} › ${p.label}` : p.label;
     return { id: `page-${p.id}`, label, hint: "Page", search: `${label} ${p.keywords ?? ""}`.trim(), to: p.path };

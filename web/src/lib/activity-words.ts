@@ -53,6 +53,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-website-php": "Changed a website's PHP version",
   "set-website-disk": "Increased a website's disk quota",
   "set-website-plan": "Changed a website's plan",
+  "set-website-note": "Changed the admin's note of a website",
   "create-plan": "Made a plan",
   "save-plan": "Changed a plan",
   "delete-plan": "Deleted a plan",
@@ -228,6 +229,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-revoke-api-token": "Revoked an API token",
   // This panel
   "save-host-contact": "Changed your business name and contact",
+  "save-customer-notice": "Changed the notice to customers",
   "save-alerts": "Changed the alert settings",
   "send-test-alert": "Sent a test alert",
   "send-test-alert:not-sent": "Tried to send a test alert, which was not delivered",
@@ -240,6 +242,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "email-setup-link:not-sent": "Tried to email a setup link, which was not sent",
   "email-setup-link:unknown": "Emailed a setup link, which may not have arrived",
   "save-alert-emails": "Changed who is emailed alerts",
+  "save-customer-emails": "Changed the emails to customers about disk space",
+  "save-customer-emails:on": "Turned on emails to customers about disk space",
+  "save-customer-emails:off": "Turned off emails to customers about disk space",
   // AI help
   "save-ai-help": "Changed the AI help settings",
   "save-ai-help:on": "Turned AI help on",

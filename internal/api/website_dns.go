@@ -366,9 +366,12 @@ func siteAliases(account hostaccounts.Account) []string {
 	return account.SiteDomains.Aliases
 }
 
-// tokenRefusedDNS is true on a website's DNS routes, which an API token may
-// neither read nor change.
+// tokenRefusedDNS is true on a website's DNS routes and on the list of every
+// zone, which an API token may neither read nor change.
 func tokenRefusedDNS(p string) bool {
+	if p == dnsZonesRoute {
+		return true
+	}
 	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
 	if !ok {
 		return false

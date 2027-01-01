@@ -112,8 +112,14 @@ func startResellerWebsite(ctx context.Context, o Options, p operator.Principal, 
 		log.Printf("plans: %s starts a website: %v", p.Login, err)
 		return nil, huma.Error503ServiceUnavailable(resellerLater)
 	}
-	if !slices.ContainsFunc(saved.Plans, func(plan plans.Plan) bool { return plan.ID == planRef }) {
+	chosen := slices.IndexFunc(saved.Plans, func(plan plans.Plan) bool { return plan.ID == planRef })
+	if chosen < 0 {
 		return nil, fieldRefusal("plan", "Your host no longer has this plan, so no website was started. Reload the page and choose another.")
+	}
+	// WordPress and the listed apps have a database of their own on any plan;
+	// this is the one a PHP website is made with on request.
+	if in.Database && saved.Plans[chosen].Without(plans.ToolDatabases) {
+		return nil, fieldRefusal("database", "This plan does not include databases, so no website was started. Make the website without one, or choose another plan.")
 	}
 	if in.Plan, err = planForCreate(o, planRef, &in.QuotaMiB); err != nil {
 		return nil, err

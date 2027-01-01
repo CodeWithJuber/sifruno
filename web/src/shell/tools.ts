@@ -1,4 +1,4 @@
-import { Activity, Archive, ArrowRightLeft, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, TableProperties, UserRound, Users } from "lucide-react";
+import { Activity, Archive, ArrowRightLeft, ChartColumn, CircleArrowUp, CirclePause, Clock, Code, Container, Cpu, Database, ExternalLink, FileWarning, Folder, Forward, Gauge, GitBranch, Globe, KeyRound, LayoutDashboard, LockKeyhole, MailCheck, Mails, Network, Package, ScrollText, SlidersHorizontal, SquareTerminal, StickyNote, TableProperties, UserRound, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -22,7 +22,7 @@ export const toolGroups: readonly { id: ToolGroupId; label: string }[] = [
   { id: "databases", label: "Databases" },
   { id: "software", label: "Software and scripts" },
   { id: "statistics", label: "Statistics and logs" },
-  // What only an admin does to a website: its plan, its limits, its customer.
+  // What only an admin does to a website: its plan, its limits, a note of it.
   { id: "host", label: "For you as the host" },
   { id: "website", label: "Website" },
   { id: "account", label: "Your login" },
@@ -56,6 +56,9 @@ export interface Tool {
   // The server has this reading of its own (Health, Storage), which an admin
   // who types only the word looks for first.
   serverToo?: true;
+  // The plan's tool it belongs to (planTools in lib/plans-api.ts): a plan that
+  // leaves it out takes this one from the website's customers.
+  plan?: string;
   // Found by search only: the Overview has it as a button, or is the page itself.
   searchOnly?: true;
 }
@@ -71,27 +74,28 @@ export const limitsSection = "limits";
 export const gitSection = "git";
 export const containerSection = "container";
 export const sftpSection = "sftp-access";
+export const noteSection = "note";
 
 const tab = (id: SiteTabId, section?: string): ToolTarget => ({ kind: "tab", tab: id, ...(section ? { section } : {}) });
 
 export const websiteTools: readonly Tool[] = [
-  { id: "files", label: "File manager", description: "Upload, edit and delete files.", group: "files", icon: Folder, keywords: "files upload edit download public_html ftp sftp", target: tab("files") },
-  { id: "sftp", label: "SFTP access", description: "Copy files with a program such as FileZilla.", group: "files", icon: KeyRound, keywords: "sftp ftp filezilla ssh key winscp cyberduck", target: tab("files", sftpSection) },
-  { id: "git", label: "Deploy from Git", description: "Put the files of a Git repository on the website.", group: "files", icon: GitBranch, keywords: "git github gitlab bitbucket repository branch push deploy key", target: tab("files", gitSection) },
-  { id: "backups", label: "Backups", description: "Get an earlier version back, or download a copy.", group: "files", icon: Archive, keywords: "backup restore download snapshot", target: tab("backups") },
+  { id: "files", label: "File manager", description: "Upload, edit and delete files.", group: "files", icon: Folder, keywords: "files upload edit download public_html ftp sftp", target: tab("files"), plan: "files" },
+  { id: "sftp", label: "SFTP access", description: "Copy files with a program such as FileZilla.", group: "files", icon: KeyRound, keywords: "sftp ftp filezilla ssh key winscp cyberduck", target: tab("files", sftpSection), plan: "files" },
+  { id: "git", label: "Deploy from Git", description: "Put the files of a Git repository on the website.", group: "files", icon: GitBranch, keywords: "git github gitlab bitbucket repository branch push deploy key", target: tab("files", gitSection), plan: "git" },
+  { id: "backups", label: "Backups", description: "Get an earlier version back, or download a copy.", group: "files", icon: Archive, keywords: "backup restore download snapshot", target: tab("backups"), plan: "backups" },
 
   { id: "domains", label: "Domains", description: "The website's domain and its other names.", group: "domains", icon: Globe, keywords: "domain alias addon parked subdomain", target: tab("domains", "domain-list") },
-  { id: "redirects", label: "Redirects", description: "Send visitors from one address to another.", group: "domains", icon: ArrowRightLeft, keywords: "redirect 301 302 forward address", target: tab("domains", "redirects") },
+  { id: "redirects", label: "Redirects", description: "Send visitors from one address to another.", group: "domains", icon: ArrowRightLeft, keywords: "redirect 301 302 forward address", target: tab("domains", "redirects"), plan: "domains" },
   { id: "certificate", label: "HTTPS certificate", description: "Whether browsers open the website without a warning.", group: "domains", icon: LockKeyhole, keywords: "ssl https certificate tls lets encrypt force secure", target: tab("domains", "certificate") },
-  { id: "dns", label: "DNS records", description: "Where the domain's names point.", group: "domains", icon: Network, keywords: "dns zone editor records a mx txt cname nameserver dnssec", target: tab("domains", "dns") },
+  { id: "dns", label: "DNS records", description: "Where the domain's names point.", group: "domains", icon: Network, keywords: "dns zone editor records a mx txt cname nameserver dnssec", target: tab("domains", "dns"), plan: "dns" },
 
-  { id: "mailboxes", label: "Mailboxes", description: "Make a mailbox, change its password or size.", group: "email", icon: Mails, keywords: "email mail mailbox account webmail inbox imap smtp roundcube", target: tab("email", "email-mailboxes") },
-  { id: "forwarders", label: "Forwarders", description: "Pass mail on to another address.", group: "email", icon: Forward, keywords: "email forward forwarder catch-all default address", target: tab("email", "email-forwarders") },
-  { id: "mail-records", label: "Mail DNS records", description: "What makes your mail arrive and be trusted.", group: "email", icon: MailCheck, keywords: "email mx spf dkim dmarc deliverability spam", target: tab("email", "email-records") },
+  { id: "mailboxes", label: "Mailboxes", description: "Make a mailbox, change its password or size.", group: "email", icon: Mails, keywords: "email mail mailbox account webmail inbox imap smtp roundcube", target: tab("email", "email-mailboxes"), plan: "email" },
+  { id: "forwarders", label: "Forwarders", description: "Pass mail on to another address.", group: "email", icon: Forward, keywords: "email forward forwarder catch-all default address", target: tab("email", "email-forwarders"), plan: "email" },
+  { id: "mail-records", label: "Mail DNS records", description: "What makes your mail arrive and be trusted.", group: "email", icon: MailCheck, keywords: "email mx spf dkim dmarc deliverability spam", target: tab("email", "email-records"), plan: "email" },
 
-  { id: "databases", label: "Databases", description: "Make, size up and delete databases.", group: "databases", icon: Database, keywords: "mysql mariadb sql database", target: tab("databases") },
-  { id: "database-users", label: "Database users", description: "The names and passwords programs connect with.", group: "databases", icon: Users, keywords: "mysql mariadb database user password", target: tab("databases", "database-users") },
-  { id: "phpmyadmin", label: "phpMyAdmin", description: "See and change the tables of a database.", group: "databases", icon: TableProperties, keywords: "phpmyadmin sql tables import export query", target: tab("databases", "database-list") },
+  { id: "databases", label: "Databases", description: "Make, size up and delete databases.", group: "databases", icon: Database, keywords: "mysql mariadb sql database", target: tab("databases"), plan: "databases" },
+  { id: "database-users", label: "Database users", description: "The names and passwords programs connect with.", group: "databases", icon: Users, keywords: "mysql mariadb database user password", target: tab("databases", "database-users"), plan: "databases" },
+  { id: "phpmyadmin", label: "phpMyAdmin", description: "See and change the tables of a database.", group: "databases", icon: TableProperties, keywords: "phpmyadmin sql tables import export query", target: tab("databases", "database-list"), plan: "databases" },
 
   { id: "wordpress-admin", label: "WordPress admin", description: "Sign in to WordPress's own dashboard.", group: "software", icon: Gauge, keywords: "wp-admin wp admin dashboard plugins themes posts", target: { kind: "wordpress-admin" }, searchOnly: true },
   { id: "wordpress-updates", label: "WordPress updates", description: "Update WordPress, its plugins and its themes.", group: "software", icon: CircleArrowUp, keywords: "wordpress update plugin theme core version", target: tab("overview", "wordpress-updates"), adminOnly: true, activeOnly: true, kind: "wordpress", serverToo: true },
@@ -101,15 +105,17 @@ export const websiteTools: readonly Tool[] = [
     target: tab("settings", phpSettingsSection) },
   { id: "container", label: "App in a container", description: "Show a program from a container image on the website's domain.", group: "software", icon: Container, keywords: "container docker podman image node nodejs python go golang ruby java app port environment variables", target: tab("settings", containerSection), adminOnly: true, kind: "php" },
 
+  { id: "usage-history", label: "Disk and traffic", description: "What the website sent and stored, day by day and month by month.", group: "statistics", icon: ChartColumn, keywords: "bandwidth traffic transfer disk usage history statistics monthly daily graph chart growth", target: tab("overview", "disk-traffic"), serverToo: true },
   { id: "resource-use", label: "CPU and memory", description: "What the website used over the last day and week.", group: "statistics", icon: Activity, keywords: "cpu memory ram load usage resource processes graph chart", target: tab("overview", "cpu-memory"), serverToo: true },
-  { id: "logs", label: "Access log", description: "Who visited, and which pages.", group: "statistics", icon: ScrollText, keywords: "logs access log visitors raw traffic", target: tab("logs", "access-log") },
-  { id: "error-log", label: "Error log", description: "What went wrong, in the server's words.", group: "statistics", icon: FileWarning, keywords: "logs error log errors 500 php warning fatal", target: tab("logs", "error-log") },
+  { id: "logs", label: "Access log", description: "Who visited, and which pages.", group: "statistics", icon: ScrollText, keywords: "logs access log visitors raw traffic", target: tab("logs", "access-log"), plan: "logs" },
+  { id: "error-log", label: "Error log", description: "What went wrong, in the server's words.", group: "statistics", icon: FileWarning, keywords: "logs error log errors 500 php warning fatal", target: tab("logs", "error-log"), plan: "logs" },
 
-  { id: "cron", label: "Cron jobs", description: "Commands the server runs on a schedule.", group: "software", icon: Clock, keywords: "cron schedule scheduled task job crontab", target: tab("cron") },
+  { id: "cron", label: "Cron jobs", description: "Commands the server runs on a schedule.", group: "software", icon: Clock, keywords: "cron schedule scheduled task job crontab", target: tab("cron"), plan: "cron" },
   { id: "terminal", label: "Terminal", description: "A command line as the website's own user.", group: "software", icon: SquareTerminal, keywords: "terminal shell ssh command line console bash wp-cli composer", target: tab("terminal"), adminOnly: true },
 
   { id: "plan", label: "Plan and disk space", description: "Which plan the website is on, and how much disk it may use.", group: "host", icon: Package, keywords: "plan package quota disk space size upgrade", target: tab("settings", "plan"), adminOnly: true, serverToo: true },
   { id: "limits", label: "Limits", description: "How many processes, how much memory and CPU, and how much disk speed the website may use.", group: "host", icon: Cpu, keywords: "limit resources processes memory ram cpu disk speed io iops", target: tab("settings", limitsSection), adminOnly: true },
+  { id: "note", label: "Note", description: "What you want to remember about the website. Its customer never sees it.", group: "host", icon: StickyNote, keywords: "note notes remember reminder comment memo write down", target: tab("settings", noteSection), adminOnly: true },
   { id: "suspend", label: "Suspend or delete", description: "Take the website offline, or remove it.", group: "host", icon: CirclePause, keywords: "suspend unsuspend resume terminate delete remove account", target: tab("settings", "suspend-or-delete"), adminOnly: true },
 
   { id: "visit", label: "Visit website", description: "Open the website as its visitors see it.", group: "website", icon: ExternalLink, keywords: "open view site browse", target: { kind: "visit" }, searchOnly: true },
@@ -208,12 +214,18 @@ export interface ToolListInput {
   accountNeeds: readonly string[];
   // A page's address segment (site-page.ts siteTab(tab).segment).
   segment: (tab: SiteTabId) => string;
+  // What the website's plan leaves out for this login (toolsOffFor in
+  // site-page.ts).
+  toolsOff?: readonly string[];
 }
+
+// Whether the website's plan leaves the tool out.
+export const leftOut = (tool: Tool, toolsOff: readonly string[] = []): boolean => tool.plan !== undefined && toolsOff.includes(tool.plan);
 
 // The tools this login can open for this website, in websiteTools' order.
 export function websiteToolTiles(input: ToolListInput): ToolTile[] {
   const opens = (tool: Tool): boolean => {
-    if (tool.searchOnly || (tool.adminOnly && !input.admin)) return false;
+    if (tool.searchOnly || (tool.adminOnly && !input.admin) || leftOut(tool, input.toolsOff)) return false;
     if (tool.target.kind === "account") return !input.admin && input.accountNeeds.every(input.can);
     if (input.site.state === "partly_deleted" || (tool.activeOnly && input.site.state !== "active")) return false;
     return tool.target.kind !== "tab" || input.opensTab(tool.target.tab);
@@ -240,7 +252,7 @@ export function websiteToolGroups(input: ToolListInput): ToolTileGroup[] {
 // are lib/settings-sections.ts. `id` is the section element's id and the
 // address's hash (/settings#alerts), `heading` its heading's id.
 
-export type SettingsSectionId = "your-business" | "alerts" | "ai-help" | "customers-php" | "terminals" | "panel-address" | "ai-spending" | "other-settings";
+export type SettingsSectionId = "your-business" | "customer-notice" | "alerts" | "ai-help" | "customers-php" | "terminals" | "panel-address" | "ai-spending" | "other-settings";
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -257,6 +269,7 @@ export interface SettingsSection {
 
 export const settingsSections: readonly SettingsSection[] = [
   { id: "your-business", label: "Your business", heading: "your-business-heading", keywords: "host name support email phone contact page help what customers see" },
+  { id: "customer-notice", label: "Notice to customers", heading: "customer-notice-heading", keywords: "message all customers announcement maintenance holiday banner email all users tell everyone", needs: "POST /api/v1/customer-notice" },
   { id: "alerts", label: "Alerts", heading: "alerts-heading", keywords: "alert webhook notifications notify messages server checks email smtp outgoing mail", needs: "GET /api/v1/alerts" },
   { id: "ai-help", label: "AI help", heading: "ai-help-heading", keywords: "ai help explain error log claude anthropic model", needs: "GET /api/v1/ai-help" },
   { id: "customers-php", label: "What customers may change", heading: "customers-php-heading", keywords: "customers' php settings allow highest", needs: "GET /api/v1/websites/php-limits" },

@@ -233,7 +233,7 @@ func TestNightlyBackupsPruneAndDrillRotation(t *testing.T) {
 func TestTheNightLeavesPreviewsOut(t *testing.T) {
 	b := &fakeBroker{configured: true, accounts: []hostaccounts.Account{site("b", "beta", true), site("a", "alpha", true)}, drill: hostaccounts.DrillResult{Passed: true, Files: 9, Subset: "1/8"}}
 	m, now := testManager(t, b)
-	m.LeaveOut(func(id string) bool { return id == strings.Repeat("a", 32) })
+	m.LeaveOut(func(a hostaccounts.Account) bool { return a.ID == strings.Repeat("a", 32) })
 	*now = now.Add(31 * time.Minute)
 	m.RunDue(context.Background(), *now)
 	if want := []string{"backup b [beta_shop,beta_wp] scheduler", "prune", "drill b"}; !slices.Equal(b.calls, want) {

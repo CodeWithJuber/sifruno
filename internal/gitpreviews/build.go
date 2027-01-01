@@ -37,13 +37,16 @@ var errParent = errors.New("the website is suspended, gone or being repaired")
 // errGone: somebody deleted the preview's account. The next look sees it too.
 var errGone = errors.New("the preview's account is gone")
 
+// errHeld: somebody suspended the preview. The next look sees it too.
+var errHeld = errors.New("the preview is suspended")
+
 // build makes a preview, or brings it to the branch's newest commit.
 func (r *Runner) build(ctx context.Context, id string, e *entry, p *preview) {
 	done, err := r.place(ctx, id, p)
 	if stopped(ctx) {
 		return
 	}
-	if errors.Is(err, errParent) || errors.Is(err, errGone) {
+	if errors.Is(err, errParent) || errors.Is(err, errGone) || errors.Is(err, errHeld) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		e.next, p.next = time.Time{}, r.config.Now().Add(Interval)
@@ -87,6 +90,9 @@ func (r *Runner) place(ctx context.Context, id string, p *preview) (built, error
 	a, there := p.account(accounts)
 	if !there && p.AccountID != "" {
 		return built{}, errGone
+	}
+	if there && a.State == "suspended" {
+		return built{}, errHeld
 	}
 	if !there {
 		reason := fmt.Sprintf("Preview of pull request %d of %s", p.Number, parent.Domain)

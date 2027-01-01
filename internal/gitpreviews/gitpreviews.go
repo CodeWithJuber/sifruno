@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -56,6 +57,10 @@ const (
 	// MaxPerSite and MaxPerServer bound the previews there are at once.
 	MaxPerSite   = 3
 	MaxPerServer = 10
+	// MaxPerDay bounds the new previews of a website in 24 hours: each is a
+	// hosting account that is made and deleted again.
+	MaxPerDay = 10
+	day       = 24 * time.Hour
 	// QuotaMiB is each preview's disk quota.
 	QuotaMiB = 1024
 	// MaxAge is how long a preview stays without a new commit. A pull request
@@ -90,6 +95,9 @@ const (
 	RemovingSource  = "source"  // the website has another repository now
 	RemovingWebsite = "website" // the website is gone
 )
+
+// EndedByHand: somebody deleted the preview's hosting account.
+const EndedByHand = "hand"
 
 // Broker is what the package uses of the account service.
 type Broker interface {
@@ -131,13 +139,26 @@ type preview struct {
 	// away; secure the next to get its certificate.
 	next, secure time.Time
 	fails        int
+	// held: somebody suspended the account by hand. It stays as it is until
+	// somebody resumes it.
+	held bool
 }
+
+// end has the preview taken away.
+func (p *preview) end(why string) {
+	p.Removing, p.Problem, p.next, p.fails = why, nil, time.Time{}, 0
+}
+
+// rests: the preview is suspended, so nothing is done with it.
+func (p *preview) rests() bool { return p.Suspended || p.held }
 
 type entry struct {
 	Site     // without its Previews, which are in previews
 	previews []*preview
-	// waiting are pull requests without a place.
+	// waiting are pull requests without a place, or, until a time, those
+	// beyond MaxPerDay.
 	waiting []hostaccounts.GitPull
+	until   time.Time
 	checked time.Time
 	next    time.Time
 	fails   int
@@ -161,6 +182,7 @@ type Runner struct {
 	config Config
 	dir    string
 	suffix string // what each preview's address ends in, "" without an address
+	inside bool   // the address is one of a private network
 	mu     sync.Mutex
 	sites  map[string]*entry
 }
@@ -177,7 +199,7 @@ func Open(c Config) (*Runner, error) {
 	if c.Log == nil {
 		c.Log = func(string) {}
 	}
-	r := &Runner{config: c, dir: dir, suffix: addressSuffix(c.Address), sites: map[string]*entry{}}
+	r := &Runner{config: c, dir: dir, suffix: addressSuffix(c.Address), inside: private(c.Address), sites: map[string]*entry{}}
 	saved, err := r.read()
 	if err != nil {
 		return nil, err
@@ -194,13 +216,34 @@ func Open(c Config) (*Runner, error) {
 }
 
 // addressSuffix is ".203-0-113-9.sslip.io" for 203.0.113.9, and "" for an
-// address nobody else can reach.
+// address no other computer can reach. One of a private network is fine: the
+// previews open in that network.
 func addressSuffix(address string) string {
 	ip, err := netip.ParseAddr(strings.TrimSpace(address))
 	if err != nil || !ip.Is4() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
 		return ""
 	}
 	return "." + strings.ReplaceAll(ip.String(), ".", "-") + ".sslip.io"
+}
+
+// shared is the range providers use behind their own address translation.
+var shared = netip.MustParsePrefix("100.64.0.0/10")
+
+// private: only a network of its own reaches the address. No certificate
+// authority does.
+func private(address string) bool {
+	ip, err := netip.ParseAddr(strings.TrimSpace(address))
+	return err == nil && (ip.IsPrivate() || shared.Contains(ip))
+}
+
+// Private says whether previews open only inside the server's own network.
+func (r *Runner) Private() bool { return r.inside }
+
+// LooksLike says whether a hosting account has the names this package gives a
+// preview on a server with this address. Nobody else gives such names.
+func LooksLike(address string, a hostaccounts.Account) bool {
+	suffix := addressSuffix(address)
+	return suffix != "" && userName.MatchString(a.Username) && previewName.MatchString(a.Domain) && strings.HasSuffix(a.Domain, suffix)
 }
 
 // HasAddress says whether previews can have an address on this server.
@@ -215,6 +258,12 @@ type View struct {
 	Problem  *Problem
 	Previews []Preview
 	Waiting  []hostaccounts.GitPull
+	// Until is when the next of those waiting can be made, when it is
+	// MaxPerDay they wait for.
+	Until time.Time
+	// Ended are the pull requests whose preview comes back with their next
+	// commit.
+	Ended map[string]Ended
 }
 
 // Get answers a website's previews.
@@ -225,9 +274,11 @@ func (r *Runner) Get(id string) View {
 	if e == nil {
 		return View{}
 	}
-	v := View{On: !e.Off, User: e.User, Password: e.Password, Checked: e.checked, Problem: e.Problem, Waiting: slices.Clone(e.waiting)}
+	v := View{On: !e.Off, User: e.User, Password: e.Password, Checked: e.checked, Problem: e.Problem, Waiting: slices.Clone(e.waiting), Until: e.until, Ended: maps.Clone(e.Ended)}
 	for _, p := range e.previews {
-		v.Previews = append(v.Previews, p.Preview)
+		shown := p.Preview
+		shown.Suspended = p.rests()
+		v.Previews = append(v.Previews, shown)
 	}
 	slices.SortFunc(v.Previews, func(a, b Preview) int { return b.Number - a.Number })
 	return v
@@ -240,6 +291,21 @@ func (r *Runner) Is(id string) bool {
 	for _, e := range r.sites {
 		for _, p := range e.previews {
 			if p.AccountID == id && id != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Has says whether an account is a preview of this list, also in the moment
+// between its making and the note of its ID.
+func (r *Runner) Has(a hostaccounts.Account) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.sites {
+		for _, p := range e.previews {
+			if _, is := p.account([]hostaccounts.Account{a}); is {
 				return true
 			}
 		}
@@ -294,7 +360,7 @@ func (r *Runner) TurnOff(id string) error {
 	if e == nil || e.Off {
 		return nil
 	}
-	e.Off, e.waiting = true, nil
+	e.Off, e.waiting, e.until = true, nil, time.Time{}
 	e.soon()
 	if err := r.write(); err != nil {
 		e.Off = false
@@ -303,13 +369,15 @@ func (r *Runner) TurnOff(id string) error {
 	return nil
 }
 
-// Look has the website looked at now: it was suspended, resumed, deleted or
-// got other Git settings.
+// Look has the website looked at now: it, or a preview of it, was suspended,
+// resumed or deleted, or it got other Git settings.
 func (r *Runner) Look(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if e := r.sites[id]; e != nil {
-		e.soon()
+	for site, e := range r.sites {
+		if site == id || slices.ContainsFunc(e.previews, func(p *preview) bool { return p.AccountID == id }) {
+			e.soon()
+		}
 	}
 }
 
@@ -318,7 +386,10 @@ func (r *Runner) now() time.Time { return r.config.Now().UTC().Truncate(time.Sec
 // Run works until ctx ends. There is one worker, so a busy repository takes
 // one fetch or one unpacking of the server at a time.
 func (r *Runner) Run(ctx context.Context) {
-	for ctx.Err() == nil {
+	for named := false; ctx.Err() == nil; {
+		if !named {
+			named = r.nameUnknown(ctx)
+		}
 		if r.step(ctx) {
 			continue
 		}
@@ -327,6 +398,22 @@ func (r *Runner) Run(ctx context.Context) {
 		case <-time.After(pause):
 		}
 	}
+}
+
+// nameUnknown writes down which accounts look like previews and are on no
+// list, as after the list was lost: nothing updates or removes them. They are
+// never deleted from here, since the list is all that says whose they are.
+func (r *Runner) nameUnknown(ctx context.Context) bool {
+	accounts, err := r.config.Broker.List(ctx)
+	if err != nil {
+		return false
+	}
+	for _, a := range accounts {
+		if LooksLike(r.config.Address, a) && !r.Has(a) {
+			r.config.Log("Git previews: the hosting account " + a.Username + " (" + a.Domain + ") looks like a preview, and no website has it. Delete it under Hosting accounts")
+		}
+	}
+	return true
 }
 
 // step does the most urgent piece of work, false when there is none: first
@@ -367,14 +454,14 @@ func (r *Runner) step(ctx context.Context) bool {
 		return true
 	}
 	if pick(func(e *entry, p *preview) (time.Time, bool) {
-		return p.next, !e.Off && !p.Suspended && p.Removing == "" && p.Live != p.Commit
+		return p.next, !e.Off && !p.rests() && p.Removing == "" && p.Live != p.Commit
 	}) {
 		r.mu.Unlock()
 		r.build(ctx, site, of, do)
 		return true
 	}
-	if r.config.Certificates != nil && pick(func(e *entry, p *preview) (time.Time, bool) {
-		return p.secure, !e.Off && !p.Suspended && p.Removing == "" && p.Live != "" && !p.Secure
+	if r.config.Certificates != nil && !r.inside && pick(func(e *entry, p *preview) (time.Time, bool) {
+		return p.secure, !e.Off && !p.rests() && p.Removing == "" && p.Live != "" && !p.Secure
 	}) {
 		r.mu.Unlock()
 		r.certify(ctx, do)
@@ -507,7 +594,7 @@ func (r *Runner) look(ctx context.Context, id string, e *entry) {
 		return // turned off meanwhile: the next step begins with that
 	}
 	before, known := e.Site, slices.Clone(e.previews)
-	r.reconcile(e, status.Source.URL, *status.Pulls)
+	r.reconcile(e, status.Source, *status.Pulls)
 	e.Problem = nil
 	if err := r.write(); err != nil {
 		// A preview that is not written down is not made.
@@ -519,13 +606,18 @@ func (r *Runner) look(ctx context.Context, id string, e *entry) {
 }
 
 // end marks every preview of the website for removal, and forgets the
-// website when it has none.
+// website when it has none. What somebody did while the look was on its way,
+// such as turning previews on again, is looked at first.
 func (r *Runner) end(id string, e *entry, why string) {
 	r.change(func() {
-		e.Off, e.waiting, e.Problem = true, nil, nil
+		if e.again && why != RemovingWebsite {
+			e.later(r.config.Now())
+			return
+		}
+		e.Off, e.waiting, e.until, e.Problem = true, nil, time.Time{}, nil
 		for _, p := range e.previews {
 			if p.Removing == "" {
-				p.Removing, p.next, p.fails = why, time.Time{}, 0
+				p.end(why)
 			}
 		}
 		e.later(r.config.Now().Add(Interval))
@@ -536,36 +628,48 @@ func (r *Runner) end(id string, e *entry, why string) {
 }
 
 // follow suspends and resumes the previews with their website, and forgets
-// those somebody deleted by hand. False when that did not work out yet.
+// those somebody deleted by hand. False when that did not work out yet. That
+// the panel suspends one is written down first: what is found suspended
+// without that was suspended by hand, and is not resumed.
 func (r *Runner) follow(ctx context.Context, e *entry, parent hostaccounts.Account, accounts []hostaccounts.Account) bool {
 	r.mu.Lock()
 	previews := slices.Clone(e.previews)
 	r.mu.Unlock()
 	for _, p := range previews {
+		if p.Removing != "" {
+			continue
+		}
 		a, there := p.account(accounts)
-		switch {
-		case p.Removing != "":
-		case !there && p.AccountID != "":
+		if !there && p.AccountID != "" {
 			r.change(func() {
 				if e.Ended == nil {
-					e.Ended = map[string]string{}
+					e.Ended = map[string]Ended{}
 				}
-				e.Ended[p.Branch] = p.Commit
+				e.Ended[p.Branch] = Ended{Number: p.Number, Commit: p.Commit, Why: EndedByHand}
 				e.drop(p)
 			})
-		case parent.State == "suspended" && !p.Suspended:
-			if there && a.State == "active" {
-				if _, err := r.config.Broker.SetState(ctx, a.ID, hostaccounts.StateInput{State: "suspended", ExpectedRevision: a.Revision, Reason: "The website this is a preview for was suspended"}, Actor); err != nil {
-					return false
-				}
-			}
+			continue
+		}
+		suspended := there && a.State == "suspended"
+		if parent.State == "suspended" && !p.Suspended && !suspended {
 			r.change(func() { p.Suspended = true })
-		case parent.State == "active" && p.Suspended:
-			if there && a.State == "suspended" {
-				if _, err := r.config.Broker.SetState(ctx, a.ID, hostaccounts.StateInput{State: "active", ExpectedRevision: a.Revision, Reason: "The website this is a preview for was resumed"}, Actor); err != nil {
-					return false
-				}
+		}
+		r.mu.Lock()
+		p.held = suspended && !p.Suspended
+		r.mu.Unlock()
+		state, reason := "", ""
+		switch {
+		case parent.State == "suspended" && p.Suspended && there && a.State == "active":
+			state, reason = "suspended", "The website this is a preview for was suspended"
+		case parent.State == "active" && p.Suspended && suspended:
+			state, reason = "active", "The website this is a preview for was resumed"
+		}
+		if state != "" {
+			if _, err := r.config.Broker.SetState(ctx, a.ID, hostaccounts.StateInput{State: state, ExpectedRevision: a.Revision, Reason: reason}, Actor); err != nil {
+				return false
 			}
+		}
+		if parent.State == "active" && p.Suspended {
 			r.change(func() { p.Suspended = false })
 		}
 	}
@@ -578,26 +682,45 @@ func (e *entry) drop(p *preview) {
 
 // reconcile brings the list of previews in line with the pull requests that
 // were found. It is called with the lock held, and touches no account.
-func (r *Runner) reconcile(e *entry, url string, found hostaccounts.GitPulls) {
-	if e.URL != url {
+func (r *Runner) reconcile(e *entry, source hostaccounts.GitSource, found hostaccounts.GitPulls) {
+	switch {
+	case e.URL != source.URL:
 		// Nothing of the other repository is known here.
 		for _, p := range e.previews {
 			if p.Removing == "" {
-				p.Removing, p.next, p.fails = RemovingSource, time.Time{}, 0
+				p.end(RemovingSource)
 			}
 		}
-		e.URL, e.Ended = url, nil
-	}
-	open := map[string]hostaccounts.GitPull{}
-	for _, pull := range found.Open {
-		if _, there := open[pull.Branch]; !there {
-			open[pull.Branch] = pull
+		e.Ended = nil
+	case e.Folder != source.Folder || e.Into != source.Into:
+		for _, p := range e.previews {
+			if p.Removing == "" {
+				p.Live, p.Problem, p.next, p.fails = "", nil, time.Time{}, 0
+			}
 		}
 	}
-	ended := map[string]string{}
-	for branch, commit := range e.Ended {
-		if pull, there := open[branch]; there && pull.Commit == commit || !there && found.More {
-			ended[branch] = commit
+	e.URL, e.Folder, e.Into = source.URL, source.Folder, source.Into
+
+	// Several branches can be at a pull request's commit, and a preview is for
+	// any of them.
+	open, lowest := map[string]hostaccounts.GitPull{}, 0
+	for _, pull := range found.Open {
+		for _, branch := range branches(pull) {
+			if _, there := open[branch]; !there {
+				open[branch] = pull
+			}
+		}
+		if lowest == 0 || pull.Number < lowest {
+			lowest = pull.Number
+		}
+	}
+	// An answer that is cut short has the newest pull requests: one that is
+	// older than all of them can still be there.
+	cut := func(number int) bool { return found.More && (lowest == 0 || number < lowest) }
+	ended := map[string]Ended{}
+	for branch, was := range e.Ended {
+		if pull, there := open[branch]; there && pull.Commit == was.Commit || !there && cut(was.Number) {
+			ended[branch] = was
 		}
 	}
 	taken := map[string]bool{}
@@ -607,25 +730,33 @@ func (r *Runner) reconcile(e *entry, url string, found hostaccounts.GitPulls) {
 			continue
 		}
 		pull, there := open[p.Branch]
-		switch {
-		case !there && found.More:
-		case !there:
+		if !there && !cut(p.Number) {
 			if p.Missed++; p.Missed >= missesToRemove {
-				p.Removing, p.next, p.fails = RemovingGone, time.Time{}, 0
+				p.end(RemovingGone)
 			}
-		case pull.Commit != p.Commit:
+			continue
+		}
+		if there {
 			p.Missed = 0
+			if len(pull.Also) == 0 {
+				p.Number = pull.Number
+			}
+		}
+		if there && pull.Commit != p.Commit {
 			p.Commit, p.Moved = pull.Commit, r.now()
 			// A new commit is a new chance, but not sooner than the last
 			// update and its rest.
 			if p.fails > 0 {
 				p.next, p.fails = time.Time{}, 0
 			}
-		case r.now().Sub(p.Moved) >= MaxAge:
-			p.Removing, p.next, p.fails = RemovingAge, time.Time{}, 0
-			ended[p.Branch] = p.Commit
-		default:
-			p.Missed = 0
+		} else if r.now().Sub(p.Moved) >= MaxAge {
+			p.end(RemovingAge)
+			ended[p.Branch] = Ended{Number: p.Number, Commit: p.Commit, Why: RemovingAge}
+			continue
+		}
+		if p.Live == p.Commit && p.Problem != nil {
+			// The branch went back to the commit the preview has.
+			p.Problem, p.next, p.fails = nil, time.Time{}, 0
 		}
 	}
 	e.Ended = ended
@@ -636,20 +767,30 @@ func (r *Runner) reconcile(e *entry, url string, found hostaccounts.GitPulls) {
 	for _, s := range r.sites {
 		all += len(s.previews)
 	}
-	e.waiting = nil
+	made := slices.DeleteFunc(slices.Clone(e.Made), func(at time.Time) bool { return r.now().Sub(at) >= day })
+	e.waiting, e.until = nil, time.Time{}
 	for _, pull := range found.Open {
-		if taken[pull.Branch] || ended[pull.Branch] != "" || open[pull.Branch].Number != pull.Number {
+		if slices.ContainsFunc(branches(pull), func(branch string) bool { return taken[branch] || ended[branch].Commit != "" }) {
 			continue
 		}
 		if len(e.previews) >= MaxPerSite || all >= MaxPerServer {
 			e.waiting = append(e.waiting, pull)
 			continue
 		}
+		if len(made) >= MaxPerDay {
+			e.waiting, e.until = append(e.waiting, pull), made[0].Add(day)
+			continue
+		}
 		all++
+		made, taken[pull.Branch] = append(made, r.now()), true
 		e.previews = append(e.previews, &preview{Preview: Preview{Number: pull.Number, Branch: pull.Branch, Commit: pull.Commit, Moved: r.now(),
 			Username: "pv" + token(4), Domain: fmt.Sprintf("pr%d-%s%s", pull.Number, token(3), r.suffix)}})
 	}
+	e.Made = made
 }
+
+// branches are all the branches at a pull request's commit.
+func branches(pull hostaccounts.GitPull) []string { return append([]string{pull.Branch}, pull.Also...) }
 
 // remove takes a preview away.
 func (r *Runner) remove(ctx context.Context, id string, e *entry, p *preview) {

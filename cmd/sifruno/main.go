@@ -799,8 +799,12 @@ func run() error {
 		gitPreviews, listErr = gitpreviews.Open(previewConfig)
 		if listErr != nil {
 			fmt.Fprintln(os.Stderr, "Git previews: off, none is made, updated or removed:", listErr)
-		} else if siteBackups != nil {
-			siteBackups.LeaveOut(gitPreviews.Is)
+		}
+		if siteBackups != nil {
+			// Also those no list knows any more: what they hold is in Git.
+			siteBackups.LeaveOut(func(a hostaccounts.Account) bool {
+				return gitpreviews.LooksLike(*dnsIP, a) || gitPreviews != nil && gitPreviews.Is(a.ID)
+			})
 		}
 	}
 	// Terminals on websites, for admins: off until one turns them on.

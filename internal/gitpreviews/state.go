@@ -36,14 +36,26 @@ type Site struct {
 	User     string `json:"user"`
 	Password string `json:"password"`
 	// URL is the repository the previews come from; another one in the
-	// website's settings takes them all away.
+	// website's settings takes them all away. Folder and Into are the other
+	// settings the previews were made with; others have each made again.
 	URL      string    `json:"url,omitempty"`
+	Folder   string    `json:"folder,omitempty"`
+	Into     string    `json:"into,omitempty"`
 	Problem  *Problem  `json:"problem,omitempty"`
 	Previews []Preview `json:"previews,omitempty"`
-	// Ended are branches, with their commit, whose preview was taken away
-	// while the pull request was still there: by age or by hand. Another
-	// commit brings the preview back.
-	Ended map[string]string `json:"ended,omitempty"`
+	// Ended are the branches whose preview was taken away while the pull
+	// request was still there. Another commit brings the preview back.
+	Ended map[string]Ended `json:"ended,omitempty"`
+	// Made is when each new preview of the last 24 hours was made
+	// (MaxPerDay), the oldest first.
+	Made []time.Time `json:"made,omitempty"`
+}
+
+// Ended is what is left of a preview that was taken away by age or by hand.
+type Ended struct {
+	Number int    `json:"number"`
+	Commit string `json:"commit"`
+	Why    string `json:"why"` // RemovingAge or EndedByHand
 }
 
 // Preview is one preview: a hosting account of its own. It is written down
@@ -67,7 +79,9 @@ type Preview struct {
 	LFS        bool      `json:"lfs,omitempty"`
 	Links      int       `json:"links,omitempty"`
 	Secure     bool      `json:"secure,omitempty"`
-	Suspended  bool      `json:"suspended,omitempty"`
+	// Suspended: the panel suspended it with its website, and resumes it with
+	// it. A View says so of one that somebody suspended by hand, too.
+	Suspended bool `json:"suspended,omitempty"`
 	// Missed is how many looks in a row did not find the pull request.
 	Missed int `json:"missed,omitempty"`
 	// Removing is why the preview is being taken away.
@@ -108,8 +122,11 @@ func (s Site) valid() bool {
 	if s.Since.IsZero() || s.User != User || !passwordText.MatchString(s.Password) || !validProblem(s.Problem) {
 		return false
 	}
-	for branch, commit := range s.Ended {
-		if !sitefiles.GitBranch(branch) || !commitID.MatchString(commit) {
+	if s.URL != "" && !sitefiles.ValidGitSource(sitefiles.GitSource{URL: s.URL, Branch: "main", Folder: s.Folder, Into: s.Into}) {
+		return false
+	}
+	for branch, was := range s.Ended {
+		if was.Number < 1 || !sitefiles.GitBranch(branch) || !commitID.MatchString(was.Commit) || was.Why != RemovingAge && was.Why != EndedByHand {
 			return false
 		}
 	}

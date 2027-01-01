@@ -198,7 +198,7 @@ type Manager struct {
 	home     HomeCheck
 	homeWait time.Duration
 	// leftOut says which accounts the nights leave out (LeaveOut).
-	leftOut func(accountID string) bool
+	leftOut func(hostaccounts.Account) bool
 
 	mu      sync.Mutex
 	st      state
@@ -209,7 +209,7 @@ type Manager struct {
 // LeaveOut has the nightly backups leave out the accounts is names: the
 // previews of pull requests, which hold nothing but a commit of a repository.
 // It is set before the first night.
-func (m *Manager) LeaveOut(is func(accountID string) bool) { m.leftOut = is }
+func (m *Manager) LeaveOut(is func(hostaccounts.Account) bool) { m.leftOut = is }
 
 // Open reads the state file (0600) or starts an empty one.
 func Open(path string, broker Broker, dbs Databases) (*Manager, error) {
@@ -800,7 +800,7 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	}
 	sites := liveSites(accounts)
 	if m.leftOut != nil {
-		sites = slices.DeleteFunc(sites, func(a hostaccounts.Account) bool { return m.leftOut(a.ID) })
+		sites = slices.DeleteFunc(sites, m.leftOut)
 	}
 	for _, a := range m.nightlyOrder(sites, today) {
 		if ctx.Err() != nil {

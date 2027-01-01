@@ -42,10 +42,13 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 263);
+  assert.equal(Object.keys(aw.sentences).length, 265);
   assert.deepEqual(aw.targets(entry({ operation: "dismiss-security-check", route: "/api/v1/security/advice/dismiss", ids: { check: "signin_blocking" } }), undefined), [{ kind: "named", label: "Check", value: "signin blocking" }]);
   const restart = entry({ operation: "restart-hosting-service", route: "/api/v1/hosting-services/{service}/restart", ids: { service: "database" } });
   assert.deepEqual(aw.targets(restart, domains), [{ kind: "named", label: "Service", value: "database" }]);
+  const queue = entry({ operation: "remove-mail-queue", route: "/api/v1/mail-queue/remove", ids: { messages: "12" } });
+  assert.equal(aw.what(queue), "Removed messages from the mail queue");
+  assert.deepEqual(aw.targets(queue, domains), [{ kind: "named", label: "Messages", value: "12" }]);
   const note = entry({ operation: "set-website-note", route: "/api/v1/websites/sites/{account_id}/note" });
   assert.equal(aw.what(note), "Changed the admin's note of a website");
   assert.deepEqual(aw.targets(note, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);

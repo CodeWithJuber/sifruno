@@ -3222,6 +3222,48 @@ still arrives and goes where the setting says, and both are as before when the
 account is resumed. Deleting a mailbox or turning email off deletes them. They
 are in the mail server's own nightly copy, and in no backup of a website.
 
+### Mail queue
+
+The messages that wait to leave the server, for the panel's admin
+(`mailqueue.go`, `store_mailqueue.go`, `mailqueue_linux.go`). They are the
+whole server's, not an account's, so the three operations have no account.
+Each is a POST, the list too, because no route here has a query.
+
+| `POST /v1/mail-queue/` | Input | What it does |
+| --- | --- | --- |
+| `list` | `sender` or empty, `offset`, `limit` 1 to 100 | One page, the longest waiting first, and the ten senders with the most messages |
+| `retry` | `ids`, 1 to 500 | Stalwart tries each now, for the recipients it has not given up on |
+| `remove` | `ids`, 1 to 500 | Takes each out of the queue for all its recipients. Stalwart sends nobody a notice |
+
+- An id is Stalwart's own, 1 to 13 of `a-z0-9`, each once. Nothing else of a
+  request reaches Stalwart but `sender`, as the text of one filter. `retry`
+  and `remove` answer how many were changed (`done`), were not in the queue
+  any more (`gone`), or were left as they are (`failed`).
+- The list is made of the envelope: sender, recipients, size, times, attempts
+  and what the other server answered. The broker never asks Stalwart for a
+  message's subject or text, nor for the id its text is stored under.
+- Stalwart's `x:QueuedMessage` has no sum by sender, so the broker reads up to
+  2,000 messages, those due first, 50 to a request, and counts those. `total`
+  is how many wait and `read` how many it looked at. With more than that, a
+  list for one sender asks Stalwart for that sender's own. It holds one of the
+  two slots for reads of email.
+- Whose a message is: a mailbox is named only when a mailbox signed in and
+  sent it, since Stalwart then lets it write as itself alone. For mail from
+  outside that a forwarder passed on, Stalwart notes the forwarder's address
+  as it does so, and that names the website. Everything else is `notice` (the
+  mail server's own) or `other`.
+- `why` is one of a few words: `dns`, `connection`, `encryption`, `answer`
+  (the other server refused it for now), `limit` (this server's own limit on
+  messages an hour), `busy`, `other`. What came back is beside it as `code`,
+  `enhanced` and `answer`, on one line of at most 500 bytes with no control
+  character: someone outside wrote it.
+- `retry` and `remove` have two rows each in a bucket of their own
+  (`hostbroker-mail-queue-v1`, the newest 200): `requested`, then `done` or
+  `failed`, with the actor and the counts, and no address.
+- A server without email answers `available` false. One whose mail server was
+  set up by an older release answers 409 `mail_queue_old` until the next run
+  of `install.sh`, which adds the four rights and keeps the key.
+
 ### Webmail
 
 Webmail is Roundcube at the mail server's own name, `https://MAIL_HOST/`. The

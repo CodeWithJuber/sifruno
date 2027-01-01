@@ -361,6 +361,7 @@
   "Customers": "العملاء",
   "Plans": "الباقات",
   "DNS": "DNS",
+  "Mail queue": "رسائل تنتظر الإرسال",
   "Certificates": "الشهادات",
   "Health": "حالة الخادم",
   "Server health": "حالة الخادم",

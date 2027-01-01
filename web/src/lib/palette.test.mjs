@@ -112,7 +112,7 @@ test("a tool beats a page found only by its search words, and the server's servi
 test("what people type for the panel's own pages still opens them first", () => {
   for (const [query, to] of [
     ["backup", "/server/backups"], ["backups", "/server/backups"], ["back", "/server/backups"], ["restore", "/server/backups"],
-    ["dns", "/server/dns"], ["name servers", "/server/dns"],
+    ["dns", "/server/dns"], ["mail queue", "/server/mail-queue"], ["queue", "/server/mail-queue"], ["undelivered", "/server/mail-queue"], ["name servers", "/server/dns"],
     ["ssl", "/server/certificates"], ["SSL", "/server/certificates"], ["certificate", "/server/certificates"], ["autossl", "/server/certificates"],
     ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["status", "/server"], ["memory", "/server"], ["cpu", "/server"], ["restart", "/server"], ["server logs", "/server/logs"],
     ["password", "/account"], ["admins", "/security/admins"], ["add an admin", "/security/admins"], ["api token", "/security/api-tokens"], ["token", "/security/api-tokens"], ["settings", "/settings#your-business"],

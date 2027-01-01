@@ -162,9 +162,9 @@ func validName(s string) error {
 
 const supportWhy = "The support link must be a whole https:// or http:// address, or an email address."
 
-// An address a mailto: link takes as it is: no "?" or "&", which would add a
-// subject or a text, and no "%", which could hide them.
-var mailAddress = regexp.MustCompile(`^[A-Za-z0-9.!#$'*+/=^_{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$`)
+// An address a mailto: link takes as it is: no "?", "&" or "#", which would
+// end it or add a subject, and no "%", which could hide them.
+var mailAddress = regexp.MustCompile(`^[A-Za-z0-9.!$'*+/=^_{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*$`)
 
 // validSupport takes only what may become a link a customer opens: never
 // javascript:, data: or a relative address. Backslashes and spaces are refused

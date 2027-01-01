@@ -102,6 +102,7 @@ func TestEachFieldAtItsLimitAndShape(t *testing.T) {
 		{"a space in front", support(" https://example.test/"), "support"},
 		{"a line break", support("https://example.test/\nx"), "support"},
 		{"email with a subject", support("mailto:help@example.test?subject=Hi"), "support"},
+		{"email that a fragment would cut", support("mailto:a#b@example.test"), "support"},
 		{"email with two addresses", support("mailto:a@example.test,b@example.test"), "support"},
 		{"email with a hidden letter", support("mailto:help%0a@example.test"), "support"},
 		{"email without an address", support("mailto:"), "support"},

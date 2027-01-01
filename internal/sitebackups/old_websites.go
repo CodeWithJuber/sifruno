@@ -100,7 +100,13 @@ func (m *Manager) RestoreOld(ctx context.Context, a hostaccounts.Account, from h
 			result.Status = "succeeded"
 			result.Message = restoredOldMessage(what, got.Config)
 		}
-		m.end(a.ID, func(st *state) { m.site(st, a.ID).LastRestore = &result })
+		m.end(a.ID, func(st *state) {
+			s := m.site(st, a.ID)
+			s.LastRestore = &result
+			if err == nil {
+				s.liveOpened(what)
+			}
+		})
 	}()
 	return started, nil
 }

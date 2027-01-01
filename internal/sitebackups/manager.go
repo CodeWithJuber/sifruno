@@ -50,7 +50,7 @@ const SiteLimit = 2*time.Hour + 5*time.Minute
 
 // BackupJob is the job a site has in progress.
 type BackupJob struct {
-	Kind      string    `json:"kind" enum:"backup,restore,drill,update"`
+	Kind      string    `json:"kind" enum:"backup,restore,drill,update,live" doc:"live: a test copy is being put live. Both the copy and the website it was made of have it."`
 	StartedAt time.Time `json:"started_at"`
 	Actor     string    `json:"actor"`
 }
@@ -109,6 +109,10 @@ type siteState struct {
 	LastBackup  *BackupResult `json:"last_backup,omitempty"`
 	LastRestore *BackupResult `json:"last_restore,omitempty"`
 	LastUpdate  *BackupResult `json:"last_update,omitempty"`
+	// Live is a test copy on its way over this website, until the website
+	// is whole again, and LastLive the last one that ended (put_live.go).
+	Live     *liveState  `json:"live,omitempty"`
+	LastLive *LiveResult `json:"last_live,omitempty"`
 	// Nightly is the night (YYYY-MM-DD, server time) whose scheduled backup
 	// of this site has ended, whether it succeeded or not, and NightlyEnded
 	// when: the next night starts with the site that waited longest.
@@ -197,6 +201,8 @@ type Manager struct {
 	// only gets "not compared" results until this comes from its config.
 	home     HomeCheck
 	homeWait time.Duration
+	// liveWaits replaces the package's in a test.
+	liveWaits []time.Duration
 
 	mu      sync.Mutex
 	st      state
@@ -575,6 +581,9 @@ func (m *Manager) startRestore(a hostaccounts.Account, result BackupResult, acto
 			m.end(a.ID, func(st *state) {
 				s := m.site(st, a.ID)
 				s.LastRestore = &result
+				if result.Status == "succeeded" {
+					s.liveOpened(result.What)
+				}
 				if before != nil {
 					s.LastBackup = before
 				}

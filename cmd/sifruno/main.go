@@ -441,6 +441,9 @@ func run() error {
 		if siteBackups, err = sitebackups.Open(sitebackups.StatePath(dir), backupBroker, dbSvc); err != nil {
 			return err
 		}
+		// A test copy on its way over a website when the panel stopped: the
+		// website is put back from its backup.
+		siteBackups.ResumeLive()
 		// The panel's own state goes to the same storage each night. The
 		// broker reads it only from the installer's folder
 		// (hostaccounts.PanelStatePath).

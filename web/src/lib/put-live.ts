@@ -125,7 +125,7 @@ export function afterNotes(last: LiveResult, live: string): string[] {
   ];
 }
 
-export const wayBack = (live: string): string => `To go back, restore the backup made just before. What came to ${live} after that backup is then lost.`;
+export const wayBack = (live: string): string => `To go back, restore the backup made just before. What came to ${live} after that backup is then lost, and files that only the copy had stay.`;
 
 // The Backups page marks the backup it is opened for.
 export const shortBackup = (id: string): string => id.slice(0, 8);

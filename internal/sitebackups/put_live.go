@@ -230,7 +230,7 @@ func (m *Manager) putLive(ctx context.Context, live hostaccounts.Account, from L
 	m.mu.Unlock()
 	if backup.Status != "succeeded" {
 		why, detail := JobFailure("backup", backup.Step, backup.Detail)
-		unchanged("A test copy goes live only after a backup of the website, and that backup failed. "+why, "Put the cause right, then put the copy live again.", detail)
+		unchanged("A test copy goes live only after a backup of the website, and that backup failed. "+why, "Open Technical details for the reason. Put it right, then put the copy live again.", detail)
 		return
 	}
 	result.Snapshot = backup.Snapshot

@@ -64,9 +64,10 @@ export function usePutLive(site: WebsiteDetail, enabled: boolean, onEnded: () =>
 export type PutLiveState = ReturnType<typeof usePutLive>;
 
 // The button, for one copy. Its words are the same on both pages; who reads the
-// page aloud hears which copy.
+// page aloud hears which copy. Not while the live website is closed: the result
+// beside it says what opens it.
 export function PutLiveButton({ copy, state, onOpen }: { copy: Named; state: PutLiveState; onOpen: (copy: Named) => void }) {
-  return <Button variant="outline" size="sm" disabled={!state.data || Boolean(state.running)} focusableWhenDisabled onClick={() => onOpen(copy)} data-testid="put-live-open">
+  return <Button variant="outline" size="sm" disabled={!state.data || Boolean(state.running) || state.data.last?.website === "closed"} focusableWhenDisabled onClick={() => onOpen(copy)} data-testid="put-live-open">
     Put this copy live<span className="sr-only">: <bdi translate="no">{copy.domain}</bdi></span>
   </Button>;
 }

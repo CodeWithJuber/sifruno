@@ -146,6 +146,10 @@ _Avoid_: alias (that is a **Domain**), redirect
 Where mail goes that is sent to an address of the **Domain** that does not exist.
 _Avoid_: default address
 
+**Automatic reply**:
+The answer a **Mailbox** gives by itself to who writes to it, once in 30 days for each.
+_Avoid_: autoresponder, vacation message, out-of-office
+
 **Webmail**:
 Reading and writing a **Mailbox**'s mail in the browser, at the mail server's own name.
 _Avoid_: Roundcube (outside Technical details)

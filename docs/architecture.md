@@ -55,7 +55,7 @@ Read from its routes. Each takes typed values, never a command:
 - **Websites:** put one live with a PHP version and disk limit, domains and redirects, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
 - **Files:** the file manager, deploy from Git, both as the website's own user.
 - **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
-- **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
+- **DNS and email:** zones, records, signing; mailboxes, forwarders, room; a mailbox's automatic reply and where its spam goes.
 - **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
 - **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
 - **The server:** install a PHP version, start an update.

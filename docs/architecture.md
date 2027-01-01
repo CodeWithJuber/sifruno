@@ -58,7 +58,7 @@ Read from its routes. Each takes typed values, never a command:
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
 - **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
 - **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
-- **The server:** install a PHP version, start an update.
+- **The server:** install a PHP version, start an update, restart one service of a fixed list (web server, databases, email, DNS, cron), read the end of a service's log or the server's warnings and errors. Nothing stops a service, turns one on or off or changes its settings, and SSH, the panel and the broker itself have no restart.
 
 For an app, the broker downloads one release from `update.joomla.org` or `download.nextcloud.com`, as the website's own user, over HTTPS and without following redirects, and unpacks it only when its SHA-512 is the one in [`apps.go`](../internal/hostaccounts/apps.go). A request names an app from that list and never an address.
 

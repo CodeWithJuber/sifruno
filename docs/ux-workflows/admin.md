@@ -177,7 +177,7 @@ The Admin's sidebar today:
 
 ### J15. Server health, updates, security
 
-- **[E] Server:** a read-only service list, titled "Web server", "Databases", "PHP", "Panel", "Panel helper" (the broker), "SSH", "Cron jobs", "Firewall", "Clock" (`web/src/shell/server-model.ts:34-44`), from `GET /api/v1/services` (adminOnly, `customer_routes.go:200`). There is no restart action (no "Restart" string found). (ux-batch-q: its menu entry under the Server heading is "Health", N26, and its pages are headed "Server health", so the menu, the browser tab and the page agree.)
+- **[E] Server:** a read-only service list, titled "Web server", "Databases", "PHP", "Panel", "Panel helper" (the broker), "SSH", "Cron jobs", "Firewall", "Clock" (`web/src/shell/server-model.ts:34-44`), from `GET /api/v1/services` (adminOnly, `customer_routes.go:200`). There is no restart action (no "Restart" string found). (ux-batch-q: its menu entry under the Server heading is "Health", N26, and its pages are headed "Server health", so the menu, the browser tab and the page agree.) (Services slice, 2027-01: each service an admin may restart has "Restart…", or "Start…" when it is stopped, and "Log"; the question says what stops meanwhile. A Logs tab beside Storage and Network shows the end of one service's log or the warnings and errors of the whole server.)
 - **[E]** Storage (`/server/storage`) and Network (`/server/network`) pages exist (`router.tsx:107-108`).
 - **[E] Security:** "Sessions signed in to this panel." and API tokens (`pages.ts:72-73`). (ux-batch-q: API tokens is listed under Security in the menu, N27.)
 - **[E] Missing:** no OS or panel update screen, no firewall rules view and no brute-force list (no `dnf`, update or firewall UI strings found in `web/src`).

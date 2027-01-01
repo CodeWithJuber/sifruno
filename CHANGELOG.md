@@ -4,6 +4,17 @@
 
 ### Added
 
+- **Restart a service from the panel.** Server health has **Restart…** beside the
+  web server, databases, email, DNS and cron jobs, and says first what stops for
+  those seconds. A service that is stopped has **Start…**. While a backup, a copy or
+  another change needs the service, nothing is restarted unless you choose
+  **Restart anyway**, and a web server whose settings have an error is left
+  running. Needs human review: the root broker.
+- **The server's logs in the panel**, on the new **Logs** tab of Server health: the
+  last 300 lines of the web server, databases, email, DNS, cron, SSH, the panel or
+  the Panel helper, or the warnings and errors of every program on the server.
+  Find a word in them, or copy them. Only admins see them: a log can name mail
+  addresses and visitors' IP addresses.
 - **Each website has a panel of its own.** Its first page shows every tool under
   a heading: files and backups, domains and SSL, email, databases, software and
   scripts, statistics and logs. Each opens the very part of the page it names,

@@ -57,6 +57,10 @@ func inputSchema(arguments []Argument) object {
 
 func readArguments(arguments []Argument, given json.RawMessage) (Values, error) {
 	var sent raw
+	// Some clients send null for none.
+	if string(given) == "null" {
+		given = nil
+	}
 	if len(given) > 0 && (json.Unmarshal(given, &sent) != nil || sent == nil) {
 		return nil, &Refusal{"The arguments must be one object."}
 	}

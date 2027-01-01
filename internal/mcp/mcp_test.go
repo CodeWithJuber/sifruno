@@ -282,7 +282,7 @@ func TestToolErrors(t *testing.T) {
 	for _, c := range []struct{ name, arguments, says string }{
 		{"greet", ``, "who is missing"},
 		{"greet", `{}`, "who is missing"},
-		{"greet", `null`, "one object"},
+		{"greet", `null`, "who is missing"},
 		{"greet", `["Ana"]`, "one object"},
 		{"greet", `{"who":""}`, "1 to 10 characters"},
 		{"greet", `{"who":null}`, "1 to 10 characters"},
@@ -308,8 +308,10 @@ func TestToolErrors(t *testing.T) {
 	if w := call("greet", `{"who":"broken"}`); w.Code != 500 || read(t, w).Error.Code != internalError || strings.Contains(w.Body.String(), "secret") {
 		t.Errorf("a tool that broke: %d %s", w.Code, w.Body.String())
 	}
-	if w := call("now", ``); w.Code != 200 || read(t, w).Result["isError"] != false {
-		t.Errorf("no arguments for a tool without any: %s", w.Body)
+	for _, none := range []string{``, `null`, `{}`} {
+		if w := call("now", none); w.Code != 200 || read(t, w).Result["isError"] != false {
+			t.Errorf("no arguments (%q) for a tool without any: %s", none, w.Body)
+		}
 	}
 	w := httptest.NewRecorder()
 	Fail(w, http.StatusTooManyRequests, "Wait.")

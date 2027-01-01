@@ -148,7 +148,7 @@ try {
   check("the server says which versions it speaks", found.status === 200 && found.value.result.supportedVersions?.includes(now), found.text.slice(0, 200));
   check("each token gets the tools of its scope", await names(tokens.look) === "get_server_overview" && await names(tokens.websites) === "list_websites,get_website" && await names(tokens.admin) === "list_websites,get_website,list_website_backups,get_website_errors,get_server_health");
   const mine = (await tool(tokens.websites, "list_websites", { contains: domain })).answer;
-  check("the website is listed, with its versions", mine?.total === 1 && mine.websites[0].id === site.account_id && mine.websites[0].state === "active" && mine.websites[0].php_version === "8.3" && /^\d/.test(mine.websites[0].wordpress_version ?? ""), JSON.stringify(mine));
+  check("the website is listed, with its versions", mine?.total === 1 && mine.websites[0].id === site.account_id && mine.websites[0].state === "active" && mine.websites[0].php_version === "8.3" && /^\d/.test(mine.websites[0].wordpress_version_at_setup ?? ""), JSON.stringify(mine));
   const one = (await tool(tokens.websites, "get_website", { website: domain })).answer;
   check("its disk use is what the panel measures", one?.use?.disk_used_bytes > 1 << 20, JSON.stringify(one));
   const word = `made-up-${randomBytes(8).toString("hex")}`;

@@ -45,7 +45,7 @@ type mcpWebsite struct {
 	State            string    `json:"state" doc:"active; suspended; recovery_required: a change stopped halfway and an admin must repair it; partly_deleted: a delete did not finish."`
 	Kind             string    `json:"kind" doc:"wordpress, php, or the name of an app."`
 	PHPVersion       string    `json:"php_version,omitempty" doc:"Left out when the panel cannot tell."`
-	WordPressVersion string    `json:"wordpress_version,omitempty"`
+	WordPressAtSetup string    `json:"wordpress_version_at_setup,omitempty" doc:"The WordPress version it was set up with. Later updates do not show here, so this does not say what it runs now."`
 	HTTPS            bool      `json:"https" doc:"Whether it has a certificate."`
 	CertificateEnds  time.Time `json:"certificate_ends,omitzero" doc:"When its certificate runs out."`
 }
@@ -121,9 +121,10 @@ type mcpHealth struct {
 	Memory          *mcpSpace `json:"memory,omitempty"`
 	Disk            *mcpSpace `json:"disk,omitempty" doc:"All disks together."`
 	UpSeconds       *uint64   `json:"up_seconds,omitempty" doc:"How long the server has been running."`
-	ServicesKnown   bool      `json:"services_known" doc:"False when the services could not be read; the two below then say nothing."`
+	ServicesKnown   bool      `json:"services_known" doc:"False when the services, or which of them start with the server, could not be read; services_stopped then says nothing."`
 	ServicesRunning int       `json:"services_running"`
 	ServicesStopped []string  `json:"services_stopped" doc:"Services that start with the server and do not run now. Some are meant to end after they did their work."`
+	ServicesNote    string    `json:"services_note,omitempty" doc:"What services_stopped may leave out."`
 }
 
 type mcpAttention struct {
@@ -198,7 +199,7 @@ func mcpTools(p operator.Principal, limits *mcp.Limits, from mcpReader) []mcp.To
 		}
 		call := one.tool.Call
 		one.tool.Call = func(ctx context.Context, v mcp.Values) (any, error) {
-			return limits.Run(ctx, func() (any, error) { return call(ctx, v) })
+			return limits.Run(ctx, p.TokenID, func() (any, error) { return call(ctx, v) })
 		}
 		tools = append(tools, one.tool)
 	}
@@ -233,7 +234,7 @@ func (m mcpReader) listWebsites(ctx context.Context, v mcp.Values) (any, error) 
 }
 
 func mcpWebsiteOf(site Website) mcpWebsite {
-	out := mcpWebsite{ID: site.AccountID, Domain: site.Domain, State: site.State, Kind: site.Kind, PHPVersion: mcpWord(site.PHPVersion), WordPressVersion: mcpWord(site.WordPressVersion), HTTPS: site.HTTPS.On}
+	out := mcpWebsite{ID: site.AccountID, Domain: site.Domain, State: site.State, Kind: site.Kind, PHPVersion: mcpWord(site.PHPVersion), WordPressAtSetup: mcpWord(site.WordPressVersion), HTTPS: site.HTTPS.On}
 	if site.App != nil {
 		out.Kind = site.App.Name
 	}
@@ -345,16 +346,28 @@ func (m mcpReader) health(ctx context.Context, _ mcp.Values) (any, error) {
 	}
 	out := mcpHealth{MeasuredAt: report.SampledAt, CPUPercent: report.CPU.UsagePercent, Processors: report.CPU.LogicalCores, UpSeconds: report.Uptime.Seconds,
 		Memory: mcpSpaceOf(report.Memory.UsedBytes, report.Memory.TotalBytes), Disk: mcpSpaceOf(report.Storage.UsedBytes, report.Storage.TotalBytes),
-		ServicesKnown: services.Available, ServicesStopped: []string{}}
+		ServicesStopped: []string{}}
+	out.addServices(services)
+	return out, nil
+}
+
+// addServices counts the services. Which of them start with the server comes
+// from a second list, which can be missing while the first is there.
+func (h *mcpHealth) addServices(services serverinfo.Services) {
 	for _, s := range services.Items {
+		if s.StartType != "unknown" {
+			h.ServicesKnown = services.Available
+		}
 		switch {
 		case s.Status == "running":
-			out.ServicesRunning++
+			h.ServicesRunning++
 		case s.Status == "stopped" && s.StartType == "automatic":
-			out.ServicesStopped = append(out.ServicesStopped, s.Name)
+			h.ServicesStopped = append(h.ServicesStopped, s.Name)
 		}
 	}
-	return out, nil
+	if h.ServicesKnown && services.Truncated {
+		h.ServicesNote = "The server has more services than the panel reads, so a stopped one can be missing here."
+	}
 }
 
 func mcpSpaceOf(used, total *uint64) *mcpSpace {

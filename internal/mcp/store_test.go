@@ -100,9 +100,9 @@ func TestRunsFewTogether(t *testing.T) {
 	l := NewLimits()
 	release, started := make(chan struct{}), make(chan struct{})
 	done := make(chan error, together)
-	for range together {
+	for i := range together {
 		go func() {
-			_, err := l.Run(context.Background(), func() (any, error) { started <- struct{}{}; <-release; return nil, nil })
+			_, err := l.Run(context.Background(), string(rune('a'+i/tokenTogether)), func() (any, error) { started <- struct{}{}; <-release; return nil, nil })
 			done <- err
 		}()
 		<-started
@@ -110,7 +110,7 @@ func TestRunsFewTogether(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	var refusal *Refusal
-	if _, err := l.Run(ctx, func() (any, error) { t.Error("one too many ran"); return nil, nil }); !errors.As(err, &refusal) {
+	if _, err := l.Run(ctx, "z", func() (any, error) { t.Error("one too many ran"); return nil, nil }); !errors.As(err, &refusal) {
 		t.Fatalf("one too many: %v", err)
 	}
 	close(release)
@@ -119,7 +119,36 @@ func TestRunsFewTogether(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if v, err := l.Run(context.Background(), func() (any, error) { return 1, nil }); v != 1 || err != nil {
+	if v, err := l.Run(context.Background(), "z", func() (any, error) { return 1, nil }); v != 1 || err != nil {
 		t.Fatalf("after them: %v %v", v, err)
+	}
+}
+
+// One token's long questions leave places for the others.
+func TestOneTokenLeavesPlaces(t *testing.T) {
+	l := NewLimits()
+	release, started := make(chan struct{}), make(chan struct{})
+	done := make(chan error, tokenTogether)
+	for range tokenTogether {
+		go func() {
+			_, err := l.Run(context.Background(), "a", func() (any, error) { started <- struct{}{}; <-release; return nil, nil })
+			done <- err
+		}()
+		<-started
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	var refusal *Refusal
+	if _, err := l.Run(ctx, "a", func() (any, error) { t.Error("one too many of a token ran"); return nil, nil }); !errors.As(err, &refusal) {
+		t.Fatalf("one too many of a token: %v", err)
+	}
+	if v, err := l.Run(context.Background(), "b", func() (any, error) { return 1, nil }); v != 1 || err != nil {
+		t.Fatalf("another token: %v %v", v, err)
+	}
+	close(release)
+	for range tokenTogether {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	}
 }

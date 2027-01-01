@@ -31,6 +31,9 @@ const (
 	// mcpAnswerWait to leave.
 	mcpCallWait   = 45 * time.Second
 	mcpAnswerWait = 60 * time.Second
+	// mcpListWait bounds the storage's list of backups, so that how the last
+	// backup ended is still told when the storage is slow.
+	mcpListWait = 30 * time.Second
 )
 
 var mcpSettingFields = []wizardField{{name: "on", flag: true}, {name: "expected_revision", whole: true}}

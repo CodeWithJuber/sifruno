@@ -412,7 +412,11 @@ func registerSiteBackups(a huma.API, o Options) {
 		}
 		out := SiteBackups{Configured: status.Configured, Ready: status.Ready, Domain: site.Domain, Revision: account.Revision, NightlyAt: at, Timezone: zone, WaitsFirstNightly: o.Backups.WaitsFirstNightly(account, time.Now()), Suspended: account.State == "suspended", Site: jobs, Snapshots: []hostaccounts.Snapshot{}}
 		if status.Configured {
-			list, cancel := context.WithTimeout(ctx, backupListWait)
+			wait := backupListWait
+			if mcpAsked(ctx) {
+				wait = mcpListWait
+			}
+			list, cancel := context.WithTimeout(ctx, wait)
 			defer cancel()
 			items, err := o.Backups.Snapshots(list, account.ID)
 			if err != nil {

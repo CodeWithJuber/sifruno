@@ -81,6 +81,8 @@ var planTools = map[string]string{
 	"GET /api/v1/websites/sites/{account_id}/sftp-keys":       plans.ToolFiles,
 	"PUT /api/v1/websites/sites/{account_id}/sftp-keys":       plans.ToolFiles,
 
+	"POST /api/v1/websites/sites/{account_id}/wordpress-login": plans.ToolWordPress,
+
 	"GET /api/v1/websites/sites/{account_id}/git":             plans.ToolGit,
 	"POST /api/v1/websites/sites/{account_id}/git/connect":    plans.ToolGit,
 	"POST /api/v1/websites/sites/{account_id}/git/deploy":     plans.ToolGit,

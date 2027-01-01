@@ -86,10 +86,11 @@ const (
 	ToolDatabases = "databases" // phpMyAdmin included
 	ToolCron      = "cron"
 	ToolLogs      = "logs"
+	ToolWordPress = "wordpress" // opening WordPress admin without its password
 )
 
 // Tools are all of them, in the order the panel lists them.
-var Tools = []string{ToolFiles, ToolGit, ToolBackups, ToolDomains, ToolDNS, ToolEmail, ToolDatabases, ToolCron, ToolLogs}
+var Tools = []string{ToolFiles, ToolGit, ToolBackups, ToolDomains, ToolDNS, ToolEmail, ToolDatabases, ToolCron, ToolLogs, ToolWordPress}
 
 // Plan is one named plan. ID never changes.
 type Plan struct {

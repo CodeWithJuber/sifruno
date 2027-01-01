@@ -18,7 +18,8 @@ import (
 // without a decision, or an entry names a route that does not exist.
 //
 // A customer may list and open its websites, change their domains,
-// redirects and Always use HTTPS, databases (phpMyAdmin included), files,
+// redirects and Always use HTTPS, databases (phpMyAdmin included), open its
+// WordPress admin signed in (website_wordpress_login.go), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
 // and change their PHP settings, read their logs, usage and CPU and memory use,
 // check where their domains point, read
@@ -195,6 +196,7 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/sites/{account_id}/wordpress-updates":                adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/dns":                              ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/wordpress-updates":               adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/wordpress-login":                 ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/dns/enable":                      adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/records":                     ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/dns/import/old":                   ownWebsite,

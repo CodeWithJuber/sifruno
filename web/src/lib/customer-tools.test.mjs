@@ -140,7 +140,9 @@ test("a tool the website's plan leaves out is gone from its customer's Overview,
   const plan = (...off) => toolIds(list(wordpress(1), { toolsOff: off }));
   const all = plan();
   assert.ok(routeTool.size > 50);
-  const gone = { files: ["files", "sftp"], git: ["git"], backups: ["backups"], domains: ["redirects"], dns: ["dns"], email: ["mailboxes", "forwarders", "mail-records"], databases: ["databases", "database-users", "phpmyadmin"], cron: ["cron"], logs: ["logs", "error-log"] };
+  // WordPress's own sign-in page stays for a plan without the panel's sign-in to
+  // it, and its button is beside the website's name, not among the tools.
+  const gone = { wordpress: [], files: ["files", "sftp"], git: ["git"], backups: ["backups"], domains: ["redirects"], dns: ["dns"], email: ["mailboxes", "forwarders", "mail-records"], databases: ["databases", "database-users", "phpmyadmin"], cron: ["cron"], logs: ["logs", "error-log"] };
   assert.deepEqual(Object.keys(gone).sort(), [...new Set(routeTool.values())].filter(Boolean).sort(), "every tool of the server's table");
   for (const [off, tiles] of Object.entries(gone)) assert.deepEqual(all.filter((tool) => !plan(off).includes(tool)), tiles, off);
   // Everything off: what is left reads only what every plan has. The

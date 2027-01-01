@@ -374,7 +374,7 @@ func tokenArea(p string) bool {
 			return false
 		}
 	}
-	if tokenRefusedSiteBackup(p) || tokenRefusedOldSiteBackup(p) || tokenRefusedSiteFile(p) || tokenRefusedSiteGit(p) || tokenRefusedTerminal(p) || tokenRefusedSiteContainer(p) || tokenRefusedNote(p) || tokenRefusedSiteDatabase(p) || isAbandonCreatePath(p) || isFinishDeletePath(p) || isPlanPath(p) {
+	if tokenRefusedSiteBackup(p) || tokenRefusedOldSiteBackup(p) || tokenRefusedSiteFile(p) || tokenRefusedSiteGit(p) || tokenRefusedTerminal(p) || tokenRefusedSiteContainer(p) || tokenRefusedNote(p) || tokenRefusedSiteDatabase(p) || tokenRefusedWordPressLogin(p) || isAbandonCreatePath(p) || isFinishDeletePath(p) || isPlanPath(p) {
 		return false
 	}
 	for _, area := range tokenAreas {

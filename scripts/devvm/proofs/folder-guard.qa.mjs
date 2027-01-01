@@ -205,12 +205,12 @@ try {
     return (await admin.call("POST", `${files}/save`, { path, content, expected_version: now.status === 200 ? now.value.file.version : "" })).status === 200;
   };
   const php = (text, lines = "") => `<?php ${lines} echo ${JSON.stringify(text)};`;
+  // A page that asks to be kept in the page cache, as LiteSpeed Cache does for WordPress.
+  const keptPage = php(`${word} kept `, 'header("X-LiteSpeed-Cache-Control: public,max-age=3600");').replace(/;$/, ", microtime(true);");
   let written = true;
-  for (const path of ["public_html/members", "public_html/members/inner", "public_html/closed"]) written = await folder(site.account_id, path) && written;
+  for (const path of ["public_html/members", "public_html/members/inner", "public_html/closed", "public_html/names"]) written = await folder(site.account_id, path) && written;
   for (const [path, content] of [["index.php", php("the front page")], ["members/index.php", php(`${word} front`)], ["members/page.php", php(`${word} page`)], ["members/page.txt", `${word} text\n`], ["members/inner/deep.php", php(`${word} deep`)],
-    // A page that asks to be kept in the page cache, as LiteSpeed Cache does for WordPress.
-    ["members/kept.php", php(`${word} kept `, 'header("X-LiteSpeed-Cache-Control: public,max-age=3600");').replace(/;$/, ", microtime(true);")],
-    ["closed/page.txt", "closed page\n"], ["closed/.htaccess", "Require all denied\n"],
+    ["members/kept.php", keptPage], ["closed/kept.php", keptPage], ["closed/page.txt", "closed page\n"], ["names/kept.php", keptPage], ["names/page.txt", `${word} text\n`],
     // The website's own rewrite rules lead into the folder from outside it.
     [".htaccess", "RewriteEngine On\nRewriteRule ^door$ members/page.php [L]\nRewriteRule ^door-kept$ members/kept.php [L]\n"]]) written = await save(site.account_id, `public_html/${path}`, content) && written;
   check("the website has a folder members, with pages, pictures of them and a page that is kept in the page cache", written && await save(other.account_id, "public_html/index.php", php("the neighbour's page")));
@@ -226,8 +226,14 @@ try {
   check("a visitor sees the folder's files", plain.every((path) => showed.includes(path)), plain.filter((path) => !showed.includes(path)).join(", "));
   check("and by other spellings of the address too, so there is something to close", showed.length >= plain.length + 5, String(showed.length));
   check("with other capitals it is no folder here", before.filter((s) => /^\/M/.test(s.path)).every((s) => !s.shown));
-  for (const path of ["/members/kept.php", "/door-kept"]) { const kept = inGuest("kept", near, `http://${domain}${path}`); check(`${path} comes from the page cache`, kept.startsWith("cache=hit") && kept.includes(word), kept.slice(0, 200)); }
+  for (const path of ["/members/kept.php", "/door-kept", "/closed/kept.php", "/names/kept.php"]) { const kept = inGuest("kept", near, `http://${domain}${path}`); check(`${path} comes from the page cache`, kept.startsWith("cache=hit") && kept.includes(word), kept.slice(0, 200)); }
+  check("the website gets .htaccess files that close a folder, and a file name in another one", await save(site.account_id, "public_html/closed/.htaccess", "Require all denied\n") && await save(site.account_id, "public_html/names/.htaccess", '<Files "kept.php">\nRequire all denied\n</Files>\n'));
   check("the website's own .htaccess closes a folder", (await becomes(near, `http://${domain}/closed/page.txt`, is(403))).ok);
+  check("and the file name, while the other files there stay open", (await becomes(near, `http://${domain}/names/kept.php`, is(403))).ok && opens(ask(near, `http://${domain}/names/page.txt`)));
+  for (const path of ["/closed/kept.php", "/names/kept.php"]) {
+    const answers = [near, far].map((from) => ask(from, `http://${domain}${path}`));
+    check(`${path}, kept in the page cache before, is closed too`, answers.every((a) => a.status === 403 && !a.page.includes(word)), answers.map((a) => `${a.status} ${a.cache}`).join(", "));
+  }
 
   step("3. The Protection page: a folder asks for a password");
   inGuest("steady", "start", `http://${domain}/`, `http://${neighbour}/`);

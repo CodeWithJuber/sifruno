@@ -2209,6 +2209,20 @@ check "verify allows cutover only if the copy answers /private/sub/ 401, /lobby/
 check "a folder the copy answers against its address list is named in verify's plain problems" bash -c "[ '$lobby_ok' = yes ] || grep -qF '/lobby/' <<<\"\$1\"" _ "$(m "['verify'].get('problems')")"
 check "with the copy right, verify passes all five folder checks" bash -c "[ '$sub_ok $lobby_ok $office_ok' != 'yes yes yes' ] || [ '$(m "['verify']['probes_pass']") $(m "['verify']['probes_fail']")' = '5 0' ]"
 check "the key is removed after the move" in_ctr "! grep -q 'sifruno-migration-$SRC' /root/.ssh/authorized_keys"
+# The password folder came with the website and stays, whatever happens to
+# its .htaccess here. A file name that an .htaccess below it closes later is
+# closed to everyone, also to people who know the folder's password.
+staff_private="/home/$STAFF/public_html/private"
+runuser -u "$STAFF" -- bash -c "umask 022; echo Salaries > '$staff_private/sub/salaries.txt' && rm -f '$staff_private/.htaccess'"
+check "the password opens a new file in /private/sub/ (200)" test "$(new "$STAFF_DOMAIN" /private/sub/salaries.txt -u "staff:$HT_PW")" = 200
+runuser -u "$STAFF" -- bash -c "umask 022; printf '<Files \"salaries.txt\">\nRequire all denied\n</Files>\n' > '$staff_private/sub/.htaccess'"
+# The panel helper reads a changed .htaccess by itself (htaccess-reload).
+for _ in $(seq 1 90); do
+  [ "$(new "$STAFF_DOMAIN" /private/sub/salaries.txt -u "staff:$HT_PW")" = 403 ] && break
+  sleep 2
+done
+check "its .htaccess closes that name later, with the password too (403)" test "$(new "$STAFF_DOMAIN" /private/sub/salaries.txt -u "staff:$HT_PW")" = 403 -a "$(new "$STAFF_DOMAIN" /private/sub/salaries.txt)" = 403
+check "the rest of /private/ still asks for its password (401 and 200)" test "$(new "$STAFF_DOMAIN" /private/)" = 401 -a "$(new "$STAFF_DOMAIN" /private/sub/)" = 401 -a "$(new "$STAFF_DOMAIN" /private/sub/ -u "staff:$HT_PW")" = 200
 
 echo
 echo "## 5b. $ODD_DOMAIN: a directive the converter does not know is refused"

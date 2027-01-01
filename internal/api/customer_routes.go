@@ -416,8 +416,11 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/ai-help/websites/{account_id}/send":      adminOnly,
 	"GET /api/v1/ai-help/websites/{account_id}/automatic":  adminOnly,
 	"POST /api/v1/ai-help/websites/{account_id}/automatic": adminOnly,
-	"GET /api/v1/alerts/email":                             adminOnly,
-	"POST /api/v1/alerts/email":                            adminOnly,
+	// AI assistants (mcp.go): whether one may connect at /mcp.
+	"GET /api/v1/mcp":           adminOnly,
+	"POST /api/v1/mcp":          adminOnly,
+	"GET /api/v1/alerts/email":  adminOnly,
+	"POST /api/v1/alerts/email": adminOnly,
 	// Emails to customers about disk space (space_mail.go): the answer names
 	// customers' addresses.
 	"GET /api/v1/alerts/customers":  adminOnly,

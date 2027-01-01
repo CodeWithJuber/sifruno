@@ -202,6 +202,7 @@ var activityVariants = map[string][]string{
 	"email-setup-link":    {"not-sent", "unknown"},
 	"deploy-website-git":  {"stopped"},
 	"save-ai-help":        {"on", "off"},
+	"save-mcp":            {"on", "off"},
 	// Emails to customers about disk space.
 	"save-customer-emails": {"on", "off"},
 	"send-ai-help":         {"not-answered"},

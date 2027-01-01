@@ -113,6 +113,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "newest-website-container": "Asked for the newest image of a website's app",
   "remove-website-container": "Removed the app of a website; it shows its own files again",
   "set-website-cron": "Changed the cron jobs of a website",
+  "save-mcp": "Changed whether AI assistants may connect",
+  "save-mcp:on": "Let AI assistants connect to the panel",
+  "save-mcp:off": "Stopped AI assistants from connecting to the panel",
   // Terminals. What is typed is never in the record: that entry is only for
   // the check that every change has a sentence.
   "save-website-terminals": "Changed whether admins may open terminals",

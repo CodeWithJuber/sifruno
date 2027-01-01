@@ -29,6 +29,7 @@ import { SuspensionReason } from "@/websites/SuspensionReason";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { certificatesOffOn } from "@/lib/dns-help";
 import { trafficUse } from "@/lib/site-tools-api";
+import { copyLines } from "@/lib/test-copy";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
@@ -629,6 +630,7 @@ function SiteTable({ sites, sort, query, column, actionsOf, busyId, moves, sever
                 <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere text-primary underline-offset-4 hover:underline" translate="no" data-testid="website-name-link">{site.domain}</Link>
                 <TypeLine site={site} account={Boolean(column)} />
                 <OtherDomains site={site} />
+                {!gone && copyLines(site).map((line) => <span key={line} className="mt-1 block text-xs font-normal wrap-anywhere text-muted-foreground" data-testid="website-copy-line">{line}</span>)}
                 {column && site.note && <RowNote note={site.note} query={query} />}
               </th>
               {column && <TableCell data-label={t("Customer")} className={`${stackedCell} ${stackedLabel} whitespace-normal @max-[42rem]:order-1`} data-testid="website-customer"

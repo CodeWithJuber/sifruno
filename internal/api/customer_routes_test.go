@@ -79,8 +79,8 @@ func TestCustomerRouteTableCoversEveryRoute(t *testing.T) {
 			t.Errorf("customerRoutes names %q, which is not a registered route", pattern)
 		}
 		hasSite := strings.Contains(pattern, "{"+websiteID+"}")
-		if (access == ownWebsite) != hasSite && access != adminOnly {
-			t.Errorf("%q: a route naming a website must be ownWebsite or adminOnly, and only such a route may be ownWebsite", pattern)
+		if (access == ownWebsite || access == resellerOwn) != hasSite && access != adminOnly {
+			t.Errorf("%q: a route naming a website must be ownWebsite, resellerOwn or adminOnly, and only such a route may be one of the first two", pattern)
 		}
 		if strings.Contains(pattern, "...}") {
 			t.Errorf("%q: a {name...} wildcard cannot be read by patternValue", pattern)
@@ -102,7 +102,7 @@ const customerRoutesFile = "../../web/src/lib/customer-routes.json"
 // go test ./internal/api -run TestCustomerRoutesFileMatchesTable -update
 // and commit the file with the change.
 func TestCustomerRoutesFileMatchesTable(t *testing.T) {
-	names := map[customerAccess]string{adminOnly: "adminOnly", customerOpen: "customerOpen", ownWebsite: "ownWebsite", ownWebsites: "ownWebsites", resellerMakes: "resellerMakes"}
+	names := map[customerAccess]string{adminOnly: "adminOnly", customerOpen: "customerOpen", ownWebsite: "ownWebsite", ownWebsites: "ownWebsites", resellerMakes: "resellerMakes", resellerOwn: "resellerOwn"}
 	table := map[string]string{}
 	for pattern, access := range customerRoutes {
 		name, ok := names[access]
@@ -255,7 +255,7 @@ func TestEveryRouteHoldsACustomerToTheTable(t *testing.T) {
 			return websiteRequest(f.handler, method, path, body, cookie, csrf)
 		}
 		switch access {
-		case adminOnly, resellerMakes: // alice is no reseller
+		case adminOnly, resellerMakes, resellerOwn: // alice is no reseller
 			if w := send(site.AccountID); w.Code != 403 || problem(w) != "customer_not_allowed" {
 				t.Errorf("%s: a customer must be refused, got %d %s", pattern, w.Code, w.Body.String())
 			}

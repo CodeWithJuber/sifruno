@@ -791,6 +791,8 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			Mailbox   string   `json:"mailbox"`
 			Ports     []int    `json:"ports"`
 			Home      string   `json:"home"`
+			Need      uint64   `json:"need"`
+			Free      uint64   `json:"free"`
 		}
 		if json.Unmarshal(b, &failure) != nil {
 			return ErrUnavailable
@@ -936,6 +938,8 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 				return ErrUnavailable
 			}
 			return &WordPressLoginError{Reason: failure.Reason, Detail: installDetail([]byte(failure.Detail))}
+		case "wordpress_copy_failed":
+			return readWordPressCopyError(failure.Reason, failure.Detail, failure.Need, failure.Free)
 		case "containers_off":
 			return ErrContainersOff
 		case "container_failed":

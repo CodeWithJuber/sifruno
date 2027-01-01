@@ -512,6 +512,10 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			serveEmail(ctx, w, r, s)
 		case mailSettingsPattern.MatchString(r.URL.Path):
 			serveMailSettings(ctx, w, r, s)
+		case wordPressCopyRoutePattern.MatchString(r.URL.Path):
+			// A test copy of a WordPress (http_wordpress_copy.go), on the
+			// request's own context: it ends with its caller.
+			serveWordPressCopy(w, r, s)
 		case containerRoutePattern.MatchString(r.URL.Path):
 			serveContainer(ctx, w, r, s)
 		case mailMovePattern.MatchString(r.URL.Path):

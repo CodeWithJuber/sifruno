@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Runs inside the dev VM as root (proof.sh staging copies it in, and
+# wordpress-updates.guest.sh, which starts the broker and the panel).
+#   staging.guest.sh start DIR PORT       start the broker and the panel
+#   staging.guest.sh seed USER DOMAIN     a post with a picture, a second user, a
+#                                         plugin, a serialized setting with the
+#                                         address, a due timed job and 300 MB of
+#                                         uploads, as the website's own user
+#   staging.guest.sh state USER           what its WordPress says of itself
+#   staging.guest.sh digest USER          its files and the content of its database
+#   staging.guest.sh names USER DOMAIN SOURCE-USER
+#                                         how many lines of USER's database and
+#                                         files name DOMAIN or SOURCE-USER's home
+#   staging.guest.sh secrets USER OTHER   how many passwords and keys the two
+#                                         wp-config.php have in common
+#   staging.guest.sh mail USER            what wp_mail answers
+#   staging.guest.sh post USER TITLE      publish a post
+#   staging.guest.sh page DOMAIN [PATH]   what a visitor gets: status, then page
+#   staging.guest.sh watch-start DOMAIN   ask for its home page every second
+#   staging.guest.sh watch-stop           how often, and every answer but 200
+#   staging.guest.sh fill USER | empty USER  1200 MB in the website, and gone again
+#   staging.guest.sh restart-broker       the Panel helper starts again
+#   staging.guest.sh left DOMAIN USER     what is left of a copy on the server
+#   staging.guest.sh finish DOMAIN...     delete what the run left, stop both
+# No password or key is printed.
+set -uo pipefail
+
+BIN=/opt/sifruno-proof
+LSWS=/usr/local/lsws
+PHP="$LSWS/lsphp83/bin/php"
+WPCLI=/usr/local/lib/sifruno/wp-cli-3.0.1.phar
+SOCKET=/run/sifruno-broker/control.sock
+SEEN=/run/sifruno-proof-staging.seen
+WATCHER=/run/sifruno-proof-staging.pid
+
+valid_user() { [[ "$1" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] && id -u "$1" >/dev/null 2>&1; }
+need_user() { valid_user "$1" || { echo "no such website user" >&2; exit 2; }; }
+need_domain() { [[ "$1" =~ ^[a-z0-9.-]+\.test$ ]] || { echo "not a domain of a proof" >&2; exit 2; }; }
+# WP-CLI as the website's user, as the broker runs it.
+wp() {
+  local user="$1"
+  shift
+  (cd / && runuser -u "$user" -- "$PHP" -d memory_limit=256M "$WPCLI" --path="/home/$user/public_html" --no-color --context=cli "$@")
+}
+dump() { mysqldump --skip-comments --skip-dump-date --single-transaction --skip-extended-insert "$@"; }
+watch_stop() {
+  [ -s "$WATCHER" ] && kill "$(cat "$WATCHER")" 2>/dev/null
+  rm -f -- "$WATCHER"
+}
+
+case "${1:-}" in
+  start) exec "$BIN/wordpress-updates.guest.sh" start "$2" "$3" ;;
+  seed)
+    need_user "$2"
+    need_domain "$3"
+    user="$2" domain="$3" picture="/home/$2/proof-picture.png"
+    # The smallest PNG there is: one dot.
+    base64 -d <<< iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg== | runuser -u "$user" -- tee "$picture" >/dev/null || exit 1
+    image="$(wp "$user" media import "$picture" --title=Picture --porcelain)" || exit 1
+    runuser -u "$user" -- rm -f -- "$picture"
+    url="$(wp "$user" post get "$image" --field=guid)" || exit 1
+    wp "$user" post create --post_status=publish --post_title='A post with a picture' \
+      --post_content="<p>Proof text.</p><img src=\"$url\" alt=\"Proof picture\"><a href=\"http://$domain/hello-world/\">First post</a>" >&2 || exit 1
+    wp "$user" user create second second@proof.test --role=editor >/dev/null || exit 1
+    wp "$user" plugin install classic-editor --activate >&2 || exit 1
+    wp "$user" option update proof_setting "{\"url\":\"http://$domain/shop/\",\"home\":\"/home/$user/public_html\",\"n\":7}" --format=json >&2 || exit 1
+    wp "$user" cron event schedule proof_due_job now hourly >&2 || exit 1
+    runuser -u "$user" -- dd if=/dev/urandom of="/home/$user/public_html/wp-content/uploads/proof-large.bin" bs=1M count=300 status=none || exit 1
+    echo seeded
+    ;;
+  state)
+    need_user "$2"
+    user="$2" root="/home/$2/public_html"
+    echo "home=$(wp "$user" option get home 2>/dev/null)"
+    echo "siteurl=$(wp "$user" option get siteurl 2>/dev/null)"
+    echo "blog_public=$(wp "$user" option get blog_public 2>/dev/null)"
+    echo "setting=$(wp "$user" option get proof_setting --format=json 2>/dev/null)"
+    echo "cron_off=$(wp "$user" eval 'echo defined("DISABLE_WP_CRON") && DISABLE_WP_CRON ? "yes" : "no";' 2>/dev/null)"
+    echo "posts=$(wp "$user" post list --post_type=post --post_status=publish --field=post_title 2>/dev/null | LC_ALL=C sort | paste -sd '|')"
+    echo "users=$(wp "$user" user list --field=user_login 2>/dev/null | LC_ALL=C sort | paste -sd ' ')"
+    echo "plugins=$(wp "$user" plugin list --status=active --field=name 2>/dev/null | LC_ALL=C sort | paste -sd ' ')"
+    echo "pictures=$(find "$root/wp-content/uploads" -name '*.png' -type f 2>/dev/null | wc -l)"
+    echo "foreign=$(find "$root" \( ! -user "$user" -o ! -group "$user" \) 2>/dev/null | wc -l)"
+    ;;
+  digest)
+    need_user "$2"
+    # Caches and what a visit changes are left out: transients, the timed jobs.
+    (cd "/home/$2/public_html" && find . -path ./wp-content/cache -prune -o -path ./wp-content/litespeed -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum
+    dump "${2}_wp" | grep -Ev "'(_site)?_transient_|'cron'" | sha256sum
+    ;;
+  names)
+    need_user "$2"
+    need_domain "$3"
+    need_user "$4"
+    # An address as it is written, in JSON, and in a URL's query. Without what
+    # comes before it, test.DOMAIN would count as DOMAIN.
+    form="(//|\\\\+/\\\\+/|%2[Ff]%2[Ff])${3//./\\.}|/home/$4([^a-z0-9_-]|\$)"
+    saved="$(dump "${2}_wp")"
+    [ -n "$saved" ] || { echo "its database could not be read" >&2; exit 1; }
+    echo "database=$(grep -Ec -- "$form" <<< "$saved")"
+    echo "files=$(grep -rIlE --exclude-dir=cache -- "$form" "/home/$2/public_html" | wc -l)"
+    ;;
+  secrets)
+    need_user "$2"
+    need_user "$3"
+    values() {
+      for name in DB_PASSWORD AUTH_KEY SECURE_AUTH_KEY LOGGED_IN_KEY NONCE_KEY AUTH_SALT SECURE_AUTH_SALT LOGGED_IN_SALT NONCE_SALT; do
+        wp "$1" config get "$name" --type=constant 2>/dev/null
+      done
+    }
+    mine="$(values "$2")" theirs="$(values "$3")"
+    echo "of=$(wc -l <<< "$mine") $(wc -l <<< "$theirs")"
+    echo "shared=$(grep -cFxf <(printf '%s\n' "$mine") <<< "$theirs")"
+    ;;
+  mail)
+    need_user "$2"
+    wp "$2" eval 'var_export(wp_mail("nobody@proof.test", "Proof", "Proof"));' 2>/dev/null
+    ;;
+  post)
+    need_user "$2"
+    wp "$2" post create --post_status=publish --post_title="$3" --porcelain
+    ;;
+  page)
+    need_domain "$2"
+    # Every name leads to this server, so that a redirect is followed to
+    # whatever website it names.
+    curl -sL --max-redirs 3 --noproxy '*' --connect-to ::127.0.0.1:80 --max-time 120 -o /run/sifruno-proof-page -w '%{http_code}\n' "http://$2/${3:-}"
+    head -c 200000 /run/sifruno-proof-page
+    rm -f /run/sifruno-proof-page
+    ;;
+  watch-start)
+    need_domain "$2"
+    watch_stop
+    : > "$SEEN"
+    # Another address each time, so that PHP answers and not the page cache.
+    nohup bash -c "n=0; while :; do n=\$((n + 1)); curl -s --noproxy '*' -o /dev/null --max-time 30 -w '%{http_code}\n' -H 'Host: $2' \"http://127.0.0.1/?proof=\$n\" >> $SEEN; sleep 1; done" >/dev/null 2>&1 < /dev/null &
+    echo $! > "$WATCHER"
+    ;;
+  watch-stop)
+    watch_stop
+    echo "asked=$(wc -l < "$SEEN")"
+    echo "other=$(grep -cv '^200$' "$SEEN")"
+    rm -f -- "$SEEN"
+    ;;
+  fill)
+    need_user "$2"
+    runuser -u "$2" -- fallocate -l 1200M "/home/$2/public_html/wp-content/uploads/proof-fill"
+    ;;
+  empty)
+    need_user "$2"
+    runuser -u "$2" -- rm -f -- "/home/$2/public_html/wp-content/uploads/proof-fill"
+    ;;
+  restart-broker)
+    # As wordpress-updates.guest.sh starts it.
+    ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
+    before="$(systemctl show -p MainPID --value sifruno-broker-proof)"
+    systemctl stop sifruno-broker-proof
+    systemctl reset-failed sifruno-broker-proof 2>/dev/null
+    systemd-run --quiet --unit sifruno-broker-proof --collect \
+      "$BIN/hostbroker" --state /var/lib/sifruno-broker --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "${ols_user:-nobody}"
+    for _ in $(seq 1 60); do [ -S "$SOCKET" ] && systemctl is-active -q sifruno-broker-proof && break; sleep 1; done
+    after="$(systemctl show -p MainPID --value sifruno-broker-proof)"
+    if [ "${after:-0}" -gt 0 ] && [ "$after" != "$before" ]; then echo restarted; else echo "not restarted: $before, $after"; fi
+    ;;
+  left)
+    need_domain "$2"
+    [[ "$3" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || exit 2
+    echo "account=$(id -u "$3" >/dev/null 2>&1 && echo yes || echo no)"
+    echo "home=$([ -e "/home/$3" ] && echo yes || echo no)"
+    # A database server that does not answer is not read as none.
+    echo "databases=$(mysql -N -e "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '${3}_wp'" 2>/dev/null || echo '?')"
+    echo "users=$(mysql -N -e "SELECT COUNT(*) FROM mysql.user WHERE User = '${3}_wp' OR User LIKE 'sifruno\\_rst\\_%'" 2>/dev/null || echo '?')"
+    echo "vhosts=$(grep -rlF -- "$2" "$LSWS/conf" 2>/dev/null | wc -l)"
+    ;;
+  finish)
+    shift
+    watch_stop
+    rm -f -- "$SEEN"
+    # Deletes the accounts with these domains and stops both.
+    exec "$BIN/wordpress-login.guest.sh" finish "$@"
+    ;;
+  *)
+    echo "usage: staging.guest.sh start DIR PORT | seed USER DOMAIN | state USER | digest USER | names USER DOMAIN SOURCE-USER | secrets USER OTHER | mail USER | post USER TITLE | page DOMAIN [PATH] | watch-start DOMAIN | watch-stop | fill USER | empty USER | restart-broker | left DOMAIN USER | finish DOMAIN..." >&2
+    exit 2
+    ;;
+esac

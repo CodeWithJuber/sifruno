@@ -44,6 +44,7 @@ export interface ActivityEntry {
 export const sentences: Readonly<Record<string, string>> = {
   // Websites
   "create-wordpress-website": "Started creating a WordPress website",
+  "copy-website": "Started making a test copy of a website",
   "create-php-website": "Started creating a PHP website",
   "create-app-website": "Started creating a Joomla or Nextcloud website",
   "set-website-state": "Suspended or resumed a website",
@@ -381,7 +382,7 @@ export type Target =
   | { kind: "unlisted"; accountId: string }
   | { kind: "named"; label: string; value: string };
 
-const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service" };
+const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service", copy_domain: "Test copy" };
 
 export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
   const out: Target[] = [];
@@ -399,7 +400,7 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
     for (const [id, domain] of domains ?? []) if (domain === recorded) made = id;
     out.push(made ? { kind: "website", accountId: made, domain: recorded } : { kind: "domain", domain: recorded });
   }
-  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service"]) {
+  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service", "copy_domain"]) {
     const value = e.ids[key];
     if (!value) continue;
     const label = key === "service" && e.route.startsWith("/api/v1/hosting-services/") ? "Service" : key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);

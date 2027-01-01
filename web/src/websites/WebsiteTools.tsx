@@ -1,6 +1,7 @@
 import { useId, useMemo } from "react";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
+import { makesWebsites } from "@/lib/auth-api";
 import { siteTab } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import type { WebsiteDetail } from "@/lib/websites-api";
@@ -23,7 +24,7 @@ export function WebsiteTools({ site, sections, toolsOff }: { site: WebsiteDetail
   const { viewer } = useShell();
   const ids = useId();
   const groups = useMemo(() => websiteToolGroups({
-    site, admin: !viewer.restricted, can: viewer.can, accountNeeds, segment, toolsOff,
+    site, admin: !viewer.restricted, makes: makesWebsites(viewer.session), can: viewer.can, accountNeeds, segment, toolsOff,
     opensTab: (tab) => sections.some((t) => t.id === tab) && siteTab(tab).needs.every(viewer.can),
   }), [site, sections, toolsOff, viewer]);
   if (groups.length === 0) return null;

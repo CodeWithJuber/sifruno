@@ -28,7 +28,8 @@ const (
 	resellerGrant  = "/api/v1/session/customers/agency/reseller"
 )
 
-// heldBroker makes PHP websites that wait for release, when it is set.
+// heldBroker makes PHP websites and test copies that wait for release, when it
+// is set.
 type heldBroker struct {
 	*planBroker
 	mu      sync.Mutex
@@ -36,13 +37,17 @@ type heldBroker struct {
 }
 
 func (b *heldBroker) InstallPlaceholder(ctx context.Context, id string, in hostaccounts.PlaceholderInput, actor string) (hostaccounts.PlaceholderResult, error) {
+	b.wait()
+	return b.planBroker.InstallPlaceholder(ctx, id, in, actor)
+}
+
+func (b *heldBroker) wait() {
 	b.mu.Lock()
 	release := b.release
 	b.mu.Unlock()
 	if release != nil {
 		<-release
 	}
-	return b.planBroker.InstallPlaceholder(ctx, id, in, actor)
 }
 
 // hold makes the next websites wait until the function it answers is called.

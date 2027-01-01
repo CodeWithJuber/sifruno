@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"sifruno/internal/cpmove"
@@ -49,6 +50,9 @@ type exporter struct {
 	prepare func() error
 	uidOf   func(fs.FileInfo) (int, bool)
 	tools   func() error
+	// statement bounds each statement of a dump, a lock wait included; zero
+	// for none (exportDumpArgs).
+	statement time.Duration
 }
 
 func newExporter(stateDir string, e *resticEngine, tlsDir string) *exporter {
@@ -199,7 +203,7 @@ func (x *exporter) dump(ctx context.Context, r record, folder, stage *os.File, s
 	}
 	f := os.NewFile(uintptr(fd), dumpName(db))
 	capped := &cappedWriter{w: countingWriter{w: f, p: p}, max: limit}
-	out, code, err := x.e.run(ctx, backupCommand{path: mariadbDumpPath, args: exportDumpArgs(stagePath+"/"+cnf, db), env: siteEnv(r), dir: r.Account.Home, stdout: capped, uid: r.Account.UID, gid: r.Account.GID, limit: exportTimeout})
+	out, code, err := x.e.run(ctx, backupCommand{path: mariadbDumpPath, args: exportDumpArgs(stagePath+"/"+cnf, db, x.statement), env: siteEnv(r), dir: r.Account.Home, stdout: capped, uid: r.Account.UID, gid: r.Account.GID, limit: exportTimeout})
 	if closeErr := f.Close(); err == nil && closeErr != nil {
 		err = closeErr
 	}

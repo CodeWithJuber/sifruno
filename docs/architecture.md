@@ -52,7 +52,7 @@ The code: [`internal/api/api.go`](../internal/api/api.go) is the gate, [`custome
 Read from its routes. Each takes typed values, never a command:
 
 - **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
-- **Websites:** put one live with a PHP version and disk limit, domains and redirects, folders with a password, blocked addresses, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, one sign-in to WordPress, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
+- **Websites:** put one live with a PHP version and disk limit, domains and redirects, folders with a password, blocked addresses, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, a test copy of one into a new website, one sign-in to WordPress, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
 - **Files:** the file manager, deploy from Git, both as the website's own user.
 - **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room; a mailbox's automatic reply and where its spam goes.
@@ -136,6 +136,8 @@ SFTP keys lie in `/etc/sifruno/ssh/authorized_keys`, where the website's own use
 The New website wizard is a job of the panel's, outside the request that asked for it. It makes the hosting account, puts the site live, asks for a certificate, makes the database, and installs WordPress or adds a first page.
 
 A certificate that cannot be had does not stop it. The website is made on http, the step says why and what to do (most often: the domain does not point here yet), and the panel asks again by itself, at most every 6 hours. Any other failed step undoes the job: the panel removes the database, its user and the hosting account that this job made, and nothing else. What it could not remove, it names.
+
+A test copy of a WordPress website is the same job with another last step. Before it makes the account, the broker looks whether that WordPress can be copied and how much room it takes; at the end the broker fills the new website from it. Each step there runs as one of the two websites' users: the files go through a pipe from a `tar` that reads as the one to a `tar` that writes as the other, and the database is read and loaded with two temporary MariaDB users, each for one database. Until WordPress says that it is the copy, the new website answers 503. A copy that does not finish is taken away like any other failed job; what could not be removed is tried again until it is gone, also after the panel restarts. `copy-jobs.json` beside the jobs says which website each copy was made from.
 
 The jobs a website goes through after that have pictures of their own: [moving one here](diagrams/move-website.svg), [backing up and restoring](diagrams/backup-restore.svg) and [deploying from Git](diagrams/git-deploy.svg).
 

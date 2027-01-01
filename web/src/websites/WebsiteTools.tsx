@@ -18,13 +18,14 @@ const segment = (tab: SiteTabId) => siteTab(tab).segment;
 const accountNeeds = pageById("account").needs ?? [];
 
 // sections: the pages this login has for the website, as its menu lists them.
-export function WebsiteTools({ site, sections }: { site: WebsiteDetail; sections: readonly SiteTab[] }) {
+// toolsOff: what the website's plan leaves out for it.
+export function WebsiteTools({ site, sections, toolsOff }: { site: WebsiteDetail; sections: readonly SiteTab[]; toolsOff: readonly string[] }) {
   const { viewer } = useShell();
   const ids = useId();
   const groups = useMemo(() => websiteToolGroups({
-    site, admin: !viewer.restricted, can: viewer.can, accountNeeds, segment,
+    site, admin: !viewer.restricted, can: viewer.can, accountNeeds, segment, toolsOff,
     opensTab: (tab) => sections.some((t) => t.id === tab) && siteTab(tab).needs.every(viewer.can),
-  }), [site, sections, viewer]);
+  }), [site, sections, toolsOff, viewer]);
   if (groups.length === 0) return null;
   return <div className="@container min-w-0 divide-y divide-border rounded-lg border border-border bg-card" data-testid="website-tools">
     {groups.map((group) => <section key={group.id} className="flex flex-col gap-2 px-3 py-4 md:px-4" aria-labelledby={`${ids}-${group.id}`} data-testid="website-tool-group" data-group={group.id}>

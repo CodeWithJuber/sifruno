@@ -13,7 +13,7 @@ import { CustomerWebsitesDialog, JobNotice } from "@/customers/CustomerWebsites"
 import type { CustomerWebsitesJob, JobOutcome } from "@/customers/CustomerWebsites";
 import { menuLabel, stateRoute, websitesCount } from "@/lib/customer-websites";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { applyPlan, getPlans, planFailed, planSummary, readPlansRoute, setPlanRoute, setWebsitePlan } from "@/lib/plans-api";
+import { applyPlan, getPlans, planFailed, planWords, readPlansRoute, setPlanRoute, setWebsitePlan } from "@/lib/plans-api";
 import type { PlanList } from "@/lib/plans-api";
 import { canTick, jobsOf, noPlan, planLeftOut, planNow, planRunText, tickShown, tickedOf, tickedSites, tickedText, websitesFile, websitesFileName } from "@/lib/several-websites";
 import { replaceRow } from "@/lib/website-rows";
@@ -178,7 +178,7 @@ function PlanForm({ websites, siteOf, onRunning, onClose, onChanged, onFinished 
         <NativeSelectOption value={noPlan}>Custom (no plan)</NativeSelectOption>
       </NativeSelect>
       <FieldDescription id={`${ids}-effect`} data-testid="several-plan-effect">
-        {picked ? planSummary(picked.limits) : plan === noPlan ? "Custom leaves the limits as they are." : none ? <>There are no plans yet. <Link to="/customers/plans" className="text-primary underline underline-offset-4">Make one</Link></> : "The limits it gives show here."}
+        {picked ? planWords(picked) : plan === noPlan ? "Custom leaves the limits as they are." : none ? <>There are no plans yet. <Link to="/customers/plans" className="text-primary underline underline-offset-4">Make one</Link></> : "The limits it gives show here."}
       </FieldDescription>
     </Field>}
     <ul role="list" aria-label="Websites" className="flex max-h-[min(40dvh,22rem)] min-w-0 flex-col divide-y divide-border overflow-y-auto overscroll-contain rounded-lg border border-border px-3" data-testid="several-plan-list">

@@ -257,6 +257,28 @@ test("a customer finds its website's PHP settings, read only, on the website's S
   assert.ok(!palette.toolCommands([gone], customerAccess).some((c) => c.id === "tool-php-settings"));
 });
 
+test("a customer's search leaves out what the plan leaves out, or opens the first website that has it", () => {
+  const less = { ...bakery, plan: { name: "Starter", tools_off: ["git", "files", "backups"] } };
+  const access = { ...customerAccess, toolsOff: (site) => site.plan?.tools_off ?? [] };
+  const find = (sites, tool) => palette.toolCommands(sites, access).find((c) => c.id === `tool-${tool}`);
+  assert.equal(find([less], "git"), undefined);
+  assert.equal(find([less], "files"), undefined);
+  assert.ok(find([less], "databases"));
+  assert.equal(place(find([less, shop], "backups")), tab(shop, "backups"));
+  assert.equal(place(find([less, shop], "databases")), tab(bakery, "databases", "database-list").replace("#database-list", ""));
+  // An admin in its own view has no such access, so every website has every tool.
+  assert.ok(palette.adminToolCommands([less], "git").length > 0);
+  // The websites' own entries too.
+  const entries = (tools) => palette.paletteGroups({ pages: [], placeLabel: () => undefined, admin: false, signedIn: true, theme: "light", websites: [less], services: [], query: "bakery", tools }).flatMap((g) => g.items.map((c) => c.id));
+  assert.ok(!entries(access).some((c) => /-(files|backups)$/.test(c)));
+  assert.ok(entries({ ...access, toolsOff: undefined }).some((c) => c.endsWith("-files")));
+  // The Files page lists websites: gone when it would list none.
+  const pagesFor = (sites) => palette.paletteGroups({ pages: [{ id: "files", label: "Files", path: "/files" }, { id: "email", label: "Email", path: "/email" }], placeLabel: () => undefined, admin: false, signedIn: true, theme: "light", websites: sites, services: [], query: "", tools: access }).find((g) => g.value === "Pages").items.map((c) => c.id);
+  assert.deepEqual(pagesFor([less]), ["page-email"]);
+  assert.deepEqual(pagesFor([less, shop]), ["page-files", "page-email"]);
+  assert.deepEqual(pagesFor([]), ["page-files", "page-email"]);
+});
+
 // ---- Plans and packages ------------------------------------------------------------
 
 test("plans and packages: an admin finds Plans; a customer finds nothing and is told where its plan is", () => {

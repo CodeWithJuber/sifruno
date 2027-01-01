@@ -140,9 +140,10 @@ export const siteActionsFor = (can: (route: string) => boolean): boolean => can(
 // can change them). A partly deleted website has no PHP settings left to
 // read, so a customer's login has no Settings page on it, unless it is the
 // page being shown.
-// admin: an admin in its own view, who also has Terminal.
-export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId, readsPhpSettings = false, admin = false): SiteTab[] {
-  return tabsFor("advanced", state, current, siteActions || (readsPhpSettings && state !== "partly_deleted"), admin);
+// admin: an admin in its own view, who also has Terminal. toolsOff: what the
+// website's plan leaves out for this login (toolsOffFor in site-page.ts).
+export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId, readsPhpSettings = false, admin = false, toolsOff: readonly string[] = []): SiteTab[] {
+  return tabsFor("advanced", state, current, siteActions || (readsPhpSettings && state !== "partly_deleted"), admin, toolsOff);
 }
 
 // Pending says the alias lacks coverage, not that an order is in progress.

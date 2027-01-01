@@ -31,11 +31,13 @@ export interface WebsiteLimits {
   io_mib_per_second?: number;
   iops?: number;
 }
-// A customer's answer has the name alone.
 // The app of an "app" website; version is the one installed, and the app
 // updates itself since.
 export interface WebsiteApp { id: string; name: string; version: string }
-export interface WebsitePlan { id?: string; name: string; standing?: "same" | "earlier" | "own" }
+// A customer's answer has the name and what the plan leaves out. tools_off:
+// the tools the website's customers cannot use (planTools in plans-api.ts);
+// left out when they can use all.
+export interface WebsitePlan { id?: string; name: string; standing?: "same" | "earlier" | "own"; tools_off?: readonly string[] }
 // The admin's own note of a website; website-note.ts has its rules and words.
 export interface WebsiteNote {
   text: string;
@@ -341,7 +343,8 @@ function parseAliasSummaries(v: unknown): WebsiteAliasSummary[] | undefined {
 function parseWebsitePlan(v: unknown): WebsitePlan | undefined {
   if (!object(v) || !shortText(v.name, 64) || !v.name) return undefined;
   const standing = v.standing === "same" || v.standing === "earlier" || v.standing === "own" ? v.standing : undefined;
-  return { ...(text(v.id) && /^[0-9a-f]{32}$/.test(v.id) ? { id: v.id } : {}), name: v.name, ...(standing ? { standing } : {}) };
+  const off = Array.isArray(v.tools_off) ? v.tools_off.filter((tool): tool is string => shortText(tool, 32) && tool !== "") : [];
+  return { ...(text(v.id) && /^[0-9a-f]{32}$/.test(v.id) ? { id: v.id } : {}), name: v.name, ...(standing ? { standing } : {}), ...(off.length ? { tools_off: off } : {}) };
 }
 
 const positive = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;

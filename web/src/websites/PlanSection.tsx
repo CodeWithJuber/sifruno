@@ -7,7 +7,7 @@ import { SettingRow } from "@/components/setting-row";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { getPlans, planFailed, planSummary, setWebsitePlan, standingWords } from "@/lib/plans-api";
+import { getPlans, leftOutSentence, planFailed, planWords, setWebsitePlan, standingWords } from "@/lib/plans-api";
 import type { PlanList } from "@/lib/plans-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
@@ -56,7 +56,7 @@ export function PlanRow({ site, onChanged, onReload, announcer }: { site: Websit
   const none = plans.data?.plans.length === 0;
   return <SettingRow title="Plan" testId="site-plan" state={<>
     <span data-testid="site-plan-state">
-      {site.plan ? <><bdi>{site.plan.name}</bdi>{differs && site.plan.standing ? `. ${standingWords[site.plan.standing]}.` : ""}</> : site.plan_unknown ? "The website may be on a plan: the server could not read its plans." : "Custom: this website is on no plan."}
+      {site.plan ? <><bdi>{site.plan.name}</bdi>{differs && site.plan.standing ? `. ${standingWords[site.plan.standing]}.` : ""}{site.plan.tools_off && `${differs ? "" : "."} ${leftOutSentence(site.plan.tools_off, "Not included for its customers")}`}</> : site.plan_unknown ? "The website may be on a plan: the server could not read its plans." : "Custom: this website is on no plan."}
     </span>
     {none && <> There are no plans yet. <Link to="/customers/plans" className="text-primary underline-offset-4 hover:underline">Make one</Link></>}
   </>} below={<>
@@ -72,7 +72,7 @@ export function PlanRow({ site, onChanged, onReload, announcer }: { site: Websit
           {plans.data.plans.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>)}
         </NativeSelect>
         <FieldDescription id={`${ids}-effect`} data-testid="site-plan-effect">
-          {picked ? `${planSummary(picked.limits)} Changing the plan restarts the website’s PHP.` : "Custom leaves the limits as they are."}
+          {picked ? `${planWords(picked)} Changing the plan restarts the website’s PHP.` : "Custom leaves the limits as they are."}
         </FieldDescription>
       </Field>
       {failure && <ProblemAlert problem={failure} testId="site-plan-change-problem" retryLabel="Reload this website" onReload={() => { change.reset(); setChosen(undefined); setOpen(false); plans.retry(); onReload(); }} />}

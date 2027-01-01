@@ -85,6 +85,9 @@ test("the same tab opens when the chosen website has it, else Overview", () => {
   // A customer's login on Settings: the page shows it while it is the current tab.
   assert.equal(sw.switchTab("settings", "active", false), "settings");
   assert.equal(sw.switchTab("overview", "partly_deleted", false), "overview");
+  // A page the chosen website's plan leaves out.
+  assert.equal(sw.switchTab("databases", "active", false, ["databases"]), "overview");
+  assert.equal(sw.switchTab("databases", "active", false, ["email"]), "databases");
 });
 
 test("the switcher shows only when there is another website, or when the read failed", () => {

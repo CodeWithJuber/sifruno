@@ -94,7 +94,7 @@ export const pages: readonly Page[] = [
   { id: "site-settings", path: "/websites/sites/$accountId/settings", label: "Settings", title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
   { id: "customers", path: "/customers", label: "Customers", title: "Customers", subtitle: "", icon: Users, testId: "nav-customers", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
   // The host's named plans, under Customers (Plans.tsx): admins only.
-  { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "Limits for websites under one name, such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
+  { id: "plans", path: "/customers/plans", label: "Plans", title: "Plans", subtitle: "Limits for websites, and what their customers can use, under one name such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
   // Which website's email: its own page is in the website's panel (site-email).
   { id: "email", path: "/email", label: "Email", title: "Email", subtitle: "", icon: Mail, testId: "nav-email", parent: "websites", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder smtp inbox", needs: websitesRead },
   // Backup storage is the job "Backups"; its address stays under /server.

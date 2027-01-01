@@ -23,6 +23,13 @@ test("a customer's menu only opens pages, as before", () => {
   assert.equal(rows.rowGroups(rows.rowEntries(site("a"), customer, undefined)).length, 1);
 });
 
+test("a customer's menu leaves out what the website's plan leaves out; an admin's does not", () => {
+  const plan = { name: "Starter", tools_off: ["files", "cron"] };
+  assert.deepEqual(ids(rows.rowEntries(site("a", { plan }), customer, undefined)), ["open-site", "open-admin", "backups"]);
+  assert.ok(ids(rows.rowEntries(site("a", { plan }), admin, whose)).includes("files"));
+  assert.deepEqual(ids(rows.rowEntries(site("a", { plan: { name: "Starter" } }), customer, undefined)), ["open-site", "open-admin", "files", "backups"]);
+});
+
 test("the existing test ids stay on their entries", () => {
   const byId = Object.fromEntries(rows.rowEntries(site("a"), admin, whose).map((e) => [e.id, e]));
   assert.equal(byId["open-site"].testId, "open-site");

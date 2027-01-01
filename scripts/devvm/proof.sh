@@ -555,7 +555,8 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 The panel's logins from before are put back.
   plans         Named plans in a browser against the real panel, broker and
                 OpenLiteSpeed: a website made with one, moved and applied,
-                its systemd slice read after each. Needs PowerDNS (run dns first).
+                its systemd slice read after each, and tools left out for its
+                customer. Needs PowerDNS (run dns first).
   admins        Several admins, in two browsers at once: one adds another with
                 a setup link, both remove each other at the same moment and
                 exactly one stays, a sign-in is reset, a passkey confirms, an

@@ -9,12 +9,12 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RowItem, RowMenu } from "@/components/row-menu";
 import { useLeaveGuard } from "@/lib/leave-guard";
-import { applyPlan, deletePlan, differenceSentence, differing, getPlans, planDraft, planFailed, planFormStart, planRunRest, planSummary, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
+import { applyPlan, deletePlan, differenceSentence, differing, getPlans, leftOutSentence, planDraft, planFailed, planFormStart, planRunRest, planSummary, planTools, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
 import type { Plan, PlanDraft, PlanField, PlanList, PlanWebsite } from "@/lib/plans-api";
 import { useShell } from "@/shell/context";
 import { problemFrom, useChange, useRead } from "@/websites/state";
@@ -130,6 +130,7 @@ function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: P
         </RowMenu>
       </div>}
     </div>
+    {plan.tools_off.length > 0 && <p className="text-muted-foreground wrap-anywhere" data-testid="plan-left-out">{leftOutSentence(plan.tools_off)}</p>}
     {plan.other_accounts.length > 0 && <p className="text-muted-foreground wrap-anywhere">Also named by hosting accounts that are not websites here: {plan.other_accounts.join(", ")}.</p>}
     {different.length > 0 && !applying && <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="plan-difference">
       <span>{differenceSentence(plan)}</span>
@@ -239,6 +240,7 @@ function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList;
   // replaces nothing, so the revision as it is now does.
   const [start] = useState(() => planFormStart(list, plan));
   const [draft, setDraft] = useState<PlanDraft>(() => planDraft(start.name, start.limits));
+  const [toolsOff, setToolsOff] = useState<readonly string[]>(start.toolsOff);
   const [tried, setTried] = useState(false);
   const change = useChange<"save">();
   const inputs = useRef<Partial<Record<PlanField, HTMLInputElement | null>>>({});
@@ -259,7 +261,7 @@ function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList;
       return;
     }
     const limits = read.limits;
-    await change.run("save", planFailed.save, () => savePlan(plan?.id, read.name, limits, plan ? start.revision : list.revision, viewer.session?.csrf_token ?? ""), (next) => {
+    await change.run("save", planFailed.save, () => savePlan(plan?.id, read.name, limits, toolsOff, plan ? start.revision : list.revision, viewer.session?.csrf_token ?? ""), (next) => {
       const now = next.plans.find((p) => p.name === read.name);
       const different = now ? differenceSentence(now) : "";
       onSaved(next, { done: `Saved the plan ${read.name}.`, more: different ? `No website was changed: ${different}` : undefined });
@@ -283,11 +285,22 @@ function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList;
 
   return <form className="flex max-w-sm flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate aria-label={plan ? `Change the plan ${start.name}` : "New plan"} data-testid="plan-form">
     <h2 className="wrap-anywhere">{plan ? <>Change <bdi>{start.name}</bdi></> : "New plan"}</h2>
-    {plan && <p className="text-sm text-muted-foreground">Its websites keep their limits until you apply the plan to them.</p>}
+    {plan && <p className="text-sm text-muted-foreground">Its websites keep their limits until you apply the plan to them. What their customers can use changes as soon as you save.</p>}
     <FieldGroup className="gap-4">{fields.filter((f) => !f.more).map(input)}</FieldGroup>
     <Disclosure label="More limits" bodyClassName="ps-0 text-foreground">
       <FieldGroup className="gap-4">{fields.filter((f) => f.more).map(input)}</FieldGroup>
     </Disclosure>
+    <FieldSet className="gap-2" aria-describedby={`${ids}-tools-hint`} data-testid="plan-tools">
+      <FieldLegend variant="label">What its customers can use</FieldLegend>
+      <FieldDescription id={`${ids}-tools-hint`}>Untick what this plan leaves out. You keep every tool yourself, and what a customer has set up already keeps working.</FieldDescription>
+      <div className="flex flex-col">
+        {planTools.map((tool) => <label key={tool.id} className="flex min-h-9 items-start gap-3 py-2 text-sm pointer-coarse:min-h-11">
+          <Checkbox checked={!toolsOff.includes(tool.id)} disabled={busy} aria-describedby={tool.detail ? `${ids}-${tool.id}-tool` : undefined} data-testid="plan-tool" data-tool={tool.id}
+            onCheckedChange={(on) => setToolsOff((off) => on ? off.filter((id) => id !== tool.id) : [...off, tool.id])} />
+          <span className="flex min-w-0 flex-col">{tool.label}{tool.detail && <span id={`${ids}-${tool.id}-tool`} className="text-xs text-muted-foreground">{tool.detail}</span>}</span>
+        </label>)}
+      </div>
+    </FieldSet>
     {failure && <ProblemAlert problem={failure} testId="plan-save-problem" retryLabel={plan ? "Close the form and reload the plans" : "Reload the plans"} onReload={[0, 404, 409].includes(failure.status) ? () => { change.reset(); onReload(); } : undefined} />}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" disabled={busy} focusableWhenDisabled data-testid="save-plan">{busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}{busy ? "Saving…" : "Save plan"}</Button>

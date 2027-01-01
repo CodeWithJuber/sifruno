@@ -79,7 +79,7 @@ What a website's program prints is not trusted by the page either: it can draw o
 | Who | Reaches | Made by |
 | --- | --- | --- |
 | Admin, up to 16, all equal | Everything | The first one with the server's access key, the others by an admin |
-| Customer | Its own websites, 1 to 64 of them. Not: making, suspending or deleting them, plans, or turning DNS or email on | An admin, or the billing system on a client's first sign-in |
+| Customer | Its own websites, 1 to 64 of them. Not: making, suspending or deleting them, plans, or turning DNS or email on. The website's plan can leave out more: Files and SFTP, Git, Backups, more domains, DNS records, Email, Databases, Cron jobs, Logs | An admin, or the billing system on a client's first sign-in |
 | Reseller | As a customer, and it gives logins to customers of its own, for some of its websites, and makes websites when an admin lets it | An admin, from a customer |
 | Person | The websites of the customer it belongs to. It adds nobody | The customer or an admin, up to 10 for each customer |
 | API token "Websites only" | The calls a billing module makes: list, make, suspend, resume, resize and delete websites | An admin |
@@ -195,7 +195,7 @@ These parts are read line by line by a person before a merge, and their commits 
 
 - **the root broker:** `cmd/hostbroker` and `internal/hostaccounts`. Start at `http.go`, then follow one operation to its `store_….go` file and from there to the program it runs;
 - **sign-in:** `internal/operator`;
-- **permissions:** `internal/api/customer_routes.go`, and the token rules in `internal/api/sites.go`;
+- **permissions:** `internal/api/customer_routes.go` and `plan_tools.go` (what a website's plan leaves out), and the token rules in `internal/api/sites.go`;
 - **credentials:** the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`;
 - **the switch of a moved website:** `internal/migrateverify` and `internal/wizard/migrate.go`.
 

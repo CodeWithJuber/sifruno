@@ -495,6 +495,28 @@ test("disk: no limit is fine, it warns from 80%, and full is a problem with a wa
 const customerLines = (change, usageRead = ok, backupsRead = ok) => page.healthChecklist(site(change), usageRead, backupsRead, now, true);
 const adminWords = /Settings|Hosting accounts|installer|install\.sh|journalctl|whoever|restic|broker|account service|panel helper/i;
 
+test("a plan counts for a customer's view only", () => {
+  const site = { plan: { name: "Starter", tools_off: ["git"] } };
+  assert.deepEqual(page.toolsOffFor(site, true), ["git"]);
+  assert.deepEqual(page.toolsOffFor(site, false), []);
+  assert.deepEqual(page.toolsOffFor({ plan: { name: "Starter" } }, true), []);
+  assert.deepEqual(page.toolsOffFor(undefined, true), []);
+  assert.equal(page.tabLeftOut("overview", ["files", "git", "email"]), false);
+  assert.equal(page.tabLeftOut("files", ["files"]), false);
+  assert.equal(page.tabLeftOut("files", ["git", "files"]), true);
+});
+
+test("disk: a customer without Files is not sent there; its host can still raise the limit", () => {
+  const usage = { data: { disk_used_bytes: 8 * 1024 ** 3, disk_limit_bytes: 10 * 1024 ** 3 }, failed: false };
+  const line = (...rest) => page.healthChecklist(site(), usage, { failed: false }, now, ...rest).find((l) => l.id === "disk");
+  assert.equal(line(true, true).fix, "files");
+  const without = line(true, false);
+  assert.equal(without.fix, undefined);
+  assert.equal(without.host, "raise the disk limit");
+  assert.ok(!without.detail.includes("Files"), without.detail);
+  assert.ok(line(false, false).detail.includes("in Files"), "an admin always has Files");
+});
+
 test("the admin's checklist is the default: leaving the role out is the same as false", () => {
   for (const change of [{}, { state: "suspended" }, { state: "recovery_required" }, { site_folder_changed: true }, { php_version: "8.1" }]) {
     assert.deepEqual(page.healthChecklist(site(change), ok, ok, now), page.healthChecklist(site(change), ok, ok, now, false));

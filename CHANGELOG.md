@@ -35,6 +35,13 @@
   The list shows it under the name, its search finds it, and the CSV file has it.
   Every admin of the panel sees it; customers and resellers never do, not even
   with **View as customer**.
+- **A plan says what its customers can use.** Untick Files and SFTP, Deploy from
+  Git, Backups, more domains and redirects, DNS records, Email, Databases, Cron
+  jobs or Logs in the plan's form, and those pages are gone from the panel of its
+  websites' customers and refused by the server. It counts as soon as you save,
+  for every website on the plan. What is set up already keeps working, the
+  nightly backups go on, and an admin keeps every tool. Plans you have now leave
+  nothing out.
 
 ### Changed
 

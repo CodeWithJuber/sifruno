@@ -51,7 +51,7 @@ Admin (up to 16)
 
 - Who has a website is kept by the panel, on the login. The broker's record does not know customers.
 - Suspending a customer suspends its websites one by one, each with the reason; the sign-in stays on, so that the customer can read it. Turning the sign-in off is a control of its own.
-- A change to a plan reaches a website only when an Admin applies it.
+- A change to a plan's limits reaches a website only when an Admin applies it. What the plan lets customers use counts at once, for every website on it: it is the panel's own rule and changes nothing on the server.
 
 The audits proposed one owner for each website. That is not built: see "Still open".
 
@@ -105,6 +105,7 @@ Account       at the foot
 | See or find a domain's DNS records | Server > DNS: every website's zone, with a search; the row opens its records |
 | Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
+| Leave a tool out for some customers, such as Email or Cron jobs | Customers, Plans: the plan's form, **What its customers can use** |
 | Suspend, resume or change the plan of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
 | Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
 | Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |

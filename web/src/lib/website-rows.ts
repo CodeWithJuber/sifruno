@@ -13,6 +13,7 @@ export interface RowWebsite {
   url: string;
   admin_url: string;
   note?: unknown;
+  plan?: { tools_off?: readonly string[] };
 }
 
 // What the viewer may do, each from the route it needs (the shell's
@@ -84,13 +85,15 @@ export function rowStateChange(state: string): "suspend" | "resume" | undefined 
 export function rowEntries(site: RowWebsite, access: RowAccess, customers: RowCustomers): RowEntry[] {
   const params = { accountId: site.account_id };
   const gone = site.state === "partly_deleted";
+  // What its plan leaves out for its customers.
+  const off = access.restricted ? site.plan?.tools_off ?? [] : [];
   const entries: RowEntry[] = [
     ...(!gone ? [{ id: "open-site", label: "Open website", group: "Open" as const, href: site.url, testId: "open-site" }] : []),
     ...(!gone && site.kind !== "php" ? [{ id: "open-admin", label: site.kind === "app" ? "Open admin" : "WordPress admin", group: "Open" as const, href: site.admin_url, testId: "open-admin" }] : []),
     ...(!gone ? [
       { id: "files", label: "Files", group: "Open" as const, to: "/websites/sites/$accountId/files", params },
       { id: "backups", label: "Backups", group: "Open" as const, to: "/websites/sites/$accountId/backups", params },
-    ] : []),
+    ].filter((entry) => !off.includes(entry.id)) : []),
   ];
   if (access.restricted) return entries;
   const customer = customerEntry(site, access, customers);

@@ -95,7 +95,7 @@ test("the screens show it: New website's email field and a WordPress website's O
   assert.match(wizard, /const emailHint = \(view: "admin" \| "customer"\) => `WordPress sends password resets to this address\. \$\{websiteEmail\[view\]\.notSent\}`;/);
   assert.match(wizard, /<Hint name="admin_email"><span data-testid="admin-email-hint">\{emailHint\(maker \? "customer" : "admin"\)\}<\/span><\/Hint>/);
   const layout = read("../WebsiteLayout.tsx");
-  assert.match(layout, /\{site\.kind === "wordpress" && site\.state !== "partly_deleted" && <WordPressEmail accountId=\{site\.account_id\} restricted=\{viewer\.restricted\} \/>\}/);
+  assert.match(layout, /\{site\.kind === "wordpress" && site\.state !== "partly_deleted" && <WordPressEmail accountId=\{site\.account_id\} restricted=\{viewer\.restricted\} page=\{!toolsOff\.includes\("email"\)\} \/>\}/);
   // On the Overview the website is known, so its link stays in that website's panel.
   assert.match(layout, /<Link to="\/websites\/sites\/\$accountId\/email" params=\{\{ accountId \}\} hash=\{note\.link\.hash\}/);
   assert.match(layout, /const note = wordpressEmailNote\(emailViewFor\(restricted\)\);/);

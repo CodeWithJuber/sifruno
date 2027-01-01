@@ -195,6 +195,20 @@ test("every section is a tab, and a customer's login has a Settings page to read
   assert.deepEqual(ids(view.websiteSections("partly_deleted", true, "overview", true)), ["overview", "settings"]);
 });
 
+test("a plan takes its pages from the menu; Files stays while it has Git", () => {
+  const ids = (tabs) => tabs.map((tab) => tab.id);
+  const menu = (...off) => ids(view.websiteSections("active", false, undefined, true, false, off));
+  const whole = menu();
+  for (const tool of ["databases", "email", "backups", "cron", "logs"]) assert.deepEqual(menu(tool), whole.filter((id) => id !== tool), tool);
+  assert.deepEqual(menu("files"), whole);
+  assert.deepEqual(menu("git"), whole);
+  assert.deepEqual(menu("files", "git"), whole.filter((id) => id !== "files"));
+  // Domains and SSL keeps the certificate and where the domain points.
+  assert.deepEqual(menu("domains", "dns"), whole);
+  // The page being shown has no way around the plan.
+  assert.ok(!ids(view.websiteSections("active", false, "cron", true, false, ["cron"])).includes("cron"));
+});
+
 test("the last backup failed only when no backup was made after it, as the header's light says", () => {
   const failedJob = (finished) => ({ kind: "backup", status: "failed", started_at: finished, finished_at: finished, actor: "scheduler", message: "The backup storage could not be reached." });
   const late = failedJob("2026-11-24T02:31:00Z");

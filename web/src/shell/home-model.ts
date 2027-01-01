@@ -8,7 +8,7 @@ import { backUpStep, daysNote } from "../lib/backup-status";
 import { certificatesOffCause, certificatesOffContact, certificatesOffNone, certificatesOffOn, certificatesSetUp, customerServer, plain, renewalCause, renewalNotice, renewalRetry } from "../lib/dns-help";
 import type { InstallerStep } from "../lib/dns-help";
 import { formatWhen } from "../lib/site-backups-api";
-import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab } from "../lib/site-page";
+import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab, tabLeftOut, toolsOffFor } from "../lib/site-page";
 import { diskUse, monthLabel } from "../lib/site-tools-api";
 import type { ApiToken, TokenList } from "../lib/tokens-api";
 import { limitsSummary, websiteKindName } from "../lib/websites-api";
@@ -696,7 +696,10 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const open = (id: CustomerJob | "overview") => siteTab(id).needs.every(input.can);
   const jobs = customerJobs.filter(open);
   const overview = open("overview");
-  const link = (site: Website, job: CustomerJob) => jobs.includes(job) && site.state !== "partly_deleted" ? sitePage(site, siteTab(job).segment) : undefined;
+  // The pages a website's plan leaves out are no step for its customer. Files
+  // can be there for Git alone: then it has no files to open.
+  const has = (site: Website, job: CustomerJob) => { const off = toolsOffFor(site, true); return !tabLeftOut(job, off) && !(job === "files" && off.includes("files")); };
+  const link = (site: Website, job: CustomerJob) => jobs.includes(job) && has(site, job) && site.state !== "partly_deleted" ? sitePage(site, siteTab(job).segment) : undefined;
 
   // The websites by state, the ones with a problem first, then by name.
   const order = { danger: 0, warning: 1, neutral: 2, info: 2, success: 3 };
@@ -833,7 +836,7 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
       ...(running ? { https: httpsWord(site, now) } : {}),
       ...(overview ? { to: sitePage(site) } : {}),
       // A partly deleted website has no hosting account, so no files, databases, backups or domains.
-      links: site.state === "partly_deleted" ? [] : jobs.map((job) => ({ id: job, label: siteTab(job).label, to: sitePage(site, siteTab(job).segment) })),
+      links: site.state === "partly_deleted" ? [] : jobs.filter((job) => has(site, job)).map((job) => ({ id: job, label: siteTab(job).label, to: sitePage(site, siteTab(job).segment) })),
       ...(running && site.url ? { visit: site.url } : {}),
       ...(running && site.kind !== "php" && site.admin_url ? { admin: site.admin_url } : {}),
       ...(site.php_version ? { php: site.php_version } : {}),

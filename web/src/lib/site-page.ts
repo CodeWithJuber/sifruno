@@ -1,5 +1,5 @@
 import { dayLabel, httpsState } from "./websites-api";
-import type { WebsiteAccessNote, WebsiteDetail, WebsiteUsage } from "./websites-api";
+import type { WebsiteAccessNote, WebsiteDetail, WebsitePlan, WebsiteUsage } from "./websites-api";
 import { diskUse } from "./site-tools-api";
 import { actorLabel, formatWhen, recentBackupHours } from "./site-backups-api";
 import type { JobResult, SiteBackups } from "./site-backups-api";
@@ -27,6 +27,10 @@ export interface SiteTab {
   // of these must be open to customers there (customer-routes.test.mjs checks
   // it against the table).
   needs: readonly string[];
+  // The plan's tools the tab is made of (planTools in plans-api.ts): a plan
+  // that leaves all of them out takes the tab from the website's customers.
+  // A tab without them is on every plan.
+  tools?: readonly string[];
 }
 
 // Every tab shows the site's name and state, read by the website's layout.
@@ -34,16 +38,16 @@ const siteRead = "GET /api/v1/websites/sites/{account_id}";
 
 export const siteTabs: readonly SiteTab[] = [
   { id: "overview", label: "Overview", segment: "", needs: [siteRead, `${siteRead}/usage`, `${siteRead}/backups`] },
-  { id: "files", label: "Files", segment: "files", needs: [siteRead, `${siteRead}/files`] },
+  { id: "files", label: "Files", segment: "files", needs: [siteRead, `${siteRead}/files`], tools: ["files", "git"] },
   // The panel's certificate state, for the note beside Open phpMyAdmin.
-  { id: "databases", label: "Databases", segment: "databases", needs: [siteRead, `${siteRead}/databases`, "GET /api/v1/session/passkey-login"] },
+  { id: "databases", label: "Databases", segment: "databases", needs: [siteRead, `${siteRead}/databases`, "GET /api/v1/session/passkey-login"], tools: ["databases"] },
   { id: "domains", label: "Domains and SSL", segment: "domains", needs: [siteRead] },
   // The website's mailboxes, or, where the server hosts no email, where its
   // email lives.
-  { id: "email", label: "Email", segment: "email", needs: [siteRead, `${siteRead}/email`] },
-  { id: "backups", label: "Backups", segment: "backups", needs: [`${siteRead}/backups`] },
-  { id: "cron", label: "Cron jobs", segment: "cron", advancedOnly: true, needs: [siteRead, `${siteRead}/cron`] },
-  { id: "logs", label: "Logs", segment: "logs", advancedOnly: true, needs: [siteRead, `${siteRead}/logs/{kind}`] },
+  { id: "email", label: "Email", segment: "email", needs: [siteRead, `${siteRead}/email`], tools: ["email"] },
+  { id: "backups", label: "Backups", segment: "backups", needs: [`${siteRead}/backups`], tools: ["backups"] },
+  { id: "cron", label: "Cron jobs", segment: "cron", advancedOnly: true, needs: [siteRead, `${siteRead}/cron`], tools: ["cron"] },
+  { id: "logs", label: "Logs", segment: "logs", advancedOnly: true, needs: [siteRead, `${siteRead}/logs/{kind}`], tools: ["logs"] },
   { id: "terminal", label: "Terminal", segment: "terminal", advancedOnly: true, adminOnly: true, needs: [siteRead, "GET /api/v1/websites/terminals", `POST ${siteRead.slice(4)}/terminals`] },
   // In Simple view Settings also shows the cron jobs and logs.
   { id: "settings", label: "Settings", segment: "settings", needs: [siteRead, `${siteRead}/cron`, `${siteRead}/logs/{kind}`] },
@@ -53,6 +57,17 @@ export function siteTab(id: SiteTabId): SiteTab {
   const tab = siteTabs.find((t) => t.id === id);
   if (!tab) throw new Error(`Unknown website tab ${id}`);
   return tab;
+}
+
+// What the website's plan leaves out for this viewer. Only a customer's view
+// is held to it: an admin in its own view has every tool on every website.
+export const toolsOffFor = (site: { plan?: Pick<WebsitePlan, "tools_off"> } | undefined, restricted: boolean): readonly string[] =>
+  restricted ? site?.plan?.tools_off ?? [] : [];
+
+// Whether the plan takes the whole tab away.
+export function tabLeftOut(id: SiteTabId, toolsOff: readonly string[]): boolean {
+  const { tools } = siteTab(id);
+  return tools !== undefined && tools.every((tool) => toolsOff.includes(tool));
 }
 
 // The router path of a tab, with the account id left as a parameter.
@@ -75,11 +90,12 @@ export function tabFromPath(pathname: string): SiteTabId | undefined {
 // false for a viewer who may not change PHP, suspend or delete (a customer's
 // login): its Settings page then holds only Simple view's cron jobs and logs,
 // and is left out where it would be empty, unless it is the current page.
-// admin: whether the viewer has the adminOnly tabs.
-export function tabsFor(mode: ViewMode, state: string, current?: SiteTabId, siteActions = true, admin = false): SiteTab[] {
+// admin: whether the viewer has the adminOnly tabs. toolsOff: what the plan
+// leaves out for the viewer (toolsOffFor).
+export function tabsFor(mode: ViewMode, state: string, current?: SiteTabId, siteActions = true, admin = false, toolsOff: readonly string[] = []): SiteTab[] {
   const settings = siteActions || (mode === "simple" && state !== "partly_deleted") || current === "settings";
   if (state === "partly_deleted") return siteTabs.filter((t) => t.id === "overview" || (t.id === "settings" && settings));
-  return siteTabs.filter((t) => (!t.advancedOnly || mode === "advanced" || t.id === current) && (!t.adminOnly || admin) && (t.id !== "settings" || settings));
+  return siteTabs.filter((t) => (!t.advancedOnly || mode === "advanced" || t.id === current) && (!t.adminOnly || admin) && (t.id !== "settings" || settings) && !tabLeftOut(t.id, toolsOff));
 }
 
 // Settings holds cron jobs and logs in Simple view; in Advanced view they
@@ -380,10 +396,11 @@ function phpLine(site: WebsiteDetail, restricted: boolean): HealthLine {
 // The disk warns from usageWarningPercent (80%), the same line the gauge
 // turns at. Both readers can free space in Files; only an admin can
 // increase an existing limit in Settings.
-function diskLine(usage: Reading<WebsiteUsage>, restricted: boolean): HealthLine {
+function diskLine(usage: Reading<WebsiteUsage>, restricted: boolean, canFiles: boolean): HealthLine {
+  const files = !restricted || canFiles;
   const line = (state: HealthState, detail: string): HealthLine => ({
-    id: "disk", label: "Disk space", state, detail,
-    ...(state === "attention" || state === "problem" ? { fix: "files" as const, ...(restricted ? { host: "raise the disk limit" } : {}) } : {}),
+    id: "disk", label: "Disk space", state, detail: files || state === "ok" ? detail : detail.replace(" Delete files you do not need in Files.", ""),
+    ...(state === "attention" || state === "problem" ? { ...(files ? { fix: "files" as const } : {}), ...(restricted ? { host: "raise the disk limit" } : {}) } : {}),
   });
   if (!usage.data) return usage.failed ? line("unknown", "The disk use could not be read.") : line("checking", "Checking…");
   const disk = diskUse(usage.data);
@@ -445,7 +462,7 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
 // no line sends it to a screen or an action only an admin has.
 export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false, canFiles = true): HealthLine[] {
   if (site.state === "partly_deleted") return [servingLine(site, restricted, canFiles)];
-  return [servingLine(site, restricted, canFiles), httpsLine(site, now, restricted, canFiles), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state), diskLine(usage, restricted)];
+  return [servingLine(site, restricted, canFiles), httpsLine(site, now, restricted, canFiles), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state), diskLine(usage, restricted, canFiles)];
 }
 
 // ---- Recent activity ------------------------------------------------------------

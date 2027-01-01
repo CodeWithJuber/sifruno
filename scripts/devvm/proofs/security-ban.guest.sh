@@ -301,7 +301,11 @@ case "${1:-}" in
     check "SSH answers from 10.89.0.3 with the firewall on" reaches sifadm 22
     check "the panel's HTTPS port answers from 10.89.0.3" reaches sifadm 8443
     "$F2B" get sifruno-sshd ignoreip 2>/dev/null | sed 's/^/ignoreip: /'
-    check "the jails let every IPv6 address through (::/0 in ignoreip)" bash -c "$F2B get sifruno-sshd ignoreip | grep -q '::/0' && $F2B get sifruno-panel ignoreip | grep -q '::/0'"
+    # fail2ban writes the network ::/0 as "::" in its answer.
+    check "both jails ignore ::/0" bash -c "$F2B get sifruno-sshd ignoreip | grep -qE -- '- ::(/0)?\$' && $F2B get sifruno-panel ignoreip | grep -qE -- '- ::(/0)?\$'"
+    check "and for this fail2ban that is every IPv6 address, and no IPv4 one" /usr/bin/python3 -c 'from fail2ban.server.ipdns import IPAddr
+every = IPAddr("::/0")
+raise SystemExit(not (IPAddr("2001:db8::5").isInNet(every) and IPAddr("fe80::1").isInNet(every)) or IPAddr("192.0.2.9").isInNet(every))'
     check "the SSH jail reads only sshd's own journal rows" bash -c "$F2B get sifruno-sshd journalmatch | grep -q 'sshd.service _COMM=sshd' && ! $F2B get sifruno-sshd journalmatch | grep -q '+ _COMM='"
     "$F2B" get sifruno-sshd journalmatch 2>/dev/null | sed 's/^/journalmatch: /'
     panel setup

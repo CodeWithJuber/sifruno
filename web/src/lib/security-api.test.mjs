@@ -69,7 +69,7 @@ test("the words say what is on, what is covered and what the firewall lets in", 
   assert.equal(api.blockingWords({ ...r, blocking: { ...r.blocking, running: false } }).tone, "warn");
   assert.equal(api.blockingWords({ ...r, blocking: { ...r.blocking, on: false } }).title, "Off");
   assert.equal(api.rulesWords(r.blocking), "5 failed sign-ins within 10 minutes block the address for 1 hour. An address that comes back is blocked for longer each time, up to a week.");
-  assert.equal(api.coversWords(r.blocking), "SSH and SFTP and Panel sign-in. Email sign-ins are not covered yet.");
+  assert.equal(api.coversWords(r.blocking), "SSH and SFTP and Panel sign-in, from IPv4 addresses. Email sign-ins and IPv6 addresses are not covered yet.");
   assert.equal(api.openName("22/tcp", [22]), "SSH (port 22)");
   assert.equal(api.openName("2222/tcp", [2222]), "SSH (port 2222)");
   assert.equal(api.openName("8443/tcp", [22]), "The panel (port 8443)");

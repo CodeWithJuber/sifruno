@@ -68,7 +68,7 @@ export function rulesWords(b: BlockingState): string {
 
 export function coversWords(b: BlockingState): string {
   const names = b.services.map(serviceName);
-  return `${names.join(" and ")}. Email sign-ins are not covered yet.`;
+  return `${names.join(" and ")}, from IPv4 addresses. Email sign-ins and IPv6 addresses are not covered yet.`;
 }
 
 export const installWords: Record<InstallState, string> = {

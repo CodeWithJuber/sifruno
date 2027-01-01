@@ -71,7 +71,7 @@ try {
   const by = (id) => page.getByTestId(id);
   check("the firewall is on, with what it lets in", (await by("security-firewall").getAttribute("data-running")) === "true" && (await by("security-firewall-open").innerText()).includes("SSH"));
   check("sign-in blocking is on, with its rule and what it covers", (await by("security-blocking").getAttribute("data-on")) === "true" && /5 failed sign-ins within 10 minutes block the address for 1 hour/.test(await by("security-blocking").innerText()));
-  check("it says email sign-ins are not covered yet", (await by("security-blocking").innerText()).includes("Email sign-ins are not covered yet"));
+  check("it says email sign-ins and IPv6 addresses are not covered yet", (await by("security-blocking").innerText()).includes("Email sign-ins and IPv6 addresses are not covered yet"));
   check("it names this server's own addresses and the admin's, which are never blocked", (await by("security-server-addresses").innerText()).includes("10.89.0.1") && /You are signed in from 127\.0\.0\.1, which is never blocked/.test(await by("security-your-address").innerText()));
 
   step("2. The address blocked from SSH is listed");

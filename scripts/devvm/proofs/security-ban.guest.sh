@@ -300,6 +300,9 @@ case "${1:-}" in
     check "SSH answers from 10.89.0.3 with the firewall on" reaches sifadm 22
     check "the panel's HTTPS port answers from 10.89.0.3" reaches sifadm 8443
     "$F2B" get sifruno-sshd ignoreip 2>/dev/null | sed 's/^/ignoreip: /'
+    check "the jails let every IPv6 address through (::/0 in ignoreip)" bash -c "$F2B get sifruno-sshd ignoreip | grep -q '::/0' && $F2B get sifruno-panel ignoreip | grep -q '::/0'"
+    check "the SSH jail reads only sshd's own journal rows" bash -c "$F2B get sifruno-sshd journalmatch | grep -q 'sshd.service _COMM=sshd' && ! $F2B get sifruno-sshd journalmatch | grep -q '+ _COMM='"
+    "$F2B" get sifruno-sshd journalmatch 2>/dev/null | sed 's/^/journalmatch: /'
     panel setup
     ;;
   panel-install)

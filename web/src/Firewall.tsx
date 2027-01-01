@@ -245,7 +245,7 @@ export function FirewallPage() {
     {data && <NeverBlock model={model} report={data} />}
     {data && <>
       <Disclosure label="What this does not cover">
-        <p>Email sign-ins (IMAP and sending mail) are not blocked yet. IPv6 addresses are neither blocked nor kept on the list. Removing Sifruno leaves fail2ban and firewalld installed and running, without Sifruno's jails.</p>
+        <p>Email sign-ins (IMAP and sending mail) are not blocked yet. Sign-in blocking blocks IPv4 addresses only: an address that reaches the server over IPv6 is never blocked, however often it fails, so the never-block list takes IPv4 only. Removing Sifruno leaves fail2ban and firewalld installed and running, without Sifruno's jails.</p>
       </Disclosure>
       <TechnicalDetails><span dir="ltr" translate="no" className="block text-start whitespace-pre-wrap" data-testid="security-technical">{technicalDetails(data)}</span></TechnicalDetails>
     </>}

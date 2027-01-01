@@ -34,7 +34,10 @@
   take that on trust: at set-up, every night and with **Check now** it tries to
   delete a small file of its own there, and says **Locked**, **Not locked** or
   **Not known**. Old backups are then removed by the storage server, with the
-  lines the page gives for it, and the page shows how much is stored. SFTP
+  lines the page gives for it, and the page shows how much is stored. The
+  backups need a folder of their own there: not the backup user's home, and no
+  folder above one. The page gives the lines that make it, and the panel
+  refuses a folder that may be a home. SFTP
   storages stay as they are. Before you go back to 0.9.7 with such a storage,
   read [Backups this server cannot
   delete](docs/installation.md#backups-this-server-cannot-delete) and the part

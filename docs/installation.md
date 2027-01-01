@@ -869,41 +869,56 @@ With an ordinary SFTP storage, whoever gets root on this server can delete every
 **On the storage server**, as root. The page shows these lines with your user, folder and key filled in:
 
 1. Install rclone and restic from the system's packages: `dnf install epel-release && dnf install rclone restic`, or `apt install rclone restic`. rclone has to be at `/usr/bin/rclone`. Versions 1.60.1, 1.74.4 and 1.76.1 were tried; take 1.75 or newer where you can, because it fixes a path flaw in older versions ([CVE-2026-71309](https://github.com/rclone/rclone/security/advisories/GHSA-45pq-889g-fcgh); its advisory saw no way out of a folder on a local disk).
-2. Make the backup user with an ordinary shell, such as `/bin/bash`: with `nologin` the line below does not start. Make the folder:
+2. Make a user and a folder for this server's backups alone:
 
    ```bash
+   useradd --no-create-home --home-dir /home/sifbackup --user-group --shell /bin/bash sifbackup
+   install -d -m 750 -o root -g sifbackup /home/sifbackup /home/sifbackup/.ssh
    install -d -m 700 -o sifbackup /srv/backups/this-server
    ```
 
-3. Put one line in that user's `~/.ssh/authorized_keys`, and take away any other line with this key:
+   The user needs an ordinary shell: with `nologin` the line below does not start. Its home belongs to root and lies outside the folder (see **The folder holds only the backups** below).
+
+3. As root, put one line in `/home/sifbackup/.ssh/authorized_keys`, and take away any other line with this key. Leave the file root's, and readable by the user (`chmod 644`):
 
    ```
    restrict,command="/usr/bin/rclone serve restic --stdio --append-only /srv/backups/this-server" ssh-ed25519 THE-KEY-THE-PAGE-SHOWS
    ```
 
-Then choose **Save and check**. A folder that already holds this server's backups can be used: they stay, and are then protected too.
+   On AlmaLinux and other systems with SELinux, then run `restorecon -R /home/sifbackup`.
 
-**How the panel knows.** It does not take the line's word for it. It asks the storage with the same key for SFTP and for a command of its own, writes a small file of its own there and tries to delete and to change it, and tries to delete backup files with made-up names. It never does this to a real backup. This runs at set-up, every night before the backups, and with **Check now**:
+Then choose **Save and check**.
+
+**The folder holds only the backups.** rclone stops this server from deleting and from changing a file. It does not stop it from adding one, under any name, anywhere in the folder. So nothing may be in the folder that the storage server runs or trusts. Above all, it must not be the backup user's home, nor a folder above that home: a home has files that are read at the next sign-in, and whoever can add those can take over the account, with every backup in it.
+
+- The lines above make that so: the folder is the user's only place to write, and its home is root's and elsewhere. `getent passwd sifbackup` shows a user's home.
+- The page and the Panel helper refuse folders that are, or may hold, a home or the system's own files, such as `/home/NAME`, `/var/lib/NAME`, anything under `/etc`, a folder straight under `/`, a folder named like the user, hidden folders and a website's folder. They refuse root as the backup user.
+- They go by the name, and the check also looks for sign-in files. Neither can know every home, so see to it yourself when you use a user or a folder of your own.
+- **A folder that already holds this server's backups** can be used only when all this is true of it. Then they stay, and are protected too. Otherwise move it first: make the user and the folder with the lines above, move what is in the old folder (`config`, `data`, `index`, `keys`, `locks`, `snapshots`) into the new one, and run `chown -R sifbackup /srv/backups/this-server`.
+- **Each server gets a user and a folder of its own**, and no folder lies inside another's. Otherwise one server could add files among the other's backups.
+
+**How the panel knows.** It does not take the line's word for it. It asks the storage with the same key for SFTP and for a command of its own, looks whether the backup user's sign-in files can be seen in the folder (by fixed names, without reading them), writes a small file of its own there and tries to delete and to change it, and tries to delete backup files with made-up names. It never does this to a real backup. This runs at set-up, every night before the backups, and with **Check now**. A nightly check without an answer is tried again after half an hour, three times in all:
 
 | The page says | What it means |
 | --- | --- |
-| **Locked** | Every one of these was refused |
-| **Not locked** | At least one was not. New storage is then not saved. For storage in use the backups go on, and the **Security** page counts it |
-| **Not known** | The storage did not answer, answered something else, or the last good answer is over three days old. This is never shown as Locked |
+| **Locked** | Every one of these was refused, and no sign-in file was seen |
+| **Not locked** | At least one was not refused, or the folder is no folder for backups alone. New storage is then not saved. For storage in use the backups go on, and the **Security** page counts it until a check says Locked |
+| **Not known** | The storage did not answer, answered something else, or the last good answer is over three days old. This is never shown as Locked. If the answer before was Not locked, the page says so too |
 
-It says this about this server's key. It says nothing about another key or password for the storage server, so do not keep one on this server. Someone with root here can still read the backups, add useless ones and fill the disk there, and can make this page show anything: look at the storage server itself after a break-in. Give the storage's folder a disk or a quota of its own.
+It says this about this server's key. It cannot see a home with no sign-in files in it yet, or one further down in the folder. It says nothing about another key or password for the storage server, so do not keep one on this server. Someone with root here can still read the backups, add useless ones and fill the disk there, and can make this page show anything: look at the storage server itself after a break-in. Give the storage's folder a disk or a quota of its own.
 
 **Old backups are removed there, not here.** This server cannot, so the weekly clean-up does not run and the storage grows until one runs on the storage server. **Clean up on the storage server** on the page has the lines. As root there, make a file for the backup password and write the password into it:
 
 ```bash
-install -m 600 -o sifbackup /dev/null /srv/backups/this-server.password
+install -d -m 755 /etc/sifruno-backup-storage
+install -m 640 -o root -g sifbackup /dev/null /etc/sifruno-backup-storage/sifbackup-srv-backups-this-server.password
 ```
 
-Save this as `/etc/cron.d/sifruno-srv-backups-this-server`:
+It stands under `/etc`, where no folder for backups may be, so no server that adds backups there can read it. Save this as `/etc/cron.d/sifruno-sifbackup-srv-backups-this-server`:
 
 ```
 RESTIC_REPOSITORY=/srv/backups/this-server
-RESTIC_PASSWORD_FILE=/srv/backups/this-server.password
+RESTIC_PASSWORD_FILE=/etc/sifruno-backup-storage/sifbackup-srv-backups-this-server.password
 10 12 * * 0 sifbackup /usr/bin/restic --no-cache unlock && /usr/bin/restic --no-cache forget --host sifruno --keep-within 60d --prune
 ```
 
@@ -912,7 +927,7 @@ RESTIC_PASSWORD_FILE=/srv/backups/this-server.password
 - The storage server can then read the backups, because it has their password. If you do not want that, run the same two commands now and then from your own computer with a key of its own.
 - The page shows how much is stored, and warns when backups are more than a week past the 60 days.
 
-**If the storage server runs Sifruno too**, its SSH settings allow every user but root and wheel SFTP only, whatever the key's line says. There, put the line in `/etc/sifruno/ssh/authorized_keys/sifbackup` (owner `root:sifbackup`, mode 0640) and let this one user's line decide, as `/etc/ssh/sshd_config.d/41-sifruno-backup-storage.conf`:
+**If the storage server runs Sifruno too**, its SSH settings allow every user but root and wheel SFTP only, whatever the key's line says. There, make the user and the folder as above, but put the line in `/etc/sifruno/ssh/authorized_keys/sifbackup` (owner `root:sifbackup`, mode 0640) and let this one user's line decide, as `/etc/ssh/sshd_config.d/41-sifruno-backup-storage.conf`:
 
 ```
 Match User sifbackup

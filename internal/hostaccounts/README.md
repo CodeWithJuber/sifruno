@@ -2575,16 +2575,29 @@ protocol over the ssh connection. The broker never asks rclone for
 `--append-only` itself: the limit must come from the other side, and the
 check must be able to see that it is missing.
 
+rclone lets the key add a file under any name in the folder, so the folder
+may be no home, hold none, and be none that the system or a web server reads.
+`addOnlyFolder` refuses such a folder by its name, and root as its user, before
+anything is asked (`not_locked`, with `folder:` or `root:`); a stored target
+that has one is `not_locked` whatever the last check said. The panel's form
+decides the same (`checkAddOnlyFolder`), from one table of names,
+`testdata/add-only-folders.json`.
+
 The check, at set-up and on `POST /v1/backup/lock-check`, asks with the same
 key for SFTP and for a command of its own, and both must be answered by
-rclone. Then, over the same protocol restic speaks, it writes a file of its
+rclone. Then, over the same protocol restic speaks, it looks with `HEAD` for the
+user's sign-in files at the top of the folder and where a parent of homes has
+them (`home`; nothing was written by then), writes a file of its
 own (`sifruno-lock-check/file`), and tries to delete it, to write over it,
 and to delete made-up names under `snapshots`, `data`, `index` and `keys`.
 It never names a real file of the repository. All refused is `locked`; one
 that was not is `not_locked`; a failure, a timeout or any other answer is
 `unknown`, and so is an answer older than 72 hours. A target that is
 `not_locked` is refused at set-up; one that is `unknown` after its
-repository opened is saved. The check does not wait for a running backup.
+repository opened is saved. `not_locked_at` is the last time it was
+`not_locked`, kept until a check finds it `locked`. A new target is saved as
+soon as it has opened, since its host keys are in place then; how much it
+holds is read after. The check does not wait for a running backup.
 It also runs `restic unlock` (append-only storage lets locks go) and reads
 the number, age and size of the backups, which nothing on this server makes
 smaller. A backup that meets a dead lock (restic's exit status 11) unlocks

@@ -28,6 +28,7 @@ import (
 	"sifruno/internal/alerts"
 	"sifruno/internal/api"
 	"sifruno/internal/backuphost"
+	"sifruno/internal/brand"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
 	"sifruno/internal/customernotice"
@@ -170,6 +171,12 @@ func run() error {
 	// The host's name and support contact, set on Settings and shown to
 	// customers.
 	hostContact, err := hostcontact.Open(filepath.Join(dir, "host-contact"))
+	if err != nil {
+		return err
+	}
+	// The brand customers see: the server's, set on Settings, and each
+	// reseller's own.
+	brands, err := brand.Open(filepath.Join(dir, "brand"))
 	if err != nil {
 		return err
 	}
@@ -709,7 +716,13 @@ func run() error {
 				if err != nil {
 					return hostcontact.Contact{} // the message goes without it
 				}
-				return saved.Contact
+				// Only the server's own customers get these, so the brand
+				// they see is the server's.
+				over, err := brands.Read(brand.Owner{})
+				if err != nil {
+					return hostcontact.Contact{}
+				}
+				return over.Over(saved.Contact)
 			}, Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
 		if err != nil {
 			return err
@@ -774,7 +787,7 @@ func run() error {
 			return err
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, OwnCertificates: ownCertificates, MalwareWeekly: malwareWeekly, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, CustomerNotice: customerNotice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, Terminals: terminals, Certificates: siteCertificates, OwnCertificates: ownCertificates, MalwareWeekly: malwareWeekly, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Brands: brands, CustomerNotice: customerNotice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.

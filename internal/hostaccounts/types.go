@@ -162,6 +162,10 @@ type BrokerOptions struct {
 	SocketPath    string
 	HomesDir      string
 	ControllerUID uint32
+	// ProtectSignins turns sign-in blocking on at a start where nobody has
+	// chosen yet (security.go): the installer's --protect-signins. An admin's
+	// choice on the Security page wins over it from then on.
+	ProtectSignins bool
 }
 
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{2,31}$`)

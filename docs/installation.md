@@ -202,9 +202,9 @@ The installer ends by printing the first-run steps and the rollback steps for th
 | DNS | Only with `--dns`: PowerDNS with its LMDB backend, its zones in `/var/lib/pdns`, its API key in `/etc/sifruno/pdns-api.key` ([DNS hosting](#dns-hosting)); with `--dns-second` also the transfer key, `/etc/sifruno/dns-transfer.key`. |
 | Email | Only with `--email`: the mail server Stalwart, its user, folders and two units ([Email hosting](#email-hosting)). |
 | Webmail | Only with `--email`: Roundcube 1.7.7 (pinned checksum), its user, folders, web server settings and a daily timer ([Webmail](#webmail)). |
-| firewalld | Only when it runs: opens `http` and `https`, `8443/tcp` with `--panel-host`, `dns` with `--dns`, and the mail ports with `--email`, in its default zone ([The firewall](#the-firewall)). |
+| firewalld | Only when it runs: opens `http` and `https`, `8443/tcp` with `--panel-host`, `dns` with `--dns`, and the mail ports with `--email`, in its default zone ([The firewall](#the-firewall)). With `--protect-signins`: installs and starts it, and fail2ban ([Sign-in blocking](#sign-in-blocking)). |
 
-It never changes the SELinux mode, and it never installs, enables or starts a firewall. Backups are named `<file>.bak-YYYYMMDD-HHMM`. If sshd rejects the new policy, or the system cannot look up root after the nsswitch change, the installer puts the previous file back by itself and stops.
+It never changes the SELinux mode, and it installs, enables or starts a firewall only with `--protect-signins`. Backups are named `<file>.bak-YYYYMMDD-HHMM`. If sshd rejects the new policy, or the system cannot look up root after the nsswitch change, the installer puts the previous file back by itself and stops.
 
 ### The firewall
 
@@ -221,6 +221,23 @@ A fresh AlmaLinux 9 server often runs firewalld, which admits only SSH, Cockpit 
 It saves them with `firewall-cmd --permanent` and then runs `firewall-cmd --reload`, so they stay open after a reboot. A run that finds them open already says "nothing changed" and does not reload: a reload drops rules that were added without `--permanent`. phpMyAdmin's port 8444 stays closed; the installer prints the command that opens it.
 
 When firewalld does not run, the installer says so and changes nothing. With `--no-firewall` it leaves firewalld as it is. Either way, and with any firewall in front of the server, open the ports yourself.
+
+An admin can also turn firewalld on later in the panel, under **Security**, **Firewall**. The page says what the firewall lets in now and, before it turns it on, what it will let in: the ports above that this server uses, and always the ports SSH listens on. The Panel helper opens those first, in every firewalld zone in use (the default zone, and each zone a network interface or a source address is in), starts firewalld, and checks that every zone in use lets SSH in; when one does not, it stops firewalld again and says so. If firewalld will not stop, the page says so plainly: keep your SSH session open and run `systemctl disable --now firewalld.service`. It refuses to turn the firewall on when it cannot read which ports SSH uses: those `/etc/ssh/sshd_config` and the files it includes name, and those the running sshd listens on. Any other program that listens on a port stops answering from outside. A firewall in front of the server, such as your provider's, is not changed.
+
+#### Sign-in blocking
+
+Sign-in blocking stops an address that keeps failing to sign in: 5 failed sign-ins within 10 minutes block it for an hour, and an address that comes back is blocked for longer each time, up to a week. It covers SSH (and SFTP with it) and, with `--panel-host`, the panel's sign-in on port 8443. Email sign-ins are not covered yet. It uses fail2ban from EPEL (`fail2ban-server` and `fail2ban-firewalld`; not the `fail2ban` package, which also installs sendmail) and blocks through firewalld, so the firewall must run.
+
+It is off until you turn it on:
+
+- At install, with `--protect-signins`. The installer installs firewalld and fail2ban, reads the ports SSH listens on with `sshd -T` and `ss` (and stops before it changes anything when it cannot), opens them and the ports above with firewalld's offline client in every zone in use, starts firewalld and checks every zone in use lets SSH in; if it will not stop firewalld again after a failed check, it says so and what to run. The Panel helper turns blocking on when it first starts. It cannot be used with `--no-firewall`. The option is not recorded for updates: an update never turns sign-in blocking on, and never turns it off.
+- In the panel, under **Security**, **Firewall**: **Install** installs fail2ban and firewalld in the background, then **Turn on** (the firewall first, then sign-in blocking). Install neither starts firewalld nor leaves it set to start at the next boot when it was not installed before.
+
+The page lists the blocked addresses with what each is blocked from and until when (the 500 whose block ends soonest, and how many there are in all); **Unblock** lets one in again after a confirmation. This server's own addresses are never blocked, nor the address of the admin who turns blocking on, nor the addresses and networks on the page's never-block list; adding an address there also unblocks it, listed or not. If you reach the panel through an SSH tunnel, the panel sees 127.0.0.1 and cannot tell your address: add the address you connect to SSH from to the list yourself before you turn blocking on. Sign-in blocking blocks IPv4 addresses only: an address that reaches the server over IPv6 is never blocked, however often it fails, and the list takes IPv4 only. Each failed panel sign-in adds a line with its time and address to the panel's log (`journalctl -u sifruno`), never the login name or the password; fail2ban reads those lines from the journal of `sifruno.service` only.
+
+A `firewall-cmd --reload` drops fail2ban's blocks while fail2ban goes on believing them in place. The installer restarts a running fail2ban after its own reload, which blocks those addresses again; after you reload firewalld yourself, run `systemctl try-restart fail2ban.service` too.
+
+Sifruno writes two files, and no other fail2ban setting: `/etc/fail2ban/jail.d/sifruno-signins.local` (its jails, `sifruno-sshd` and `sifruno-panel`) and `/etc/fail2ban/filter.d/sifruno-panel.conf`. Turning blocking off removes its jails. [Uninstall](#uninstall-sifruno-and-keep-the-data) removes both files and leaves fail2ban and firewalld installed and running.
 
 ### DNS hosting
 
@@ -867,7 +884,7 @@ Run the commands as root, on the new server:
    /usr/local/lib/sifruno/bin/sifruno-uninstall --yes
    ```
 
-It removes the two units, the programs, the panel's pages and the database users of open phpMyAdmin windows. Websites, databases, homes, mail, DNS zones, backup repositories and kept releases stay, and so do `/etc/sifruno` and Sifruno's folders in `/var/lib`, with private keys and account records in them. A suspended website stays suspended.
+It removes the two units, the programs, the panel's pages and the database users of open phpMyAdmin windows, and sign-in blocking's two fail2ban files (then fail2ban reloads without them). fail2ban and firewalld stay installed and running, and the firewall lets in what it did. Websites, databases, homes, mail, DNS zones, backup repositories and kept releases stay, and so do `/etc/sifruno` and Sifruno's folders in `/var/lib`, with private keys and account records in them. A suspended website stays suspended.
 
 It refuses, with nothing changed, while an update, a backup, a restore, a mail copy or an open terminal runs. It also refuses while a move of a website or its mail is not finished (`/var/lib/sifruno-broker/migrate`), an uploaded backup file is still there (`/var/lib/sifruno-mailfile`), or a website's **Download a copy** is being made or waits (`/var/lib/sifruno-broker/export`): only the panel takes its key off the old server, and only the panel deletes those files and the password hashes in them. Finish or stop each move, press **Finish** or **Disconnect** on the Email page of a website that is connected with an old server or a backup file, and download and delete each copy.
 

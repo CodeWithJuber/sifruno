@@ -15,6 +15,9 @@ readonly UN_WEBMAIL="$UN_LIB/webmail"
 readonly UN_OPTIONS=/etc/sifruno/install-options
 readonly UN_CERTS=/etc/sifruno/tls UN_MAIL_CERT=/etc/stalwart/tls/mail.pem
 readonly UN_CGROUPS=/sys/fs/cgroup
+# Sign-in blocking's jails and the panel's filter (install.sh
+# --protect-signins, or the Security page). fail2ban and firewalld stay.
+readonly UN_JAILS=/etc/fail2ban/jail.d/sifruno-signins.local UN_FILTER=/etc/fail2ban/filter.d/sifruno-panel.conf
 readonly UN_DOCS=https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md
 # Units of their own for work the panel helper started: an update, the copy
 # of a mailbox's mail, an app's download, a step inside a website, and a
@@ -130,6 +133,9 @@ un_plan() {
   echo "  $UN_PANEL and $UN_BROKER"
   echo "  the programs in $UN_BIN and the panel's pages in $UN_UI"
   echo "  the short-lived database users of open phpMyAdmin windows"
+  if [[ -e $UN_JAILS || -e $UN_FILTER ]]; then
+    echo "  sign-in blocking: Sifruno's fail2ban jails ($UN_JAILS, $UN_FILTER). Addresses it blocked can sign in again"
+  fi
   echo "Goes on without the panel:"
   echo "  websites with their files, databases, cron jobs and SFTP sign-ins"
   if un_active stalwart.service; then
@@ -150,6 +156,7 @@ un_plan() {
   echo "Stays, for when Sifruno is installed again:"
   echo "  /etc/sifruno and Sifruno's folders in /var/lib: accounts, settings, certificates, the keys for the mail and DNS servers and kept releases, with private keys"
   echo "  the settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB"
+  echo "  fail2ban and firewalld where they are installed, running as they are, with the ports the firewall lets in"
 }
 
 # The options of the last installation as install.sh takes them; the
@@ -192,6 +199,16 @@ un_phpmyadmin() {
     echo "Note: MariaDB did not delete the phpMyAdmin windows' database users (SifrunoPMA_...). The error is above. Delete them by hand."
 }
 
+# Sifruno's jails go; fail2ban goes on without them once it reloads.
+un_signins() {
+  [[ -e $UN_JAILS || -e $UN_FILTER ]] || return 0
+  /usr/bin/rm -f -- "$UN_JAILS" "$UN_FILTER"
+  if un_active fail2ban.service; then
+    /usr/bin/systemctl reload fail2ban.service ||
+      echo "Note: fail2ban did not reload, so it keeps blocking with Sifruno's jails until it restarts. The error is above. Run systemctl restart fail2ban."
+  fi
+}
+
 un_interrupted() {
   echo "sifruno-uninstall: it stopped before the end. If an error is above, put it right. Then run $UN_BIN/sifruno-uninstall --yes again, or install Sifruno again. Websites and data were not touched." >&2
 }
@@ -217,6 +234,7 @@ un_remove() {
     /usr/bin/rm -f -- "$UN_UNITS/$unit"
   done
   /usr/bin/systemctl daemon-reload
+  un_signins
   un_phpmyadmin
   /usr/bin/rm -rf -- "$UN_UI"
   # Last, because this command is in it.

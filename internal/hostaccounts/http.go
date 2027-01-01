@@ -48,6 +48,9 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			// The services websites run on (http_services.go): what they do
 			// now, one of them started again, the end of a log.
 			serveServices(ctx, w, r, s)
+		case securityRoute(r.URL.Path):
+			// Firewall and sign-in blocking (http_security.go).
+			serveSecurity(ctx, w, r, s)
 		case malwareRoute(r.URL.Path):
 			// Malware scanning (http_malware.go): ClamAV's install, a
 			// website's scans and its quarantine.

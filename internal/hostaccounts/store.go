@@ -346,6 +346,10 @@ type store struct {
 	// lets one restart run at a time, outside mu.
 	services    servicesSystem
 	servicesRun sync.Mutex
+	// security is firewalld and fail2ban (security.go; nil: off; the
+	// broker always sets it), with the locks of its changes and install.
+	security      securitySystem
+	securityLocks securityLocks
 	// malware installs ClamAV, runs scans and keeps the quarantine folder
 	// (malware.go; nil: off; the broker always sets it). scans is the
 	// queue of scans, one running at a time outside mu, and the install.

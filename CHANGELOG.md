@@ -4,6 +4,16 @@
 
 ### Added
 
+- **Firewall and sign-in blocking.** Under **Security**, **Firewall**, an admin
+  sees what the firewall lets in and turns it on, with the ports SSH uses always
+  opened first. Sign-in blocking, off until you turn it on, blocks an address
+  for an hour after 5 failed sign-ins to SSH or the panel within 10 minutes; the
+  page lists blocked addresses, unblocks one after a confirmation, and keeps a
+  list of addresses that are never blocked. The installer's `--protect-signins`
+  turns it on at install; an update never does. The firewall opens SSH in every
+  zone in use, on every port sshd_config names or sshd listens on, and says so
+  plainly if it cannot be stopped again. Email sign-ins are not covered yet, and
+  only IPv4 addresses are blocked.
 - **Scan a website for malware, with a quarantine.** An admin installs ClamAV on
   the **Security** page; its signatures then download once a day. On a website's
   **Protection** page, the admin or the website's customer presses **Scan for

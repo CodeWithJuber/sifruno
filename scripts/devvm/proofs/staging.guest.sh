@@ -36,6 +36,20 @@
 #                                         many of those are not in its database,
 #                                         and how many came after SINCE (seconds
 #                                         since 1970) and before it was closed
+#   staging.guest.sh opcache-forever USER DOMAIN  PHP never looks again at a file
+#                                         it has read, for the whole server, and
+#                                         the website's .user.ini asks for 600
+#                                         seconds; says what its PHP has
+#   staging.guest.sh opcache-normal USER  both are as before
+#   staging.guest.sh marker USER          a file in its public_html
+#   staging.guest.sh marker-wait USER     wait until that is gone: its files are
+#                                         being replaced
+#   staging.guest.sh hide-way-back ID | show-way-back ID  the wp-config.php the
+#                                         Panel helper keeps to go back with is
+#                                         somewhere else, and is there again
+#   staging.guest.sh fill-limit USER      files beside public_html until its disk
+#                                         limit has 40 MB left
+#   staging.guest.sh empty-limit USER     they are gone
 #   staging.guest.sh link-uploads USER | unlink-uploads USER  its uploads folder
 #                                         becomes a link to a folder beside
 #                                         wp-content, and a folder again
@@ -57,6 +71,8 @@ SEEN=/run/sifruno-proof-staging.seen
 WATCHER=/run/sifruno-proof-staging.pid
 ORDERS=/run/sifruno-proof-orders.seen
 ORDERER=/run/sifruno-proof-orders.pid
+OPCACHE=99-sifruno-proof.ini
+WAYBACK=/var/lib/sifruno-broker/backup/live
 
 valid_user() { [[ "$1" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] && id -u "$1" >/dev/null 2>&1; }
 need_user() { valid_user "$1" || { echo "no such website user" >&2; exit 2; }; }
@@ -75,6 +91,13 @@ watch_stop() {
 order_stop() {
   [ -s "$ORDERER" ] && kill "$(cat "$ORDERER")" 2>/dev/null
   rm -f -- "$ORDERER"
+}
+# The folder this PHP reads more settings from, as it says itself.
+php_more() { "$PHP" --ini | sed -n 's/^Scan for additional .ini files in: *//p'; }
+opcache_normal() {
+  local more
+  more="$(php_more)"
+  [ -n "$more" ] && rm -f -- "$more/$OPCACHE"
 }
 # A file in the website's own mu-plugins, from stdin.
 # shellcheck disable=SC2016 # the inner shell expands them
@@ -251,6 +274,55 @@ ORDER
     rm -f -- "$ORDERS"
     runuser -u "$2" -- rm -f -- "/home/$2/public_html/wp-content/mu-plugins/proof-orders.php"
     ;;
+  opcache-forever)
+    need_user "$2"
+    need_domain "$3"
+    more="$(php_more)"
+    [ -d "$more" ] || { echo "no folder for more PHP settings" >&2; exit 1; }
+    printf '; Of proof.sh copy-live, which deletes it.\nopcache.enable=1\nopcache.validate_timestamps=0\n' > "$more/$OPCACHE"
+    echo 'opcache.revalidate_freq=600' | runuser -u "$2" -- tee "/home/$2/public_html/.user.ini" >/dev/null
+    # shellcheck disable=SC2016 # PHP expands them
+    printf '%s\n' '<?php echo "timestamps=", (int) ini_get("opcache.validate_timestamps"), "\nseconds=", ini_get("opcache.revalidate_freq"), "\n";' | runuser -u "$2" -- tee "/home/$2/public_html/proof-ini.php" >/dev/null
+    # The next visitor gets a new PHP, which reads the new settings.
+    pkill -u "$2" lsphp
+    sleep 2
+    curl -s --noproxy '*' --max-time 60 -H "Host: $3" http://127.0.0.1/proof-ini.php
+    runuser -u "$2" -- rm -f -- "/home/$2/public_html/proof-ini.php"
+    ;;
+  opcache-normal)
+    need_user "$2"
+    opcache_normal
+    runuser -u "$2" -- rm -f -- "/home/$2/public_html/.user.ini"
+    pkill -u "$2" lsphp
+    sleep 2
+    ;;
+  marker)
+    need_user "$2"
+    echo marker | runuser -u "$2" -- tee "/home/$2/public_html/proof-marker.txt" >/dev/null
+    ;;
+  marker-wait)
+    need_user "$2"
+    for _ in $(seq 1 3000); do
+      [ -e "/home/$2/public_html/proof-marker.txt" ] || { echo replaced; exit 0; }
+      sleep 0.2
+    done
+    echo "not replaced"
+    ;;
+  hide-way-back | show-way-back)
+    [[ "$2" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    from="$WAYBACK/$2/wp-config.php" to="/root/sifruno-proof-way-back"
+    [ "$1" = hide-way-back ] || { from="$to" to="$WAYBACK/$2/wp-config.php"; }
+    mv -- "$from" "$to" && echo moved
+    ;;
+  fill-limit)
+    need_user "$2"
+    # shellcheck disable=SC2016 # the inner shell expands them
+    runuser -u "$2" -- sh -c 'mkdir -p "$1" && fallocate -l 40M "$1/spare" && n=0 && for size in 1024 256 64 16 4 1; do while [ "$n" -lt 400 ] && fallocate -l "${size}M" "$1/$n" 2>/dev/null; do n=$((n + 1)); done; rm -f "$1/$n"; done; dd if=/dev/zero of="$1/last" bs=1k count=2048 2>/dev/null && echo "not full" || echo full; rm -f "$1/last" "$1/spare"' sh "/home/$2/proof-limit"
+    ;;
+  empty-limit)
+    need_user "$2"
+    runuser -u "$2" -- rm -rf -- "/home/$2/proof-limit"
+    ;;
   link-uploads)
     need_user "$2"
     # shellcheck disable=SC2016 # the inner shell expands them
@@ -309,14 +381,15 @@ HTTPS
     shift
     watch_stop
     order_stop
-    rm -f -- "$SEEN" "$ORDERS"
+    opcache_normal
+    rm -f -- "$SEEN" "$ORDERS" /root/sifruno-proof-way-back
     # The backups proof.sh copy-live made.
     [[ "${1%%.*}" =~ ^stag[0-9]+$ ]] && rm -rf -- "/srv/sifruno-backup-target/${1%%.*}"
     # Deletes the accounts with these domains and stops both.
     exec "$BIN/wordpress-login.guest.sh" finish "$@"
     ;;
   *)
-    echo "usage: staging.guest.sh start DIR PORT | seed USER DOMAIN | state USER | digest USER | names USER DOMAIN SOURCE-USER | secrets USER OTHER | mail USER | post USER TITLE | page DOMAIN [PATH] | plain DOMAIN | watch-start DOMAIN | watch-stop | fill USER | empty USER | storage KEY | kept USER | mark USER | marked USER | close-folder USER NAME | order-start USER DOMAIN | order-wait USER | order-stop USER SINCE | link-uploads USER | unlink-uploads USER | break-https USER | mend-https USER | restart-broker | restart-panel | left DOMAIN USER | finish DOMAIN..." >&2
+    echo "usage: staging.guest.sh start DIR PORT | seed USER DOMAIN | state USER | digest USER | names USER DOMAIN SOURCE-USER | secrets USER OTHER | mail USER | post USER TITLE | page DOMAIN [PATH] | plain DOMAIN | watch-start DOMAIN | watch-stop | fill USER | empty USER | storage KEY | kept USER | mark USER | marked USER | close-folder USER NAME | order-start USER DOMAIN | order-wait USER | order-stop USER SINCE | opcache-forever USER DOMAIN | opcache-normal USER | marker USER | marker-wait USER | hide-way-back ID | show-way-back ID | fill-limit USER | empty-limit USER | link-uploads USER | unlink-uploads USER | break-https USER | mend-https USER | restart-broker | restart-panel | left DOMAIN USER | finish DOMAIN..." >&2
     exit 2
     ;;
 esac

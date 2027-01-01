@@ -37,7 +37,8 @@
   domains, certificates, database password, protected folders, PHP version, email
   and DNS. When a step fails, or the panel restarts, the website is put back by
   itself: its files from that backup, and its database with every order that came
-  until it was closed. Afterwards the page leads to that backup, which is the way
+  until it was closed. If that cannot be done yet, the panel goes on trying, and
+  the page has **Put the website back**. Afterwards the page leads to that backup, which is the way
   back. Whoever has both websites can do it, customers too.
 
 ### Fixed

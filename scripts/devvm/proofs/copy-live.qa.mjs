@@ -8,7 +8,9 @@
 // visitors, and an uploads folder that is a link is refused with the files only.
 // Then the Panel helper is restarted in the middle, while visitors go on ordering,
 // and the panel is killed in the middle: the website is put back by itself, with
-// every order it took. Last it answers on https only, and a copy whose pages fail
+// every order it took, also when PHP never looks again at a file it has read. One
+// that cannot be put back, with 40 MB left in its disk limit, says so, is not backed up, and
+// is whole again once the admin presses "Put the website back". Last it answers on https only, and a copy whose pages fail
 // there does not stay live.
 // It deletes its websites however it ends, and stops itself after 150 minutes.
 // It prints no password, key, link or code.
@@ -325,7 +327,11 @@ try {
     console.log(`## ${words}`);
     const orders = what === "restart-broker";
     guest("post", user, `Before ${what}`);
-    if (orders) guest("order-start", user, domain);
+    if (orders) {
+      const php = values(guest("opcache-forever", user, domain));
+      check("PHP never looks again at a file it has read, and the website's .user.ini does not count", php.timestamps === "0" && php.seconds !== "" && php.seconds !== "600", JSON.stringify(php));
+      guest("order-start", user, domain);
+    }
     const before = guest("digest", user).split("\n");
     need("it starts", await start(copy.account_id, "both") === 202);
     need("the website is being filled", await reaches(id, "filling"));
@@ -346,10 +352,43 @@ try {
       check("its files are as they were", files === before[0]);
     } else check("its files and its database are as they were", guest("digest", user) === before.join("\n"));
     check("it answers", (await visit(domain)).ok);
+    if (orders) guest("opcache-normal", user);
     await page.goto(`${origin}/websites/sites/${id}#test-copy`);
     await shows("put-live-result");
     await shoot(what);
   }
+
+  console.log("## The website cannot be put back, and 40 MB are left in its disk limit");
+  guest("marker", user);
+  check("its disk limit is as good as full", guest("fill-limit", user) === "full");
+  const whole = guest("digest", user);
+  need("it starts", await start(copy.account_id, "both") === 202);
+  need("the website is being filled", await reaches(id, "filling"));
+  need("its files are being replaced", guest("marker-wait", user) === "replaced");
+  need("what the Panel helper goes back with is gone", guest("hide-way-back", id) === "moved");
+  guest("restart-broker");
+  const closed = await result(id);
+  check("the page says that it is closed, and can be put back", closed?.website === "closed" && closed.put_back === true, JSON.stringify(closed));
+  console.log(`  the page says: ${closed?.message} ${closed?.next ?? ""}`);
+  check("visitors get 503", guest("page", domain).split("\n")[0] === "503");
+  await page.goto(`${origin}/websites/sites/${id}#test-copy`);
+  await shows("put-back-open");
+  await shoot("closed");
+  const noBackup = await call("POST", `/api/v1/websites/sites/${id}/backups`, {});
+  let refusedBackup;
+  for (let tries = 0; tries < 60 && Date.now() < deadline; tries++) { const now = (await call("GET", `/api/v1/websites/sites/${id}/backups`)).json; if (now && !now.running) { refusedBackup = now.last_backup; break; } await sleep(3000); }
+  check("no backup is made of it, and the page says why", noBackup.status === 202 && refusedBackup?.status === "failed" && /closed to visitors/.test(refusedBackup.message), `HTTP ${noBackup.status} ${JSON.stringify(refusedBackup)}`);
+  need("what it goes back with is there again", guest("show-way-back", id) === "moved");
+  await by("put-back-open").click();
+  await by("put-back-form").waitFor();
+  await shoot("put-back");
+  await by("put-back-confirm").fill(domain);
+  await by("put-back-start").click();
+  await shows("put-live-running");
+  const again = await result(id);
+  check("it is put back within that limit", again?.website === "restored" && !again.put_back, JSON.stringify(again));
+  check("its files and its database are as they were, and it answers", guest("digest", user) === whole && (await visit(domain)).ok);
+  guest("empty-limit", user);
 
   console.log("## The website answers on https, and the copy's pages fail there");
   site = await siteOf(domain);

@@ -301,9 +301,13 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 was there. Then the Panel helper is restarted in the middle,
                 and the panel is killed in the middle: both times the website
                 is put back by itself as it was, the first time with every
-                order that visitors made until it was closed. A folder that
-                only the copy closes is closed on the website too, and an
-                uploads folder that is a link is refused with "Files only". On
+                order that visitors made until it was closed, while PHP is set
+                to never look again at a file it has read. A website that
+                cannot be put back, with 40 MB left in its disk limit, says so,
+                is not backed up, and is whole again after "Put the website
+                back". A folder that only the copy closes is closed on the
+                website too, and an uploads folder that is a link is refused
+                with "Files only". On
                 https with a certificate of its own, a copy whose pages fail
                 there does not stay live. A customer without the copy is
                 refused. Stops itself after 150 minutes and deletes its

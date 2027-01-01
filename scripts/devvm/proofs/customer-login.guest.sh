@@ -12,6 +12,7 @@
 # 127.0.0.1:PORT and serves HTTPS on 127.0.0.1:HTTPS_PORT for
 # panel.sifruno.test with a self-signed certificate; the host reaches both
 # through SSH forwards, the HTTPS one as a customer's computer would.
+# PANEL_OPTIONS in the environment are options of the panel for one proof.
 set -uo pipefail
 
 BIN=/opt/sifruno-proof
@@ -33,7 +34,7 @@ start_panel() {
   cd "$1" || exit 1
   runuser -u sifpanel -- sh -c "nohup ./sifruno --listen 127.0.0.1:$2 --sites-listen '' --state ./state --ui ./dist \
     --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf \
-    --https-listen 127.0.0.1:$3 --panel-host panel.sifruno.test >> panel.log 2>&1 &"
+    --https-listen 127.0.0.1:$3 --panel-host panel.sifruno.test ${PANEL_OPTIONS:-} >> panel.log 2>&1 &"
   for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$2/" && break; sleep 2; done
 }
 

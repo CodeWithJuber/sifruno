@@ -141,15 +141,17 @@ type state struct {
 	NoStorageNight string `json:"no_storage_night,omitempty"`
 	// ServerCopyNight is the last night whose copy of the server's own
 	// settings has ended, whether it succeeded or not.
-	ServerCopyNight string                `json:"server_copy_night,omitempty"`
-	ServerCopy      *ServerCopy           `json:"server_copy,omitempty"`
-	GoodServerCopy  *ServerCopy           `json:"good_server_copy,omitempty"`
-	LastPruneWeek   string                `json:"last_prune_week"`
-	LastDrillWeek   string                `json:"last_drill_week"`
-	DrillAfter      string                `json:"drill_after"`
-	LastDrill       *RestoreDrill         `json:"last_drill,omitempty"`
-	LastPrune       *BackupPrune          `json:"last_prune,omitempty"`
-	Sites           map[string]*siteState `json:"sites"`
+	ServerCopyNight string      `json:"server_copy_night,omitempty"`
+	ServerCopy      *ServerCopy `json:"server_copy,omitempty"`
+	GoodServerCopy  *ServerCopy `json:"good_server_copy,omitempty"`
+	// LockCheckNight is the last night that checked add-only storage.
+	LockCheckNight string                `json:"lock_check_night,omitempty"`
+	LastPruneWeek  string                `json:"last_prune_week"`
+	LastDrillWeek  string                `json:"last_drill_week"`
+	DrillAfter     string                `json:"drill_after"`
+	LastDrill      *RestoreDrill         `json:"last_drill,omitempty"`
+	LastPrune      *BackupPrune          `json:"last_prune,omitempty"`
+	Sites          map[string]*siteState `json:"sites"`
 }
 
 // Site is what a site's Backups section shows besides its snapshots.
@@ -745,7 +747,9 @@ func (m *Manager) nightlyOrder(sites []hostaccounts.Account, night string) []hos
 
 // RunDue runs the nightly backups once a day after 02:30 server time, the
 // copy of the server's own settings first, then,
-// once per ISO week, the prune and a drill of the next site in turn. A site
+// once per ISO week, the prune and a drill of the next site in turn. On
+// add-only storage the night first has the lock checked, and nothing is
+// pruned. A site
 // counts as done for the night when its backup has ended, failed or not,
 // and the night when every site has: a panel restarted mid-run goes on with
 // the sites not yet done. Each site has SiteLimit, so one that hangs does
@@ -788,6 +792,7 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 		_ = m.save()
 	}
 	m.mu.Unlock()
+	m.nightlyLockCheck(ctx, status.Target, today)
 	if !m.nightlyServerCopy(ctx, today) {
 		return
 	}
@@ -825,8 +830,14 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	_ = m.save()
 	m.mu.Unlock()
 	week := isoWeek(local)
+	// On add-only storage this server removes nothing: the clean-up runs on
+	// the storage server. The week stays open, so that the first night on
+	// other storage cleans up there. The storage may have been changed since
+	// the night began.
+	t := m.target(ctx)
+	addOnly := t != nil && t.AppendOnly
 	m.mu.Lock()
-	prune := m.st.LastPruneWeek != week
+	prune := m.st.LastPruneWeek != week && !addOnly
 	if prune {
 		m.st.LastPruneWeek = week
 		_ = m.save()

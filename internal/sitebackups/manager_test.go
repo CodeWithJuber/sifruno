@@ -40,6 +40,8 @@ type fakeBroker struct {
 	config  string
 	// copyErr is a server copy's answer.
 	copyErr error
+	lock    *hostaccounts.BackupLock // of add-only storage
+	lockErr error
 	// hang names a site (by its id's first letter) whose backup waits until
 	// its context ends, or "server" for the server copy; during runs before
 	// a backup is answered.
@@ -56,13 +58,17 @@ func (b *fakeBroker) List(context.Context) ([]hostaccounts.Account, error) {
 	return slices.Clone(b.accounts), nil
 }
 func (b *fakeBroker) BackupStatus(context.Context) (hostaccounts.BackupStatus, error) {
-	return hostaccounts.BackupStatus{Ready: !b.notReady, Configured: b.configured, Target: b.target}, b.statusErr
+	return hostaccounts.BackupStatus{Ready: !b.notReady, Configured: b.configured, Target: b.target, Lock: b.lock}, b.statusErr
+}
+func (b *fakeBroker) CheckBackupLock(_ context.Context, in hostaccounts.BackupLockInput, actor string) (hostaccounts.BackupStatus, error) {
+	b.record("lock check " + actor)
+	return hostaccounts.BackupStatus{Ready: true, Configured: true, Target: b.target, Lock: b.lock}, b.lockErr
 }
 func (b *fakeBroker) SetBackupTarget(_ context.Context, in hostaccounts.BackupTargetInput, _ string) (hostaccounts.BackupTargetResult, error) {
 	if b.openErr != nil {
 		return hostaccounts.BackupTargetResult{}, b.openErr
 	}
-	b.target = &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: []string{in.KnownHosts}}
+	b.target = &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, AppendOnly: in.AppendOnly, HostKeys: []string{in.KnownHosts}}
 	return hostaccounts.BackupTargetResult{Status: hostaccounts.BackupStatus{Ready: true, Configured: true, Target: b.target}, Initialized: b.madeNew}, nil
 }
 func (b *fakeBroker) OpenBackupTarget(_ context.Context, in hostaccounts.BackupOpenInput, _ string) (hostaccounts.BackupStatus, error) {
@@ -71,7 +77,7 @@ func (b *fakeBroker) OpenBackupTarget(_ context.Context, in hostaccounts.BackupO
 		return hostaccounts.BackupStatus{}, b.openErr
 	}
 	b.configured = true
-	b.target = &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: []string{in.KnownHosts}}
+	b.target = &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, AppendOnly: in.AppendOnly, HostKeys: []string{in.KnownHosts}}
 	return hostaccounts.BackupStatus{Ready: true, Configured: true, PasswordSaved: true, Target: b.target}, nil
 }
 func (b *fakeBroker) OldWebsites(context.Context) ([]hostaccounts.OldWebsite, error) {

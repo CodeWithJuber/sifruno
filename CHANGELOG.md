@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Mail health on a website's Email page.** One line says whether mail from the
+  domain should reach inboxes, may land in spam or is refused by big providers.
+  Under it, a line each for where mail comes (MX), whether this server may send
+  for the domain (SPF), the domain's signature (DKIM), what providers do with
+  fakes (DMARC) and the reverse name of this server's address, each OK, needing
+  fixing or not checked, with the problems first. When the domain's DNS is hosted
+  here, "Write the records" puts the missing ones in, and the page checks again;
+  otherwise it lists each record to add, with Copy buttons. A missing reverse
+  name tells a customer to ask the host, and the admin what to set at the company
+  that runs the server. The domain's own name server is asked, so a change shows
+  at once. Built, not yet run on the dev VM.
+
 ## [0.9.6] - 2027-01-01
 
 A panel for each website, apart from the server's, and a newer mail server.

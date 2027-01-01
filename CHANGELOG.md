@@ -32,7 +32,9 @@
   refused for its size. The firewall is off in phpMyAdmin and webmail, and each
   installer run checks the rule files against the pinned version. If its files go
   missing while it is on, the Security page says so and website changes keep
-  working. Built and measured in a lab; not yet run on the dev VM.
+  working. Turning it on, for the server or one website, empties the page cache
+  of each website it now checks, so pages kept while it was off are checked
+  again. Built and measured in a lab; not yet run on the dev VM.
 - **Mail health on a website's Email page.** One line says whether mail from the
   domain should reach inboxes, may land in spam or is refused by big providers.
   Under it, a line each for where mail comes (MX), whether this server may send

@@ -34,12 +34,13 @@ const setup = await call("POST", "/api/v1/session/setup/admin", { username: "adm
 check("admin set up", setup.status < 300, String(setup.status));
 
 const id = "0123456789abcdef0123456789abcdef";
-let server = { offered: true, ready: true, enabled: false, mode: "detect", rule_set: "OWASP CRS 4.32.0 (paranoia level 1)", revision: 1 };
-let site = { offered: true, server_enabled: false, server_mode: "detect", off: false, rules_off: [942100], wordpress: true, revision: 1 };
+let server = { offered: true, ready: true, enabled: false, mode: "detect", rule_set: "OWASP CRS 4.32.0 (paranoia level 1)", customers_may_change: true, revision: 1 };
+let site = { offered: true, server_enabled: false, server_mode: "detect", server_ready: true, can_change: true, off: false, rules_off: [942100], wordpress: true, revision: 1 };
 const event = (i, change = {}) => ({ at: new Date(Date.now() - i * 60000).toISOString(), account_id: id, website: "shop.example.com", host: "shop.example.com", address: `198.51.100.${i + 7}`, method: "POST",
   path: `/wp-login.php?redirect_to=${"%2F".repeat(i)}&x=1' UNION SELECT password FROM wp_users--`, status: 403, blocked: true, rule_id: 942100, message: "SQL Injection Attack Detected via libinjection",
   rules: [{ id: 942100, message: "SQL Injection Attack Detected via libinjection", matched: "1' UNION SELECT password FROM wp_users--" }, { id: 949110, message: "Inbound Anomaly Score Exceeded (Total Score: 5)" }], id: `17672616${i}0.00000${i}`, ...change });
-const events = { items: [event(0), event(1, { rule_id: 941100, message: "XSS Attack Detected via libinjection", blocked: false, status: 200, website: "a-very-long-domain-name-for-a-bakery-in-the-city.example.co.uk", host: "www.a-very-long-domain-name-for-a-bakery-in-the-city.example.co.uk" }), event(2, { account_id: undefined, website: undefined, host: "203.0.113.5" })], more: true };
+const events = { items: [event(0), event(1, { rule_id: 941100, message: "XSS Attack Detected via libinjection", blocked: false, status: 200, website: "a-very-long-domain-name-for-a-bakery-in-the-city.example.co.uk", host: "www.a-very-long-domain-name-for-a-bakery-in-the-city.example.co.uk" }), event(2, { account_id: undefined, website: undefined, host: "203.0.113.5" }),
+  event(3, { summary: true, rules: [], rule_id: 0, message: "", method: "", path: "", status: 0 })], more: true };
 const websiteJSON = { account_id: id, username: "shop", domain: "shop.example.com", kind: "wordpress", state: "active", https: { on: true, not_after: "" }, php_version: "8.3", wordpress_version: "6.8.1",
   url: "https://shop.example.com/", admin_url: "https://shop.example.com/wp-admin/", created_at: "2026-12-01T10:00:00Z", revision: 3, site_folder_changed: false, plan: { name: "Default" }, php_versions: ["8.3"] };
 const protection = { account_id: id, revision: 3, folders: [], blocked: [], file_rules: [], container: false, folders_left: 30, users_left: 60, blocked_left: 60 };
@@ -53,7 +54,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 await page.route("**/api/v1/websites/firewall", async (route) => {
-  if (route.request().method() === "POST") { const b = route.request().postDataJSON(); await sleep(600); server = { ...server, enabled: b.enabled, mode: b.mode, revision: server.revision + 1 }; site = { ...site, server_enabled: server.enabled, server_mode: server.mode }; }
+  if (route.request().method() === "POST") { const b = route.request().postDataJSON(); await sleep(600); server = { ...server, enabled: b.enabled, mode: b.mode, ...(b.customers_may_change === undefined ? {} : { customers_may_change: b.customers_may_change }), revision: server.revision + 1 }; site = { ...site, server_enabled: server.enabled, server_mode: server.mode }; }
   return json(route, server);
 });
 await page.route("**/api/v1/websites/firewall/events", (route) => json(route, events));
@@ -70,7 +71,7 @@ async function shoot(label) {
   for (const [width, height] of [[1440, 900], [390, 844]]) for (const theme of ["light", "dark"]) for (const dir of ["ltr", "rtl"]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(([dark, d]) => { document.documentElement.classList.toggle("dark", dark); document.documentElement.dir = d; }, [theme === "dark", dir]);
-    await page.getByTestId(label === "security" ? "server-firewall" : "site-firewall").scrollIntoViewIfNeeded();
+    await page.getByTestId(label.startsWith("security") ? "server-firewall" : "site-firewall").scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
     const tag = `${width}-${theme}-${dir}-${label}`;
     if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)) wide.push(tag);
@@ -100,7 +101,13 @@ check("turning it on says so", /on, in Detect only/.test(await page.getByTestId(
 await page.getByTestId("firewall-mode-block").click();
 await page.waitForFunction(() => document.querySelector('[data-testid="server-firewall"]')?.getAttribute("data-mode") === "block");
 check("Block is chosen", true);
-check("events list three, website named", await page.getByTestId("firewall-event").count() === 3 && (await page.getByTestId("firewall-event-website").first().innerText()) === "shop.example.com");
+check("events list four, website named", await page.getByTestId("firewall-event").count() === 4 && (await page.getByTestId("firewall-event-website").first().innerText()) === "shop.example.com");
+check("a summary says many rules matched, with no rule or status", /matched many rules/.test(await page.locator('[data-testid="firewall-event"][data-summary="true"]').innerText()) && await page.locator('[data-testid="firewall-event"][data-summary="true"] [data-slot="badge"]').count() === 0);
+check("the list says only recent matches are shown", /Only recent matches are shown/.test(await page.getByTestId("firewall-events-more").innerText()));
+check("the raw request is left to right", await page.getByTestId("firewall-event-details").first().locator("[dir=ltr]").count() === 1);
+await page.getByTestId("firewall-customers").click();
+await page.waitForFunction(() => document.querySelector('[data-testid="server-firewall"]')?.getAttribute("data-customers") === "false");
+check("customers' changes off says so", /Only admins can change the firewall on a website now/.test(await page.getByTestId("firewall-notice").innerText()));
 await page.getByTestId("firewall-event-details").first().click();
 await shoot("security");
 
@@ -121,6 +128,19 @@ await page.getByTestId("site-firewall-wordpress").click();
 await page.waitForFunction(() => document.querySelector('[data-testid="site-firewall"]')?.getAttribute("data-wordpress") === "false");
 check("WordPress exclusions off", true);
 await shoot("site");
+// On, with its files gone: both pages say so, with the next step.
+server = { ...server, ready: false }; site = { ...site, server_ready: false };
+await page.goto(`${origin}/security`);
+await page.getByTestId("firewall-missing").waitFor({ timeout: 15000 });
+check("Security says the firewall is on but protects nothing, and what to do", /on, but it protects no website/.test(await page.getByTestId("firewall-missing").innerText()) && /Turn the firewall off here, or run the installer again with --waf/.test(await page.getByTestId("firewall-missing").innerText()));
+check("it can still be turned off, not changed in mode", !(await page.getByTestId("firewall-enabled").isDisabled()) && await page.getByTestId("firewall-mode-block").isDisabled());
+await shoot("security-not-ready");
+// A customer's page while only admins may change it (can_change false).
+site = { ...site, server_ready: true, can_change: false };
+await page.goto(`${origin}/websites/sites/${id}/protection`);
+await page.getByTestId("site-firewall-locked").waitFor({ timeout: 15000 });
+check("a website whose setting the viewer may not change is read-only and says so", await page.getByTestId("site-firewall-on").isDisabled() && await page.getByTestId("site-firewall-rule-input").count() === 0);
+await shoot("site-locked");
 check("no page errors", errors.length === 0, errors.join("; "));
 await browser.close();
 console.log(failed ? `${failed} failed` : "all passed");

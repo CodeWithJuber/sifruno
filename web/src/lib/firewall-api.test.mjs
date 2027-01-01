@@ -10,8 +10,8 @@ const sitesURL = moduleURL(read("./sites-api.ts"));
 const api = await import(moduleURL(read("./firewall-api.ts").replace('"./sites-api"', JSON.stringify(sitesURL))));
 
 const accountId = "0123456789abcdef0123456789abcdef";
-const server = (change = {}) => ({ offered: true, ready: true, enabled: false, mode: "detect", rule_set: "OWASP CRS 4.32.0", revision: 1, ...change });
-const site = (change = {}) => ({ offered: true, server_enabled: true, server_mode: "block", off: false, rules_off: [942100], wordpress: true, revision: 3, ...change });
+const server = (change = {}) => ({ offered: true, ready: true, enabled: false, mode: "detect", rule_set: "OWASP CRS 4.32.0", customers_may_change: true, revision: 1, ...change });
+const site = (change = {}) => ({ offered: true, server_enabled: true, server_mode: "block", server_ready: true, can_change: true, off: false, rules_off: [942100], wordpress: true, revision: 3, ...change });
 const event = (change = {}) => ({
   at: "2027-01-01T10:00:00Z", account_id: accountId, website: "shop.example.com", host: "www.shop.example.com", address: "192.0.2.10", method: "GET",
   path: "/?id=1%27%20OR%201=1", status: 403, blocked: true, rule_id: 942100, message: "SQL Injection Attack Detected via libinjection",
@@ -32,15 +32,20 @@ test("rule IDs: only the attack and response rules, as six digits, at most 50", 
 
 test("answers are read only in the form the server gives", () => {
   assert.deepEqual(api.parseFirewall(server()), server());
-  for (const bad of [server({ mode: "off" }), server({ revision: 0 }), server({ enabled: "yes" }), server({ rule_set: "x\u0007" }), null, []]) assert.equal(api.parseFirewall(bad), undefined);
+  for (const bad of [server({ mode: "off" }), server({ revision: 0 }), server({ enabled: "yes" }), server({ rule_set: "x\u0007" }), server({ customers_may_change: undefined }), null, []]) assert.equal(api.parseFirewall(bad), undefined);
   assert.deepEqual(api.parseSiteFirewall(site()), site());
-  for (const bad of [site({ rules_off: [949110] }), site({ rules_off: ["942100"] }), site({ rules_off: Array(51).fill(942100) }), site({ server_mode: "x" }), site({ revision: -1 })]) assert.equal(api.parseSiteFirewall(bad), undefined);
+  for (const bad of [site({ rules_off: [949110] }), site({ rules_off: ["942100"] }), site({ rules_off: Array(51).fill(942100) }), site({ server_mode: "x" }), site({ revision: -1 }), site({ server_ready: undefined }), site({ can_change: "yes" })]) assert.equal(api.parseSiteFirewall(bad), undefined);
   const events = api.parseFirewallEvents({ items: [event(), event({ account_id: undefined, website: undefined, blocked: false, status: 200 })], more: true });
   assert.equal(events.items.length, 2);
   assert.equal(events.more, true);
   assert.equal(events.items[1].account_id, undefined);
   assert.equal(events.items[0].rules[0].matched, "1' OR 1=1");
-  for (const bad of [event({ account_id: "ABC" }), event({ rules: [] }), event({ at: "yesterday" }), event({ path: "/\n" }), event({ rule_id: 0 })]) assert.equal(api.parseFirewallEvents({ items: [bad], more: false }), undefined);
+  for (const bad of [event({ account_id: "ABC" }), event({ rules: [] }), event({ at: "yesterday" }), event({ path: "/\n" }), event({ rule_id: 0 }), event({ path: "/a\u202eb" }), event({ status: 600 })]) assert.equal(api.parseFirewallEvents({ items: [bad], more: false }), undefined);
+  // Too many matches: no rule, no method, path or status.
+  const many = event({ summary: true, rules: [], rule_id: 0, message: "", method: "", path: "", status: 0 });
+  assert.equal(api.parseFirewallEvents({ items: [many], more: false }).items[0].summary, true);
+  assert.equal(api.parseFirewallEvents({ items: [event()], more: false }).items[0].summary, false);
+  for (const bad of [event({ summary: true }), event({ summary: true, rules: [], rule_id: 942100 }), event({ summary: "yes" })]) assert.equal(api.parseFirewallEvents({ items: [bad], more: false }), undefined);
 });
 
 test("a rule's message in the panel's words, the rule set's own kept for the rest", () => {
@@ -58,11 +63,13 @@ test("a change sends the revision and the CSRF token of the session, and reads t
   };
   const now = await api.setFirewall({ revision: 1 }, true, "detect");
   assert.equal(now.enabled, true);
+  await api.setFirewall({ revision: 2 }, true, "detect", { customersMayChange: false });
   const s = await api.setSiteFirewall(accountId, { revision: 3 }, { off: false, rules_off: [] });
   assert.equal(s.revision, 4);
   const changes = sent.filter((r) => r.method === "POST");
   assert.deepEqual(changes.map((r) => [r.url, r.body, r.csrf]), [
     ["/api/v1/websites/firewall", { enabled: true, mode: "detect", expected_revision: 1 }, "t".repeat(43)],
+    ["/api/v1/websites/firewall", { enabled: true, mode: "detect", customers_may_change: false, expected_revision: 2 }, "t".repeat(43)],
     [`/api/v1/websites/sites/${accountId}/firewall`, { off: false, rules_off: [], expected_revision: 3 }, "t".repeat(43)],
   ]);
   await assert.rejects(api.getSiteFirewall("../etc"), (error) => error.status === 404);

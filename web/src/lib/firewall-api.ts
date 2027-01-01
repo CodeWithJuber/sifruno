@@ -16,6 +16,8 @@ export interface Firewall {
   enabled: boolean;
   mode: FirewallMode;
   rule_set: string;
+  // Customers and resellers may change it on their own websites.
+  customers_may_change: boolean;
   revision: number;
 }
 
@@ -23,6 +25,11 @@ export interface SiteFirewall {
   offered: boolean;
   server_enabled: boolean;
   server_mode: FirewallMode;
+  // The server's firewall module and rule set are there (Firewall.ready).
+  server_ready: boolean;
+  // The session asking may change it: an admin always, a customer while
+  // the admin lets customers change it.
+  can_change: boolean;
   off: boolean;
   rules_off: number[];
   wordpress: boolean;
@@ -36,13 +43,17 @@ export interface FirewallEvent {
   website?: string;
   host: string;
   address: string;
+  // Empty, and 0, where the firewall's log does not have them.
   method: string;
   path: string;
   status: number;
   blocked: boolean;
+  // 0 and empty with summary.
   rule_id: number;
   message: string;
   rules: FirewallRuleMatch[];
+  // The log kept no rule's message: the request matched too many rules.
+  summary: boolean;
   id: string;
 }
 export interface FirewallEvents { items: FirewallEvent[]; more: boolean }
@@ -89,33 +100,40 @@ type ObjectValue = Record<string, unknown>;
 const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === "string";
 const line = (v: unknown, limit: number): v is string => text(v) && v.length <= limit && !/\p{Cc}/u.test(v);
+// Text from a visitor's request: no control or format character (the
+// Panel helper takes them out, such as a right-to-left override).
+const requestText = (v: unknown, limit: number): v is string => line(v, limit) && !/\p{Cf}/u.test(v);
+const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const positive = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 const mode = (v: unknown): v is FirewallMode => v === "detect" || v === "block";
 const flag = (v: unknown): v is boolean => typeof v === "boolean";
 
 export function parseFirewall(v: unknown): Firewall | undefined {
-  if (!object(v) || !flag(v.offered) || !flag(v.ready) || !flag(v.enabled) || !mode(v.mode) || !line(v.rule_set, 80) || !positive(v.revision)) return undefined;
-  return { offered: v.offered, ready: v.ready, enabled: v.enabled, mode: v.mode, rule_set: v.rule_set, revision: v.revision };
+  if (!object(v) || !flag(v.offered) || !flag(v.ready) || !flag(v.enabled) || !mode(v.mode) || !line(v.rule_set, 80) || !flag(v.customers_may_change) || !positive(v.revision)) return undefined;
+  return { offered: v.offered, ready: v.ready, enabled: v.enabled, mode: v.mode, rule_set: v.rule_set, customers_may_change: v.customers_may_change, revision: v.revision };
 }
 
 export function parseSiteFirewall(v: unknown): SiteFirewall | undefined {
-  if (!object(v) || !flag(v.offered) || !flag(v.server_enabled) || !mode(v.server_mode) || !flag(v.off) || !flag(v.wordpress) || !positive(v.revision)) return undefined;
+  if (!object(v) || !flag(v.offered) || !flag(v.server_enabled) || !mode(v.server_mode) || !flag(v.server_ready) || !flag(v.can_change) || !flag(v.off) || !flag(v.wordpress) || !positive(v.revision)) return undefined;
   if (!Array.isArray(v.rules_off) || v.rules_off.length > maxRulesOff || !v.rules_off.every((id) => ruleAllowed(id as number))) return undefined;
-  return { offered: v.offered, server_enabled: v.server_enabled, server_mode: v.server_mode, off: v.off, rules_off: [...v.rules_off as number[]], wordpress: v.wordpress, revision: v.revision };
+  return { offered: v.offered, server_enabled: v.server_enabled, server_mode: v.server_mode, server_ready: v.server_ready, can_change: v.can_change, off: v.off, rules_off: [...v.rules_off as number[]], wordpress: v.wordpress, revision: v.revision };
 }
 
 function parseEvent(v: unknown): FirewallEvent | undefined {
-  if (!object(v) || !line(v.at, 40) || Number.isNaN(Date.parse(v.at)) || !line(v.host, 253) || !line(v.address, 45) || !line(v.method, 16) || !line(v.path, 1100) || !positive(v.status) || !flag(v.blocked) || !positive(v.rule_id) || !line(v.message, 450) || !line(v.id, 64)) return undefined;
+  const summary = v !== null && typeof v === "object" && (v as ObjectValue).summary === true;
+  if (!object(v) || !line(v.at, 40) || Number.isNaN(Date.parse(v.at)) || !line(v.host, 253) || !line(v.address, 45) || !line(v.method, 16) || !requestText(v.path, 1100) || !count(v.status) || v.status > 599 || !flag(v.blocked) || !line(v.message, 450) || !line(v.id, 64)) return undefined;
+  if (v.summary !== undefined && !flag(v.summary)) return undefined;
+  if (summary ? v.rule_id !== 0 : !positive(v.rule_id)) return undefined;
   if (v.account_id !== undefined && !(text(v.account_id) && /^[a-f0-9]{32}$/.test(v.account_id))) return undefined;
   if (v.website !== undefined && !line(v.website, 253)) return undefined;
-  if (!Array.isArray(v.rules) || v.rules.length === 0 || v.rules.length > 20) return undefined;
+  if (!Array.isArray(v.rules) || v.rules.length > 20 || (v.rules.length === 0) !== summary) return undefined;
   const rules: FirewallRuleMatch[] = [];
   for (const r of v.rules as unknown[]) {
-    if (!object(r) || !positive(r.id) || !line(r.message, 450) || (r.matched !== undefined && !line(r.matched, 600))) return undefined;
+    if (!object(r) || !positive(r.id) || !line(r.message, 450) || (r.matched !== undefined && !requestText(r.matched, 600))) return undefined;
     rules.push({ id: r.id, message: r.message, ...(r.matched ? { matched: r.matched } : {}) });
   }
   return {
-    at: v.at, host: v.host, address: v.address, method: v.method, path: v.path, status: v.status, blocked: v.blocked, rule_id: v.rule_id, message: v.message, rules, id: v.id,
+    at: v.at, host: v.host, address: v.address, method: v.method, path: v.path, status: v.status, blocked: v.blocked, rule_id: v.rule_id as number, message: v.message, rules, summary, id: v.id,
     ...(v.account_id ? { account_id: v.account_id } : {}), ...(v.website ? { website: v.website } : {}),
   };
 }
@@ -248,9 +266,11 @@ export function getFirewall(options: { signal?: AbortSignal } = {}): Promise<Fir
   return read("read", "/api/v1/websites/firewall", parseFirewall, options.signal);
 }
 
-export async function setFirewall(now: Pick<Firewall, "revision">, enabled: boolean, wanted: FirewallMode, options: { signal?: AbortSignal } = {}): Promise<Firewall> {
+// customersMayChange: left out, the server keeps it as it is.
+export async function setFirewall(now: Pick<Firewall, "revision">, enabled: boolean, wanted: FirewallMode, options: { signal?: AbortSignal; customersMayChange?: boolean } = {}): Promise<Firewall> {
   const csrf = await csrfToken(options.signal);
-  const value = parseFirewall(await request("change", "/api/v1/websites/firewall", { body: { enabled, mode: wanted, expected_revision: now.revision }, csrf, timeoutMs: changeTimeoutMs, signal: options.signal }));
+  const body = { enabled, mode: wanted, ...(options.customersMayChange === undefined ? {} : { customers_may_change: options.customersMayChange }), expected_revision: now.revision };
+  const value = parseFirewall(await request("change", "/api/v1/websites/firewall", { body, csrf, timeoutMs: changeTimeoutMs, signal: options.signal }));
   if (!value) throw unexpected("change", "POST /api/v1/websites/firewall");
   return value;
 }

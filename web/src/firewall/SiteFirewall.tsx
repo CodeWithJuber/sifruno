@@ -85,21 +85,24 @@ function SiteFirewallSection({ accountId, wordpressSite, live, canChange, canEve
       : <div aria-busy="true"><span className="sr-only">Loading the firewall’s setting…</span><Skeleton className="h-16 w-full" /></div>}
   </section>;
 
-  const can = canChange && live;
+  const can = canChange && live && now.can_change;
   const disabled = !can || Boolean(change.busy);
   const failed = change.failure?.problem;
   const serverState = !now.server_enabled
     ? nextStepFor(viewer.restricted, "The firewall is off for the whole server. What you set here holds once you turn it on on the Security page.", `The firewall is off for the whole server. What you set here holds once ${hostLabel(hostName)} turns it on.`)
+    : !now.server_ready ? nextStepFor(viewer.restricted, "The firewall is on, but its files are missing from the server, so it checks no request. Turn it off on the Security page, or run the installer again with --waf.", `The firewall is on, but its files are missing from the server, so it checks no request. ${onlyYourHostCan("fix it", hostName)}`)
     : now.server_mode === "detect" ? "The server is in Detect only mode: requests the rules match are logged and let through." : "";
+  const serverTitle = !now.server_enabled ? "Off for the server" : !now.server_ready ? "Not checking requests" : "Detect only";
   return <section id="firewall" aria-labelledby={heading} className={card} data-testid="site-firewall" data-off={String(now.off)} data-rules-off={now.rules_off.join(" ")} data-wordpress={String(now.wordpress)}
-    data-server-enabled={String(now.server_enabled)} data-server-mode={now.server_mode}>
+    data-server-enabled={String(now.server_enabled)} data-server-ready={String(now.server_ready)} data-can-change={String(now.can_change)} data-server-mode={now.server_mode}>
     {header}
     {setting.problem && <ProblemAlert problem={{ ...setting.problem, next: `${setting.problem.next} The setting shown is from the last successful read.` }} onRetry={setting.retry} testId="site-firewall-problem" />}
     {serverState && <Alert variant="info" data-testid="site-firewall-server">
       <Info aria-hidden="true" />
-      <AlertTitle>{now.server_enabled ? "Detect only" : "Off for the server"}</AlertTitle>
+      <AlertTitle>{serverTitle}</AlertTitle>
       <AlertDescription>{serverState}</AlertDescription>
     </Alert>}
+    {!now.can_change && <p className="text-sm text-muted-foreground" data-testid="site-firewall-locked">{`${onlyYourHostCan("change the firewall on this website now", hostName)} You can still see its setting and the requests it matched.`}</p>}
     <Field orientation="horizontal" data-disabled={disabled ? true : undefined}>
       <Switch id={`${ids}-on`} checked={change.busy === "off" ? now.off : !now.off} disabled={disabled} aria-busy={change.busy === "off"} aria-describedby={`${ids}-on-hint`}
         onCheckedChange={(on) => void save("off", { ...base(now), off: !on }, on ? "The firewall checks this website’s requests again." : "The firewall does not check this website’s requests now.")} data-testid="site-firewall-on" />
@@ -147,7 +150,7 @@ function SiteFirewallSection({ accountId, wordpressSite, live, canChange, canEve
     {!live && <p className="text-sm text-muted-foreground" data-testid="site-firewall-not-live">{nextStepFor(viewer.restricted, "The setting can change again once the website runs.", `The setting can change again once the website runs. ${onlyYourHostCan("resume it", hostName)}`)}</p>}
 
     {canEvents && <div className="flex min-w-0 flex-col gap-3">
-      <SectionHeader id={eventsHeading} level={3} title="Last matched requests">What the rules matched on this website, newest first.</SectionHeader>
+      <SectionHeader id={eventsHeading} level={3} title="Last matched requests">The most recent requests the rules matched on this website, newest first. Only recent matches are shown, up to 50.</SectionHeader>
       {events.problem && <ProblemAlert problem={events.problem} onRetry={events.retry} testId="site-firewall-events-problem" />}
       {events.data ? <FirewallEventList events={events.data.items} more={events.data.more} labelledBy={eventsHeading} onRuleOff={can && !now.off ? fromEvent : undefined} busy={Boolean(change.busy)} />
         : !events.problem && <div aria-busy="true"><span className="sr-only">Loading the matched requests…</span><Skeleton className="h-20 w-full" /></div>}

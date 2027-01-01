@@ -30,6 +30,7 @@ import { useShell } from "@/shell/context";
 import { useHostName, useRead } from "@/websites/state";
 import { OwnSessions, SessionsLine } from "@/account/own-sessions";
 import { PeopleSection } from "@/account/people";
+import { BrandSettings } from "@/shell/Brand";
 import { customerOf, peopleRoute } from "@/lib/customer-people";
 import { useRetry } from "@/hooks/use-retry";
 
@@ -716,6 +717,7 @@ export function CustomerAccount() {
       {(sessionsMode === "admin" || sessionsMode === "view-as") && <SessionsLine mode={sessionsMode} customer={session.view_as} />}
     </SettingRows>
     {own && customer && !session.person && shell.viewer.can(peopleRoute) && <PeopleSection session={session} className={section} />}
+    {session.reseller && shell.viewer.can("GET /api/v1/brand/mine") && <BrandSettings owner="mine" />}
     {(sessionsMode === "customer" || sessionsMode === "customer-without-list") && <OwnSessions listed={sessionsMode === "customer"} />}
     {listed && <section className={section} aria-labelledby="account-websites">
       <h2 id="account-websites">Your websites</h2>

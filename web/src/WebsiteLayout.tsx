@@ -35,6 +35,8 @@ import type { Fact } from "@/lib/website-view";
 import { hostLabel, onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
 import { noteSaved } from "@/lib/website-note";
+import { usePageTitle } from "@/hooks/use-product-name";
+import { titleOf } from "@/lib/product";
 import { useShell } from "@/shell/context";
 import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 import { CustomerNotice } from "@/shell/CustomerNotice";
@@ -153,17 +155,11 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
     // Once, when the new website's name is known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [domain]);
-  // Name the browser tab after the website and the section. The shell names
-  // it after the page in its own effect, which runs after this one.
-  useEffect(() => {
-    if (!domain || w.deleted) return;
-    const title = `${siteTab(tab).label} · ${domain} · Sifruno`;
-    queueMicrotask(() => { document.title = title; });
-  }, [tab, domain, w.deleted]);
+  usePageTitle(siteTab(tab).label, w.deleted ? undefined : domain);
   useEffect(() => {
     if (!w.deleted) return;
     deletedRef.current?.focus();
-    document.title = `${w.deleted.domain} deleted · Websites · Sifruno`;
+    document.title = titleOf(`${w.deleted.domain} deleted`, "Websites");
   }, [w.deleted]);
 
   // Keyed, so the same region stays in the page from one view to the next.

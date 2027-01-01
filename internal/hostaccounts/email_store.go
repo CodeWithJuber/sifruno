@@ -123,6 +123,16 @@ type mailSystem interface {
 	// between, and then changed nothing.
 	SetReply(ctx context.Context, accountID string, reply stalwartReply) error
 	SetSpam(ctx context.Context, accountID string, change spamChange) error
+
+	// The mail queue (mailqueue.go). Each answers ErrMailQueueOld when the
+	// broker's role is an older release's, and then changed nothing.
+	// Queued reads at most limit of the messages that wait, those due first,
+	// and how many there are; with a sender, those whose sender holds it.
+	Queued(ctx context.Context, sender string, limit int) ([]stalwartQueued, int, error)
+	// RetryQueued and RemoveQueued answer how many were changed also with an
+	// error.
+	RetryQueued(ctx context.Context, ids []string, now time.Time) (MailQueueChange, error)
+	RemoveQueued(ctx context.Context, ids []string) (MailQueueChange, error)
 }
 
 // emailError keeps the errors a caller acts on and makes the rest

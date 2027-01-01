@@ -377,6 +377,11 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/hosting-services":                    adminOnly,
 	"GET /api/v1/hosting-services/{service}/log":      adminOnly,
 	"POST /api/v1/hosting-services/{service}/restart": adminOnly,
+	// The messages that wait to leave the server (mail_queue.go): every
+	// customer's.
+	"GET /api/v1/mail-queue":         adminOnly,
+	"POST /api/v1/mail-queue/retry":  adminOnly,
+	"POST /api/v1/mail-queue/remove": adminOnly,
 	// The firewall and sign-in blocking (security.go): the whole server's.
 	"GET /api/v1/security":                  adminOnly,
 	"POST /api/v1/security/install":         adminOnly,
@@ -384,12 +389,29 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/security/unblock":         adminOnly,
 	"POST /api/v1/security/never-block":     adminOnly,
 	"POST /api/v1/security/firewall/start":  adminOnly,
+	// How safe the server is, and the checks set aside (security_advice.go).
+	"GET /api/v1/security/advice":             adminOnly,
+	"POST /api/v1/security/advice/dismiss":    adminOnly,
+	"POST /api/v1/security/advice/bring-back": adminOnly,
 
 	// The host's name and support contact (host_contact.go): every customer
 	// reads it, since it names who runs the server and how to reach them;
 	// nothing in it is about one customer. Only an admin saves it.
 	"GET /api/v1/host-contact":  customerOpen,
 	"POST /api/v1/host-contact": adminOnly,
+
+	// The brand in place of Sifruno's: every session reads the one it sees,
+	// and the sign-in page the server's. An admin sets the server's. The
+	// handler admits a reseller's own login to its own, and an admin viewing
+	// as it to reading that (myBrandOwner in brand.go).
+	"GET /api/v1/brand":               customerOpen,
+	"GET /api/v1/session/brand":       customerOpen,
+	"GET /api/v1/brand/server":        adminOnly,
+	"POST /api/v1/brand/server":       adminOnly,
+	"POST /api/v1/brand/server/reset": adminOnly,
+	"GET /api/v1/brand/mine":          customerOpen,
+	"POST /api/v1/brand/mine":         customerOpen,
+	"POST /api/v1/brand/mine/reset":   customerOpen,
 
 	// The admin's notice to every customer (customer_notice.go): it is
 	// written for them, and says nothing about one of them. The route gives a

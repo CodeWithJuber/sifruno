@@ -373,6 +373,19 @@ export const panelNameSetUp: InstallerStep = {
   fill: `${rerunFill} PANEL-NAME: the name you chose. ${yourAddress}`,
 };
 
+// Email hosting, on a server without it, and set up once more where an older
+// release did it (the Mail queue page, MailQueue.tsx).
+export const emailSetUp: InstallerStep = {
+  after: "To host email here, run the installer again on the server with the options it was installed with, adding email and the mail server's name:",
+  command: rerun("--email --mail-host MAIL-NAME"),
+  fill: `${rerunFill} MAIL-NAME: the mail server's own name, such as mail.example.com, whose DNS record leads to this server.`,
+};
+export const emailSetUpAgain: InstallerStep = {
+  after: "To add it, run the installer again on the server with the options it was installed with. Email stops for a moment; mailboxes and their mail stay:",
+  command: rerun("").trim(),
+  fill: rerunFill,
+};
+
 // Whether certificates are not set up on this server, by a website's read
 // or its entry in the list: the server says it (certificates_set_up, the
 // same for every website). A server before that field marks an alias its

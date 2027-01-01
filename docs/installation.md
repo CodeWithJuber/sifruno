@@ -331,6 +331,8 @@ The installer warns when the first two are not in place, and goes on. It refuses
 
 The websites here send their mail from the server's own address, so the limits and the shutting out that go by the sender's address leave that one out: otherwise one website could stop the mail of all others. When the server gets another address, run the installer again.
 
+**The mail queue.** **Mail queue** in the Server menu, for admins only, lists the messages that wait to leave the server, and says in words why each was not delivered yet; the other server's own answer is under **Technical details**. At the top is who sends most of them. A mailbox that suddenly has hundreds there may be used by somebody who found out its password: open the website's Email page from there, give the mailbox a new password, then remove what still waits. **Try now** does not wait for the next try. **Remove** deletes messages without a notice to their senders and cannot be undone; at most 500 at a time. The page looks at the 2,000 messages that are tried next, and says so when more wait. Subjects and texts are never read. If the page says that the mail server was set up before this existed, run the installer again with the options you installed with.
+
 **Several mailboxes at once.** **Make several** on a website's Email page takes one mailbox a line: a name or a whole address of the website's domain, and after a comma, semicolon or tab, if wanted, a password and a size in MB. A CSV file saved by a spreadsheet, with or without a first line that names its columns, is read the same way. Every line is checked first, as New mailbox checks it, and against the website's number of mailboxes, its plan and its allowance; nothing is made while a line is wrong. The mailboxes are then made one after another, each as New mailbox makes it, and the run stops at the first one the server refuses: the lines not made stay in the box. A customer makes at most 30 changes to a website's email in 10 minutes, so a customer's list has at most 30 mailboxes. The panel makes a password for each line without one and shows them, to download or copy, until you say they are saved; it cannot show them again.
 
 **Forwarders and catch-all.** On a website's Email page a forwarder passes mail on to one to ten addresses, with at most 50 forwarders per website, and one mailbox can take in mail for addresses that do not exist. A forwarder cannot lead to another forwarder: name the addresses that one goes to. When a mailbox on this server that a forwarder of another website names is deleted, or email is turned on for a domain whose addresses forwarders already name, mail to those addresses is taken in and lost. The dialog that deletes such a mailbox says so first; which websites it is about, only the admin is told. The Email page then marks the forwarder, and the domain's own page, also before its email is on, lists the addresses that need a mailbox. A suspended website's forwarders and catch-all go on; an admin can delete a forwarder or turn the catch-all off there without resuming the website. Forwarded mail keeps its original sender, so SPF fails for it at the other provider, and DMARC passes only when the sender signed the message with DKIM. Strict providers such as Gmail may put it in spam or refuse it, and then nobody is told: name a mailbox here as well to keep a copy. Spam is passed on too. A mail server set up by a release without forwarders gets them when the installer runs again with its options, which an update from the panel does.
@@ -721,6 +723,19 @@ On a website's **Protection** page, its admin and (unless an admin has turned th
 - A new rule set comes with a Sifruno release that pins a newer version; the installer downloads it when it runs.
 - To take it off, turn it off on the Security page first, then run the installer again without `--waf`. [Uninstall](#uninstall-sifruno-and-keep-the-data) removes its rules and its log when no website's settings read them, and leaves the module.
 
+### How safe is this server
+
+The first card on the **Security** page is a checklist with a score, for admins only. The checks that need work come first, each with what was found, why it matters and a button that opens the screen that puts it right. Good checks are folded.
+
+- It reads what the panel already reads: the firewall and sign-in blocking, each admin's second step, the web application firewall, the last malware scans, the websites' PHP versions and certificates, the last backups, API tokens, alerts, the panel's own certificate and the last known release. Opening it changes nothing on the server and asks nothing of the internet.
+- A check that could not be read, or that has no answer yet, is **Not known** and counts neither way. The release is not known until someone opens **Updates** or an admin's Home after the panel starts, and again when that answer is more than a week old. Files on the websites are not known until every website has a finished scan.
+- Each source gets 8 seconds. One that is slower could not be read, and the other checks still show.
+- **Set aside** takes a check out of the score, with a reason every admin can read, such as a firewall that stands in front of this server. It is listed apart, in the last fold, and **Bring back** counts it again. Activity records both, without the reason. They are kept in `security-advice/` in the panel's state folder.
+- Backups need work when no storage is set up, when a website's last one failed, or when it has none from the last 48 hours. An API token needs work when nobody has used it for 90 days. A PHP version needs work after the last day php.net lists for its security fixes; those days are part of a Sifruno release.
+- A webhook is enough for alerts, and a panel that opens on this server only needs no certificate. For a certificate file of your own the check knows when it ends, not whether browsers trust it.
+
+It is not an audit: it cannot see a weak password, a website's own plugins or a firewall at your provider.
+
 ### Websites with Joomla or Nextcloud
 
 Under **Websites > New website**, **Another app** installs one of two apps from a fixed list: Joomla (a website with pages and menus) or Nextcloud (files, calendars and contacts). Each is published by its own project, not by you and not by Sifruno. The server downloads the release from the project's own address and installs it only when its SHA-512 is the one Sifruno lists. You choose the domain, the admin's name, email and password, and for Joomla the site name; the last page has **Open** and **Open admin**. An app goes only into a new website, and `panelctl websites create` and the billing modules do not make one.
@@ -904,7 +919,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact customer-notice php-limits terminals alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
+   for name in operator host-contact brand customer-notice security-advice php-limits terminals alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

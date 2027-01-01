@@ -397,6 +397,9 @@ try {
   const web = inGuest("restart-web").trim();
   check("the web server is stopped and started", web === "the web server runs: active, another process: yes", web);
   await holds("after a restart of the web server");
+  // The panel is stopped on purpose here: the admin's page leaves it first, as
+  // a person would, so its reads do not count as the page's own errors.
+  await page.goto("about:blank");
   const stopped = inGuest("stop-panel").trim();
   check("the panel and its helper are stopped", stopped === "panel 0, helper 0", stopped);
   await holds("without the panel and its helper");

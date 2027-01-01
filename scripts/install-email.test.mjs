@@ -315,6 +315,8 @@ class Fake(m.Jmap):
         for kind in ("Security", "ReportSettings", "DmarcReportSettings", "TlsReportSettings", "SpfReportSettings",
                      "DkimReportSettings", "Asn", "MtaExtensions", "MtaStageData", "SpamPyzor", "DataRetention", "SystemSettings", "SpamSettings", "Authentication"):
             self.kinds[kind] = {"singleton": {"id": "singleton"}}
+        # Never set, it is off, and reads so.
+        self.kinds["Exchange"] = {"singleton": {"id": "singleton", "enable": False}}
         self.kinds["Tracer"] = {"t1": {"id": "t1", "@type": "Log"}}
         self.kinds["Application"] = {"a1": {"id": "a1", "enable": True}}
         self.kinds["NetworkListener"] = {"l1": {"id": "l1", "name": "pop3s", "protocol": "pop3", "bind": {"[::]:995": True}}}
@@ -345,6 +347,9 @@ class Fake(m.Jmap):
             return {"ids": [k for k, v in have.items() if wanted is None or v.get("domainId") == wanted]}
         if verb == "get":
             ids = a["ids"]
+            if kind == "ApiKey":
+                # An account's own, and never with the secret.
+                return {"list": [{k: w for k, w in v.items() if k != "accountId"} for v in have.values() if v["accountId"] == a["accountId"]]}
             return {"list": [dict(v) for k, v in have.items() if ids is None or k in ids]}
         self.sets.append(method + " " + json.dumps(a, sort_keys=True))
         if self.refuse == kind:
@@ -356,6 +361,7 @@ class Fake(m.Jmap):
             have[ident] = dict(value, id=ident)
             answer["created"][ref] = {"id": ident}
             if kind == "ApiKey":
+                have[ident]["accountId"] = a["accountId"]
                 answer["created"][ref]["secret"] = "API_secret-%d" % self.next
         for ident, value in (a.get("update") or {}).items():
             have[ident].update(value)
@@ -378,11 +384,16 @@ class Connection:
 fake = Fake()
 jmap = m.Jmap(lambda: Connection(fake), "Basic x")
 options = types.SimpleNamespace(mail_host="mail.example.com", tls="/etc/stalwart/tls", rules="/etc/stalwart/rules.json.gz",
-                                backups="/var/lib/stalwart-backups", key_file=folder + "/api.key", new_key=False, own_ips=[])
+                                backups="/var/lib/stalwart-backups", key_file=folder + "/api.key", settings_key_file=folder + "/settings.key", new_key=False, own_ips=[])
+# What a round was missing, and its changes. Exchange is written off in every
+# round, so that is not counted, but it has to be there.
 def rounds():
     before = len(fake.sets)
     missing = m.converge(jmap, options)
-    return missing, len(fake.sets) - before
+    made = fake.sets[before:]
+    off = 'x:Exchange/set {"update": {"singleton": {"enable": false}}}'
+    assert made.count(off) == 1 and not any("Exchange" in s and s != off for s in made), made
+    return missing, len(made) - 1
 `;
 const python = (script) => inTemp((dir) => {
   const run = spawnSync("python3", ["-I", "-", setupProgram, dir], { encoding: "utf8", input: `${fakeStalwart}\n${script}` });
@@ -457,12 +468,147 @@ print(json.dumps({"first": first, "second": second[0], "third": third, "early": 
   ]);
   const account = list("Account").find((a) => a.name === "sifruno-broker");
   assert.deepEqual([account.domainId, account.roles, account.permissions], [own.id, { "@type": "Custom", roleIds: { [role.id]: true } }, { "@type": "Inherit" }]);
-  assert.deepEqual(list("ApiKey").map((k) => k.allowedIps), [{ "127.0.0.1": true }]);
+
+  // The second key: these rights and no built-in role's.
+  const narrow = list("Role").find((r) => r.description === "Sifruno mailbox settings");
+  assert.deepEqual([narrow.roleIds, narrow.disabledPermissions], [{}, {}]);
+  assert.deepEqual(Object.keys(narrow.enabledPermissions).sort(), [
+    "authenticate", "impersonate", "jmapVacationResponseGet", "jmapVacationResponseUpdate", "sysBlockedSenderCreate", "sysBlockedSenderDestroy", "sysBlockedSenderGet",
+    "sysMailRuleCreate", "sysMailRuleDestroy", "sysMailRuleGet", "sysSafeSenderCreate", "sysSafeSenderDestroy", "sysSafeSenderGet",
+  ]);
+  assert.ok(!role.enabledPermissions.impersonate, "the first key stays without it");
+  const second = list("Account").find((a) => a.name === "sifruno-settings");
+  assert.deepEqual([second["@type"], second.domainId, second.roles, second.permissions, second.credentials], ["User", own.id, { "@type": "Custom", roleIds: { [narrow.id]: true } }, { "@type": "Inherit" }, {}]);
+  assert.deepEqual(list("ApiKey").map((k) => [k.accountId, k.permissions, k.allowedIps]), [account, second].map((a) => [a.id, { "@type": "Inherit" }, { "127.0.0.1": true }]), "one key each, from this server only");
+  assert.deepEqual(out.kinds.Exchange.singleton, { id: "singleton", enable: false });
 
   // The customer's domain and mailbox are there as before.
   assert.deepEqual(out.kinds.Domain.d0, { id: "d0", name: "customer.example", enable: true });
   assert.deepEqual(out.kinds.Account.u0, { id: "u0", name: "info", domainId: "d0" });
   for (const line of out.sets) assert.doesNotMatch(line, /^x:(Domain|Account|Certificate|DkimSignature)\/set .*"destroy"/);
+});
+
+test("setup turns Exchange off in every run, and stops when it stays on", () => {
+  const { out } = python(String.raw`
+rounds(); fake.start(); rounds()
+exchange = fake.kinds["Exchange"]["singleton"]
+exchange["enable"] = True
+m.converge(jmap, options)
+said = {"off": exchange["enable"], "stays": []}
+# An answer that is not plainly false counts as on.
+class Stuck(dict):
+    def update(self, value): pass
+for value in (True, None, "false", 0):
+    fake.kinds["Exchange"]["singleton"] = Stuck(id="singleton", enable=value)
+    keys = [dict(k) for k in fake.kinds["ApiKey"].values()]
+    options.new_key = True
+    try: m.converge(jmap, options); said["stays"].append("went on")
+    except m.SetupError as error: said["stays"].append(str(error))
+    assert keys == list(fake.kinds["ApiKey"].values()), "no new key while it is on"
+print(json.dumps(said))`);
+  assert.equal(out.off, false);
+  assert.equal(out.stays.length, 4);
+  for (const said of out.stays) assert.match(said, /^Stalwart did not turn Exchange off\. While it is on, one of the broker's keys could open every mailbox$/);
+});
+
+test("a server of an older release gets the second key and keeps the first, and a run that was cut off is finished", () => {
+  const { out, text } = python(String.raw`
+rounds(); fake.start(); rounds()
+role = next(k for k, r in fake.kinds["Role"].items() if r["description"] == "Sifruno mailbox settings")
+account = next(k for k, a in fake.kinds["Account"].items() if a["name"] == "sifruno-settings")
+def keys(): return [k for k, v in fake.kinds["ApiKey"].items() if v["accountId"] == account]
+def files(): return [open(f).read() for f in (options.key_file, options.settings_key_file)]
+before = files()
+# As an older release left it.
+for ident in keys(): del fake.kinds["ApiKey"][ident]
+del fake.kinds["Role"][role], fake.kinds["Account"][account]
+os.unlink(options.settings_key_file)
+said = {"older": rounds(), "again": rounds(), "mode": os.stat(options.settings_key_file).st_mode & 0o777}
+role = next(k for k, r in fake.kinds["Role"].items() if r["description"] == "Sifruno mailbox settings")
+account = next(k for k, a in fake.kinds["Account"].items() if a["name"] == "sifruno-settings")
+said["first kept"] = files()[0] == before[0]
+# Cut off after the key and before its file, before the key, before the account.
+second = files()[1]
+os.unlink(options.settings_key_file); said["no file"] = rounds()[1]; said["one key"] = len(keys()); said["new"] = files()[1] != second
+for ident in keys(): del fake.kinds["ApiKey"][ident]
+said["no key"] = rounds()[1]; said["still one"] = len(keys())
+for ident in keys(): del fake.kinds["ApiKey"][ident]
+del fake.kinds["Account"][account]; said["no account"] = rounds()[1]
+# What somebody added to the role or the account goes again.
+account = next(a for a in fake.kinds["Account"].values() if a["name"] == "sifruno-settings")
+fake.kinds["Role"][role]["enabledPermissions"]["jmapEmailGet"] = True
+fake.kinds["Role"][role]["roleIds"] = {"r1": True}
+account["permissions"] = {"@type": "Replace", "enabledPermissions": {"emailSend": True}}
+said["added"] = rounds()[1]
+said["narrow"] = [len(fake.kinds["Role"][role]["enabledPermissions"]), fake.kinds["Role"][role]["roleIds"], account["permissions"]["@type"]]
+said["end"] = [rounds(), files()[0] == before[0]]
+print(json.dumps(said))`);
+  assert.deepEqual(out, {
+    older: [[], 3], again: [[], 0], mode: 0o600, "first kept": true, "no file": 2, "one key": 1, new: true, "no key": 1, "still one": 1, "no account": 2,
+    added: 2, narrow: [13, {}, "Inherit"], end: [[[], 0], true],
+  });
+  assert.match(text, /^API key made for the broker, for the mailboxes' automatic replies and spam: \S+\/settings\.key \(root, 0600\)$/m);
+  assert.ok(!text.includes("API_secret"), "no key is printed");
+});
+
+test("the check wants both keys to work, the second one to be narrow, and Exchange off", () => {
+  const { out } = python(String.raw`
+import contextlib, io
+settings = {"SafeSender"}
+state = {"rights": settings, "known": {"Bearer one", "Bearer two"}, "exchange": 404}
+class Port:
+    def request(self, verb, path, body=None, headers={}):
+        if path != "/jmap/":
+            self.status, self.body = state["exchange"] if path == "/EWS/Exchange.asmx" and "Authorization" not in headers else 500, b""
+            return
+        self.status, caller = 200, headers["Authorization"]
+        (method, a, ref), = json.loads(body)["methodCalls"]
+        kind = method[2:].split("/")[0]
+        if caller not in state["known"]: self.status = 401
+        may = {"Domain"} if caller == "Bearer one" else state["rights"]
+        answer = [method, {"list": [{"name": "panel.sifruno.internal"}]}, ref] if kind in may else ["error", {"type": state.get("error", "forbidden")}, ref]
+        self.body = json.dumps({"methodResponses": [answer]}).encode()
+    def getresponse(self): return types.SimpleNamespace(status=self.status, read=lambda: self.body)
+    def close(self): pass
+class Stranger:
+    def request(self, *_): raise OSError("certificate required")
+    def close(self): pass
+# check() makes its connections from ssl and socket: this stands in for both.
+class Context:
+    def __init__(self): self.known = False
+    def load_cert_chain(self, *_): self.known = True
+    def wrap_socket(self, raw, server_hostname): return self.known
+m.ssl.create_default_context = lambda cafile: Context()
+m.socket.create_connection = lambda *_: types.SimpleNamespace(close=lambda: None)
+class Connection2:
+    def __init__(self, *_, timeout): self.sock = None
+    def real(self): return self.port if hasattr(self, "port") else self.__dict__.setdefault("port", Port() if self.sock else Stranger())
+    def request(self, *a): self.real().request(*a)
+    def getresponse(self): return self.real().getresponse()
+    def close(self): pass
+m.http.client.HTTPConnection = Connection2
+for name, key in (("api.key", "one"), ("settings.key", "two")):
+    with open(folder + "/" + name, "w") as out: out.write(key + "\n")
+def run(**change):
+    old = dict(state); state.update(change)
+    sys.argv = ["setup", "check", "--mail-dir", folder]
+    text = io.StringIO()
+    with contextlib.redirect_stderr(text): status = m.main()
+    state.clear(); state.update(old)
+    return [status, text.getvalue()]
+said = {"well": run(), "first unknown": run(known={"Bearer two"}), "second unknown": run(known={"Bearer one"}), "wide": run(rights=settings | {"Account"}),
+        "odd refusal": run(error="serverFail"), "on": run(exchange=401), "useless": run(rights=set())}
+os.unlink(folder + "/settings.key")
+said["no file"] = run()[0]
+print(json.dumps(said))`);
+  assert.deepEqual(out.well, [0, ""]);
+  assert.equal(out["first unknown"][0], 3);
+  assert.equal(out["second unknown"][0], 3, "install.sh makes new keys");
+  assert.deepEqual(out.wide, [1, "The API key for the mailboxes' settings can also read x:Account\n"]);
+  assert.equal(out["odd refusal"][0], 1, "only a refusal for want of a right counts as one");
+  assert.deepEqual(out.on, [4, "Exchange is on in the mail server (HTTP 401): one of the broker's keys could open every mailbox\n"]);
+  assert.equal(out.useless[0], 1);
+  assert.equal(out["no file"], 1);
 });
 
 test("setup turns off Stalwart's limit by sender and recipient, also on a server that is set up, which gets the limits of a new one", () => {
@@ -516,7 +662,7 @@ test("the installer passes the server's own addresses on, and a changed one sets
   assert.equal(ips("", ""), "\n");
   const id = (ip) => sh(`ip() { :; }; PUBLIC_IP="${ip}"; stalwart_setup_id`).stdout;
   assert.notEqual(id("203.0.113.10"), id("203.0.113.11"));
-  assert.match(source, / --own-ips "\$\(own_ips\)" --key-file /);
+  assert.match(source, / --own-ips "\$\(own_ips\)" --settings-key-file "\$MAIL_ETC\/settings\.key" --key-file "\$MAIL_ETC\/api\.key" /);
 });
 
 test("setup keeps the key unless it is gone or refused, and follows a new mail host and new spam rules", () => {
@@ -533,17 +679,20 @@ tasks = list(fake.kinds["Task"].values())
 os.unlink(options.key_file); options.new_key = False
 m.converge(jmap, options)
 lost = open(options.key_file).read()
+second = open(options.settings_key_file).read()
 options.new_key = True
 m.converge(jmap, options)
 again = open(options.key_file).read()
-print(json.dumps({"moved": moved, "host": host, "kept": kept, "update": update, "tasks": tasks, "keys": len(fake.kinds["ApiKey"]), "differ": len({first, lost, again})}))`);
+both = second != open(options.settings_key_file).read() and options.new_key is False
+print(json.dumps({"moved": moved, "host": host, "kept": kept, "update": update, "tasks": tasks, "keys": len(fake.kinds["ApiKey"]), "both": both, "differ": len({first, lost, again})}))`);
   assert.deepEqual(out.moved, [[], 2]);
   assert.deepEqual(out.host, ["mx.example.org", "mx.example.org"]);
   assert.equal(out.kept, true);
   assert.deepEqual(out.update, ["the spam filter's rules"], "a normal start imports them");
   assert.deepEqual(out.tasks.map((t) => [t["@type"], t.maintenanceType]), [["SpamFilterMaintenance", "updateRules"]]);
   assert.equal(out.differ, 3);
-  assert.equal(out.keys, 1, "the key before it no longer works");
+  assert.equal(out.keys, 2, "one for each account: the key before it no longer works");
+  assert.equal(out.both, true, "--new-key makes both, once");
   assert.match(key, /^API_secret-/);
 });
 
@@ -590,7 +739,7 @@ print(json.dumps(said))`);
 });
 
 test("setup runs in a network namespace of its own only", () => inTemp((dir) => {
-  const args = ["binary", "config", "user", "tls", "mail-host", "rules", "backups", "key-file"].flatMap((name) => [`--${name}`, join(dir, name)]);
+  const args = ["binary", "config", "user", "tls", "mail-host", "rules", "backups", "key-file", "settings-key-file"].flatMap((name) => [`--${name}`, join(dir, name)]);
   const out = spawnSync("python3", ["-I", setupProgram, "setup", ...args], { encoding: "utf8" });
   assert.equal(out.status, 1);
   assert.match(out.stderr, /^setup runs in a network namespace of its own only/);
@@ -605,7 +754,7 @@ test("a run that finds this release's settings in place leaves the mail server a
   const copy = copyIn(dir);
   const log = join(dir, "ran");
   const run = (args = email, extra = "") => sh(`${standIns}parse_args "$@"; HERE="$SETUP_FROM"; systemctl() { echo "systemctl $*" >> "$CASE/ran"; }
-unshare() { echo "unshare $*" >> "$CASE/ran"; echo key > "$MAIL_ETC/api.key"; ${extra || ":"}; }
+unshare() { echo "unshare $*" >> "$CASE/ran"; echo key > "$MAIL_ETC/api.key"; echo key > "$MAIL_ETC/settings.key"; ${extra || ":"}; }
 step_stalwart_setup; echo "changes=\${#CHANGES[@]} restart=$STALWART_RESTART"`, { args, dir, script: copy, env: { SETUP_FROM: at("./install") } });
   const ran = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
   // A first setup that fails: the settings were never complete, so the
@@ -630,10 +779,12 @@ step_stalwart_setup; echo "changes=\${#CHANGES[@]} restart=$STALWART_RESTART"`, 
   // Another mail host, or a lost key, sets it up again.
   run(["--email", "--mail-host", "mx.example.org"]);
   assert.match(ran(), /--mail-host mx\.example\.org/);
-  rmSync(log);
-  rmSync(join(dir, "mail/api.key"));
-  run(["--email", "--mail-host", "mx.example.org"]);
-  assert.match(ran(), /^unshare/);
+  for (const key of ["api.key", "settings.key"]) {
+    rmSync(log);
+    rmSync(join(dir, "mail", key));
+    run(["--email", "--mail-host", "mx.example.org"]);
+    assert.match(ran(), /^unshare/, key);
+  }
   // A later one that fails leaves no word that it worked, and starts the
   // service again: its settings were complete before.
   writeFileSync(join(dir, "units/stalwart.service"), "");
@@ -650,6 +801,23 @@ step_stalwart_setup; echo "changes=\${#CHANGES[@]} restart=$STALWART_RESTART"`, 
   run();
   assert.match(ran(), /unshare/);
 }));
+
+test("a key the mail server does not know is made again, Exchange is turned off again, and each once only", () => {
+  // The answers of the check after each start, one after the other.
+  const start = (...answers) => {
+    const out = sh(`write_unit() { :; }; systemctl() { :; }; mail_port_squatters() { :; }; stalwart_run() { :; }; stalwart_older() { :; }
+stalwart_setup() { echo "setup [$*]"; }; stalwart_failed() { echo "failed: $3"; exit 1; }
+stalwart_check() { local now="\${ANSWERS%% *}"; ANSWERS="\${ANSWERS#* }"; STALWART_WRONG="wrong $now"; return "$now"; }
+step_stalwart_start`, { env: { ANSWERS: `${answers.join(" ")} ` } });
+    assert.equal(out.stderr, "");
+    return out.stdout.replace(/The mail server listens on [^\n]+\n$/, "listens\n");
+  };
+  assert.equal(start(0), "listens\n");
+  assert.equal(start(3, 0), "setup [--new-key]\nlistens\n");
+  assert.equal(start(4, 0), "wrong 4. It is turned off again.\nsetup []\nlistens\n", "with the keys it has");
+  assert.equal(start(4, 4), "wrong 4. It is turned off again.\nsetup []\nfailed: wrong 4\n");
+  assert.equal(start(1), "failed: wrong 1\n");
+});
 
 test("the check after the start wants the stalwart user on all five ports and no recovery administrator", () => {
   const sockets = (ports, uid = 990) => ports.map((p) => `echo 'LISTEN 0 1024 ${p} 0.0.0.0:* uid:${uid} ino:1 sk:1 <->'`).join("; ");
@@ -1264,8 +1432,8 @@ test("the release holds both programs, and install.sh wants them", () => {
   const docs = readFileSync(at("../docs/installation.md"), "utf8");
   for (const text of [rollback, /\n7\. With `--email`[^]*?\n   ```\n/.exec(docs)[0]]) {
     assert.match(text, /rm -rf \/etc\/stalwart$/m);
-    // Its API key goes: with one, the broker waits for a mail server.
-    assert.match(text, /rm -f \/etc\/sifruno\/mail\/api\.key$/m);
+    // Its API keys go: with the first, the broker waits for a mail server.
+    assert.match(text, /rm -f \/etc\/sifruno\/mail\/api\.key \/etc\/sifruno\/mail\/settings\.key$/m);
     assert.doesNotMatch(text, /\brm\b[^\n]*(\/etc\/sifruno(\/mail)?\/?( |$)|\/var\/lib)/m);
   }
 });

@@ -148,6 +148,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-website-mailbox-password": "Changed a mailbox's password",
   "set-website-mailbox-quota": "Changed a mailbox's size",
   "delete-website-mailbox": "Deleted a mailbox",
+  "set-website-mailbox-reply": "Turned a mailbox's automatic reply on or off",
+  "set-website-mailbox-spam": "Changed a mailbox's spam settings",
   "create-website-forwarder": "Made an email forwarder for a website",
   "change-website-forwarder": "Changed where an email forwarder's mail goes",
   "delete-website-forwarder": "Deleted an email forwarder",

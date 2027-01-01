@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -569,6 +569,23 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 mailbox and that the password is in no log, process argument
                 or other file. Needs Node, Playwright's Chromium (or
                 SIFRUNO_PROOF_CHROME) and the web packages.
+  mail-auto     Run email first: it installs Stalwart. A mailbox's automatic
+                reply and spam settings. The mail server starts without its
+                second key, as an older release left it: the page says so,
+                and the installer's email steps add the key. A browser on this
+                host turns a reply with dates on and off and sets the spam
+                folder and both lists. Real mail then shows who gets the reply
+                (each sender once, and again after a change of the settings;
+                no list, program, bounce or spam; not before the first day or
+                after the last) and where the filter's test message, an
+                always-spam and a never-spam sender go. Last, what the two
+                keys do not open: mail, folders, sending, accounts, roles,
+                domains, Exchange, IMAP and SMTP; and that the second is not
+                used while Exchange is on in the mail server, until the
+                installer has turned it off again. Stalwart asks a stand-in
+                for DNS, so no mail leaves the VM. Needs Node,
+                Playwright's Chromium (or SIFRUNO_PROOF_CHROME) and the web
+                packages.
   ai-help       AI help on a website's error log, against stand-in services in
                 the VM: nothing connects while off, what is shown is what
                 arrives, nothing planted arrives, a suggested change is made
@@ -1257,6 +1274,60 @@ GUEST
       # Here and not only in the trap, so that the transcript says what was
       # left behind and the proof fails for it.
       "$HERE/vm.sh" ssh "/opt/sifruno-proof/outgoing-email.guest.sh finish $guest" || touch "$stage/failed"
+    } 2>&1 | tee "$transcript"
+    echo "Transcript: $transcript (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
+    ;;
+  mail-auto)
+    stage="$(mktemp -d)"
+    tunnel=""
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/mail-auto-$stamp"
+    script=/opt/sifruno-proof/mail-auto.guest.sh
+    trap 'if [ -n "$tunnel" ]; then kill "$tunnel" 2>/dev/null; fi; "$HERE/vm.sh" ssh "$script finish $guest" || true; rm -rf -- "$stage"' EXIT
+    port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its operator key from a file.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    # An installed panel is left for the guest script, which notes that it ran.
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof /opt/sifruno-proof/email; install -d -o sifpanel -g sifpanel -m 0755 $guest" || true
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    # The guest runs this release's --email steps from install.sh.
+    "$HERE/vm.sh" put "$REPO/scripts/install/install.sh" /opt/sifruno-proof/install.sh
+    for file in stalwart-setup.py stalwart-backups; do
+      "$HERE/vm.sh" put "$REPO/scripts/install/email/$file" "/opt/sifruno-proof/email/$file"
+    done
+    for file in email.client.py mail-auto.keys.py mail-auto.outside.py mail-auto.guest.sh; do
+      "$HERE/vm.sh" put "$HERE/proofs/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" ssh 'cd /opt/sifruno-proof && chmod 0755 hostbroker brokerdrive install.sh mail-auto.guest.sh && chmod 0644 email.client.py mail-auto.keys.py mail-auto.outside.py; restorecon -R /opt/sifruno-proof'
+    mkdir -p "$OUT"
+    run="$OUT/mail-auto-$stamp"
+    transcript="$run.txt"
+    "$HERE/vm.sh" forward "$port" &
+    tunnel=$!
+    {
+      "$HERE/vm.sh" ssh "$script start $guest $port" || touch "$stage/failed"
+      for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+      domain="$("$HERE/vm.sh" ssh "cat $guest/domain")"
+      (cd "$REPO" && node scripts/devvm/proofs/mail-auto.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "$domain" \
+        "$(printf '%q ' "$HERE/vm.sh" ssh "$script mailboxes $guest")" \
+        "$(printf '%q ' "$HERE/vm.sh" ssh "$script upgrade $guest")" \
+        "$(printf '%q ' "$HERE/vm.sh" ssh "$script shown $guest")" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
+      for part in reply spam keys finish; do
+        "$HERE/vm.sh" ssh "$script $part $guest" || touch "$stage/failed"
+      done
     } 2>&1 | tee "$transcript"
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]

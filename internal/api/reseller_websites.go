@@ -43,12 +43,16 @@ func madeFor(p operator.Principal) wizard.For {
 // giveWebsites is how the wizard hands a finished website over
 // (wizard.Runner.GiveWith).
 func giveWebsites(logins *operator.Manager) wizard.Give {
-	return func(f wizard.For, accountID string) (string, string, error) {
+	return func(f wizard.For, copyOf, accountID string) (string, string, error) {
+		if f.Login == "" {
+			why, err := logins.GiveCopy(copyOf, accountID)
+			return "", why, err
+		}
 		since, err := time.Parse(time.RFC3339Nano, f.Since)
 		if err != nil {
 			return wizard.GivenNobody, "The job does not say which login asked for this website. Nobody has it on a list: give it to a customer on the Customers page.", nil
 		}
-		given, err := logins.GiveWebsite(operator.NewWebsite{Login: f.Login, Since: since, Customer: f.Customer}, accountID)
+		given, err := logins.GiveWebsite(operator.NewWebsite{Login: f.Login, Since: since, Customer: f.Customer, CopyOf: copyOf}, accountID)
 		switch {
 		case err != nil:
 			return "", "", err

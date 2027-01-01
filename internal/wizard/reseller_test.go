@@ -42,7 +42,7 @@ func (d *desk) asked(f For) Asked {
 	}
 }
 
-func (d *desk) give(f For, accountID string) (string, string, error) {
+func (d *desk) give(f For, _, accountID string) (string, string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.err != nil {

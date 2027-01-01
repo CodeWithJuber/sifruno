@@ -1794,6 +1794,82 @@ the broker does not.
   tenant's rights. The `.htaccess` rules are read again afterwards, as after
   the install, because plugins ship their own.
 
+## WordPress copy
+
+Two operations make a website's test copy. The panel makes the copy's account,
+website, database and database user first, exactly as for a new website; the
+broker then fills them. Neither operation makes an account.
+
+`CheckWordPressCopy` (`POST /v1/accounts/{id}/wordpress-copy/check`, input
+`expected_revision`) says whether a live site's WordPress can be copied: its
+version, what its files and database take, and the free space a copy needs. It
+changes nothing, and has eight minutes.
+
+`CopyWordPress` (`POST /v1/accounts/{id}/wordpress-copy`, input
+`expected_revision`, `source`, `source_revision`, `https`, `db_name`,
+`db_user`, `db_password`, `reason`) fills the account `{id}` from the account
+`source`. It runs the same check again, and has three hours. It runs on the
+request and ends when the caller goes away; the panel then removes the account.
+
+- The source is an account ID, never a path. The database is the one its
+  `wp-config.php` and its running WordPress both name, and only when it is one
+  of that account's own on this server. The target's database and user must
+  carry the target's username by the same rule (`accountDatabases`): a name
+  that also carries another account's username and `_`, such as `bob_x_data`
+  for `bob` while `bob_x` is there, is refused. Its public_html and database
+  must be empty, so a copy never writes over anything.
+- Both accounts are busy (as for an install); the source only until it has been
+  read. Its record, files and database do not change.
+- Every step runs as one of the two users. WP-CLI, which loads the website's
+  PHP, runs in that website's slice as for the update check. `tar`, `du`, `ls`,
+  `mariadb-dump` and `mariadb` are fixed programs that run as the user through
+  the backup engine, with 1 GiB of address space at most. Files go through a
+  pipe from a `tar` that reads as the source's user to one that writes as the
+  copy's: a link stays a link, and a name in the stream is worth no more than
+  the copy's own rights.
+- The dump uses an export's two temporary MariaDB users, one that may only read
+  the source's database and one that may write only the copy's. They and the
+  dump's folder are on the backup leftover list before they are made, and the
+  backup lock is held until they are gone.
+- Left out (`wordPressCopyLeft`): every `wp-config*` at the top, the page and
+  object caches with their drop-ins, `wp-content/debug.log`. In every folder
+  below (`wordPressCopyLeftBelow`): `wp-config.php` and the old ones an editor
+  or a plugin keeps (`wp-config.php*`, `.wp-config.php*`, `wp-config*.bak`,
+  `.old`, `.orig`, `.save`), which hold the source's database password; only
+  the top one is written for the copy, so a WordPress in a folder below comes
+  without its settings. `wp-config-sample.php` stays.
+- In this order: the source's closed folders, protected folders and blocked
+  addresses are set on the copy, a `wp-config.php` that answers 503 is written,
+  then the database, the files, the copy's own `wp-config.php` (still 503, mode
+  0600), the addresses, and only when WordPress says that it is the copy the
+  503 goes.
+- `wp-config.php` (`sitesource.CopyWPConfig`) gets the copy's database, new keys
+  and salts, `DISABLE_WP_CRON`, a stop for visits to `wp-cron.php`, and the
+  copy's address and home where it names the source's. A value that is computed
+  cannot be replaced: refused as `config` before anything is made.
+- `search-replace --precise --all-tables-with-prefix` changes each address of
+  the source, with and without `www.`, as text, in JSON and inside another
+  address, then the home's path. The answer counts them for each name.
+- Time: the whole copy has three hours (`WordPressCopyTimeout`), for the files
+  of a large website; past it the answer is `too_long`. WP-CLI loads the
+  website's must-use plugins and `wp-config.php` even with `--skip-plugins`, so
+  each WP-CLI run in the copy, every pass and the last one, has 15 minutes of
+  its own (`WordPressCopyRunTimeout`); past it the answer is `slow_run` with
+  `addresses` or `finish` as its detail. Each statement of the dump has 10
+  minutes (`WordPressCopyDumpStatement`, MariaDB's `max_statement_time`, as
+  `--max-statement-time`: mariadb-dump 10.11 has no option for the lock wait
+  alone), so a table that the website's code keeps locked ends the dump there,
+  as `slow_dump`. An export's dump has no such limit.
+- `blog_public` is 0. `mu-plugins/sifruno-test-copy.php` holds what WordPress
+  would mail (`pre_wp_mail`) and stops Action Scheduler's own requests. A plugin
+  that sends through a service of its own is not held.
+- Refused before anything is made (422 `wordpress_copy_failed` with a `reason`
+  of `wordPressCopyReasons`, a `detail`, and `need` and `free` for space): no
+  WordPress, a network of websites, one that does not start, folders outside
+  public_html, a database elsewhere or with views, triggers, routines or events,
+  an app in a container, a folder whose password is the old server's, too little
+  space on the disk or in the copy's disk limit.
+
 ## WordPress sign-in
 
 `WordPressLogin` (`POST /v1/accounts/{id}/wordpress-login`, input

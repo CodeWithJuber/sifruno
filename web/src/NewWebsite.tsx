@@ -23,6 +23,7 @@ import { useLeaveGuard } from "@/lib/leave-guard";
 import { installedHint, installedOnly, phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
 import { websiteEmail } from "@/lib/email-page";
+import { heldOnCopy, notPutLive, stillGoesOut } from "@/lib/test-copy";
 import { giveSearch, madeFor, makerProblem, whoseNow } from "@/lib/reseller-websites";
 import { contactHost, hostLabel } from "@/lib/your-host";
 import { MakerGate } from "@/websites/MakeWebsites";
@@ -611,7 +612,7 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
   return <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-2 text-sm" data-testid="job-facts">
     {/* The heading names the domain, except where it says what failed. */}
     {job.state === "failed" && <><dt className={fact}>Domain</dt><dd className={`break-words ${value}`}><bdi translate="no">{job.domain}</bdi></dd></>}
-    <dt className={fact}>Website type</dt><dd className={value} data-testid="job-kind">{job.app?.name ?? (job.kind === "php" ? "PHP website" : "WordPress")}</dd>
+    <dt className={fact}>Website type</dt><dd className={`wrap-anywhere ${value}`} data-testid="job-kind">{job.app?.name ?? (job.kind === "php" ? "PHP website" : "WordPress")}{job.copy_of && <>, a test copy of <bdi translate="no">{job.copy_of.domain}</bdi></>}</dd>
     {job.for && viewer.restricted && job.for.customer && <><dt className={fact}>For your customer</dt><dd className={`wrap-anywhere ${value}`} data-testid="job-for-customer"><bdi translate="no">{job.for.customer}</bdi></dd></>}
     {job.for && !viewer.restricted && <><dt className={fact}>Asked for by</dt><dd className={`wrap-anywhere ${value}`} data-testid="job-made-for">{madeFor(job.for)}</dd></>}
     <dt className={fact}>Hosting account</dt><dd className={value} data-testid="job-username">{job.username ? <code>{job.username}</code> : "Chosen in the first step"}</dd>
@@ -772,8 +773,10 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
   const handingOver = reseller && done === total ? "Putting the website on your list…" : "";
   if (job.state === "running") return <section className={`${panel} ${column} gap-6`} data-testid="job-running">
     <div className="flex flex-col gap-1">
-      {heading(<>Creating <bdi translate="no">{job.domain}</bdi></>)}
-      <p className="text-sm">This takes a few minutes. You can leave this page; the setup goes on.</p>
+      {heading(job.copy_of ? <>Making the test copy <bdi translate="no">{job.domain}</bdi></> : <>Creating <bdi translate="no">{job.domain}</bdi></>)}
+      {job.copy_of
+        ? <p className="text-sm" data-testid="job-copy-of">This takes a few minutes, longer for a large website. You can leave this page; the copy goes on. <bdi translate="no" className="wrap-anywhere">{job.copy_of.domain}</bdi> stays up and is not changed.</p>
+        : <p className="text-sm">This takes a few minutes. You can leave this page; the setup goes on.</p>}
       <p className="text-sm text-foreground tabular-nums" data-testid="job-progress">{done} of {total} steps done</p>
     </div>
     {handingOver && <p className="text-sm text-foreground" data-testid="job-handing-over">{handingOver}</p>}
@@ -791,7 +794,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
     const reason = secure ? "" : httpReason(job);
     const reasonDetail = secure ? "" : httpReasonDetail(job);
     const php = job.kind === "php";
-    const app = job.app;
+    const app = job.app, copyOf = job.copy_of;
     // Whose a reseller's website is: for itself with the next step, for an
     // admin only when nobody got it.
     const whose = reseller && job.for ? whoseNow(job.for) : undefined;
@@ -806,12 +809,12 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         <CircleCheck className="size-6 shrink-0 translate-y-0.5 text-success" aria-hidden="true" />
         <div className="flex min-w-0 flex-col gap-1">
           {heading(<><bdi translate="no">{job.domain}</bdi> is ready</>)}
-          <p className="text-sm" data-testid="site-protocol">{php ? "The PHP website is live" : `${app?.name ?? "WordPress"} is installed`}, {secure ? "with HTTPS." : "on http for now."}</p>
+          <p className="text-sm wrap-anywhere" data-testid="site-protocol">{php ? "The PHP website is live" : copyOf ? <>It is a test copy of <bdi translate="no">{copyOf.domain}</bdi></> : `${app?.name ?? "WordPress"} is installed`}, {secure ? "with HTTPS." : "on http for now."}</p>
           {reason && <p className="text-sm text-muted-foreground" data-testid="http-reason">{reason}</p>}
           {reasonDetail && <TechnicalDetails className="mt-1">{reasonDetail}</TechnicalDetails>}
         </div>
       </div>
-      {!php && <p className="text-sm wrap-anywhere text-foreground" data-testid="job-sign-in">{signsInAs
+      {!php && <p className="text-sm wrap-anywhere text-foreground" data-testid="job-sign-in">{copyOf ? <>Sign in with the same username and password as on <bdi translate="no">{copyOf.domain}</bdi>.</> : signsInAs
         ? <>Sign in as <bdi translate="no" className="font-semibold">{signsInAs}</bdi> with the password you chose.</>
         : job.for && !viewer.restricted ? "Whoever made it chose the username and password." : "Sign in with the username and password you chose."}</p>}
       {/* With HTTPS working, the domain already points here. */}
@@ -832,6 +835,20 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           {mayGive && <Link to="/customers" search={giveSearch(result.account_id)} className={linkButton("default")} data-testid="give-to-customer">Give it to a customer<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
         </AlertDescription>
       </Alert>}
+      {copyOf && <Alert variant="info" data-testid="job-copy-facts">
+        <Info aria-hidden="true" />
+        <AlertTitle>Before you try things on the copy</AlertTitle>
+        <AlertDescription className="flex flex-col gap-2 wrap-anywhere">
+          <div>{heldOnCopy}</div>
+          <div>{stillGoesOut}</div>
+          <div>{notPutLive}</div>
+        </AlertDescription>
+      </Alert>}
+      {!reseller && copyOf?.note && <Alert variant="warning" data-testid="job-copy-note">
+        <CircleAlert aria-hidden="true" />
+        <AlertTitle>Not everybody who has the website has the copy</AlertTitle>
+        <AlertDescription className="wrap-anywhere">{copyOf.note}</AlertDescription>
+      </Alert>}
       {!reseller && job.for?.given === "nobody" && <Alert variant="warning" data-testid="website-nobodys">
         <CircleAlert aria-hidden="true" />
         <AlertTitle>No customer has this website</AlertTitle>
@@ -850,7 +867,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           ? <Link to="/websites/sites/$accountId" params={{ accountId: result.account_id }} className={linkButton(lead === "manage" ? "default" : "outline")} data-testid="manage-new-website">Manage this website<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>
           : <Link to="/websites" className={linkButton(lead === "manage" ? "default" : "outline")} data-testid="go-to-websites">Go to Websites<ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden="true" /></Link>}
         {/* The other end of New customer: a login for the website just made. */}
-        {canGiveLogin && !customer && result.account_id && <Link to="/customers" search={newCustomerSearch({ website: result.account_id })} className={linkButton("ghost")} data-testid="give-customer-login">
+        {canGiveLogin && !customer && !copyOf && result.account_id && <Link to="/customers" search={newCustomerSearch({ website: result.account_id })} className={linkButton("ghost")} data-testid="give-customer-login">
           <UserRoundPlus data-icon="inline-start" aria-hidden="true" />Give a customer a login to it
         </Link>}
       </div>
@@ -883,7 +900,8 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
           </dl>
         </TechnicalDetails>
         {!again && <Link to="/websites" className={`${linkButton("outline")} w-fit`} data-testid="go-to-websites">Go to Websites</Link>}
-        {again && <div className="flex flex-wrap items-center gap-3">
+        {again && job.copy_of && <Link to="/websites/sites/$accountId" params={{ accountId: job.copy_of.account_id }} hash="test-copy" className={`${linkButton("default")} w-fit`} data-testid="back-to-source"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">Back to <bdi translate="no">{job.copy_of.domain}</bdi></span></Link>}
+        {again && !job.copy_of && <div className="flex flex-wrap items-center gap-3">
           <Link to="/websites/new" search={forCustomerSearch(customer)} onClick={keepEntries} className={linkButton("default")} data-testid="back-to-form"><ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden="true" />Back to the form</Link>
           <span>Your entries are kept, except the password.</span>
         </div>}

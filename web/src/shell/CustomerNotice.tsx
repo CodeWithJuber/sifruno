@@ -19,6 +19,7 @@ import { useShell } from "@/shell/context";
 import { SavedLine, useRowForm } from "@/shell/SettingsNav";
 import { BusyButton } from "@/websites/busy-button";
 import { useChange, useHostName, useRead } from "@/websites/state";
+import { t, tx } from "@/lib/i18n";
 
 // The notice an admin writes to every customer: what a customer sees on its
 // Home and on a website's Overview, and the admin's form on Settings. The
@@ -30,7 +31,7 @@ function NoticeBox({ text, changedAt, hostName, testId }: { text: string; change
   const title = useId();
   return <Alert variant="info" role="note" aria-labelledby={title} data-testid={testId}>
     <Megaphone aria-hidden="true" />
-    <AlertTitle id={title} className="wrap-anywhere">Notice from {hostName ? <bdi translate="no">{hostLabel(hostName)}</bdi> : hostLabel()}</AlertTitle>
+    <AlertTitle id={title} className="wrap-anywhere">{tx("Notice from {host}", { host: hostName ? <bdi key="host" translate="no">{t("{name} (your host)", { name: hostName })}</bdi> : t("your host") })}</AlertTitle>
     <AlertDescription className="flex min-w-0 flex-col gap-1 text-foreground">
       <span dir="auto" className="block max-w-prose min-w-0 text-start whitespace-pre-line wrap-anywhere" data-testid={`${testId}-text`}>{text}</span>
       {changedAt && <span className="text-xs text-muted-foreground">{dateLabel(changedAt)}</span>}

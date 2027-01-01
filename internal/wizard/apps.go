@@ -223,9 +223,10 @@ func (s *Store) writeAppsLocked() error {
 	return nil
 }
 
-// stored is the job as the job file holds it (see appsFile).
+// stored is the job as the job file holds it (see appsFile, forFile and
+// copyFile).
 func stored(j Job) Job {
-	j.For = nil
+	j.For, j.CopyOf = nil, nil
 	if j.App != nil {
 		j.Kind, j.App = KindPHP, nil
 		if j.Result != nil {

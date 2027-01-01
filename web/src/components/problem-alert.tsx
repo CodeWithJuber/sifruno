@@ -5,6 +5,11 @@ import { RetryButton } from "@/components/retry-button";
 import type { Retry } from "@/components/retry-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
+import { useLanguage } from "@/hooks/use-language";
+
+// A sentence kept as data; it is translated where it is drawn.
+const msg = <Text extends string>(text: Text): Text => text;
 
 // An error as the panel shows it: what happened (the title), why, what to do
 // next, and the request under "Technical details", closed until asked for.
@@ -27,19 +32,20 @@ type Way =
   | { onRetry?: () => unknown; retrying: boolean; onReload?: undefined }
   | { onReload?: () => void; onRetry?: undefined; retrying?: undefined };
 
-export function ProblemAlert({ problem, retryLabel = "Try again", testId, children, onRetry, retrying, onReload }: { problem: Problem; retryLabel?: string; testId: string; children?: ReactNode } & Way) {
+export function ProblemAlert({ problem, retryLabel = msg("Try again"), testId, children, onRetry, retrying, onReload }: { problem: Problem; retryLabel?: string; testId: string; children?: ReactNode } & Way) {
+  useLanguage();
   return <Alert variant="destructive" role="alert" data-testid={testId}>
     <CircleAlert aria-hidden="true" />
-    <AlertTitle>{problem.what}</AlertTitle>
+    <AlertTitle>{t(problem.what)}</AlertTitle>
     <AlertDescription className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col gap-1">
         <div>{problem.why}</div>
-        {problem.next && <div><span className="font-medium">Next step:</span> {problem.next}</div>}
+        {problem.next && <div><span className="font-medium">{t("Next step:")}</span> {problem.next}</div>}
       </div>
-      {problem.technical && <Disclosure label="Technical details" technical bodyClassName="bg-card">{problem.technical}</Disclosure>}
+      {problem.technical && <Disclosure label={t("Technical details")} technical bodyClassName="bg-card">{problem.technical}</Disclosure>}
       {(onRetry || onReload || children) && <div className="flex flex-wrap gap-2">
-        {onRetry && <RetryButton {...{ onRetry, retrying } as Retry}>{retryLabel}</RetryButton>}
-        {onReload && <Button variant="outline" size="sm" onClick={onReload}><RefreshCw aria-hidden="true" />{retryLabel}</Button>}
+        {onRetry && <RetryButton {...{ onRetry, retrying } as Retry}>{t(retryLabel)}</RetryButton>}
+        {onReload && <Button variant="outline" size="sm" onClick={onReload}><RefreshCw aria-hidden="true" />{t(retryLabel)}</Button>}
         {children}
       </div>}
     </AlertDescription>

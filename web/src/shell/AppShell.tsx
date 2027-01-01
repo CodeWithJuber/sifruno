@@ -44,6 +44,12 @@ import { splitServices } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 import { formatDateTime } from "@/lib/format";
 import { LoadingState } from "@/shell/views";
+import { useLanguage } from "@/hooks/use-language";
+import { t, tx } from "@/lib/i18n";
+import { synonymsOf } from "@/shell/synonyms";
+
+// A sentence kept as data; it is translated where it is drawn.
+const msg = <Text extends string>(text: Text): Text => text;
 
 const PaletteAction = lazy(() => import("@/shell/PaletteAction"));
 const Websites = lazy(() => import("@/Websites"));
@@ -104,7 +110,16 @@ function initialTheme(): "light" | "dark" {
 // the default and is left out.
 const ranges = ["60", "300", "600"];
 
+// A command's name in the chosen language. Its parts around "›" are each a
+// name of their own; a domain or a username stays as it is.
+const inWords = (label: string) => label.split(" › ").map((part) => t(part)).join(" › ");
+function commandLabel(command: { label: string; act?: { verb: string; username?: string } }): string {
+  if (command.act?.verb === "view-as") return t("View as {name}", { name: command.act.username ?? "" });
+  return inWords(command.label);
+}
+
 export function AppShell() {
+  const language = useLanguage();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const href = useRouterState({ select: (s) => s.location.href });
@@ -370,7 +385,7 @@ export function AppShell() {
   const toolAccess = useMemo<ToolAccess | undefined>(() => {
     if (!limited) return undefined;
     const can = (route: string) => allows(session, route);
-    const opens = (tool: Tool) => tool.target.kind === "tab" ? siteTab(tool.target.tab).needs.every(can)
+    const opens = (tool: Tool) => tool.makers && !makesWebsites(session) ? false : tool.target.kind === "tab" ? siteTab(tool.target.tab).needs.every(can)
       : tool.target.kind === "account" ? (pageById("account").needs ?? []).every(can) : true;
     return { segment: (tab) => siteTab(tab).segment, opens, toolsOff: (site) => toolsOffFor(site, true) };
   }, [limited, session]);
@@ -390,12 +405,12 @@ export function AppShell() {
     return {
       accountId: panelId, domain: known?.domain, url: known && known.state !== "partly_deleted" ? known.url || undefined : undefined, gone: Boolean(panelSite?.gone), siteActions, current,
       tabs: panelSite?.gone ? [] : websiteSections(known?.state ?? "active", siteActions, current, can(phpSettingsRoutes.read), !limited && can(openRoute), toolsOffFor(known, limited)),
-      back: !limited ? { to: "/websites", label: "Back to the server panel" } : !readSites ? undefined
+      back: !limited ? { to: "/websites", label: msg("Back to the server panel") } : !readSites ? undefined
         // One website needs no list, except from an address that is not it
         // (back to the one it has) or that is no longer there.
-        : onlySite && onlySite.account_id !== panelId ? { to: `/websites/sites/${onlySite.account_id}`, label: "Back to your website" }
+        : onlySite && onlySite.account_id !== panelId ? { to: `/websites/sites/${onlySite.account_id}`, label: msg("Back to your website") }
         : onlySite && !panelSite?.gone ? undefined
-        : { to: "/websites", label: "All websites" },
+        : { to: "/websites", label: msg("All websites") },
     };
   }, [panelId, panelSite, websiteId, pathname, session, limited, onlySite, readSites]);
   // The menu's filter lists the tools of the website whose panel is open; for
@@ -421,8 +436,10 @@ export function AppShell() {
     });
     const start = (asked: PaletteActionAsked) => setPaletteAct((before) => ({ round: (before?.round ?? 0) + 1, asked }));
     const runs: Record<string, () => void> = { theme: toggleTheme, refresh, "sign-out": signOutNow };
-    return groups.map((group) => ({ value: group.value, items: group.items.map((c): Command => ({
-      id: c.id, label: c.label, hint: c.hint, search: c.search, external: Boolean(c.href),
+    return groups.map((group) => ({ value: t(group.value), items: group.items.map((c): Command => ({
+      // Found by its English words, its name in the chosen language, and its
+      // Roman Urdu and Hindi words, whatever the language.
+      id: c.id, label: commandLabel(c), hint: t(c.hint), search: `${c.search} ${commandLabel(c)} ${synonymsOf(c.id)}`, external: Boolean(c.href),
       run: c.act ? () => {
         const act = c.act!;
         if (act.verb === "view-as") { start(act); return; }
@@ -430,14 +447,14 @@ export function AppShell() {
         if (site) start({ verb: act.verb, site });
       } : c.run ? runs[c.run] : c.href ? () => { if (c.signIn && wordPressAdmin.signsIn(c.signIn)) wordPressAdmin.open(c.signIn, c.href!); else window.open(c.href, "_blank", "noopener,noreferrer"); } : () => navigate({ to: c.to ?? "/", ...(c.toSearch ? { search: c.toSearch } : {}), ...(c.toHash ? { hash: c.toHash } : {}) }),
     })) }));
-  }, [menuRole, makes, signedIn, auth.session, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate, wordPressAdmin]);
+  }, [menuRole, makes, signedIn, auth.session, theme, paletteSites, paletteCustomers, paletteQuery, limited, services.data, toolAccess, toggleTheme, refresh, signOutNow, navigate, wordPressAdmin, language]);
   // Enter in the sidebar's field: the full search, with the words typed.
   const searchEverything = useCallback(() => {
     setPaletteQuery(menuQuery.trim());
     setPaletteOpen(true);
   }, [menuQuery]);
 
-  const heading = page ? page.title : "Page not found";
+  const heading = page ? t(page.title) : t("Page not found");
   const subtitle = page?.subtitle ?? "";
   const parent = page?.parent ? pageById(page.parent) : undefined;
   // A website's page sits under the list and the website ("Websites ›
@@ -466,30 +483,30 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [signedOut]);
   useEffect(() => {
-    document.title = signedOut ? `${pageId === "setup" ? "Set up your login" : pageId === "sign-in" ? "Signing you in" : auth.adminRequired ? "Set up the panel" : "Sign in"} · Sifruno` : page ? `${page.label} · Sifruno` : "Page not found · Sifruno";
-  }, [page, pageId, signedOut, auth.adminRequired]);
+    document.title = signedOut ? `${pageId === "setup" ? t("Set up your login") : pageId === "sign-in" ? t("Signing you in") : auth.adminRequired ? t("Set up the panel") : t("Sign in")} · Sifruno` : page ? `${t(page.label)} · Sifruno` : `${t("Page not found")} · Sifruno`;
+  }, [page, pageId, signedOut, auth.adminRequired, language]);
   // The first Tab stop, and the same element in both layouts below: on the
   // server itself the full panel replaces "Checking your sign-in" when the
   // check answers, and a Tab pressed before that stays on this link.
-  const skipLink = !signedOut || !auth.checked ? <a href="#panel-main" className="skip-link">Skip to panel content</a> : null;
+  const skipLink = !signedOut || !auth.checked ? <a href="#panel-main" className="skip-link">{t("Skip to panel content")}</a> : null;
   if (signedOut) return <ShellContext.Provider value={shell}>
     <TooltipProvider>
       {skipLink}
       <main id="panel-main" className="flex min-h-dvh flex-col items-center gap-6 bg-background px-4 py-12 sm:justify-center" data-testid="signed-out">
         <img className="h-9 w-auto" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="131" height="36" />
-        <h1 className="sr-only">{pageId === "setup" ? "Set up your login" : pageId === "sign-in" ? "Signing you in" : "Sign in to Sifruno"}</h1>
+        <h1 className="sr-only">{pageId === "setup" ? t("Set up your login") : pageId === "sign-in" ? t("Signing you in") : t("Sign in to Sifruno")}</h1>
         <div className="w-full max-w-md">
-          <Suspense fallback={<LoadingState label="Loading page" />}>
+          <Suspense fallback={<LoadingState label={t("Loading page")} />}>
             {!gated ? <Outlet /> : auth.checked
               ? <>{auth.error && <SignInCheckProblem error={auth.error} />}<AuthGate adminRequired={auth.adminRequired} keySession={auth.session} onSession={onSession} /></>
-              : <LoadingState label="Checking your sign-in" />}
+              : <LoadingState label={t("Checking your sign-in")} />}
           </Suspense>
         </div>
         {/* Not while the sign-in check runs: on the server itself the full
             panel replaces this page when it answers, and a control focused
             here would vanish under the keyboard. */}
         {auth.checked && <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={toggleTheme}>
-          {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}{theme === "light" ? "Dark theme" : "Light theme"}
+          {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}{theme === "light" ? t("Dark theme") : t("Light theme")}
         </Button>}
       </main>
     </TooltipProvider>
@@ -507,12 +524,12 @@ export function AppShell() {
               first line has what this bar would hold. */}
           <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-card px-4 md:hidden">
             <MobileMenuButton />
-            <Link to="/" activeOptions={{ exact: true }} aria-label="Sifruno home"><img className="h-6 w-auto" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="86" height="24" /></Link>
+            <Link to="/" activeOptions={{ exact: true }} aria-label={t("Sifruno home")}><img className="h-6 w-auto" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="86" height="24" /></Link>
             <div className="ms-auto flex shrink-0 items-center gap-2">
               {/* A word, not only a magnifier: on a phone the bare icon was not
                   recognised as search. */}
-              <Button variant="outline" className="gap-2 px-3" onClick={() => setPaletteOpen(true)} aria-label={limited ? "Search tools, websites and pages" : "Search websites, pages and actions"} data-testid="open-search">
-                <Search aria-hidden="true" />Search
+              <Button variant="outline" className="gap-2 px-3" onClick={() => setPaletteOpen(true)} aria-label={limited ? t("Search tools, websites and pages") : t("Search websites, pages and actions")} data-testid="open-search">
+                <Search aria-hidden="true" />{t("Search")}
               </Button>
               <RefreshButton resource={active} onRefresh={refresh} />
             </div>
@@ -527,9 +544,9 @@ export function AppShell() {
               {parent && <div className={`mb-1 flex min-h-9 min-w-0 items-center gap-4${overview && onlySite ? " max-md:hidden" : ""}`}>
                 {!(overview && onlySite) && <Breadcrumb className="min-w-0">
                   <BreadcrumbList className="flex-nowrap">
-                    {!(websiteId && onlySite) && <><BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
+                    {!(websiteId && onlySite) && <><BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{t(parent.label)}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
                     {crumb && !overview && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to="/websites/sites/$accountId" params={{ accountId: panelId ?? "" }} />} className="block truncate" translate="no" title={crumb} data-testid="breadcrumb-crumb">{crumb}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                    <BreadcrumbItem className={overview ? "min-w-0" : "shrink-0"}><BreadcrumbPage className="min-w-0">{overview && crumb ? <bdi className="block truncate" translate="no" title={crumb}>{crumb}</bdi> : page?.label}</BreadcrumbPage></BreadcrumbItem>
+                    <BreadcrumbItem className={overview ? "min-w-0" : "shrink-0"}><BreadcrumbPage className="min-w-0">{overview && crumb ? <bdi className="block truncate" translate="no" title={crumb}>{crumb}</bdi> : page && t(page.label)}</BreadcrumbPage></BreadcrumbItem>
                   </BreadcrumbList>
                 </Breadcrumb>}
                 {!heading && <PageRefresh resource={active} onRefresh={refresh} />}
@@ -561,7 +578,7 @@ export function AppShell() {
           </main>
         </div>
         <CommandPalette open={paletteOpen} onOpenChange={(open) => { setPaletteOpen(open); if (!open) setPaletteQuery(""); }} groups={commandGroups} query={paletteQuery} onQueryChange={setPaletteQuery}
-          placeholder={limited ? "Search tools, websites and pages…" : findsCustomers ? "Search websites, customers, pages and actions…" : "Search websites, pages and actions…"} />
+          placeholder={limited ? msg("Search tools, websites and pages…") : findsCustomers ? msg("Search websites, customers, pages and actions…") : msg("Search websites, pages and actions…")} />
         {wordPressAdminView}
       </SidebarProvider>
     </TooltipProvider>
@@ -569,7 +586,7 @@ export function AppShell() {
 }
 
 function RefreshButton({ resource, onRefresh }: { resource?: Resource<unknown>; onRefresh: () => void }) {
-  return <Button variant="ghost" size="icon" onClick={onRefresh} disabled={resource?.loading} focusableWhenDisabled aria-label={resource?.loading ? "Refreshing…" : "Refresh"} title="Refresh">
+  return <Button variant="ghost" size="icon" onClick={onRefresh} disabled={resource?.loading} focusableWhenDisabled aria-label={resource?.loading ? t("Refreshing…") : t("Refresh")} title={t("Refresh")}>
     <RefreshCw className={resource?.loading ? "motion-safe:animate-spin" : undefined} aria-hidden="true" />
   </Button>;
 }
@@ -588,8 +605,8 @@ function Freshness({ resource }: { resource?: Resource<unknown> }) {
   const at = resource.loadedAt ? new Date(resource.loadedAt) : undefined;
   const time = at && !Number.isNaN(at.getTime()) ? <time dateTime={at.toISOString()}>{formatDateTime(at, "auto")}</time> : undefined;
   return <span className="text-xs text-muted-foreground tabular-nums" data-testid="freshness" title={resource.error}>
-    {resource.error ? <StatusLight tone="danger" label="Not updating" className="text-xs" /> : time ? <>Updated {time}</> : "Reading…"}
-    {resource.error && time && <>, last read {time}</>}
+    {resource.error ? <StatusLight tone="danger" label={t("Not updating")} className="text-xs" /> : time ? <>{tx("Updated {time}", { time })}</> : t("Reading…")}
+    {resource.error && time && <>, {tx("last read {time}", { time })}</>}
   </span>;
 }
 
@@ -598,7 +615,7 @@ function Freshness({ resource }: { resource?: Resource<unknown> }) {
 // Shown before anyone is known to be signed in, to an admin or a customer:
 // a step either can take.
 function SignInCheckProblem({ error }: { error: string }) {
-  return <div className="mb-4"><ProblemAlert problem={{ what: "The panel could not check your sign-in", why: error, next: "Check that this device is online, then reload the page in a minute.", technical: "", status: 0 }} testId="sign-in-check-problem" /></div>;
+  return <div className="mb-4"><ProblemAlert problem={{ what: t("The panel could not check your sign-in"), why: error, next: t("Check that this device is online, then reload the page in a minute."), technical: "", status: 0 }} testId="sign-in-check-problem" /></div>;
 }
 
 // While an admin views the panel as a customer: whose account this is, that
@@ -613,13 +630,13 @@ function ViewAsBanner({ customer, admin, onBack }: { customer: string; admin?: s
     catch (e) { setError(e instanceof Error ? e.message : "The panel could not go back to your admin view."); }
     finally { setBusy(false); }
   };
-  return <section aria-label="Viewing as a customer" className="border-b border-s-2 border-b-border border-s-primary bg-secondary px-4 py-3 md:px-6" data-testid="view-as-banner">
+  return <section aria-label={t("Viewing as a customer")} className="border-b border-s-2 border-b-border border-s-primary bg-secondary px-4 py-3 md:px-6" data-testid="view-as-banner">
     <div className="mx-auto flex w-full max-w-400 flex-wrap items-center gap-x-4 gap-y-2">
       <Eye className="size-4 shrink-0 text-primary" aria-hidden="true" />
       <div className="min-w-64 flex-1 text-sm text-foreground">
-        Viewing as <strong className="font-semibold wrap-anywhere" translate="no">{customer}</strong>: only this customer's websites. Changes are recorded as yours{admin ? <> (<span translate="no">{admin}</span>)</> : null}.
+        {tx("Viewing as {name}: only this customer's websites. Changes are recorded as yours{admin}.", { name: <strong key="name" className="font-semibold wrap-anywhere" translate="no">{customer}</strong>, admin: admin ? <span key="admin"> (<span translate="no">{admin}</span>)</span> : "" })}
       </div>
-      <Button variant="outline" onClick={() => void back()} disabled={busy} data-testid="end-view-as"><ArrowLeft aria-hidden="true" className="rtl:rotate-180" />{busy ? "Going back…" : "Back to admin view"}</Button>
+      <Button variant="outline" onClick={() => void back()} disabled={busy} data-testid="end-view-as"><ArrowLeft aria-hidden="true" className="rtl:rotate-180" />{busy ? t("Going back…") : t("Back to admin view")}</Button>
       {error && <div className="basis-full"><ProblemAlert problem={{ what: "You are still viewing as this customer", why: error, next: "Reload the page, then choose Back to admin view again.", technical: "", status: 0 }} testId="end-view-as-problem" /></div>}
     </div>
   </section>;
@@ -628,14 +645,14 @@ function ViewAsBanner({ customer, admin, onBack }: { customer: string; admin?: s
 function AdminPageNotice() {
   return <Alert variant="info" data-testid="admin-page-notice">
     <ShieldAlert aria-hidden="true" />
-    <AlertTitle>This page is for the server's admin</AlertTitle>
-    <AlertDescription className="flex flex-col items-start gap-3"><span>Your login manages your own websites only.</span><Link to="/websites" className={buttonVariants({ variant: "outline", size: "sm" })}>Go to your websites</Link></AlertDescription>
+    <AlertTitle>{t("This page is for the server's admin")}</AlertTitle>
+    <AlertDescription className="flex flex-col items-start gap-3"><span>{t("Your login manages your own websites only.")}</span><Link to="/websites" className={buttonVariants({ variant: "outline", size: "sm" })}>{t("Go to your websites")}</Link></AlertDescription>
   </Alert>;
 }
 
 function MobileMenuButton() {
   const { openMobile, toggleSidebar } = useSidebar();
-  return <Button variant="ghost" size="icon" className="md:hidden" onClick={toggleSidebar} aria-label="Menu" aria-expanded={openMobile}>
+  return <Button variant="ghost" size="icon" className="md:hidden" onClick={toggleSidebar} aria-label={t("Menu")} aria-expanded={openMobile}>
     <Menu aria-hidden="true" />
   </Button>;
 }

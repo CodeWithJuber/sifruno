@@ -47,6 +47,10 @@ export interface WebsiteNote {
   // A change names the revision the admin saw.
   revision: number;
 }
+// account_id and domain are empty when the reader may not see the website.
+// deleted: it is no longer on this server, and domain is the one it had.
+export interface WebsiteCopyOf { account_id: string; domain: string; deleted: boolean }
+export interface WebsiteCopy { account_id: string; domain: string }
 export interface Website {
   account_id: string;
   username: string;
@@ -84,6 +88,10 @@ export interface Website {
   certificates_set_up?: boolean;
   // Left out when the server reports none (a partly deleted site).
   limits?: WebsiteLimits;
+  // The website this one is a test copy of, and its own test copies (words in
+  // test-copy.ts). Left out when it is none and has none.
+  copy_of?: WebsiteCopyOf;
+  copies?: WebsiteCopy[];
   // The plan the website is on; left out when it is on none ("Custom").
   plan?: WebsitePlan;
   // The server could not read its plans, and the website may be on one.
@@ -259,6 +267,7 @@ export function parseWebsite(v: unknown): Website | undefined {
   if (v.waits_first_nightly !== undefined && typeof v.waits_first_nightly !== "boolean") return undefined;
   if (v.certificates_set_up !== undefined && typeof v.certificates_set_up !== "boolean") return undefined;
   const move = parseMove(v.move);
+  const copyOf = parseCopyOf(v.copy_of), copies = Array.isArray(v.copies) ? v.copies.filter(validCopy) : [];
   const atLimit = v.at_limit as { cpu?: unknown; memory?: unknown; server_memory?: unknown } | null | undefined;
   if (atLimit !== undefined && (typeof atLimit !== "object" || atLimit === null || typeof atLimit.cpu !== "boolean" || typeof atLimit.memory !== "boolean" || typeof atLimit.server_memory !== "boolean")) return undefined;
   return {
@@ -280,7 +289,18 @@ export function parseWebsite(v: unknown): Website | undefined {
     ...(lastBackup ? { last_backup: lastBackup } : {}),
     ...(typeof v.waits_first_nightly === "boolean" ? { waits_first_nightly: v.waits_first_nightly } : {}),
     ...(move ? { move } : {}),
+    ...(copyOf ? { copy_of: copyOf } : {}),
+    ...(copies.length ? { copies: copies.map((copy) => ({ account_id: copy.account_id, domain: copy.domain })) } : {}),
   };
+}
+
+// Test copies. Only a line hangs on them, so one the page cannot read leaves
+// the website listed without it.
+const validCopy = (v: unknown): v is WebsiteCopy => object(v) && validAccountId(v.account_id) && shortText(v.domain, 253) && v.domain !== "";
+function parseCopyOf(v: unknown): WebsiteCopyOf | undefined {
+  if (!object(v) || typeof v.deleted !== "boolean") return undefined;
+  if (v.account_id === "" && v.domain === "") return { account_id: "", domain: "", deleted: false };
+  return validCopy(v) ? { account_id: v.account_id, domain: v.domain, deleted: v.deleted } : undefined;
 }
 
 // A website's move. Only a mark on its row hangs on it, so one the page
@@ -522,9 +542,12 @@ type Operation = "list" | "read" | "disk" | "php" | "install" | "suspend" | "res
 const changes: readonly Operation[] = ["disk", "php", "install", "suspend", "resuspend", "reason", "resume", "folder", "delete", "note"];
 const isChange = (operation: Operation) => changes.includes(operation);
 
+// A sentence kept as data; it is translated where it is drawn.
+const msg = <Text extends string>(text: Text): Text => text;
+
 const whatFailed: Record<Operation, string> = {
   disk: "The disk limit was not increased.",
-  list: "Your websites could not be loaded.",
+  list: msg("Your websites could not be loaded."),
   read: "This website could not be loaded.",
   php: "The PHP version was not changed.",
   install: "The PHP version was not installed.",

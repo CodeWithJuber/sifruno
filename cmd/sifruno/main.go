@@ -373,7 +373,8 @@ func run() error {
 		apps, okApps := broker.(hostaccounts.AppService)
 		phpSettings, okPHP := broker.(hostaccounts.PHPSettingsService)
 		cron, okCron := broker.(hostaccounts.CronService)
-		if !okWeb || !okWordPress || !okPlaceholder || !okApps || !okPHP || !okCron {
+		copies, okCopy := broker.(hostaccounts.WordPressCopyService)
+		if !okWeb || !okWordPress || !okPlaceholder || !okApps || !okPHP || !okCron || !okCopy {
 			return errors.New("the account broker client lacks the web, WordPress, placeholder or app operations")
 		}
 		jobs, jerr := wizard.OpenStore(filepath.Join(dir, "wizard"))
@@ -400,7 +401,9 @@ func run() error {
 				return merr
 			}
 		}
-		websiteJobs = wizard.New(wizard.Broker{Service: broker, WebService: web, WordPressService: wordpress, PlaceholderService: placeholder, AppService: apps, PHPSettingsService: phpSettings, CronService: cron}, dbSvc, jobs, certs)
+		websiteJobs = wizard.New(wizard.Broker{Service: broker, WebService: web, WordPressService: wordpress, PlaceholderService: placeholder, AppService: apps, PHPSettingsService: phpSettings, CronService: cron, WordPressCopyService: copies}, dbSvc, jobs, certs)
+		// What a test copy left that the panel stopped in the middle of.
+		websiteJobs.ClearCopies()
 		// Move a website here: the broker reads the old server and copies
 		// the account; verify compares the copy on this server's own web
 		// server with the old site, and --dns-ip is the address the DNS

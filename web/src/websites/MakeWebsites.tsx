@@ -19,6 +19,8 @@ import { listWebsiteJobs } from "@/lib/wordpress-api";
 import { contactHost, onlyYourHostCan } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { useHostName, useRead } from "@/websites/state";
+import { useLanguage } from "@/hooks/use-language";
+import { t } from "@/lib/i18n";
 
 // New website for a reseller that an admin lets make websites: what its form
 // needs to know first, its number on the Websites page, and the websites being
@@ -28,7 +30,7 @@ const panel = "rounded-lg border border-border bg-card";
 const linkButton = (variant: "default" | "outline", size: "default" | "sm" = "default") => cn(buttonVariants({ variant, size }));
 
 // How many websites the reseller has, may have, and is waiting for.
-const useAllowance = (enabled: boolean) => useRead<Allowance>(undefined, (signal) => getAllowance({ signal }), allowanceFailed, enabled);
+export const useAllowance = (enabled: boolean) => useRead<Allowance>(undefined, (signal) => getAllowance({ signal }), allowanceFailed, enabled);
 
 // ---- The Websites page ------------------------------------------------------------
 
@@ -58,10 +60,11 @@ export function useMaking(enabled: boolean, onEnded: () => void) {
 // another. Nothing until the number was read; when it cannot be read the
 // button is there, and the server decides.
 export function MakeButton({ allowance, failed }: { allowance?: Allowance; failed: boolean }) {
+  useLanguage();
   const hostName = useHostName();
   if (!allowance && !failed) return null;
   if (allowance && !hasRoom(allowance)) return <p className="text-sm wrap-anywhere text-foreground" data-testid="websites-limit">{allowanceLine(allowance, hostName)}</p>;
-  return <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />New website</Link>;
+  return <Link to="/websites/new" className={linkButton("default")} data-testid="new-website-link"><Plus aria-hidden="true" />{t("New website")}</Link>;
 }
 
 export function OwnJobs({ lines }: { lines: ReturnType<typeof jobLines> }) {

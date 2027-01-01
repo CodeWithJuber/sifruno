@@ -72,6 +72,10 @@ _Avoid_: parked domain, addon domain, domain pointer
 **Redirect**:
 A rule that sends visitors from a path or a **Domain** of a **Website** to another address.
 
+**Test copy**:
+A second WordPress **Website** made from one that is there, to try a change on. It is a Website like any other, with its own **Hosting account** and **Domain**, and it says which Website it was made from. Nothing leads back from it to that Website by itself.
+_Avoid_: staging, clone, sandbox, dev site
+
 **Protected folder**:
 A folder of a **Website** that the browser asks a visitor a user name and a password for, as it does for all that lies in it. Its users are not **Database users** and have no sign-in to the **Panel**.
 _Avoid_: directory privacy, password-protected directory

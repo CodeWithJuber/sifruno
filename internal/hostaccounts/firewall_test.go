@@ -319,6 +319,34 @@ func TestFirewallMarksANewWordPress(t *testing.T) {
 	}
 }
 
+// The wizard's install takes minutes, longer than the request's own limit
+// (45 seconds, http.go): the exclusions are turned on all the same.
+func TestFirewallMarksAWordPressThatOutlastedItsRequest(t *testing.T) {
+	s, f, _ := firewallStore(t)
+	a := liveSite(t, s, createFixture(t, s))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	gate := make(chan struct{})
+	f.wpStarted, f.wpGate = make(chan struct{}, 1), gate
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.installWordPress(ctx, a.ID, wordpressInput(a.Username, a.Revision), "test operator")
+		done <- err
+	}()
+	<-f.wpStarted
+	cancel() // the request's limit runs out while WP-CLI works
+	close(gate)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if now := s.siteFirewallOf(a.ID); now.Revision != 2 || !now.WordPress {
+		t.Fatalf("the website's setting after the install: %+v", now)
+	}
+	if w := siteOf(t, f.sites, a.ID).WAF; !w.WordPress {
+		t.Fatalf("the rendered website: %+v", w)
+	}
+}
+
 // A broker stopped after writing a change and before the config was in
 // force finishes it at start, or undoes it when the test refuses it.
 func TestFirewallChangeFinishesAtStart(t *testing.T) {

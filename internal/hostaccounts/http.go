@@ -396,6 +396,43 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			json.NewEncoder(w).Encode(result)
+		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/protection"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/protection")
+			if !idPattern.MatchString(id) || r.ContentLength != 0 {
+				writeError(w, ErrInvalid)
+				return
+			}
+			result, err := s.protection(ctx, id)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(result)
+		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/protection"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/protection")
+			if !idPattern.MatchString(id) {
+				writeError(w, ErrInvalid)
+				return
+			}
+			var in struct {
+				Input ProtectionInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"change", "folder", "user", "password", "address", "note", "expected_revision", "reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			// The change runs the web apply, on its own limit.
+			if e := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(webApplyTimeout + time.Minute)); e != nil && !errors.Is(e, http.ErrNotSupported) {
+				writeError(w, ErrUnavailable)
+				return
+			}
+			result, err := s.changeProtection(ctx, id, in.Input, in.Actor)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			json.NewEncoder(w).Encode(result)
 		case r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/v1/accounts/") && strings.HasSuffix(r.URL.Path, "/wordpress"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/accounts/"), "/wordpress")
 			if !idPattern.MatchString(id) {
@@ -1294,6 +1331,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "conflict", 409
 	case errors.Is(err, ErrNotFound):
 		code, status = "not_found", 404
+	case errors.Is(err, ErrProtectionRefused):
+		code, status = "protection_refused", 409
 	case errors.Is(err, ErrWebRejected):
 		code, status = "web_rejected", 422
 	case errors.Is(err, ErrPHPMissing):
@@ -1325,14 +1364,20 @@ func writeError(w http.ResponseWriter, err error) {
 	if in := (*HomesError)(nil); errors.As(err, &in) {
 		home = in.Path
 	}
+	var reason, detail string
+	if why := (*ProtectionError)(nil); errors.As(err, &why) {
+		reason, detail = why.Code, why.At
+	}
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(struct {
 		Error   string   `json:"error"`
+		Reason  string   `json:"reason,omitempty"`
+		Detail  string   `json:"detail,omitempty"`
 		Address string   `json:"address,omitempty"`
 		NamedBy *NamedBy `json:"named_by,omitempty"`
 		Mailbox string   `json:"mailbox,omitempty"`
 		Home    string   `json:"home,omitempty"`
-	}{code, address, named, mailbox, home})
+	}{code, reason, detail, address, named, mailbox, home})
 }
 func decodeBody(w http.ResponseWriter, r *http.Request, out any, inputKeys []string) error {
 	return decodeBodyWithin(w, r, out, inputKeys, MaxRequestBytes)

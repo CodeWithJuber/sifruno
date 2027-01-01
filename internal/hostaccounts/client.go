@@ -785,6 +785,11 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrBackupListBusy
 		case "domain_taken":
 			return ErrDomainTaken
+		case "protection_refused":
+			if err := readProtectionError(failure.Reason, failure.Detail); err != nil {
+				return err
+			}
+			return ErrUnavailable
 		case "mail_host_name":
 			return ErrMailHostName
 		case "dns_zone_hosted":

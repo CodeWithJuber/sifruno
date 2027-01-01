@@ -369,6 +369,9 @@ try {
   check("another website's record is not found, as one that does not exist", notMine.status === 404 && none.status === 404 && notMine.value.detail === none.value.detail, `${notMine.status} ${none.status}`);
   for (const [who, page] of [["customer", c.page], ["admin", a.page]]) {
     await page.goto(`${base}/websites/sites/${site.account_id}#disk-traffic`);
+    // The page has been open since before that reading, and a move within it
+    // reads nothing again: Refresh does.
+    await page.getByRole("button", { name: "Refresh", exact: true }).first().click();
     const record = page.getByTestId("usage-history");
     await shows(page, record.getByTestId("usage-history-words-traffic-days"));
     await record.getByTestId("usage-history-numbers-days").click();

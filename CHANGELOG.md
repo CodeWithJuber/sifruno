@@ -103,6 +103,8 @@
 - **A website whose disk is full is now called full**, on its page, on Home and in
   the alerts. Its use stops just short of the limit, because the server refuses
   the write that would pass it, so the panel said "100%" but never "full".
+- **On a slow server, typing in Switch website is no longer interrupted.** When the
+  website's own page had been read, it took the focus out of the open list.
 
 ## [0.9.5] - 2026-12-30
 

@@ -20,10 +20,12 @@
 #                                            "none"
 #   security-waf.guest.sh site ACCOUNT       the firewall lines of a website's vhconf.conf
 #   security-waf.guest.sh log-lines          how many lines the audit log has
-#   security-waf.guest.sh log-since N HOST   the entries after line N for HOST: status, engine
+#   security-waf.guest.sh log-since N HOST   the records after line N for HOST (native
+#                                            format): status, refused or let-through, method
 #                                            and rule IDs, one a line
 #   security-waf.guest.sh log-private        the log folder's owner and mode, and whether the
-#                                            log holds a Cookie or an Authorization header
+#                                            log holds a request's Cookie or Authorization
+#                                            header line
 set -uo pipefail
 
 HERE=/opt/sifruno-proof
@@ -124,23 +126,47 @@ case "${1:-}" in
     ;;
   log-since)
     [ -f "$LOG" ] || exit 0
+    # A record starts at its A boundary; part A has the host name, rule
+    # 200030's message the method and status.
     tail -n "+$(( $2 + 1 ))" "$LOG" | python3 -I -c '
-import json, sys
+import re, sys
 host = sys.argv[1]
+def show(r):
+    if r and r["host"] == host:
+        print(r["status"], "refused" if r["refused"] else "let-through", r["method"], " ".join(r["ids"]))
+r, part = None, ""
 for line in sys.stdin:
-    try:
-        t = json.loads(line)["transaction"]
-    except Exception:
+    line = line.rstrip("\n")
+    m = re.match(r"^---[A-Za-z0-9]{8}---([A-Z])--$", line)
+    if m:
+        part = m.group(1)
+        if part == "A":
+            r = {"host": "", "status": "-", "method": "-", "refused": False, "ids": []}
+        elif part == "Z":
+            show(r)
+            r = None
         continue
-    if t.get("request", {}).get("hostname") != host:
+    if r is None:
         continue
-    rules = [m.get("details", {}).get("ruleId", "") for m in t.get("messages", [])]
-    print(t.get("response", {}).get("http_code"), t.get("producer", {}).get("secrules_engine"), t.get("request", {}).get("method"), " ".join(rules))
+    if part == "A" and line and not r["host"]:
+        a = line.split(" ")
+        r["host"] = a[5] if len(a) == 7 else ""
+    elif part == "H" and line.startswith("ModSecurity: "):
+        r["refused"] = r["refused"] or line.startswith("ModSecurity: Access denied")
+        rule = re.search(r"\] \[id \"([0-9]+)\"\]", line)
+        if not rule:
+            continue
+        if rule.group(1) == "200030":
+            d = re.search(r"\[msg \"Sifruno request\"\] \[data \"([A-Z]+) ([0-9]{3}) ", line)
+            if d:
+                r["method"], r["status"] = d.group(1), d.group(2)
+        elif rule.group(1) not in r["ids"]:
+            r["ids"].append(rule.group(1))
 ' "$3"
     ;;
   log-private)
     echo "folder $(stat -c '%U %a' /var/log/sifruno-waf), log $(stat -c '%U %a' "$LOG" 2>/dev/null)"
-    echo "cookies or credentials in the log: $(grep -ciE '"(cookie|authorization)"' "$LOG" 2>/dev/null || echo 0)"
+    echo "cookies or credentials in the log: $(grep -ciE '^(cookie|authorization|proxy-authorization):' "$LOG" 2>/dev/null || echo 0)"
     ;;
   *)
     echo "usage: security-waf.guest.sh prepare | finish | ask HOST METHOD PATH [CONTENT-TYPE] | multipart HOST PATH | wp HOST USER | engine | site ACCOUNT | log-lines | log-since N HOST | log-private" >&2

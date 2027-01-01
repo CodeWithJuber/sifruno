@@ -196,7 +196,7 @@ try {
   check("Detect only refuses nothing", (await becomes(domain, 200)).ok && (await becomes(neighbour, 200)).ok);
   const detected = inGuest("log-since", String(mark), domain).trim().split("\n").filter(Boolean);
   console.log(detected.map((l) => `  ${l}`).join("\n"));
-  check("and the log has the four requests, let through by rule 942100", detected.filter((l) => /^200 DetectionOnly (GET|POST) .*\b942100\b/.test(l)).length >= 4, detected.join(" | "));
+  check("and the log has the four requests, let through by rule 942100", detected.filter((l) => /^200 let-through (GET|POST) .*\b942100\b/.test(l)).length >= 4, detected.join(" | "));
   await page.reload();
   await by("firewall-event").first().waitFor();
   const listed = await page.locator(`[data-testid="firewall-event"][data-account-id="${wp.account_id}"][data-blocked="false"]`).count();
@@ -218,8 +218,15 @@ try {
   check("opens the editor", /^editor 200 nonce=yes$/m.test(wpRun), wpRun);
   check("publishes a post with a heading, a link with a query, quotes and a list", /^save 201 link=yes$/m.test(wpRun), wpRun);
   check("and a visitor reads it", /^view 200 shown=yes$/m.test(wpRun), wpRun);
+  // A large editor save is not refused for its size (sifruno-waf.conf): a
+  // 1.3 MB JSON body reaches WordPress, which wants a sign-in (401); with an
+  // SQL injection at its end it is refused (403).
+  const long = "Our sourdough is baked every morning with flour, water and salt. ".repeat(21000);
+  const big = (extra) => Number(withInput(JSON.stringify({ title: "Week", content: long, ...extra }), "ask", domain, "POST", "/index.php?rest_route=/wp/v2/posts", "application/json").trim());
+  const clean = big({}), attack = big({ q: "1' UNION SELECT password FROM wp_users--" });
+  check("a 1.3 MB JSON body reaches WordPress, and one with an attack at its end is refused", ![400, 403].includes(clean) && attack === 403, `${clean} ${attack}`);
   const blocked = inGuest("log-since", String(mark), domain).trim().split("\n").filter(Boolean);
-  check("the log has the refused requests, and none of the sign-in or the post", blocked.filter((l) => /^403 Enabled/.test(l)).length >= 4 && !blocked.some((l) => /^(200|201|302) /.test(l)), blocked.join(" | "));
+  check("the log has the refused requests, and none of the sign-in or the post", blocked.filter((l) => /^403 refused/.test(l)).length >= 4 && !blocked.some((l) => /^(200|201|302) /.test(l)), blocked.join(" | "));
   const privateLog = inGuest("log-private");
   check("the log's folder is root's alone, and the log holds no cookie or credential header", /^folder root 700,/m.test(privateLog) && /: 0$/m.test(privateLog), privateLog);
   await page.reload();
@@ -268,6 +275,20 @@ try {
   await c.page.getByTestId("site-firewall-on").click();
   await until(c.page, "site-firewall", "data-off", "false");
   check("turned on again, it refuses them", (await becomes(domain, 403)).ok);
+  // The admin's setting "Customers may change the firewall on their websites".
+  await page.goto(`${base}/security`);
+  await by("firewall-customers").waitFor();
+  await by("firewall-customers").click();
+  await until(page, "server-firewall", "data-customers", "false");
+  await c.page.reload();
+  await c.page.getByTestId("site-firewall-locked").waitFor();
+  check("with customers' changes off, their Protection page is read-only and says so", (await c.page.getByTestId("site-firewall-on").isDisabled()) && /can change the firewall on this website now/.test(await c.page.getByTestId("site-firewall-locked").innerText()));
+  const mySetting = JSON.parse((await call(`/api/v1/websites/sites/${wp.account_id}/firewall`)).text);
+  const locked = await call(`/api/v1/websites/sites/${wp.account_id}/firewall`, { off: true, rules_off: mySetting.rules_off, expected_revision: mySetting.revision });
+  check("and a change from their session is refused (403) with a plain message", locked.status === 403 && /Only an admin of this server can change the firewall on a website now/.test(locked.text), `${locked.status} ${locked.text.slice(0, 200)}`);
+  await shoot(c.page, "customer-locked", "site-firewall");
+  await by("firewall-customers").click();
+  await until(page, "server-firewall", "data-customers", "true");
   await c.context.close();
 
   step("7. What Activity says");

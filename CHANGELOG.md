@@ -4,12 +4,38 @@
 
 ### Added
 
+- **How safe is this server.** The **Security** page opens with a score, such as
+  "7 of 10 checks are good", and the checks that need work first. Each says what
+  was found, why it matters, and opens the screen that puts it right: two-step
+  sign-in for admins, the firewall, sign-in blocking, suspicious files, old PHP
+  versions, updates, the web application firewall, certificates, backups, the
+  weekly malware scan, unused API tokens and alerts. What the panel could not
+  read is "Not known" and counts neither way. An admin can set a check aside
+  with a reason, and bring it back. Nothing new is asked of the server or of
+  the internet for it.
 - **Your own brand.** Under **Settings**, **Brand customers see**, an admin sets
   a name, a PNG or WebP logo, where customers get help and an accent colour.
   Customers and the sign-in page then show it in place of Sifruno, and the
   email with a setup link names it; admins keep seeing Sifruno. A reseller sets
   its own on **Account**, which only its customers see, in place of yours. One
   press removes a brand again. With none set, nothing changes.
+
+### Fixed
+
+- **The firewall turns on on a fresh AlmaLinux 9.9.** `install.sh
+  --protect-signins`, and **Turn on** under **Security**, **Firewall**, stopped
+  with "did not list its zones" where firewalld had never run: its list there
+  does not mark the default zone. Sifruno now asks firewalld for that zone by
+  name. Nothing had been changed on a server where this stopped.
+- **Sign-in blocking starts on a stock AlmaLinux 9.9.** In 0.9.7 the panel could
+  not read which ports SSH uses there, because one of AlmaLinux's own files that
+  the SSH settings include has two names on the disk. So sign-in blocking did not
+  turn on, neither with `--protect-signins` nor on the **Firewall** page, and
+  failed sign-ins were not blocked. If you turned it on in 0.9.7, look at
+  **Security**, **Firewall** after this update to see that it is on.
+- **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
+  pointed the wrong way and a switch that was on lost its knob, because the
+  browser was told to lay out Roman Urdu from right to left like Urdu script.
 
 ## [0.9.7] - 2027-01-01
 

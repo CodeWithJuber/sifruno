@@ -49,7 +49,7 @@ log_call() { echo "CALL $*" >&2; }
 rpm() { return 1; }
 dnf() { log_call dnf "$@"; }
 /usr/sbin/sshd() { [ -n "$SSHD_PORTS\${SSHD_LISTEN:-}" ] || return 1; for p in $SSHD_PORTS; do echo "port $p"; done; for l in \${SSHD_LISTEN:-}; do echo "listenaddress $l"; done; echo "permitrootlogin no"; }
-/usr/bin/firewall-offline-cmd() { case "$1" in --list-all-zones) printf '%b\n' "\${ZONES_SAVED:-public (default)\\n  interfaces: eth0\\n  services: ssh}" ;; *) log_call offline "$@" ;; esac; }
+/usr/bin/firewall-offline-cmd() { case "$1" in --get-default-zone) echo "\${DEFAULT_SAVED-public}" ;; --list-all-zones) printf '%b\n' "\${ZONES_SAVED:-public (default)\\n  interfaces: eth0\\n  services: ssh}" ;; *) log_call offline "$@" ;; esac; }
 /usr/bin/firewall-cmd() { local last="\${*: -1}" zone; zone="\${*#*--zone=}"; zone="\${zone%% *}"; case "$*" in --get-default-zone) echo public ;; --reload) log_call firewall-cmd --reload; RELOADED=yes ;; *--query-*) [ -z "\${RELOADED:-}" ] || return 0 ;;& --list-all-zones) printf '%b\n' "\${ZONES_RUNNING:-public (default, active)\\n  interfaces: eth0\\n  services: ssh}" ;; *--query-*) case " \${SHUT:-} " in *" $zone "*) return 1 ;; esac; case " $OPEN " in *" \${last##*=} "*) return 0 ;; *) return 1 ;; esac ;; *) log_call firewall-cmd "$@" ;; esac; }
 systemctl() { case "$*" in "is-active --quiet firewalld") [ "$RUNNING" = yes ] ;; "is-active --quiet fail2ban") [ -n "\${F2B:-}" ] ;; "try-restart fail2ban.service") log_call systemctl "$@"; [ "\${F2B:-}" != fails ] ;; "enable --now firewalld.service") log_call systemctl "$@"; [ -z "\${START_FAILS:-}" ] || return 1; [ -n "\${STUCK:-}" ] && RUNNING=yes; return 0 ;; *) log_call systemctl "$@" ;; esac; }
 /usr/sbin/ss() { :; }
@@ -131,6 +131,23 @@ test("with firewalld off, every zone in use is opened and checked", () => {
   assert.equal(none.status, 1);
   assert.doesNotMatch(none.stderr, /CALL (offline|systemctl)/);
   assert.match(none.stderr, /did not list its zones/);
+});
+
+test("firewalld 1.3 on AlmaLinux 9.9, never started: the zone --get-default-zone names is opened", () => {
+  // Its offline client marks no zone in the list, and no interface is bound yet.
+  const unmarked = "block\\n  interfaces: \\n  sources: \\n  services: \\npublic\\n  interfaces: \\n  sources: \\n  services: cockpit dhcpv6-client ssh\\ntrusted\\n  interfaces: \\n  sources: \\n  services: ";
+  const out = sh(`${stubs}\nZONES_SAVED="${unmarked}" SSHD_PORTS=22 RUNNING=no OPEN="22/tcp"; step_protect_signins; printf '%s\\n' "\${CHANGES[@]}"`);
+  assert.equal(out.status, 0, out.stderr);
+  const calls = out.stderr.split("\n").filter((line) => line.startsWith("CALL offline"));
+  assert.deepEqual(calls, ["CALL offline --zone=public --add-service=http", "CALL offline --zone=public --add-service=https", "CALL offline --zone=public --add-port=22/tcp"]);
+  assert.match(out.stdout, /opened in zone public, then firewalld enabled and started/);
+  // A default zone that is not in the list, or one not named: nothing is opened or started.
+  for (const name of ["home", ""]) {
+    const refused = sh(`${stubs}\nZONES_SAVED="${unmarked}" DEFAULT_SAVED="${name}" SSHD_PORTS=22 RUNNING=no OPEN="22/tcp"; step_protect_signins`);
+    assert.equal(refused.status, 1, name);
+    assert.doesNotMatch(refused.stderr, /CALL (offline|systemctl)/);
+    assert.match(refused.stderr, /did not list its zones\.\n  Why: .*--get-default-zone failed, or the default zone is not in the list/);
+  }
 });
 
 test("a firewalld that starts without letting SSH in is stopped again", () => {

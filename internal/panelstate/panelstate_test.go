@@ -21,6 +21,7 @@ import (
 	"sifruno/internal/hostpkgs"
 	"sifruno/internal/operator"
 	"sifruno/internal/plans"
+	"sifruno/internal/securityadvice"
 	"sifruno/internal/sites"
 	"sifruno/internal/trail"
 )
@@ -68,6 +69,9 @@ func openOthers(t *testing.T, dir string) *plans.Store {
 		t.Fatal(err)
 	}
 	if _, err := customernotice.Open(filepath.Join(dir, "customer-notice")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := securityadvice.Open(filepath.Join(dir, "security-advice")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := alerts.Open(filepath.Join(dir, "alerts")); err != nil {

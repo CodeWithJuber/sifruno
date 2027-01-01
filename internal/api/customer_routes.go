@@ -380,6 +380,10 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/security/unblock":         adminOnly,
 	"POST /api/v1/security/never-block":     adminOnly,
 	"POST /api/v1/security/firewall/start":  adminOnly,
+	// How safe the server is, and the checks set aside (security_advice.go).
+	"GET /api/v1/security/advice":             adminOnly,
+	"POST /api/v1/security/advice/dismiss":    adminOnly,
+	"POST /api/v1/security/advice/bring-back": adminOnly,
 
 	// The host's name and support contact (host_contact.go): every customer
 	// reads it, since it names who runs the server and how to reach them;

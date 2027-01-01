@@ -283,7 +283,7 @@ func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyIn
 	if err = s.writeWordPressCopyConfig(work, to, found.config, settings); err != nil {
 		return WordPressCopyResult{}, err
 	}
-	s.emptySiteCache(work, to)
+	s.emptySiteCache(work, "restore", to)
 	s.mu.Lock()
 	to, err = s.recordByID(id)
 	s.mu.Unlock()

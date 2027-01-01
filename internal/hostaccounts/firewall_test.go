@@ -307,6 +307,113 @@ func TestFirewallWebsiteSetting(t *testing.T) {
 	}
 }
 
+// OpenLiteSpeed answers a cached page before the firewall sees the request:
+// turning the firewall on for a website empties its page cache, and only
+// then. A change that is not in force empties nothing; a cache that stays
+// leaves the change in force.
+func TestFirewallOnEmptiesPageCaches(t *testing.T) {
+	s, f, fw := firewallStore(t)
+	ctx := context.Background()
+	one := liveSite(t, s, createFixtureNamed(t, s, "siteone", "one.test")).ID
+	two := liveSite(t, s, createFixtureNamed(t, s, "sitetwo", "two.test")).ID
+	own := liveSite(t, s, createFixtureNamed(t, s, "siteown", "own.test")).ID
+	_ = createFixtureNamed(t, s, "plainacct", "plain.test") // not live
+	server := func(enabled bool, mode string) (Firewall, error) {
+		t.Helper()
+		now, err := s.getFirewall(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.setFirewall(ctx, FirewallInput{Enabled: &enabled, Mode: mode, ExpectedRevision: now.Revision, Reason: "x"}, "test operator")
+	}
+	site := func(id string, off bool) error {
+		t.Helper()
+		now := s.siteFirewallOf(id)
+		_, err := s.setSiteFirewall(ctx, id, SiteFirewallInput{Off: &off, RulesOff: []int{}, WordPress: &now.WordPress, ExpectedRevision: now.Revision, Reason: "x"}, "test operator")
+		return err
+	}
+	emptied := func() []string {
+		got := slices.Clone(f.cachesEmptied)
+		slices.Sort(got)
+		f.cachesEmptied = nil
+		return got
+	}
+	// A website's own setting, kept while the server's firewall is off.
+	if err := site(own, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := emptied(); len(got) != 0 {
+		t.Fatalf("a website's setting while the server's is off: %q", got)
+	}
+	// A change that is not in force empties nothing.
+	for _, failure := range []string{"sites-reject", "sites"} {
+		f.failure = failure
+		if _, err := server(true, "block"); err == nil {
+			t.Fatalf("%s: turned on", failure)
+		}
+		f.failure = ""
+		if got := emptied(); len(got) != 0 {
+			t.Fatalf("%s: emptied %q", failure, got)
+		}
+	}
+	// Off to Block: every live website the firewall now checks.
+	if _, err := server(true, "block"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{one, two}
+	slices.Sort(want)
+	if got := emptied(); !slices.Equal(got, want) {
+		t.Fatalf("turned on: %q, want %q", got, want)
+	}
+	// Block to Detect only checks all the same; off checks nothing.
+	if _, err := server(true, "detect"); err != nil {
+		t.Fatal(err)
+	}
+	if err := site(one, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := emptied(); len(got) != 0 {
+		t.Fatalf("a mode change or a website turned off: %q", got)
+	}
+	// One website on again: that website only.
+	f.failure = "sites-reject"
+	if err := site(one, false); !errors.Is(err, ErrWebRejected) {
+		t.Fatalf("rejected: %v", err)
+	}
+	f.failure = ""
+	if got := emptied(); len(got) != 0 {
+		t.Fatalf("a website's change not in force: %q", got)
+	}
+	if err := site(one, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := emptied(); !slices.Equal(got, []string{one}) {
+		t.Fatalf("a website on again: %q", got)
+	}
+	// Off empties nothing. A cache that stays is logged; the firewall is on.
+	if _, err := server(false, "detect"); err != nil {
+		t.Fatal(err)
+	}
+	if got := emptied(); len(got) != 0 {
+		t.Fatalf("turned off: %q", got)
+	}
+	logged := captureRecoveryLog(t)
+	f.failure = "cache-empty"
+	got, err := server(true, "block")
+	f.failure = ""
+	if err != nil || !got.Enabled || fw.waf == nil || fw.waf.Mode != "block" || s.fwApplying {
+		t.Fatalf("a cache that stays: %+v %v %+v", got, err, fw.waf)
+	}
+	for _, id := range []string{one, two} {
+		if want := `sifruno broker: firewall: account=` + id + ` step="empty the site's page cache /var/lib/sifruno-lscache/sifruno-u`; !strings.Contains(logged.String(), want) {
+			t.Fatalf("log: %q", logged.String())
+		}
+	}
+	if strings.Contains(logged.String(), own) {
+		t.Fatalf("a website the firewall does not check: %q", logged.String())
+	}
+}
+
 func TestFirewallMarksANewWordPress(t *testing.T) {
 	s, f, _ := firewallStore(t)
 	live := liveFixture(t, s)

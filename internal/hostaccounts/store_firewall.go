@@ -210,11 +210,23 @@ func (s *store) undoFirewall(undo firewallUndo) {
 	s.firewall.SetFirewall(s.fwServer.settled().waf())
 }
 
+// firewallChecks reports whether the firewall checks a website's requests:
+// the server's is on and the website's own is not off. s.mu is held.
+func (s *store) firewallChecks(id string) bool {
+	return s.fwServer.settled().Enabled && !s.fwSites[id].Off
+}
+
 // changeFirewall puts a change in force: the new server setting (Revision
 // 0: unchanged) and the websites' settings it changes. s.mu is held and
 // items come from mutationReady. A config the test refuses is undone and
-// answers ErrWebRejected.
-func (s *store) changeFirewall(ctx context.Context, items []record, subject string, server firewallState, sites map[string]SiteFirewall) error {
+// answers ErrWebRejected. Once the change is in force it answers the live
+// websites it turned the firewall on for, whose page caches the caller
+// empties after s.mu is released (emptyFirewallCaches).
+func (s *store) changeFirewall(ctx context.Context, items []record, subject string, server firewallState, sites map[string]SiteFirewall) ([]record, error) {
+	checked := map[string]bool{}
+	for _, r := range items {
+		checked[r.Account.ID] = s.firewallChecks(r.Account.ID)
+	}
 	undo := firewallUndo{Sites: map[string]SiteFirewall{}}
 	if server.Revision != 0 {
 		undo.Server = s.fwServer.settled()
@@ -223,7 +235,7 @@ func (s *store) changeFirewall(ctx context.Context, items []record, subject stri
 		undo.Sites[id] = s.fwSites[id] // Revision 0 when it had none
 	}
 	if err := s.saveFirewall(server, sites, &undo); err != nil {
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	s.fwApplying = true
 	if server.Revision != 0 {
@@ -238,7 +250,13 @@ func (s *store) changeFirewall(ctx context.Context, items []record, subject stri
 		if s.saveFirewall(firewallState{}, nil, nil) == nil {
 			s.fwApplying = false
 		}
-		return nil
+		var turnedOn []record
+		for _, r := range items {
+			if r.Web.enabled() && !checked[r.Account.ID] && s.firewallChecks(r.Account.ID) {
+				turnedOn = append(turnedOn, r)
+			}
+		}
+		return turnedOn, nil
 	}
 	s.undoFirewall(undo)
 	if !errors.Is(e, ErrWebRejected) {
@@ -253,9 +271,23 @@ func (s *store) changeFirewall(ctx context.Context, items []record, subject stri
 		s.fwApplying = false
 	}
 	if errors.Is(e, ErrWebRejected) {
-		return ErrWebRejected
+		return nil, ErrWebRejected
 	}
-	return ErrUnavailable
+	return nil, ErrUnavailable
+}
+
+// emptyFirewallCaches empties the page caches of the websites a change
+// turned the firewall on for. OpenLiteSpeed answers a page it has cached
+// before the firewall sees the request, so a page cached while the
+// firewall was off would be served unchecked until it expires, up to a
+// week. A page cached while the firewall is on was checked when it was
+// made. It runs after s.mu is released, as a restore's does: emptying a
+// store is file work. A failure is logged and does not undo the change,
+// which is in force; the website's own purge still works.
+func (s *store) emptyFirewallCaches(ctx context.Context, sites []record) {
+	for _, r := range sites {
+		s.emptySiteCache(ctx, "firewall", r)
+	}
 }
 
 // firewallNow is the server's setting as an answer. s.mu is held.
@@ -288,6 +320,9 @@ func (s *store) setFirewall(ctx context.Context, in FirewallInput, actor string)
 	if snapshotReentry(ctx, s) {
 		return Firewall{}, ErrConflict
 	}
+	var turnedOn []record
+	// Deferred before the unlock, so it runs after it.
+	defer func() { s.emptyFirewallCaches(ctx, turnedOn) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !validFirewallInput(in, actor) {
@@ -343,7 +378,7 @@ func (s *store) setFirewall(ctx context.Context, in FirewallInput, actor string)
 			return Firewall{}, ErrUnavailable
 		}
 		s.fwServer = next
-	} else if err := s.changeFirewall(ctx, items, "", next, sites); err != nil {
+	} else if turnedOn, err = s.changeFirewall(ctx, items, "", next, sites); err != nil {
 		return Firewall{}, err
 	}
 	fmt.Fprintf(os.Stderr, "sifruno broker: firewall: on=%t mode=%s customers_may_change=%t by %q (%s)\n", next.Enabled, next.Mode, !next.CustomersLocked, actor, in.Reason)
@@ -403,6 +438,9 @@ func (s *store) setSiteFirewall(ctx context.Context, id string, in SiteFirewallI
 	if snapshotReentry(ctx, s) {
 		return SiteFirewall{}, ErrConflict
 	}
+	var turnedOn []record
+	// Deferred before the unlock, so it runs after it.
+	defer func() { s.emptyFirewallCaches(ctx, turnedOn) }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !idPattern.MatchString(id) || !validSiteFirewallInput(in, actor) {
@@ -429,7 +467,7 @@ func (s *store) setSiteFirewall(ctx context.Context, id string, in SiteFirewallI
 		return now, nil
 	}
 	next.Revision++
-	if err := s.changeFirewall(ctx, items, id, firewallState{}, map[string]SiteFirewall{id: next}); err != nil {
+	if turnedOn, err = s.changeFirewall(ctx, items, id, firewallState{}, map[string]SiteFirewall{id: next}); err != nil {
 		return SiteFirewall{}, err
 	}
 	fmt.Fprintf(os.Stderr, "sifruno broker: firewall: account=%s off=%t rules_off=%v wordpress=%t by %q (%s)\n", id, next.Off, next.RulesOff, next.WordPress, actor, in.Reason)
@@ -453,7 +491,9 @@ func (s *store) markFirewallWordPress(ctx context.Context, id string) {
 	if err == nil {
 		now.WordPress = true
 		now.Revision++
-		err = s.changeFirewall(ctx, items, id, firewallState{}, map[string]SiteFirewall{id: now})
+		// The exclusions leave the website checked as it was: no cache to
+		// empty.
+		_, err = s.changeFirewall(ctx, items, id, firewallState{}, map[string]SiteFirewall{id: now})
 	}
 	if err != nil {
 		logCleanup(id, "turn the firewall's WordPress exclusions on for the new WordPress", err)

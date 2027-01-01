@@ -12,6 +12,8 @@
   If a mailbox cannot be made, the ones after it wait in the box for another try.
 - **Websites in the order of this month's traffic.** The Websites list has the
   order **Most traffic this month**, and each row then says its traffic.
+- **The Websites list names each website's hosting account**, as WHM's list of
+  accounts does, finds a website by it, and has it in the downloaded list.
 - **A plan can say how many mailboxes, databases and extra domains** its customers
   can have on a website, as WHM's packages do. Set them in the plan's form; an
   empty field is no limit, and the plans you have now have none. It counts at once

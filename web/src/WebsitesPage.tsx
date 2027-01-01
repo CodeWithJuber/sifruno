@@ -341,7 +341,7 @@ function ListFilter({ asked, column, plans, onChange, onClear }: { asked: Websit
     <div className="relative min-w-0 grow basis-64">
       <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
       <Input type="search" name="website-search" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={100} className="ps-9"
-        aria-label={column ? "Search websites by domain, customer or note" : "Search websites by domain"} placeholder={column ? "Domain, customer or note…" : "Domain…"}
+        aria-label={column ? "Search websites by domain, hosting account, customer or note" : "Search websites by domain"} placeholder={column ? "Domain, account, customer or note…" : "Domain…"}
         value={asked.query} onChange={(event) => onChange({ ...asked, query: event.target.value }, true)} data-testid="websites-search" />
     </div>
     <NativeSelect aria-label="Status" value={asked.status} onChange={(event) => onChange({ ...asked, status: event.target.value as WebsiteStatusFilter })} data-testid="websites-status-filter">
@@ -564,9 +564,11 @@ function HttpsLine({ fact, on }: { fact: Fact; on: boolean }) {
 }
 
 // What runs on the website, under its name.
-function TypeLine({ site }: { site: Website }) {
+// With account: the hosting account's name too, as a host looks it up.
+function TypeLine({ site, account }: { site: Website; account?: boolean }) {
   return <span className="mt-0.5 block text-xs font-normal text-muted-foreground" data-testid="website-type">{site.kind === "php" ? "PHP website" : site.app ? site.app.name
-    : <>WordPress <span className="tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}</span>;
+    : <>WordPress <span className="tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}
+    {account && site.state !== "partly_deleted" && <> · account <bdi translate="no" data-testid="website-account">{site.username}</bdi></>}</span>;
 }
 
 function SiteTable({ sites, sort, query, column, actionsOf, busyId, moves, several }: { sites: Website[]; sort: WebsiteSort; query: string; column: CustomerColumn | undefined; actionsOf: (site: Website) => MenuAction[]; busyId?: string; moves: ReadonlyMap<string, RowMark>; several?: Several }) {
@@ -605,7 +607,7 @@ function SiteTable({ sites, sort, query, column, actionsOf, busyId, moves, sever
               {/* In the table the name keeps room for about 18 letters, so the Customer column does not squeeze a short domain onto two lines. */}
               <th scope="row" className={cn("px-3 py-3 text-start align-middle font-medium text-foreground @min-[42rem]:min-w-44 @max-[42rem]:min-h-7 @max-[42rem]:basis-full @max-[42rem]:p-0 @max-[42rem]:pe-10", several && "@max-[42rem]:ps-8")}>
                 <Link to="/websites/sites/$accountId" params={{ accountId: site.account_id }} className="wrap-anywhere text-primary underline-offset-4 hover:underline" translate="no" data-testid="website-name-link">{site.domain}</Link>
-                <TypeLine site={site} />
+                <TypeLine site={site} account={Boolean(column)} />
                 <OtherDomains site={site} />
                 {column && site.note && <RowNote note={site.note} query={query} />}
               </th>

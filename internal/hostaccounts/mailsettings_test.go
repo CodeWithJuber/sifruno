@@ -3,6 +3,7 @@
 package hostaccounts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,9 @@ type fakeMailSettings struct {
 	// settingsForbidden refuses its calls, as for a role without the rights.
 	settingsStatus    int
 	settingsForbidden bool
+	// exchangeStatus is what it says where Exchange would be: 404, which 0
+	// stands for, when that is off.
+	exchangeStatus int
 	// conflict: another change came between, at the next change of this
 	// object. lost: the next change is made, and its answer does not come.
 	conflict string
@@ -60,6 +64,12 @@ func (f *fakeStalwart) script(id string) *fakeScript {
 
 func (s *fakeScript) objects(object string) map[string]map[string]any {
 	return map[string]map[string]map[string]any{"x:MailRule": s.rules, "x:SafeSender": s.safe, "x:BlockedSender": s.denied}[object]
+}
+
+// exchange answers the broker's question whether Exchange is off.
+func (f *fakeStalwart) exchange(w http.ResponseWriter, r *http.Request) {
+	f.calls = append(f.calls, strings.TrimSpace("exchange "+r.Header.Get("Authorization")))
+	w.WriteHeader(cmp.Or(f.exchangeStatus, 404))
 }
 
 func (f *fakeStalwart) withSettingsKey(w http.ResponseWriter, r *http.Request) {
@@ -600,6 +610,90 @@ func TestMailSettingsWithoutTheirKey(t *testing.T) {
 	f.calls = nil
 	if _, err := s.mailSettings(ctx, a.ID, "info"); err != ErrEmailOff || len(f.calls) != 0 {
 		t.Fatal(err, f.calls)
+	}
+}
+
+// Exchange would let the second key into every mailbox, so the broker looks
+// for it before each use, without the key, and uses the key only when it is
+// told that there is none.
+func TestMailSettingsOnlyWhileExchangeIsOff(t *testing.T) {
+	ctx := context.Background()
+	s, f, a := settingsTestStore(t)
+	version := settingsOf(t, s, a, "info").Version
+	reply := ReplyInput{a.Revision, version, "info", true, "Away", "Back soon.", "", ""}
+	spam := SpamInput{a.Revision, version, "info", SpamToInbox, []string{"boss@else.test"}, []string{}}
+	for _, c := range []struct {
+		status int
+		want   error
+	}{{200, ErrExchangeOn}, {401, ErrExchangeOn}, {302, ErrExchangeOn}, {400, ErrExchangeOn}, {429, ErrUnavailable}, {500, ErrUnavailable}, {503, ErrUnavailable}} {
+		f.exchangeStatus, f.calls = c.status, nil
+		if _, err := s.mailSettings(ctx, a.ID, "info"); err != c.want {
+			t.Error(c.status, "read", err)
+		}
+		if _, err := s.setReply(ctx, a.ID, reply, "test operator"); err != c.want {
+			t.Error(c.status, "reply", err)
+		}
+		if _, err := s.setSpam(ctx, a.ID, spam, "test operator"); err != c.want {
+			t.Error(c.status, "spam", err)
+		}
+		// The page still has everything else about email.
+		e, err := s.email(ctx, a.ID)
+		if err != nil || e.SettingsOff || !e.RepliesUnread || len(e.Mailboxes) != 1 {
+			t.Errorf("%d: %+v %v", c.status, e, err)
+		}
+		if _, err = s.setMailboxQuota(ctx, a.ID, MailboxQuotaInput{a.Revision, "info", uint32(c.status) / 2}, "test operator"); err != nil {
+			t.Error(c.status, err)
+		}
+		if slices.ContainsFunc(f.calls, func(call string) bool { return strings.HasPrefix(call, "settings ") }) || !slices.Contains(f.calls, "exchange") {
+			t.Errorf("%d: the key was used, or sent along with the question: %v", c.status, f.calls)
+		}
+	}
+	if slices.ContainsFunc(emailActionsOf(t, s, a.ID), func(action string) bool {
+		return strings.HasPrefix(action, "reply") || strings.HasPrefix(action, "spam")
+	}) {
+		t.Error(emailActionsOf(t, s, a.ID))
+	}
+	// Off again, all is as before, and every request was asked for first.
+	f.exchangeStatus, f.calls = 0, nil
+	m, err := s.setReply(ctx, a.ID, reply, "test operator")
+	if err != nil || !m.Reply.On {
+		t.Fatal(m, err)
+	}
+	for i, call := range f.calls {
+		if strings.HasPrefix(call, "settings VacationResponse/") && f.calls[i-1] != "exchange" {
+			t.Fatal("not asked before this request", i, f.calls)
+		}
+	}
+	// It is turned on between the read and the change: a refusal, with
+	// nothing changed.
+	reply.ExpectedVersion, reply.Text = m.Version, "Back later."
+	f.hook = func(method string, _ map[string]any) (string, any, bool) {
+		if method == "x:BlockedSender/get" {
+			f.exchangeStatus = 401
+		}
+		return "", nil, false
+	}
+	if _, err = s.setReply(ctx, a.ID, reply, "test operator"); err != ErrExchangeOn || f.script(f.named("info").id).vacation["textBody"] != "Back soon." {
+		t.Fatal(err)
+	}
+	f.hook = nil
+	if got := emailActionsOf(t, s, a.ID); got[len(got)-1] != "refused info" {
+		t.Error(got)
+	}
+	// The panel's client knows the refusal by its name.
+	h := handler(s)
+	c := &client{configured: true, slow: &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Result(), nil
+	})}}
+	if _, err = c.MailboxSettings(ctx, a.ID, "info"); !errors.Is(err, ErrExchangeOn) || !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	// No answer at all.
+	stopped := &stalwartJMAP{"127.0.0.1:1", s.mail.(*stalwartJMAP).dir, s.mail.(*stalwartJMAP).owner}
+	if _, err = stopped.MailSettings(ctx, "a"); err != ErrUnavailable {
+		t.Fatal(err)
 	}
 }
 

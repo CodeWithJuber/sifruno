@@ -27,7 +27,7 @@ const (
 	// certificate and key, and the API key.
 	stalwartAddress    = "127.0.0.1:18054"
 	stalwartServerName = "stalwart.sifruno.internal"
-	stalwartURL        = "https://" + stalwartServerName + ":18054/jmap/"
+	stalwartURL        = "https://" + stalwartServerName + ":18054"
 	stalwartDir        = "/etc/sifruno/mail"
 	stalwartTimeout    = 15 * time.Second
 	// maxStalwartResponse bounds what is read of one answer, and
@@ -169,14 +169,21 @@ func (p *stalwartJMAP) post(ctx context.Context, tlsConfig *tls.Config, authoriz
 	if err != nil {
 		return 0, nil, ErrUnavailable
 	}
+	return p.send(ctx, tlsConfig, "/jmap/", authorization, "application/json", payload)
+}
+
+// send posts a body to a path of Stalwart's, and returns what post does.
+func (p *stalwartJMAP) send(ctx context.Context, tlsConfig *tls.Config, path, authorization, contentType string, body []byte) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, stalwartTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "POST", stalwartURL, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, "POST", stalwartURL+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, ErrUnavailable
 	}
-	req.Header.Set("Authorization", authorization)
-	req.Header.Set("Content-Type", "application/json")
+	if authorization != "" {
+		req.Header.Set("Authorization", authorization)
+	}
+	req.Header.Set("Content-Type", contentType)
 	client := &http.Client{
 		Transport: &http.Transport{
 			// No proxy from the environment: the key goes to loopback only.

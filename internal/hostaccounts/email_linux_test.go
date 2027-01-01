@@ -279,6 +279,10 @@ func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, f.redirect, http.StatusTemporaryRedirect)
 		return
 	}
+	if r.URL.Path == exchangePath && !f.down {
+		f.exchange(w, r)
+		return
+	}
 	if address, password, ok := r.BasicAuth(); ok && !f.down && r.Method == "POST" && r.URL.Path == "/jmap/" {
 		f.asMailbox(w, r, address, password)
 		return

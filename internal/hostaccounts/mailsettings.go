@@ -26,7 +26,8 @@ import (
 // mailbox's own, and only a key that may act for other accounts
 // ("impersonate") reaches them. That is a second key with a role of its own
 // (stalwart-setup.py), which these operations use and no other, and for
-// which no other key is ever tried (stalwartJMAP.settings).
+// which no other key is ever tried (stalwartJMAP.settings). It is used only
+// while Exchange is off in Stalwart (stalwartJMAP.exchangeOff).
 //
 // What a customer types is data on the whole way: JSON to Stalwart, which
 // writes the reply's text as base64 and escapes its subject (headSubject).
@@ -137,6 +138,11 @@ type SpamInput struct {
 // automatic replies and spam settings, so the broker has no key for them, or
 // Stalwart no longer knows that key. The installer makes one.
 var ErrMailSettingsOff = fmt.Errorf("%w: the mail server's setup is older than automatic replies and spam settings", ErrConflict)
+
+// ErrExchangeOn: someone turned Exchange on in the mail server, and while it
+// is, the broker does not use its key for these settings
+// (stalwartJMAP.exchangeOff). The installer turns it off again.
+var ErrExchangeOn = fmt.Errorf("%w: Exchange is on in the mail server, and the key for automatic replies and spam settings is used only while it is off", ErrConflict)
 
 // ErrReplyDays refuses a reply whose last day is before its first or before
 // today.

@@ -26,6 +26,9 @@ const (
 	// spamPercent is where Stalwart calls a message spam and puts it in
 	// Junk: its filter's score, out of a hundred.
 	spamPercent = 50
+
+	// exchangePath is where Exchange's web services are while they are on.
+	exchangePath = "/EWS/Exchange.asmx"
 )
 
 // settingsCredentials is the one place where the second key is read: root's
@@ -38,12 +41,33 @@ func (p *stalwartJMAP) settingsCredentials() (string, *tls.Config, error) {
 	return p.keyFile("settings.key", ErrMailSettingsOff)
 }
 
-// settings sends the method calls with the second key. When Stalwart does
-// not know that key, or does not let it do this, it is ErrMailSettingsOff
-// too, and nothing was changed: the installer's next run makes it good.
+// exchangeOff is nil when Stalwart answers 404 where Exchange's web services
+// would be, as it does only while Exchange is off. With Exchange on, the
+// second key could read and send mail as any mailbox, whatever its role
+// says. The installer writes it off and looks at each run; this looks before
+// each use, for what was changed in between. The key is not sent with it.
+func (p *stalwartJMAP) exchangeOff(ctx context.Context, tlsConfig *tls.Config) error {
+	status, _, err := p.send(ctx, tlsConfig, exchangePath, "", "text/xml", nil)
+	switch {
+	case err != nil || status == 429 || status >= 500:
+		// Nothing was said of Exchange, so the key is not used either.
+		return ErrUnavailable
+	case status != 404:
+		return ErrExchangeOn
+	}
+	return nil
+}
+
+// settings sends the method calls with the second key, once it is sure that
+// Exchange is off. When Stalwart does not know that key, or does not let it
+// do this, it is ErrMailSettingsOff too. After either of the two nothing was
+// changed, and the installer's next run makes it good.
 func (p *stalwartJMAP) settings(ctx context.Context, calls ...jmapCall) ([]json.RawMessage, error) {
 	key, tlsConfig, err := p.settingsCredentials()
 	if err != nil {
+		return nil, err
+	}
+	if err = p.exchangeOff(ctx, tlsConfig); err != nil {
 		return nil, err
 	}
 	status, raw, err := p.post(ctx, tlsConfig, "Bearer "+key, calls)

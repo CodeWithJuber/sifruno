@@ -1258,6 +1258,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "forwarders_off", 409
 	case errors.Is(err, ErrMailSettingsOff):
 		code, status = "mail_settings_off", 409
+	case errors.Is(err, ErrExchangeOn):
+		code, status = "mail_exchange_on", 409
 	case errors.Is(err, ErrReplyDays):
 		code, status = "reply_days", 422
 	case errors.Is(err, ErrMailboxLimit):

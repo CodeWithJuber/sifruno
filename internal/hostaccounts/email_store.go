@@ -114,7 +114,8 @@ type mailSystem interface {
 	ForgetTrainingSamples(ctx context.Context, address string, key copyKey, ids []string) error
 
 	// What a mailbox does by itself (mailsettings.go), with the second key
-	// and no other: ErrMailSettingsOff when there is none that works.
+	// and no other: ErrMailSettingsOff when there is none that works, and
+	// ErrExchangeOn while it is not used. Both changed nothing.
 	MailSettings(ctx context.Context, accountID string) (stalwartSettings, error)
 	// Replies reads many mailboxes' replies, without their text.
 	Replies(ctx context.Context, accountIDs []string) (map[string]stalwartReply, error)
@@ -140,7 +141,7 @@ func emailError(err error) error {
 // emailRefused is whether err is Stalwart's refusal, after which nothing
 // was changed.
 func emailRefused(err error) bool {
-	for _, refusal := range []error{ErrEmailDomainTaken, ErrMailboxTaken, ErrForwarderTaken, ErrMailboxPasswordWeak, ErrForwardRefused, ErrEmailStale, ErrMailSettingsOff} {
+	for _, refusal := range []error{ErrEmailDomainTaken, ErrMailboxTaken, ErrForwarderTaken, ErrMailboxPasswordWeak, ErrForwardRefused, ErrEmailStale, ErrMailSettingsOff, ErrExchangeOn} {
 		if errors.Is(err, refusal) {
 			return true
 		}

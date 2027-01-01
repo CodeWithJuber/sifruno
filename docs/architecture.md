@@ -104,8 +104,10 @@ The broker has two API keys for Stalwart in `/etc/sifruno/mail`. The installer m
 
 | Key | For | Cannot |
 | --- | --- | --- |
-| `api.key` | Domains, mailboxes and their passwords, forwarders, DKIM keys; loading a new certificate | Read mail, change the server's settings, read or set a mailbox's automatic reply |
+| `api.key` | Domains, mailboxes and their passwords, forwarders, DKIM keys; the mail queue; loading a new certificate | Read mail in a mailbox, change the server's settings, read or set a mailbox's automatic reply |
 | `settings.key` | A mailbox's automatic reply, its lists of senders and its mail rules, in every mailbox | See below |
+
+The right to list the mail queue has a second effect in Stalwart 1.4.0: with it, `api.key` could also fetch the stored text of a message that waits to leave the server. Stalwart has no narrower right. The broker never asks for it: its list names the envelope's fields one by one, without the text's id, and it has no operation that fetches one.
 
 Stalwart lets an account change another one's reply only with the right `impersonate`. That is why the second key exists: with this right in the first role, one key could do everything. `SETTINGS_PERMISSIONS` in [`stalwart-setup.py`](../scripts/install/email/stalwart-setup.py) lists all thirteen rights it has, each with the line of Stalwart 1.4.0's source that asks for it. What follows was read in that source:
 
@@ -146,7 +148,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `customer-notice/`, `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `brand/` (the name, logo, support link and accent colour that customers see: the server's, and each reseller's own), `customer-notice/`, `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), `apps/`: each app in a container, with its variables in a file of their own, and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
@@ -212,7 +214,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/servers` | Asking your other Sifruno servers for what the **Servers** page shows |
 | `internal/alerts`, `outmail`, `spacemail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the emails to customers whose website is almost full; the rule for which addresses the panel may connect to; the activity record |
 | `internal/aihelp`, `aiauto`, `logclean` | AI help: its settings, the connection to the chosen service and the form of a suggested change; the record of where it raises PHP limits by itself, which log lines are new and how often it may; taking secrets, addresses and names out of log lines |
-| `internal/plans`, `phplimits`, `hostcontact`, `customernotice`, `suspendnote`, `adminnote`, `securityadvice`, `siteuse`, `usagedays`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; the notice to customers; suspend reasons; the admin's own notes of websites; the security checks and those set aside; CPU and memory; disk use and traffic by day and by month; the server's readings |
+| `internal/plans`, `phplimits`, `hostcontact`, `brand`, `customernotice`, `suspendnote`, `adminnote`, `securityadvice`, `siteuse`, `usagedays`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; the brand customers see; the notice to customers; suspend reasons; the admin's own notes of websites; the security checks and those set aside; CPU and memory; disk use and traffic by day and by month; the server's readings |
 | `internal/updates`, `version`, `securestate` | Releases on GitHub; which version this is; private files on disk |
 | [`web/`](../web/README.md) | The panel's pages |
 | [`integrations/`](../integrations) | The WHMCS module and the FOSSBilling server manager |

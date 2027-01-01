@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Eye, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun } from "lucide-react";
+import { AccentLine, BrandLogo, homeLabel } from "@/components/brand-mark";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -13,11 +14,13 @@ import type { BackupCopySelection, ZIPImportRequest } from "@/lib/backupCopy";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
 import { allows, currentSession, endViewAs as endViewAsRequest, makesWebsites, restricted, setupStatus, signOut, viewAsCustomer } from "@/lib/auth-api";
 import type { AuthSession } from "@/lib/auth-api";
+import { getShownBrand, supportLink, tabIcon } from "@/lib/brand";
 import { listCustomers } from "@/lib/customers-api";
 import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
 import { listServers, readRoute as serversRoute } from "@/lib/servers-api";
 import type { HostContact } from "@/lib/host-contact";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
+import { setProductName, titleOf } from "@/lib/product";
 import { siteTab, tabFromPath, toolsOffFor } from "@/lib/site-page";
 import { forgetWelcome } from "@/lib/setup-welcome";
 import { openRoute } from "@/lib/terminal-api";
@@ -29,7 +32,7 @@ import { AuthGate } from "@/shell/AuthGate";
 import { CommandPalette } from "@/shell/CommandPalette";
 import type { Command, CommandGroup } from "@/shell/CommandPalette";
 import { ShellContext } from "@/shell/context";
-import type { PanelWebsite, Shell, SiteHandoff } from "@/shell/context";
+import type { PanelWebsite, Shell, ShownBrand, SiteHandoff } from "@/shell/context";
 import { opensFor, pageById, pagePlace, pages, visiblePages, websitePage } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups, toolCommands } from "@/shell/palette";
@@ -318,6 +321,35 @@ export function AppShell() {
     getHostContact({ signal: controller.signal }).then(setHostContact).catch(() => { /* The generic words stay; Settings shows an admin the problem. */ });
     return () => controller.abort();
   }, [contactSession]);
+  // The brand in place of Sifruno (lib/brand.ts): the sign-in page's until
+  // somebody is signed in, then a customer's own, or that of the customer an
+  // admin views as. An admin's own session keeps Sifruno and asks for none.
+  // whose: the sign-in it was read for, so one login's brand is never shown to
+  // another; until it is read, the page shows neither.
+  const brandFor = !auth.checked ? "" : !signedIn ? "signed-out" : limited ? `as ${whose}` : "admin";
+  const [brandRead, setBrandRead] = useState<{ whose: string; brand: ShownBrand }>();
+  const [brandRound, setBrandRound] = useState(0);
+  const reloadBrand = useCallback(() => setBrandRound((v) => v + 1), []);
+  const brand: ShownBrand = brandFor === "admin" ? undefined : brandRead?.whose === brandFor ? brandRead.brand : "reading";
+  useEffect(() => {
+    if (!brandFor || brandFor === "admin") return;
+    const controller = new AbortController();
+    getShownBrand(brandFor !== "signed-out", controller.signal).then(
+      (read) => setBrandRead({ whose: brandFor, brand: read.name ? read : undefined }),
+      () => { if (!controller.signal.aborted) setBrandRead((current) => current?.whose === brandFor ? current : { whose: brandFor, brand: "unknown" }); });
+    return () => controller.abort();
+  }, [brandFor, brandRound]);
+  const product = typeof brand === "object" ? brand.name : brand ? "" : undefined;
+  useLayoutEffect(() => { setProductName(product); }, [product]);
+  // The browser tab's icon goes with the name; Sifruno's own come back.
+  const tab = typeof brand === "object" ? tabIcon(brand) : undefined;
+  useEffect(() => {
+    if (!tab) return;
+    const icons = [...document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')];
+    const before = icons.map((icon) => [icon.getAttribute("href") ?? "", icon.type] as const);
+    for (const icon of icons) { icon.type = ""; icon.href = tab; }
+    return () => icons.forEach((icon, i) => { icon.type = before[i][1]; icon.setAttribute("href", before[i][0]); });
+  }, [tab]);
   // How many other servers are saved, for the sidebar. Only the saved list is
   // read, which contacts no server.
   const [otherServers, setOtherServers] = useState(0);
@@ -377,7 +409,7 @@ export function AppShell() {
   const { wordPressAdmin, view: wordPressAdminView } = useWordPressAdminState(viewer, hostNameOf(hostContact));
   const shell: Shell = { revision, refresh, server, services, platform, range, setRange, setPageResource, setWebsite, actionsSlot, setActionsSlot,
     viewer, viewAs, endViewAs, signOut: signOutNow, wordPressAdmin, setSession: (session: AuthSession) => onSession(session, false),
-    hostContact, setHostContact, setOtherServers };
+    hostContact, setHostContact, brand, reloadBrand, setOtherServers };
 
   // A restricted session's tools: each opens only where its login may read
   // what the tool shows (its tab's routes, as site-page.ts names them).
@@ -465,6 +497,7 @@ export function AppShell() {
 
   // Before sign-in a visitor has one job: sign in, or finish a setup link. So the
   // page shows that form alone, without the menu, page names, search or readings.
+  const support = typeof brand === "object" ? supportLink(brand.support) : undefined;
   const signedOut = !signedIn && (gated || pageId === "setup" || pageId === "sign-in");
   // `/` goes to the sidebar's search field, as it goes to the search box in
   // WHM and cPanel; where the sidebar is hidden (a phone) it opens the full
@@ -483,8 +516,8 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [signedOut]);
   useEffect(() => {
-    document.title = signedOut ? `${pageId === "setup" ? t("Set up your login") : pageId === "sign-in" ? t("Signing you in") : auth.adminRequired ? t("Set up the panel") : t("Sign in")} · Sifruno` : page ? `${t(page.label)} · Sifruno` : `${t("Page not found")} · Sifruno`;
-  }, [page, pageId, signedOut, auth.adminRequired, language]);
+    document.title = titleOf(signedOut ? pageId === "setup" ? t("Set up your login") : pageId === "sign-in" ? t("Signing you in") : auth.adminRequired ? t("Set up the panel") : t("Sign in") : page ? t(page.label) : t("Page not found"));
+  }, [page, pageId, signedOut, auth.adminRequired, language, product]);
   // The first Tab stop, and the same element in both layouts below: on the
   // server itself the full panel replaces "Checking your sign-in" when the
   // check answers, and a Tab pressed before that stays on this link.
@@ -493,8 +526,9 @@ export function AppShell() {
     <TooltipProvider>
       {skipLink}
       <main id="panel-main" className="flex min-h-dvh flex-col items-center gap-6 bg-background px-4 py-12 sm:justify-center" data-testid="signed-out">
-        <img className="h-9 w-auto" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="131" height="36" />
-        <h1 className="sr-only">{pageId === "setup" ? t("Set up your login") : pageId === "sign-in" ? t("Signing you in") : t("Sign in to Sifruno")}</h1>
+        <AccentLine brand={brand} className="fixed" />
+        <BrandLogo brand={brand} dark={theme === "dark"} size="page" />
+        <h1 className="sr-only">{pageId === "setup" ? t("Set up your login") : pageId === "sign-in" ? t("Signing you in") : brand && typeof brand !== "object" ? t("Sign in") : t("Sign in to {name}", { name: product ?? "Sifruno" })}</h1>
         <div className="w-full max-w-md">
           <Suspense fallback={<LoadingState label={t("Loading page")} />}>
             {!gated ? <Outlet /> : auth.checked
@@ -502,6 +536,8 @@ export function AppShell() {
               : <LoadingState label={t("Checking your sign-in")} />}
           </Suspense>
         </div>
+        {auth.checked && support && <a href={support.href} {...(support.mail ? {} : { target: "_blank", rel: "noopener noreferrer" })} className="text-sm text-primary underline-offset-4 hover:underline" data-testid="sign-in-support">
+          {t("Get help signing in")}{!support.mail && <span className="sr-only"> {t("(opens in a new tab)")}</span>}</a>}
         {/* Not while the sign-in check runs: on the server itself the full
             panel replaces this page when it answers, and a control focused
             here would vanish under the keyboard. */}
@@ -516,15 +552,16 @@ export function AppShell() {
     <TooltipProvider>
       {skipLink}
       <SidebarProvider>
-        <PanelSidebar direction={direction} page={page} website={sidebarWebsite} reading={menuRole === "customer" && limited && !panelId && !readSites} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} otherServers={otherServers > 0}
+        <PanelSidebar direction={direction} page={page} website={sidebarWebsite} reading={menuRole === "customer" && limited && !panelId && !readSites} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} brand={brand} otherServers={otherServers > 0}
           query={menuQuery} onQueryChange={setMenuQuery} onSearchEverything={searchEverything} searchRef={menuSearch} tools={menuTools} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
           {/* Only where the sidebar is a menu behind a button: the button,
               the logo, search and Refresh. Beside the sidebar the page's own
               first line has what this bar would hold. */}
           <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-card px-4 md:hidden">
+            <AccentLine brand={brand} />
             <MobileMenuButton />
-            <Link to="/" activeOptions={{ exact: true }} aria-label={t("Sifruno home")}><img className="h-6 w-auto" src={`/brand/logos/sifruno-logo-${theme === "dark" ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="86" height="24" /></Link>
+            <Link to="/" activeOptions={{ exact: true }} aria-label={homeLabel()} className="min-w-0"><BrandLogo brand={brand} dark={theme === "dark"} size="bar" /></Link>
             <div className="ms-auto flex shrink-0 items-center gap-2">
               {/* A word, not only a magnifier: on a phone the bare icon was not
                   recognised as search. */}

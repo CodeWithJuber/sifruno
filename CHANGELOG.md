@@ -13,6 +13,20 @@
   read is "Not known" and counts neither way. An admin can set a check aside
   with a reason, and bring it back. Nothing new is asked of the server or of
   the internet for it.
+- **Your own brand.** Under **Settings**, **Brand customers see**, an admin sets
+  a name, a PNG or WebP logo, where customers get help and an accent colour.
+  Customers and the sign-in page then show it in place of Sifruno, and the
+  email with a setup link names it; admins keep seeing Sifruno. A reseller sets
+  its own on **Account**, which only its customers see, in place of yours. One
+  press removes a brand again. With none set, nothing changes.
+- **Mail queue.** Under **Server**, **Mail queue**, an admin sees the messages
+  that wait to leave the server: from, to, whose mailbox or website, size, since
+  when, the next try, and in plain words why each was not delivered yet. Who
+  sends most is at the top, so a mailbox somebody broke into is found without
+  SSH. An admin can have messages tried now or removed, one or many at once, and
+  open the website's Email page to give the mailbox a new password. Subjects and
+  texts are never read. On a server that hosts email, the update gives Sifruno
+  the right to manage the queue.
 
 ### Fixed
 

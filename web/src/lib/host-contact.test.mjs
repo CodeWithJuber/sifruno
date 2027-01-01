@@ -49,7 +49,8 @@ test("a customer sees only the parts that pass, as safe links", () => {
   });
   assert.deepEqual(hc.contactView({ name: "", email: "", phone: "", url: "https://example.com/" }).url, { text: "example.com", href: "https://example.com/" });
   // Stored values that fail the checks never become links.
-  for (const url of ["http://example.com/", "javascript:alert(1)", "data:text/html,hi", "https://user:pass@example.com/", "//example.com/"]) {
+  // (An http:// page is one: a brand's may be, lib/brand.ts. The form takes none.)
+  for (const url of ["javascript:alert(1)", "data:text/html,hi", "https://user:pass@example.com/", "//example.com/"]) {
     assert.equal(hc.contactView({ ...filled, url }).url, undefined, url);
   }
   assert.equal(hc.contactView({ ...filled, email: "support" }).email, undefined);
@@ -57,7 +58,7 @@ test("a customer sees only the parts that pass, as safe links", () => {
   assert.equal(hc.contactView({ ...filled, phone: "555 HOST" }).phone, undefined);
   assert.equal(hc.contactView({ ...filled, name: "Host\nLelo" }).name, undefined);
   // Nothing set, or nothing that can be shown: nothing to show.
-  for (const c of [undefined, { name: "", email: "", phone: "", url: "" }, { name: "", email: "x", phone: "x", url: "http://x" }]) {
+  for (const c of [undefined, { name: "", email: "", phone: "", url: "" }, { name: "", email: "x", phone: "x", url: "x" }]) {
     const view = hc.contactView(c);
     assert.equal(hc.hasContact(view), false);
     assert.ok(!JSON.stringify(view).includes("undefined"));

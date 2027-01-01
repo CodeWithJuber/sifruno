@@ -4,6 +4,7 @@ import { SectionHeader } from "@/components/section-header";
 import { SettingRow } from "@/components/setting-row";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { isBranded } from "@/lib/product";
 import { address, maxForwarders } from "@/lib/website-email-api";
 import type { Forwarder, NamedBy, WebsiteEmail } from "@/lib/website-email-api";
 
@@ -63,7 +64,7 @@ export function Forwarders({ email, busy, host, removes, allows, onNew, onChange
     {email.forwarders_off && <Alert variant="info" data-testid="forwarders-off">
       <AlertTitle>This server's mail server has no forwarders yet</AlertTitle>
       <AlertDescription className="flex min-w-0 flex-col gap-2">
-        <div>Mailboxes work as before. {host ? `Ask ${host} to update Sifruno.` : "Run the installer again on the server to add them."}</div>
+        <div>Mailboxes work as before. {host ? `Ask ${host} to update ${isBranded() ? "this panel" : "Sifruno"}.` : "Run the installer again on the server to add them."}</div>
         {!host && <Disclosure label="Technical details">
           <p className="wrap-anywhere">Run install.sh as root with the options it was installed with, --email and --mail-host NAME among them; /etc/sifruno/install-options lists them. It gives the panel's key in Stalwart the right to manage mailing lists, and stops the mail server for a moment.</p>
         </Disclosure>}

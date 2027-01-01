@@ -190,6 +190,7 @@ func TestWebsiteProtectionNamesTheField(t *testing.T) {
 		fields []string
 	}{
 		"path up":        {with(map[string]any{"folder": "../etc"}), []string{"body.folder"}},
+		"everything":     {with(map[string]any{"folder": "/"}), []string{"body.folder"}},
 		"percent":        {with(map[string]any{"folder": "%6dembers"}), []string{"body.folder"}},
 		"all three":      {with(map[string]any{"folder": "/", "user": "a b", "password": "short"}), []string{"body.folder", "body.user", "body.password"}},
 		"no password":    {with(map[string]any{"password": nil}), []string{"body.password"}},

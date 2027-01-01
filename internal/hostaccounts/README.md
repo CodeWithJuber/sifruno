@@ -1611,6 +1611,14 @@ takes only what they return. The path is refused, not repaired, when it
 holds `..`, `.`, `//`, `%`, `\`, a space or a name that starts with a dot.
 How OpenLiteSpeed matches a request against it is in `olsweb/protect.go`.
 
+`WholeWebsite` (`/`) is the one folder nobody can type: the panel asks for it
+when it makes a preview of a pull request (`internal/gitpreviews`), and its
+own Protection route refuses it. The whole website then asks for the
+password, PHP and the folders with rules of their own included, and no other
+folder can be protected beside it. Only `/.well-known/acme-challenge/` stays
+open, which OpenLiteSpeed never asks a password for, so the certificate can
+be made and renewed.
+
 The folder must be there: the site helper looks as the website's own user
 and goes through no link. An address that a program only makes up, such as
 WordPress's `/shop/`, is refused, since the same page has other addresses.

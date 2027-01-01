@@ -37,7 +37,7 @@ type siteCopier struct {
 }
 
 func newSiteCopier(n *linuxSystem, e *resticEngine, homes string) *siteCopier {
-	return &siteCopier{e: e, x: &exporter{dir: e.stage, e: e, tools: checkExportTools}, homes: homes, tools: checkWordPressCopyTools, cli: n.copyCLI, disk: diskOf}
+	return &siteCopier{e: e, x: &exporter{dir: e.stage, e: e, tools: checkExportTools, statement: WordPressCopyDumpStatement}, homes: homes, tools: checkWordPressCopyTools, cli: n.copyCLI, disk: diskOf}
 }
 
 func checkWordPressCopyTools() error {
@@ -247,14 +247,19 @@ func (c *siteCopier) Database(ctx context.Context, from, to record, fromDB, toDB
 	return nil
 }
 
-// wordPressCopyStepFailed is a backup step's failure as the copy's.
+// wordPressCopyStepFailed is a backup step's failure as the copy's. A dump
+// that MariaDB ended at the statement limit is CopySlowDump: a table stayed
+// locked, or took that long to read.
 func wordPressCopyStepFailed(reason string, err error) error {
 	failed, ok := err.(*BackupError)
 	if !ok {
 		return err
 	}
-	if failed.Step == "space" {
+	switch {
+	case failed.Step == "space":
 		reason = CopyServerSpace
+	case reason == CopyDump && strings.Contains(failed.Detail, "max_statement_time exceeded"):
+		reason = CopySlowDump
 	}
 	return &WordPressCopyError{Reason: reason, Detail: failed.Detail}
 }

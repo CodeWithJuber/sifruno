@@ -70,14 +70,13 @@ func newCopyBench(t *testing.T) *copyBench {
 		return tools.run(ctx, c)
 	}
 	s.backup = e
-	s.wordPressCopies = &siteCopier{e: e, x: &exporter{dir: e.stage, e: e}, homes: t.TempDir(), tools: func() error { return nil }, disk: func(string) (uint64, error) { return 1, nil }, cli: b.wpcli}
+	s.wordPressCopies = &siteCopier{e: e, x: &exporter{dir: e.stage, e: e, statement: WordPressCopyDumpStatement}, homes: t.TempDir(), tools: func() error { return nil }, disk: func(string) (uint64, error) { return 1, nil }, cli: b.wpcli}
 	b.from = liveSite(t, s, createFixture(t, s))
 	b.to = liveSite(t, s, createFixtureNamed(t, s, "testacct", "test.fixture.test"))
 	for name, body := range map[string]string{
 		"index.php": "<?php // the shop", "wp-config.php": shopConfig, "wp-config.php.bak": shopConfig, ".wp-config.php.swp": shopConfig,
 		"wp-content/uploads/2026/shirt.jpg": "a picture", "wp-content/cache/page.html": "a page of the shop", "wp-content/object-cache.php": "<?php // the shop's cache",
-		"wp-content/plugins/shop/wp-config-sample.php": "<?php // a plugin's own file",
-		"blog/wp-config.php": shopConfig, "blog/wp-config.php.bak": shopConfig, "blog/.wp-config.php.swp": shopConfig, "blog/wp-config-old.bak": shopConfig,
+		"wp-content/plugins/shop/wp-config-sample.php": "<?php // a plugin's own file", "blog/wp-config.php": shopConfig, "blog/wp-config.php.bak": shopConfig, "blog/.wp-config.php.swp": shopConfig, "blog/wp-config-old.bak": shopConfig,
 		"wp-content/plugins/shop/backups/wp-config.php.orig": shopConfig, "blog/wp-config-sample.php": "<?php // WordPress's own sample", "blog/index.php": "<?php // the blog",
 		".user.ini": "auto_prepend_file = '" + b.from.Home + "/public_html/wordfence-waf.php'\n",
 		".htaccess": "RewriteCond %{HTTP_HOST} !^www\\.fixture\\.test$\nRewriteRule (.*) https://www.fixture.test/$1 [R=301,L]\n",
@@ -458,6 +457,97 @@ func TestCopyWordPressStops(t *testing.T) {
 				t.Errorf("it leaves %v and holds %v", left, b.s.installing)
 			}
 		})
+	}
+}
+
+// Each WP-CLI run in the copy has a short limit of its own, which the website's
+// own code cannot hold it past: a run that reaches it ends the copy, and says
+// which run it was.
+func TestCopyWordPressRunsHaveALimitEach(t *testing.T) {
+	b := newCopyBench(t)
+	copier := b.s.wordPressCopies.(*siteCopier)
+	wpcli := copier.cli
+	var left []time.Duration
+	copier.cli = func(ctx context.Context, r record, stdout, stderr io.Writer, args ...string) (int, error) {
+		if r.Account.ID == b.to.ID {
+			deadline, _ := ctx.Deadline()
+			left = append(left, time.Until(deadline))
+		}
+		return wpcli(ctx, r, stdout, stderr, args...)
+	}
+	if _, err := b.s.copyWordPress(context.Background(), b.to.ID, b.input(), "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	// Eleven passes for two names, and the last run.
+	if len(left) != 12 || slices.ContainsFunc(left, func(d time.Duration) bool {
+		return d > WordPressCopyRunTimeout || d < WordPressCopyRunTimeout-time.Minute
+	}) {
+		t.Fatalf("time left for each run in the copy: %v", left)
+	}
+
+	for step, hangs := range map[string]string{"addresses": "search-replace", "finish": "blog_public"} {
+		t.Run(step, func(t *testing.T) {
+			b := newCopyBench(t)
+			b.s.wordPressCopyRunLimit = 50 * time.Millisecond
+			copier := b.s.wordPressCopies.(*siteCopier)
+			wpcli := copier.cli
+			copier.cli = func(ctx context.Context, r record, stdout, stderr io.Writer, args ...string) (int, error) {
+				if strings.Contains(strings.Join(args, " "), hangs) {
+					<-ctx.Done()
+					return -1, ErrUnavailable
+				}
+				return wpcli(ctx, r, stdout, stderr, args...)
+			}
+			began := time.Now()
+			_, err := b.s.copyWordPress(context.Background(), b.to.ID, b.input(), "test operator")
+			var failed *WordPressCopyError
+			if !errors.As(err, &failed) || failed.Reason != CopySlowRun || failed.Detail != step || time.Since(began) > 10*time.Second {
+				t.Fatalf("after %s: %v %+v", time.Since(began), err, failed)
+			}
+			config, _ := os.ReadFile(filepath.Join(b.to.PublicHTML, "wp-config.php"))
+			if !strings.Contains(string(config), "503") {
+				t.Errorf("half a copy is open:\n%s", config)
+			}
+			if left, err := b.s.leftovers(); err != nil || len(left) != 0 || len(b.s.installing) != 0 {
+				t.Errorf("it leaves %v and holds %v", left, b.s.installing)
+			}
+		})
+	}
+}
+
+// The source's dump waits for a locked table, or reads one, for
+// WordPressCopyDumpStatement at most, and says so when MariaDB ends it.
+func TestCopyWordPressDumpHasAStatementLimit(t *testing.T) {
+	if got := newSiteCopier(&linuxSystem{}, &resticEngine{}, t.TempDir()).x.statement; got != WordPressCopyDumpStatement {
+		t.Fatalf("the Panel helper's copier dumps with a statement limit of %s", got)
+	}
+	b := newCopyBench(t)
+	var dumped []string
+	b.s.wordPressCopies.(*siteCopier).e.run = func(ctx context.Context, c backupCommand) ([]byte, int, error) {
+		if c.path == mariadbDumpPath {
+			dumped = c.args
+			return []byte("mariadb-dump: Couldn't execute 'SELECT /*!40001 SQL_NO_CACHE */ `ID` FROM `wp_posts`': Query execution was interrupted (max_statement_time exceeded) (1969)\n"), 2, nil
+		}
+		if c.path == tarPath || c.path == duPath || c.path == lsPath {
+			c.uid, c.gid = 0, 0
+			return runBackupCommand(ctx, c)
+		}
+		return b.tools.run(ctx, c)
+	}
+	_, err := b.s.copyWordPress(context.Background(), b.to.ID, b.input(), "test operator")
+	var failed *WordPressCopyError
+	if !errors.As(err, &failed) || failed.Reason != CopySlowDump || !strings.Contains(failed.Detail, "wp_posts") {
+		t.Fatalf("%v %+v", err, failed)
+	}
+	if at := slices.Index(dumped, "--max-statement-time=600"); at < 0 || at > slices.Index(dumped, "--") || !strings.HasPrefix(dumped[0], "--defaults-file=") {
+		t.Errorf("mariadb-dump %v", dumped)
+	}
+	if left, err := b.s.leftovers(); err != nil || len(left) != 0 || len(b.s.installing) != 0 {
+		t.Errorf("it leaves %v and holds %v", left, b.s.installing)
+	}
+	// An export's dump keeps no statement limit.
+	if args := exportDumpArgs("/x.cnf", "db", 0); slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--max-statement-time") }) {
+		t.Errorf("export dump: %v", args)
 	}
 }
 

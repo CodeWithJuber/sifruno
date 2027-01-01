@@ -1752,6 +1752,16 @@ request and ends when the caller goes away; the panel then removes the account.
 - `search-replace --precise --all-tables-with-prefix` changes each address of
   the source, with and without `www.`, as text, in JSON and inside another
   address, then the home's path. The answer counts them for each name.
+- Time: the whole copy has three hours (`WordPressCopyTimeout`), for the files
+  of a large website; past it the answer is `too_long`. WP-CLI loads the
+  website's must-use plugins and `wp-config.php` even with `--skip-plugins`, so
+  each WP-CLI run in the copy, every pass and the last one, has 15 minutes of
+  its own (`WordPressCopyRunTimeout`); past it the answer is `slow_run` with
+  `addresses` or `finish` as its detail. Each statement of the dump has 10
+  minutes (`WordPressCopyDumpStatement`, MariaDB's `max_statement_time`, as
+  `--max-statement-time`: mariadb-dump 10.11 has no option for the lock wait
+  alone), so a table that the website's code keeps locked ends the dump there,
+  as `slow_dump`. An export's dump has no such limit.
 - `blog_public` is 0. `mu-plugins/sifruno-test-copy.php` holds what WordPress
   would mail (`pre_wp_mail`) and stops Action Scheduler's own requests. A plugin
   that sends through a service of its own is not held.

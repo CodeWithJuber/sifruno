@@ -106,10 +106,14 @@ const (
 	CopyAddresses = "addresses" // the addresses in the database could not be changed
 	CopyCheck     = "check"     // the copy's WordPress does not start as the copy
 	CopyWeb       = "web"       // the web server could not take the copy's rules
+
+	CopySlowDump = "slow_dump" // a statement of the dump ran past WordPressCopyDumpStatement: a table stayed locked, or took that long to read
+	CopySlowRun  = "slow_run"  // a WP-CLI run in the copy ran past WordPressCopyRunTimeout (Detail: addresses or finish)
+	CopyTooLong  = "too_long"  // the whole copy ran past WordPressCopyTimeout
 )
 
 var wordPressCopyReasons = []string{CopyNotWordPress, CopyConfig, CopyMultisite, CopyStart, CopySlow, CopyPlace, CopyDatabase, CopyObjects, CopyContainer, CopyPasswords, CopyServerSpace, CopyPlanSpace,
-	CopyNotEmpty, CopyClose, CopyDump, CopyLoad, CopyFiles, CopySettings, CopyAddresses, CopyCheck, CopyWeb}
+	CopyNotEmpty, CopyClose, CopyDump, CopyLoad, CopyFiles, CopySettings, CopyAddresses, CopyCheck, CopyWeb, CopySlowDump, CopySlowRun, CopyTooLong}
 
 // WordPressCopyService is implemented by the client; the broker serves it from
 // the store.
@@ -127,7 +131,15 @@ const (
 	// WordPressCopyTimeout bounds the whole copy. Files and dump go at the
 	// disk's speed; the search through a large database takes longest.
 	WordPressCopyTimeout = 3 * time.Hour
-	maxWordPressCopySays = 64 << 10
+	// WordPressCopyRunTimeout bounds each WP-CLI run in the copy: one pass
+	// through its database, and the last run that makes it a copy. WP-CLI
+	// loads the website's must-use plugins and wp-config.php whatever
+	// --skip-plugins says, so the source's own code runs in each.
+	WordPressCopyRunTimeout = 15 * time.Minute
+	// WordPressCopyDumpStatement bounds each statement of the source's dump,
+	// the wait for a table that the website's own code holds locked included.
+	WordPressCopyDumpStatement = 10 * time.Minute
+	maxWordPressCopySays       = 64 << 10
 )
 
 // wordPressCopyMail is the must-use plugin that holds the copy's mail.

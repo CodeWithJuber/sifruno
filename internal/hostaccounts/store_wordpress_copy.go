@@ -152,8 +152,9 @@ func (s *store) wordPressCopySource(ctx context.Context, r record, names []strin
 // ends when the caller goes away: what it made is then half a copy, which the
 // panel takes away with the account, and which answers 503 until then. What
 // root made for it (the dump, two MariaDB users) is on the backup leftover
-// list.
-func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyInput, actor string) (WordPressCopyResult, error) {
+// list. A copy that runs past WordPressCopyTimeout, and not its caller, is
+// CopyTooLong, whatever step it was on.
+func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyInput, actor string) (_ WordPressCopyResult, err error) {
 	if ctx == nil || !validWordPressCopy(in, id) {
 		return WordPressCopyResult{}, ErrInvalid
 	}
@@ -184,6 +185,11 @@ func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyIn
 	defer s.endInstall(id)
 	work, cancel := context.WithTimeout(ctx, WordPressCopyTimeout)
 	defer cancel()
+	defer func() {
+		if err != nil && errors.Is(work.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			err = &WordPressCopyError{Reason: CopyTooLong}
+		}
+	}()
 
 	found, err := s.wordPressCopySource(work, from, names)
 	if err == nil {
@@ -238,7 +244,11 @@ func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyIn
 		return WordPressCopyResult{}, err
 	}
 	for _, pass := range wordPressCopyPasses(sources, domain, in.HTTPS, from.Account.Home, to.Account.Home) {
-		n, err := s.wordPressCopies.Replace(work, to, pass)
+		var n uint64
+		err = s.wordPressCopyRun(work, "addresses", func(run context.Context) (err error) {
+			n, err = s.wordPressCopies.Replace(run, to, pass)
+			return err
+		})
 		if err != nil {
 			return WordPressCopyResult{}, err
 		}
@@ -250,10 +260,14 @@ func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyIn
 		}
 		result.Replaced[len(result.Replaced)-1].Count += n
 	}
-	done, err := s.wordPressCopies.Finish(work, to, in.HTTPS)
+	var done wordPressCopyFound
+	err = s.wordPressCopyRun(work, "finish", func(run context.Context) (err error) {
+		done, err = s.wordPressCopies.Finish(run, to, in.HTTPS)
+		return err
+	})
 	if err != nil {
 		var failed *WordPressCopyError
-		if errors.As(err, &failed) {
+		if errors.As(err, &failed) && failed.Reason != CopySlowRun {
 			return WordPressCopyResult{}, &WordPressCopyError{Reason: CopyCheck, Detail: failed.Detail}
 		}
 		return WordPressCopyResult{}, err
@@ -278,6 +292,23 @@ func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyIn
 	}
 	result.Revision = to.Account.Revision
 	return result, nil
+}
+
+// wordPressCopyRun is one WP-CLI run in the copy, which has
+// WordPressCopyRunTimeout of the copy's time: what the website's own code
+// keeps from ending stops there, and is CopySlowRun with step as its Detail.
+func (s *store) wordPressCopyRun(work context.Context, step string, run func(context.Context) error) error {
+	limit := WordPressCopyRunTimeout
+	if s.wordPressCopyRunLimit > 0 {
+		limit = s.wordPressCopyRunLimit
+	}
+	ctx, cancel := context.WithTimeout(work, limit)
+	defer cancel()
+	err := run(ctx)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && work.Err() == nil {
+		return &WordPressCopyError{Reason: CopySlowRun, Detail: step}
+	}
+	return err
 }
 
 // copyWordPressDatabase runs the database step under the backup lock, as an

@@ -118,6 +118,15 @@ test("other failures say what happened, why and what to do, each with the reques
     assert.ok(error.customerNext && !/services|log/.test(error.customerNext), "a customer's step names nothing of the server");
     assert.match(error.technical, /account service: recovery/);
   });
+  // The change can be saved and only the new list be missing, so no heading
+  // says that it was not made.
+  const saved = "The change was saved, but the server did not answer with the new list. Reload the page to see it.";
+  await withFetch(() => problem(503, saved), async () => {
+    const error = await failure(() => api.changeSiteProtection(view(), { change: "protect_folder", folder: "members", user: "anna", password: "correct horse 7" }));
+    assert.deepEqual([error.status, error.message, error.why], [503, "The panel could not confirm the change.", saved]);
+    assert.match(error.next, /reads them again/);
+  });
+  await withFetch(() => problem(503, "Busy."), async () => assert.equal((await failure(() => api.getSiteProtection(accountId))).message, api.whatFailed.read));
   await withFetch(() => { throw new TypeError("gone"); }, async () => {
     const error = await failure(() => api.changeSiteProtection(view(), change));
     assert.deepEqual([error.status, error.message], [0, "The panel could not confirm the change."]);

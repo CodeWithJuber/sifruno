@@ -166,8 +166,9 @@ function HowItWorks() {
     <p>A password holds for the folder and all below it, pages, pictures and PHP alike, on every domain of the website. A page that WordPress makes, such as <code translate="no">/shop</code>, is no folder: set a password for it in WordPress.</p>
     <p>With a password on <code translate="no">wp-admin</code>, visitors may be asked for it on other pages too, because some plugins load <code translate="no">/wp-admin/admin-ajax.php</code> for everybody.</p>
     <p>In a protected folder, rewrite rules in a .htaccess file do not work. If a link on the server shows the same files at another address of the website, that address does not ask.</p>
+    <p>The password stays with the folder’s name. A folder that you rename or move in Files opens without a password until you protect it again under its new name.</p>
     <p>A blocked address is the visitor’s own, the one in the access log, also when Cloudflare stands in front of the website. An office or a mobile network can share one address among many people, and an address at home can change.</p>
-    <p>Websites here are reached over IPv4 only. A visitor who comes to Cloudflare over IPv6 can only be blocked at Cloudflare.</p>
+    <p>Only IPv4 addresses can be blocked here. A visitor who comes through Cloudflare over IPv6 can be blocked at Cloudflare.</p>
   </Disclosure>;
 }
 

@@ -212,7 +212,9 @@ async function request(operation: Operation, url: string, options: RequestOption
       // What the server noted for an admin ("account service: …") has no place.
       const note = Array.isArray(problem.errors) && object(problem.errors[0]) && Object.keys(fields).length === 0 ? serverText(problem.errors[0].message, 300) : "";
       const { why, next, customerNext } = explain(sent, response.status, serverText(problem.detail), fields);
-      throw new SiteProtectionApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${note ? `; ${note}` : ""}`, customerNext, fields);
+      // A 503 can come after the change: it was saved, and only the answer is
+      // missing.
+      throw new SiteProtectionApiError(response.status, sent && response.status === 503 ? notConfirmed : whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${note ? `; ${note}` : ""}`, customerNext, fields);
     }
     return value;
   } finally {

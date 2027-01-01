@@ -211,7 +211,8 @@ case "${1:-}" in
   start)
     port="$3"
     echo "# guest: $(cat /etc/almalinux-release), kernel $(uname -r), SELinux $(getenforce)"
-    date '+%m/%d/%Y %H:%M:%S' >"$dir/started"
+    # In the form ausearch takes in the C locale it is run in.
+    LC_ALL=C date '+%x %X' >"$dir/started"
     check "Stalwart runs (run proof.sh email first)" systemctl is-active --quiet stalwart
     # finish starts what ran before, and nothing else.
     for unit in sifruno-broker sifruno; do

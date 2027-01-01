@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import { Link, Navigate } from "@tanstack/react-router";
 import { CircleAlert, ExternalLink, TriangleAlert } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -15,6 +16,7 @@ import { customerNoWebsitesFor } from "@/shell/home-model";
 import type { CustomerAttention, CustomerSite, CustomerUsage } from "@/shell/home-model";
 import { SuspensionReason } from "@/websites/SuspensionReason";
 import { useCustomerHome } from "@/shell/use-home";
+import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 
 // A customer's Home. With one website its panel is the home (its Overview
 // has all of this and every tool), so Home goes straight there. With several,
@@ -33,8 +35,8 @@ function Domain({ name }: { name: string }) {
 }
 
 // A link that leaves the panel: a new tab, said to screen readers too.
-function ExternalButton({ href, label, domain, testId }: { href: string; label: string; domain: string; testId: string }) {
-  return <a href={href} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })} data-testid={testId}>
+function ExternalButton({ href, label, domain, testId, onClick }: { href: string; label: string; domain: string; testId: string; onClick?: (event: MouseEvent) => void }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })} onClick={onClick} data-testid={testId}>
     {label}<span className="sr-only"> <Domain name={domain} /> (opens in a new tab)</span><ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" />
   </a>;
 }
@@ -61,6 +63,7 @@ function AttentionList({ items, lead }: { items: CustomerAttention[]; lead?: str
 // state and HTTPS in words; and the disk space it uses with this month's
 // traffic. A gauge near its limit says so in words too.
 function WebsiteRow({ site, usage }: { site: CustomerSite; usage?: CustomerUsage }) {
+  const wordPressClick = useWordPressAdminClick();
   return <li className="flex min-w-0 flex-col gap-3 px-4 py-4 md:px-6" data-testid="customer-website" data-account-id={site.id}>
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div className="flex min-w-0 grow basis-64 flex-col gap-1">
@@ -75,7 +78,7 @@ function WebsiteRow({ site, usage }: { site: CustomerSite; usage?: CustomerUsage
       </div>
       {(site.to || site.visit || site.admin) && <div className="flex min-w-0 flex-wrap gap-2">
         {site.visit && <ExternalButton href={site.visit} label="Visit website" domain={site.domain} testId="customer-website-visit" />}
-        {site.admin && <ExternalButton href={site.admin} label={site.kind === "WordPress" ? "WordPress admin" : "Open admin"} domain={site.domain} testId="customer-website-admin" />}
+        {site.admin && <ExternalButton href={site.admin} label={site.kind === "WordPress" ? "WordPress admin" : "Open admin"} domain={site.domain} testId="customer-website-admin" onClick={site.signIn && wordPressClick(site.signIn, site.admin)} />}
         {site.to && <Link to={site.to} className={buttonVariants({ variant: "secondary", size: "sm" })} data-testid="customer-open-panel">Open panel<span className="sr-only"> of <Domain name={site.domain} /></span></Link>}
       </div>}
     </div>

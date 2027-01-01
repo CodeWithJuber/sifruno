@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from "react";
+import type { MouseEvent, ReactNode, Ref } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { cn } from "cn";
 import { Ellipsis, ExternalLink } from "lucide-react";
@@ -25,9 +25,11 @@ export function RowItem({ children, onClick, danger, disabled, testId }: { child
   return <Menu.Item className={cn(item, danger ? "text-destructive" : "text-foreground")} disabled={disabled} onClick={onClick} data-testid={testId}>{children}</Menu.Item>;
 }
 
-// An address outside the panel, in a new tab.
-export function RowLink({ children, href, testId }: { children: ReactNode; href: string; testId?: string }) {
-  return <Menu.LinkItem href={href} target="_blank" rel="noopener noreferrer" className={cn(item, "text-foreground")} data-testid={testId}>
+// An address outside the panel, in a new tab. onClick: what a press does
+// instead, when it prevents the link (WordPress admin, signed in); the menu then
+// closes, since the answer may be a dialog.
+export function RowLink({ children, href, onClick, testId }: { children: ReactNode; href: string; onClick?: (event: MouseEvent) => void; testId?: string }) {
+  return <Menu.LinkItem href={href} target="_blank" rel="noopener noreferrer" className={cn(item, "text-foreground")} onClick={onClick} closeOnClick={Boolean(onClick)} data-testid={testId}>
     {children}<span className="sr-only"> (opens in a new tab)</span><ExternalLink className="ms-auto size-4 text-muted-foreground rtl:-scale-x-100" aria-hidden="true" />
   </Menu.LinkItem>;
 }

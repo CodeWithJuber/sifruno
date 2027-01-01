@@ -35,6 +35,7 @@ import { hostLabel, onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
 import { noteSaved } from "@/lib/website-note";
 import { useShell } from "@/shell/context";
+import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 import { CustomerNotice } from "@/shell/CustomerNotice";
 import { HomeHostContact } from "@/shell/HostContact";
 import { containerSection, gitSection, limitsSection, phpSettingsSection, sftpSection } from "@/shell/tools";
@@ -213,13 +214,14 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 // screen reader only.
 function WebsiteHeader({ site, facts, customers, headingRef }: { site: WebsiteDetail; facts: Fact[]; customers?: WebsiteCustomers; headingRef: Ref<HTMLHeadingElement> }) {
   const partly = site.state === "partly_deleted";
+  const wordPressClick = useWordPressAdminClick();
   return <header className="flex flex-col gap-3" data-testid="website-header">
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <h1 id="page-title" ref={headingRef} tabIndex={-1} className="min-w-0 wrap-anywhere outline-none" translate="no" data-testid="website-domain">{site.domain}</h1>
       {/* A partly deleted website no longer serves, so it has nothing to open. */}
       {!partly && <div className="flex flex-wrap gap-2">
         <SiteLink href={site.url} label="Visit website" domain={site.domain} variant="outline" size="sm" testId="open-site" />
-        {site.kind !== "php" && <SiteLink href={site.admin_url} label={site.app ? "Open admin" : "WordPress admin"} domain={site.domain} variant="outline" size="sm" testId="open-admin" />}
+        {site.kind !== "php" && <SiteLink href={site.admin_url} label={site.app ? "Open admin" : "WordPress admin"} domain={site.domain} variant="outline" size="sm" testId="open-admin" onClick={wordPressClick(site, site.admin_url)} />}
       </div>}
     </div>
     <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-testid="website-facts">

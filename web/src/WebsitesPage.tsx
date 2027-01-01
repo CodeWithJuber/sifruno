@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent, MouseEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowRightLeft, CircleCheck, ExternalLink, LoaderCircle, Plus, Search, StickyNote, TriangleAlert } from "lucide-react";
@@ -45,6 +45,7 @@ import { canTick, tickedOf, tickShown } from "@/lib/several-websites";
 import { contactHost, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
 import { useRecentMoves } from "@/move/MoveHistory";
 import { useShell } from "@/shell/context";
+import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 import { DiskRow, LimitsRow } from "@/websites/LimitsSection";
 import { PlanRow } from "@/websites/PlanSection";
 import { readPlansRoute, setPlanRoute } from "@/lib/plans-api";
@@ -109,21 +110,23 @@ export function StatusBadge({ state }: { state: string }) {
 export { SuspensionReason };
 
 // External links name the website, so each is distinct for a screen reader,
-// and say that they open a new tab.
-export function SiteLink({ href, label, domain, variant, testId, size = "default" }: { href: string; label: string; domain: string; variant: "default" | "outline" | "ghost"; testId: string; size?: "sm" | "default" }) {
-  return <a href={href} target="_blank" rel="noopener noreferrer" className={linkButton(variant, "", size)} data-testid={testId}>
+// and say that they open a new tab. onClick: what a press does instead
+// (useWordPressAdminClick).
+export function SiteLink({ href, label, domain, variant, testId, size = "default", onClick }: { href: string; label: string; domain: string; variant: "default" | "outline" | "ghost"; testId: string; size?: "sm" | "default"; onClick?: (event: MouseEvent) => void }) {
+  return <a href={href} target="_blank" rel="noopener noreferrer" className={linkButton(variant, "", size)} onClick={onClick} data-testid={testId}>
     {label}<span className="sr-only"> {domain} (opens in a new tab)</span><ExternalLink data-icon="inline-end" className="rtl:-scale-x-100" aria-hidden="true" />
   </a>;
 }
 
 // One row's actions behind one button, so a list shows one control a row.
 // An item opens a page of the panel (to, with params), opens an address in a
-// new tab (href) or runs an action (onClick).
+// new tab (href) or runs an action (onClick). instead: what a press on a link
+// does in its place (WordPress admin, signed in).
 // group: the heading an item sits under; consecutive items of a group are
 // drawn together, and a menu of more than one group names each and puts a
 // line between them. disabled: shown, but cannot be chosen (a change on
 // its way).
-export interface MenuAction { label: string; to?: string; params?: Record<string, string>; search?: Record<string, string | number>; href?: string; onClick?: () => void; danger?: boolean; testId?: string; group?: string; disabled?: boolean }
+export interface MenuAction { label: string; to?: string; params?: Record<string, string>; search?: Record<string, string | number>; href?: string; instead?: (event: MouseEvent) => void; onClick?: () => void; danger?: boolean; testId?: string; group?: string; disabled?: boolean }
 
 export function ActionMenu({ label, actions, testId }: { label: string; actions: MenuAction[]; testId?: string }) {
   const navigate = useNavigate();
@@ -134,7 +137,7 @@ export function ActionMenu({ label, actions, testId }: { label: string; actions:
     if (last && last.label === action.group) last.actions.push(action); else groups.push({ label: action.group, actions: [action] });
   }
   const items = (list: MenuAction[]) => list.map((action) => action.href
-    ? <RowLink key={action.label} href={action.href} testId={action.testId}>{action.label}</RowLink>
+    ? <RowLink key={action.label} href={action.href} onClick={action.instead} testId={action.testId}>{action.label}</RowLink>
     : <RowItem key={action.label} danger={action.danger} disabled={action.disabled} testId={action.testId}
       onClick={() => { if (action.to) void navigate({ to: action.to, params: action.params, search: action.search }); else action.onClick?.(); }}>{action.label}</RowItem>);
   return <RowMenu label={label} testId={testId}>
@@ -500,9 +503,10 @@ function useRowActions(sites: Website[] | undefined, replace: (sites: Website[])
   };
   const viewAs = (username: string, accountId: string) => void change.run("view-as", viewAsFailed(username), () => shell.viewAs(username, accountId), () => "");
   const busyId = change.busy === "state" ? target?.id : undefined;
+  const wordPressClick = useWordPressAdminClick();
   const toAction = (site: Website, entry: RowEntry): MenuAction => {
     const base = { label: entry.label, group: entry.group, testId: entry.testId };
-    if (entry.href) return { ...base, href: entry.href };
+    if (entry.href) return { ...base, href: entry.href, instead: entry.id === "open-admin" ? wordPressClick(site, entry.href) : undefined };
     if (entry.to) return { ...base, to: entry.to, params: entry.params, search: entry.search };
     if (entry.viewAs) { const username = entry.viewAs; return { ...base, disabled: Boolean(change.busy), onClick: () => viewAs(username, site.account_id) }; }
     if (entry.note) return { ...base, onClick: () => { setNoting(site); setNoteOpen(true); } };

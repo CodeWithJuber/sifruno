@@ -1775,8 +1775,7 @@ RESET
       exit 1
     fi
     stage="$(mktemp -d)"
-    tunnel_web=""
-    trap 'if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null || true; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/security-ban.guest.sh finish" >/dev/null 2>&1 || true; rm -rf -- "$stage"' EXIT
+    trap '"$HERE/vm.sh" ssh "/opt/sifruno-proof/security-ban.guest.sh finish" >/dev/null 2>&1 || true; rm -rf -- "$stage"' EXIT
     "$HERE/vm.sh" ssh 'test ! -e /usr/local/lib/sifruno || { echo "proof.sh: Sifruno is installed in this VM already. Make a new one: vm.sh destroy, create, start." >&2; exit 1; }; rm -rf /opt/sifruno-proof/release; install -d -m 0755 /opt/sifruno-proof /opt/sifruno-proof/release'
     "$HERE/vm.sh" put "$RELEASE" /opt/sifruno-proof/release.tar.gz
     "$HERE/vm.sh" put "$HERE/proofs/security-ban.guest.sh" /opt/sifruno-proof/security-ban.guest.sh
@@ -1817,6 +1816,9 @@ RESET
       echo "## 7. A customer and an API token"
       guest customer
       guest finish
+      # Started in this pipeline, so the trap does not know it, and tee waits
+      # for it.
+      kill "$tunnel_web" 2>/dev/null || true
     } 2>&1 | tee "$transcript"
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]

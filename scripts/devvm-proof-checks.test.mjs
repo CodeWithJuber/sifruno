@@ -173,3 +173,24 @@ test("the automatic AI help proof removes only a folder that a proof made, by it
   assert.match(branch, /^ {4}trap .*aihelp-auto\.guest\.sh finish \$work \$guest".* EXIT$/m);
   assert.match(branch, /^ {6}"\$stage\/guest" finish "\$guest" \|\| touch "\$stage\/failed"$/m);
 });
+
+test("the mail-auto proof counts no letters as none only when the mailbox was read", () => {
+  const script = read("mail-auto.guest.sh");
+  const [got, within, none] = ["got", "within", "none"].map((name) => script.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, "m"))?.[0]);
+  assert.ok(got && within && none, "the three functions");
+  const letter = (folder, subject) => JSON.stringify({ folder, subject });
+  const run = (said, call) => spawnSync("bash", ["-c", `SETTLE=0; dir=/nowhere
+sleep() { :; }; at() { echo "$1"; }; pass() { echo PASS; }; fail() { echo FAIL; }
+client() { printf '%s' "$SAID"; }
+${got}\n${within}\n${none}\n${call}`], { env: { ...process.env, SAID: said } });
+  const answer = (said, call) => run(said, call).stdout.toString().trim();
+  const two = `${letter("INBOX", "Away 1: a")}\n${letter("Junk Mail", "Away 1: a")}\n${letter("INBOX", "Away 2: b")}\nend\n`;
+  assert.equal(answer(two, 'got anna INBOX "Away 1:"'), "1");
+  assert.equal(answer("no messages\n", 'got anna INBOX "Away 1:"'), "?");
+  assert.equal(answer("end\n", 'none x anna 1'), "PASS");
+  assert.equal(answer(two, 'none x anna 1'), "FAIL");
+  assert.equal(answer("", 'none x anna 1'), "FAIL");
+  assert.equal(run(two, 'within anna INBOX "Away 2:" 1').status, 0);
+  assert.notEqual(run(two, 'within anna INBOX "Away" 1').status, 0);
+  assert.notEqual(run("", 'within anna INBOX "Away 2:" 1').status, 0);
+});

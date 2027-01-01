@@ -34,7 +34,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	socket := global.String("socket", "", "Absolute path of the broker's Unix socket")
 	actor := global.String("actor", "devvm proof", "Actor recorded in the broker journal")
 	if global.Parse(args) != nil || *socket == "" || global.NArg() == 0 {
-		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|files-extract|files-compress|files-copy|dns-show|dns-enable|dns-set|dns-nameservers|dns-sign|dns-unsign|dns-disable|email-show|email-enable|email-allowance|email-disable|mailbox-create|mailbox-password|mailbox-quota|mailbox-delete|forwarder-create|forwarder-change|forwarder-delete|catch-all|mail-certificate-show|mail-certificate [flags]")
+		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|files-extract|files-compress|files-copy|dns-show|dns-enable|dns-set|dns-nameservers|dns-sign|dns-unsign|dns-disable|email-show|email-enable|email-allowance|email-disable|mailbox-create|mailbox-password|mailbox-quota|mailbox-delete|forwarder-create|forwarder-change|forwarder-delete|catch-all|mailbox-settings|mailbox-reply|mailbox-spam|mail-certificate-show|mail-certificate [flags]")
 		return 2
 	}
 	service := hostaccounts.NewClient(*socket)
@@ -89,8 +89,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	mailbox := command.String("mailbox", "", "Mailbox or forwarder name, the part before the @ (mailbox-*, forwarder-*, catch-all; there none turns it off)")
 	var forwardTo multiFlag
 	command.Var(&forwardTo, "forward-to", "Whole address a forwarder passes its mail on to (forwarder-create, forwarder-change); repeat for several")
-	emailVersion := command.String("email-version", "", "Email version the change is for, as email-show said (mailbox-delete, forwarder-change, forwarder-delete, catch-all); the one of now without it")
+	emailVersion := command.String("email-version", "", "Email version the change is for, as email-show said (mailbox-delete, forwarder-change, forwarder-delete, catch-all), or the mailbox's own, as mailbox-settings said (mailbox-reply, mailbox-spam); the one of now without it")
 	allowanceMiB := command.Uint("allowance-mib", 0, "Space for all of the website's mailboxes in MiB (email-enable, email-allowance)")
+	replyOn := command.Bool("reply-on", false, "Turn the automatic reply on, with its subject, text and days; without it off (mailbox-reply)")
+	replySubject := command.String("subject", "", "The automatic reply's subject (mailbox-reply)")
+	replyTextFile := command.String("text-file", "", "File holding the automatic reply's text (mailbox-reply)")
+	firstDay := command.String("first-day", "", "The reply's first day, 2006-01-02; none without it (mailbox-reply)")
+	lastDay := command.String("last-day", "", "The reply's last day, 2006-01-02; none without it (mailbox-reply)")
+	spamFolder := command.String("spam-folder", hostaccounts.SpamToJunk, "Where mail that looks like spam goes, junk or inbox (mailbox-spam)")
+	var never, always multiFlag
+	command.Var(&never, "never", "Sender whose mail is never spam, an address or @domain (mailbox-spam); repeat for several")
+	command.Var(&always, "always", "Sender whose mail always is (mailbox-spam); repeat for several")
 	mailboxMiB := command.Uint("mailbox-mib", 0, "Space for one mailbox in MiB (mailbox-create, mailbox-quota)")
 	ioMiB := command.Int("io-mib", 0, "Disk limit in MiB a second, for reads and for writes; 0 keeps it (plan)")
 	iops := command.Int("iops", 0, "Disk limit in operations a second, for reads and for writes; 0 keeps it (plan)")
@@ -231,12 +240,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		case "dns-disable":
 			result, err = zones.DisableDNS(ctx, *id, hostaccounts.DisableDNSInput{ExpectedRevision: *revision, ExpectedSerial: uint32(*serial)}, *actor)
 		}
-	case "email-show", "email-enable", "email-allowance", "email-disable", "mailbox-create", "mailbox-password", "mailbox-quota", "mailbox-delete", "forwarder-create", "forwarder-change", "forwarder-delete", "catch-all", "mail-certificate-show", "mail-certificate":
+	case "email-show", "email-enable", "email-allowance", "email-disable", "mailbox-create", "mailbox-password", "mailbox-quota", "mailbox-delete", "forwarder-create", "forwarder-change", "forwarder-delete", "catch-all", "mailbox-settings", "mailbox-reply", "mailbox-spam", "mail-certificate-show", "mail-certificate":
 		if *allowanceMiB > math.MaxUint32 || *mailboxMiB > math.MaxUint32 {
 			fmt.Fprintln(stderr, "the sizes are too large")
 			return 2
 		}
-		result, err = email(ctx, service, global.Arg(0), emailOptions{id: *id, domain: *domain, mailbox: *mailbox, version: *emailVersion, revision: *revision, allowanceMB: uint32(*allowanceMiB), quotaMB: uint32(*mailboxMiB), passwordFile: *repositoryPasswordFile, certFile: *certFile, keyFiles: keyFiles, to: forwardTo, actor: *actor})
+		result, err = email(ctx, service, global.Arg(0), emailOptions{id: *id, domain: *domain, mailbox: *mailbox, version: *emailVersion, revision: *revision, allowanceMB: uint32(*allowanceMiB), quotaMB: uint32(*mailboxMiB), passwordFile: *repositoryPasswordFile, certFile: *certFile, keyFiles: keyFiles, to: forwardTo, actor: *actor,
+			reply: hostaccounts.AutomaticReply{On: *replyOn, Subject: *replySubject, FirstDay: *firstDay, LastDay: *lastDay}, textFile: *replyTextFile, folder: *spamFolder, never: never, always: always})
 	case "public-html":
 		folders, ok := service.(hostaccounts.SiteFolderService)
 		if !ok {

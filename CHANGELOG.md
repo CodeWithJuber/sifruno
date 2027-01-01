@@ -27,8 +27,9 @@
   when memory runs out. One scan runs at a time on the server, customers taking
   turns, and a customer scans a website at most every 30 minutes; one asked for
   while the server has too little free memory is refused with a plain message.
-  Files the website's user cannot read are listed as not scanned, and a scan that
-  did not finish never shows as clean. Because a scan runs as the website's own
+  Files the website's user cannot read, and files ClamAV could not scan, are
+  listed as not scanned, also when the scan finds malware, and a scan that did
+  not finish never shows as clean. Because a scan runs as the website's own
   user, the page says to scan a backup copy when an account may have been taken
   over. A weekly scan of every website, off until an admin turns it on, emails
   the admin and the customer when it finds something. Nothing is cleaned or

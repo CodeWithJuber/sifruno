@@ -44,6 +44,10 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			// Migration (http_migrate.go): reading a cPanel server and
 			// copying one of its accounts here.
 			serveMigrate(ctx, w, r, s)
+		case servicesRoute(r.URL.Path):
+			// The services websites run on (http_services.go): what they do
+			// now, one of them started again, the end of a log.
+			serveServices(ctx, w, r, s)
 		case r.Method == "GET" && r.URL.Path == "/v1/web-preview":
 			if r.URL.ForceQuery || r.URL.RawPath != "" {
 				writeError(w, ErrInvalid)

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -61,8 +62,11 @@ func TestTurningFirewalldOnOpensAndChecksEveryZoneInUse(t *testing.T) {
 		"  ports: 8443/tcp", "  ports: 8443/tcp 2222/tcp"), "samba-client ssh\n  ports: ", "samba-client ssh\n  ports: 2222/tcp")
 	running := admits
 	active, stopStatus, startStatus := "inactive", 0, 0
+	defaultZone, defaultStatus := "public", 0
 	f := &fakeCommands{answer: func(line string) (string, int) {
 		switch line {
+		case "firewall-offline-cmd --get-default-zone":
+			return defaultZone + "\n", defaultStatus
 		case "firewall-offline-cmd --list-all-zones":
 			return saved, 0
 		case "firewall-cmd --list-all-zones":
@@ -136,6 +140,27 @@ func TestTurningFirewalldOnOpensAndChecksEveryZoneInUse(t *testing.T) {
 	saved = "FirewallD is not running\n"
 	f.calls = nil
 	if err = f.security().StartFirewall(context.Background(), open); !errors.As(err, &failed) || failed.Step != "open" || len(f.called("systemctl")) != 0 {
+		t.Fatalf("%v %v", err, f.calls)
+	}
+
+	// firewalld 1.3.4 on AlmaLinux 9.9, never started: its offline client
+	// marks no default zone. The one --get-default-zone names is opened.
+	saved = string(securitySample(t, "firewall-offline-list-all-zones-alma9.9.txt"))
+	running = strings.Replace(saved, "public\n", "public (default, active)\n", 1)
+	running = strings.Replace(running, "services: cockpit dhcpv6-client ssh\n  ports: \n", "services: cockpit dhcpv6-client http ssh\n  ports: 2222/tcp\n", 1)
+	f.calls = nil
+	if err = f.security().StartFirewall(context.Background(), open); err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"firewall-offline-cmd --zone=public --add-service=http", "firewall-offline-cmd --zone=public --add-port=2222/tcp"}
+	if got := f.called("firewall-offline-cmd --zone="); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("opened:\n%s", strings.Join(got, "\n"))
+	}
+
+	// It cannot name the default zone: nothing is opened or started.
+	defaultStatus = 1
+	f.calls = nil
+	if err = f.security().StartFirewall(context.Background(), open); !errors.As(err, &failed) || failed.Step != "open" || len(f.called("systemctl")) != 0 || len(f.called("firewall-offline-cmd --zone=")) != 0 {
 		t.Fatalf("%v %v", err, f.calls)
 	}
 }
@@ -427,5 +452,38 @@ func TestAnSSHIncludeThatIsASymlinkReads(t *testing.T) {
 	// The real checks: a temporary folder is not root's alone.
 	if _, err := readRootFile(main); err == nil {
 		t.Fatal("a file in a folder others can change was read")
+	}
+}
+
+// fakeInfo is a file's Lstat, for the owner and mode a test's user cannot
+// give a real one.
+type fakeInfo struct {
+	os.FileInfo
+	mode os.FileMode
+	st   syscall.Stat_t
+}
+
+func (f fakeInfo) Mode() os.FileMode { return f.mode }
+func (f fakeInfo) Sys() any          { return &f.st }
+
+// A stock AlmaLinux 9.9 gives the crypto policy for sshd two names.
+func TestFileOnlyRootChanges(t *testing.T) {
+	for name, c := range map[string]struct {
+		info fakeInfo
+		want bool
+	}{
+		"root's, one name":            {fakeInfo{mode: 0644, st: syscall.Stat_t{Nlink: 1}}, true},
+		"root's, two names":           {fakeInfo{mode: 0644, st: syscall.Stat_t{Nlink: 2}}, true},
+		"another user's":              {fakeInfo{mode: 0644, st: syscall.Stat_t{Nlink: 1, Uid: 1000}}, false},
+		"another user's, two names":   {fakeInfo{mode: 0644, st: syscall.Stat_t{Nlink: 2, Uid: 1000}}, false},
+		"its group can change it":     {fakeInfo{mode: 0664, st: syscall.Stat_t{Nlink: 2}}, false},
+		"everybody can change it":     {fakeInfo{mode: 0646, st: syscall.Stat_t{Nlink: 1}}, false},
+		"a link, which is followed":   {fakeInfo{mode: 0777 | os.ModeSymlink, st: syscall.Stat_t{Nlink: 1}}, false},
+		"a pipe that would never end": {fakeInfo{mode: 0600 | os.ModeNamedPipe, st: syscall.Stat_t{Nlink: 1}}, false},
+		"a folder":                    {fakeInfo{mode: 0755 | os.ModeDir, st: syscall.Stat_t{Nlink: 2}}, false},
+	} {
+		if got := onlyRootChanges(c.info); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

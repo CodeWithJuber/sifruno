@@ -40,17 +40,31 @@ type serviceCheck struct {
 	units               []string
 }
 
+// serviceUnits names the systemd units of each service kind: any of them is
+// the service.
+var serviceUnits = map[string][]string{
+	KindWebService:      {"lshttpd.service", "lsws.service", "openlitespeed.service"},
+	KindDatabaseService: {"mariadb.service", "mysqld.service", "mysql.service"},
+	KindBrokerService:   {"sifruno-broker.service"},
+	KindDNSService:      {"pdns.service"},
+	KindMailService:     {"stalwart.service"},
+}
+
+// ServiceUnits is the units of one service kind, for the status page
+// (internal/statuspage), so that the page and the alerts look at the same.
+func ServiceUnits(kind string) []string { return slices.Clone(serviceUnits[kind]) }
+
 // Each service has its own kind so an incomplete inventory keeps only
 // that service's previous finding, without delaying other recoveries.
 func ServiceChecks(monitor ServiceMonitor) []Check {
 	return []Check{
-		serviceCheck{monitor, KindWebService, "OpenLiteSpeed has stopped", "Websites may not load.", []string{"lshttpd.service", "lsws.service", "openlitespeed.service"}},
-		serviceCheck{monitor, KindDatabaseService, "MariaDB has stopped", "Websites that use a database may not load.", []string{"mariadb.service", "mysqld.service", "mysql.service"}},
-		serviceCheck{monitor, KindBrokerService, "The Panel helper has stopped", "The panel cannot change hosting accounts or website files.", []string{"sifruno-broker.service"}},
+		serviceCheck{monitor, KindWebService, "OpenLiteSpeed has stopped", "Websites may not load.", serviceUnits[KindWebService]},
+		serviceCheck{monitor, KindDatabaseService, "MariaDB has stopped", "Websites that use a database may not load.", serviceUnits[KindDatabaseService]},
+		serviceCheck{monitor, KindBrokerService, "The Panel helper has stopped", "The panel cannot change hosting accounts or website files.", serviceUnits[KindBrokerService]},
 		// Installed only when asked for; without them their units are not in
 		// the inventory and the check finds nothing.
-		serviceCheck{monitor, KindDNSService, "PowerDNS has stopped", "The domains whose DNS is hosted here cannot be looked up, so their websites and email may not be reached.", []string{"pdns.service"}},
-		serviceCheck{monitor, KindMailService, "Stalwart, the mail server, has stopped", "Mailboxes on this server cannot be opened, and new mail waits at its senders.", []string{"stalwart.service"}},
+		serviceCheck{monitor, KindDNSService, "PowerDNS has stopped", "The domains whose DNS is hosted here cannot be looked up, so their websites and email may not be reached.", serviceUnits[KindDNSService]},
+		serviceCheck{monitor, KindMailService, "Stalwart, the mail server, has stopped", "Mailboxes on this server cannot be opened, and new mail waits at its senders.", serviceUnits[KindMailService]},
 	}
 }
 

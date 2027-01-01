@@ -85,7 +85,7 @@ ols_user="${ols_user:-nobody}"
 setfacl -m "u:${ols_user}:x" "/home/$SITE_USER"
 setfacl -m "u:${ols_user}:rx" "/home/$SITE_USER/public_html"
 check "the broker still sees the account as unchanged after the ACL" bash -c "runuser -u sifpanel -- $BIN/brokerdrive --socket $SOCKET list | python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin) if x[\"username\"]==\"$SITE_USER\"]; sys.exit(0 if a and a[0][\"state\"]==\"active\" else 1)'"
-xfs_quota -x -c "limit -u bsoft=180m bhard=200m $SITE_USER" /home
+xfs_quota -x -c "limit -u bsoft=0 bhard=200m $SITE_USER" /home
 # -v: without it xfs_quota prints nothing for a user who has no usage yet.
 check "a 200 MiB hard quota is set on the account" bash -c "xfs_quota -x -c 'quota -v -u -N -b $SITE_USER' /home | awk '{print \$4}' | grep -qx 204800"
 

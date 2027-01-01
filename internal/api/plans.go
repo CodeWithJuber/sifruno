@@ -539,9 +539,9 @@ func setPlanDisk(ctx context.Context, o Options, account hostaccounts.Account, p
 		if err != nil {
 			return none, huma.Error503ServiceUnavailable("The Panel helper did not say how much disk the website uses, so its disk limit was not lowered. Nothing changed. Try again.", technical(err))
 		}
-		// At its limit the website could save nothing.
+		// At its limit the website could write no file.
 		if used := (usage.DiskUsedKiB + 1023) / 1024; used >= int64(want) {
-			return none, huma.Error409Conflict(fmt.Sprintf("The website uses %s of disk, and the disk limit of the plan %s is %s. A website at its limit cannot save anything, so nothing changed. Free some space on the website, or choose a plan with more disk.", plans.SizeText(used), plan.Name, plans.SizeText(want)))
+			return none, huma.Error409Conflict(fmt.Sprintf("The website uses %s of disk, and the disk limit of the plan %s is %s. A website at its limit takes no uploads and saves no new files, so nothing changed. Free some space on the website, or choose a plan with more disk.", plans.SizeText(used), plan.Name, plans.SizeText(want)))
 		}
 	}
 	res, err := web.SetWeb(ctx, account.ID, hostaccounts.WebInput{PHPVersion: account.Web.PHPVersion, QuotaMiB: want, ExpectedRevision: account.Revision, Reason: websitePlanReason}, siteActor(ctx))

@@ -232,6 +232,14 @@ try {
   check("nothing of the fork is on the server's previews", inGuest("has", "code of a stranger").trim() === "no" && inGuest("has", "the new menu").trim() === "yes");
   check("Websites does not list it, Hosting accounts does", (await sites()).length === sitesBefore && (await accounts()).some((x) => x.domain === host));
 
+  // Without an older helper (proof.sh git-previews OLD-HOSTBROKER) this is not run.
+  const back = inGuest("rollback");
+  const older = !/^older helper: not given$/m.test(back);
+  console.log(back.trimEnd());
+  if (older) check("going back to a release from before previews is refused, in plain words, and to this one is not",
+    /^older helper: refused$/m.test(back) && /What to do: Turn previews of pull requests off/.test(back) && /^this helper: accepted$/m.test(back));
+  else console.log("NOT RUN  the refusal to go back to a release from before previews");
+
   step("5. A new commit, and a second pull request");
   const second = inGuest("branch", "new-menu", "A shorter menu", "index.php", "<?php echo 'a shorter menu';").trim();
   inGuest("pull", "7", "new-menu");
@@ -279,6 +287,10 @@ try {
   await by("git-outcome").filter({ hasText: "Previews are off" }).waitFor();
   const none = await until((p) => !p.on && p.list.length === 0, 5 * 60_000);
   check("turned off, the previews are removed", none.ok && inGuest("accounts").trim() === "previews: 0", said(none));
+  if (older) {
+    const free = inGuest("rollback");
+    check("then going back to the older release is no longer refused", /^older helper: accepted$/m.test(free), free.slice(0, 400));
+  }
   await by("git-previews-switch").click();
   await by("git-outcome").filter({ hasText: "Previews are on" }).waitFor();
   check("turned on, the open pull request has one again", (await until((p) => p.list.some((x) => x.number === 9 && x.state === "ready"))).ok);

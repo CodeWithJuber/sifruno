@@ -19,6 +19,11 @@
 #   git-previews.guest.sh apart TEXT UID
 #                                   what the user of the preview whose page holds
 #                                   the text can read of the website
+#   git-previews.guest.sh rollback DIR
+#                                   what sifruno-rollback's own check says of
+#                                   going back to the older helper, and to this
+#                                   one, with a copy of the records as they are;
+#                                   DIR is the panel's folder
 #   git-previews.guest.sh has TEXT  whether a file of a preview holds the text
 set -uo pipefail
 
@@ -76,6 +81,27 @@ case "${1:-}" in
     echo "has a Git folder: $([ -e "$own/.sifruno-git" ] && echo yes || echo no)"
     echo "packed branch left behind: $(find "$site/.sifruno-git" "$own" -maxdepth 2 -name '*.zip' | wc -l)"
     ;;
+  rollback)
+    [ -x "$HERE/hostbroker-old" ] || { echo "older helper: not given"; exit 0; }
+    # shellcheck source=/dev/null
+    . "$HERE/sifruno-rollback"
+    [ -e "$RB_STORE" ] || install -d -m 0700 "$RB_STORE"
+    # Names that sifruno-rollback does not list. The copy holds secrets, as its
+    # own copies do, and goes on every way out.
+    rb_name="proof-$$"
+    selected="$(mktemp -d)"
+    trap 'rm -rf -- "${RB_STORE:?}/$rb_name" "$selected"' EXIT
+    mkdir "$selected/bin"
+    for which in older this; do
+      if [ "$which" = older ]; then cp "$HERE/hostbroker-old" "$selected/bin/hostbroker"; else cp "$HERE/hostbroker" "$selected/bin/hostbroker"; fi
+      rm -rf -- "${RB_STORE:?}/$rb_name"
+      install -d -m 0700 "$RB_STORE/$rb_name"
+      cp -a /var/lib/sifruno-broker "$RB_STORE/$rb_name/sifruno-broker"
+      cp -a "$2/state" "$RB_STORE/$rb_name/state"
+      if said="$( (rb_readable) 2>&1)"; then echo "$which helper: accepted"; else echo "$which helper: refused"; fi
+      [ -z "$said" ] || printf '%s\n' "$said"
+    done
+    ;;
   has)
     found=no
     for home in $(previews | cut -d: -f6); do
@@ -84,7 +110,7 @@ case "${1:-}" in
     echo "$found"
     ;;
   *)
-    echo "usage: git-previews.guest.sh start | commit … | key KEY | stop | branch NAME SUBJECT FILE TEXT | pull NUMBER NAME | fork NUMBER FILE TEXT | drop NAME | page HOST PATH | accounts | apart TEXT UID | has TEXT" >&2
+    echo "usage: git-previews.guest.sh start | commit … | key KEY | stop | branch NAME SUBJECT FILE TEXT | pull NUMBER NAME | fork NUMBER FILE TEXT | drop NAME | page HOST PATH | accounts | apart TEXT UID | rollback DIR | has TEXT" >&2
     exit 2
     ;;
 esac

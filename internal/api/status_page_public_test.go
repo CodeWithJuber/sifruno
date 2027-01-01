@@ -1,16 +1,22 @@
 package api
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
+	"flag"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"sifruno/internal/operator"
+	"sifruno/internal/statuspage"
 )
 
 // visit is a visitor's request over HTTPS from address: no session, no token,
@@ -241,5 +247,80 @@ func TestStatusPageFlood(t *testing.T) {
 	// The panel itself is not part of the limit.
 	if w := websiteRequest(r.handler, "GET", statusPageSettingsPath, nil, r.cookie, ""); w.Code != 200 {
 		t.Fatalf("an admin during it: %d", w.Code)
+	}
+}
+
+var updateStatusAnswers = flag.Bool("update-status-answers", false, "rewrite "+statusAnswersFile+" from the real handler's answers")
+
+// statusAnswersFile is what the real handler answers, which the panel's own
+// reader is tested with (web/src/lib/status-page.test.mjs).
+const statusAnswersFile = "testdata/status-page-answers.json"
+
+func TestStatusPageAnswersFile(t *testing.T) {
+	r := statusPageRig(t)
+	now := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	page, err := statuspage.Open(statuspage.Config{Dir: filepath.Join(realTempDir(t), "status-page"), Groups: statuspage.Offered(true, true, true, true), Monitor: r.services, WebAnswers: func(context.Context) bool { return true }, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.page = page
+	r.handler = New(Options{Operator: r.manager, StatusPage: page, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	type answer struct {
+		Status int             `json:"status"`
+		Body   json.RawMessage `json:"body"`
+	}
+	answers := map[string]answer{}
+	keep := func(name string, w *httptest.ResponseRecorder) {
+		answers[name] = answer{w.Code, json.RawMessage(w.Body.Bytes())}
+	}
+	settings := func(name string) {
+		keep(name, websiteRequest(r.handler, "GET", statusPageSettingsPath, nil, r.cookie, ""))
+	}
+	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
+
+	keep("public, off", visit(r.handler, "GET", statusPagePath, visitor))
+	settings("settings, never saved")
+	r.post(t, statusPageSettingsPath, map[string]any{"enabled": true})
+	keep("public, before the first look", visit(r.handler, "GET", statusPagePath, visitor))
+	page.Look(t.Context())
+	keep("public, all works", visit(r.handler, "GET", statusPagePath, visitor))
+
+	r.post(t, statusPageMessagesPath, map[string]any{"kind": "problem", "text": "Old."})
+	r.post(t, statusPageClosePath, map[string]any{"id": r.get(t).Messages[0].ID, "text": "Fixed."})
+	now = now.Add(time.Hour)
+	r.post(t, statusPageMessagesPath, map[string]any{"kind": "maintenance", "text": "New disks.", "starts": at(24 * time.Hour), "ends": at(26 * time.Hour)})
+	r.post(t, statusPageMessagesPath, map[string]any{"kind": "problem", "text": "Email is slow.\n<b>We are on it.</b>"})
+	r.services.stopped.Store("stalwart.service")
+	page.Look(t.Context())
+	keep("public, a problem", visit(r.handler, "GET", statusPagePath, visitor))
+	settings("settings, a problem")
+	change := func(name, path string, body map[string]any) {
+		keep(name, websiteRequest(r.handler, "POST", path, body, r.cookie, r.csrf))
+	}
+	change("refused, a field", statusPageMessagesPath, map[string]any{"kind": "maintenance", "text": "a", "starts": at(2 * time.Hour), "ends": at(time.Hour), "expected_revision": 5})
+	change("refused, stale", statusPageSettingsPath, map[string]any{"enabled": false, "expected_revision": 1})
+	change("refused, gone", statusPageRemovePath, map[string]any{"id": "gone", "expected_revision": 5})
+	for range statusVisitsBurst + 20 {
+		w := visit(r.handler, "GET", statusPagePath, visitor)
+		if w.Code != 200 {
+			keep("public, too many", w)
+		}
+	}
+
+	raw, err := json.MarshalIndent(answers, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(raw) + "\n"
+	for i, message := range r.get(t).Messages {
+		got = strings.ReplaceAll(got, message.ID, fmt.Sprintf("message-%d", i+1))
+	}
+	if *updateStatusAnswers {
+		if err := os.WriteFile(statusAnswersFile, []byte(got), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want, err := os.ReadFile(statusAnswersFile); err != nil || string(want) != got {
+		t.Fatalf("%s is not what the handler answers (%v). Run: go test ./internal/api -run TestStatusPageAnswersFile -update-status-answers, then node --test web/src/lib/status-page.test.mjs\n%s", statusAnswersFile, err, got)
 	}
 }

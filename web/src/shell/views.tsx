@@ -20,6 +20,7 @@ import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
 import { CustomerNoticeSettings } from "@/shell/CustomerNotice";
+import { StatusPageSettings } from "@/shell/StatusPageSettings";
 import { BrandSettings } from "@/shell/Brand";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
@@ -199,7 +200,7 @@ function Spending({ report }: { report: BudgetReport }) {
   </>;
 }
 
-// Settings: Your business, Brand customers see, Alerts, AI help, What customers may change,
+// Settings: Your business, Brand customers see, Notice to customers, Status page, Alerts, AI help, What customers may change,
 // Terminals, Panel address, AI spending and Other settings, with the list of
 // them beside (SettingsNav). Each section has the id its address names
 // (/settings#alerts) and a heading that can take focus.
@@ -215,6 +216,7 @@ export function SettingsView() {
       <YourBusiness />
       {sections.some((section) => section.id === "brand") && <BrandSettings owner="server" />}
       <CustomerNoticeSettings />
+      <StatusPageSettings />
       <AlertsSettings />
       <AIHelpSettings />
       <CustomersPhp />

@@ -114,14 +114,16 @@ test("what people type for the panel's own pages still opens them first", () => 
     ["backup", "/server/backups"], ["backups", "/server/backups"], ["back", "/server/backups"], ["restore", "/server/backups"],
     ["dns", "/server/dns"], ["mail queue", "/server/mail-queue"], ["queue", "/server/mail-queue"], ["undelivered", "/server/mail-queue"], ["name servers", "/server/dns"],
     ["ssl", "/server/certificates"], ["SSL", "/server/certificates"], ["certificate", "/server/certificates"], ["autossl", "/server/certificates"],
-    ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["status", "/server"], ["memory", "/server"], ["cpu", "/server"], ["restart", "/server"], ["server logs", "/server/logs"],
+    ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["memory", "/server"], ["cpu", "/server"], ["restart", "/server"], ["server logs", "/server/logs"],
     ["password", "/account"], ["admins", "/security/admins"], ["add an admin", "/security/admins"], ["api token", "/security/api-tokens"], ["token", "/security/api-tokens"], ["settings", "/settings#your-business"],
     ["new website", "/websites/new"], ["website", "/websites/new"], ["wordpress", "/websites/new"], ["move", "/websites/move"], ["cpanel", "/websites/move"],
-    ["suspend", "/customers"], ["customer login", "/customers"], ["files", "/websites/files"], ["webhook", "/settings#alerts"], ["customers may change", "/settings#customers-php"],
+    ["suspend", "/customers"], ["customer login", "/customers"], ["files", "/websites/files"], ["webhook", "/settings#alerts"], ["status", "/settings#status-page"], ["health", "/server"], ["customers may change", "/settings#customers-php"],
     ["bakery", tab(bakery, "")], ["bakery files", tab(bakery, "files")], ["bakery backups", tab(bakery, "backups")],
   ]) {
     assert.equal(place(first(query)), to, query);
   }
+  // "status" is in the status page's name, and Server health comes after it.
+  assert.ok(shown(adminGroups("status"), "status").some((c) => place(c) === "/server"));
   // The websites' own certificates are still listed under the page with all of them.
   for (const query of ["ssl", "certificate"]) assert.ok(shown(adminGroups(query), query).some((c) => c.label === "bakery.example.com › HTTPS certificate"), query);
   // "log" may become "login" or "logs" as it is typed: the login job first; "logs" opens a website's logs.

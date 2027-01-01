@@ -18,10 +18,28 @@ export const languages: readonly Language[] = [
 ];
 
 export function storedLanguage(): string {
+  return chosenLanguage() ?? "en";
+}
+
+function chosenLanguage(): string | undefined {
   try {
     const code = localStorage.getItem(languageKey);
     if (languages.some((language) => language.code === code)) return code as string;
-  } catch { /* Storage refused: English. */ }
+  } catch { /* Storage refused: none was chosen. */ }
+  return undefined;
+}
+
+// A page for visitors (the status page): the language chosen in this browser,
+// else the first one the browser asks for that the panel has, else English.
+// The panel's Urdu is Roman Urdu, so a browser set to Urdu gets that.
+export function visitorLanguage(asked: readonly string[] = navigator.languages ?? []): string {
+  const chosen = chosenLanguage();
+  if (chosen) return chosen;
+  for (const tag of asked) {
+    const base = tag.toLowerCase().split("-")[0];
+    const found = languages.find((language) => language.code.toLowerCase().split("-")[0] === base);
+    if (found) return found.code;
+  }
   return "en";
 }
 
@@ -29,13 +47,14 @@ export function storedLanguage(): string {
 let asked = 0;
 
 // Rejects when the catalog could not be fetched; the language then stays.
-export async function chooseLanguage(code: string): Promise<void> {
+// keep false: for now only, for a language the person did not choose.
+export async function chooseLanguage(code: string, keep = true): Promise<void> {
   const language = languages.find((entry) => entry.code === code) ?? languages[0];
   const turn = ++asked;
   const entries = language.load ? (await language.load()).default : undefined;
   if (turn !== asked) return;
   document.documentElement.lang = language.code;
   document.documentElement.dir = language.dir;
-  try { localStorage.setItem(languageKey, language.code); } catch { /* The choice then lasts until reload. */ }
+  if (keep) try { localStorage.setItem(languageKey, language.code); } catch { /* The choice then lasts until reload. */ }
   setCatalog(language.code, entries);
 }

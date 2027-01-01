@@ -26,6 +26,7 @@ test("the page's sections, in its order, each with the id its address names and 
     ["your-business", "Your business", "your-business-heading"],
     ["brand", "Brand customers see", "brand-heading"],
     ["customer-notice", "Notice to customers", "customer-notice-heading"],
+    ["status-page", "Status page", "status-page-heading"],
     ["alerts", "Alerts", "alerts-heading"],
     ["ai-help", "AI help", "ai-help-heading"],
     ["customers-php", "What customers may change", "customers-php-heading"],
@@ -43,7 +44,7 @@ test("the page's sections, in its order, each with the id its address names and 
 });
 
 test("which sections a viewer gets: Alerts only where its route is allowed", () => {
-  assert.deepEqual(sections.sectionsFor(() => true).map((s) => s.id), ["your-business", "brand", "customer-notice", "alerts", "ai-help", "customers-php", "terminals", "panel-address", "ai-spending", "other-settings"]);
+  assert.deepEqual(sections.sectionsFor(() => true).map((s) => s.id), ["your-business", "brand", "customer-notice", "status-page", "alerts", "ai-help", "customers-php", "terminals", "panel-address", "ai-spending", "other-settings"]);
   assert.deepEqual(sections.sectionsFor((route) => customerRoutes.has(route)).map((s) => s.id), ["your-business", "ai-spending", "other-settings"]);
   assert.ok(!customerRoutes.has(alertsRead), "a customer's session (and an admin viewing as one) may not read alerts");
 });

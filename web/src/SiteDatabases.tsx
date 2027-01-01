@@ -22,6 +22,7 @@ import type { MadeFor, NameKind, NewDatabaseUser, SiteDatabase } from "@/lib/dat
 import { panelNameSetUp } from "@/lib/dns-help";
 import { hostLabel } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
+import { usePlanRoom } from "@/websites/plan-tools";
 import { useHostName } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { useSiteDatabases } from "@/websites/use-site-databases";
@@ -346,6 +347,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   const { viewer } = useShell();
   const hostName = useHostName();
   const d = useSiteDatabases(accountId);
+  const room = usePlanRoom("max_databases", d.data?.list.databases.length ?? 0);
   const [creating, setCreating] = useState(false);
   const [newUser, setNewUser] = useState<UserStart>();
   // The name of a database and its user while both are being made, then what
@@ -403,11 +405,12 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
       {hasDatabases && <BusyButton variant="outline" busy={d.busy === "phpmyadmin"} busyLabel="Opening phpMyAdmin…" onClick={() => { setPair(""); void d.openPhpMyAdmin(); }} data-testid="open-phpmyadmin">
         <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />Open phpMyAdmin<span className="sr-only"> (opens in a new tab)</span>
       </BusyButton>}
-      <Button onClick={() => { reset(); setCreating(true); }} data-testid="open-new-database"><Plus data-icon="inline-start" aria-hidden="true" />New database</Button>
+      <Button disabled={room?.full} onClick={() => { reset(); setCreating(true); }} data-testid="open-new-database"><Plus data-icon="inline-start" aria-hidden="true" />New database</Button>
     </PageActions>
     <div className={`${panel} divide-y divide-border px-4 md:px-6`}>
       <section id="database-list" className={`${part} scroll-mt-20`} aria-labelledby="databases-list-heading">
         <h2 id="databases-list-heading" ref={headingRef} tabIndex={-1} className="sr-only outline-none" data-testid="databases-heading">This website's databases</h2>
+        {room && <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="plan-room">{room.words}</p>}
         {d.blocked && <Alert variant="warning" role="status" data-testid="phpmyadmin-blocked">
           <TriangleAlert aria-hidden="true" />
           <AlertTitle>Your browser did not open a new tab</AlertTitle>

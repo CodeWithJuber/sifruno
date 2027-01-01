@@ -48,7 +48,7 @@ import type { ResourceRead } from "@/websites/ResourceUseSection";
 import { UsageHistorySection } from "@/websites/UsageHistorySection";
 import { ChangeCustomersDialog } from "@/websites/ChangeCustomersDialog";
 import { NoteDialog, noteRoute, NoteText } from "@/websites/NoteDialog";
-import { PlanToolsOff, usePlanToolsOff } from "@/websites/plan-tools";
+import { PlanOfWebsite, PlanToolsOff, usePlanToolsOff } from "@/websites/plan-tools";
 import { tabPages, useViewAsCustomer, useWebsite } from "@/websites/use-website";
 import type { PatchWebsite, WebsiteCustomers } from "@/websites/use-website";
 import { useHostName, useRead } from "@/websites/state";
@@ -188,7 +188,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
   const shown = w.sections.some((t) => t.id === tab);
   const website: Website = { site, sections: w.sections, siteStale: w.loading || Boolean(w.problem), usage: w.usage, usageFailed: w.usageFailed, backups: w.backups, backupsFailed: w.backupsFailed, backupsReading: w.backupsReading, replace: w.replace, patch: w.patch, reload: w.retry, reloadUsage: w.retryUsage, reloadBackups: w.retryBackups, announcer: w.announcer, onDeleted: w.onDeleted };
 
-  return <WebsiteContext.Provider value={website}><PlanToolsOff.Provider value={w.toolsOff}>
+  return <WebsiteContext.Provider value={website}><PlanOfWebsite.Provider value={site.plan}><PlanToolsOff.Provider value={w.toolsOff}>
     <div className="flex w-full min-w-0 flex-col gap-6" data-testid="website-page" data-account-id={site.account_id} data-tab={tab}>
       {w.problem && <ProblemAlert problem={{ ...w.problem, next: `${w.problem.next} What is shown is from the last successful read.` }} onRetry={w.retry} testId="websites-problem" />}
       {tab === "overview"
@@ -205,7 +205,7 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
       </Suspense>
       {announcer}
     </div>
-  </PlanToolsOff.Provider></WebsiteContext.Provider>;
+  </PlanToolsOff.Provider></PlanOfWebsite.Provider></WebsiteContext.Provider>;
 }
 
 // The website as an object: its name, its lights and the way to open it, on

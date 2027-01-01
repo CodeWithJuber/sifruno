@@ -7,6 +7,7 @@ import { SettingRow } from "@/components/setting-row";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { planCountsSentence } from "@/lib/plan-counts";
 import { getPlans, leftOutSentence, planFailed, planWords, setWebsitePlan, standingWords } from "@/lib/plans-api";
 import type { PlanList } from "@/lib/plans-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
@@ -54,9 +55,11 @@ export function PlanRow({ site, onChanged, onReload, announcer }: { site: Websit
   };
 
   const none = plans.data?.plans.length === 0;
+  // What only its customers are held to.
+  const extra = site.plan && [planCountsSentence(site.plan, site.plan.tools_off), leftOutSentence(site.plan.tools_off, "Not included for its customers")].filter(Boolean).join(" ");
   return <SettingRow title="Plan" testId="site-plan" state={<>
     <span data-testid="site-plan-state">
-      {site.plan ? <><bdi>{site.plan.name}</bdi>{differs && site.plan.standing ? `. ${standingWords[site.plan.standing]}.` : ""}{site.plan.tools_off && `${differs ? "" : "."} ${leftOutSentence(site.plan.tools_off, "Not included for its customers")}`}</> : site.plan_unknown ? "The website may be on a plan: the server could not read its plans." : "Custom: this website is on no plan."}
+      {site.plan ? <><bdi>{site.plan.name}</bdi>{differs && site.plan.standing ? `. ${standingWords[site.plan.standing]}.` : ""}{extra && `${differs ? "" : "."} ${extra}`}</> : site.plan_unknown ? "The website may be on a plan: the server could not read its plans." : "Custom: this website is on no plan."}
     </span>
     {none && <> There are no plans yet. <Link to="/customers/plans" className="text-primary underline-offset-4 hover:underline">Make one</Link></>}
   </>} below={<>

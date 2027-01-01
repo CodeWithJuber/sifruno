@@ -72,6 +72,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A Certificates page for the server: every website's certificate, when it ends and why one is missing | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An admin's own note of a website, which no customer or reseller is sent | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | A plan says which tools its websites' customers can use | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| A plan says how many mailboxes, databases and extra domains its customers can have on a website | Built, not yet run on the dev VM |
 | A notice from the admin that every customer reads in its panel, with an end | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Disk use and traffic of each website by day and by month | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |

@@ -18,7 +18,7 @@ const viewStub = moduleURL(`export const stateFact = (state) => ({ text: { activ
 const sitesApi = moduleURL(read("./sites-api.ts"));
 const websitesApi = moduleURL(swap(read("./websites-api.ts"), { "sites-api": sitesApi }));
 const limitsApi = moduleURL(swap(read("./site-limits.ts"), { "sites-api": sitesApi, "websites-api": websitesApi }));
-const plansApi = moduleURL(swap(read("./plans-api.ts"), { "site-limits": limitsApi, "websites-api": websitesApi }));
+const plansApi = moduleURL(swap(read("./plans-api.ts"), { "plan-counts": moduleURL(read("./plan-counts.ts")), "site-limits": limitsApi, "websites-api": websitesApi }));
 const many = await import(moduleURL(swap(read("./several-websites.ts"), { "customer-websites": customer, "website-view": viewStub, "plans-api": plansApi })));
 const cw = await import(customer);
 

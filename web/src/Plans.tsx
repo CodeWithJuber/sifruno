@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RowItem, RowMenu } from "@/components/row-menu";
 import { useLeaveGuard } from "@/lib/leave-guard";
+import { planCounts, planCountsSentence } from "@/lib/plan-counts";
 import { applyPlan, deletePlan, differenceSentence, differing, getPlans, leftOutSentence, planDraft, planFailed, planFormStart, planRunRest, planSummary, planTools, readPlanDraft, savePlan, setWebsitePlan, standingWords, websitesCount, changePlansRoute } from "@/lib/plans-api";
 import type { Plan, PlanDraft, PlanField, PlanList, PlanWebsite } from "@/lib/plans-api";
 import { useShell } from "@/shell/context";
@@ -97,6 +98,7 @@ function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: P
     onSaved(next, { done: `The plan ${plan.name} was deleted.` });
     return "";
   });
+  const counts = planCountsSentence(plan, plan.tools_off);
   // The same figures, in the same units, as the form takes them.
   const limits = planDraft(plan.name, plan.limits);
   const figures = [["Disk", `${limits.disk} GB`], ["Memory", `${limits.memory} GB`], ["CPU", limits.cpu], ["Processes", limits.processes], ["Disk speed", `${limits.speed} MB/s, ${Number(limits.operations).toLocaleString()} operations/s`]];
@@ -131,6 +133,7 @@ function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: P
         </RowMenu>
       </div>}
     </div>
+    {counts && <p className="text-muted-foreground wrap-anywhere" data-testid="plan-counts">{counts}</p>}
     {plan.tools_off.length > 0 && <p className="text-muted-foreground wrap-anywhere" data-testid="plan-left-out">{leftOutSentence(plan.tools_off)}</p>}
     {plan.other_accounts.length > 0 && <p className="text-muted-foreground wrap-anywhere">Also named by hosting accounts that are not websites here: {plan.other_accounts.join(", ")}.</p>}
     {different.length > 0 && !applying && <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="plan-difference">
@@ -222,15 +225,17 @@ function ApplyPanel({ plan, revision, websites, onRunning, onDone, onClose }: { 
   </div>;
 }
 
-// more: a limit a person rarely changes, kept under "More limits".
-const fields: { name: PlanField; label: string; hint?: string; mode: "text" | "numeric" | "decimal"; more?: boolean }[] = [
+// group: a limit a person rarely changes is kept under "More limits", and how
+// many of a thing its customers can have stands together.
+const fields: { name: PlanField; label: string; hint?: string; mode: "text" | "numeric" | "decimal"; group?: "more" | "counts" }[] = [
   { name: "name", label: "Name", mode: "text" },
   { name: "disk", label: "Disk, in GB", mode: "decimal" },
   { name: "memory", label: "Memory, in GB", mode: "decimal" },
   { name: "cpu", label: "CPUs", hint: "1 is one CPU's full time.", mode: "decimal" },
-  { name: "processes", label: "Processes", mode: "numeric", more: true },
-  { name: "speed", label: "Disk speed, in MB a second", mode: "numeric", more: true },
-  { name: "operations", label: "Disk operations a second", mode: "numeric", more: true },
+  { name: "processes", label: "Processes", mode: "numeric", group: "more" },
+  { name: "speed", label: "Disk speed, in MB a second", mode: "numeric", group: "more" },
+  { name: "operations", label: "Disk operations a second", mode: "numeric", group: "more" },
+  ...planCounts.map(({ id, label, hint }) => ({ name: id, label, hint, mode: "numeric", group: "counts" }) as const),
 ];
 
 function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList; plan?: Plan; onSaved: (next: PlanList, message: Said) => void; onCancel: () => void; onReload: () => void }) {
@@ -240,7 +245,7 @@ function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList;
   // the values it was opened with and the revision they had. A new plan
   // replaces nothing, so the revision as it is now does.
   const [start] = useState(() => planFormStart(list, plan));
-  const [draft, setDraft] = useState<PlanDraft>(() => planDraft(start.name, start.limits));
+  const [draft, setDraft] = useState<PlanDraft>(() => planDraft(start.name, start.limits, start.counts));
   const [toolsOff, setToolsOff] = useState<readonly string[]>(start.toolsOff);
   const [tried, setTried] = useState(false);
   const change = useChange<"save">();
@@ -254,15 +259,15 @@ function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList;
     if (busy) return;
     setTried(true);
     const wrong = fields.find((f) => read.errors[f.name]);
-    if (wrong || !read.limits) {
+    if (wrong || !read.limits || !read.counts) {
       const field = inputs.current[wrong?.name ?? "name"];
       const fold = field?.closest("details");
       if (fold) fold.open = true;
       field?.focus();
       return;
     }
-    const limits = read.limits;
-    await change.run("save", planFailed.save, () => savePlan(plan?.id, read.name, limits, toolsOff, plan ? start.revision : list.revision, viewer.session?.csrf_token ?? ""), (next) => {
+    const { limits, counts } = read;
+    await change.run("save", planFailed.save, () => savePlan(plan?.id, read.name, limits, counts, toolsOff, plan ? start.revision : list.revision, viewer.session?.csrf_token ?? ""), (next) => {
       const now = next.plans.find((p) => p.name === read.name);
       const different = now ? differenceSentence(now) : "";
       onSaved(next, { done: `Saved the plan ${read.name}.`, more: different ? `No website was changed: ${different}` : undefined });
@@ -286,11 +291,16 @@ function PlanForm({ list, plan, onSaved, onCancel, onReload }: { list: PlanList;
 
   return <form className="flex max-w-sm flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate aria-label={plan ? `Change the plan ${start.name}` : "New plan"} data-testid="plan-form">
     <h2 className="wrap-anywhere">{plan ? <>Change <bdi>{start.name}</bdi></> : "New plan"}</h2>
-    {plan && <p className="text-sm text-muted-foreground">Its websites keep their limits until you apply the plan to them. What their customers can use changes as soon as you save.</p>}
-    <FieldGroup className="gap-4">{fields.filter((f) => !f.more).map(input)}</FieldGroup>
+    {plan && <p className="text-sm text-muted-foreground">Its websites keep their limits until you apply the plan to them. What their customers can have and use changes as soon as you save.</p>}
+    <FieldGroup className="gap-4">{fields.filter((f) => !f.group).map(input)}</FieldGroup>
     <Disclosure label="More limits" bodyClassName="ps-0 text-foreground">
-      <FieldGroup className="gap-4">{fields.filter((f) => f.more).map(input)}</FieldGroup>
+      <FieldGroup className="gap-4">{fields.filter((f) => f.group === "more").map(input)}</FieldGroup>
     </Disclosure>
+    <FieldSet className="gap-3" aria-describedby={`${ids}-counts-hint`} data-testid="plan-counts-fields">
+      <FieldLegend variant="label">How many its customers can have on a website</FieldLegend>
+      <FieldDescription id={`${ids}-counts-hint`}>Leave a field empty for no limit from this plan. You can always add more yourself, and a website that already has more keeps them.</FieldDescription>
+      <FieldGroup className="gap-4">{fields.filter((f) => f.group === "counts").map(input)}</FieldGroup>
+    </FieldSet>
     <FieldSet className="gap-2" aria-describedby={`${ids}-tools-hint`} data-testid="plan-tools">
       <FieldLegend variant="label">What its customers can use</FieldLegend>
       <FieldDescription id={`${ids}-tools-hint`}>Untick what this plan leaves out. You keep every tool yourself, and what a customer has set up already keeps working.</FieldDescription>

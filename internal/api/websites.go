@@ -67,6 +67,10 @@ type Website struct {
 	RedirectCount int             `json:"redirect_count" doc:"How many redirects the website has; its own page lists them."`
 	// Suspension comes from the panel's own record (internal/suspendnote).
 	Suspension *WebsiteSuspension `json:"suspension,omitempty" doc:"Why and since when the website is suspended, when it was suspended on its page or through the state action. Only while state is suspended; left out otherwise."`
+	// Note comes from the panel's own record (internal/adminnote).
+	Note *WebsiteNote `json:"note,omitempty" doc:"The admin's note of the website. Only for an admin's own signed-in session: left out for a customer's session, for an admin viewing the panel as a customer and for an API token, and when there is none."`
+	// NoteUnknown keeps notes that could not be read from reading as none.
+	NoteUnknown bool `json:"note_unknown,omitempty" doc:"True when the panel could not read its notes, for a reader who may see them. Left out otherwise."`
 	// LastBackup comes from the panel's own record of its backup jobs
 	// (sitebackups.Manager), in the list only.
 	LastBackup *sitebackups.BackupResult `json:"last_backup,omitempty" doc:"The website's last backup as the panel recorded it, in the words of its Backups page: a failed one says what happened and why in plain words for the website's customer as well as an admin, with the admin's step and the Panel helper's words in detail. In the list only; read from the panel's record, never from the backup storage, so it says nothing of the backups kept there. Left out when no backup of the website has ended, for a partly deleted website, and when the panel runs without backups."`
@@ -272,7 +276,7 @@ const (
 
 var (
 	websiteAccountID  = regexp.MustCompile(websiteAccountForm)
-	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|plan|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|sign-in-link|customer-login)$`)
+	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|plan|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|sign-in-link|customer-login|note)$`)
 	websitePHP        = olsweb.PHPVersions
 	// phpRoot holds the lsphpNN packages; tests point it at a directory of
 	// their own.
@@ -745,6 +749,7 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 			sites[i].Suspension = suspensionFrom(ctx, o, sites[i], n)
 		}
 	}
+	addNotes(ctx, o, sites)
 	if usage := listUsage(ctx, o); usage != nil {
 		for i := range sites {
 			if sites[i].State != partlyDeleted {
@@ -775,6 +780,16 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 // findWebsite is the list's entry for one account, with the broker's account
 // behind it: 404 for an account that is not a listed website.
 func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccounts.Account, error) {
+	site, account, err := lookUpWebsite(ctx, o, id)
+	if err == nil {
+		one := []Website{site}
+		addNotes(ctx, o, one)
+		site = one[0]
+	}
+	return site, account, err
+}
+
+func lookUpWebsite(ctx context.Context, o Options, id string) (Website, hostaccounts.Account, error) {
 	if !websiteAccountID.MatchString(id) {
 		return Website{}, hostaccounts.Account{}, huma.Error404NotFound(websiteNotFound)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"sifruno/internal/activitylog"
+	"sifruno/internal/adminnote"
 	"sifruno/internal/aihelp"
 	"sifruno/internal/alerts"
 	"sifruno/internal/budget"
@@ -149,6 +150,9 @@ type Options struct {
 	// SuspendNotes keeps the reason an admin gave when suspending a
 	// website, which its customer is shown. Nil: no reason is kept.
 	SuspendNotes *suspendnote.Store
+	// Notes keeps the admin's note of each website, which only a signed-in
+	// admin reads (website_note.go). Nil: no note is kept.
+	Notes *adminnote.Store
 	// Activity keeps the record of changes the Activity page shows an
 	// admin. Nil: nothing is recorded.
 	Activity *activitylog.Store
@@ -196,6 +200,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWizard(api, o)
 	registerMigrations(api, o)
 	registerWebsites(api, o)
+	registerWebsiteNote(api, o)
 	registerWebsiteSignIn(api, o)
 	registerWebsiteLogin(api, o)
 	registerPHPVersions(api, o)

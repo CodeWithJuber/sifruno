@@ -90,6 +90,7 @@ var wizardFields = map[string][]wizardField{
 	"plan-delete": {{name: "expected_revision", whole: true}},
 	"state":       {{name: "state"}, {name: "expected_revision", whole: true}, {name: "reason"}},
 	"folder":      {{name: "expected_revision", whole: true}},
+	"note":        {{name: "note"}, {name: "expected_note_revision", whole: true}},
 	"delete":      {{name: "confirm_domain"}, {name: "expected_revision", whole: true}},
 	// The site page's domains and redirects.
 	"domain-add":      {{name: "domain"}, {name: "expected_revision", whole: true}},
@@ -260,6 +261,9 @@ func prepareWizardJSON(w http.ResponseWriter, r *http.Request) bool {
 	if route == "migration-install-key" {
 		// A private key in PEM form is larger than the other bodies.
 		return prepareStrictJSONWithin(w, r, wizardFields[route], maxInstallKeyBody)
+	}
+	if route == "note" {
+		return prepareStrictJSONWithin(w, r, wizardFields[route], maxNoteBody)
 	}
 	return prepareStrictJSON(w, r, wizardFields[route])
 }

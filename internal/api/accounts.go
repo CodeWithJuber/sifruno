@@ -268,6 +268,7 @@ func registerAccounts(a huma.API, o Options) {
 // account IDs are random and never reused.
 func forgetWebsite(o Options, accountID string) {
 	forgetMailCopy(o, accountID)
+	forgetNote(o, accountID)
 	if o.Operator == nil {
 		return
 	}

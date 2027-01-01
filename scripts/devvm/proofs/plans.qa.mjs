@@ -271,13 +271,14 @@ try {
   await by("save-plan").click();
   await card(business).getByTestId("plan-counts").waitFor();
   const sentence = await card(business).getByTestId("plan-counts").innerText();
-  check("the plan says its numbers", sentence === `1 GB of traffic a month. Up to ${has + 1} databases and 1 extra domain on a website.`, sentence);
+  const dbs = has + 1 === 1 ? "1 database" : `${has + 1} databases`;
+  check("the plan says its numbers", sentence === `1 GB of traffic a month. Up to ${dbs} and 1 extra domain on a website.`, sentence);
   check("and the website's own limits are as they were", slice().includes(`MemoryMax=${3 * 1024 ** 3}\n`) && (await siteOf(id)).quota_mib === 4096);
   await view();
   const first = await call("POST", `${api}/databases`, { name_suffix: `one${run}` });
   check("the customer makes the last database the plan allows", first.status < 300 && await databases() === has + 1, `HTTP ${first.status} ${first.text.slice(0, 200)}`);
   const second = await call("POST", `${api}/databases`, { name_suffix: `two${run}` });
-  const full = `This website's plan allows ${has + 1} databases, and it has ${has + 1}, so nothing was added. Remove one you do not need, or ask your host for a larger plan.`;
+  const full = `This website's plan allows ${dbs}, and it has ${has + 1}, so nothing was added. Remove one you do not need, or ask your host for a larger plan.`;
   check("one more is refused, in words, and none is made", second.status === 409 && second.json?.detail === full && await databases() === has + 1, `HTTP ${second.status} ${second.text.slice(0, 200)}`);
   const alias = await call("POST", `${api}/domain-add`, { domain: `extra1.${domain}`, expected_revision: (await siteOf(id)).revision });
   check("the customer adds the one extra domain", alias.status < 300, `HTTP ${alias.status} ${alias.text.slice(0, 200)}`);

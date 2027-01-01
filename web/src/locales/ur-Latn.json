@@ -361,6 +361,7 @@
   "Customers": "Customers",
   "Plans": "Plans",
   "DNS": "DNS",
+  "Mail queue": "Mail queue",
   "Certificates": "Certificates",
   "Health": "Sehat",
   "Server health": "Server ki sehat",

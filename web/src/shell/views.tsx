@@ -42,6 +42,7 @@ const TerminalsSwitch = lazy(() => import("@/shell/Terminals").then((m) => ({ de
 const ServerLogs = lazy(() => import("@/shell/ServerLogs").then((m) => ({ default: m.ServerLogs })));
 const Servers = lazy(() => import("@/Servers").then((m) => ({ default: m.Servers })));
 const DnsZonesPage = lazy(() => import("@/DnsZones").then((m) => ({ default: m.DnsZonesPage })));
+const MailQueuePage = lazy(() => import("@/MailQueue").then((m) => ({ default: m.MailQueuePage })));
 const CertificatesPage = lazy(() => import("@/Certificates").then((m) => ({ default: m.CertificatesPage })));
 const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
 const NewWebsite = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.NewWebsite })));
@@ -297,6 +298,10 @@ export function DnsView() {
 
 export function CertificatesView() {
   return <CertificatesPage />;
+}
+
+export function MailQueueView() {
+  return <MailQueuePage />;
 }
 
 export function ServersView() {

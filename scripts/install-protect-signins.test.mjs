@@ -32,7 +32,7 @@ dnf() { log_call dnf "$@"; }
 /usr/sbin/sshd() { [ -n "$SSHD_PORTS\${SSHD_LISTEN:-}" ] || return 1; for p in $SSHD_PORTS; do echo "port $p"; done; for l in \${SSHD_LISTEN:-}; do echo "listenaddress $l"; done; echo "permitrootlogin no"; }
 /usr/bin/firewall-offline-cmd() { case "$1" in --list-all-zones) printf '%b\n' "\${ZONES_SAVED:-public (default)\\n  interfaces: eth0\\n  services: ssh}" ;; *) log_call offline "$@" ;; esac; }
 /usr/bin/firewall-cmd() { local last="\${*: -1}" zone; zone="\${*#*--zone=}"; zone="\${zone%% *}"; case "$*" in --list-all-zones) printf '%b\n' "\${ZONES_RUNNING:-public (default, active)\\n  interfaces: eth0\\n  services: ssh}" ;; *--query-*) case " \${SHUT:-} " in *" $zone "*) return 1 ;; esac; case " $OPEN " in *" \${last##*=} "*) return 0 ;; *) return 1 ;; esac ;; *) log_call firewall-cmd "$@" ;; esac; }
-systemctl() { case "$*" in "is-active --quiet firewalld") [ "$RUNNING" = yes ] ;; *) log_call systemctl "$@" ;; esac; }
+systemctl() { case "$*" in "is-active --quiet firewalld") [ "$RUNNING" = yes ] ;; "enable --now firewalld.service") log_call systemctl "$@"; [ -z "\${START_FAILS:-}" ] || return 1; [ -n "\${STUCK:-}" ] && RUNNING=yes; return 0 ;; *) log_call systemctl "$@" ;; esac; }
 /usr/sbin/ss() { :; }
 `;
 
@@ -119,6 +119,18 @@ test("a firewalld that starts without letting SSH in is stopped again", () => {
   assert.equal(out.status, 1);
   assert.match(out.stderr, /CALL systemctl disable --now firewalld.service/);
   assert.match(out.stderr, /firewalld started without letting SSH in on port 2222 in zone public, so the installer stopped it again\./);
+});
+
+test("a firewalld that will not stop again is not reported as stopped", () => {
+  const out = sh(`${stubs}\nSSHD_PORTS=2222 RUNNING=no STUCK=yes OPEN=""; step_protect_signins`);
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /CALL systemctl disable --now firewalld.service/);
+  assert.doesNotMatch(out.stderr, /stopped it again/);
+  assert.match(out.stderr, /firewalld started without letting SSH in on port 2222 in zone public, and the installer could not stop it again: firewalld may still be running and shutting SSH out\.\n  Why: .*\n  What to do: Keep this SSH session open and run systemctl disable --now firewalld.service/);
+  // systemctl could not start it: stopped again, and said so.
+  const start = sh(`${stubs}\nSSHD_PORTS=2222 RUNNING=no START_FAILS=yes OPEN="2222/tcp"; step_protect_signins`);
+  assert.equal(start.status, 1);
+  assert.match(start.stderr, /firewalld did not start, so the installer stopped it again\./);
 });
 
 test("with firewalld on, only SSH's missing ports are added, saved and running", () => {

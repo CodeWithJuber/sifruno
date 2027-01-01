@@ -1001,6 +1001,19 @@ ssh_ports() {
   printf '%s\n' "$ports"
 }
 
+# stop_firewalld_again WHAT WHY TODO: --protect-signins started firewalld
+# and it must not stay on. It stops and disables it, checks that it no
+# longer runs, and stops the install with WHAT and whether it stopped; when
+# it did not, it says so and what to do, rather than "stopped again".
+stop_firewalld_again() {
+  systemctl disable --now firewalld.service || true
+  if ! systemctl is-active --quiet firewalld; then
+    die "$1, so the installer stopped it again." "$2" "$3"
+  fi
+  die "$1, and the installer could not stop it again: firewalld may still be running and shutting SSH out." "$2" \
+    "Keep this SSH session open and run systemctl disable --now firewalld.service; check that systemctl is-active firewalld says inactive, then run this again."
+}
+
 # sshd_live_ports prints the TCP ports the running sshd listens on, one a
 # line, from ss: each listening socket of a process that runs $SSHD_BIN as
 # root. A process named sshd that is another program, or not root's, is
@@ -4505,20 +4518,21 @@ step_protect_signins() {
     done < <(firewall_wanted; while read -r port; do printf 'port %s/tcp\n' "$port"; done <<< "$ports")
   done <<< "$zones"
   saved="$zones"
-  systemctl enable --now firewalld.service
+  systemctl enable --now firewalld.service ||
+    stop_firewalld_again "firewalld did not start" \
+      "systemctl enable --now firewalld.service failed (its message is above)." \
+      "Check journalctl -u firewalld, then run this again; or run it without --protect-signins."
   # Every zone in use as firewalld runs it: NetworkManager may put an
   # interface in a zone the saved settings do not name.
   if ! zones="$(firewall_zones_in_use "$FIREWALL_CMD")"; then
-    systemctl disable --now firewalld.service || true
-    die "firewalld started, but did not list its zones, so the installer stopped it again." \
+    stop_firewalld_again "firewalld started, but did not list its zones" \
       "The installer checks that every zone in use lets SSH in, and firewall-cmd --list-all-zones failed; keeping firewalld on could lock you out." \
       "Check firewall-cmd --list-all-zones, then run this again; or run it without --protect-signins."
   fi
   while read -r zone; do
     while read -r port; do
       if ! "$FIREWALL_CMD" --zone="$zone" --query-port="$port/tcp" >/dev/null && ! { [ "$port" = 22 ] && "$FIREWALL_CMD" --zone="$zone" --query-service=ssh >/dev/null; }; then
-        systemctl disable --now firewalld.service || true
-        die "firewalld started without letting SSH in on port $port in zone $zone, so the installer stopped it again." \
+        stop_firewalld_again "firewalld started without letting SSH in on port $port in zone $zone" \
           "The installer opened the port in every zone in use before the start, yet the running rules of zone $zone leave it out (NetworkManager may have put a network connection there), and keeping firewalld on could lock you out." \
           "Check firewall-cmd --zone=$zone --list-all and firewall-cmd --get-active-zones; open port $port/tcp in zone $zone or move the connection to the default zone, then run this again; or run it without --protect-signins."
       fi

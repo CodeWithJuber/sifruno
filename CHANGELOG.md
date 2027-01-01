@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **The firewall turns on on a fresh AlmaLinux 9.9.** `install.sh
+  --protect-signins`, and **Turn on** under **Security**, **Firewall**, stopped
+  with "did not list its zones" where firewalld had never run: its list there
+  does not mark the default zone. Sifruno now asks firewalld for that zone by
+  name. Nothing had been changed on a server where this stopped.
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

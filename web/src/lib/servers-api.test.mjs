@@ -70,3 +70,73 @@ test("requests", async () => {
   } finally { globalThis.fetch = original; }
   assert.deepEqual(calls, [[`/api/v1/servers/${id("a")}`, "POST", JSON.stringify({ name: "", address: "https://a.example", expected_revision: 1 })]]);
 });
+
+test("what a server runs, in words, and an older server that does not say", () => {
+  const words = (offers) => api.offerWords(api.parseReadings({ this: reading({ offers }), others: [], revision: 1 }).this);
+  assert.deepEqual(words({ websites: "on", email: "stopped", dns: "off" }), { on: ["Websites"], stopped: ["Email"], unknown: "" });
+  assert.deepEqual(words({ websites: "on", email: "unknown", dns: "a new word" }), { on: ["Websites"], stopped: [], unknown: "Not known now: Email, DNS" });
+  assert.match(words(undefined).unknown, /^Not known: its Sifruno is older/);
+  assert.deepEqual(words(undefined).on, []);
+  // A field of a newer server changes nothing.
+  assert.equal(api.parseReadings({ this: reading({ roles: ["x"] }), others: [], revision: 1 }).this.name, "web1");
+});
+
+test("only a website of a server with the second token can be changed from here", () => {
+  const sites = [site("apple.example"), { ...site("berry.example", [], "d"), state: "suspended" }, { ...site("cherry.example", [], "e"), state: "recovery_required" }];
+  const rows = (manage) => api.websiteRows(api.parseReadings({ this: reading(), others: [other({ manage, reading: reading({ name: "web2", websites: sites }) })], revision: 1 }));
+  assert.ok(rows(undefined).every((r) => !r.manage), "a server that does not say is only looked at");
+  assert.deepEqual(rows(true).map((r) => [r.domain, Boolean(r.manage)]), [["apple.example", true], ["berry.example", true], ["cherry.example", false], ["zebra.example", false]]);
+  assert.deepEqual(rows(true)[0].manage, { server: id("b"), serverName: "web2", address: "https://web2.example:8443", id: id("a"), domain: "apple.example" });
+});
+
+test("a website that was asked for is followed by its job, or looked for", () => {
+  const creating = (v) => api.parseReadings({ this: reading(), others: [other({ creating: v })], revision: 1 }).others[0].creating;
+  assert.deepEqual(creating({ domain: "new.example", job_id: id("f"), at: "x" }), { domain: "new.example", job_id: id("f") });
+  assert.deepEqual(creating({ domain: "new.example", job_id: "../x" }), { domain: "new.example" });
+  assert.equal(creating(undefined), undefined);
+  assert.equal(api.parseReadings({ this: reading(), others: [], revision: 1, manage_problem: "/x/manage.json" }).manage_problem, "/x/manage.json");
+  const job = api.parseJob({ id: id("f"), domain: "new.example", state: "running", steps: [{ title: "Files", state: "done", message: "" }, { title: "Later", state: "odd" }], https: false });
+  assert.deepEqual(job.steps, [{ title: "Files", state: "done", message: "" }, { title: "Later", state: "pending", message: "" }]);
+  assert.equal(api.siteAddress({ ...job, https: true }), "https://new.example/");
+  assert.equal(api.parseJob({ id: id("f"), domain: "new.example", state: "odd", steps: [] }), undefined);
+});
+
+test("a change is sent once, and a lost answer is never told as done or as failed", async () => {
+  const calls = [];
+  const original = globalThis.fetch;
+  let answer;
+  globalThis.fetch = async (url, init) => { calls.push([url, init.method, init.body && JSON.parse(init.body)]); return answer(); };
+  const json = (status, body) => () => new Response(JSON.stringify(body), { status });
+  const website = { id: id("a"), domain: "shop.example", state: "active", revision: 3, reason: "", warning: "" };
+  const suspend = () => api.setWebsiteState(id("b"), website, "suspended", "Unpaid", "csrf");
+  const create = () => api.createWebsite(id("b"), { domain: "new.example", title: "New", admin_user: "a", admin_email: "a@example.com", admin_password: "p", php_version: "8.3" }, "csrf");
+  try {
+    answer = json(503, { error: "outcome_unknown", detail: "It is not known whether shop.example was suspended.", errors: [{ message: "other server: no answer" }] });
+    await assert.rejects(suspend(), (e) => e.unknown && e.message === "It is not known whether the website was suspended" && /no answer/.test(e.technical));
+    answer = json(503, { error: "server_problem", detail: "That server did not answer, so nothing was changed there." });
+    await assert.rejects(suspend(), (e) => !e.unknown && e.message === "The website was not suspended");
+    answer = json(409, { error: "server_refused", detail: "That server refused it." });
+    await assert.rejects(suspend(), (e) => !e.unknown && e.status === 409);
+    // This panel's own answer is lost: as little is known.
+    answer = () => { throw new TypeError("network"); };
+    await assert.rejects(suspend(), (e) => e.unknown && e.status === 0);
+    await assert.rejects(create(), (e) => e.unknown && e.message === "It is not known whether the website is being made");
+    answer = () => new Response("<html>", { status: 504 });
+    await assert.rejects(create(), (e) => e.unknown);
+    answer = json(422, { error: "server_refused", detail: "It has this domain.", errors: [{ location: "body.domain", message: "x" }] });
+    await assert.rejects(create(), (e) => !e.unknown && e.field === "domain");
+    // A read that fails is only a read.
+    answer = () => { throw new TypeError("network"); };
+    await assert.rejects(api.readWebsite(id("b"), id("a")), (e) => !e.unknown);
+  } finally { globalThis.fetch = original; }
+  assert.equal(calls.length, 8, "one request for each press");
+  assert.deepEqual(calls[0], [`/api/v1/servers/${id("b")}/websites/${id("a")}/state`, "POST", { state: "suspended", domain: "shop.example", expected_revision: 3, reason: "Unpaid" }]);
+});
+
+test("a second look says what the website is, and that it may still change", () => {
+  const now = (state) => ({ id: id("a"), domain: "shop.example", state, revision: 4, reason: "", warning: "" });
+  assert.deepEqual(api.foundState(now("suspended"), "suspended"), { done: true, text: "That server says: shop.example is suspended now." });
+  assert.equal(api.foundState(now("active"), "suspended").done, false);
+  assert.match(api.foundState(now("active"), "suspended").text, /may still finish there/);
+  assert.match(api.foundState(now("recovery_required"), "suspended").text, /in need of a repair/);
+});

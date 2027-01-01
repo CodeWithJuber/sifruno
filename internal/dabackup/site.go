@@ -143,11 +143,11 @@ func (rd *reader) domainNotes(s *sitemodel.Site) {
 	}
 	for line := range strings.SplitSeq(string(rd.meta[s.Domain+"/subdomain.list"]), "\n") {
 		if sub := strings.TrimSpace(line); sub != "" {
-			s.Skip("domain", "The subdomain "+clip(sub)+" of "+s.Domain+" is not set up here. Its files come along where they lie in public_html; add it on the website's Domains and SSL tab.", "backup/"+s.Domain+"/subdomain.list")
+			s.Skip("domain", "The subdomain "+clip(sub)+" of "+s.Domain+" is not set up here. Its files come along where they lie in public_html; add it on the website's Domains and SSL page.", "backup/"+s.Domain+"/subdomain.list")
 		}
 	}
 	if rd.pointers {
-		s.Skip("domain", "The domain pointers (other names for this website) are not carried. Add them on the website's Domains and SSL tab.", "backup/"+s.Domain+"/domain.pointers")
+		s.Skip("domain", "The domain pointers (other names for this website) are not carried. Add them on the website's Domains and SSL page.", "backup/"+s.Domain+"/domain.pointers")
 	}
 	s.Skip("php", "A DirectAdmin backup does not say which PHP version the website ran, so the copy runs PHP "+s.PHP.Version+". Check its pages, and change the version on the website's page if it needs another.", "")
 }
@@ -159,7 +159,7 @@ func (rd *reader) cron(s *sitemodel.Site) {
 	const where = "backup/crontab.conf"
 	data, ok := rd.meta["crontab.conf"]
 	if !ok {
-		s.Skip("cron", "The backup holds no list of scheduled jobs, so none are carried. If the old account had jobs, add them on the website's Cron jobs tab.", "")
+		s.Skip("cron", "The backup holds no list of scheduled jobs, so none are carried. If the old account had jobs, add them on the website's Cron jobs page.", "")
 		return
 	}
 	lines := strings.Split(string(data), "\n")
@@ -225,7 +225,7 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site) error {
 			if !pairs.Has("passwd") {
 				if err != nil && (owned(s.Account, name) || name == s.Account) {
 					named = true
-					s.Skip("database", "The line of the database user "+clip(name)+" could not be read, so the user was not carried. Make one on the website's Databases tab.", where)
+					s.Skip("database", "The line of the database user "+clip(name)+" could not be read, so the user was not carried. Make one on the website's Databases page.", where)
 				}
 				continue
 			}
@@ -235,7 +235,7 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site) error {
 				if name == s.Account {
 					why = "has the account's own name, with no suffix (" + s.Account + "_ and more), which this server does not make"
 				}
-				s.Skip("database", "The database user "+clip(name)+" "+why+", so it was not carried. Make a user on the website's Databases tab and give the website its name and password.", where)
+				s.Skip("database", "The database user "+clip(name)+" "+why+", so it was not carried. Make a user on the website's Databases page and give the website its name and password.", where)
 				continue
 			}
 			u := users[name]
@@ -257,7 +257,7 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site) error {
 			}
 		}
 		if !named {
-			s.Skip("database", "The backup names no user with a password for the database "+db+". Its data moves; make a user for it on the website's Databases tab.", where)
+			s.Skip("database", "The backup names no user with a password for the database "+db+". Its data moves; make a user for it on the website's Databases page.", where)
 		}
 	}
 	for _, name := range order {

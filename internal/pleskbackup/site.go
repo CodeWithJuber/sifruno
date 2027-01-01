@@ -174,7 +174,7 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site) error {
 			continue
 		}
 		s.Databases = append(s.Databases, sitemodel.Database{Name: d.name, Dump: "mysql/" + d.name + ".sql"})
-		s.Skip("database", "The data of "+d.name+" moves, but not its users: Plesk writes their passwords so that only the old server can read them. Make a user for it on the website's Databases tab, and put its name and password in the website's settings.", where)
+		s.Skip("database", "The data of "+d.name+" moves, but not its users: Plesk writes their passwords so that only the old server can read them. Make a user for it on the website's Databases page, and put its name and password in the website's settings.", where)
 	}
 	lost := 0
 	for name, p := range rd.files.parts {
@@ -324,7 +324,7 @@ func aliases(s *sitemodel.Site, dom *element) {
 				s.Skip("domain", "Plesk sent visitors of the other name "+alias+" on to "+s.Domain+". Here it shows the website under its own name. Add a redirect if search engines should see one name only.", where)
 			}
 		default:
-			s.Skip("domain", "The other name "+clip(e.attr("name"))+" was off or did not show the website, or cannot be used here, so it was not carried. Add it on the website's Domains and SSL tab if it should.", where)
+			s.Skip("domain", "The other name "+clip(e.attr("name"))+" was off or did not show the website, or cannot be used here, so it was not carried. Add it on the website's Domains and SSL page if it should.", where)
 		}
 	}
 }
@@ -377,7 +377,7 @@ func (rd *reader) jobs(s *sitemodel.Site) error {
 		s.Skip("cron", "Scheduled tasks that were turned off in Plesk are not carried ("+strconv.Itoa(off)+").", where)
 	}
 	if other > 0 {
-		s.Skip("cron", "Scheduled tasks that fetch an address, run a PHP script, or are written in a way Sifruno does not read are not carried ("+strconv.Itoa(other)+"). Look them up in Plesk under Scheduled Tasks and add them on the website's Cron jobs tab.", where)
+		s.Skip("cron", "Scheduled tasks that fetch an address, run a PHP script, or are written in a way Sifruno does not read are not carried ("+strconv.Itoa(other)+"). Look them up in Plesk under Scheduled Tasks and add them on the website's Cron jobs page.", where)
 	}
 	if len(tasks) == 0 {
 		// An older Plesk wrote the user's crontab whole.
@@ -392,7 +392,7 @@ func (rd *reader) jobs(s *sitemodel.Site) error {
 		}
 	}
 	if len(s.Cron) > 0 {
-		s.Skip("cron", "Plesk could run a scheduled task inside a closed folder, where the website's folder is / itself. Check on the website's Cron jobs tab that each command names its files by a path that is here.", "")
+		s.Skip("cron", "Plesk could run a scheduled task inside a closed folder, where the website's folder is / itself. Check on the website's Cron jobs page that each command names its files by a path that is here.", "")
 	}
 	return nil
 }
@@ -452,7 +452,7 @@ func (rd *reader) others(s *sitemodel.Site) {
 		files, advice := "Its files come along where they lie, in "+clip(o.root)+".", " Add it as a website of its own."
 		switch {
 		case o.root == "httpdocs":
-			files, advice = "It showed the same folder as "+s.Domain+": add it on the website's Domains and SSL tab if it should here too.", ""
+			files, advice = "It showed the same folder as "+s.Domain+": add it on the website's Domains and SSL page if it should here too.", ""
 		case rd.apart[siteFolder(o.name)]:
 			files = "Its files are in a part of the backup of their own (sites/" + clip(siteFolder(o.name)) + "), which was not carried."
 		case o.root == "":

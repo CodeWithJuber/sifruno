@@ -128,11 +128,18 @@ const inject = "admin' OR '1'='1";
 // The WordPress website answers at /, the PHP one at its own /shop.php.
 const pages = new Map();
 const at = (h) => pages.get(h) ?? "/";
+// Every request asks for an address not asked for before. The wizard's
+// WordPress has LiteSpeed Cache, whose pages OpenLiteSpeed keeps for each
+// query string (qsCache 1), and OpenLiteSpeed answers a page it keeps without
+// the firewall: its cache module turns ModSecurity off for a cache hit. A
+// GET asked again would test the cache, not the rules.
+let visits = 0;
+const fresh = () => `visit=${Date.now().toString(36)}${(++visits).toString(36)}`;
 const attacks = [
-  ["in the query", (h) => withInput("", "ask", h, "GET", `${at(h)}?id=${encodeURIComponent(inject)}`)],
-  ["in a form's body", (h) => withInput(`user=${encodeURIComponent(inject)}&pass=x`, "ask", h, "POST", `${at(h)}?q=form`, "application/x-www-form-urlencoded")],
-  ["in a JSON body", (h) => withInput(JSON.stringify({ user: inject, pass: "x" }), "ask", h, "POST", `${at(h)}?q=json`, "application/json")],
-  ["in a multipart body", (h) => withInput(`user=${inject}\npass=x\n`, "multipart", h, `${at(h)}?q=upload`)],
+  ["in the query", (h) => withInput("", "ask", h, "GET", `${at(h)}?id=${encodeURIComponent(inject)}&${fresh()}`)],
+  ["in a form's body", (h) => withInput(`user=${encodeURIComponent(inject)}&pass=x`, "ask", h, "POST", `${at(h)}?q=form&${fresh()}`, "application/x-www-form-urlencoded")],
+  ["in a JSON body", (h) => withInput(JSON.stringify({ user: inject, pass: "x" }), "ask", h, "POST", `${at(h)}?q=json&${fresh()}`, "application/json")],
+  ["in a multipart body", (h) => withInput(`user=${inject}\npass=x\n`, "multipart", h, `${at(h)}?q=upload&${fresh()}`)],
 ];
 const answers = (h) => attacks.map(([, ask]) => Number(ask(h).trim()));
 // Waits until every answer is the one expected: the web server's old workers
@@ -147,7 +154,11 @@ async function becomes(h, wanted) {
 // Contact Form 7 names them: WordPress reads its own query variables (name,
 // p, s and others) from a POST's body too, and name=Anna asks it for the
 // post called "anna", which is not there (404).
-const normal = (h) => [withInput("", "ask", h, "GET", at(h)), withInput("", "ask", h, "GET", `${at(h)}?s=sourdough+bread`), withInput("your-name=Anna&your-message=Two+loaves+please%2C+thanks%21", "ask", h, "POST", `${at(h)}?q=contact`, "application/x-www-form-urlencoded")].map((s) => Number(s.trim()));
+const normal = (h) => [withInput("", "ask", h, "GET", `${at(h)}?${fresh()}`), withInput("", "ask", h, "GET", `${at(h)}?s=sourdough+bread&${fresh()}`), withInput("your-name=Anna&your-message=Two+loaves+please%2C+thanks%21", "ask", h, "POST", `${at(h)}?q=contact&${fresh()}`, "application/x-www-form-urlencoded")].map((s) => Number(s.trim()));
+// The query attack at one address, asked twice with the firewall off and
+// again in Block: the answer and OpenLiteSpeed's X-LiteSpeed-Cache header.
+const kept = `/?id=${encodeURIComponent(inject)}`;
+const cached = (h) => withInput("", "cached", h, kept).trim();
 
 let admin, serverFirewall;
 try {
@@ -184,6 +195,7 @@ try {
   const made = await admin.call("POST", "/api/v1/session/customers", { username: customer, websites: [wp.account_id] });
   check("the admin makes a login for the WordPress website's customer", made.status === 200 && /\/setup#/.test(made.value.setup_link ?? ""), String(made.status));
   check("off: the attacks reach both websites", (await becomes(domain, 200)).ok && (await becomes(neighbour, 200)).ok);
+  console.log(`  the query attack at one address on the WordPress website, asked twice: ${cached(domain)}, ${cached(domain)}`);
 
   step("3. Security: the admin turns the firewall on, in Detect only");
   const a = await open("the admin's browser");
@@ -215,6 +227,9 @@ try {
     const got = await becomes(h, 403);
     check(`${h === domain ? "WordPress" : "PHP"}: SQL injection ${attacks.map(([where]) => where).join(", ")} gets 403`, got.ok, got.got);
   }
+  // A page the web server's cache kept while the firewall was off is
+  // answered from the cache, without the rules: printed, not checked.
+  console.log(`  that address asked again: ${cached(domain)}`);
   const ordinary = [...normal(domain), ...normal(neighbour)];
   check("a visitor's ordinary pages, search and form still get 200 on both", ordinary.every((s) => s === 200), ordinary.join(" "));
   const wpRun = withInput(`${wpPassword}\n`, "wp", domain, "proofadmin");

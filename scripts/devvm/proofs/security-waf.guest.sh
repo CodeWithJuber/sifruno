@@ -10,6 +10,9 @@
 #   security-waf.guest.sh ask HOST METHOD PATH [CONTENT-TYPE]
 #                                            one request; its body on stdin (nothing for none);
 #                                            prints the status
+#   security-waf.guest.sh cached HOST PATH   a GET without a body; prints the status and
+#                                            OpenLiteSpeed's X-LiteSpeed-Cache header (hit,
+#                                            miss or none)
 #   security-waf.guest.sh multipart HOST PATH
 #                                            a multipart/form-data POST of the NAME=VALUE lines on
 #                                            stdin; prints the status
@@ -77,6 +80,10 @@ case "${1:-}" in
     else
       curl_to "$2" -X "$3" -o /dev/null -w '%{http_code}\n' "http://$2$4" < /dev/null
     fi
+    ;;
+  cached)
+    curl_to "$2" -o /dev/null -D - "http://$2$3" < /dev/null | tr -d '\r' |
+      awk 'NR == 1 { s = $2 } tolower($1) == "x-litespeed-cache:" { c = $2 } END { print s " cache=" (c == "" ? "none" : c) }'
     ;;
   multipart)
     fields=()
@@ -169,7 +176,7 @@ for line in sys.stdin:
     echo "cookies or credentials in the log: $(grep -ciE '^(cookie|authorization|proxy-authorization):' "$LOG" 2>/dev/null || echo 0)"
     ;;
   *)
-    echo "usage: security-waf.guest.sh prepare | finish | ask HOST METHOD PATH [CONTENT-TYPE] | multipart HOST PATH | wp HOST USER | engine | site ACCOUNT | log-lines | log-since N HOST | log-private" >&2
+    echo "usage: security-waf.guest.sh prepare | finish | ask HOST METHOD PATH [CONTENT-TYPE] | cached HOST PATH | multipart HOST PATH | wp HOST USER | engine | site ACCOUNT | log-lines | log-since N HOST | log-private" >&2
     exit 2
     ;;
 esac

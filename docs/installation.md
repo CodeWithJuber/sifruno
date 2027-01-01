@@ -893,7 +893,7 @@ Then choose **Save and check**.
 
 - The lines above make that so: the folder is the user's only place to write, and its home is root's and elsewhere. `getent passwd sifbackup` shows a user's home.
 - The page and the Panel helper refuse folders that are, or may hold, a home or the system's own files, such as `/home/NAME`, `/var/lib/NAME`, anything under `/etc`, a folder straight under `/`, a folder named like the user, hidden folders and a website's folder. They refuse root as the backup user.
-- They go by the name, and the check also looks for sign-in files. Neither can know every home, so see to it yourself when you use a user or a folder of your own.
+- They go by the name, and the check also looks for sign-in files. Neither can know every home, nor see that a folder is a link to one, so see to it yourself when you use a user or a folder of your own.
 - **A folder that already holds this server's backups** can be used only when all this is true of it. Then they stay, and are protected too. Otherwise move it first: make the user and the folder with the lines above, move what is in the old folder (`config`, `data`, `index`, `keys`, `locks`, `snapshots`) into the new one, and run `chown -R sifbackup /srv/backups/this-server`.
 - **Each server gets a user and a folder of its own**, and no folder lies inside another's. Otherwise one server could add files among the other's backups.
 

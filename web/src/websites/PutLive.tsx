@@ -121,11 +121,11 @@ function Result({ last, live }: { last: LiveResult; live: Named }) {
   const hostName = useHostName();
   const noBackups = usePlanToolsOff().includes("backups");
   const words = (text: string) => viewer.restricted ? serverWordsForCustomer(text, hostName) : text;
-  const ok = last.website === "live", closed = last.website === "closed";
+  const filled = last.website === "live", ok = filled && last.status === "succeeded", closed = last.website === "closed";
   const technical = resultTechnical(last);
   // The backup is the way back from a live copy and the way out of a closed
   // website. After the others the website is as it was.
-  const back = (ok || closed) && last.snapshot;
+  const back = (filled || closed) && last.snapshot;
   return <Alert role="group" variant={ok ? "success" : "destructive"} data-testid="put-live-result" data-website={last.website}>
     {ok ? <CircleCheck aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
     <AlertTitle className="wrap-anywhere">{resultTitle(last, live.domain)}</AlertTitle>

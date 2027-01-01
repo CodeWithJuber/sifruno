@@ -58,7 +58,7 @@ export const whatHappens = (live: string): string[] => [
   `${live} is backed up first. If that fails, nothing is changed.`,
   "While it is filled, visitors read that it is being updated. A large website takes longer.",
   "It keeps its domains, certificates, database password, protected folders, blocked addresses, PHP version, email and DNS.",
-  "If a step fails, it is put back from that backup.",
+  "If a step fails, it is put back: its files from that backup, its database as it was when it was closed. Do not change files on it meanwhile.",
 ];
 
 export const putButton: Record<LiveWhat, string> = { both: "Put everything live", files: "Put the files live" };
@@ -77,7 +77,7 @@ export function liveSteps(job: Pick<LiveJob, "phase" | "what">, live: string): {
     checking: "Check both websites",
     backup: `Back up ${live}`,
     filling: `Fill ${live} ${job.what === "both" ? "with the copy's files and database" : "with the copy's files"}`,
-    restoring: `Put ${live} back from the backup`,
+    restoring: `Put ${live} back`,
   };
   if (job.phase === "restoring") return [
     { id: "checking", text: text.checking, state: "done" }, { id: "backup", text: text.backup, state: "done" },
@@ -87,31 +87,39 @@ export function liveSteps(job: Pick<LiveJob, "phase" | "what">, live: string): {
   return order.map((id, index) => ({ id, text: text[id], state: index < at ? "done" : index === at ? "now" : "later" }));
 }
 
-// How the live website is for its visitors now.
-export const visitorsNow = (phase: LivePhase, live: string): string =>
-  phase === "filling" || phase === "restoring" ? `Visitors of ${live} read that it is being updated.` : `${live} is up and not changed yet.`;
+// How the live website is for its visitors now. The filling begins once no other
+// backup or restore runs on the server, and the website is open until then.
+export const visitorsNow = (phase: LivePhase, live: string): string => {
+  switch (phase) {
+    case "filling": return `This begins once no other backup runs on the server. From then on visitors of ${live} read that it is being updated.`;
+    case "restoring": return `Visitors of ${live} may read that it is being updated until it is back.`;
+    default: return `${live} is up and not changed yet.`;
+  }
+};
 
 // ---- How it ended -----------------------------------------------------------------------
 
 // A backup is kept for 7 days at least; the way back is offered as long.
 const shownForMs = 7 * 24 * 60 * 60 * 1000;
 
-// Whether the page shows how the last one ended. A website that is closed says
-// so until it is open again.
+// Whether the page shows how the last one ended. A website that could not be put
+// back says so until one of its backups is restored.
 export const showsResult = (last: LiveResult | null | undefined, now = Date.now()): boolean =>
   Boolean(last) && (last!.website === "closed" || now - Date.parse(last!.finished_at) < shownForMs);
 
 // On a copy's own page only what concerns that copy, and that the live website
-// is closed.
+// could not be put back.
 export const concerns = (last: LiveResult, site: Site): boolean => !site.copy_of || last.website === "closed" || last.copy_account_id === site.account_id;
 
 export function resultTitle(last: LiveResult, live: string): string {
   const copy = last.copy_domain || "The test copy";
   switch (last.website) {
-    case "live": return last.what === "both" ? `${copy} was put live` : `The files of ${last.copy_domain || "the test copy"} were put live`;
-    case "restored": return `${copy} was not put live, and ${live} is back as it was`;
+    case "live":
+      if (last.status === "failed") return `${live} has what ${last.copy_domain || "the test copy"} had, and needs a look`;
+      return last.what === "both" ? `${copy} was put live` : `The files of ${last.copy_domain || "the test copy"} were put live`;
+    case "restored": return `${copy} was not put live, and ${live} was put back`;
     case "unchanged": return `${copy} was not put live, and ${live} is unchanged`;
-    case "closed": return `${live} is closed to visitors`;
+    case "closed": return `${live} could not be put back`;
   }
 }
 

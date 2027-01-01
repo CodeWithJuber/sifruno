@@ -55,9 +55,11 @@ test("the answer is read, and one that is not in the agreed form is not", () => 
   const whole = { configured: true, running: job({ snapshot }), last: last({ update_database: true, unread: true, rules: true, next: "n", detail: "d" }) };
   assert.deepEqual(api.parsePutLive(whole), whole);
   assert.deepEqual(api.parsePutLive({ configured: false, running: null, last: null }), { configured: false, running: null, last: null });
+  const looked = { configured: true, running: null, last: last({ status: "failed", next: "Open example.com and check it." }) };
+  assert.deepEqual(api.parsePutLive(looked), looked, "a copy that is live and has something wrong with it");
   const hidden = api.parsePutLive({ configured: true, running: job({ copy_account_id: "", copy_domain: "" }), last: null });
   assert.equal(hidden.running.copy_domain, "");
-  for (const bad of [null, {}, { configured: true, running: job({ phase: "x" }), last: null }, { configured: true, running: job({ what: "database" }), last: null }, { configured: true, running: null, last: last({ website: "open" }) }, { configured: true, running: null, last: last({ status: "failed" }) }, { configured: true, running: null, last: last({ snapshot: "x" }) }, { configured: true, running: null, last: last({ message: "" }) }]) assert.equal(api.parsePutLive(bad), undefined, JSON.stringify(bad));
+  for (const bad of [null, {}, { configured: true, running: job({ phase: "x" }), last: null }, { configured: true, running: job({ what: "database" }), last: null }, { configured: true, running: null, last: last({ website: "open" }) }, { configured: true, running: null, last: last({ status: "succeeded", website: "restored" }) }, { configured: true, running: null, last: last({ snapshot: "x" }) }, { configured: true, running: null, last: last({ message: "" }) }]) assert.equal(api.parsePutLive(bad), undefined, JSON.stringify(bad));
 });
 
 test("the request names both websites with the revisions the page has", async () => {
@@ -84,7 +86,8 @@ test("the steps follow the job, and putting the website back shows what stopped"
   assert.deepEqual(states("filling"), ["checking:done", "backup:done", "filling:now"]);
   assert.deepEqual(states("restoring"), ["checking:done", "backup:done", "filling:failed", "restoring:now"]);
   assert.match(words.visitorsNow("backup", "example.com"), /not changed yet/);
-  assert.match(words.visitorsNow("filling", "example.com"), /being updated/);
+  assert.match(words.visitorsNow("filling", "example.com"), /once no other backup runs.*From then on.*being updated/);
+  assert.match(words.visitorsNow("restoring", "example.com"), /may read that it is being updated/);
 });
 
 test("how it ended is shown for as long as its backup is surely kept, and a closed website always", () => {
@@ -98,8 +101,9 @@ test("how it ended is shown for as long as its backup is surely kept, and a clos
   assert.equal(words.concerns(last(), other), false, "another copy's result");
   assert.equal(words.concerns(closed, other), true, "the live website is closed, which holds every copy up");
   assert.equal(words.resultTitle(last(), "example.com"), "test.example.com was put live");
-  assert.equal(words.resultTitle(closed, "example.com"), "example.com is closed to visitors");
-  assert.equal(words.resultTitle(last({ status: "failed", website: "restored", copy_domain: "" }), "example.com"), "The test copy was not put live, and example.com is back as it was");
+  assert.equal(words.resultTitle(closed, "example.com"), "example.com could not be put back");
+  assert.equal(words.resultTitle(last({ status: "failed" }), "example.com"), "example.com has what test.example.com had, and needs a look");
+  assert.equal(words.resultTitle(last({ status: "failed", website: "restored", copy_domain: "" }), "example.com"), "The test copy was not put live, and example.com was put back");
   assert.equal(words.afterNotes(last({ update_database: true, unread: true, rules: true }), "example.com").length, 3);
   assert.deepEqual(words.afterNotes(closed, "example.com"), []);
 });

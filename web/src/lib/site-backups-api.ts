@@ -918,7 +918,9 @@ export async function startRestore(accountId: string, site: Pick<SiteBackups, "d
 export type LiveWhat = "both" | "files";
 export type LivePhase = "checking" | "backup" | "filling" | "restoring";
 // How the live website is now: the copy is live, nothing was changed, it is
-// as it was again, or it is closed to visitors until a backup is restored.
+// as it was again, or it could not be put back and is closed to visitors, or may
+// be, until a backup is restored. live with status failed: the copy is live, and
+// the message says what is wrong with it.
 export type LiveWebsite = "live" | "unchanged" | "restored" | "closed";
 // The copy is "" for a reader who does not have it.
 export interface LiveJob { phase: LivePhase; started_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat; snapshot?: string }
@@ -941,7 +943,7 @@ function parseLiveJob(v: unknown): LiveJob | null | undefined {
 
 function parseLiveResult(v: unknown): LiveResult | null | undefined {
   if (v === null || v === undefined) return null;
-  if (!object(v) || !liveOf(v) || (v.status !== "succeeded" && v.status !== "failed") || !text(v.website) || !liveWebsites.includes(v.website) || (v.website === "live") !== (v.status === "succeeded") || !date(v.finished_at) || !text(v.message) || !v.message) return undefined;
+  if (!object(v) || !liveOf(v) || (v.status !== "succeeded" && v.status !== "failed") || !text(v.website) || !liveWebsites.includes(v.website) || v.status === "succeeded" && v.website !== "live" || !date(v.finished_at) || !text(v.message) || !v.message) return undefined;
   if (!optionalText(v.version, 40) || !optionalText(v.next) || !optionalText(v.detail) || !optionalBool(v.update_database) || !optionalBool(v.unread) || !optionalBool(v.rules)) return undefined;
   return {
     status: v.status, website: v.website as LiveWebsite, started_at: v.started_at as string, finished_at: v.finished_at, copy_account_id: v.copy_account_id as string, copy_domain: v.copy_domain as string, what: v.what as LiveWhat,

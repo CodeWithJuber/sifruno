@@ -31,7 +31,10 @@ import (
 //   - `firewall-offline-cmd --list-all-zones`, and `--zone=ZONE
 //     --add-service` and `--add-port` for each zone in use, before it
 //     starts;
-//   - `dnf-3 --assumeyes --quiet install fail2ban-server fail2ban-firewalld`.
+//   - `dnf-3 --assumeyes --quiet install fail2ban-server fail2ban-firewalld`,
+//     and when firewalld was not there before, `systemctl show` of its
+//     LoadState and ActiveState and `systemctl disable firewalld.service`
+//     right after, which neither starts nor stops it.
 //
 // It writes signinJailFile and panelFilterFile, and no other file.
 
@@ -197,6 +200,53 @@ func (l *linuxSecurity) Install(ctx context.Context) (string, error) {
 		return string(out.b), &commandError{program: "dnf", status: exit.ExitCode()}
 	}
 	return "", nil
+}
+
+func (l *linuxSecurity) FirewallPresent(ctx context.Context) (bool, error) {
+	if ctx == nil || !l.program(systemctl) {
+		return false, ErrUnavailable
+	}
+	load, _, err := l.firewalldUnit(ctx)
+	return load != "not-found", err
+}
+
+// firewalldUnit reads firewalld.service's LoadState and ActiveState.
+func (l *linuxSecurity) firewalldUnit(ctx context.Context) (load, active string, err error) {
+	out, status := l.run(updateCommand(ctx, systemctl, "show", "--property=LoadState", "--property=ActiveState", "--", "firewalld.service"))
+	if status != 0 {
+		return "", "", ErrUnavailable
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		switch key {
+		case "LoadState":
+			load = value
+		case "ActiveState":
+			active = value
+		}
+	}
+	if load == "" || active == "" {
+		return "", "", ErrUnavailable
+	}
+	return load, active, nil
+}
+
+func (l *linuxSecurity) KeepFirewallOffAtBoot(ctx context.Context) error {
+	if ctx == nil || !l.program(systemctl) {
+		return ErrUnavailable
+	}
+	load, active, err := l.firewalldUnit(ctx)
+	switch {
+	case err != nil:
+		return &SecurityFailedError{Step: "boot", Detail: "systemctl could not say whether firewalld is installed."}
+	case load == "not-found", active == "active", active == "activating", active == "reloading":
+		// Not installed after all, or it runs: the admin's to keep.
+		return nil
+	}
+	if out, status := l.run(updateCommand(ctx, systemctl, "disable", "firewalld.service")); status != 0 {
+		return securityFailed("boot", out, "systemctl could not disable firewalld.")
+	}
+	return nil
 }
 
 // securityFile writes one of the two files when what it holds differs,

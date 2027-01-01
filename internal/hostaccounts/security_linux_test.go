@@ -112,3 +112,48 @@ func TestReadShowsEveryZoneInUse(t *testing.T) {
 		t.Fatalf("%+v %v", host, err)
 	}
 }
+
+func TestKeepingFirewalldOffAtBootNeitherStartsNorStopsIt(t *testing.T) {
+	state := "LoadState=loaded\nActiveState=inactive\n"
+	status := 0
+	f := &fakeCommands{answer: func(line string) (string, int) {
+		switch line {
+		case "systemctl show --property=LoadState --property=ActiveState -- firewalld.service":
+			return state, 0
+		case "systemctl disable firewalld.service":
+			return "Removed \"/etc/systemd/system/multi-user.target.wants/firewalld.service\".", status
+		}
+		return "", 1
+	}}
+	l := f.security()
+	if present, err := l.FirewallPresent(context.Background()); !present || err != nil {
+		t.Fatalf("%v %v", present, err)
+	}
+	if err := l.KeepFirewallOffAtBoot(context.Background()); err != nil || len(f.called("systemctl disable")) != 1 {
+		t.Fatalf("%v %v", err, f.calls)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "--now") || strings.Contains(c, " start") || strings.Contains(c, " stop") {
+			t.Fatalf("it started or stopped firewalld: %s", c)
+		}
+	}
+	// It runs (the admin turned it on) or is not there: nothing is done.
+	for _, st := range []string{"LoadState=loaded\nActiveState=active\n", "LoadState=not-found\nActiveState=inactive\n"} {
+		state, f.calls = st, nil
+		if err := l.KeepFirewallOffAtBoot(context.Background()); err != nil || len(f.called("systemctl disable")) != 0 {
+			t.Fatalf("%q: %v %v", st, err, f.calls)
+		}
+	}
+	if present, err := l.FirewallPresent(context.Background()); present || err != nil {
+		t.Fatalf("not-found: %v %v", present, err)
+	}
+	state, status = "LoadState=loaded\nActiveState=inactive\n", 1
+	var failed *SecurityFailedError
+	if err := l.KeepFirewallOffAtBoot(context.Background()); !errors.As(err, &failed) || failed.Step != "boot" {
+		t.Fatalf("%v", err)
+	}
+	state = "garbage"
+	if _, err := l.FirewallPresent(context.Background()); err == nil {
+		t.Fatal("an unreadable answer was read")
+	}
+}

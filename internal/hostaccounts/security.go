@@ -176,13 +176,19 @@ type BlockedAddress struct {
 // SecurityInstall is the last install of fail2ban and firewalld: State is
 // "" (never), "running", "installed", "failed" or "interrupted" (the broker
 // stopped while dnf ran). Detail is the end of dnf's output on a failure.
+// FirewallAbsent says firewalld was not installed when the install began:
+// its package's preset may enable it at boot, and it would then shut the
+// web, mail and panel ports and a custom SSH port at the next restart, so
+// the install turns that off again, or the next start does when the
+// broker stopped in the middle.
 type SecurityInstall struct {
-	State       string    `json:"state"`
-	OperationID string    `json:"operation_id,omitempty"`
-	Actor       string    `json:"actor,omitempty"`
-	StartedAt   time.Time `json:"started_at,omitzero"`
-	EndedAt     time.Time `json:"ended_at,omitzero"`
-	Detail      string    `json:"detail,omitempty"`
+	State          string    `json:"state"`
+	OperationID    string    `json:"operation_id,omitempty"`
+	Actor          string    `json:"actor,omitempty"`
+	StartedAt      time.Time `json:"started_at,omitzero"`
+	EndedAt        time.Time `json:"ended_at,omitzero"`
+	Detail         string    `json:"detail,omitempty"`
+	FirewallAbsent bool      `json:"firewall_absent,omitempty"`
 }
 
 // SigninBlockingInput turns blocking on or off. AdminAddress is the
@@ -219,14 +225,15 @@ var securityRefusals = []string{"not_installed", "firewall_off", "firewall_on", 
 // SecurityFailedError is a change that failed at Step: "write" (the jail
 // files), "start" (systemctl), "reload" (fail2ban-client reload), "unblock",
 // "open" (firewall-offline-cmd), "verify" (firewalld ran without the SSH
-// port, so it was stopped again). Detail is printable ASCII.
+// port, so it was stopped again), "boot" (firewalld could not be kept from
+// starting at boot after the install). Detail is printable ASCII.
 type SecurityFailedError struct{ Step, Detail string }
 
 func (e *SecurityFailedError) Error() string {
 	return "security change failed at " + e.Step + ": " + e.Detail
 }
 
-var securitySteps = []string{"write", "start", "reload", "unblock", "open", "verify"}
+var securitySteps = []string{"write", "start", "reload", "unblock", "open", "verify", "boot"}
 
 // SecurityService is the broker's security surface.
 type SecurityService interface {
@@ -276,6 +283,12 @@ type securitySystem interface {
 	// Install runs dnf for fail2ban and firewalld, answering dnf's output
 	// on a failure.
 	Install(ctx context.Context) (string, error)
+	// FirewallPresent says whether systemd knows firewalld.service.
+	FirewallPresent(ctx context.Context) (bool, error)
+	// KeepFirewallOffAtBoot disables firewalld.service without starting
+	// or stopping it, unless it is not there or runs. It fails with a
+	// *SecurityFailedError.
+	KeepFirewallOffAtBoot(ctx context.Context) error
 	// Apply writes the files, starts fail2ban and has it read them again;
 	// nil removes them and has it forget Sifruno's jails. What is already
 	// so is not written again. It fails with a *SecurityFailedError.
@@ -1032,6 +1045,8 @@ func (s *store) unblockCovered(ctx context.Context, host securityHost, list []st
 // and answers at once; the page reads the state until the install ends.
 // The start is journaled before dnf runs and its end after; an install the
 // broker stopped in the middle of reads "interrupted" at the next start.
+// When firewalld was not installed before, it is disabled again at once
+// after dnf (never started or stopped): installing turns neither on.
 func (s *store) installSecurity(ctx context.Context, actor string) (SecurityState, error) {
 	if ctx == nil || !validText(actor, 120) {
 		return SecurityState{}, ErrInvalid
@@ -1056,6 +1071,16 @@ func (s *store) installSecurity(ctx context.Context, actor string) (SecurityStat
 		defer s.securityLocks.install.Unlock()
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), securityInstallTimeout)
 		defer cancel()
+		present, err := s.security.FirewallPresent(work)
+		if err == nil && !present {
+			row.FirewallAbsent = true
+			err = s.putSecurity(securityInstallKey, row)
+		}
+		if err != nil {
+			row.State, row.EndedAt, row.Detail = "failed", time.Now().UTC(), "The Panel helper could not tell whether firewalld was installed already, so it installed nothing."
+			_ = s.putSecurity(securityInstallKey, row)
+			return
+		}
 		out, err := s.security.Install(work)
 		row.State, row.EndedAt = "installed", time.Now().UTC()
 		if err != nil {
@@ -1064,9 +1089,26 @@ func (s *store) installSecurity(ctx context.Context, actor string) (SecurityStat
 				row.Detail = "dnf could not run."
 			}
 		}
+		if row.FirewallAbsent {
+			// Even after a failed dnf: it may have installed firewalld.
+			if detail := s.keepFirewallOffAtBoot(ctx); detail != "" {
+				row.State, row.Detail = "failed", strings.TrimSpace(row.Detail+" "+detail)
+			}
+		}
 		_ = s.putSecurity(securityInstallKey, row)
 	}()
 	return s.securityState(context.WithoutCancel(ctx))
+}
+
+// keepFirewallOffAtBoot disables firewalld at boot on a short context of
+// its own, and answers what to tell the admin when it could not.
+func (s *store) keepFirewallOffAtBoot(ctx context.Context) string {
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), securityReadTimeout)
+	defer cancel()
+	if s.security.KeepFirewallOffAtBoot(work) != nil {
+		return "firewalld was installed, and it may start at the next boot and shut ports this server uses: systemctl could not turn that off. Run systemctl disable firewalld on the server before it restarts, or turn the firewall on from this page."
+	}
+	return ""
 }
 
 // setSigninBlocking turns blocking on or off. On needs fail2ban and a
@@ -1234,6 +1276,12 @@ func (s *store) securityAtStart(ctx context.Context, protect bool) error {
 		problems = append(problems, err)
 	} else if install.State == "running" {
 		install.State, install.EndedAt, install.Detail = "interrupted", time.Now().UTC(), "The Panel helper stopped while dnf ran."
+		if install.FirewallAbsent {
+			if detail := s.keepFirewallOffAtBoot(ctx); detail != "" {
+				install.Detail += " " + detail
+				problems = append(problems, ErrUnavailable)
+			}
+		}
 		problems = append(problems, s.putSecurity(securityInstallKey, install))
 	}
 	settings, err := s.securitySettings()

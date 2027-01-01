@@ -360,6 +360,24 @@ type fakeSecurity struct {
 	installed int
 	installGo chan struct{} // closed: the install ends
 	installOK bool
+	// firewalld before the install, and the calls that keep it off at boot.
+	fwPresent    bool
+	fwPresentErr error
+	keptOff      int
+	keepErr      error
+}
+
+func (f *fakeSecurity) FirewallPresent(context.Context) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fwPresent, f.fwPresentErr
+}
+
+func (f *fakeSecurity) KeepFirewallOffAtBoot(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.keptOff++
+	return f.keepErr
 }
 
 func (f *fakeSecurity) Read(context.Context) (securityHost, error) {
@@ -642,6 +660,63 @@ func TestInstallRunsInTheBackground(t *testing.T) {
 	waitInstall(t, s, "installed")
 	if st, err = s.securityState(context.Background()); err != nil || !st.Blocking.Installed || !st.Firewall.Installed {
 		t.Fatalf("%+v %v", st, err)
+	}
+}
+
+// Installing firewalld may enable it at boot (its preset), and the next
+// restart would then shut the web, mail and panel ports: when it was not
+// installed before, the install disables it again at once, even when dnf
+// failed, and never when it was there already.
+func TestInstallKeepsANewFirewalldOffAtBoot(t *testing.T) {
+	s, f := securityStore(t)
+	close(f.installGo)
+	f.installOK = true
+	install := func(state string) SecurityInstall {
+		t.Helper()
+		for !s.securityLocks.install.TryLock() {
+			time.Sleep(10 * time.Millisecond)
+		}
+		s.securityLocks.install.Unlock()
+		if _, err := s.installSecurity(context.Background(), "admin"); err != nil {
+			t.Fatal(err)
+		}
+		i := waitInstall(t, s, state)
+		for !s.securityLocks.install.TryLock() {
+			time.Sleep(10 * time.Millisecond)
+		}
+		s.securityLocks.install.Unlock()
+		return i
+	}
+	if i := install("installed"); !i.FirewallAbsent || f.keptOff != 1 {
+		t.Fatalf("%+v kept off %d", i, f.keptOff)
+	}
+	f.installOK = false
+	if i := install("failed"); f.keptOff != 2 || !strings.Contains(i.Detail, "Unable to find a match") {
+		t.Fatalf("after a failed dnf: %+v kept off %d", i, f.keptOff)
+	}
+	f.installOK, f.keepErr = true, &SecurityFailedError{Step: "boot", Detail: "Failed to disable unit"}
+	if i := install("failed"); !strings.Contains(i.Detail, "Run systemctl disable firewalld") {
+		t.Fatalf("%+v", i)
+	}
+	f.keepErr, f.fwPresent, f.keptOff = nil, true, 0
+	if i := install("installed"); i.FirewallAbsent || f.keptOff != 0 {
+		t.Fatalf("a firewalld that was there was touched: %+v kept off %d", i, f.keptOff)
+	}
+	f.fwPresentErr = ErrUnavailable
+	installedBefore := f.installed
+	if i := install("failed"); f.installed != installedBefore || !strings.Contains(i.Detail, "installed nothing") {
+		t.Fatalf("dnf ran without knowing: %+v", i)
+	}
+	// The broker stopped while dnf ran: the next start disables it.
+	f.fwPresentErr, f.keptOff = nil, 0
+	if err := s.putSecurity(securityInstallKey, SecurityInstall{State: "running", OperationID: strings.Repeat("b", 32), Actor: "admin", StartedAt: time.Now().UTC(), FirewallAbsent: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.securityAtStart(context.Background(), false); err != nil || f.keptOff != 1 {
+		t.Fatalf("%v kept off %d", err, f.keptOff)
+	}
+	if i, _ := s.securityInstall(); i.State != "interrupted" {
+		t.Fatalf("%+v", i)
 	}
 }
 

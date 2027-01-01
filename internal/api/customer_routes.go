@@ -373,6 +373,11 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/hosting-services":                    adminOnly,
 	"GET /api/v1/hosting-services/{service}/log":      adminOnly,
 	"POST /api/v1/hosting-services/{service}/restart": adminOnly,
+	// The messages that wait to leave the server (mail_queue.go): every
+	// customer's.
+	"GET /api/v1/mail-queue":         adminOnly,
+	"POST /api/v1/mail-queue/retry":  adminOnly,
+	"POST /api/v1/mail-queue/remove": adminOnly,
 	// The firewall and sign-in blocking (security.go): the whole server's.
 	"GET /api/v1/security":                  adminOnly,
 	"POST /api/v1/security/install":         adminOnly,

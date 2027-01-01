@@ -878,6 +878,16 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return &UpdateStartError{Detail: installDetail([]byte(failure.Detail))}
 		case "update_not_newer":
 			return ErrUpdateNotNewer
+		case "service_busy":
+			if !validServiceBusy(failure.Detail) {
+				return ErrUnavailable
+			}
+			return &ServiceBusyError{By: failure.Detail}
+		case "service_failed":
+			if !validServiceStep(failure.Step) {
+				return ErrUnavailable
+			}
+			return &ServiceRestartError{Step: failure.Step, Detail: installDetail([]byte(failure.Detail))}
 		case "certificate_rejected":
 			return ErrCertificateRejected
 		case "not_wordpress":

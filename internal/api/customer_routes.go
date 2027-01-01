@@ -321,6 +321,12 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/updates":  adminOnly,
 	"POST /api/v1/updates": adminOnly,
 
+	// The services websites run on, their logs and a restart
+	// (hosting_services.go): the whole server's.
+	"GET /api/v1/hosting-services":                    adminOnly,
+	"GET /api/v1/hosting-services/{service}/log":      adminOnly,
+	"POST /api/v1/hosting-services/{service}/restart": adminOnly,
+
 	// The host's name and support contact (host_contact.go): every customer
 	// reads it, since it names who runs the server and how to reach them;
 	// nothing in it is about one customer. Only an admin saves it.

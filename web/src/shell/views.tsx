@@ -36,6 +36,7 @@ const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.Api
 const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.Storage })));
 const NetworkResources = lazy(() => import("@/HostResources").then((m) => ({ default: m.NetworkResources })));
 const TerminalsSwitch = lazy(() => import("@/shell/Terminals").then((m) => ({ default: m.TerminalsSwitch })));
+const ServerLogs = lazy(() => import("@/shell/ServerLogs").then((m) => ({ default: m.ServerLogs })));
 const Servers = lazy(() => import("@/Servers").then((m) => ({ default: m.Servers })));
 const DnsZonesPage = lazy(() => import("@/DnsZones").then((m) => ({ default: m.DnsZonesPage })));
 const CertificatesPage = lazy(() => import("@/Certificates").then((m) => ({ default: m.CertificatesPage })));
@@ -138,6 +139,14 @@ export function StorageView() {
 export function NetworkView() {
   const shell = useShell();
   return <><ServerTabs active="network" /><DataState resource={shell.server} retry={shell.refresh}>{shell.server.data && <NetworkResources report={shell.server.data} range={shell.range} setRange={shell.setRange} />}</DataState></>;
+}
+
+// Which log, and whether only its problems, are in the address, so a
+// service's Log button and a shared link open the same one.
+export function ServerLogsView() {
+  const [service, setService] = useSearchParam("service");
+  const [show, setShow] = useSearchParam("show");
+  return <><ServerTabs active="server-logs" /><Suspense fallback={<LoadingState label="Loading the logs" />}><ServerLogs service={service} setService={setService} problems={show === "problems"} setProblems={(only) => setShow(only ? "problems" : "")} /></Suspense></>;
 }
 
 export function BackupStorageView() {

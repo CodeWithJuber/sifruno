@@ -26,8 +26,10 @@ paths: /usr/sbin/groupadd, useradd, usermod, userdel, groupdel (abandoning a
 create, below), nologin; /usr/bin/passwd,
 chage, kill (which runs only as an account's own user, see Processes),
 systemctl (`daemon-reload` and `list-units` of one slice, see Resource
-limits, `kill` of a site run's own scope, and `show` of the updater's unit,
-see Updates), systemd-run, setpriv and env (a site run's transient scope,
+limits, `kill` of a site run's own scope, `show` of the updater's unit, see
+Updates, and `show`, `reset-failed` and `restart` of a service of the fixed
+list, see Services), journalctl (the last lines of such a service, see
+Services), systemd-run, setpriv and env (a site run's transient scope,
 its drop to the account's user and its environment, see WordPress; and the
 updater's unit, see Updates).
 Arguments are fixed typed options and validated account identity. Subprocesses
@@ -994,6 +996,75 @@ docs/migration-design.md, PHP versions.
   8.2 site's web change stopped at its apply (`step="apply" error="differs
   from what the broker recorded"`) and held up every account until LSPHP
   8.2 was installed by hand and the broker restarted, which finished it.
+
+## Services
+
+The panel's admin sees the services the websites run on, starts one again,
+and reads the end of its log (services.go, services_linux.go). Which
+services there are is a fixed list in the code; a request names one by its
+word, never a unit, a path or a program:
+
+| Word | Unit | Started again | Its log |
+| --- | --- | --- | --- |
+| `web` | lsws.service | yes | /usr/local/lsws/logs/error.log |
+| `database` | mariadb.service | yes | /var/log/mariadb/mariadb.log |
+| `email` | stalwart.service | yes | the journal, with what each row is about |
+| `dns` | pdns.service | yes | the journal |
+| `cron` | crond.service | yes | the journal |
+| `ssh` | sshd.service | no: one that does not start locks the admin out | the journal |
+| `panel` | sifruno.service | no: it answers the request | the journal |
+| `helper` | sifruno-broker.service | no: it is this broker | the journal |
+
+There is no operation that stops a service, turns one on or off, or changes
+its settings.
+
+- `GET /v1/services` answers each service this server has (installed, and
+  either on at the start of the server or not simply off): `running`,
+  `starting`, `stopping`, `stopped` or `failed`, since when it runs, and the
+  newest 16 journal rows. It runs `systemctl show --timestamp=unix
+  --property=Id,LoadState,ActiveState,UnitFileState,ActiveEnterTimestamp --`
+  and the eight units.
+- `POST /v1/services/restart` (`service`, `even_if_busy`, `reason`, actor)
+  runs `systemctl reset-failed -- UNIT`, which clears systemd's count of
+  failed starts, then `systemctl restart -- UNIT`, and looks two seconds
+  later whether it still runs. It has three minutes, on its own limit, and
+  one restart runs at a time. Before that:
+  - An update of Sifruno that runs, or another restart, answers 409
+    `service_busy` (`update`, `restart`), which nothing overrides.
+  - Work of this broker that needs the service answers 409 `service_busy`
+    with what it is: a backup or a website being made (`backup`, `website`)
+    for the databases, a change or a copy of old mail (`email`,
+    `mail_copy`) for email, a zone change (`dns`) for DNS. `even_if_busy`
+    restarts all the same, and that work then fails as it does when the
+    service goes away by itself. While the restart runs, its lock keeps new
+    work of that kind waiting; for the web server that is the lock every
+    change of a website's settings is made under.
+  - A web server that runs is tested first (`openlitespeed -t`, judged as
+    for every website's change): with an error in its settings it would stop
+    and not start, so it is left running and the answer is 422
+    `service_failed` with the step `config`.
+
+  A failed restart answers 422 `service_failed` with the step (`restart`:
+  systemd could not start it; `after`: it ended within two seconds) and the
+  end of what systemctl said.
+- `GET /v1/services/WORD/log` answers the last 300 lines, oldest first, each
+  with its time, its level (`error`, `warning` or none) and its text, at
+  most 2000 bytes with no control character; `more` says that there are
+  older ones. `GET /v1/services/WORD/problems` answers the last 300 that are
+  a warning or worse, and with the word `server` those of every program on
+  the server. The journal is read with `journalctl --no-pager --quiet
+  --output=json --lines=301`, `--unit=UNIT`, and for problems
+  `--priority=warning`. A log file is opened without following a link, and
+  only as a plain file with one name in a folder that is root's or the
+  file's owner's: MariaDB's folder belongs to its own user. Its last 512 KiB
+  are read, 4 MiB for problems.
+- The journal of restarts is its own bucket (`hostbroker-services-v1`, the
+  newest 64 rows): `requested` before systemctl runs, then `restarted`, or
+  `failed` with what it said, each with the operation ID, the service, the
+  actor and the reason. Reading a log is not journaled.
+
+A log can name mail addresses, visitors' addresses and websites' errors, so
+the panel gives it to an admin's own session only.
 
 ## Updates
 

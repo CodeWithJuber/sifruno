@@ -322,6 +322,11 @@ type store struct {
 	// always sets it). updateRun lets one start run at a time, outside mu.
 	update    updateSystem
 	updateRun sync.Mutex
+	// services starts the services websites run on again and reads their
+	// logs (services.go; nil: off; the broker always sets it). servicesRun
+	// lets one restart run at a time, outside mu.
+	services    servicesSystem
+	servicesRun sync.Mutex
 	// dns is PowerDNS's API (dns.go; nil: off; the broker always sets it).
 	// dnsMu lets one zone change run at a time, outside mu, so its checks
 	// hold until PowerDNS has made it.

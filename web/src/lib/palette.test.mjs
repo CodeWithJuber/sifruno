@@ -111,7 +111,7 @@ test("what people type for the panel's own pages still opens them first", () => 
     ["backup", "/server/backups"], ["backups", "/server/backups"], ["back", "/server/backups"], ["restore", "/server/backups"],
     ["dns", "/server/dns"], ["name servers", "/server/dns"],
     ["ssl", "/server/certificates"], ["SSL", "/server/certificates"], ["certificate", "/server/certificates"], ["autossl", "/server/certificates"],
-    ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["status", "/server"], ["memory", "/server"], ["cpu", "/server"],
+    ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["status", "/server"], ["memory", "/server"], ["cpu", "/server"], ["restart", "/server"], ["server logs", "/server/logs"],
     ["password", "/account"], ["admins", "/security/admins"], ["add an admin", "/security/admins"], ["api token", "/security/api-tokens"], ["token", "/security/api-tokens"], ["settings", "/settings#your-business"],
     ["new website", "/websites/new"], ["website", "/websites/new"], ["wordpress", "/websites/new"], ["move", "/websites/move"], ["cpanel", "/websites/move"],
     ["suspend", "/customers"], ["customer login", "/customers"], ["files", "/websites/files"], ["webhook", "/settings#alerts"], ["customers may change", "/settings#customers-php"],
@@ -124,6 +124,7 @@ test("what people type for the panel's own pages still opens them first", () => 
   // "log" may become "login" or "logs" as it is typed: the login job first; "logs" opens a website's logs.
   assert.equal(first("log").id, "customer-login");
   assert.equal(first("logs").label, "bakery.example.com › Access log");
+  assert.ok(shown(adminGroups("logs"), "logs").some((c) => place(c) === "/server/logs"), "the server's own are listed too");
   // "wordpress" alone may mean a new website; with "updates" it is a website's own.
   // Only a website that runs has them: oldblog is suspended.
   assert.deepEqual(shown(adminGroups("wordpress updates"), "wordpress updates").filter((c) => c.group === "Tools").map((c) => c.label), ["shop.example.com › WordPress updates"]);

@@ -202,6 +202,9 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	// Updates: the broker starts the installer's updater for one release in
 	// a transient unit and reads its state (update.go); it waits on nothing.
 	s.update = newLinuxUpdater()
+	// The services websites run on (services.go): each restart and each look
+	// at a log is one command of its own, so it waits on nothing either.
+	s.services = newLinuxServices()
 	// DNS zones: PowerDNS's API on loopback, with the installer's key
 	// (dns.go); without --dns there is no key and zones answer off.
 	s.dns = newLinuxDNS()

@@ -3253,7 +3253,8 @@ Each is a POST, the list too, because no route here has a query.
   2,000 messages, those due first, 50 to a request, and counts those. `total`
   is how many wait and `read` how many it looked at. With more than that, a
   list for one sender asks Stalwart for that sender's own. It holds one of the
-  two slots for reads of email.
+  two slots for reads of email, one list at a time, so the other slot is
+  left for the websites' Email pages.
 - Whose a message is: a mailbox is named only when a mailbox signed in and
   sent it, since Stalwart then lets it write as itself alone. For mail from
   outside that a forwarder passed on, Stalwart notes the forwarder's address

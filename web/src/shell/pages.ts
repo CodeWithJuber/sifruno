@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, Signpost, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, LockKeyhole, Mail, Network, Package, Plus, ScrollText, Server, Settings, ShieldCheck, ShieldUser, Signpost, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -18,7 +18,7 @@ import type { SiteTabId } from "../lib/site-page";
 // person's Account is at the foot. testId keeps the ids the browser QA
 // scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "dns";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "backup-storage" | "security" | "admins" | "api-tokens" | "settings" | "updates" | "servers" | "dns" | "certificates";
 
 export interface Page {
   id: PageId;
@@ -102,6 +102,9 @@ export const pages: readonly Page[] = [
   // Every website's DNS zone in one list (DnsZones.tsx). Records are changed
   // on a website's own Domains and SSL page, which each row opens.
   { id: "dns", path: "/server/dns", label: "DNS", title: "DNS", subtitle: "", icon: Signpost, testId: "nav-dns", menu: "main", group: "server", keywords: "dns zones zone records name servers nameservers ns1 dnssec registrar" },
+  // Every website's certificate in one list (Certificates.tsx). The word
+  // people look for is SSL, so the search finds it by that too.
+  { id: "certificates", path: "/server/certificates", label: "Certificates", title: "Certificates", subtitle: "", icon: LockKeyhole, testId: "nav-certificates", menu: "main", group: "server", keywords: "ssl https certificate tls lets encrypt autossl renew expired" },
   // The server's health: its readings, services, storage and network. Its
   // entry sits under the Server heading, so it names the job, not the
   // server again, and the page's heading is Server health, so the menu

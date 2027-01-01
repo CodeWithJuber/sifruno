@@ -30,6 +30,13 @@
   its DNS is hosted here, how many records it has and whether it is signed. Search
   it, or show only the domains that need attention: a zone that names other name
   servers, or one that could not be read. Each row opens that website's records.
+- **A Certificates page for the whole server**, under Server in the menu. It lists
+  every website with its HTTPS certificate: whether it is valid, which of its
+  domains it covers, when it ends, and whether visitors are always sent to https.
+  What needs attention comes first and says why: no certificate yet, one that was
+  not renewed or has ended, or a domain whose DNS the panel could not confirm.
+  Search it by domain, or show only those. Each row opens the page where it is put
+  right.
 - **An admin's own note of a website**, such as "pays by bank transfer" or "ask
   before an update". Write it from the website's row, its panel or its Settings.
   The list shows it under the name, its search finds it, and the CSV file has it.

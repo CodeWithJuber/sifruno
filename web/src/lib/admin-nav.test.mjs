@@ -53,7 +53,7 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   assert.deepEqual(shape(adminMenu("")), [
     ["", [["Home"]]],
     ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Customers", "› Plans"]]],
-    ["Server", [["Backups"], ["DNS"], ["Health"]]],
+    ["Server", [["Backups"], ["DNS"], ["Certificates"], ["Health"]]],
     ["This panel", [["Security", "› Admins", "› API tokens"], ["Settings"], ["Updates"], ["Activity"]]],
   ]);
   // Admins and API tokens are reached from Security in the menu, light

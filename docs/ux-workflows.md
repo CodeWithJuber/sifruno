@@ -78,6 +78,7 @@ Websites and customers
 Server
   Backups
   DNS
+  Certificates
   Health
   Servers     your other Sifruno servers; in the menu once there is one, before that from Settings
 This panel
@@ -103,6 +104,7 @@ Account       at the foot
 | Look around as the website's own user | The website's **Terminal** page, once **Terminals on websites** is on in Settings |
 | Find out why a website fails | The website's Logs, and **AI help** there once it is on in Settings: the Admin reads what is sent before it goes |
 | See or find a domain's DNS records | Server > DNS: every website's zone, with a search; the row opens its records |
+| See which websites have no certificate, or one that ends soon | Server > Certificates: they come first, with the reason; the row opens the page where it is put right |
 | Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
 | Leave a tool out for some customers, such as Email or Cron jobs | Customers, Plans: the plan's form, **What its customers can use** |

@@ -259,6 +259,20 @@ try {
   await dnsRow(domain).getByTestId("dns-page-open").click();
   await by("dns-hosted").waitFor();
   check("its button opens the DNS records on the website's own page", new URL(page.url()).pathname === `/websites/sites/${id}/domains` && page.url().endsWith("#dns"), page.url());
+
+  console.log("## The server's Certificates page: every website with its certificate");
+  const certificateRow = (name) => page.locator(`[data-testid="certificate-row"][data-domain="${name}"]`);
+  await open("/server/certificates", "certificates-table");
+  const sites = (await call("GET", "/api/v1/websites/sites")).json.sites.filter((site) => site.state !== "partly_deleted");
+  const certified = await by("certificate-row").evaluateAll((rows) => rows.map((row) => `${row.dataset.domain} ${row.dataset.state === "none" ? "none" : "has one"}`).sort().join());
+  check("every website is listed, with a certificate where the server has one", certified === sites.map((site) => `${site.domain} ${site.https.on ? "has one" : "none"}`).sort().join(), certified);
+  const setUp = sites.every((site) => site.certificates_set_up !== false);
+  check("it says once whether the server gets certificates at all", (await by("certificates-off").count()) === (setUp ? 0 : 1), `${await by("certificates-off").count()} with set up ${setUp}`);
+  await shoot("certificates-page");
+  await by("certificates-search").fill(domain);
+  await certificateRow(domain).getByTestId("certificate-open").click();
+  await by("always-https-section").waitFor();
+  check("a row opens the domains and certificate on the website's own page", new URL(page.url()).pathname === `/websites/sites/${id}/domains`, page.url());
   const mailHost = guest("mail-host");
   if (mailHost) {
     console.log(`## Its email, on the real mail server ${mailHost}`);

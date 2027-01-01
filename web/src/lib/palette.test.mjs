@@ -50,11 +50,11 @@ const tab = (site, segment, hash) => `/websites/sites/${site.account_id}${segmen
 
 test("the admin's search finds a website's tools by the words people use, and Enter opens the website's tab", () => {
   for (const [query, label, to] of [
-    ["ssl", "bakery.example.com › HTTPS certificate", tab(bakery, "domains", "certificate")],
-    ["SSL", "bakery.example.com › HTTPS certificate", tab(bakery, "domains", "certificate")],
+    ["bakery ssl", "bakery.example.com › HTTPS certificate", tab(bakery, "domains", "certificate")],
+    ["bakery SSL", "bakery.example.com › HTTPS certificate", tab(bakery, "domains", "certificate")],
     ["dns records", "bakery.example.com › DNS records", tab(bakery, "domains", "dns")],
     ["bakery dns", "bakery.example.com › DNS records", tab(bakery, "domains", "dns")],
-    ["certificate", "bakery.example.com › HTTPS certificate", tab(bakery, "domains", "certificate")],
+    ["bakery certificate", "bakery.example.com › HTTPS certificate", tab(bakery, "domains", "certificate")],
     ["redirect", "bakery.example.com › Redirects", tab(bakery, "domains", "redirects")],
     ["bakery disk", "bakery.example.com › Disk and traffic", tab(bakery, "", "disk-traffic")],
     ["bakery bandwidth", "bakery.example.com › Disk and traffic", tab(bakery, "", "disk-traffic")],
@@ -102,7 +102,7 @@ test("a tool beats a page found only by its search words, and the server's servi
     assert.ok(list.some((c) => c.group === "Services"), `${query}: the service is still listed`);
   }
   // The groups' order when a tool leads, and when it does not.
-  assert.deepEqual(adminGroups("certificate").map((g) => g.value), ["Tools", "Actions", "Pages", "Services"]);
+  assert.deepEqual(adminGroups("redirect").map((g) => g.value), ["Tools", "Actions", "Pages", "Services"]);
   assert.deepEqual(adminGroups("disk").map((g) => g.value), ["Actions", "Pages", "Tools", "Services"]);
 });
 
@@ -110,6 +110,7 @@ test("what people type for the panel's own pages still opens them first", () => 
   for (const [query, to] of [
     ["backup", "/server/backups"], ["backups", "/server/backups"], ["back", "/server/backups"], ["restore", "/server/backups"],
     ["dns", "/server/dns"], ["name servers", "/server/dns"],
+    ["ssl", "/server/certificates"], ["SSL", "/server/certificates"], ["certificate", "/server/certificates"], ["autossl", "/server/certificates"],
     ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["status", "/server"], ["memory", "/server"], ["cpu", "/server"],
     ["password", "/account"], ["admins", "/security/admins"], ["add an admin", "/security/admins"], ["api token", "/security/api-tokens"], ["token", "/security/api-tokens"], ["settings", "/settings#your-business"],
     ["new website", "/websites/new"], ["website", "/websites/new"], ["wordpress", "/websites/new"], ["move", "/websites/move"], ["cpanel", "/websites/move"],
@@ -118,6 +119,8 @@ test("what people type for the panel's own pages still opens them first", () => 
   ]) {
     assert.equal(place(first(query)), to, query);
   }
+  // The websites' own certificates are still listed under the page with all of them.
+  for (const query of ["ssl", "certificate"]) assert.ok(shown(adminGroups(query), query).some((c) => c.label === "bakery.example.com › HTTPS certificate"), query);
   // "log" may become "login" or "logs" as it is typed: the login job first; "logs" opens a website's logs.
   assert.equal(first("log").id, "customer-login");
   assert.equal(first("logs").label, "bakery.example.com › Access log");

@@ -177,7 +177,7 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
   panel-screens The panel's newer screens in a browser against the real
                 broker, at desktop and phone width: disk and connection
                 limits, a DNS zone answered by PowerDNS (run dns first) and
-                the server's DNS page that lists it,
+                the server's DNS page that lists it, its Certificates page,
                 email on Stalwart (after email has set it up): turned on, a
                 mailbox made and its records written into that zone, a
                 message read with its password, a forwarder and a catch-all

@@ -4410,15 +4410,34 @@ step_firewall() {
   echo "firewalld zone $zone admits: services ${services:-none}; ports ${ports:-none}"
 }
 
+# firewall_zones_in_use CLIENT prints each firewalld zone that traffic can
+# reach, one a line, from CLIENT --list-all-zones (firewall-cmd while
+# firewalld runs, firewall-offline-cmd's saved settings before it starts):
+# the default zone, which takes every interface bound to no other, each
+# zone firewalld calls active, and each one an interface or a source is
+# bound to. It fails when the client fails or names no default zone.
+firewall_zones_in_use() {
+  local listing zones
+  listing="$("$1" --list-all-zones)" || return 1
+  grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.+-]* \((.*, )?default(, .*)?\)$' <<< "$listing" || return 1
+  zones="$(awk '
+    /^[A-Za-z0-9]/ { zone = $1; if ($0 ~ /\((.*, )?(default|active)(, .*)?\)$/) print zone; next }
+    /^  (interfaces|sources):/ && NF > 1 && zone != "" { print zone }' <<< "$listing" | sort -u)"
+  ! grep -Eqv '^[A-Za-z0-9][A-Za-z0-9_.+-]*$' <<< "$zones" || return 1
+  printf '%s\n' "$zones"
+}
+
 # With --protect-signins, before the broker starts: installs firewalld and
 # fail2ban, and when firewalld does not run, opens the ports the server
-# needs (firewall_wanted) and the ports SSH listens on in its default zone
-# with the offline client, then starts it, and checks it lets SSH in; when
-# it does not, firewalld is stopped again and the install stops. When
-# firewalld runs already, the SSH ports are added to its saved and running
-# rules. fail2ban is started by the broker when it turns blocking on.
+# needs (firewall_wanted) and the ports SSH listens on in every zone in use
+# (firewall_zones_in_use) with the offline client, then starts it, and
+# checks that every zone in use then lets SSH in; when one does not,
+# firewalld is stopped again and the install stops. When firewalld runs
+# already, the SSH ports and the panel's are added to the saved and running
+# rules of every zone in use. fail2ban is started by the broker when it
+# turns blocking on.
 step_protect_signins() {
-  local package ports port zone kind name missing=() added=()
+  local package ports port zone zones saved kind name missing=() added=()
   for package in "${PROTECT_PACKAGES[@]}"; do
     rpm -q "$package" >/dev/null 2>&1 || missing+=("$package")
   done
@@ -4430,45 +4449,58 @@ step_protect_signins() {
     "It opens them in firewalld before it starts it, so that you keep your way in; $SSHD_BIN -T named none." \
     "Run $SSHD_BIN -t and put right what it reports, then run this again; or run it without --protect-signins."
   if systemctl is-active --quiet firewalld; then
-    zone="$("$FIREWALL_CMD" --get-default-zone)" || die "firewalld did not name its default zone." \
-      "The installer opens SSH's ports in that zone." \
-      "Check firewall-cmd --state and firewall-cmd --get-default-zone, then run this again."
-    while read -r port; do
-      if ! "$FIREWALL_CMD" --permanent --zone="$zone" --query-port="$port/tcp" >/dev/null; then
-        { "$FIREWALL_CMD" --permanent --zone="$zone" --add-port="$port/tcp" >/dev/null &&
-          "$FIREWALL_CMD" --zone="$zone" --add-port="$port/tcp" >/dev/null; } ||
-          die "firewalld did not open SSH's port $port/tcp in zone $zone." \
-            "The installer adds it with firewall-cmd --permanent --zone=$zone --add-port=$port/tcp, which failed (its message is above)." \
-            "Put right what firewall-cmd reports, then run this again."
-        added+=("$port/tcp")
-      fi
-    done <<< "$ports"
-    [ "${#added[@]}" -eq 0 ] || changed "firewalld: SSH's $(printf '%s\n' "${added[@]}" | join_words) opened in zone $zone"
-    echo "firewalld runs and lets SSH in on TCP $(printf '%s\n' "$ports" | join_words)"
+    zones="$(firewall_zones_in_use "$FIREWALL_CMD")" || die "firewalld did not list its zones." \
+      "The installer opens SSH's ports in every zone a network connection or a source is in; firewall-cmd --list-all-zones failed or named no default zone." \
+      "Check firewall-cmd --state and firewall-cmd --list-all-zones, then run this again."
+    while read -r zone; do
+      while read -r port; do
+        if ! "$FIREWALL_CMD" --permanent --zone="$zone" --query-port="$port/tcp" >/dev/null; then
+          { "$FIREWALL_CMD" --permanent --zone="$zone" --add-port="$port/tcp" >/dev/null &&
+            "$FIREWALL_CMD" --zone="$zone" --add-port="$port/tcp" >/dev/null; } ||
+            die "firewalld did not open port $port/tcp in zone $zone." \
+              "The installer adds it with firewall-cmd --permanent --zone=$zone --add-port=$port/tcp, which failed (its message is above)." \
+              "Put right what firewall-cmd reports, then run this again."
+          added+=("$port/tcp in zone $zone")
+        fi
+      done < <(printf '%s\n' "$ports"; [ -z "$PANEL_HOST" ] || printf '%s\n' "${PANEL_HTTPS_LISTEN##*:}")
+    done <<< "$zones"
+    [ "${#added[@]}" -eq 0 ] || changed "firewalld: $(printf '%s\n' "${added[@]}" | join_words) opened"
+    echo "firewalld runs and lets SSH in on TCP $(printf '%s\n' "$ports" | join_words) in zone $(printf '%s\n' "$zones" | join_words)"
     return 0
   fi
-  if ! zone="$("$FIREWALL_OFFLINE_CMD" --get-default-zone)" || ! [[ "$zone" =~ ^[A-Za-z0-9_-]+$ ]]; then
-    die "firewalld's offline client did not name the default zone." \
-      "The installer opens the ports in that zone before it starts firewalld." \
-      "Check $FIREWALL_OFFLINE_CMD --get-default-zone, then run this again; or run it without --protect-signins."
-  fi
-  while read -r kind name; do
-    "$FIREWALL_OFFLINE_CMD" --zone="$zone" "--add-$kind=$name" >/dev/null ||
-      die "firewalld's offline client did not open $name in zone $zone." \
-        "The installer opens each port the server needs before it starts firewalld; this one failed (its message is above). firewalld was not started." \
-        "Put right what firewall-offline-cmd reports, then run this again; or run it without --protect-signins."
-  done < <(firewall_wanted; while read -r port; do printf 'port %s/tcp\n' "$port"; done <<< "$ports")
+  zones="$(firewall_zones_in_use "$FIREWALL_OFFLINE_CMD")" || die "firewalld's offline client did not list its zones." \
+    "The installer opens the ports in every zone a network connection or a source is in before it starts firewalld; $FIREWALL_OFFLINE_CMD --list-all-zones failed or named no default zone." \
+    "Check $FIREWALL_OFFLINE_CMD --list-all-zones, then run this again; or run it without --protect-signins."
+  while read -r zone; do
+    while read -r kind name; do
+      "$FIREWALL_OFFLINE_CMD" --zone="$zone" "--add-$kind=$name" >/dev/null ||
+        die "firewalld's offline client did not open $name in zone $zone." \
+          "The installer opens each port the server needs before it starts firewalld; this one failed (its message is above). firewalld was not started." \
+          "Put right what firewall-offline-cmd reports, then run this again; or run it without --protect-signins."
+    done < <(firewall_wanted; while read -r port; do printf 'port %s/tcp\n' "$port"; done <<< "$ports")
+  done <<< "$zones"
+  saved="$zones"
   systemctl enable --now firewalld.service
-  while read -r port; do
-    if ! "$FIREWALL_CMD" --zone="$zone" --query-port="$port/tcp" >/dev/null && ! { [ "$port" = 22 ] && "$FIREWALL_CMD" --zone="$zone" --query-service=ssh >/dev/null; }; then
-      systemctl disable --now firewalld.service || true
-      die "firewalld started without letting SSH in on port $port, so the installer stopped it again." \
-        "The port was opened in zone $zone before the start, yet the running rules leave it out, and keeping firewalld on could lock you out." \
-        "Check firewall-cmd --zone=$zone --list-all and firewall-cmd --get-active-zones, then run this again; or run it without --protect-signins."
-    fi
-  done <<< "$ports"
+  # Every zone in use as firewalld runs it: NetworkManager may put an
+  # interface in a zone the saved settings do not name.
+  if ! zones="$(firewall_zones_in_use "$FIREWALL_CMD")"; then
+    systemctl disable --now firewalld.service || true
+    die "firewalld started, but did not list its zones, so the installer stopped it again." \
+      "The installer checks that every zone in use lets SSH in, and firewall-cmd --list-all-zones failed; keeping firewalld on could lock you out." \
+      "Check firewall-cmd --list-all-zones, then run this again; or run it without --protect-signins."
+  fi
+  while read -r zone; do
+    while read -r port; do
+      if ! "$FIREWALL_CMD" --zone="$zone" --query-port="$port/tcp" >/dev/null && ! { [ "$port" = 22 ] && "$FIREWALL_CMD" --zone="$zone" --query-service=ssh >/dev/null; }; then
+        systemctl disable --now firewalld.service || true
+        die "firewalld started without letting SSH in on port $port in zone $zone, so the installer stopped it again." \
+          "The installer opened the port in every zone in use before the start, yet the running rules of zone $zone leave it out (NetworkManager may have put a network connection there), and keeping firewalld on could lock you out." \
+          "Check firewall-cmd --zone=$zone --list-all and firewall-cmd --get-active-zones; open port $port/tcp in zone $zone or move the connection to the default zone, then run this again; or run it without --protect-signins."
+      fi
+    done <<< "$ports"
+  done <<< "$zones"
   FIREWALL_CHANGE=opened
-  changed "firewalld: $(firewall_words) and SSH's TCP $(printf '%s\n' "$ports" | join_words) opened in zone $zone, then firewalld enabled and started"
+  changed "firewalld: $(firewall_words) and SSH's TCP $(printf '%s\n' "$ports" | join_words) opened in zone $(printf '%s\n' "$saved" | join_words), then firewalld enabled and started"
 }
 
 # ------------------------------------------------------------------ summary

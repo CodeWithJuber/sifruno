@@ -29,8 +29,8 @@ log_call() { echo "CALL $*" >&2; }
 rpm() { return 1; }
 dnf() { log_call dnf "$@"; }
 /usr/sbin/sshd() { [ -n "$SSHD_PORTS\${SSHD_LISTEN:-}" ] || return 1; for p in $SSHD_PORTS; do echo "port $p"; done; for l in \${SSHD_LISTEN:-}; do echo "listenaddress $l"; done; echo "permitrootlogin no"; }
-/usr/bin/firewall-offline-cmd() { case "$1" in --get-default-zone) echo public ;; *) log_call offline "$@" ;; esac; }
-/usr/bin/firewall-cmd() { local last="\${*: -1}"; case "$*" in --get-default-zone) echo public ;; *--query-*) case " $OPEN " in *" \${last##*=} "*) return 0 ;; *) return 1 ;; esac ;; *) log_call firewall-cmd "$@" ;; esac; }
+/usr/bin/firewall-offline-cmd() { case "$1" in --list-all-zones) printf '%b\n' "\${ZONES_SAVED:-public (default)\\n  interfaces: eth0\\n  services: ssh}" ;; *) log_call offline "$@" ;; esac; }
+/usr/bin/firewall-cmd() { local last="\${*: -1}" zone; zone="\${*#*--zone=}"; zone="\${zone%% *}"; case "$*" in --list-all-zones) printf '%b\n' "\${ZONES_RUNNING:-public (default, active)\\n  interfaces: eth0\\n  services: ssh}" ;; *--query-*) case " \${SHUT:-} " in *" $zone "*) return 1 ;; esac; case " $OPEN " in *" \${last##*=} "*) return 0 ;; *) return 1 ;; esac ;; *) log_call firewall-cmd "$@" ;; esac; }
 systemctl() { case "$*" in "is-active --quiet firewalld") [ "$RUNNING" = yes ] ;; *) log_call systemctl "$@" ;; esac; }
 `;
 
@@ -79,11 +79,36 @@ test("with firewalld off, every port and SSH's are opened before firewalld start
   assert.match(out.stdout, /firewalld: http, https and 8443\/tcp and SSH's TCP 2222 opened in zone public, then firewalld enabled and started/);
 });
 
+// Two zones: eth0 in the default zone, a source in internal, and trusted
+// with nothing bound; the offline client names no zone active.
+const twoZones = "public (default)\\n  interfaces: eth0\\n  sources: \\n  services: ssh\\ninternal\\n  interfaces: \\n  sources: 10.0.0.0/8\\n  services: ssh\\ntrusted\\n  interfaces: \\n  sources: \\n  services: ";
+
+test("with firewalld off, every zone in use is opened and checked", () => {
+  const out = sh(`${stubs}\nZONES_SAVED="${twoZones}" ZONES_RUNNING="${twoZones.replace("public (default)", "public (default, active)").replace("internal", "internal (active)")}" SSHD_PORTS=2222 RUNNING=no OPEN="2222/tcp"; step_protect_signins; printf '%s\\n' "\${CHANGES[@]}"`);
+  assert.equal(out.status, 0, out.stderr);
+  const calls = out.stderr.split("\n").filter((line) => line.startsWith("CALL offline"));
+  assert.deepEqual(calls, [
+    "CALL offline --zone=internal --add-service=http", "CALL offline --zone=internal --add-service=https", "CALL offline --zone=internal --add-port=2222/tcp",
+    "CALL offline --zone=public --add-service=http", "CALL offline --zone=public --add-service=https", "CALL offline --zone=public --add-port=2222/tcp",
+  ]);
+  assert.match(out.stdout, /opened in zone internal and public, then firewalld enabled and started/);
+  // NetworkManager put eth1 in zone work, which shuts SSH out: stopped again.
+  const work = sh(`${stubs}\nZONES_SAVED="${twoZones}" ZONES_RUNNING="${twoZones}\\nwork (active)\\n  interfaces: eth1\\n  services: " SHUT=work SSHD_PORTS=2222 RUNNING=no OPEN="2222/tcp"; step_protect_signins`);
+  assert.equal(work.status, 1);
+  assert.match(work.stderr, /CALL systemctl disable --now firewalld.service/);
+  assert.match(work.stderr, /firewalld started without letting SSH in on port 2222 in zone work, so the installer stopped it again\./);
+  // No default zone in the listing: nothing is opened or started.
+  const none = sh(`${stubs}\nZONES_SAVED="internal\\n  services: ssh" SSHD_PORTS=2222 RUNNING=no OPEN="2222/tcp"; step_protect_signins`);
+  assert.equal(none.status, 1);
+  assert.doesNotMatch(none.stderr, /CALL (offline|systemctl)/);
+  assert.match(none.stderr, /did not list its zones/);
+});
+
 test("a firewalld that starts without letting SSH in is stopped again", () => {
   const out = sh(`${stubs}\nSSHD_PORTS=2222 RUNNING=no OPEN=""; step_protect_signins`);
   assert.equal(out.status, 1);
   assert.match(out.stderr, /CALL systemctl disable --now firewalld.service/);
-  assert.match(out.stderr, /firewalld started without letting SSH in on port 2222, so the installer stopped it again\./);
+  assert.match(out.stderr, /firewalld started without letting SSH in on port 2222 in zone public, so the installer stopped it again\./);
 });
 
 test("with firewalld on, only SSH's missing ports are added, saved and running", () => {
@@ -94,5 +119,11 @@ test("with firewalld on, only SSH's missing ports are added, saved and running",
     "CALL dnf -y -q install firewalld fail2ban-server fail2ban-firewalld",
     "CALL firewall-cmd --permanent --zone=public --add-port=2222/tcp",
     "CALL firewall-cmd --zone=public --add-port=2222/tcp",
+  ]);
+  // In every zone in use, with the panel's port.
+  const two = sh(`${stubs}\nZONES_RUNNING="${twoZones.replace("public (default)", "public (default, active)")}" SSHD_PORTS=22 RUNNING=yes OPEN="22/tcp" PANEL_HOST=panel.example.com; step_protect_signins`);
+  assert.equal(two.status, 0, two.stderr);
+  assert.deepEqual(two.stderr.split("\n").filter((line) => line.startsWith("CALL firewall-cmd --permanent")), [
+    "CALL firewall-cmd --permanent --zone=internal --add-port=8443/tcp", "CALL firewall-cmd --permanent --zone=public --add-port=8443/tcp",
   ]);
 });

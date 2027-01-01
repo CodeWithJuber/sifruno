@@ -55,3 +55,23 @@ is about the module or a Sifruno line.
 Not run: AlmaLinux 9 with SELinux enforcing, lsphp and a real WordPress (the
 dev VM proof `security-waf` does), rotation of the audit log, a body larger
 than its limits (1 MiB without files, 12.5 MiB with; read up to them and passed on), HTTP/2 and HTTP/3, and paranoia levels above 1.
+
+## The panel's screens, rendered locally (`ui/`)
+
+`ui/look.mjs` ran the real panel binary and the built pages in this container,
+signed in through the sign-in form, and answered the firewall's and one
+website's API routes with stand-ins (`page.route`); no Panel helper, web
+server or rule set was behind them. Seen, in headless Chrome, on 2027-01-01:
+
+- Security: the firewall off, turned on (the switch), then Block chosen; each
+  change says what it did. Three matched requests, the website named on each,
+  one without a website (an address as host name).
+- A WordPress website's Protection page: 949110 (a score rule) refused at the
+  field; `941100 942110` switched off together; one switched on again; the
+  WordPress exclusions turned off.
+- At 1440 and 390 px, light and dark, left to right and right to left, the
+  page never scrolled sideways. Five of the 16 screenshots are kept here.
+- No page error.
+
+This shows the screens, not the firewall: the dev VM proof `security-waf`
+does that with the Panel helper, OpenLiteSpeed and a real WordPress.

@@ -20,6 +20,12 @@ import { websiteTools } from "@/shell/tools";
 import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 import { WebsiteSwitcher } from "@/websites/WebsiteSwitcher";
 import { cn } from "cn";
+import { useLanguage } from "@/hooks/use-language";
+import { t, tn, tx } from "@/lib/i18n";
+import { synonymsOf } from "@/shell/synonyms";
+
+// A sentence kept as data; it is translated where it is drawn.
+const msg = <Text extends string>(text: Text): Text => text;
 
 // The panel's sidebar: the logo, one search field, the menu, and at the
 // foot who is signed in (the name and its role, "Server admin" or
@@ -31,11 +37,15 @@ import { cn } from "cn";
 // Typing in the field filters the menu (as WHM's sidebar filter does) and
 // lists the website's tools; Enter opens the full search with the words.
 
+// A menu page is also found by its translated name and by its Roman Urdu and
+// Hindi words.
+const searched = (p: Page): Page => ({ ...p, keywords: `${p.keywords ?? ""} ${t(p.label)} ${synonymsOf(`page-${p.id}`)}` });
+
 // What each role's full search finds, for the field's last row.
 const everywhere: Record<MenuRole, string> = {
-  admin: "websites and their tools, pages and actions",
-  customer: "tools, websites and pages",
-  reseller: "tools, websites and pages",
+  admin: msg("websites and their tools, pages and actions"),
+  customer: msg("tools, websites and pages"),
+  reseller: msg("tools, websites and pages"),
 };
 
 // More, folded or open; this browser remembers it. It opens by itself on
@@ -97,6 +107,7 @@ export interface PanelSidebarProps {
 
 export function PanelSidebar({ direction, page, website, reading, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, otherServers }: PanelSidebarProps) {
   const { setOpenMobile } = useSidebar();
+  useLanguage();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   // A new page closes the phone menu and empties the filter, so the whole
   // menu is back.
@@ -107,11 +118,11 @@ export function PanelSidebar({ direction, page, website, reading, role, makes, t
   const menu = sidebarMenu(role);
   const older = ownMenu ? menu.more : [];
   const typed = query.trim();
-  const view = menuView(ownMenu ? sidebarSections(role, otherServers) : [], older, (p) => sidebarActions(p, role, makes), typed);
-  const tabs = website ? website.tabs.filter((t) => !typed || paletteMatch(t.label, typed)) : [];
+  const view = menuView(ownMenu ? sidebarSections(role, otherServers).map((section) => ({ ...section, pages: section.pages.map(searched) })) : [], older.map(searched), (p) => sidebarActions(p, role, makes).map(searched), typed);
+  const tabs = website ? website.tabs.filter((tab) => !typed || paletteMatch(`${tab.label} ${t(tab.label)} ${synonymsOf(`page-site-${tab.id}`)}`, typed)) : [];
   // A tool that is one of the menu's own entries is listed once.
-  const listed = new Set(tabs.map((t) => tabRoute(t.id).replace("$accountId", website?.accountId ?? "")));
-  const toolsShown = typed ? rankTools(tools.filter((t) => paletteMatch(t.search, typed) && !(t.to && !t.toHash && listed.has(t.to))), typed) : [];
+  const listed = new Set(tabs.map((tab) => tabRoute(tab.id).replace("$accountId", website?.accountId ?? "")));
+  const toolsShown = typed ? rankTools(tools.filter((tool) => paletteMatch(`${tool.search} ${synonymsOf(tool.id)}`, typed) && !(tool.to && !tool.toHash && listed.has(tool.to))), typed) : [];
   const found = view.count + tabs.length + toolsShown.length;
   const lit = litEntry(page);
   const moreId = useId();
@@ -128,7 +139,7 @@ export function PanelSidebar({ direction, page, website, reading, role, makes, t
     const Icon = p.icon;
     return <SidebarMenuItem key={p.id}>
       <SidebarMenuButton isActive={lit === p.id} render={<Link to={p.path} activeOptions={{ exact: true }} />} onClick={closeMobile} data-testid={p.testId} className={entryClass}>
-        <Icon aria-hidden="true" /><span>{p.label}</span>
+        <Icon aria-hidden="true" /><span>{t(p.label)}</span>
       </SidebarMenuButton>
       {actions.length > 0 && <SidebarMenuSub className="me-0 ms-4 gap-1 py-1">
         {actions.map((a) => {
@@ -136,7 +147,7 @@ export function PanelSidebar({ direction, page, website, reading, role, makes, t
           return <SidebarMenuSubItem key={a.id}>
             <SidebarMenuSubButton isActive={lit === a.id} render={<Link to={a.path} activeOptions={{ exact: true }} />} onClick={closeMobile} data-testid={a.testId}
               className="h-8 text-sidebar-foreground/90 [&>svg]:text-sidebar-muted-foreground data-active:[&>svg]:text-sidebar-primary">
-              <ActionIcon aria-hidden="true" /><span>{a.label}</span>
+              <ActionIcon aria-hidden="true" /><span>{t(a.label)}</span>
             </SidebarMenuSubButton>
           </SidebarMenuSubItem>;
         })}
@@ -156,89 +167,89 @@ export function PanelSidebar({ direction, page, website, reading, role, makes, t
   };
   return <Sidebar side={direction === "rtl" ? "right" : "left"} dir={direction}>
     <SidebarHeader className="gap-4 px-4 pt-5 pb-2">
-      <Link to="/" activeOptions={{ exact: true }} onClick={closeMobile} aria-label="Sifruno home" className="w-fit"><img src={`/brand/logos/sifruno-logo-${theme === "dark" || (role === "admin" && !website) ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="120" height="34" className="block h-auto w-30" /></Link>
+      <Link to="/" activeOptions={{ exact: true }} onClick={closeMobile} aria-label={t("Sifruno home")} className="w-fit"><img src={`/brand/logos/sifruno-logo-${theme === "dark" || (role === "admin" && !website) ? "on-dark" : "primary"}.svg`} alt="Sifruno" width="120" height="34" className="block h-auto w-30" /></Link>
       {website && <div className="-mx-2 flex flex-col gap-2" data-testid="menu-panel" data-account-id={website.accountId}>
         {website.back && <Link to={website.back.to} onClick={closeMobile} data-testid="menu-back"
           className="flex min-h-8 w-fit items-center gap-2 rounded-lg px-2 text-sm text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground pointer-coarse:min-h-11">
-          <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" />{website.back.label}
+          <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" />{t(website.back.label)}
         </Link>}
         {!website.gone && <div className="flex min-w-0 items-center gap-1">
           <WebsiteSwitcher accountId={website.accountId} domain={website.domain} tab={website.current ?? "overview"} siteActions={website.siteActions} />
-          {website.url && <a href={website.url} target="_blank" rel="noopener noreferrer" title="Visit website" data-testid="menu-visit-website"
+          {website.url && <a href={website.url} target="_blank" rel="noopener noreferrer" title={t("Visit website")} data-testid="menu-visit-website"
             className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground pointer-coarse:size-11">
-            <ExternalLink className="size-4 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only">Visit <span translate="no">{website.domain}</span> (opens in a new tab)</span>
+            <ExternalLink className="size-4 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only">{tx("Visit {domain} (opens in a new tab)", { domain: <span key="domain" translate="no">{website.domain}</span> })}</span>
           </a>}
         </div>}
       </div>}
       {/* The field spans the menu's width below it, so its words fit. */}
       <div role="search" className="relative -mx-2">
-        <label htmlFor={searchId} className="sr-only">Search tools and websites</label>
+        <label htmlFor={searchId} className="sr-only">{t("Search tools and websites")}</label>
         <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-sidebar-muted-foreground" aria-hidden="true" />
         <SidebarInput ref={searchRef} id={searchId} type="search" value={query} onChange={(event) => onQueryChange(event.target.value)} onKeyDown={onKeyDown}
-          placeholder="Search" autoComplete="off" spellCheck={false} enterKeyHint="search" aria-describedby={searchHelpId}
+          placeholder={t("Search")} autoComplete="off" spellCheck={false} enterKeyHint="search" aria-describedby={searchHelpId}
           className="h-9 border-sidebar-border bg-sidebar-accent ps-9 pe-9 text-sidebar-foreground placeholder:text-sidebar-muted-foreground pointer-coarse:pe-11 [&::-webkit-search-cancel-button]:appearance-none" data-testid="menu-search" />
-        {query ? <button type="button" onClick={() => { onQueryChange(""); searchRef.current?.focus(); }} aria-label="Clear search" data-testid="menu-search-clear"
+        {query ? <button type="button" onClick={() => { onQueryChange(""); searchRef.current?.focus(); }} aria-label={t("Clear search")} data-testid="menu-search-clear"
           className="absolute end-1 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-lg text-sidebar-muted-foreground transition-colors hover:text-sidebar-foreground pointer-coarse:size-9">
           <X className="size-4" aria-hidden="true" />
         </button>
           // The key that comes here, where there is a keyboard.
           : <Kbd className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 border-sidebar-border bg-transparent text-sidebar-muted-foreground max-md:hidden" aria-hidden="true" data-testid="menu-search-keys">/</Kbd>}
-        <span id={searchHelpId} className="sr-only">Filters the menu as you type. Enter searches {everywhere[role]}. Press / to come back to this field.</span>
+        <span id={searchHelpId} className="sr-only">{t("Filters the menu as you type. Enter searches {what}. Press / to come back to this field.", { what: t(everywhere[role]) })}</span>
       </div>
     </SidebarHeader>
     <SidebarContent className="overscroll-contain">
-      <nav aria-label={website ? "Website sections" : "Panel sections"}>
-        {reading && <div className="flex flex-col gap-3 px-4 py-3" aria-busy="true"><span className="sr-only">Loading the menu…</span>{[0, 1, 2].map((n) => <Skeleton key={n} className="h-5 w-full" />)}</div>}
+      <nav aria-label={website ? t("Website sections") : t("Panel sections")}>
+        {reading && <div className="flex flex-col gap-3 px-4 py-3" aria-busy="true"><span className="sr-only">{t("Loading the menu…")}</span>{[0, 1, 2].map((n) => <Skeleton key={n} className="h-5 w-full" />)}</div>}
         {website && tabs.length > 0 && <MenuGroup label="">
-          {tabs.map((t) => {
-            const Icon = websitePageOf(t.id).icon;
-            const open = t.id === website.current;
-            return <SidebarMenuItem key={t.id}>
-              <SidebarMenuButton isActive={open} render={<Link to={tabRoute(t.id)} params={{ accountId: website.accountId }} activeOptions={{ exact: true, includeSearch: false }} aria-current={open ? "page" : undefined} />} onClick={closeMobile} data-testid={`site-tab-${t.id}`} className={entryClass}>
-                <Icon aria-hidden="true" /><span>{t.label}</span>
+          {tabs.map((tab) => {
+            const Icon = websitePageOf(tab.id).icon;
+            const open = tab.id === website.current;
+            return <SidebarMenuItem key={tab.id}>
+              <SidebarMenuButton isActive={open} render={<Link to={tabRoute(tab.id)} params={{ accountId: website.accountId }} activeOptions={{ exact: true, includeSearch: false }} aria-current={open ? "page" : undefined} />} onClick={closeMobile} data-testid={`site-tab-${tab.id}`} className={entryClass}>
+                <Icon aria-hidden="true" /><span>{t(tab.label)}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>;
           })}
         </MenuGroup>}
-        {view.sections.map((section) => <MenuGroup key={section.id} label={section.label}>
+        {view.sections.map((section) => <MenuGroup key={section.id} label={section.label && t(section.label)}>
           {section.entries.map((e) => entry(e.page, e.actions))}
         </MenuGroup>)}
         {!typed && older.length > 0 && <SidebarGroup className="py-1">
           <button type="button" onClick={toggleMore} aria-expanded={showMore} aria-controls={moreId} disabled={inMore} data-testid="menu-more"
             className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground disabled:cursor-default disabled:hover:bg-transparent">
-            More<ChevronDown className={`size-4 transition-transform ${showMore ? "rotate-180" : ""}`} aria-hidden="true" />
+            {t("More")}<ChevronDown className={`size-4 transition-transform ${showMore ? "rotate-180" : ""}`} aria-hidden="true" />
           </button>
           <SidebarGroupContent id={moreId} hidden={!showMore}><SidebarMenu className="gap-1">{older.map((p) => entry(p, []))}</SidebarMenu></SidebarGroupContent>
         </SidebarGroup>}
-        {typed && view.more.length > 0 && <MenuGroup label="More">{view.more.map((p) => entry(p, []))}</MenuGroup>}
-        {toolsShown.length > 0 && <MenuGroup label="Tools">
-          {toolsShown.map((t) => <li key={t.id}><ToolLink tool={t} onOpen={closeMobile} /></li>)}
+        {typed && view.more.length > 0 && <MenuGroup label={t("More")}>{view.more.map((p) => entry(p, []))}</MenuGroup>}
+        {toolsShown.length > 0 && <MenuGroup label={t("Tools")}>
+          {toolsShown.map((tool) => <li key={tool.id}><ToolLink tool={tool} onOpen={closeMobile} /></li>)}
         </MenuGroup>}
       </nav>
       {typed && <div className="flex flex-col gap-1 px-2 pt-1 pb-3">
-        {found === 0 && <p className="px-2 py-1 text-xs text-sidebar-muted-foreground" data-testid="menu-search-empty">Nothing in the menu matches “<bdi>{typed}</bdi>”.</p>}
+        {found === 0 && <p className="px-2 py-1 text-xs text-sidebar-muted-foreground" data-testid="menu-search-empty">{tx("Nothing in the menu matches “{query}”.", { query: <bdi key="query">{typed}</bdi> })}</p>}
         <button type="button" onClick={onSearchEverything} data-testid="menu-search-everything"
           className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-2 text-start text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
           <Search className="size-4 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
-          <span className="min-w-0 flex-1 wrap-anywhere">Search everything for “<bdi>{typed}</bdi>”<span className="sr-only"> ({everywhere[role]})</span></span>
+          <span className="min-w-0 flex-1 wrap-anywhere">{tx("Search everything for “{query}”", { query: <bdi key="query">{typed}</bdi> })}<span className="sr-only"> ({t(everywhere[role])})</span></span>
         </button>
       </div>}
-      <p className="sr-only" role="status">{typed ? found === 1 ? "1 menu entry matches." : `${found} menu entries match.` : ""}</p>
+      <p className="sr-only" role="status">{typed ? tn(found, "1 menu entry matches.", "{n} menu entries match.") : ""}</p>
     </SidebarContent>
     <SidebarFooter className="gap-1 border-t border-sidebar-border px-3 py-3">
       {session && <SidebarHostContact contact={hostContact} />}
       <div className="flex items-center gap-1">
-        {session && menu.account && <Link to={menu.account.path} onClick={closeMobile} data-testid={menu.account.testId} aria-current={page?.id === "account" ? "page" : undefined} title="Your account"
+        {session && menu.account && <Link to={menu.account.path} onClick={closeMobile} data-testid={menu.account.testId} aria-current={page?.id === "account" ? "page" : undefined} title={t("Your account")}
           className="flex min-w-0 flex-1 flex-col rounded-lg px-2 py-1 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent">
           <span className="truncate" data-testid="signed-in-as">{session.view_as
-            ? <><span className="sr-only">Viewing as </span><strong className="font-medium" translate="no">{session.view_as}</strong></>
-            : session.username ? <><span className="sr-only">Signed in as </span><strong className="font-medium" translate="no">{session.username}</strong></> : "Access key"}</span>
-          <span className="truncate text-xs text-sidebar-muted-foreground" data-testid="role-chip" data-role={role} title={roleScope[role]}>{roleLabel[role]}<span className="sr-only">. Open your account</span></span>
+            ? <><span className="sr-only">{t("Viewing as")} </span><strong className="font-medium" translate="no">{session.view_as}</strong></>
+            : session.username ? <><span className="sr-only">{t("Signed in as")} </span><strong className="font-medium" translate="no">{session.username}</strong></> : t("Access key")}</span>
+          <span className="truncate text-xs text-sidebar-muted-foreground" data-testid="role-chip" data-role={role} title={t(roleScope[role])}>{t(roleLabel[role])}<span className="sr-only">. {t("Open your account")}</span></span>
         </Link>}
-        <Button variant="ghost" size="icon" className={cn("ms-auto", footButton)} onClick={onToggleTheme} aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`} title={theme === "light" ? "Dark theme" : "Light theme"}>
+        <Button variant="ghost" size="icon" className={cn("ms-auto", footButton)} onClick={onToggleTheme} aria-label={theme === "light" ? t("Switch to dark theme") : t("Switch to light theme")} title={theme === "light" ? t("Dark theme") : t("Light theme")}>
           {theme === "light" ? <Moon aria-hidden="true" /> : <Sun aria-hidden="true" />}
         </Button>
-        {session && <Button variant="ghost" size="icon" className={footButton} onClick={onSignOut} aria-label="Sign out" title="Sign out"><LogOut className="rtl:-scale-x-100" aria-hidden="true" /></Button>}
+        {session && <Button variant="ghost" size="icon" className={footButton} onClick={onSignOut} aria-label={t("Sign out")} title={t("Sign out")}><LogOut className="rtl:-scale-x-100" aria-hidden="true" /></Button>}
       </div>
     </SidebarFooter>
   </Sidebar>;
@@ -262,9 +273,9 @@ function ToolLink({ tool, onOpen }: { tool: PaletteCommand; onOpen: () => void }
   const Icon = websiteTools.find((t) => `tool-${t.id}` === tool.id)?.icon ?? Wrench;
   const wordPressClick = useWordPressAdminClick();
   const click = tool.signIn && tool.href ? wordPressClick(tool.signIn, tool.href) : undefined;
-  const body = <><Icon aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{tool.label}</span></>;
+  const body = <><Icon aria-hidden="true" /><span className="min-w-0 flex-1 truncate">{tool.label.split(" › ").map((part) => t(part)).join(" › ")}</span></>;
   if (tool.href) return <a href={tool.href} target="_blank" rel="noopener noreferrer" className={className} onClick={click && ((event) => { click(event); if (event.defaultPrevented) onOpen(); })} data-testid={`menu-${tool.id}`}>
-    {body}<ExternalLink aria-hidden="true" className="rtl:-scale-x-100" /><span className="sr-only"> (opens in a new tab)</span>
+    {body}<ExternalLink aria-hidden="true" className="rtl:-scale-x-100" /><span className="sr-only"> {t("(opens in a new tab)")}</span>
   </a>;
   return <Link to={tool.to ?? "/"} hash={tool.toHash} onClick={onOpen} className={className} data-testid={`menu-${tool.id}`}>{body}</Link>;
 }

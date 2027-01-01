@@ -21,6 +21,8 @@ import { customerHome, homeModel } from "@/shell/home-model";
 import type { CustomerHomeModel, HomeModel } from "@/shell/home-model";
 import { useRead } from "@/websites/state";
 import { useRetry } from "@/hooks/use-retry";
+import { useLanguage } from "@/hooks/use-language";
+import { t } from "@/lib/i18n";
 
 // Home's behaviour behind one call. The admin's (useHome): it reads the five
 // sources, and the server's checks and the API tokens when the viewer may, again when Home opens and on Refresh, folds them with the server's
@@ -116,16 +118,17 @@ export function useHome({ revision, server, origin, restricted = false, alerts: 
 // with it. The list's read is reported to the shell as Home's, as every page
 // that reads for itself does.
 export function useCustomerHome(): CustomerHomeModel & { retry: () => void; reading: boolean; username?: string } {
+  const language = useLanguage();
   const { viewer, hostContact } = useShell();
   const session = viewer.session;
-  const list = useRead("home", readWebsites, "Your websites could not be loaded.");
+  const list = useRead("home", readWebsites, t("Your websites could not be loaded."));
   // While an admin views as a customer, the login in question is that customer's.
   const username = session?.view_as ?? session?.username;
   // The host by its name in Home's sentences, when the admin set one.
   const hostName = hostNameOf(hostContact);
   // viewer.can answers from the session's routes, so the session is what the model depends on.
-  const model = useMemo(() => customerHome({ websites: list.data, problem: list.problem, can: viewer.can, username, makes: makesWebsites(session), hostName }),
+  const model = useMemo(() => customerHome({ websites: list.data, problem: list.problem, can: viewer.can, username, makes: makesWebsites(session), hostName, say: t }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list.data, list.problem, session, username, hostName]);
+    [list.data, list.problem, session, username, hostName, language]);
   return { ...model, retry: list.retry, reading: list.loading, ...(username ? { username } : {}) };
 }

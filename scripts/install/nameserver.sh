@@ -390,7 +390,9 @@ open_firewall() {
   }
   if ! firewall-cmd --permanent --query-service=dns >/dev/null 2>&1; then
     firewall-cmd --permanent --add-service=dns >/dev/null
-    firewall-cmd --reload >/dev/null
+    # Open it in the running firewall too, without a reload: a reload would
+    # drop the addresses fail2ban has blocked.
+    firewall-cmd --add-service=dns >/dev/null
     CHANGED=yes
     echo "opened DNS (port 53) in firewalld"
   fi

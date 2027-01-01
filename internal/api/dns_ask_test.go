@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/miekg/dns"
@@ -13,10 +14,11 @@ import (
 // a referral or a cached answer does not. Without a name server, the
 // resolvers are asked in turn, and never /etc/hosts.
 func TestLookupAtAsksTheNameServerItself(t *testing.T) {
-	var authoritative, recursion bool
-	var rcode int
+	// Set here, read by the server's goroutine.
+	var authoritative, recursion atomic.Bool
+	var rcode atomic.Int64
 	server := startDSServer(t, "127.0.0.1:0", func(_ string, q *dns.Msg) *dns.Msg {
-		recursion = q.RecursionDesired
+		recursion.Store(q.RecursionDesired)
 		var answer []string
 		switch q.Question[0].Qtype {
 		case dns.TypeTXT:
@@ -24,35 +26,36 @@ func TestLookupAtAsksTheNameServerItself(t *testing.T) {
 		case dns.TypePTR:
 			answer = []string{"10.113.0.203.in-addr.arpa. 300 IN PTR mail.host.test."}
 		}
-		m := dsAnswer(q, rcode, answer, nil)
-		m.Authoritative = authoritative
+		m := dsAnswer(q, int(rcode.Load()), answer, nil)
+		m.Authoritative = authoritative.Load()
 		return m
 	})
 	lookup := resolverAt(t, server.port, "127.0.0.1")
 	at := netip.MustParseAddr("127.0.0.1")
-	authoritative = true
+	authoritative.Store(true)
 	records, err := lookup.LookupAt(t.Context(), at, "example.com.", dns.TypeTXT)
-	if err != nil || len(records) != 1 || strings.Join(records[0].(*dns.TXT).Txt, "") != "v=spf1 mx ~all" || recursion {
-		t.Fatal(records, err, recursion)
+	if err != nil || len(records) != 1 || strings.Join(records[0].(*dns.TXT).Txt, "") != "v=spf1 mx ~all" || recursion.Load() {
+		t.Fatal(records, err, recursion.Load())
 	}
-	authoritative = false
+	authoritative.Store(false)
 	if _, err = lookup.LookupAt(t.Context(), at, "example.com.", dns.TypeTXT); dnsProblem(err) != dnsFailed || !strings.Contains(err.Error(), errAskNotAuthoritative) {
 		t.Fatal(err)
 	}
 	// This server's resolvers may answer from their cache, and are asked to
 	// find the answer.
-	if records, err = lookup.LookupAt(t.Context(), netip.Addr{}, "example.com.", dns.TypeTXT); err != nil || len(records) != 1 || !recursion {
-		t.Fatal(records, err, recursion)
+	if records, err = lookup.LookupAt(t.Context(), netip.Addr{}, "example.com.", dns.TypeTXT); err != nil || len(records) != 1 || !recursion.Load() {
+		t.Fatal(records, err, recursion.Load())
 	}
 	names, err := lookup.LookupAddr(t.Context(), "203.0.113.10")
 	if err != nil || !slices.Equal(names, []string{"mail.host.test."}) {
 		t.Fatal(names, err)
 	}
-	authoritative, rcode = true, dns.RcodeNameError
+	authoritative.Store(true)
+	rcode.Store(dns.RcodeNameError)
 	if _, err = lookup.LookupAt(t.Context(), at, "example.com.", dns.TypeTXT); err == nil || dnsProblem(err) != "" {
 		t.Fatal(err)
 	}
-	rcode = dns.RcodeRefused
+	rcode.Store(dns.RcodeRefused)
 	if _, err = lookup.LookupAt(t.Context(), at, "example.com.", dns.TypeTXT); dnsProblem(err) != dnsFailed || !strings.Contains(err.Error(), "REFUSED") {
 		t.Fatal(err)
 	}

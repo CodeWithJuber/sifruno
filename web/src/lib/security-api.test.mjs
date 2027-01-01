@@ -13,7 +13,7 @@ const report = (change = {}) => ({
   $schema: "http://127.0.0.1/SecurityReport.json",
   firewall: { installed: true, running: true, zone: "public", services: ["http", "https", "ssh"], ports: ["8443/tcp"], zones: [{ name: "public", default: true, services: ["http", "https", "ssh"], ports: ["8443/tcp"] }, { name: "internal", default: false, services: ["ssh"], ports: [] }] },
   blocking: { installed: true, running: true, on: true, jails: ["sifruno-sshd", "sifruno-panel"], services: ["ssh", "panel"], max_retry: 5, find_time_minutes: 10, ban_time_minutes: 60 },
-  blocked: [{ address: "198.51.100.7", service: "ssh", jail: "sifruno-sshd", since: "2027-01-01T10:00:00Z", until: "2027-01-01T11:00:00Z" }],
+  blocked: [{ address: "198.51.100.7", service: "ssh", jail: "sifruno-sshd", since: "2027-01-01T10:00:00Z", until: "2027-01-01T11:00:00Z" }], blocked_total: 1,
   never_block: ["203.0.113.0/24"], server_addresses: ["192.0.2.1"], ssh_ports: [22], opens: ["http", "https", "8443/tcp", "22/tcp"],
   install: { state: "installed", started_at: "2027-01-01T09:00:00Z", ended_at: "2027-01-01T09:02:00Z" },
   your_address: "203.0.113.5", your_address_safe: true, ...change,
@@ -43,7 +43,7 @@ test("the server's answer is read strictly", () => {
   assert.equal(api.parseSecurity(report({ install: { state: "" } })).install.state, "");
   for (const wrong of [null, [], {}, report({ blocked: {} }), report({ blocked: [{ address: "x", service: "email", jail: "j", since: "2027-01-01T10:00:00Z", until: "2027-01-01T10:00:00Z" }] }),
     report({ install: { state: "done" } }), report({ ssh_ports: [0] }), report({ ssh_ports: ["22"] }), report({ blocking: { ...report().blocking, services: ["email"] } }),
-    report({ your_address_safe: "yes" }), report({ never_block: [1] }), report({ firewall: { ...report().firewall, zones: undefined } }),
+    report({ your_address_safe: "yes" }), report({ blocked_total: 0 }), report({ blocked_total: undefined }), report({ blocked_total: 1.5 }), report({ never_block: [1] }), report({ firewall: { ...report().firewall, zones: undefined } }),
     report({ firewall: { ...report().firewall, zones: [{ name: "public", default: "yes", services: [], ports: [] }] } })]) {
     assert.equal(api.parseSecurity(wrong), undefined, JSON.stringify(wrong)?.slice(0, 80));
   }
@@ -86,6 +86,9 @@ test("the words say what is on, what is covered and what the firewall lets in", 
 test("over loopback the page asks the admin to add their own address", () => {
   for (const a of ["127.0.0.1", "127.8.9.10", "::1"]) assert.equal(api.isLoopback(a), true, a);
   for (const a of ["203.0.113.5", "1127.0.0.1", "::ffff:127.0.0.1", ""]) assert.equal(api.isLoopback(a), false, a);
+  assert.equal(api.blockedMoreWords(report()), "");
+  assert.equal(api.blockedMoreWords(report({ blocked_total: 1200 })), "1200 addresses are blocked. These are the 1 whose block ends soonest. To let in an address that is not shown, add it under Never blocked: that unblocks it too.");
+  assert.equal(api.parseSecurity(report({ blocked_total: 250000 }))?.blocked_total, 250000);
   assert.match(api.yourAddressWords(report({ your_address: "127.0.0.1", your_address_safe: true })), /cannot tell the address you connect from.*Add the address you connect to SSH from/);
   assert.match(api.yourAddressWords(report({ your_address: "", your_address_safe: false })), /could not tell.*Add the address/);
   assert.equal(api.yourAddressWords(report({ your_address: "203.0.113.5", your_address_safe: true })), "which is never blocked.");

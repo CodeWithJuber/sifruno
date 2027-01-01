@@ -13,7 +13,7 @@ import { TechnicalDetails } from "@/BackupParts";
 import { formatDateTime } from "@/lib/format";
 import {
   addressProblem, blockingWords, changeRoutes, coversWords, firewallWarning, firewallWords, getSecurity, installSecurity, installWords, openName, parseAddress,
-  isLoopback, rulesWords, securityRoute, serviceName, setNeverBlock, setSigninBlocking, startFirewall, technicalDetails, unblockAddress, whatFailed, yourAddressWords,
+  blockedMoreWords, isLoopback, rulesWords, securityRoute, serviceName, setNeverBlock, setSigninBlocking, startFirewall, technicalDetails, unblockAddress, whatFailed, yourAddressWords,
 } from "@/lib/security-api";
 import type { BlockedAddress, SecurityReport } from "@/lib/security-api";
 import { useShell } from "@/shell/context";
@@ -160,6 +160,7 @@ function Blocked({ model, report }: { model: Model; report: SecurityReport }) {
   return <section aria-labelledby="security-blocked-heading" className="flex flex-col gap-3" data-testid="security-blocked">
     <SectionHeader id="security-blocked-heading" title="Blocked from signing in" level={3}>Addresses that failed to sign in too often. Each is let in again by itself at the time shown.</SectionHeader>
     {model.change.said("unblock") && <p role="status" className="text-sm">{model.change.said("unblock")}</p>}
+    {blockedMoreWords(report) && <p className="text-sm text-muted-foreground" data-testid="security-blocked-more">{blockedMoreWords(report)}</p>}
     {report.blocked.length === 0
       ? <p className="text-sm text-muted-foreground" data-testid="security-blocked-none">No address is blocked now.</p>
       : <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border">

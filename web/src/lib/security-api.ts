@@ -15,7 +15,7 @@ export interface BlockedAddress { address: string; service: BlockedService; jail
 export type InstallState = "" | "running" | "installed" | "failed" | "interrupted";
 export interface InstallReport { state: InstallState; started_at?: string; ended_at?: string; detail?: string }
 export interface SecurityReport {
-  firewall: FirewallState; blocking: BlockingState; blocked: BlockedAddress[]; never_block: string[]; server_addresses: string[];
+  firewall: FirewallState; blocking: BlockingState; blocked: BlockedAddress[]; blocked_total: number; never_block: string[]; server_addresses: string[];
   ssh_ports: number[]; opens: string[]; install: InstallReport; your_address: string; your_address_safe: boolean;
 }
 
@@ -94,6 +94,13 @@ export function firewallWarning(r: SecurityReport): string {
 // tell which address the admin comes from, so it cannot keep it off the
 // blocked list, and asks the admin to add it.
 export const isLoopback = (address: string) => /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(address) || address === "::1";
+// When more addresses are blocked than the server lists (500), says so and
+// how to let one in that is not shown; "" otherwise.
+export function blockedMoreWords(r: SecurityReport): string {
+  if (r.blocked_total <= r.blocked.length) return "";
+  return `${r.blocked_total} addresses are blocked. These are the ${r.blocked.length} whose block ends soonest. To let in an address that is not shown, add it under Never blocked: that unblocks it too.`;
+}
+
 export function yourAddressWords(r: SecurityReport): string {
   if (!r.your_address) return "The panel could not tell which address you are signed in from. Add the address you connect from to the list below before you turn sign-in blocking on.";
   if (isLoopback(r.your_address)) return "You reach the panel from this server itself, for example through an SSH tunnel, so the panel cannot tell the address you connect from and cannot add it. Add the address you connect to SSH from to the list below before you turn sign-in blocking on.";
@@ -150,6 +157,7 @@ export function parseSecurity(v: unknown): SecurityReport | undefined {
   if (!installStates.includes(i.state as string) || (i.started_at !== undefined && !time(i.started_at)) || (i.ended_at !== undefined && !time(i.ended_at)) || (i.detail !== undefined && !text(i.detail))) return undefined;
   if (!texts(v.never_block, 64) || !texts(v.server_addresses, 256) || !texts(v.opens, 64) || !Array.isArray(v.ssh_ports) || !v.ssh_ports.every((p) => count(p) && p >= 1 && p <= 65535)) return undefined;
   if (!text(v.your_address) || typeof v.your_address_safe !== "boolean") return undefined;
+  if (typeof v.blocked_total !== "number" || !Number.isSafeInteger(v.blocked_total) || v.blocked_total < v.blocked.length) return undefined;
   const blocked: BlockedAddress[] = [];
   for (const row of v.blocked) {
     if (!object(row) || !text(row.address) || !services.includes(row.service as string) || !text(row.jail) || !time(row.since) || !time(row.until)) return undefined;
@@ -158,7 +166,7 @@ export function parseSecurity(v: unknown): SecurityReport | undefined {
   return {
     firewall: { installed: f.installed, running: f.running, services: [...f.services], ports: [...f.ports], zones, ...(f.zone ? { zone: f.zone as string } : {}) },
     blocking: { installed: b.installed, running: b.running, on: b.on, jails: [...b.jails], services: [...b.services] as BlockedService[], max_retry: b.max_retry, find_time_minutes: b.find_time_minutes, ban_time_minutes: b.ban_time_minutes },
-    blocked, never_block: [...v.never_block], server_addresses: [...v.server_addresses], ssh_ports: [...v.ssh_ports as number[]], opens: [...v.opens],
+    blocked, blocked_total: v.blocked_total, never_block: [...v.never_block], server_addresses: [...v.server_addresses], ssh_ports: [...v.ssh_ports as number[]], opens: [...v.opens],
     install: { state: i.state as InstallState, ...(i.started_at ? { started_at: i.started_at as string } : {}), ...(i.ended_at ? { ended_at: i.ended_at as string } : {}), ...(i.detail ? { detail: i.detail as string } : {}) },
     your_address: v.your_address, your_address_safe: v.your_address_safe,
   };

@@ -346,9 +346,10 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
   several-websites
                 Several websites at once, with the same panel and broker: the
                 admin makes three, ticks two in the Websites list and suspends
-                them with one reason, resumes them, puts all three on a plan
-                and downloads the list. What visitors get and what systemd
-                enforces is read from the server. It deletes the three.
+                them with one reason, resumes them, puts all three on a plan,
+                gives two another PHP version and downloads the list. What
+                visitors get, what systemd enforces and which PHP answers is
+                read from the server. It deletes the three.
   reseller-websites
                 Websites a reseller makes, with the same panel and broker: an
                 admin makes two plans and a reseller that may have two websites

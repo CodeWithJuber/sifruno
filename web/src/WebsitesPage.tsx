@@ -580,13 +580,13 @@ function SiteTable({ sites, sort, query, column, actionsOf, busyId, moves, sever
             {column && <TableHead scope="col">Customer</TableHead>}
             {plans && <TableHead scope="col" className={wide}>Plan</TableHead>}
             <TableHead scope="col">Status</TableHead>
-            <TableHead scope="col" className={wide}>PHP</TableHead>
+            <TableHead scope="col" className={sort === "php" ? undefined : wide}>PHP</TableHead>
             <TableHead scope="col">Disk</TableHead>
             <TableHead scope="col"><span className="sr-only">Panel and actions</span></TableHead>
           </TableRow>
         </TableHeader>
         {/* A control that takes the focus stays clear of the bar at the bottom of the screen. */}
-        <tbody className={cn(stacked, "[&_tr:last-child]:border-0", several && several.ticked.size > 0 && "[&_a]:scroll-mb-32 [&_button]:scroll-mb-32")}>
+        <tbody className={cn(stacked, "[&_tr:last-child]:border-0", several && several.ticked.size > 0 && "[&_a]:scroll-mb-40 [&_button]:scroll-mb-40")}>
           {sites.map((site) => {
             const https = certificateFact(site.https, now, certificatesOff);
             const gone = site.state === "partly_deleted";
@@ -618,7 +618,7 @@ function SiteTable({ sites, sort, query, column, actionsOf, busyId, moves, sever
                   {moves.has(site.account_id) && <RowMove line={moves.get(site.account_id)!} domain={site.domain} />}
                 </span>
               </TableCell>
-              <TableCell className={`${wide} tabular-nums`} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
+              <TableCell data-label="PHP" className={cn("tabular-nums", sort === "php" ? `${stackedCell} ${stackedLabel} @max-[42rem]:order-1` : wide)} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
               <TableCell data-label="Disk" className={`${stackedCell} ${stackedLabel} whitespace-normal @max-[42rem]:order-2 @max-[42rem]:basis-full`} data-testid="website-usage">{site.usage
                 ? <span title={`Traffic: ${trafficText(site.usage)}`}><DiskMeter usage={site.usage} /></span>
                 : <span className="text-muted-foreground">Not reported</span>}</TableCell>

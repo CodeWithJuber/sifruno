@@ -106,8 +106,9 @@ Account       at the foot
 | Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
 | See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
 | Leave a tool out for some customers, such as Email or Cron jobs | Customers, Plans: the plan's form, **What its customers can use** |
-| Suspend, resume or change the plan of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
+| Suspend, resume or change the plan or PHP version of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
 | Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
+| Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version** |
 | Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |
 | Write down something about a website for the other admins | Websites > the row's menu > **Add a note**, or the website's Settings. The list's search finds it. No customer or reseller sees it |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |

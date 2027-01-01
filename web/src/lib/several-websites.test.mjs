@@ -81,6 +81,56 @@ test("the report of a change of plan", () => {
   assert.equal(many.planRunText(run(1, { untried: 1 }), 2, "Business"), "1 of 2 websites is on Business now. 1 was not tried because you stopped.");
 });
 
+test("another PHP version: who is left out, and why", () => {
+  const on = (version, state = "active", more = {}) => site("x", state, { php_version: version, ...more });
+  assert.equal(many.phpLeftOut(on("8.1"), "8.3"), "");
+  assert.equal(many.phpLeftOut(on("8.1"), ""), "");
+  assert.equal(many.phpLeftOut(on(""), "8.3"), "");
+  assert.match(many.phpLeftOut(on("8.3"), "8.3"), /runs PHP 8\.3 already/);
+  // Said before a version is chosen, too: no version would change it.
+  for (const version of ["", "8.3"]) {
+    assert.match(many.phpLeftOut(on("8.1", "suspended"), version), /only change while it is live/);
+    assert.match(many.phpLeftOut(on("8.1", "recovery_required"), version), /needs review first/);
+    assert.match(many.phpLeftOut(on("8.1", "active", { site_folder_changed: true }), version), /its folder was changed/);
+  }
+  assert.equal(many.phpNow(on("8.1")), "PHP 8.1");
+  assert.equal(many.phpNow(on("")), "Not reported");
+  const run = (done, more = {}) => ({ done, unsure: 0, untried: 0, halted: "", ...more });
+  assert.equal(many.phpRunText(run(3), 3, "8.3"), "All 3 websites run PHP 8.3 now.");
+  assert.equal(many.phpRunText(run(2), 2, "8.3"), "Both websites run PHP 8.3 now.");
+  assert.equal(many.phpRunText(run(1), 1, "8.3", 2), "The website runs PHP 8.3 now. 2 ticked websites were left out.");
+  assert.equal(many.phpRunText(run(1, { untried: 2 }), 3, "8.3"), "1 of 3 websites runs PHP 8.3 now. 2 were not tried because you stopped.");
+  assert.equal(many.phpRunText(run(0), 2, "8.3"), "No website was changed.");
+});
+
+test("another PHP version: one refusal leaves the rest to be tried, a lost answer or an ended sign-in does not", async () => {
+  const { WebsitesApiError } = await import(websitesApi), { applyPlan } = await import(plansApi);
+  const error = (status, what = "The PHP version was not changed.", why = "", technical = "") => new WebsitesApiError(status, what, why, "", technical);
+  for (const status of [404, 409, 422]) assert.deepEqual(many.phpFailure(error(status)), { unsure: false, halt: "" }, String(status));
+  assert.deepEqual(many.phpFailure(new TypeError("x")), { unsure: false, halt: "" });
+  assert.deepEqual(many.phpFailure(undefined), { unsure: false, halt: "" });
+  assert.deepEqual(many.phpFailure(error(401)), { unsure: false, halt: "your sign-in ended" });
+  const lost = many.phpFailure(error(0, cw.notConfirmedWhat, "", "POST …: network error"));
+  assert.equal(lost.unsure, true);
+  assert.match(lost.halt, /could not tell whether the last change was made/);
+  assert.equal(many.phpFailure(error(503, undefined, "The account service did not answer, so the panel cannot tell whether the change was made.")).unsure, true);
+  const checked = many.phpFailure(error(503, undefined, "The server refuses every other change until someone has checked it. Nothing changed."));
+  assert.deepEqual([checked.unsure, /until someone has checked it/.test(checked.halt)], [false, true]);
+
+  const list = ["a", "b", "c", "d"].map((id) => site(id));
+  const go = async (answers) => {
+    const seen = {};
+    const run = await applyPlan(list, async (one) => { const answer = answers[one.account_id]; if (answer) throw answer; }, () => false, (id, outcome) => { seen[id] = outcome.state; }, many.phpFailure);
+    return { run, seen };
+  };
+  const refused = await go({ b: error(422) });
+  assert.deepEqual(refused.seen, { a: "done", b: "failed", c: "done", d: "done" });
+  assert.equal(many.phpRunText(refused.run, 4, "8.3"), "3 of 4 websites run PHP 8.3 now.");
+  const ended = await go({ b: error(401) });
+  assert.deepEqual(ended.seen, { a: "done", b: "failed", c: "skipped", d: "skipped" });
+  assert.equal(many.phpRunText(ended.run, 4, "8.3"), "1 of 4 websites runs PHP 8.3 now. 2 were not tried because your sign-in ended.");
+});
+
 test("the list as a file: a line each, no cell a spreadsheet would run, customers only where the list has them", () => {
   const MB = 1024 * 1024;
   const list = [
@@ -125,5 +175,8 @@ test("the screen: boxes and the bar are the admin's, and the words are these", (
   const screen = read("../websites/SeveralWebsites.tsx"), page = read("../WebsitesPage.tsx");
   assert.match(screen, /const canState = !viewer\.restricted && viewer\.can\(stateRoute\);/);
   assert.match(screen, /const canPlan = !viewer\.restricted && viewer\.can\(setPlanRoute\) && viewer\.can\(readPlansRoute\);/);
+  assert.match(screen, /const canPhp = !viewer\.restricted && viewer\.can\(phpRoute\) && viewer\.can\(phpVersionsRoute\);/);
+  const routes = JSON.parse(read("./customer-routes.json"));
+  for (const route of [many.phpRoute, many.phpVersionsRoute]) assert.ok(JSON.stringify(routes).includes(route.split(" ")[1]), route);
   assert.match(page, /several=\{several\.offered && many \? several : undefined\}/);
 });

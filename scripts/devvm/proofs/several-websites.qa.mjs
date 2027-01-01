@@ -2,9 +2,10 @@
 // `proof.sh several-websites` against a panel in the dev VM that runs as
 // sifpanel with the real broker, MariaDB and OpenLiteSpeed. An admin makes
 // three PHP websites, ticks two and suspends them with one reason, resumes
-// them, puts all three on a plan, and takes the list as a file. What the
-// server does is read from the server: each website's page over http, and the
-// limits systemd enforces for its account. Screenshots at 1440 and 390 px; no
+// them, puts all three on a plan, gives two another PHP version, and takes the
+// list as a file. What the server does is read from the server: each website's
+// page over http, the limits systemd enforces for its account, and the PHP
+// version its own script answers with. Screenshots at 1440 and 390 px; no
 // page may scroll sideways. However it ends, it deletes the three websites.
 // It prints no key, password or code.
 //   node several-websites.qa.mjs <origin> <key-file> <out-dir> <make:DOMAIN> <chrome or ""> <https-origin> <guest-command>
@@ -183,7 +184,38 @@ try {
   }
   check("the list shows the plan on each row", (await by("website-plan").allInnerTexts()).every((text) => text === "Large"), (await by("website-plan").allInnerTexts()).join());
 
-  step("6. The order, and the list as a file");
+  step("6. Two of the three get another PHP version");
+  const versions = (await call("GET", "/api/v1/websites/php-versions")).value.installed ?? [], other = versions.find((version) => version !== "8.3");
+  check("the server has a PHP version beside 8.3 to change to", Boolean(other), versions.join());
+  if (other) {
+    const runs = async () => { const all = await listed(); return domains.map((name) => guest("php", name, all.find((site) => site.domain === name).username)); };
+    const first = await runs();
+    check("each website runs PHP 8.3", first.every((version) => version.startsWith("8.3.")), first.join());
+    if (await by("several-bar").count() === 0) await by("tick-all").click();
+    await by("several-php").click();
+    await by("several-php-select").selectOption({ label: `PHP ${other}` });
+    check("only the versions the server has are offered", (await by("several-php-select").locator("option").allInnerTexts()).slice(1).join() === versions.map((version) => `PHP ${version}`).join());
+    await page.locator(`[data-testid="several-php-row"][data-domain="${domains[2]}"]`).getByRole("checkbox").click();
+    check("the button names the two that are still ticked", await by("several-php-confirm").innerText() === "Change PHP on 2 websites", await by("several-php-confirm").innerText());
+    await shoot("php-question");
+    await by("several-php-confirm").click();
+    await by("several-php-close").waitFor({ timeout: 900_000 });
+    await shoot("php-report");
+    const told = (await by("several-php-finished").innerText()).trim();
+    check("the report says both run it, and that one was left out", told === `Both websites run PHP ${other} now. 1 ticked website was left out.`, told);
+    await by("several-php-close").click();
+    await by("several-php-dialog").waitFor({ state: "detached" });
+    const then = await runs();
+    check("the two answer with the new version, and the third with its own", then[0].startsWith(`${other}.`) && then[1].startsWith(`${other}.`) && then[2] === first[2], then.join());
+    check("their plan and disk limit are as they were", (await listed()).every((site) => site.plan?.name === "Large" && site.plan?.standing === "same"), JSON.stringify((await listed()).map((site) => site.plan)));
+    await by("websites-sort").selectOption("php");
+    await page.waitForURL(/sort=php/);
+    const order = await by("website-row").evaluateAll((rows) => rows.map((one) => one.dataset.domain)), last = Number(other.split(".")[1]) < 3 ? order[2] : order[0];
+    check("the order Oldest PHP version puts 8.3 where it belongs", last === domains[2], order.join());
+    await shoot("by-php");
+  }
+
+  step("7. The order, and the list as a file");
   await by("websites-sort").selectOption("name");
   await page.waitForURL(/sort=name/);
   const names = await by("website-row").evaluateAll((rows) => rows.map((one) => one.dataset.domain));
@@ -202,7 +234,7 @@ try {
 check("no page error and no unexpected message in the browser", errors.length === 0, errors.slice(0, 3).join(" | ").slice(0, 400));
 await browser.close();
 
-step("7. The three websites are deleted");
+step("8. The three websites are deleted");
 await until("the websites' jobs to end", 900, async () => !(await call("GET", "/api/v1/websites/jobs")).value.jobs?.some((job) => domains.includes(job.domain) && job.state === "running")).catch(() => false);
 for (const site of await listed().catch(() => [])) {
   const gone = await call("POST", `/api/v1/websites/sites/${site.account_id}/delete`, { confirm_domain: site.domain, expected_revision: site.revision }).catch((error) => ({ status: 0, value: { error: error.message } }));

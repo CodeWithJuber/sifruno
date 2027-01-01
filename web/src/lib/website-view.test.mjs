@@ -399,6 +399,9 @@ test("the order: as the server gave them, by name, by disk use, or by how close 
   assert.equal(list.map((site) => site.domain[0]).join(""), "mbzac");
   assert.equal(view.websitesCaption("newest"), "Your websites, newest first");
   for (const option of view.websiteSortOptions) assert.match(view.websitesCaption(option.value), /^Your websites, [a-z]/);
+  // The oldest PHP version first, as versions and not as numbers; not reported: last.
+  const php = ["8.3", "", "7.4", "8.10", "8.3", "8.9"].map((php_version, n) => ({ domain: `${n}.example`, php_version }));
+  assert.equal(view.sortWebsites(php, "php").map((site) => site.domain[0]).join(""), "204531");
 });
 
 test("a filter is active when it can hide a website", () => {

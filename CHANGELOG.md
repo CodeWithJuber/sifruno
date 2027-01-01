@@ -18,12 +18,12 @@
   old link to the Email page still leads there.
 - **Websites shows each website's plan.**
 - **Several websites at once.** Tick them in the Websites list, then suspend or
-  resume them or change their plan from the bar under it. Each website is changed
-  by itself, one after another, with its result beside its name, and you can stop
+  resume them or change their plan or PHP version from the bar under it. Each
+  website is changed by itself, one after another, with its result beside its name, and you can stop
   in between. Ticks stay while you search, so you can gather websites from several
   searches.
-- **The Websites list can be put in order:** newest, name, most disk space used or
-  closest to its disk limit. **Download this list** gives it as a CSV file with the
+- **The Websites list can be put in order:** newest, name, most disk space used,
+  closest to its disk limit or oldest PHP version. **Download this list** gives it as a CSV file with the
   customers, plan, disk use and traffic of each website.
 - **A DNS page for the whole server**, under Server in the menu. It shows the two
   name servers a registrar has to name, and every website's domain with whether

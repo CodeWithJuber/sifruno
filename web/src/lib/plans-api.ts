@@ -116,7 +116,7 @@ export function planFailure(error: unknown): { unsure: boolean; halt: string } {
 // many were not tried, and why, when it was not the person who stopped it.
 export type Applied = { state: "working" | "done" | "skipped" } | { state: "failed"; error: unknown };
 export interface PlanRun { done: number; unsure: number; untried: number; halted: string }
-export async function applyPlan<T extends { account_id: string }>(websites: readonly T[], put: (website: T) => Promise<unknown>, stopped: () => boolean, set: (accountId: string, outcome: Applied) => void): Promise<PlanRun> {
+export async function applyPlan<T extends { account_id: string }>(websites: readonly T[], put: (website: T) => Promise<unknown>, stopped: () => boolean, set: (accountId: string, outcome: Applied) => void, failureOf = planFailure): Promise<PlanRun> {
   const run: PlanRun = { done: 0, unsure: 0, untried: 0, halted: "" };
   for (const website of websites) {
     if (run.halted || stopped()) {
@@ -130,7 +130,7 @@ export async function applyPlan<T extends { account_id: string }>(websites: read
       run.done += 1;
       set(website.account_id, { state: "done" });
     } catch (error) {
-      const { unsure, halt } = planFailure(error);
+      const { unsure, halt } = failureOf(error);
       if (unsure) run.unsure += 1;
       run.halted = halt;
       set(website.account_id, { state: "failed", error });

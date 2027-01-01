@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban | update-release OLD.tar.gz vX.Y.Z | admin-reset
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -616,7 +616,11 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 the admin's own address is never blocked; turning the
                 firewall on while it is off keeps SSH open; a customer and
                 an API token get 403 on every route. Needs Node and
-                Playwright's Chromium (or SIFRUNO_PROOF_CHROME).
+                Playwright's Chromium (or SIFRUNO_PROOF_CHROME). With
+                panel-install, on a new VM without firewalld: installs
+                without --protect-signins, runs Install on the page, and
+                checks that firewalld is then neither enabled at boot nor
+                running.
   update-release [--services] OLD.tar.gz vX.Y.Z|NEW.tar.gz
                 On a new VM (vm.sh destroy, create, start), which it changes
                 for good: installs an older published release, makes an admin,
@@ -1673,6 +1677,12 @@ RESET
     port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
     {
       guest() { "$HERE/vm.sh" ssh "/opt/sifruno-proof/security-ban.guest.sh $1" || touch "$stage/failed"; }
+      if [ "${2:-}" = panel-install ]; then
+        echo "## Install fail2ban and firewalld from the page"
+        guest panel-install
+        guest finish
+        exit 0
+      fi
       echo "## 1. Install with --protect-signins"
       guest install
       # The browser reaches the panel's loopback listener through SSH.

@@ -6,6 +6,9 @@
 # veth pair, so a blocked address is one of theirs and never the admin's
 # SSH from the host. Prints PASS/FAIL per check, and what it read.
 #   security-ban.guest.sh install     install with --panel-host 10.89.0.1 --protect-signins
+#   security-ban.guest.sh panel-install  on a VM without firewalld: install without
+#                                     --protect-signins, then Install on the page;
+#                                     firewalld is not enabled at boot
 #   security-ban.guest.sh ssh-ban     6 failed SSH sign-ins from 10.89.0.2: blocked
 #   security-ban.guest.sh ssh-open    after the page's Unblock: SSH answers again
 #   security-ban.guest.sh panel-ban   6 failed panel sign-ins from 10.89.0.2, Unblock
@@ -41,6 +44,7 @@ check() {
 # veth address opens within 5 seconds.
 reaches() { ip netns exec "$1" timeout 5 bash -c "exec 3<>/dev/tcp/$HOST_IP/$2" 2>/dev/null; }
 blocked() { ! reaches "$1" "$2"; }
+not_enabled_at_boot() { [ "$(systemctl is-enabled "$1" 2>/dev/null)" != enabled ]; }
 banned() { "$F2B" get "$1" banip 2>/dev/null | tr -s ' ,' '\n' | grep -qx "$2"; }
 # until_true SECONDS COMMAND...: polls every second.
 until_true() {
@@ -182,6 +186,14 @@ if PHASE == "setup":
           and sorted(s.get("blocking", {}).get("services") or []) == ["panel", "ssh"] and sorted(s.get("blocking", {}).get("jails") or []) == ["sifruno-panel", "sifruno-sshd"], json.dumps(s)[:300])
     check("the firewall lets in what the page says it opens", all(e in (s.get("firewall", {}).get("services") or []) + (s.get("firewall", {}).get("ports") or []) for e in ["http", "https", "8443/tcp"]), json.dumps(s.get("firewall")))
     check("this server's own address on the test network is never blocked", HOST_IP in (s.get("server_addresses") or []), s.get("server_addresses"))
+elif PHASE == "install":
+    b = operator()
+    status, out = b.call("POST", "/api/v1/security/install", {})
+    check("the page starts the install of fail2ban and firewalld", status == 200 and out.get("install", {}).get("state") == "running", (status, json.dumps(out)[:300]))
+    check("the install ends as installed", wait(1200, lambda: state(b).get("install", {}).get("state") == "installed"), json.dumps(state(b).get("install"))[:300])
+    s = state(b)
+    check("the page says fail2ban and firewalld are installed, the firewall off and blocking off", s.get("firewall", {}).get("installed") and not s.get("firewall", {}).get("running")
+          and s.get("blocking", {}).get("installed") and not s.get("blocking", {}).get("on"), json.dumps(s)[:300])
 elif PHASE == "ssh-listed":
     b = operator()
     check("the page lists 10.89.0.2 as blocked from SSH", wait(30, lambda: listed(b, "10.89.0.2", "ssh")), json.dumps(state(b).get("blocked"))[:300])
@@ -290,6 +302,24 @@ case "${1:-}" in
     "$F2B" get sifruno-sshd ignoreip 2>/dev/null | sed 's/^/ignoreip: /'
     panel setup
     ;;
+  panel-install)
+    if [ -e /usr/local/lib/sifruno ]; then
+      echo "security-ban.guest.sh: Sifruno is installed in this VM already. Make a new one: vm.sh destroy, create, start." >&2
+      exit 1
+    fi
+    if rpm -q firewalld >/dev/null 2>&1; then
+      echo "security-ban.guest.sh: firewalld is installed in this VM already; this phase needs a VM without it." >&2
+      exit 1
+    fi
+    namespaces
+    "$NEW/install.sh" --panel-host "$HOST_IP" 2>&1 | tail -n 20 || fail "install.sh without --protect-signins"
+    panel install
+    check "firewalld is installed now" rpm -q firewalld
+    echo "systemctl is-enabled firewalld: $(systemctl is-enabled firewalld 2>&1)"
+    check "firewalld is not enabled at boot after the page's Install" not_enabled_at_boot firewalld
+    check "firewalld does not run after the page's Install" bash -c '! systemctl is-active --quiet firewalld'
+    check "SSH answers from 10.89.0.3" reaches sifadm 22
+    ;;
   ssh-ban)
     check "SSH answers from 10.89.0.2 before" reaches sifban 22
     fail_ssh sifban
@@ -340,6 +370,6 @@ case "${1:-}" in
     rm -rf -- "$DIR"
     echo "the test namespaces are gone; Sifruno, firewalld and fail2ban stay installed on this VM"
     ;;
-  *) echo "usage: security-ban.guest.sh install|ssh-ban|ssh-open|panel-ban|admin-safe|firewall|customer|access-key|finish" >&2; exit 2 ;;
+  *) echo "usage: security-ban.guest.sh install|panel-install|ssh-ban|ssh-open|panel-ban|admin-safe|firewall|customer|access-key|finish" >&2; exit 2 ;;
 esac
 [ "$fails" -eq 0 ]

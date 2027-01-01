@@ -136,6 +136,8 @@ try {
   await by("customer-websites-close").click();
   await by("customer-websites-notice").waitFor();
   check("the page says both are suspended", (await by("customer-websites-notice").innerText()).trim() === "Suspended both websites.", await by("customer-websites-notice").innerText());
+  // The focus goes back once the dialog has faded out, after the notice.
+  await page.waitForFunction(() => document.activeElement?.getAttribute("data-testid") === "tick-all", null, { timeout: 10_000 }).catch(() => {});
   check("the ticks are gone, and the focus is over the list", await by("several-bar").count() === 0 && await active() === "tick-all", String(await active()));
   check("the server has two suspended and one live", await states() === "suspended,suspended,active", await states());
   check("each keeps the reason", (await listed()).filter((site) => site.suspension?.reason === "Invoice 1042 is unpaid").length === 2);

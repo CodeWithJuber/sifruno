@@ -172,7 +172,7 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 Backups this server cannot delete: a second account on the
                 VM, reached over SSH, is the storage, with the panel's own
                 lines. Keys that open SFTP, a shell or a deleting rclone are
-                refused; then a website is backed up, listed, restored and
+                refused, and so is a folder that is a home or holds one; then a website is backed up, listed, restored and
                 drilled; root with the server's key and password tries to
                 delete the backups in every way it has, and none goes; the
                 check says Not locked and Not known when that is so; a lock
@@ -2023,13 +2023,13 @@ RESET
       const { writeFileSync } = await import("node:fs");
       const locked = await import(lib);
       const cleanup = locked.lockedCleanup(user, folder);
-      const files = { "folder-command": locked.lockedFolderCommand(user, folder), "key-line": locked.lockedKeyLine("PUBLICKEY", folder), "password-command": cleanup.passwordCommand, "password-file": cleanup.passwordFile, cron: cleanup.cron };
+      const files = { "set-up-commands": locked.lockedSetUpCommands(user, folder), "key-line": locked.lockedKeyLine("PUBLICKEY", folder), "password-command": cleanup.passwordCommand, "password-file": cleanup.passwordFile, cron: cleanup.cron };
       for (const [name, text] of Object.entries(files)) writeFileSync(`${out}/locked-${name}`, text.endsWith("\n") ? text : `${text}\n`);
     ' "$REPO/web/src/lib/locked-storage.ts" "$stage" siflocked /srv/sifruno-locked-backups/proof
     # Stop a broker an earlier proof left running before its binary is
     # replaced. Its state stays on disk.
     "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
-    for file in hostbroker brokerdrive dbdrive locked-folder-command locked-key-line locked-password-command locked-password-file locked-cron; do
+    for file in hostbroker brokerdrive dbdrive locked-set-up-commands locked-key-line locked-password-command locked-password-file locked-cron; do
       "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
     done
     "$HERE/vm.sh" put "$HERE/proofs/locked-backups.guest.sh" /opt/sifruno-proof/locked-backups.guest.sh

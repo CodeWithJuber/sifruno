@@ -4,7 +4,8 @@
 # Proves backup storage this server can only add to, through the broker's
 # own operations. A second account on this VM, reached over SSH, is the
 # storage server: its one line for the broker's key starts rclone, which
-# only adds. Storage that lets this server delete is refused; a website is
+# only adds. Storage that lets this server delete is refused, and so is a
+# folder that is a home or holds one; a website is
 # backed up, listed, restored and drilled there; then root, with everything
 # this server has, tries to delete the backups, and every file is still
 # there. The check says Not locked and Not known when that is so. Prints
@@ -25,9 +26,18 @@ DB="${SITE_USER}_db"
 MARK="Sifruno locked backup proof ${RUNID}"
 # The same two words as in proof.sh, which made the lines with them.
 STORE_USER=siflocked
-REPO=/srv/sifruno-locked-backups/proof
+PARENT=/srv/sifruno-locked-backups
+REPO=$PARENT/proof
+STORE_HOME="/home/$STORE_USER"
+PASSWORD_FILE="$(cat "$BIN/locked-password-file")"
 STORE_KEYS="/etc/sifruno/ssh/authorized_keys/$STORE_USER"
 SSHD_EXTRA=/etc/ssh/sshd_config.d/41-sifruno-backup-storage.conf
+# The storage user is made and removed here. One that is there already, from a
+# stopped run or somebody's own, is not touched.
+if id "$STORE_USER" >/dev/null 2>&1; then
+  echo "The user $STORE_USER is here already. Remove it, its home and $PARENT first."
+  exit 1
+fi
 WORK="$(mktemp -d /root/locked-backups-proof.XXXXXX)"
 # What the panel holds lives in its own home, where brokerdrive (as
 # sifpanel) can read it.
@@ -72,7 +82,11 @@ lock_state() { field '["lock"]["state"] + " " + d["lock"].get("why", "")'; }
 tidy() {
   rm -f -- "$STORE_KEYS" "$SSHD_EXTRA"
   systemctl reload sshd 2>/dev/null
-  rm -rf -- "$REPO" "$REPO.password" "$PANEL" "$WORK"
+  rm -rf -- "$PARENT" "$PANEL" "$WORK"
+  rm -f -- "$PASSWORD_FILE"
+  rmdir /etc/sifruno-backup-storage 2>/dev/null
+  # The storage user is this proof's own; the next run makes it again.
+  userdel "$STORE_USER" 2>/dev/null && rm -rf -- "$STORE_HOME"
 }
 trap tidy EXIT
 
@@ -103,22 +117,25 @@ check "the broker started" test -S "$SOCKET"
 install -d -o sifpanel -g sifpanel -m 0700 "$PANEL"
 key="$(drive backup-status | field '["public_key"]')"
 check "the broker has its own key" bash -c "[[ '$key' == ssh-ed25519\ * ]]"
-if ! id "$STORE_USER" >/dev/null 2>&1; then
-  useradd --home-dir "/srv/$STORE_USER" --create-home --shell /bin/bash "$STORE_USER"
-fi
-rm -rf -- "$REPO" "$REPO.password"
-echo "  $(cat "$BIN/locked-folder-command")"
-bash "$BIN/locked-folder-command"
-check "the panel's command made the folder, for the storage user alone" test "$(stat -c '%U %a' "$REPO")" = "$STORE_USER 700"
+rm -rf -- "$PARENT"
+sed 's/^/  /' "$BIN/locked-set-up-commands"
+bash -e "$BIN/locked-set-up-commands"
+check "the panel's commands made the folder, for the storage user alone" test "$(stat -c '%U %a' "$REPO")" = "$STORE_USER 700"
+as_store() { runuser -u "$STORE_USER" -- "$@"; }
+check "the storage user's home is root's and not in the folder" test "$(getent passwd "$STORE_USER" | cut -d: -f6) $(stat -c '%U %a' "$STORE_HOME")" = "$STORE_HOME root 750"
+check "the storage user can write in the folder" as_store sh -c "touch $REPO/try && rm $REPO/try"
+for place in "$STORE_HOME" "$STORE_HOME/.ssh" "$PARENT"; do
+  check "the storage user cannot write in $place" as_store sh -c "! touch $place/try"
+done
 ssh-keyscan -t ed25519 -p 22 127.0.0.1 2>/dev/null > "$PANEL/known_hosts"
 chown sifpanel:sifpanel "$PANEL/known_hosts"
 
 echo
 echo "## 3. Storage where this server can delete is refused, and the storage set before stays"
 before="$(drive backup-status | field '.get("target")')"
-# refused NAME WHY
+# refused NAME WHY [FLAG...]: a later flag takes the place of target's own.
 refused() {
-  if target --append-only >/dev/null 2>"$WORK/refused.err"; then fail "$1"; else
+  if target --append-only "${@:3}" >/dev/null 2>"$WORK/refused.err"; then fail "$1"; else
     sed 's/^/  broker answered: /' "$WORK/refused.err"
     check "$1" grep -q "backup not_locked step failed: $2" "$WORK/refused.err"
   fi
@@ -135,6 +152,22 @@ systemctl reload sshd; sleep 1
 refused "a key that runs any command is refused" '\(sftp\|command\)'
 key_line "restrict,command=\"/usr/bin/rclone serve restic --stdio $REPO\""
 refused "a key whose rclone may delete is refused" deleted
+# A folder this server may only add to must hold the backups alone. The name
+# shows some homes; the sign-in files show others.
+for folder in "$STORE_HOME" /home "/srv/$STORE_USER" /var/lib /srv /etc/backups; do
+  refused "the folder $folder is refused by its name" folder --path "$folder"
+done
+refused "root as the storage user is refused" root --user root
+add_only_line() { key_line "restrict,command=\"/usr/bin/rclone serve restic --stdio --append-only $1\""; }
+install -d -o "$STORE_USER" "$PARENT/one" "$PARENT/people/$STORE_USER"
+install -o "$STORE_USER" /dev/null "$PARENT/one/.bash_profile"
+install -o "$STORE_USER" /dev/null "$PARENT/people/$STORE_USER/.profile"
+for folder in "$PARENT/one" "$PARENT/people"; do
+  add_only_line "$folder"
+  refused "$folder, where sign-in files are, is refused" home --path "$folder"
+done
+check "nothing was written in either" test "$(find "$PARENT/one" "$PARENT/people" -type f | wc -l)" = 2
+rm -rf -- "$PARENT/one" "$PARENT/people"
 check "the storage set before is still the one in use" test "$(drive backup-status | field '.get("target")')" = "$before"
 
 echo
@@ -239,16 +272,18 @@ check "the checks made no backup of their own" test "$(drive backups --id "$id" 
 echo
 echo "## 10. The clean-up on the storage server, with the panel's lines"
 bash "$BIN/locked-password-command"
-cat "$STATE/backup/password" > "$REPO.password"
-check "the password file is the storage user's alone" test "$(stat -c '%U %a' "$REPO.password")" = "$STORE_USER 600"
+cat "$STATE/backup/password" > "$PASSWORD_FILE"
+check "the password file is root's, and the storage user may read it" test "$(stat -c '%U %G %a' "$PASSWORD_FILE")" = "root $STORE_USER 640"
+check "the storage user cannot change it" as_store sh -c "! : >> $PASSWORD_FILE"
 sed 's/^/  /' "$BIN/locked-cron"
-on_store() { runuser -u "$STORE_USER" -- env -i PATH=/usr/bin:/bin HOME="/srv/$STORE_USER" "RESTIC_REPOSITORY=$REPO" "RESTIC_PASSWORD_FILE=$REPO.password" "$@"; }
+on_store() { runuser -u "$STORE_USER" -- env -i PATH=/usr/bin:/bin HOME="$STORE_HOME" "RESTIC_REPOSITORY=$REPO" "RESTIC_PASSWORD_FILE=$PASSWORD_FILE" "$@"; }
 # Two backups of one small folder, one 100 days old: what a clean-up that
 # did not run for weeks leaves.
-install -d -o "$STORE_USER" "/srv/$STORE_USER/old"
-echo old > "/srv/$STORE_USER/old/file"
-on_store /usr/bin/restic --no-cache backup --host sifruno --time "$(date -d '100 days ago' '+%F %T')" "/srv/$STORE_USER/old" >/dev/null 2>&1
-on_store /usr/bin/restic --no-cache backup --host sifruno "/srv/$STORE_USER/old" >/dev/null 2>&1
+install -d "$PARENT/old"
+echo old > "$PARENT/old/file"
+chmod 0644 "$PARENT/old/file"
+on_store /usr/bin/restic --no-cache backup --host sifruno --time "$(date -d '100 days ago' '+%F %T')" "$PARENT/old" >/dev/null 2>&1
+on_store /usr/bin/restic --no-cache backup --host sifruno "$PARENT/old" >/dev/null 2>&1
 status="$(drive backup-lock-check --reason 'Before the clean-up')"
 check "the panel's helper counts the old backup as left over" test "$(printf '%s' "$status" | field '["lock"]["stored"]["overdue"]')" = 1
 had="$(printf '%s' "$status" | field '["lock"]["stored"]["backups"]')"
@@ -267,7 +302,7 @@ echo "## 11. Clean up the proof site"
 drive delete --id "$id" --revision "$rev" --reason 'Remove the locked backup proof site' >/dev/null || fail "the broker deletes the account"
 check "the Linux user is gone" bash -c "! getent passwd $SITE_USER"
 sql "DROP DATABASE IF EXISTS \`$DB\`; DROP USER IF EXISTS '$DB'@'localhost'"
-rm -rf -- "/srv/$STORE_USER/old"
+rm -rf -- "$PARENT/old"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "RESULT: all checks passed"; else echo "RESULT: $fails check(s) failed"; fi

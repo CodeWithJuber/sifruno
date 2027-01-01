@@ -343,7 +343,7 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
   const none = api.alwaysHttps({ ...site, https: { on: false, not_after: "" } }, now);
   assert.equal(none.kind, "no-certificate");
   assert.match(none.why, /no certificate yet/);
-  assert.match(none.next, /^Get a certificate on this tab first: point example\.com at this server/);
+  assert.match(none.next, /^Get a certificate on this page first: point example\.com at this server/);
   assert.match(none.next, /If no certificate comes within a day, contact your host\.$/);
 
   const expired = api.alwaysHttps({ ...site, https: { on: true, not_after: "2026-11-26T11:59:59Z" } }, now);
@@ -391,7 +391,7 @@ test("Always use HTTPS says when the switch can change, why not, and what to do 
   for (const state of states(false)) assert.equal(state.install, undefined, state.kind);
   assert.match(forAdmin[2].next, /Hosting accounts, under Advanced/);
   assert.equal(forAdmin[3].why, "This website is suspended, so its domains answer with an error page.");
-  assert.equal(forAdmin[3].next, "Resume the website in its Settings tab to change this.");
+  assert.equal(forAdmin[3].next, "Resume the website on its Settings page to change this.");
 
   assert.match(api.alwaysHttpsOutcome(site, now), /is on\. Visitors on http:\/\/ now go to https:\/\//);
   assert.match(api.alwaysHttpsOutcome({ ...site, https: { on: false, not_after: "" } }, now), /starts once a valid certificate is in force/);

@@ -74,7 +74,7 @@ func ExplainList(err error) (reason, details string) {
 	return reason, details
 }
 
-// The admin's steps and the internal names that a website's Backups tab
+// The admin's steps and the internal names that a website's Backups page
 // keeps under Technical details, for a list and for a finished job alike.
 const (
 	adminSetUpStorage = "set up backup storage under Backups, then try again"
@@ -154,7 +154,7 @@ func explainList(err error) (reason, step, detail string) {
 	}
 }
 
-// JobFailure is a failed backup or restore as a website's Backups tab and
+// JobFailure is a failed backup or restore as a website's Backups page and
 // its activity show it, made from what the job's record keeps: its kind,
 // and the step and detail Explain gave when the job ended. The website's
 // customer reads it as well as an admin, so reason says what happened and
@@ -169,7 +169,7 @@ func JobFailure(kind, step, detail string) (reason, details string) {
 	return jobFailure(recorded(step, detail), kind)
 }
 
-// WebsiteResult is a finished job as a website's Backups tab shows it: a
+// WebsiteResult is a finished job as a website's Backups page shows it: a
 // failed backup or restore with JobFailure's reason and details, anything
 // else as it is. r itself is not changed.
 func WebsiteResult(r *BackupResult) *BackupResult {

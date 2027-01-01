@@ -20,15 +20,16 @@ import { useOldForwards } from "./old-forwards-state";
 // life of a password typed for a mailbox, which is in this state only until
 // it is sent.
 
-// The open connection's id is in the address (/email?source=ID), as on the
+// The open connection's id is in the address (…/email?source=ID), as on the
 // page that moves a website, so that a reload comes back to it: the line
 // that let Sifruno in need not be run again.
 function useSourceInAddress(): [string | undefined, (id: string | undefined) => void] {
   const navigate = useNavigate();
   const raw = useRouterState({ select: (s) => (s.location.search as Record<string, unknown>).source });
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const set = useCallback((id: string | undefined) => {
-    void navigate({ to: "/email", search: (prev: Record<string, unknown>) => ({ ...prev, source: id }), replace: true, resetScroll: false });
-  }, [navigate]);
+    void navigate({ to: pathname, search: (prev: Record<string, unknown>) => ({ ...prev, source: id }), replace: true, resetScroll: false });
+  }, [navigate, pathname]);
   return [typeof raw === "string" && /^[a-f0-9]{32}$/.test(raw) ? raw : undefined, set];
 }
 

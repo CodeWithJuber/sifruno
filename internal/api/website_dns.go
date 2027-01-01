@@ -21,7 +21,7 @@ import (
 	"sifruno/internal/operator"
 )
 
-// A website's DNS zone, on its Domains and SSL tab: the zone this server
+// A website's DNS zone, on its Domains and SSL page: the zone this server
 // hosts in PowerDNS for the website's own domain, through the root broker's
 // seven DNS operations (internal/hostaccounts/dns.go). The name servers and
 // the address the zone starts with come from the panel's own flags

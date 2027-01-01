@@ -17,7 +17,7 @@ import (
 	"sifruno/internal/hostaccounts"
 )
 
-// "Check now" on a website's Domains and SSL tab: what DNS says right now
+// "Check now" on a website's Domains and SSL page: what DNS says right now
 // for the names the Main domain's card lists, compared with this server's
 // public address (--dns-ip, websitePointTo). It only reads. It looks up the
 // website's own names and never a name from the request: the domain, and

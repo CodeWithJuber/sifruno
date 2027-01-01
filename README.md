@@ -159,7 +159,7 @@ From a throwaway AlmaLinux 9 test server, with its address masked.
 
 | A website's page | New website |
 | --- | --- |
-| ![A WordPress website's Overview tab: live, HTTPS, backed up, disk use and recent activity](docs/proofs/ux-websites/after/overview-1440-light.webp) | ![The New website form: WordPress or PHP site, domain, title, PHP version and the WordPress sign-in](docs/proofs/ux-websites/after/new-wordpress-1440-light.webp) |
+| ![A WordPress website's Overview page: live, HTTPS, backed up, disk use and recent activity](docs/proofs/ux-websites/after/overview-1440-light.webp) | ![The New website form: WordPress or PHP site, domain, title, PHP version and the WordPress sign-in](docs/proofs/ux-websites/after/new-wordpress-1440-light.webp) |
 
 More screenshots, at desktop and phone widths in light and dark, are with the [saved proof runs](docs/proofs/README.md).
 

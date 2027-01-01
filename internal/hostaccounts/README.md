@@ -658,7 +658,7 @@ broker.
   website whose folders its tenant changed is left out. Two things stay with
   the earlier user when it changes on a server that already has websites: the
   single files a move made readable for it ("Group read" below), and old
-  rotated logs, which the Logs tab then refuses. Neither concerns a server
+  rotated logs, which the Logs page then refuses. Neither concerns a server
   whose OpenLiteSpeed config was never edited by hand.
 - Quota: `xfs_quota` sets a hard limit and a soft limit 10% lower by numeric
   UID on the homes filesystem, which must have user quota enforced.

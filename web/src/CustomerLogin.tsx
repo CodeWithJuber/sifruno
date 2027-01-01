@@ -142,7 +142,7 @@ function SetupWelcome({ username }: { username: string }) {
       <span className="text-sm text-foreground" data-testid="setup-welcome-lost">{lostLine(hostName)}</span>
     </div>
     <div className="flex flex-wrap gap-2">
-      <Link to="/websites" className={cn(buttonVariants())} data-testid="setup-welcome-websites">{toWebsites}</Link>
+      <Link to="/" className={cn(buttonVariants())} data-testid="setup-welcome-websites">{toWebsites}</Link>
       <Link to="/account" className={cn(buttonVariants({ variant: "outline" }))} data-testid="setup-welcome-account">{toAccount}</Link>
     </div>
   </section>;

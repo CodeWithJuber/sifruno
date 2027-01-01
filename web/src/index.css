@@ -136,6 +136,16 @@
   --chart-memory: var(--sifruno-paper);
   --sidebar: color-mix(in srgb, var(--sifruno-ink) 70%, black);
 }
+/* A website's own panel: its menu has the page's colours, so an admin sees at
+   a glance that this is not the server panel, whose menu is the dark one
+   (AppShell.tsx sets the class). After .dark, since it holds in both themes. */
+.website-panel {
+  --sidebar: var(--card); --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary); --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--secondary); --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border); --sidebar-ring: var(--ring);
+  --sidebar-muted-foreground: var(--muted-foreground);
+}
 
 /* Element defaults sit in the base layer, so a utility on an element (a
    colour on a <p>, a size on a heading) wins without "!". */

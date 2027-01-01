@@ -6,16 +6,16 @@ import { awaitsFirstNightly, backupDaysOld, lastBackupAge, notBackedUpFor } from
 // read of the backup storage (each website's last backup, from the server's
 // records). Each website whose last backup failed is named with when it
 // failed, why in plain words, the admin's next step and Technical details;
-// the page links each to its Backups tab. The rest is one line in the
+// the page links each to its Backups page. The rest is one line in the
 // page's facts, with the websites not backed up for over two days, and
-// those not backed up yet, named, each a link to its Backups tab (a last
+// those not backed up yet, named, each a link to its Backups page (a last
 // backup that succeeded long ago means nights were missed).
 // Only websites the nightly backup takes are named for their backups (the
 // server's nightly flag, by the nightly run's own rule): a website with no
 // backup that waits for its first nightly backup (the server's
 // waits_first_nightly, read by awaitsFirstNightly in site-page.ts, the rule
 // both Homes and the website's Overview use) is counted, not named; one whose hosting account needs a check is named on its own
-// line, with its Settings tab.
+// line, with its Settings page.
 // Nothing is said while backup storage is not set up (the page's next step
 // is to set it up), for a server too old to send the list, or with no
 // websites.
@@ -96,7 +96,7 @@ export function backupStatus(storage: BackupStorage, now: Date): BackupStatus | 
   };
   // A website that needs a check is named for that alone: until it is
   // checked the panel takes no backup of it, so backing it up is not the
-  // next step, whatever its last backup was (its Backups tab still has it).
+  // next step, whatever its last backup was (its Backups page still has it).
   // A state the server does not send is left out (a partly deleted website
   // is not listed: it has no hosting account to back up).
   const check = storage.websites.filter(needsCheck).map((w) => ({ accountId: w.account_id, domain: w.domain })).sort(byDomain);
@@ -153,7 +153,7 @@ export function failedHeading(n: number): string {
 // A line that names websites: what they are, each website (at most three,
 // with a note such as " (3 days)"), how many more, and what to do. The
 // Backups page draws each name as a link to the website's tab where that is
-// done: its Backups tab, or its Settings tab; partsText is the line as text.
+// done: its Backups page, or its Settings page; partsText is the line as text.
 export interface NamedLine { lead: string; names: (NeverBackup & { note: string })[]; more: string; tail: string; tab: "backups" | "settings" }
 const shownNames = 3;
 function namedLine<T extends NeverBackup>(lead: string, items: T[], note: (item: T) => string, tail: string, tab: NamedLine["tab"] = "backups"): NamedLine {
@@ -164,7 +164,7 @@ export const partsText = (line: NamedLine) => `${line.lead}${line.names.map((n) 
 
 // What the admin does for websites not backed up: the nightly backup has
 // not backed them up, so the admin backs them up by hand. Home says it too.
-export const backUpStep = (n: number) => `Back ${n === 1 ? "it" : "each one"} up from its Backups tab.`;
+export const backUpStep = (n: number) => `Back ${n === 1 ? "it" : "each one"} up from its Backups page.`;
 export const daysNote = (days: number) => ` (${days === 1 ? "1 day" : `${days} days`})`;
 
 // The websites not backed up for over two days, named with how many days
@@ -192,13 +192,13 @@ export function neverLine(items: NeverBackup[]): string {
 export const firstNightlyNote = (at: string) => `No nightly backup has finished since backup storage was set up. The next one starts at ${at}.`;
 
 // The websites whose hosting account needs a check, named, each a link to
-// its Settings tab, which says what the check needs (as the website's
+// its Settings page, which says what the check needs (as the website's
 // Overview sends an admin there): what happens to their backups, why, and
 // what to do. A customer's login does not open this page.
 export function checkParts(items: NeverBackup[]): NamedLine {
   return namedLine("Waiting for a check: ", items, () => "", items.length === 1
-    ? ". Its hosting account needs a check, and until then the panel does not back it up. Its Settings tab says what to do."
-    : ". Their hosting accounts need a check, and until then the panel does not back them up. Each one's Settings tab says what to do.", "settings");
+    ? ". Its hosting account needs a check, and until then the panel does not back it up. Its Settings page says what to do."
+    : ". Their hosting accounts need a check, and until then the panel does not back them up. Each one's Settings page says what to do.", "settings");
 }
 export function checkLine(items: NeverBackup[]): string {
   return items.length === 0 ? "" : partsText(checkParts(items));

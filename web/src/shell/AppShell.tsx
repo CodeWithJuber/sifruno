@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Eye, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -17,21 +17,26 @@ import { listCustomers } from "@/lib/customers-api";
 import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
 import { listServers, readRoute as serversRoute } from "@/lib/servers-api";
 import type { HostContact } from "@/lib/host-contact";
-import { siteTab } from "@/lib/site-page";
+import { phpSettingsRoutes } from "@/lib/php-settings-api";
+import { siteTab, tabFromPath } from "@/lib/site-page";
 import { forgetWelcome } from "@/lib/setup-welcome";
+import { openRoute } from "@/lib/terminal-api";
+import { siteActionsFor, websiteSections } from "@/lib/website-view";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { AuthGate } from "@/shell/AuthGate";
 import { CommandPalette } from "@/shell/CommandPalette";
 import type { Command, CommandGroup } from "@/shell/CommandPalette";
 import { ShellContext } from "@/shell/context";
-import type { Crumb, Shell, SiteHandoff } from "@/shell/context";
-import { opensFor, pageById, pagePlace, pages, visiblePages } from "@/shell/pages";
+import type { PanelWebsite, Shell, SiteHandoff } from "@/shell/context";
+import { opensFor, pageById, pagePlace, pages, visiblePages, websitePage } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups, toolCommands } from "@/shell/palette";
 import type { PaletteCustomer, ToolAccess } from "@/shell/palette";
 import type { PaletteActionAsked } from "@/shell/PaletteAction";
 import { PanelSidebar } from "@/shell/Sidebar";
+import type { SidebarWebsite } from "@/shell/Sidebar";
+import { customerSearchTools, websiteTools } from "@/shell/tools";
 import type { Tool } from "@/shell/tools";
 import { splitServices } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
@@ -67,6 +72,22 @@ function subscribeDirection(onChange: () => void) {
 }
 const documentDirection = (): "ltr" | "rtl" => document.documentElement.dir.toLowerCase() === "rtl" ? "rtl" : "ltr";
 
+// The address "View as customer" was started from, with its search, so that
+// going back returns to the same list; kept for this tab, since a reload
+// keeps the session's view.
+const viewAsFromKey = "sifruno-view-as-from";
+function keepViewAsFrom(href: string) {
+  try { window.sessionStorage.setItem(viewAsFromKey, href); } catch { /* Storage refused: going back then opens Customers. */ }
+}
+function takeViewAsFrom(): string {
+  try {
+    const from = window.sessionStorage.getItem(viewAsFromKey) ?? "";
+    window.sessionStorage.removeItem(viewAsFromKey);
+    if (pageForPath(from.split(/[?#]/)[0])) return from;
+  } catch { /* As above. */ }
+  return "/customers";
+}
+
 const focusLost = () => !document.activeElement || document.activeElement === document.body;
 const focusMain = () => document.getElementById("panel-main")?.focus({ preventScroll: true });
 
@@ -84,6 +105,7 @@ const ranges = ["60", "300", "600"];
 export function AppShell() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const href = useRouterState({ select: (s) => s.location.href });
   const rangeParam = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>).range ?? "") });
   const page = pageForPath(pathname);
   const direction = useSyncExternalStore(subscribeDirection, documentDirection);
@@ -92,7 +114,6 @@ export function AppShell() {
   const range = ranges.includes(rangeParam) ? rangeParam : "60";
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
-  const [paletteSites, setPaletteSites] = useState<Website[]>([]);
   // The customer logins in the admin's search; undefined until read.
   const [paletteCustomers, setPaletteCustomers] = useState<PaletteCustomer[]>();
   // A change chosen in search; round tells two choices of one apart.
@@ -105,11 +126,19 @@ export function AppShell() {
   const [backupsHandoff, setBackupsHandoff] = useState<SiteHandoff>();
   const [importRequest, setImportRequest] = useState<ZIPImportRequest>();
   const [pageResources, setPageResources] = useState<Partial<Record<PageId, Resource<unknown>>>>({});
-  // The breadcrumb step a page names itself by (a website's domain).
-  const [crumb, setCrumb] = useState<Crumb>();
+  // The website whose panel is open, once its layout has read it.
+  const [website, setWebsite] = useState<PanelWebsite>();
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   // Who is signed in. Private pages wait for this; monitoring pages do not.
   const [auth, setAuth] = useState<{ checked: boolean; session: AuthSession | null; adminRequired: boolean; error: string }>({ checked: false, session: null, adminRequired: false, error: "" });
+  // The websites in search. A customer's are read when it signs in too: how
+  // many there are decides its menu. Undefined until read.
+  // whose: the sign-in (and the view as a customer) they were read for, so
+  // one login's websites never shape another's menu.
+  const [sitesRead, setSitesRead] = useState<{ whose: string; sites: Website[] }>();
+  const whose = `${auth.session?.username ?? ""} ${auth.session?.view_as ?? ""}`;
+  const readSites = sitesRead?.whose === whose ? sitesRead.sites : undefined;
+  const paletteSites = useMemo(() => readSites ?? [], [readSites]);
   // Bumped on sign-out so the kept-alive screens drop what they had loaded.
   const [authEpoch, setAuthEpoch] = useState(0);
   const handoffSequence = useRef(0);
@@ -184,7 +213,7 @@ export function AppShell() {
     try { forgetWelcome(window.sessionStorage); } catch { /* Storage refused: nothing was kept. */ }
     setAuth((current) => ({ ...current, session: null }));
     setVisited(new Set());
-    setPaletteSites([]);
+    setSitesRead(undefined);
     setPaletteCustomers(undefined);
     setAuthEpoch((value) => value + 1);
   }, [auth.session]);
@@ -193,19 +222,22 @@ export function AppShell() {
   const switchView = useCallback((session: AuthSession, to: string) => {
     setAuth((current) => ({ ...current, session }));
     setVisited(new Set());
-    setPaletteSites([]);
+    setSitesRead(undefined);
     setPaletteCustomers(undefined);
     setAuthEpoch((value) => value + 1);
     refresh();
-    navigate({ to });
+    navigate({ href: to });
   }, [navigate, refresh]);
-  const viewAs = useCallback(async (username: string) => {
+  const viewAs = useCallback(async (username: string, accountId?: string) => {
     if (!auth.session) return;
-    switchView(await viewAsCustomer(auth.session.csrf_token, username), "/websites");
-  }, [auth.session, switchView]);
+    const session = await viewAsCustomer(auth.session.csrf_token, username);
+    keepViewAsFrom(href);
+    switchView(session, accountId ? `/websites/sites/${accountId}` : "/");
+  }, [auth.session, href, switchView]);
   const endViewAs = useCallback(async () => {
     if (!auth.session) return;
-    switchView(await endViewAsRequest(auth.session.csrf_token), "/customers");
+    const session = await endViewAsRequest(auth.session.csrf_token);
+    switchView(session, takeViewAsFrom());
   }, [auth.session, switchView]);
 
   const pageId = page?.id;
@@ -240,16 +272,20 @@ export function AppShell() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  // The websites in search, read again each time it opens, and for a
-  // customer once it starts typing in the sidebar, whose filter lists its
-  // tools for its website.
-  const sitesWanted = signedIn && (paletteOpen || (limited && menuQuery.trim() !== ""));
+  // The websites in search, read again each time it opens; a customer's when
+  // it signs in and with each Refresh too, for its menu.
+  const sitesWanted = signedIn && (paletteOpen || limited);
+  const customerRevision = limited ? revision : 0;
   useEffect(() => {
     if (!sitesWanted) return;
     const controller = new AbortController();
-    listWebsites({ signal: controller.signal }).then(setPaletteSites).catch(() => { /* Search still lists pages and actions; the websites come back on the next open. */ });
+    listWebsites({ signal: controller.signal }).then((sites) => setSitesRead({ whose, sites })).catch(() => {
+      // Search still lists pages and actions, and a customer has the menu
+      // above its websites; the websites come back on the next read.
+      if (!controller.signal.aborted) setSitesRead((current) => current?.whose === whose ? current : { whose, sites: [] });
+    });
     return () => controller.abort();
-  }, [sitesWanted]);
+  }, [sitesWanted, paletteOpen, customerRevision, whose]);
   // The customer logins, for an admin's own session that may list them,
   // read with the websites each time search opens. A customer, and an admin
   // viewing as one, never asks for them.
@@ -320,7 +356,7 @@ export function AppShell() {
     : pageResources[page.id];
   const toggleTheme = useCallback(() => setTheme((value) => value === "light" ? "dark" : "light"), []);
   const signOutNow = useCallback(() => { void endSession(); }, [endSession]);
-  const shell: Shell = { revision, refresh, server, services, platform, range, setRange, setPageResource, setCrumb, actionsSlot,
+  const shell: Shell = { revision, refresh, server, services, platform, range, setRange, setPageResource, setWebsite, actionsSlot, setActionsSlot,
     viewer: { session: signedIn ? auth.session : null, restricted: limited, can: (route: string) => allows(auth.session, route) }, viewAs, endViewAs, signOut: signOutNow, setSession: (session: AuthSession) => onSession(session, false),
     hostContact, setHostContact, setOtherServers };
 
@@ -334,7 +370,41 @@ export function AppShell() {
       : tool.target.kind === "account" ? (pageById("account").needs ?? []).every(can) : true;
     return { segment: (tab) => siteTab(tab).segment, opens };
   }, [limited, session]);
-  const menuTools = useMemo(() => toolAccess ? toolCommands(paletteSites, toolAccess) : [], [toolAccess, paletteSites]);
+
+  // Which website's panel is open. The address says so; a customer with one
+  // website lives in that website's panel, so its Account keeps that menu.
+  const websiteId = websitePage(page) ? pathname.split("/")[3] : undefined;
+  const onlySite = menuRole === "customer" && readSites?.length === 1 ? readSites[0] : undefined;
+  const panelId = websiteId ?? onlySite?.account_id;
+  const panelSite: PanelWebsite | undefined = !panelId ? undefined : website?.account_id === panelId ? website : readSites?.find((s) => s.account_id === panelId);
+  const sidebarWebsite = useMemo<SidebarWebsite | undefined>(() => {
+    if (!panelId) return undefined;
+    const can = (route: string) => allows(session, route);
+    const siteActions = siteActionsFor(can);
+    const current = websiteId ? tabFromPath(pathname) ?? "overview" : undefined;
+    const known = panelSite && !panelSite.gone ? panelSite : undefined;
+    return {
+      accountId: panelId, domain: known?.domain, url: known && known.state !== "partly_deleted" ? known.url || undefined : undefined, gone: Boolean(panelSite?.gone), siteActions, current,
+      tabs: panelSite?.gone ? [] : websiteSections(known?.state ?? "active", siteActions, current, can(phpSettingsRoutes.read), !limited && can(openRoute)),
+      back: !limited ? { to: "/websites", label: "Back to the server panel" } : !readSites ? undefined
+        // One website needs no list, except from an address that is not it
+        // (back to the one it has) or that is no longer there.
+        : onlySite && onlySite.account_id !== panelId ? { to: `/websites/sites/${onlySite.account_id}`, label: "Back to your website" }
+        : onlySite && !panelSite?.gone ? undefined
+        : { to: "/websites", label: "All websites" },
+    };
+  }, [panelId, panelSite, websiteId, pathname, session, limited, onlySite, readSites]);
+  // The menu's filter lists the tools of the website whose panel is open; for
+  // a customer above its websites' panels, of its websites.
+  const menuTools = useMemo(() => {
+    const known = panelSite && !panelSite.gone ? [panelSite] : undefined;
+    if (toolAccess) return toolCommands(known ?? paletteSites, toolAccess, customerSearchTools);
+    return known ? toolCommands(known, { segment: (tab) => siteTab(tab).segment, opens: (tool) => tool.target.kind !== "account" }, websiteTools) : [];
+  }, [toolAccess, panelSite, paletteSites]);
+  // The website panel is light and the server panel dark, so that an admin
+  // sees which one it is in (index.css). Before the first paint.
+  const websitePanel = limited || Boolean(panelId);
+  useLayoutEffect(() => { document.documentElement.classList.toggle("website-panel", websitePanel); }, [websitePanel]);
 
   const commandGroups = useMemo<CommandGroup[]>(() => {
     const groups = paletteGroups({
@@ -366,6 +436,11 @@ export function AppShell() {
   const heading = page ? page.title : "Page not found";
   const subtitle = page?.subtitle ?? "";
   const parent = page?.parent ? pageById(page.parent) : undefined;
+  // A website's page sits under the list and the website ("Websites ›
+  // example.com › Databases"); its Overview is the website itself. A customer
+  // with one website has no list above it.
+  const crumb = websiteId && panelSite && !panelSite.gone ? panelSite.domain : undefined;
+  const overview = page?.id === "website";
 
   // Before sign-in a visitor has one job: sign in, or finish a setup link. So the
   // page shows that form alone, without the menu, page names, search or readings.
@@ -420,7 +495,7 @@ export function AppShell() {
     <TooltipProvider>
       {skipLink}
       <SidebarProvider>
-        <PanelSidebar direction={direction} page={page} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} otherServers={otherServers > 0}
+        <PanelSidebar direction={direction} page={page} website={sidebarWebsite} reading={menuRole === "customer" && limited && !panelId && !readSites} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} otherServers={otherServers > 0}
           query={menuQuery} onQueryChange={setMenuQuery} onSearchEverything={searchEverything} searchRef={menuSearch} tools={menuTools} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
           {/* Only where the sidebar is a menu behind a button: the button,
@@ -439,20 +514,20 @@ export function AppShell() {
             </div>
           </header>
           {signedIn && auth.session?.view_as && <ViewAsBanner customer={auth.session.view_as} admin={auth.session.username} onBack={endViewAs} />}
-          <main id="panel-main" tabIndex={-1} aria-labelledby={heading ? "page-title" : undefined} className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
+          <main id="panel-main" tabIndex={-1} aria-labelledby={heading || websiteId ? "page-title" : undefined} className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
             {/* The page's own first lines: where it sits, its name, when its
                 readings came in, Refresh, and at the end the page's buttons
                 (components/page-actions.tsx). A long name in the breadcrumb is
                 cut short, with the full one in its title. */}
-            <div className={heading ? "mb-6" : "mb-4"}>
-              {parent && <div className="mb-1 flex min-h-9 min-w-0 items-center gap-4">
-                <Breadcrumb className="min-w-0">
+            <div className={heading ? "mb-6" : overview && onlySite ? "mb-4 max-md:mb-0" : "mb-4"}>
+              {parent && <div className={`mb-1 flex min-h-9 min-w-0 items-center gap-4${overview && onlySite ? " max-md:hidden" : ""}`}>
+                {!(overview && onlySite) && <Breadcrumb className="min-w-0">
                   <BreadcrumbList className="flex-nowrap">
-                    <BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator />
-                    {crumb && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to={crumb.to} />} className="block truncate" translate="no" title={crumb.label} data-testid="breadcrumb-crumb">{crumb.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                    <BreadcrumbItem className="shrink-0"><BreadcrumbPage>{page?.label}</BreadcrumbPage></BreadcrumbItem>
+                    {!(websiteId && onlySite) && <><BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{parent.label}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
+                    {crumb && !overview && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to="/websites/sites/$accountId" params={{ accountId: panelId ?? "" }} />} className="block truncate" translate="no" title={crumb} data-testid="breadcrumb-crumb">{crumb}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
+                    <BreadcrumbItem className={overview ? "min-w-0" : "shrink-0"}><BreadcrumbPage>{overview && crumb ? <bdi className="block truncate" translate="no" title={crumb}>{crumb}</bdi> : page?.label}</BreadcrumbPage></BreadcrumbItem>
                   </BreadcrumbList>
-                </Breadcrumb>
+                </Breadcrumb>}
                 {!heading && <PageRefresh resource={active} onRefresh={refresh} />}
               </div>}
               {/* What the page is for stands under its name: on a phone

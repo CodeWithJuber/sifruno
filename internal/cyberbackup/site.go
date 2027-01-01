@@ -202,7 +202,7 @@ func (rd *reader) archive() (*cpmove.Archive, error) {
 	if err := notCarried(s, meta, children, rd.mail); err != nil {
 		return nil, err
 	}
-	s.Skip("cron", "A CyberPanel backup holds no scheduled jobs, so none are carried. If the old website had jobs, add them on the website's Cron jobs tab.", "")
+	s.Skip("cron", "A CyberPanel backup holds no scheduled jobs, so none are carried. If the old website had jobs, add them on the website's Cron jobs page.", "")
 	s.Skip("rule", "The web server settings CyberPanel keeps outside .htaccess (vhost.conf and apache.conf: rewrite rules, redirects, headers, PHP limits) are not carried, so those rules are lost: set the ones the website needs again here. Password protection, access rules and rules that answer an error (403, 404, 410) there stop the move instead.", "")
 	rd.leftOut(s)
 	if rd.hardLinkCount > 0 {
@@ -336,7 +336,7 @@ func (rd *reader) databases(a *cpmove.Archive, s *sitemodel.Site, listed []datab
 			}
 		}
 		if !found {
-			s.Skip("database", "The backup names no user for the database "+d.name+" on the old server itself. Its data moves; make a user for it on the website's Databases tab.", "meta.xml")
+			s.Skip("database", "The backup names no user for the database "+d.name+" on the old server itself. Its data moves; make a user for it on the website's Databases page.", "meta.xml")
 		}
 	}
 	for _, db := range slices.Sorted(maps.Keys(rd.dumps)) {
@@ -508,7 +508,7 @@ func aliases(s *sitemodel.Site, meta *element, children []childDomain) error {
 		switch {
 		case !c.sameRoot(s):
 		case c.suspended:
-			s.Skip("domain", "The other name "+clip(c.name)+" is suspended on the old server, so it is not carried. Add it on the website's Domains and SSL tab if it should answer again.", "meta.xml")
+			s.Skip("domain", "The other name "+clip(c.name)+" is suspended on the old server, so it is not carried. Add it on the website's Domains and SSL page if it should answer again.", "meta.xml")
 		default:
 			names = append(names, c.name)
 		}
@@ -524,7 +524,7 @@ func aliases(s *sitemodel.Site, meta *element, children []childDomain) error {
 			seen[alias] = true
 			s.Aliases = append(s.Aliases, alias)
 		default:
-			s.Skip("domain", "The other name "+clip(alias)+" of the website was not carried. Add it on the website's Domains and SSL tab.", "meta.xml")
+			s.Skip("domain", "The other name "+clip(alias)+" of the website was not carried. Add it on the website's Domains and SSL page.", "meta.xml")
 		}
 	}
 	return nil

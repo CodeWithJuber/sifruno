@@ -247,8 +247,8 @@ export function PlansView() {
 
 // Email: a customer's view or an admin's, by who is signed in.
 export function EmailView() {
-  const [site, setSite] = useSearchParam("site");
-  return <Email site={site} onSite={setSite} />;
+  const [site] = useSearchParam("site");
+  return <Email site={site} />;
 }
 
 export function AccountView() {
@@ -299,10 +299,12 @@ export function WebsitesView() {
   return <WebsitesList />;
 }
 
-// One website's page with its tabs. Keyed by the id, so moving from one
-// website to another starts fresh.
+// One website's panel. Keyed by the website and by who looks at it, so
+// another website, and the same one viewed as its customer, start fresh:
+// what the admin had read is not shown in the customer's view.
 export function WebsiteView({ accountId }: { accountId: string }) {
-  return <WebsiteLayout key={accountId} accountId={accountId} />;
+  const { viewer } = useShell();
+  return <WebsiteLayout key={`${accountId} ${viewer.session?.view_as ?? ""}`} accountId={accountId} />;
 }
 
 // Websites → Files: choose a website, then its Files page opens.

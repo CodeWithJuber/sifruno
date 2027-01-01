@@ -44,7 +44,7 @@ test("the copy of the table is whole", () => {
 
 test("the customer's menu needs only routes customers may use", () => {
   const menu = shell.visiblePages("customer");
-  assert.deepEqual(menu.filter((p) => !p.parent).map((p) => p.label), ["Home", "Websites", "Email", "Account"]);
+  assert.deepEqual(menu.filter((p) => !p.parent).map((p) => p.label), ["Home", "Websites", "Account"]);
   // A reseller's menu has Customers too, for its own customers.
   assert.deepEqual(shell.visiblePages("reseller").filter((p) => !menu.includes(p)).map((p) => p.label), ["Customers"]);
   for (const page of shell.visiblePages("reseller")) assertCustomerMay(`menu entry ${page.label} (${page.path})`, page.needs);
@@ -69,7 +69,7 @@ test("every website tab needs only routes customers may use, but an admin's own"
   }
 });
 
-test("a customer's Settings tab is shown only where it holds something", () => {
+test("a customer's Settings page is shown only where it holds something", () => {
   const ids = (...args) => site.tabsFor(...args).map((t) => t.id);
   assert.ok(ids("simple", "active", undefined, false).includes("settings"), "Simple view's Settings holds the cron jobs and logs");
   assert.ok(!ids("advanced", "active", undefined, false).includes("settings"));

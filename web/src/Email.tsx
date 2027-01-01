@@ -1,14 +1,11 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate, useRouterState } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import { SettingRows } from "@/components/setting-row";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { linkedTo } from "@/email/parts";
 import { WebsiteEmailPanel } from "@/email/WebsiteEmailPanel";
@@ -24,8 +21,8 @@ import { useShell } from "@/shell/context";
 import { HostContactLines } from "@/shell/HostContact";
 import { useRead } from "@/websites/state";
 
-// Email. On a server that hosts it (install.sh --email): the chosen
-// website's mailboxes, mail program settings and DNS records
+// A website's email. On a server that hosts it (install.sh --email): its
+// mailboxes, mail program settings and DNS records
 // (email/WebsiteEmailPanel.tsx). On one that does not: the page that says
 // where a customer's email lives, in the customer's view or the host's side
 // of it; those words are lib/email-page.ts. This file picks between them.
@@ -110,18 +107,16 @@ const loading = <div aria-busy="true" className="flex flex-col gap-3" data-testi
   <Skeleton className="h-40 w-full" />
 </div>;
 
-// One website's email: read here, keyed by the website so that nothing of
-// one website is shown under another.
-// chooser is left out where the server hosts no email: there the page is
-// about the server, not one website.
-function ForWebsite({ accountId, chooser }: { accountId: string; chooser: ReactNode }) {
-  const read = useRead<WebsiteEmail>("email", (signal) => getWebsiteEmail(accountId, { signal }), "This website's email could not be loaded.");
-  if (read.data && !read.data.available) return <Explaining />;
-  return <>
-    {(read.data || read.problem) && chooser}
+// One website's email, on its own panel's page: read here, keyed by the
+// website so that nothing of one website is shown under another.
+export function SiteEmail({ accountId }: { accountId: string }) {
+  const { viewer } = useShell();
+  const read = useRead<WebsiteEmail>("site-email", (signal) => getWebsiteEmail(accountId, { signal }), "This website's email could not be loaded.");
+  return <div className="flex max-w-3xl min-w-0 flex-col gap-4" data-testid="email-page" data-view={emailViewFor(viewer.restricted)}>
+    {read.data && !read.data.available && <Explaining />}
     {read.problem && <ProblemAlert problem={read.problem} onRetry={read.retry} testId="email-problem" />}
-    {read.data ? <Managed email={read.data} replace={read.replace} reload={read.retry} /> : !read.problem && loading}
-  </>;
+    {read.data?.available ? <Managed email={read.data} replace={read.replace} reload={read.retry} /> : !read.data && !read.problem && loading}
+  </div>;
 }
 
 // While a website's email is off, its mail lives elsewhere: how to keep it
@@ -136,27 +131,40 @@ function Managed({ email, replace, reload }: { email: WebsiteEmail; replace: (ne
   </>;
 }
 
-export function Email({ site, onSite }: { site: string; onSite: (accountId: string) => void }) {
+// /email, the address older links and search use: straight to the email page
+// of the website it names (?site=), or of the only one; with several, which
+// website. What came with the address (a part of the page, an open
+// connection) goes along.
+export function Email({ site }: { site: string }) {
   const { viewer } = useShell();
-  const sites = useRead<Website[]>(undefined, (signal) => listWebsites({ signal }), "Your websites could not be loaded.");
+  const sites = useRead<Website[]>("email", (signal) => listWebsites({ signal }), "Your websites could not be loaded.");
+  const hash = useRouterState({ select: (s) => s.location.hash });
   // A website whose delete is half done has no email to show.
   const list = sites.data?.filter((w) => w.state !== "partly_deleted");
-  const chosen = list?.find((w) => w.account_id === site) ?? list?.[0];
-  return <div className="flex max-w-3xl min-w-0 flex-col gap-4" data-testid="email-page" data-view={emailViewFor(viewer.restricted)}>
+  const chosen = list?.find((w) => w.account_id === site) ?? (list?.length === 1 ? list[0] : undefined);
+  const keep = (search: Record<string, unknown>) => ({ ...search, site: undefined });
+  // Replaced, not added, so Back does not land here and jump forward again.
+  if (chosen) return <Navigate to="/websites/sites/$accountId/email" params={{ accountId: chosen.account_id }} search={keep} hash={hash} replace />;
+  return <div className="flex w-full max-w-3xl flex-col gap-4" data-testid="email-sites">
     {sites.problem && <ProblemAlert problem={sites.problem} onRetry={sites.retry} testId="email-sites-problem" />}
     {!list && !sites.problem && loading}
-    {list && !chosen && <Empty className="border" data-testid="email-no-website">
+    {list?.length === 0 && <Empty className="border" data-testid="email-no-website">
       <EmptyHeader>
         <EmptyTitle level={2}>No website yet</EmptyTitle>
         <EmptyDescription>Email needs a website's domain. {viewer.restricted ? "Your host has not given this login a website." : "Make a website first."}</EmptyDescription>
       </EmptyHeader>
       {!viewer.restricted && <Link to="/websites/new" className={buttonVariants()}>New website</Link>}
     </Empty>}
-    {chosen && <ForWebsite key={chosen.account_id} accountId={chosen.account_id} chooser={list && list.length > 1 && <Field className="max-w-sm">
-      <FieldLabel htmlFor="email-site">Website</FieldLabel>
-      <NativeSelect id="email-site" className="w-full" value={chosen.account_id} onChange={(e) => onSite(e.target.value)} data-testid="email-site">
-        {list.map((w) => <NativeSelectOption key={w.account_id} value={w.account_id}>{w.domain}</NativeSelectOption>)}
-      </NativeSelect>
-    </Field>} />}
+    {list && list.length > 0 && <section className="flex flex-col gap-3" aria-labelledby="email-sites-heading">
+      <h2 id="email-sites-heading">Choose a website</h2>
+      <ul role="list" className="flex flex-col divide-y divide-border rounded-lg border border-border bg-card">
+        {list.map((w) => <li key={w.account_id} data-testid="email-site">
+          <Link to="/websites/sites/$accountId/email" params={{ accountId: w.account_id }} search={keep} hash={hash} className="flex min-h-11 items-center justify-between gap-3 rounded-lg px-4 py-3 text-sm font-medium text-foreground transition-colors hover:bg-muted md:px-6" data-testid="email-site-open">
+            <span className="min-w-0 wrap-anywhere"><span className="sr-only">Open the email of </span><bdi translate="no">{w.domain}</bdi></span>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:rotate-180" aria-hidden="true" />
+          </Link>
+        </li>)}
+      </ul>
+    </section>}
   </div>;
 }

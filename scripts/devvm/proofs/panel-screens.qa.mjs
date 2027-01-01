@@ -131,7 +131,7 @@ try {
   const wrote = await saveHome(id, `<h1>${words}</h1>\n`);
   check("it holds a page of its own", wrote.status === 200, `HTTP ${wrote.status} ${wrote.text.slice(0, 200)}`);
 
-  console.log("## Limits on its Settings tab");
+  console.log("## Limits on its Settings page");
   await open(`/websites/sites/${id}/settings`, "change-limits");
   await by("change-limits").click();
   await by("limits-processes").waitFor();
@@ -445,7 +445,7 @@ try {
   await open(`/websites/sites/${again.account_id}/backups`, "last-restore");
   await by("last-restore").waitFor();
   const left = await by("last-restore-message").innerText();
-  check("the Backups tab says what came back", left.includes("restored from its old backup"), left);
+  check("the Backups page says what came back", left.includes("restored from its old backup"), left);
   await shoot("restored-backups-tab");
   await page.goto(`${origin}/server/backups`);
   await by("server-copy").waitFor();

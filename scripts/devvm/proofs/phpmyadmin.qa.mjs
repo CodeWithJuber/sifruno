@@ -4,7 +4,7 @@
 // three addresses, each reached through an SSH forward: loopback (first-run
 // setup with the access key), HTTPS for panel.proof.test (the admin), and
 // phpMyAdmin's own HTTPS origin on another port. It makes two PHP sites with
-// a database each, opens phpMyAdmin from the first one's Databases tab, and
+// a database each, opens phpMyAdmin from the first one's Databases page, and
 // asks the VM (phpmyadmin.guest.sh) to check the temporary user and, later,
 // that it expired. The access key is read from the seeded state and never
 // printed; the admin's password, its authenticator key and the sites'
@@ -176,11 +176,11 @@ try {
   const onPanel = await page.evaluate(async () => (await fetch("/api/v1/phpmyadmin/")).status);
   check("the panel answers 404 for /api/v1/phpmyadmin/ to a signed-in admin", onPanel === 404, String(onPanel));
 
-  console.log(`## Browser: Open phpMyAdmin on ${a.domain}'s Databases tab`);
+  console.log(`## Browser: Open phpMyAdmin on ${a.domain}'s Databases page`);
   await page.goto(`${panelOrigin}/websites/sites/${a.id}/databases`);
   const button = page.getByTestId("open-phpmyadmin");
   await shows(page, "open-phpmyadmin");
-  check("the Databases tab has an Open phpMyAdmin button", (await button.innerText()).includes("Open phpMyAdmin") && !(await button.isDisabled()));
+  check("the Databases page has an Open phpMyAdmin button", (await button.innerText()).includes("Open phpMyAdmin") && !(await button.isDisabled()));
   // The notes are folded under "About phpMyAdmin" since 1919cf9.
   await page.getByText("About phpMyAdmin", { exact: true }).click();
   check("it says phpMyAdmin opens on its own address, for this website's databases only", (await page.getByTestId("open-phpmyadmin-hint").innerText()).includes("opens on its own address, signed in to this website's databases only"));
@@ -312,7 +312,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await shows(page, "open-phpmyadmin");
-  check("the Databases tab fits a phone screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  check("the Databases page fits a phone screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.screenshot({ path: join(outDir, "390-databases-tab.png"), fullPage: true });
   check("no browser errors on the panel's pages", errors.length === 0, errors.slice(0, 3).join(" | "));
 } catch (e) {

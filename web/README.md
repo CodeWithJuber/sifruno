@@ -24,6 +24,7 @@ node --test web/src/lib/*.test.mjs
 | --- | --- |
 | `src/router.tsx` | Every page's address |
 | `src/shell/pages.ts` | Every page's name, menu place, search words and who gets it |
+| `src/shell/tools.ts` | Every tool of a website's panel: its name, heading, search words, and the part of a page it opens |
 | `src/shell/` | The menu, top bar, search, sign-in gate, Home, Activity and Settings |
 | `src/*.tsx`, `src/websites/`, `src/customers/`, `src/email/`, `src/move/`, `src/account/` | The screens |
 | `src/components/ui/` | The design system's components |
@@ -36,13 +37,13 @@ node --test web/src/lib/*.test.mjs
 
 | Address | Page |
 | --- | --- |
-| `/` | Home: an admin's or a customer's |
+| `/` | Home: an admin's or a customer's. A customer with one website goes on to its panel |
 | `/websites`, `/websites/new`, `/websites/jobs/ID` | Websites, New website and its progress |
 | `/websites/move`, `/websites/move/ID` | Move a website here, and one move |
-| `/websites/sites/ID` | One website: Overview, and the tabs `domains`, `files`, `databases`, `backups`, `cron`, `logs` and `settings` |
-| `/websites/files` | Files, for the last website used |
+| `/websites/sites/ID` | One website's panel: Overview, and the pages `files`, `databases`, `domains`, `email`, `backups`, `cron`, `logs`, `terminal` and `settings`, with a menu of their own |
+| `/websites/files` | Files without a website named: asks which one |
 | `/customers`, `/customers/plans` | Customers, a reseller's own customers, and plans |
-| `/email` | Email |
+| `/email` | Email without a website named: asks which one. `?site=ID` opens that website's |
 | `/server`, `/server/storage`, `/server/network`, `/server/backups` | Server health and Backups |
 | `/security`, `/security/admins`, `/security/api-tokens` | Sessions, admins and API tokens |
 | `/settings`, `/updates`, `/activity`, `/account` | Settings, Updates, Activity and your own account |

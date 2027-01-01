@@ -624,10 +624,10 @@ function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
 
 // Where a PHP site's files go and how to put them there. SFTP signs in with
 // a key only, since the account's password is locked; the key is added under
-// SFTP access on the website's Files tab.
+// SFTP access on the website's Files page.
 // The end of New website, while the website has no certificate: how to
 // point its domain here, with this server's address from the website's
-// read. A link to its Domains and SSL tab when the read failed.
+// read. A link to its Domains and SSL page when the read failed.
 function PointNewDomain({ domain, accountId }: { domain: string; accountId?: string }) {
   const { viewer } = useShell();
   const hostName = useHostName();
@@ -644,7 +644,7 @@ function UploadFiles({ job }: { job: WebsiteJob }) {
     <div className="text-foreground">Put your files in <code translate="no">public_html</code>; <code translate="no">index.php</code> or <code translate="no">index.html</code> is the start page.</div>
     {placeholder?.message && <p className="text-sm" data-testid="placeholder-message">{placeholder.message}</p>}
     <Disclosure label="Upload with SFTP">
-      <div>To this server as <code translate="no" data-testid="sftp-username">{job.username}</code>, with an SSH key you add under {job.result?.account_id ? <Link to="/websites/sites/$accountId/files" params={{ accountId: job.result.account_id }} hash="sftp-access" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="sftp-access-link">SFTP access on the Files tab</Link> : "SFTP access on the website's Files tab"}.</div>
+      <div>To this server as <code translate="no" data-testid="sftp-username">{job.username}</code>, with an SSH key you add under {job.result?.account_id ? <Link to="/websites/sites/$accountId/files" params={{ accountId: job.result.account_id }} hash="sftp-access" className="text-primary underline underline-offset-4 hover:decoration-2" data-testid="sftp-access-link">SFTP access on the Files page</Link> : "SFTP access on the website's Files page"}.</div>
     </Disclosure>
   </div>;
 }

@@ -145,7 +145,7 @@ const (
 var (
 	domainsNotSetUpNote     = errors.New("account service: no domain and redirect operations; update Sifruno, then restart the Panel helper (sifruno-broker)")
 	alwaysHTTPSNotSetUpNote = errors.New("account service: no Always use HTTPS operation; update Sifruno, then restart the Panel helper (sifruno-broker)")
-	websiteSuspendedNote    = errors.New("the hosting account is suspended; an admin resumes the website in its Settings tab, then tries again")
+	websiteSuspendedNote    = errors.New("the hosting account is suspended; an admin resumes the website on its Settings page, then tries again")
 )
 
 // mainDomainKept refuses to remove a website's main domain: it goes only

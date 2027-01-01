@@ -28,7 +28,7 @@ func TestCPanelPlanIsAWebsiteModel(t *testing.T) {
 		texts = append(texts, item.Part+": "+item.Text)
 	}
 	want := []string{
-		"domain: The site's other domains (example.net) were not added; this version moves the main domain. Add them on the website's Domains and SSL tab.",
+		"domain: The site's other domains (example.net) were not added; this version moves the main domain. Add them on the website's Domains and SSL page.",
 		"database: A database grant was not copied: a grant of shop_wp on a database name pattern or another database.",
 		"cron: A scheduled-job line was not copied: a variable line (such as MAILTO or PATH): jobs here run with the server's defaults.",
 	}

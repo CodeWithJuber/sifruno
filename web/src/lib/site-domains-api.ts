@@ -224,7 +224,7 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
   if (site.state !== "active") {
     if (site.state === "suspended") {
       return admin
-        ? { kind: "not-live", why: "This website is suspended, so its domains answer with an error page.", next: "Resume the website in its Settings tab to change this." }
+        ? { kind: "not-live", why: "This website is suspended, so its domains answer with an error page.", next: "Resume the website on its Settings page to change this." }
         : { kind: "not-live", why: `This website was suspended by ${hostLabel(hostName)}, so its domains answer with an error page.`, next: onlyYourHostCan("resume it", hostName) };
     }
     return admin
@@ -250,16 +250,16 @@ export function alwaysHttps(site: Pick<SiteDomains, "domain" | "state" | "https"
   }
   if (site.site_folder_changed) {
     return { kind, why: `${why} The website's folder, public_html, changed, so the panel cannot install a new certificate.`,
-      next: admin ? "Fix the folder on the website's Settings tab." : canFiles
+      next: admin ? "Fix the folder on the website's Settings page." : canFiles
         ? `${folderBack} Otherwise, contact ${hostLabel(hostName)}.`
         : `Contact ${hostLabel(hostName)} to check the website's folder.` };
   }
   if (!site.https.on) {
     return { kind, why, next: admin
       ? `Point ${site.domain} at this server as shown above, and keep port 80 open to the internet: the certificate authority checks the domain there. If none comes within a day, see why on the server: journalctl -u sifruno | grep acme`
-      : `Get a certificate on this tab first: point ${site.domain} at this server as shown above. If no certificate comes within a day, contact ${hostLabel(hostName)}.` };
+      : `Get a certificate on this page first: point ${site.domain} at this server as shown above. If no certificate comes within a day, contact ${hostLabel(hostName)}.` };
   }
-  const check = `Check on this tab that ${site.domain} still points at this server as shown above.`;
+  const check = `Check on this page that ${site.domain} still points at this server as shown above.`;
   return { kind, why, next: admin
     ? `${check} Check the renewal log on the server: journalctl -u sifruno | grep acme`
     : `${check} If it does, contact ${hostLabel(hostName)} to check the renewal.` };

@@ -17,15 +17,14 @@ const whose = new Map([[id("a"), ["alice"]], [id("b"), ["alice", "bob"]]]);
 const ids = (entries) => entries.map((e) => e.id);
 
 test("a customer's menu only opens pages, as before", () => {
-  assert.deepEqual(ids(rows.rowEntries(site("a"), customer, undefined)), ["manage", "open-site", "open-admin", "files", "backups"]);
+  assert.deepEqual(ids(rows.rowEntries(site("a"), customer, undefined)), ["open-site", "open-admin", "files", "backups"]);
   // Even with every route allowed, a restricted session gets none of the admin's entries.
-  assert.deepEqual(ids(rows.rowEntries(site("a"), { ...admin, restricted: true }, whose)), ["manage", "open-site", "open-admin", "files", "backups"]);
+  assert.deepEqual(ids(rows.rowEntries(site("a"), { ...admin, restricted: true }, whose)), ["open-site", "open-admin", "files", "backups"]);
   assert.equal(rows.rowGroups(rows.rowEntries(site("a"), customer, undefined)).length, 1);
 });
 
 test("the existing test ids stay on their entries", () => {
   const byId = Object.fromEntries(rows.rowEntries(site("a"), admin, whose).map((e) => [e.id, e]));
-  assert.equal(byId.manage.testId, "website-details-link");
   assert.equal(byId["open-site"].testId, "open-site");
   assert.equal(byId["open-admin"].testId, "open-admin");
   assert.equal(byId["open-site"].href, "https://asite.example.com/");
@@ -57,16 +56,16 @@ test("Suspend for a live website, Resume for a suspended one, neither while it n
   assert.deepEqual(change("suspended"), [["Resume", "active"]]);
   assert.deepEqual(change("recovery_required"), []);
   assert.deepEqual(change("partly_deleted"), []);
-  // A partly deleted website keeps Manage website and View as customer.
-  assert.deepEqual(ids(rows.rowEntries(site("a", { state: "partly_deleted" }), admin, whose)), ["manage", "view-as"]);
+  // A partly deleted website keeps View as customer.
+  assert.deepEqual(ids(rows.rowEntries(site("a", { state: "partly_deleted" }), admin, whose)), ["view-as"]);
   // With no customer, it is not offered a new login: nothing is left to open.
-  assert.deepEqual(ids(rows.rowEntries(site("c", { state: "partly_deleted" }), admin, whose)), ["manage"]);
+  assert.deepEqual(ids(rows.rowEntries(site("c", { state: "partly_deleted" }), admin, whose)), []);
   assert.equal(rows.rowStateChange("active"), "suspend");
   assert.equal(rows.rowStateChange("unknown_word"), undefined);
 });
 
 test("the menu groups its entries: Open, Customer, Change", () => {
-  assert.deepEqual(rows.rowGroups(rows.rowEntries(site("a"), admin, whose)).map((g) => [g.label, g.entries.length]), [["Open", 5], ["Customer", 1], ["Change", 1]]);
+  assert.deepEqual(rows.rowGroups(rows.rowEntries(site("a"), admin, whose)).map((g) => [g.label, g.entries.length]), [["Open", 4], ["Customer", 1], ["Change", 1]]);
   assert.deepEqual(rows.rowGroups(rows.rowEntries(site("p", { kind: "php", admin_url: "" }), admin, whose)).map((g) => g.label), ["Open", "Customer", "Change"]);
   assert.deepEqual(rows.rowGroups([]), []);
 });

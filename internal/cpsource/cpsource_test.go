@@ -206,9 +206,9 @@ func TestParseDatabasesLeavesOutNamesItCannotHold(t *testing.T) {
 		l    LeftOut
 		want []string
 	}{
-		{left[1], []string{`The database "shopone_backup-5.26.2024_17-48-04_other1.tar" stays on the old server and is not copied: its name holds characters other than letters, digits and _`, "The rest of the website moves without it.", "export it there (phpMyAdmin, Export) and import it into a new database on the website's Databases tab."}},
+		{left[1], []string{`The database "shopone_backup-5.26.2024_17-48-04_other1.tar" stays on the old server and is not copied: its name holds characters other than letters, digits and _`, "The rest of the website moves without it.", "export it there (phpMyAdmin, Export) and import it into a new database on the website's Databases page."}},
 		{left[2], []string{`The database "wordpress" stays on the old server`, "does not start with the account's name and _ (shopone_), as every database name here does", "rename it on the old server to start with shopone_ and move the website again, or export it there"}},
-		{left[0], []string{`The database user "shopone_bad-user" is not copied, nor its grants: its name holds characters other than letters, digits and _, or is longer than 47 characters`, "make a database user on the website's Databases tab"}},
+		{left[0], []string{`The database user "shopone_bad-user" is not copied, nor its grants: its name holds characters other than letters, digits and _, or is longer than 47 characters`, "make a database user on the website's Databases page"}},
 		{LeftOut{User: true, Name: "wpuser", Unprefixed: true}, []string{"as every database user name here does"}},
 	} {
 		text := c.l.Text("shopone")

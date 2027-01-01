@@ -26,7 +26,7 @@ import { BusyButton } from "./busy-button";
 import type { Announcer } from "./state";
 import { useChange, useHostName, useRead } from "./state";
 
-// The Settings tab's "App in a container": a PHP website's domain shows a
+// The Settings page's "App in a container": a PHP website's domain shows a
 // program from a container image, such as one in Node, Python or Go. An
 // admin sets it up here, stops, starts, changes and removes it. A customer
 // sees it only when there is one: whether it runs, and its last lines.

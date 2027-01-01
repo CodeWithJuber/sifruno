@@ -37,16 +37,16 @@ export function useResourceUse(accountId: string, allowed: boolean) {
 }
 
 // One line of the Usage card: what, how much of its limit, and the same as a
-// gauge at the end. The gauge turns to the warning colour at 80% of the
+// gauge at the end, or under it where the card is narrow. The gauge turns to the warning colour at 80% of the
 // limit; the words beside it never leave it to the colour.
 export function UseRow({ label, words, value, limit, testId, children, ...data }: { label: string; words: ReactNode; value?: number; limit?: number; testId: string; children?: ReactNode } & Record<`data-${string}`, string | number>) {
   const id = useId();
   return <div className="flex flex-col gap-1 py-2 first:pt-0 last:pb-0">
     <div className="flex items-baseline gap-3">
       <dt id={id} className="w-20 shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="m-0 flex min-w-0 grow items-center justify-between gap-x-4 gap-y-2 text-foreground tabular-nums max-sm:flex-col max-sm:items-start" data-testid={testId} {...data}>
+      <dd className="m-0 flex min-w-0 grow items-center justify-between gap-x-4 gap-y-2 text-foreground tabular-nums @max-[24rem]:flex-col @max-[24rem]:items-stretch" data-testid={testId} {...data}>
         <span className="min-w-0"><bdi>{words}</bdi></span>
-        {limit !== undefined && limit > 0 && value !== undefined && <Meter value={value} max={limit} className="max-sm:w-full" aria-labelledby={id} />}
+        {limit !== undefined && limit > 0 && value !== undefined && <Meter value={value} max={limit} className="@max-[24rem]:w-full" aria-labelledby={id} />}
       </dd>
     </div>
     {children}
@@ -67,10 +67,10 @@ export function LiveUse({ read }: { read: ResourceRead }) {
   const wait = <span className="text-muted-foreground">Reading…</span>;
   return <>
     <UseRow label="Memory" testId="resources-memory" data-bytes={now?.memory_bytes ?? ""} words={now ? memoryOf(now.memory_bytes, use?.memory_limit_bytes) : wait} value={now?.memory_bytes} limit={use?.memory_limit_bytes}>
-      {use && memoryNear(use) && <StatusLight tone="warning" label="Close to its memory limit" className="sm:ps-[5.75rem]" />}
+      {use && memoryNear(use) && <StatusLight tone="warning" label="Close to its memory limit" className="@min-[24rem]:ps-[5.75rem]" />}
     </UseRow>
     <UseRow label="CPU" testId="resources-cpu" data-percent={now?.cpu_percent ?? ""} words={!now ? wait : now.cpu_percent === undefined ? <span className="text-muted-foreground">Ready in a minute</span> : cpuText(now.cpu_percent, use?.cpu_limit_percent)} value={now?.cpu_percent} limit={use?.cpu_limit_percent}>
-      {now?.held_back && <StatusLight tone="warning" label="Held back by its CPU limit just now" className="sm:ps-[5.75rem]" />}
+      {now?.held_back && <StatusLight tone="warning" label="Held back by its CPU limit just now" className="@min-[24rem]:ps-[5.75rem]" />}
     </UseRow>
     <UseRow label="Processes" testId="resources-processes" words={now ? `${formatNumber(now.processes)}${use?.process_limit ? ` of ${formatNumber(use.process_limit)}` : ""}` : wait} value={now?.processes} limit={use?.process_limit} />
   </>;

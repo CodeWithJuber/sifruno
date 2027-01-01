@@ -861,7 +861,7 @@ The broker's export operation (`internal/hostaccounts/README.md`, Export)
 writes the file in a root-only folder, dumping each database as the site's
 user, within the free space margin, 32 GiB and two hours, and removes it
 after one complete download or 24 hours. "Download as a cPanel backup" on a
-website's Backups tab starts it, shows its progress and offers the file
+website's Backups page starts it, shows its progress and offers the file
 once over the panel's HTTPS, to an admin or the website's own customer, not
 to an API token. The return test
 (`docs/proofs/real-server-2026-11-25/export-return.txt`) exports a
@@ -962,7 +962,7 @@ output stays under Technical details.
   (`ParseWPConfig`).
 - The export writer (`cpmove.Write`), with a round trip through
   `cpmove.Read`, the broker's export operation and "Download as a cPanel
-  backup" on a website's Backups tab.
+  backup" on a website's Backups page.
 - PHP settings from the root `.htaccess` carried into the site's
   `phpIniOverride` on a move from a cPanel server or backup file, and the
   `.user.ini` firewall note.

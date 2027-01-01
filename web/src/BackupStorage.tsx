@@ -34,7 +34,7 @@ import { useShell } from "@/shell/context";
 
 // The server's Backups page. State first: how the websites' last backups
 // stand, and each website whose last one failed, named, with why, the next
-// step and its Backups tab. Then one row each for where backups go, when,
+// step and its Backups page. Then one row each for where backups go, when,
 // how long they are kept, the restore test and the server's own settings
 // (ServerCopy.tsx); getting a lost server back (OldWebsites.tsx) and how
 // backups work open on a press. Setting or changing the storage is a dialog
@@ -155,7 +155,7 @@ function RestoreReceipt({ drill }: { drill: DrillRecord | null }) {
 
 // Each website whose last backup failed, under the state line: when and what
 // ran it, why in plain words, the next step, Technical details, and its
-// Backups tab, where it can be backed up again. Absent when none failed.
+// Backups page, where it can be backed up again. Absent when none failed.
 function FailedBackups({ items }: { items: FailedBackup[] }) {
   if (items.length === 0) return null;
   return <section className="min-w-0 border-t border-border" aria-labelledby="failed-backups-heading" data-testid="failed-backups">
@@ -170,7 +170,7 @@ function FailedBackups({ items }: { items: FailedBackup[] }) {
           {item.technical && <TechnicalDetails>{item.technical}</TechnicalDetails>}
         </div>
         <Link to="/websites/sites/$accountId/backups" params={{ accountId: item.accountId }} className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="failed-backup-open">
-          Open its Backups tab<span className="sr-only">: {item.domain}</span>
+          Open its Backups page<span className="sr-only">: {item.domain}</span>
         </Link>
       </li>)}
     </ul>
@@ -178,7 +178,7 @@ function FailedBackups({ items }: { items: FailedBackup[] }) {
 }
 
 // A line of named websites, each a link to the tab where the line's step is
-// taken: its Backups tab, where it can be backed up, or its Settings tab,
+// taken: its Backups page, where it can be backed up, or its Settings page,
 // which says what a check needs; past three, how many more (they are in the
 // Websites list).
 function NamedWebsites({ line, className, testId }: { line: NamedLine; className: string; testId: string }) {
@@ -188,8 +188,8 @@ function NamedWebsites({ line, className, testId }: { line: NamedLine; className
     {line.names.map((name, i) => <span key={name.accountId}>
       {i > 0 && ", "}
       {line.tab === "settings"
-        ? <Link to="/websites/sites/$accountId/settings" params={{ accountId: name.accountId }} className={linkClass} data-testid={`${testId}-link`}><bdi translate="no">{name.domain}</bdi><span className="sr-only">, Settings tab</span></Link>
-        : <Link to="/websites/sites/$accountId/backups" params={{ accountId: name.accountId }} className={linkClass} data-testid={`${testId}-link`}><bdi translate="no">{name.domain}</bdi><span className="sr-only">, Backups tab</span></Link>}
+        ? <Link to="/websites/sites/$accountId/settings" params={{ accountId: name.accountId }} className={linkClass} data-testid={`${testId}-link`}><bdi translate="no">{name.domain}</bdi><span className="sr-only">, Settings page</span></Link>
+        : <Link to="/websites/sites/$accountId/backups" params={{ accountId: name.accountId }} className={linkClass} data-testid={`${testId}-link`}><bdi translate="no">{name.domain}</bdi><span className="sr-only">, Backups page</span></Link>}
       {name.note}
     </span>)}
     {line.more}{line.tail}
@@ -198,8 +198,8 @@ function NamedWebsites({ line, className, testId }: { line: NamedLine; className
 
 // The page's state line: how the websites' last backups stand, and the
 // websites not backed up for over two days or not yet, named, each a link
-// to its Backups tab; then those waiting for a check, each a link to its
-// Settings tab. Until a nightly backup has finished with backup storage
+// to its Backups page; then those waiting for a check, each a link to its
+// Settings page. Until a nightly backup has finished with backup storage
 // set up, when the next one starts (nightlyAt, as the When row says it).
 function LastBackupsFact({ status, nightlyAt }: { status: BackupStatus; nightlyAt: string }) {
   return <div className="flex min-w-0 flex-col gap-2 p-4 text-sm md:px-6" data-testid="last-backups" data-tone={status.tone}>

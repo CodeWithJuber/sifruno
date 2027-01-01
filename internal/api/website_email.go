@@ -247,10 +247,10 @@ const (
 	emailBlockedKept    = "Your host keeps this name, so it is left as it is."
 	emailBlockedKeptAd  = "A customer may not change this name. Whoever runs this server can write it."
 	emailDMARCElsewhere = "A CNAME record stands at this name, so another service keeps the domain's DMARC policy. Leave it as it is; that service shows the policy."
-	emailBlockedCNAME   = "A CNAME record stands at this name, and nothing else may share it. Remove the CNAME record on the website's Domains and SSL tab first."
-	emailBlockedTwoSPF  = "The domain has more than one SPF record, so mail servers trust none of them. Keep one of them on the website's Domains and SSL tab first."
-	emailBlockedFullSPF = "The SPF record there asks for as many DNS lookups as mail servers allow (10), so adding this server would break it for all of the domain's mail. Remove a sender it no longer needs on the website's Domains and SSL tab first."
-	emailBlockedLongSPF = "The SPF record would become too long. Shorten the one there on the website's Domains and SSL tab first."
+	emailBlockedCNAME   = "A CNAME record stands at this name, and nothing else may share it. Remove the CNAME record on the website's Domains and SSL page first."
+	emailBlockedTwoSPF  = "The domain has more than one SPF record, so mail servers trust none of them. Keep one of them on the website's Domains and SSL page first."
+	emailBlockedFullSPF = "The SPF record there asks for as many DNS lookups as mail servers allow (10), so adding this server would break it for all of the domain's mail. Remove a sender it no longer needs on the website's Domains and SSL page first."
+	emailBlockedLongSPF = "The SPF record would become too long. Shorten the one there on the website's Domains and SSL page first."
 )
 
 // What a refused address of a forwarder means; %s is the address, as the

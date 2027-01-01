@@ -19,7 +19,7 @@ test("the admin's sidebar has Home on top, then its jobs under three headings", 
   const sections = pages.sidebarSections("admin");
   assert.deepEqual(sections.map((s) => [s.id, s.label, s.pages.map((p) => p.id)]), [
     ["top", "", ["home"]],
-    ["hosting", "Websites and customers", ["websites", "files", "customers"]],
+    ["hosting", "Websites and customers", ["websites", "customers"]],
     ["server", "Server", ["backup-storage", "server"]],
     ["panel", "This panel", ["security", "settings", "updates", "activity"]],
   ]);
@@ -35,26 +35,26 @@ test("a customer's menu has no headings", () => {
   assert.ok(sections[0].pages.every((p) => pages.customerPage(p)));
 });
 
-test("each customer tool has a group, a unique id and words to be found by", () => {
+test("each website tool has a group, a unique id and words to be found by", () => {
   const groups = new Set(tools.toolGroups.map((g) => g.id));
   const ids = new Set();
-  for (const tool of tools.customerTools) {
+  for (const tool of tools.websiteTools) {
     assert.ok(groups.has(tool.group), tool.id);
     assert.ok(!ids.has(tool.id), tool.id);
     ids.add(tool.id);
     assert.ok(tool.label && tool.description && tool.keywords, tool.id);
   }
-  const text = (id) => tools.toolSearchText(tools.customerTools.find((t) => t.id === id)).toLowerCase();
+  const text = (id) => tools.toolSearchText(tools.websiteTools.find((t) => t.id === id)).toLowerCase();
   assert.match(text("files"), /ftp/);
-  assert.match(text("domains"), /ssl/);
-  assert.match(text("databases"), /phpmyadmin/);
+  assert.match(text("certificate"), /ssl/);
+  assert.match(text("phpmyadmin"), /sql/);
 });
 
 test("a tool opens one place for one website", () => {
   const segment = (tab) => (tab === "overview" ? "" : tab);
   const wp = { account_id: "a".repeat(32), kind: "wordpress", url: "https://shop.example.com/", admin_url: "https://shop.example.com/wp-admin/" };
   const php = { ...wp, kind: "php", admin_url: "" };
-  const tool = (id) => tools.customerTools.find((t) => t.id === id);
+  const tool = (id) => tools.websiteTools.find((t) => t.id === id);
   assert.equal(tools.toolHref(tool("files"), wp, segment), `/websites/sites/${wp.account_id}/files`);
   assert.equal(tools.toolHref(tool("overview"), wp, segment), `/websites/sites/${wp.account_id}`);
   assert.equal(tools.toolHref(tool("visit"), wp, segment), wp.url);

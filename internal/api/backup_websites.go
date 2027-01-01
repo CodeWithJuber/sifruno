@@ -26,7 +26,7 @@ import (
 // that a night should have taken; the Websites list and the website's own
 // backups answer carry the same.
 type WebsiteLastBackup struct {
-	AccountID         string     `json:"account_id" doc:"The website's hosting account. Its Backups tab is /websites/sites/{account_id}/backups."`
+	AccountID         string     `json:"account_id" doc:"The website's hosting account. Its Backups page is /websites/sites/{account_id}/backups."`
 	Domain            string     `json:"domain"`
 	State             string     `json:"state" doc:"The hosting account's state, as the Websites list sends it: active, suspended or recovery_required. One that is recovery_required waits for a check: the nightly backup skips it, and Back up now refuses it until then. A partly deleted website is not listed: its hosting account is gone, so there is nothing to back up."`
 	Nightly           bool       `json:"nightly" doc:"Whether the nightly backup takes the website, by the rule the nightly run uses: its hosting account is active or suspended and the Panel helper reports its PHP version. False for one that is recovery_required."`
@@ -126,7 +126,7 @@ func websiteLastBackup(a hostaccounts.Account, j wizard.Job, last *sitebackups.B
 		out.Status = "succeeded"
 		return out
 	}
-	// The plain reason a website's Backups tab gives, and its Technical
+	// The plain reason a website's Backups page gives, and its Technical
 	// details; the record keeps the step and the account service's words.
 	plain := sitebackups.WebsiteResult(last)
 	out.Status, out.Reason, out.Next = "failed", plain.Message, backupNextStep(last.Step, last.Detail)

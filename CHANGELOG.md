@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Your own brand.** Under **Settings**, **Brand customers see**, an admin sets
+  a name, a PNG or WebP logo, where customers get help and an accent colour.
+  Customers and the sign-in page then show it in place of Sifruno, and the
+  email with a setup link names it; admins keep seeing Sifruno. A reseller sets
+  its own on **Account**, which only its customers see, in place of yours. One
+  press removes a brand again. With none set, nothing changes.
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

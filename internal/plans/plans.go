@@ -97,22 +97,31 @@ var Tools = []string{ToolFiles, ToolGit, ToolBackups, ToolDomains, ToolDNS, Tool
 // its own, which hold either way.
 const MaxCount = 1000
 
+// MaxTrafficGiB is the most traffic a month a plan can name: 1 PB.
+const MaxTrafficGiB = 1 << 20
+
 // Counts are how many of a thing the customers of one website can have before
 // they can add no more. 0 is no number: only the server's own limit holds. To
 // leave a plan without any, its tool is taken off. They stop an addition and
 // nothing else: a website that has more keeps what it has.
+//
+// TrafficGiB is how much one website is meant to serve in a month. It stops
+// nothing: the panel shows it beside what was served and tells the admins
+// (internal/alerts).
 type Counts struct {
 	Mailboxes int `json:"mailboxes,omitempty"`
 	Databases int `json:"databases,omitempty"`
 	Domains   int `json:"domains,omitempty"` // beside the website's main domain
+
+	TrafficGiB int `json:"traffic_gib,omitempty"`
 }
 
 // CountsChange is what a save says about them: nil leaves a number as it is.
-type CountsChange struct{ Mailboxes, Databases, Domains *int }
+type CountsChange struct{ Mailboxes, Databases, Domains, TrafficGiB *int }
 
 // On is c after the change.
 func (n CountsChange) On(c Counts) Counts {
-	for _, v := range []struct{ to, from *int }{{&c.Mailboxes, n.Mailboxes}, {&c.Databases, n.Databases}, {&c.Domains, n.Domains}} {
+	for _, v := range []struct{ to, from *int }{{&c.Mailboxes, n.Mailboxes}, {&c.Databases, n.Databases}, {&c.Domains, n.Domains}, {&c.TrafficGiB, n.TrafficGiB}} {
 		if v.from != nil {
 			*v.to = *v.from
 		}
@@ -123,11 +132,11 @@ func (n CountsChange) On(c Counts) Counts {
 // ValidateCounts checks each number is 0 or inside its bounds.
 func ValidateCounts(c Counts) error {
 	for _, f := range []struct {
-		field string
-		value int
-	}{{"max_mailboxes", c.Mailboxes}, {"max_databases", c.Databases}, {"max_domains", c.Domains}} {
-		if f.value < 0 || f.value > MaxCount {
-			return &FieldError{f.field, fmt.Sprintf("must be a whole number from 1 to %d, or 0 for no limit of the plan's own.", MaxCount)}
+		field      string
+		value, max int
+	}{{"max_mailboxes", c.Mailboxes, MaxCount}, {"max_databases", c.Databases, MaxCount}, {"max_domains", c.Domains, MaxCount}, {"traffic_gib", c.TrafficGiB, MaxTrafficGiB}} {
+		if f.value < 0 || f.value > f.max {
+			return &FieldError{f.field, fmt.Sprintf("must be a whole number from 1 to %d, or 0 for no limit of the plan's own.", f.max)}
 		}
 	}
 	return nil
@@ -142,7 +151,8 @@ type Plan struct {
 	// Tools' order. It names what is off, so a tool a later version brings is
 	// there on every plan until an admin takes it off.
 	ToolsOff []string `json:"tools_off,omitempty"`
-	// Most is how many of a thing the customers of one of its websites can have.
+	// Most is how many of a thing the customers of one of its websites can
+	// have, and its traffic a month.
 	Most Counts `json:"most,omitzero"`
 	// FormerNames are names it had before; a website that still carries one
 	// is still on this plan, and no other plan may take it.
@@ -167,7 +177,7 @@ type file struct {
 // FieldError is a value a plan cannot hold, and why, in words a person
 // reads after the field's label.
 type FieldError struct {
-	Field  string // name, disk_mib, processes, memory_mib, cpu_percent, io_mib_per_second, iops, tools_off, max_mailboxes, max_databases or max_domains
+	Field  string // name, disk_mib, processes, memory_mib, cpu_percent, io_mib_per_second, iops, tools_off, max_mailboxes, max_databases, max_domains or traffic_gib
 	Reason string
 }
 

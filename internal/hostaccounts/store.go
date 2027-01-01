@@ -1562,13 +1562,14 @@ func (s *store) removeSiteCache(ctx context.Context, r record) {
 	}
 }
 
-// emptySiteCache makes a live site's pages be made again after a restore. The
-// server keeps a page for up to a week and does not see that the database
-// under it changed, so visitors would get the pages from before the restore.
-// It cannot change the restore's answer, since what was asked for is done: a
-// failure is logged with the store's path, and the site's own purge still
-// works.
-func (s *store) emptySiteCache(ctx context.Context, r record) {
+// emptySiteCache makes a live site's pages be made again after a restore or
+// a WordPress copy. The server keeps a page for up to a week and does not
+// see that the database under it changed, so visitors would get the pages
+// from before the restore. The firewall empties it too when it is turned on
+// for the site (emptyFirewallCaches). It cannot change the operation's
+// answer, since what was asked for is done: a failure is logged under
+// operation with the store's path, and the site's own purge still works.
+func (s *store) emptySiteCache(ctx context.Context, operation string, r record) {
 	if !r.Web.enabled() {
 		return
 	}
@@ -1576,7 +1577,7 @@ func (s *store) emptySiteCache(ctx context.Context, r record) {
 	defer cancel()
 	id := r.Account.ID
 	if e := s.native.EmptySiteCache(emptyCtx, id); e != nil {
-		logFailure("restore", id, "empty the site's page cache "+olsweb.CacheRoot+"/"+olsweb.NamePrefix+siteName(id), e)
+		logFailure(operation, id, "empty the site's page cache "+olsweb.CacheRoot+"/"+olsweb.NamePrefix+siteName(id), e)
 	}
 }
 

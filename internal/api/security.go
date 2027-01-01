@@ -264,6 +264,10 @@ func securityProblem(err error) error {
 		return problem(409, "ssh_port_unknown", "The panel could not read which ports SSH uses, from /etc/ssh/sshd_config and the files it includes or from the running sshd, so nothing was changed: turning the firewall on could lock you out of SSH. Check that those files are there and that only root can change them, then try again.")
 	case errors.As(err, &refused) && refused.Reason == "busy":
 		return problem(409, "security_busy", "fail2ban and firewalld are being installed now, so nothing more was started. Wait until the install is over; this page shows when.")
+	case errors.As(err, &failed) && failed.Step == "rollback":
+		return problem(500, "firewall_left_running", "The firewall had to be stopped again because it could shut SSH out, and the panel could not stop it. It may still be running. Keep any SSH session you have open, and on the server run systemctl disable --now firewalld.service, then reload this page.", errors.New(failed.Detail))
+	case errors.As(err, &failed) && failed.Step == "firewall":
+		return problem(422, "firewall_not_started", "firewalld could not start, so the panel stopped it again and the server is as it was. Technical details has what systemctl said: check firewalld's log on the server, then try again.", errors.New(failed.Detail))
 	case errors.As(err, &failed) && failed.Step == "verify":
 		return problem(422, "firewall_stopped", "The firewall started without letting SSH in, so the panel stopped it again at once. The server is as it was. Check the firewall's settings on the server, then try again.", errors.New(failed.Detail))
 	case errors.As(err, &failed) && failed.Step == "open":

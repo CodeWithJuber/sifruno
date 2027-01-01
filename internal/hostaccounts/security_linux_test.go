@@ -60,12 +60,19 @@ func TestTurningFirewalldOnOpensAndChecksEveryZoneInUse(t *testing.T) {
 	admits := strings.ReplaceAll(strings.ReplaceAll(string(securitySample(t, "firewall-list-all-zones-alma9.txt")),
 		"  ports: 8443/tcp", "  ports: 8443/tcp 2222/tcp"), "samba-client ssh\n  ports: ", "samba-client ssh\n  ports: 2222/tcp")
 	running := admits
+	active, stopStatus, startStatus := "inactive", 0, 0
 	f := &fakeCommands{answer: func(line string) (string, int) {
 		switch line {
 		case "firewall-offline-cmd --list-all-zones":
 			return saved, 0
 		case "firewall-cmd --list-all-zones":
 			return running, 0
+		case "systemctl show --property=LoadState --property=ActiveState -- firewalld.service":
+			return "LoadState=loaded\nActiveState=" + active + "\n", 0
+		case "systemctl disable --now firewalld.service":
+			return "", stopStatus
+		case "systemctl enable --now firewalld.service":
+			return "Job for firewalld.service failed.", startStatus
 		}
 		return "", 0
 	}}
@@ -94,9 +101,36 @@ func TestTurningFirewalldOnOpensAndChecksEveryZoneInUse(t *testing.T) {
 	if !errors.As(err, &failed) || failed.Step != "verify" || !strings.Contains(failed.Detail, "zone work") || strings.Contains(failed.Detail, "public") {
 		t.Fatalf("%v", err)
 	}
-	if got := f.called("systemctl"); len(got) != 2 || got[1] != "systemctl disable --now firewalld.service" {
+	if got := f.called("systemctl disable"); len(got) != 1 || got[0] != "systemctl disable --now firewalld.service" {
 		t.Fatalf("not stopped again: %v", got)
 	}
+
+	// It would not stop again (systemctl failed, or it still runs): the
+	// error says so, and what to do, rather than "stopped again".
+	for _, c := range []struct {
+		state  string
+		status int
+	}{{"inactive", 1}, {"active", 0}, {"deactivating", 0}} {
+		active, stopStatus = c.state, c.status
+		err = f.security().StartFirewall(context.Background(), open)
+		if !errors.As(err, &failed) || failed.Step != "rollback" || strings.Contains(failed.Detail, "stopped again") ||
+			!strings.Contains(failed.Detail, "zone work") || !strings.Contains(failed.Detail, "systemctl disable --now firewalld.service") || len(failed.Detail) > 512 {
+			t.Fatalf("%+v: %v", c, err)
+		}
+	}
+	active, stopStatus = "inactive", 0
+
+	// systemctl could not start it: stopped again, or said when it would
+	// not stop.
+	running, startStatus = admits, 1
+	if err = f.security().StartFirewall(context.Background(), open); !errors.As(err, &failed) || failed.Step != "firewall" {
+		t.Fatalf("%v", err)
+	}
+	active = "active"
+	if err = f.security().StartFirewall(context.Background(), open); !errors.As(err, &failed) || failed.Step != "rollback" {
+		t.Fatalf("%v", err)
+	}
+	active, startStatus = "inactive", 0
 
 	// The saved zones cannot be read: nothing is opened or started.
 	saved = "FirewallD is not running\n"

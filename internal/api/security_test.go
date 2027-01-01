@@ -116,6 +116,15 @@ func TestSecurityRefusalsSayWhatToDo(t *testing.T) {
 	if w := websiteRequest(f.handler, "POST", securityPath+"/firewall/start", map[string]any{}, cookie, csrf); w.Code != 422 || problem(w) != "firewall_stopped" || !strings.Contains(w.Body.String(), "The server is as it was") {
 		t.Errorf("%d %s", w.Code, w.Body)
 	}
+	securityErr = &hostaccounts.SecurityFailedError{Step: "rollback", Detail: "firewalld started without letting SSH in through zone work, and systemctl could not stop it again."}
+	if w := websiteRequest(f.handler, "POST", securityPath+"/firewall/start", map[string]any{}, cookie, csrf); w.Code != 500 || problem(w) != "firewall_left_running" ||
+		strings.Contains(w.Body.String(), "stopped it again") || !strings.Contains(w.Body.String(), "systemctl disable --now firewalld.service") || !strings.Contains(w.Body.String(), "zone work") {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+	securityErr = &hostaccounts.SecurityFailedError{Step: "firewall", Detail: "Job for firewalld.service failed."}
+	if w := websiteRequest(f.handler, "POST", securityPath+"/firewall/start", map[string]any{}, cookie, csrf); w.Code != 422 || problem(w) != "firewall_not_started" || !strings.Contains(w.Body.String(), "firewalld could not start") {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
 	securityErr = hostaccounts.ErrNotFound
 	if w := websiteRequest(f.handler, "POST", securityPath+"/unblock", map[string]any{"address": "198.51.100.8", "service": "ssh"}, cookie, csrf); w.Code != 404 || problem(w) != "not_blocked" {
 		t.Errorf("%d %s", w.Code, w.Body)

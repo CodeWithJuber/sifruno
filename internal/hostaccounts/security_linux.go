@@ -619,8 +619,10 @@ func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening)
 		}
 	}
 	if out, status = l.run(updateCommand(ctx, systemctl, "enable", "--now", "firewalld.service")); status != 0 {
-		l.run(updateCommand(ctx, systemctl, "disable", "--now", "firewalld.service"))
-		return securityFailed("start", out, "systemctl could not start firewalld.")
+		if !l.stopAgain(ctx) {
+			return &SecurityFailedError{Step: "rollback", Detail: "systemctl could not start firewalld properly, and could not stop it again either. " + stillRunning}
+		}
+		return securityFailed("firewall", out, "systemctl could not start firewalld.")
 	}
 	// Each zone in use now, as firewalld runs it: NetworkManager may have
 	// put an interface in a zone the saved settings do not name.
@@ -634,14 +636,34 @@ func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening)
 	}
 	if status != 0 || err != nil || len(shut) > 0 {
 		// Left running, it could lock SSH out: it stops, and the server is
-		// as it was.
-		l.run(updateCommand(ctx, systemctl, "disable", "--now", "firewalld.service"))
-		if len(shut) == 0 {
-			return &SecurityFailedError{Step: "verify", Detail: "firewall-cmd could not list the zones after the start, so firewalld was stopped again."}
+		// as it was, unless it will not stop.
+		what := "firewall-cmd could not list the zones after the start"
+		if len(shut) > 0 {
+			what = "firewalld started without letting SSH in through zone " + strings.Join(shut, ", ")
 		}
-		return &SecurityFailedError{Step: "verify", Detail: "firewalld started without letting SSH in through zone " + strings.Join(shut, ", ") + ", so it was stopped again."}
+		if !l.stopAgain(ctx) {
+			return &SecurityFailedError{Step: "rollback", Detail: what + ", and systemctl could not stop it again. " + stillRunning}
+		}
+		return &SecurityFailedError{Step: "verify", Detail: what + ", so it was stopped again."}
 	}
 	return nil
+}
+
+// stillRunning ends the detail of a firewalld that would not stop again.
+const stillRunning = "firewalld may still be running and shutting SSH out: keep an open SSH session, and run systemctl disable --now firewalld.service on the server."
+
+// stopAgain stops firewalld and keeps it from starting at boot, after a
+// start that must not stay, on a short context of its own (the change's
+// may be spent), and says whether it is stopped: systemctl succeeded and
+// firewalld.service reads inactive or failed.
+func (l *linuxSecurity) stopAgain(ctx context.Context) bool {
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), securityRollbackTimeout)
+	defer cancel()
+	if _, status := l.run(updateCommand(work, systemctl, "disable", "--now", "firewalld.service")); status != 0 {
+		return false
+	}
+	_, active, err := l.firewalldUnit(work)
+	return err == nil && (active == "inactive" || active == "failed")
 }
 
 // sshAdmitted says whether every SSH port is let in: as a port, or port 22

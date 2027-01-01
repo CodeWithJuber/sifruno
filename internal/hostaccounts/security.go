@@ -57,9 +57,12 @@ const (
 	// loopback only, where every sign-in comes from 127.0.0.1.
 	panelPublicPort = 8443
 
-	securityReadTimeout    = 30 * time.Second
-	securityChangeTimeout  = 2 * time.Minute
-	securityInstallTimeout = 20 * time.Minute
+	securityReadTimeout = 30 * time.Second
+	// securityRollbackTimeout bounds stopping firewalld again after a
+	// failed start, on a context of its own.
+	securityRollbackTimeout = 30 * time.Second
+	securityChangeTimeout   = 2 * time.Minute
+	securityInstallTimeout  = 20 * time.Minute
 )
 
 // signinJail is one jail of the fixed list: the service the panel names,
@@ -233,14 +236,17 @@ var securityRefusals = []string{"not_installed", "firewall_off", "firewall_on", 
 // files), "start" (systemctl), "reload" (fail2ban-client reload), "unblock",
 // "open" (firewall-offline-cmd), "verify" (firewalld ran without the SSH
 // port, so it was stopped again), "boot" (firewalld could not be kept from
-// starting at boot after the install). Detail is printable ASCII.
+// starting at boot after the install), "firewall" (systemctl could not
+// start firewalld, and it was stopped again), "rollback" (firewalld had to
+// be stopped again and would not stop: it may still run). Detail is
+// printable ASCII.
 type SecurityFailedError struct{ Step, Detail string }
 
 func (e *SecurityFailedError) Error() string {
 	return "security change failed at " + e.Step + ": " + e.Detail
 }
 
-var securitySteps = []string{"write", "start", "reload", "unblock", "open", "verify", "boot"}
+var securitySteps = []string{"write", "start", "reload", "unblock", "open", "verify", "boot", "firewall", "rollback"}
 
 // SecurityService is the broker's security surface.
 type SecurityService interface {

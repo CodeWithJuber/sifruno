@@ -35,7 +35,8 @@
   saves that token, and the page says first what the token allows and what it
   means if somebody breaks into this server. A change whose answer is lost is
   never sent again by itself: the page says that the outcome is not known and
-  looks at the website there. Deleting a website stays with that server's own
+  looks at the website there. A change goes on when the page is closed, and the
+  server's row says how it ended unless it was done. Deleting a website stays with that server's own
   panel. A server with an older Sifruno goes on being shown.
 
 ### Fixed

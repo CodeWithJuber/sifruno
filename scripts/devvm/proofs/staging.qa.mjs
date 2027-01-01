@@ -317,9 +317,22 @@ try {
   check("and is refused for its size, at the first step", refused.state === "failed" && refused.error?.why.includes("the copy's disk limit is 1 GB") && refused.steps.slice(1).every((step) => step.state === "pending" || step.state === "skipped"), JSON.stringify(refused.steps.map((step) => step.state)));
   const halfUser = refused.username || halfDomain.split(".")[0];
   nothingLeft(halfDomain, halfUser, "nothing was made for it");
+  const failedAt = Date.now();
   await shows("job-failed");
   await shoot("too-large");
   guest("empty", user);
+
+  console.log("## After a copy failed, the next copy of that website waits");
+  source = await siteOf(domain);
+  const soon = await call("POST", `/api/v1/websites/sites/${source.account_id}/copy`, { domain: halfDomain, expected_revision: source.revision });
+  check("another copy right away is refused, and says when to try again", soon.status === 409 && soon.text.includes("failed a moment ago") && /try again after/.test(soon.text), `HTTP ${soon.status} ${soon.text.slice(0, 300)}`);
+  nothingLeft(halfDomain, halfUser, "and nothing was made for it");
+  // The wait is five minutes from the failure; a little more, then go on.
+  const rest = 5 * 60_000 + 10_000 - (Date.now() - failedAt);
+  if (rest > 0) {
+    console.log(`  waiting ${Math.ceil(rest / 1000)} s for the wait after a failed copy to end`);
+    await new Promise((done) => setTimeout(done, rest));
+  }
 
   console.log("## The Panel helper is restarted in the middle of a copy");
   source = await siteOf(domain);

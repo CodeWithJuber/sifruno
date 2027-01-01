@@ -1,0 +1,305 @@
+# 2027-01-01 dev VM run at 511497e1 (main after pull request #231): 244 passed, 0 failed
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  Stalwart runs (run proof.sh email first)
+## The installer's email steps, this release's
+The management port's certificates are in place
+The mail host's certificate covers mail.proof.test and is kept
+The mail server's settings are this release's; not touched
+The mail server listens on 25, 465, 587 and 993 as stalwart; 127.0.0.1:18054 takes the broker's certificate and keys, and nobody without them
+PASS  there are two keys for the broker, root's alone
+PASS  and they are not the same
+PASS  a second run changes nothing
+## The world outside
+PASS  its DNS is reached from here
+PASS  and its mail server
+PASS  Stalwart runs with that DNS
+PASS  and with no other
+## The broker, website B and the panel
+PASS  the broker runs
+PASS  without the second key a mailbox is made as before: anna
+PASS  without the second key a mailbox is made as before: bert
+PASS  the panel answers on 127.0.0.1:33971
+PASS  the panel makes a website
+PASS  the panel has made website A
+PASS  without the second key a mailbox is made as before: info
+PASS  without the second key a mailbox is made as before: quiet
+PASS  and a forwarder
+PASS  the settings are not read with the first key instead: broker refused: native account identity or revision conflict: the mail server's setup is older than automatic replies and spam settings
+PASS  nor set: broker refused: native account identity or revision conflict: the mail server's setup is older than automatic replies and spam settings
+PASS  and the list of mailboxes says so
+PASS  its email is turned on in the VM
+PASS  an older installation: the page says that the installer must run again
+PASS  and a mailbox's menu has the rest without the two settings
+PASS  1440-older: nothing runs off a 1440 px screen
+## The installer runs again, as an update of the panel does
+The management port's certificates are in place
+The mail host's certificate covers mail.proof.test and is kept
+API key made for the broker, for the mailboxes' automatic replies and spam: /etc/sifruno/mail/settings.key (root, 0600)
+The mail server listens on 25, 465, 587 and 993 as stalwart; 127.0.0.1:18054 takes the broker's certificate and keys, and nobody without them
+  changed: the mail server's settings set for mail.proof.test
+  changed: stalwart.service started
+PASS  the second key is there again, root's alone
+PASS  it is a new one
+PASS  the first key is as it was
+PASS  Stalwart answers again
+PASS  the key that was there before opens nothing any more
+PASS  and the settings are read
+PASS  once more changes nothing
+PASS  the installer's email steps ran in the VM
+PASS  after them the note is gone
+PASS  a visitor who is not signed in gets no settings
+PASS  the reply is off at first
+PASS  the form says whose days they are
+PASS  an empty reply asks for its subject and its text
+PASS  a last day before the first is refused beside the field
+PASS  390-reply-refused: nothing runs off a 390 px screen
+PASS  390-reply-refused-dark-rtl: nothing runs off a 390 px screen
+PASS  1440-reply-refused: nothing runs off a 1440 px screen
+PASS  saved, the page says until when it replies
+PASS  and so does the list
+PASS  390-reply-on: nothing runs off a 390 px screen
+PASS  390-reply-on-dark-rtl: nothing runs off a 390 px screen
+PASS  1440-reply-on: nothing runs off a 1440 px screen
+PASS  the mail server has what was typed
+PASS  after a reload the list still says it
+PASS  and the form has it all
+PASS  another page changes the same mailbox
+PASS  a save from before that is refused and says why
+PASS  and the mail server has neither lost nor taken anything
+PASS  1440-reply-stale: nothing runs off a 1440 px screen
+PASS  turned off, the page says so
+PASS  and the list names no reply, also after a reload
+PASS  nor does the mail server send one
+PASS  the form shows what another page chose
+PASS  a sender on both lists is refused beside the field
+PASS  so is what is no sender, and the sentence quotes it
+PASS  390-spam-refused: nothing runs off a 390 px screen
+PASS  390-spam-refused-dark-rtl: nothing runs off a 390 px screen
+PASS  1440-spam-refused: nothing runs off a 1440 px screen
+PASS  saved, the page says so
+PASS  the mail server has the folder and the two lists
+PASS  after a reload the form has them
+PASS  390-spam: nothing runs off a 390 px screen
+PASS  390-spam-dark-rtl: nothing runs off a 390 px screen
+PASS  1440-spam: nothing runs off a 1440 px screen
+PASS  emptied, the lists are empty on the mail server
+PASS  Activity names both changes
+PASS  and nothing of what was typed
+PASS  the page raised no error
+## What is refused (today is 2027-01-01, UTC)
+PASS  another website does not read the mailbox: broker refused: native account not found: no such mailbox
+PASS  nor set its reply: broker refused: native account not found: no such mailbox
+PASS  nor its spam settings: broker refused: native account not found: no such mailbox
+PASS  a forwarder has none: broker refused: native account not found: no such mailbox
+PASS  a reply that ends before it begins: broker refused: invalid native account input: the automatic reply would end before it begins
+PASS  one that has ended already: broker refused: invalid native account input: the automatic reply would end before it begins
+PASS  a day that is none: broker refused: invalid native account input
+PASS  a subject of two lines: broker refused: invalid native account input
+PASS  no text: broker refused: invalid native account input
+PASS  a text that is too long: broker refused: invalid native account input
+PASS  a change for settings that are not these any more: broker refused: native account identity or revision conflict: the email changed since it was read
+PASS  after all that there is still no reply
+## One reply to each sender
+PASS  anna gets the reply
+PASS  and not a second one when she writes again
+PASS  it is from the mailbox, marked as automatic, with the subject and the text as they were typed
+PASS  another sender gets one too
+PASS  after a change of the spam settings alone anna gets it again, as the page says
+PASS  and not a third time when she writes once more
+PASS  a forwarder to the mailbox is made
+PASS  who writes to a forwarder on this server gets one too, as the page says
+PASS  from the mailbox's own address
+PASS  who writes to an address that only the catch-all takes gets one
+PASS  from that address, as the docs say
+## Lists, programs, bounces and spam
+PASS  a list message gets no reply
+PASS  nor does one that a program sent by itself
+PASS  nor one that names another address, as mail that another server passed on does
+PASS  the sender of the list message gets one when he writes himself
+PASS  and so does the other
+PASS  the mail server's log has the replies so far
+PASS  a bounce is in the mailbox
+PASS  and no reply was made
+PASS  a letter that is spam is in Junk
+PASS  and no reply was made
+PASS  a plain letter from the same server is in the inbox
+  note  spam=[ham, score=3.40] why=[DMARC_POLICY_ALLOW (-0.50),	SPF_ALLOW (-0.20),	ARC_NA (0.00),	DKIM2_NA (0.00),	DKIM_NA (0.00),	FROM_EQ_ENV_FROM (0.00),	FROM_NO_DN (0.00),	MID_RHS_MATCH_ENV_FROM (0.00),	RCPT_COUNT_ONE (0.00),	RCVD_TLS_LAST (0.00),	SINGLE_SHORT_PART (0.00),	TO_DN_NONE (0.00),	TO_MATCH_ENVRCPT_ALL (0.00),	RCVD_COUNT_ZERO (0.10),	HELO_IPREV_MISMATCH (1.00),	MID_RHS_MATCH_FROM (1.00),	RDNS_NONE (2.00)]
+PASS  its sender, who sent the spam before, gets one reply there
+PASS  all of it in plain ASCII, the Arabic subject too
+PASS  which the log counts
+## The first and the last day
+PASS  the list says from when
+PASS  before its first day there is no reply
+PASS  on the day there is one, also for who wrote before
+PASS  the reply was for yesterday, 2026-12-31T00:00:00Z to 2026-12-31T23:59:59Z
+PASS  after its last day there is none
+PASS  the mailbox says that it ended yesterday
+PASS  and the list names no reply
+PASS  with today as its day he gets one
+## Off, and a suspended website
+PASS  turned off, it keeps what it said
+PASS  turned off, it sends nothing
+PASS  mail to a suspended website is taken in
+PASS  the letter is there afterwards
+PASS  and got no reply
+PASS  and the reply works again by itself
+## A Sieve script of the mailbox's own
+PASS  the mailbox uploads a Sieve script of its own
+PASS  and makes it the active one
+PASS  it is the active one
+  note  managed	active;mine	off
+PASS  turning a reply on stops it and does not delete it, as the docs say
+PASS  and the reply works
+  note  the broker's journal: reply_on reply_on reply_on reply_on reply_on reply_off reply_on reply_off reply_on reply_off
+PASS  the journal of the website's email has what was changed (reply_on)
+PASS  and nothing that was typed
+## What is refused
+PASS  101 senders: broker refused: invalid native account input
+PASS  a sender on both lists: broker refused: invalid native account input
+PASS  a sender that is a pattern: broker refused: invalid native account input
+PASS  a folder that is none: broker refused: invalid native account input
+## The folder
+PASS  at first spam goes to Junk
+PASS  with "inbox" it goes to the inbox
+PASS  and another mailbox's still to its Junk
+PASS  with "junk" it goes to Junk again
+## Senders that always are spam
+PASS  before, anna's letters are in the inbox
+PASS  always spam, they go to Junk
+PASS  and bert's do not
+PASS  also when other spam goes to the inbox
+PASS  a whole domain is always spam
+PASS  but for the one address of it that never is
+## Senders that never are
+PASS  a letter the filter takes for spam is in the inbox
+  note  spam=[spam, score=1003.40] status=[Yes]
+PASS  one that only says it is from that sender goes to Junk
+PASS  a whole domain never is
+PASS  the mail server has what was set, and no more
+## Without the mail server, and a mailbox made again
+PASS  while the mail server is stopped the settings are not read: broker refused: native account service unavailable
+PASS  nor set: broker refused: native account service unavailable
+PASS  it answers again
+PASS  and has them still
+PASS  one made again under its name has no reply and no spam settings
+PASS  there is a letter to ask for
+# The second key's own work
+PASS  with the second key the mailbox's automatic reply is read
+PASS  without the client certificate it reaches nothing
+PASS  with it, it is signed in
+PASS  but not from another address of this machine
+# Mail, folders, sending, scripts, contacts and calendars of the mailbox
+PASS  it cannot list its messages: Email/query
+PASS  it cannot read a message: Email/get
+PASS  it cannot read a conversation: Thread/get
+PASS  it cannot list its folders: Mailbox/get
+PASS  it cannot search its folders: Mailbox/query
+PASS  it cannot put a message in it: Email/set
+PASS  it cannot delete a message: Email/set
+PASS  it cannot delete a folder: Mailbox/set
+PASS  it cannot send mail as it: EmailSubmission/set
+PASS  it cannot see what it sent: EmailSubmission/get
+PASS  it cannot read its names as a sender: Identity/get
+PASS  it cannot read its Sieve scripts: SieveScript/get
+PASS  it cannot delete a Sieve script: SieveScript/set
+PASS  it cannot read its address books: AddressBook/get
+PASS  it cannot read its calendars: Calendar/get
+# Accounts, credentials, roles, domains and settings
+PASS  it cannot list accounts: x:Account/get
+PASS  it cannot change the mailbox's account: x:Account/set
+PASS  it cannot read the mailbox's app passwords: x:AppPassword/get
+PASS  it cannot make one: x:AppPassword/set
+PASS  it cannot read its API keys: x:ApiKey/get
+PASS  it cannot make one: x:ApiKey/set
+PASS  it cannot list roles: x:Role/get
+PASS  it cannot make a role: x:Role/set
+PASS  it cannot list domains: x:Domain/get
+PASS  it cannot make a domain: x:Domain/set
+PASS  it cannot see the mail that waits: x:QueuedMessage/get
+PASS  it cannot read the server's settings: x:SystemSettings/get
+PASS  it cannot turn Exchange on: x:Exchange/set
+PASS  the management API refuses it: /api/token/delivery
+PASS  the management API refuses it: /api/token/tracing
+PASS  the management API refuses it: /api/token/metrics
+PASS  the management API refuses it: /scim/v2/Users
+# Exchange, which only a setting closes
+PASS  as the mailbox it cannot open the inbox over EWS: there is no such page
+PASS  nor is there /Microsoft-Server-ActiveSync
+PASS  nor is there /mapi/emsmdb
+# Stored files by their id, and WebDAV
+  note  a made-up id of a stored file: HTTP 404
+PASS  a made-up id gives nothing
+PASS  the mailbox itself names one of its messages
+  note  that message, by the id only its owner is told: HTTP 200, 1152 characters
+  note  a file for upload put into the mailbox's account: HTTP 200
+  note  the mailbox's principal: HTTP 207, it says displayname, resourcetype, info@ma05948.proof.test
+PASS  it cannot list the principals
+PASS  nor look into /dav/cal/ of the mailbox
+PASS  nor look into /dav/card/ of the mailbox
+PASS  nor look into /dav/file/ of the mailbox
+# Mail programs
+  note  error: b'[AUTHENTICATIONFAILED] Authentication failed'
+PASS  IMAP refuses the key for its own account
+  note  abort: socket error: EOF
+PASS  and as a token for its own account
+  note  SMTPAuthenticationError: (535, b'5.7.8 Authentication credentials invalid.')
+PASS  SMTP refuses it for its own account
+  note  error: b'[AUTHENTICATIONFAILED] Authentication failed'
+PASS  IMAP refuses the key for the mailbox%master form
+  note  abort: socket error: EOF
+PASS  and as a token for the mailbox%master form
+  note  SMTPAuthenticationError: (535, b'5.7.8 Authentication credentials invalid.')
+PASS  SMTP refuses it for the mailbox%master form
+  note  error: b'[AUTHENTICATIONFAILED] Authentication failed'
+PASS  IMAP refuses the key for the mailbox
+  note  abort: socket error: EOF
+PASS  and as a token for the mailbox
+  note  SMTPAuthenticationError: (535, b'5.7.8 Authentication credentials invalid.')
+PASS  SMTP refuses it for the mailbox
+PASS  no POP3 on port 110
+PASS  no POP3 on port 995
+PASS  no ManageSieve on port 4190
+# The first key
+PASS  with the first key the mailboxes are listed
+PASS  it cannot read the mailbox's automatic reply: VacationResponse/get
+PASS  it cannot set it: VacationResponse/set
+PASS  it cannot read its senders: x:SafeSender/get
+PASS  it cannot set them: x:BlockedSender/set
+PASS  it cannot read its rules: x:MailRule/get
+PASS  and after all this the second key still does its work
+PASS  the website's mailboxes and forwarders are as before
+# Where the keys are not
+PASS  api.key is there to look for
+PASS  api.key is in no process's arguments
+PASS  nor in the journal
+PASS  nor in the panel's files and log
+PASS  settings.key is there to look for
+PASS  settings.key is in no process's arguments
+PASS  nor in the journal
+PASS  nor in the panel's files and log
+  note  the broker's journal: spam_set spam_set spam_set spam_set spam_set spam_set spam_set forwarder_deleted mailbox_deleted mailbox_created
+PASS  the journal of the website's email has what was changed (spam_set)
+PASS  and nothing that was typed
+# Exchange on, with which the second key could open every mailbox
+PASS  someone turns Exchange on in the mail server
+PASS  the mail server answers again
+PASS  the broker does not read a mailbox's settings then: broker refused: native account identity or revision conflict: Exchange is on in the mail server, and the key for automatic replies and spam settings is used only while it is off
+PASS  nor set them: broker refused: native account identity or revision conflict: Exchange is on in the mail server, and the key for automatic replies and spam settings is used only while it is off
+PASS  the mailboxes are still listed, without their replies
+The management port's certificates are in place
+The mail host's certificate covers mail.proof.test and is kept
+The mail server's settings are this release's; not touched
+Exchange is on in the mail server (HTTP 401): one of the broker's keys could open every mailbox. It is turned off again.
+The mail server listens on 25, 465, 587 and 993 as stalwart; 127.0.0.1:18054 takes the broker's certificate and keys, and nobody without them
+  changed: the mail server's settings set for mail.proof.test
+  changed: stalwart.service started
+PASS  the installer has turned it off: the settings are read again
+PASS  SELinux is enforcing, and denied nothing to the mail server or the broker
+PASS  the proof's panel has stopped
+PASS  Stalwart answers again, with the server's own DNS
+PASS  email is turned off again for ma05948.proof.test
+PASS  and the website is deleted
+PASS  email is turned off again for mb05948.proof.test
+PASS  and the website is deleted
+PASS  the network namespace is gone
+PASS  the run's folder is removed

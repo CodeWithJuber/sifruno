@@ -189,4 +189,3 @@ PASS  no denial for Stalwart or the broker during this proof
 PASS  the broker's key is still nowhere in the journal
 
 All checks passed.
-Transcript: /tmp/claude-0/s/278235485943/scratchpad/proof-out/n5/email-20270101T113712Z.txt

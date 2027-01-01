@@ -304,7 +304,10 @@ case "$STEP" in
     restorecon -R "$DIR" 2>/dev/null
     runuser -u sifpanel -- sh -c "echo \$\$ > panel.pid; exec ./sifruno --listen 127.0.0.1:$PORT --sites-listen '' --state ./state --ui ./dist \
       --accounts-socket $SOCKET --db-defaults-file /var/lib/sifpanel/db-admin.cnf --mail-host mail.proof.test \
-      --dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10 > panel.log 2>&1" &
+      --dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10 > panel.log 2>&1" \
+      > /dev/null 2>&1 < /dev/null &
+    # runuser stays as the panel's parent: with the ssh session's output still
+    # open it would keep "start" from returning while the panel runs.
     for _ in $(seq 1 90); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 2; done
     check "the panel answers on 127.0.0.1:$PORT as sifpanel" bash -c "curl -fs -o /dev/null http://127.0.0.1:$PORT/ && [ \"\$(ps -o user= -p \$(cat $DIR/panel.pid))\" = sifpanel ]"
     api start

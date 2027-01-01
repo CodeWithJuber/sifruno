@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 
 	"sifruno/internal/sitefiles"
 )
@@ -142,6 +143,26 @@ func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Req
 	return s.askHelper(ctx, r, req, body, sink)
 }
 
+// helperDeadlineKey carries a time every file helper run under the context
+// ends by, however long its operation may take otherwise (withHelperDeadline).
+type helperDeadlineKey struct{}
+
+// withHelperDeadline makes every file helper run under ctx end by t at the
+// latest. A run goes on when ctx is cancelled, so that a step never stops
+// half way because its caller went away; this is the bound it keeps, for a
+// caller that holds a lock while it runs (malware.go).
+func withHelperDeadline(ctx context.Context, t time.Time) context.Context {
+	if d, ok := helperDeadline(ctx); ok && d.Before(t) {
+		t = d
+	}
+	return context.WithValue(ctx, helperDeadlineKey{}, t)
+}
+
+func helperDeadline(ctx context.Context) (time.Time, bool) {
+	t, ok := ctx.Value(helperDeadlineKey{}).(time.Time)
+	return t, ok
+}
+
 // askHelper is runFile for an account the caller has checked and holds.
 func (s *store) askHelper(ctx context.Context, r record, req sitefiles.Request, body io.Reader, sink func(sitefiles.Answer) (io.Writer, error)) (sitefiles.Answer, error) {
 	line, err := sitefiles.EncodeLine(req)
@@ -160,7 +181,11 @@ func (s *store) askHelper(ctx context.Context, r record, req sitefiles.Request, 
 			s.htaccessWake()
 		}
 	}()
-	run, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileLimit(req.Op))
+	end := time.Now().Add(fileLimit(req.Op))
+	if d, ok := helperDeadline(ctx); ok && d.Before(end) {
+		end = d
+	}
+	run, cancel := context.WithDeadline(context.WithoutCancel(ctx), end)
 	defer cancel()
 	pr, pw := io.Pipe()
 	done := make(chan error, 1)

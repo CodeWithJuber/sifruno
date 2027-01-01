@@ -84,9 +84,16 @@ function Firewall({ model, report }: { model: Model; report: SecurityReport }) {
   return <SettingRow title="Firewall" testId="security-firewall" data-running={f.running}
     state={<div className="flex min-w-0 flex-col gap-1">
       <StatusLight tone={tone[words.tone]} label={words.title} />
-      {f.running && <ul role="list" data-testid="security-firewall-open" className="flex flex-col gap-0.5">
+      {f.running && f.zones.length <= 1 && <ul role="list" data-testid="security-firewall-open" className="flex flex-col gap-0.5">
         {[...f.services, ...f.ports].map((entry) => <li key={entry}>{openName(entry, report.ssh_ports)}</li>)}
       </ul>}
+      {f.running && f.zones.length > 1 && f.zones.map((z) => <div key={z.name} className="flex flex-col gap-0.5" data-testid="security-firewall-zone" data-zone={z.name}>
+        <span className="font-medium text-foreground">Zone <bdi dir="ltr" translate="no">{z.name}</bdi>{z.default ? " (the default)" : ""}</span>
+        <ul role="list" className="flex flex-col gap-0.5 ps-3">
+          {[...z.services, ...z.ports].map((entry) => <li key={entry}>{openName(entry, report.ssh_ports)}</li>)}
+          {z.services.length + z.ports.length === 0 && <li>Nothing</li>}
+        </ul>
+      </div>)}
     </div>}
     below={<>
       {model.change.said("firewall") && <p role="status" className="text-sm">{model.change.said("firewall")}</p>}

@@ -11,7 +11,7 @@ const routes = JSON.parse(readFileSync(new URL("./customer-routes.json", import.
 
 const report = (change = {}) => ({
   $schema: "http://127.0.0.1/SecurityReport.json",
-  firewall: { installed: true, running: true, zone: "public", services: ["http", "https", "ssh"], ports: ["8443/tcp"] },
+  firewall: { installed: true, running: true, zone: "public", services: ["http", "https", "ssh"], ports: ["8443/tcp"], zones: [{ name: "public", default: true, services: ["http", "https", "ssh"], ports: ["8443/tcp"] }, { name: "internal", default: false, services: ["ssh"], ports: [] }] },
   blocking: { installed: true, running: true, on: true, jails: ["sifruno-sshd", "sifruno-panel"], services: ["ssh", "panel"], max_retry: 5, find_time_minutes: 10, ban_time_minutes: 60 },
   blocked: [{ address: "198.51.100.7", service: "ssh", jail: "sifruno-sshd", since: "2027-01-01T10:00:00Z", until: "2027-01-01T11:00:00Z" }],
   never_block: ["203.0.113.0/24"], server_addresses: ["192.0.2.1"], ssh_ports: [22], opens: ["http", "https", "8443/tcp", "22/tcp"],
@@ -37,10 +37,14 @@ test("the server's answer is read strictly", () => {
   const r = api.parseSecurity(report());
   assert.equal(r.blocked[0].service, "ssh");
   assert.equal(r.firewall.zone, "public");
+  assert.deepEqual(r.firewall.zones.map((z) => [z.name, z.default, z.ports.length]), [["public", true, 1], ["internal", false, 0]]);
+  assert.match(api.technicalDetails(r), /zones in use public \(default\), internal/);
+  assert.match(api.firewallWarning(r), /in every zone/);
   assert.equal(api.parseSecurity(report({ install: { state: "" } })).install.state, "");
   for (const wrong of [null, [], {}, report({ blocked: {} }), report({ blocked: [{ address: "x", service: "email", jail: "j", since: "2027-01-01T10:00:00Z", until: "2027-01-01T10:00:00Z" }] }),
     report({ install: { state: "done" } }), report({ ssh_ports: [0] }), report({ ssh_ports: ["22"] }), report({ blocking: { ...report().blocking, services: ["email"] } }),
-    report({ your_address_safe: "yes" }), report({ never_block: [1] })]) {
+    report({ your_address_safe: "yes" }), report({ never_block: [1] }), report({ firewall: { ...report().firewall, zones: undefined } }),
+    report({ firewall: { ...report().firewall, zones: [{ name: "public", default: "yes", services: [], ports: [] }] } })]) {
     assert.equal(api.parseSecurity(wrong), undefined, JSON.stringify(wrong)?.slice(0, 80));
   }
 });

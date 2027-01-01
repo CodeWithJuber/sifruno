@@ -4,7 +4,8 @@
 // changes. The work is the Panel helper's; the words for it are here. Pure
 // pieces and the requests; no React.
 
-export interface FirewallState { installed: boolean; running: boolean; zone?: string; services: string[]; ports: string[] }
+export interface FirewallZone { name: string; default: boolean; services: string[]; ports: string[] }
+export interface FirewallState { installed: boolean; running: boolean; zone?: string; services: string[]; ports: string[]; zones: FirewallZone[] }
 export interface BlockingState {
   installed: boolean; running: boolean; on: boolean; jails: string[]; services: BlockedService[];
   max_retry: number; find_time_minutes: number; ban_time_minutes: number;
@@ -83,7 +84,7 @@ export const installWords: Record<InstallState, string> = {
 export function firewallWarning(r: SecurityReport): string {
   if (!r.ssh_ports.length) return "The panel could not read which port SSH uses, so it will not turn the firewall on: that could lock you out of the server.";
   const ports = r.ssh_ports.join(", ");
-  return `Only what is listed here stays reachable. SSH on port ${ports} is always let in first, so you keep your way in; anything else this server runs, such as another program's port, stops answering from outside.`;
+  return `Only what is listed here stays reachable, in every zone the server's network connections are in. SSH on port ${ports} is always let in first, so you keep your way in; anything else this server runs, such as another program's port, stops answering from outside.`;
 }
 
 // ---- Addresses ------------------------------------------------------------------
@@ -138,7 +139,12 @@ const installStates: readonly string[] = ["", "running", "installed", "failed", 
 export function parseSecurity(v: unknown): SecurityReport | undefined {
   if (!object(v) || !object(v.firewall) || !object(v.blocking) || !object(v.install) || !Array.isArray(v.blocked) || v.blocked.length > 500) return undefined;
   const f = v.firewall, b = v.blocking, i = v.install;
-  if (typeof f.installed !== "boolean" || typeof f.running !== "boolean" || (f.zone !== undefined && !text(f.zone)) || !texts(f.services, 128) || !texts(f.ports, 128)) return undefined;
+  if (typeof f.installed !== "boolean" || typeof f.running !== "boolean" || (f.zone !== undefined && !text(f.zone)) || !texts(f.services, 128) || !texts(f.ports, 128) || !Array.isArray(f.zones) || f.zones.length > 64) return undefined;
+  const zones: FirewallZone[] = [];
+  for (const z of f.zones) {
+    if (!object(z) || !text(z.name) || z.name.length > 64 || typeof z.default !== "boolean" || !texts(z.services, 128) || !texts(z.ports, 128)) return undefined;
+    zones.push({ name: z.name, default: z.default, services: [...z.services], ports: [...z.ports] });
+  }
   if (typeof b.installed !== "boolean" || typeof b.running !== "boolean" || typeof b.on !== "boolean" || !texts(b.jails, 8) || !texts(b.services, 8) ||
     !b.services.every((s) => services.includes(s)) || !count(b.max_retry) || !count(b.find_time_minutes) || !count(b.ban_time_minutes)) return undefined;
   if (!installStates.includes(i.state as string) || (i.started_at !== undefined && !time(i.started_at)) || (i.ended_at !== undefined && !time(i.ended_at)) || (i.detail !== undefined && !text(i.detail))) return undefined;
@@ -150,7 +156,7 @@ export function parseSecurity(v: unknown): SecurityReport | undefined {
     blocked.push({ address: row.address, service: row.service as BlockedService, jail: row.jail, since: row.since, until: row.until });
   }
   return {
-    firewall: { installed: f.installed, running: f.running, services: [...f.services], ports: [...f.ports], ...(f.zone ? { zone: f.zone as string } : {}) },
+    firewall: { installed: f.installed, running: f.running, services: [...f.services], ports: [...f.ports], zones, ...(f.zone ? { zone: f.zone as string } : {}) },
     blocking: { installed: b.installed, running: b.running, on: b.on, jails: [...b.jails], services: [...b.services] as BlockedService[], max_retry: b.max_retry, find_time_minutes: b.find_time_minutes, ban_time_minutes: b.ban_time_minutes },
     blocked, never_block: [...v.never_block], server_addresses: [...v.server_addresses], ssh_ports: [...v.ssh_ports as number[]], opens: [...v.opens],
     install: { state: i.state as InstallState, ...(i.started_at ? { started_at: i.started_at as string } : {}), ...(i.ended_at ? { ended_at: i.ended_at as string } : {}), ...(i.detail ? { detail: i.detail as string } : {}) },
@@ -162,7 +168,7 @@ export function parseSecurity(v: unknown): SecurityReport | undefined {
 // firewalld name them.
 export function technicalDetails(r: SecurityReport): string {
   const lines = [
-    `firewalld: ${r.firewall.installed ? (r.firewall.running ? `running, zone ${r.firewall.zone ?? "?"}` : "installed, not running") : "not installed"}`,
+    `firewalld: ${r.firewall.installed ? (r.firewall.running ? `running, zones in use ${r.firewall.zones.map((z) => z.default ? `${z.name} (default)` : z.name).join(", ") || r.firewall.zone || "?"}` : "installed, not running") : "not installed"}`,
     `fail2ban: ${r.blocking.installed ? (r.blocking.running ? "running" : "installed, not running") : "not installed"}; jails ${r.blocking.jails.join(", ") || "none"}`,
     `ssh ports: ${r.ssh_ports.join(", ") || "unknown"}`,
     "files: /etc/fail2ban/jail.d/sifruno-signins.local, /etc/fail2ban/filter.d/sifruno-panel.conf",

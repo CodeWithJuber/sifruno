@@ -27,6 +27,7 @@ import { BusyButton, Outcome } from "./WebsitesPage";
 import { ExplainErrors } from "@/websites/ExplainErrors";
 import type { Changes } from "@/websites/SuggestedChange";
 import "./new-website.css";
+import { t } from "@/lib/i18n";
 
 // A website's disk gauge (header, Overview, the list), its Cron jobs page and
 // its Logs page. Each tab reads on its own, so one that fails leaves the
@@ -42,10 +43,10 @@ const panel = "rounded-lg border border-border bg-card";
 // the gauge where the space is narrow; without it they stay on one line.
 export function DiskMeter({ usage, labelledBy, wrap = false }: { usage: WebsiteUsage; labelledBy?: string; wrap?: boolean }) {
   const disk = diskUse(usage);
-  if (disk.percent === undefined) return <span className="tabular-nums">{disk.used} <span className="text-muted-foreground">(no limit)</span></span>;
+  if (disk.percent === undefined) return <span className="tabular-nums">{disk.used} <span className="text-muted-foreground">{t("(no limit)")}</span></span>;
   return <span className={wrap ? "inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" : "inline-flex items-center gap-3 whitespace-nowrap"}>
     <Meter value={usage.disk_used_bytes} max={usage.disk_limit_bytes} aria-labelledby={labelledBy} />
-    <span className="tabular-nums">{disk.used} of {disk.limit}{disk.full && <span className="text-destructive"> Full</span>}</span>
+    <span className="tabular-nums">{t("{used} of {limit}", { used: disk.used, limit: disk.limit ?? "" })}{disk.full && <span className="text-destructive"> {t("Full")}</span>}</span>
   </span>;
 }
 

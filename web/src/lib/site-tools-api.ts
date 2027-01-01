@@ -1,3 +1,4 @@
+import type { Say } from "@/lib/i18n";
 import { formatBytes } from "./format";
 import { validSession } from "./sites-api";
 import { parseWebsiteUsage, validAccountId } from "./websites-api";
@@ -227,6 +228,10 @@ export function diskUse(usage: WebsiteUsage): DiskUse {
   return { used, limit: bytesLabel(usage.disk_limit_bytes), percent, near, full };
 }
 
+// Without a translator the words are the English as written, with each
+// {name} filled in.
+const english: Say = (text, params) => text.replace(/\{(\w+)\}/g, (whole, name: string) => params && name in params ? String(params[name]) : whole);
+
 // "November 2026" from "2026-11".
 export function monthLabel(month: string, locale?: string): string {
   const m = /^(\d{4})-(\d{2})$/.exec(month);
@@ -239,11 +244,13 @@ export function monthLabel(month: string, locale?: string): string {
 // the alert (internal/alerts, WebsiteTrafficNearPercent).
 export const trafficNearPercent = 80;
 export interface TrafficUse { words: string; limit: number; near: boolean; over: boolean }
-export function trafficUse(usage: WebsiteUsage, gib = 0): TrafficUse {
+export function trafficUse(usage: WebsiteUsage, gib = 0, say: Say = english): TrafficUse {
   const limit = gib * 1024 ** 3;
+  const amount = { used: formatBytes(usage.traffic_bytes), limit: formatBytes(limit), month: monthLabel(usage.traffic_month) };
+  const words = limit ? usage.traffic_complete ? say("{used} of {limit} in {month}", amount) : say("{used} of {limit} in {month} so far", amount)
+    : usage.traffic_complete ? say("{used} in {month}", amount) : say("{used} in {month} so far", amount);
   return {
-    words: `${formatBytes(usage.traffic_bytes)}${limit ? ` of ${formatBytes(limit)}` : ""} in ${monthLabel(usage.traffic_month)}${usage.traffic_complete ? "" : " so far"}`,
-    limit, near: limit > 0 && usage.traffic_bytes * 100 >= limit * trafficNearPercent, over: limit > 0 && usage.traffic_bytes >= limit,
+    words, limit, near: limit > 0 && usage.traffic_bytes * 100 >= limit * trafficNearPercent, over: limit > 0 && usage.traffic_bytes >= limit,
   };
 }
 

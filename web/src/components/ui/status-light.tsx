@@ -1,5 +1,6 @@
 import { cn } from "cn"
 import { formatDateTime } from "@/lib/format"
+import { t } from "@/lib/i18n";
 
 // Sifruno: the status light, the panel's signature for a live state (a
 // service, a Website, a certificate): a small dot in the state's tone, then
@@ -25,7 +26,7 @@ const dotTone: Record<StatusTone, string> = {
   neutral: "border-2 border-muted-foreground forced-colors:border-[CanvasText]",
 }
 
-function StatusLight({ tone, label, at, lead = "checked", className }: { tone: StatusTone; label: React.ReactNode; at?: string | Date; lead?: string; className?: string }) {
+function StatusLight({ tone, label, at, lead = t("checked"), className }: { tone: StatusTone; label: React.ReactNode; at?: string | Date; lead?: string; className?: string }) {
   const when = at === undefined ? undefined : at instanceof Date ? at : new Date(at)
   const known = when !== undefined && !Number.isNaN(when.getTime())
   return (

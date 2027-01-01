@@ -137,7 +137,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 
 **Running the server**
 
-- **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web, database, DNS or mail server, told by email through an SMTP account you give the panel, by webhook, or both.
+- **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web, database, DNS or mail server, told by email through an SMTP account you give the panel, by webhook, or both. You set how full a disk or a website may be first.
 - **Activity:** who changed what, and who signed in, when and from where.
 - **AI help**, off until an admin turns it on, with the service and key the admin chooses: it explains a website's error log and suggests a PHP limit or version. Where an admin allows it, it raises one PHP limit of a website by itself, up to a ceiling.
 - **Your other Sifruno servers** on one page: whether each answers, its disk and memory, and its websites.

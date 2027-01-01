@@ -111,6 +111,7 @@ Account       at the foot
 | Leave a tool out for some customers, such as Email or Cron jobs | Customers, Plans: the plan's form, **What its customers can use** |
 | Say how many mailboxes, databases and extra domains a customer can have on a website | Customers, Plans: the plan's form, **How many its customers can have on a website** |
 | Know which websites serve more than their plan is meant for | Customers, Plans: the plan's form, **Traffic a month, in GB**. Alerts tell at 80% and when it is used up; nothing is cut off |
+| Be told earlier, or less often, about disk space and traffic | Settings, **Alerts**, **What is checked**, **Change limits**: a percent for the server's disk, a website's disk space and its traffic. What customers are told stays at 80% |
 | Suspend, resume or change the plan or PHP version of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
 | Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
 | Tell a customer before its website is full | Settings, **Alerts**, **Emails to customers about disk space**: turn it on once. The panel emails each customer at 80% and when it is full |

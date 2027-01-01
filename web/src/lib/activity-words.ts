@@ -261,6 +261,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "reset-my-brand": "Removed their own brand",
   "save-customer-notice": "Changed the notice to customers",
   "save-alerts": "Changed the alert settings",
+  "save-alert-limits": "Changed the limits from which alerts start",
   "send-test-alert": "Sent a test alert",
   "send-test-alert:not-sent": "Tried to send a test alert, which was not delivered",
   "save-outgoing-email": "Changed the email account the panel sends through",

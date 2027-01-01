@@ -604,6 +604,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	alertLimits, err := alerts.OpenLimits(filepath.Join(dir, "alerts"))
+	if err != nil {
+		return err
+	}
 	var alertWebsites alerts.Websites
 	var alertBackups alerts.Backups
 	var alertUsage alerts.Usage
@@ -642,8 +646,8 @@ func run() error {
 		}
 	}
 	checks := []alerts.Check{
-		alerts.DiskCheck{Monitor: monitor}, alerts.WebsiteDiskCheck{Websites: alertWebsites, Usage: alertUsage, Seen: diskUseRead},
-		alerts.WebsiteTrafficCheck{Websites: alertWebsites, Usage: alertUsage, Plans: namedPlans},
+		alerts.DiskCheck{Monitor: monitor, Limits: alertLimits}, alerts.WebsiteDiskCheck{Websites: alertWebsites, Usage: alertUsage, Seen: diskUseRead, Limits: alertLimits},
+		alerts.WebsiteTrafficCheck{Websites: alertWebsites, Usage: alertUsage, Plans: namedPlans, Limits: alertLimits},
 		alerts.CertificateCheck{Websites: alertWebsites, CertificatesOff: certificates == nil},
 		alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups, Copies: alertServerCopies},
 		alerts.RecoveryCheck{Accounts: alertAccounts, Jobs: alertJobs}, alerts.RestoreTestCheck{Tests: alertRestoreTests},
@@ -713,6 +717,7 @@ func run() error {
 		return err
 	}
 	alertEvaluator.UseEmail(alertMail, mailer)
+	alertEvaluator.UseLimits(alertLimits)
 	// Emails to customers about their websites' disk space: off until an
 	// admin turns them on.
 	if alertWebsites != nil && alertUsage != nil {

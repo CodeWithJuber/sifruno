@@ -246,6 +246,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerCustomerNotice(api, o)
 	registerPlans(api, o)
 	registerAlerts(api, o)
+	registerAlertLimits(api, o)
 	registerSpaceMail(api, o)
 	registerOutgoingEmail(api, o)
 	registerAIHelp(api, o)

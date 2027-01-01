@@ -27,6 +27,12 @@
   open the website's Email page to give the mailbox a new password. Subjects and
   texts are never read. On a server that hosts email, the update gives Sifruno
   the right to manage the queue.
+- **Your own limits for alerts.** Under **Settings**, **Alerts**, **Change
+  limits**, an admin sets from which percent on the server's disk, a website's
+  disk space and a website's traffic for the month need attention: any from 50
+  to 99. Until then they stay at 85%, 80% and 80%. A website that is full, or
+  used all its traffic, is an alert at any limit, and what customers see and are
+  emailed does not change.
 
 ### Fixed
 

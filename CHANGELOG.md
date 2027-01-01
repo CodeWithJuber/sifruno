@@ -91,6 +91,19 @@
 - **Leaving the page while websites are being suspended or resumed asks first**,
   because the websites after the one being sent would be left as they are.
 
+### Fixed
+
+- **A website above 90% of its disk limit keeps working.** Sifruno set a warning
+  limit a tenth under every website's disk limit. Linux refuses every new file of
+  a website that stays above such a warning limit for seven days, so uploads
+  failed while the panel showed space left. Now there is only the disk limit
+  itself. Updating the server puts every website right, also one that was stuck.
+  A smaller plan is refused only when the website already uses all the disk space
+  it gives. Needs human review: the root broker.
+- **A website whose disk is full is now called full**, on its page, on Home and in
+  the alerts. Its use stops just short of the limit, because the server refuses
+  the write that would pass it, so the panel said "100%" but never "full".
+
 ## [0.9.5] - 2026-12-30
 
 A calmer panel in which each page has one next step, and moving a website here
@@ -131,16 +144,6 @@ from a Plesk backup file. Nothing to do before you update.
 
 ### Fixed
 
-- **A website above 90% of its disk limit keeps working.** Sifruno set a warning
-  limit a tenth under every website's disk limit. Linux refuses every write of a
-  website that stays above such a warning limit for seven days: uploads, orders
-  and log-ins stopped while the panel showed space left. Now there is only the
-  disk limit itself. Every website gets this when the server is updated, and one
-  that was stuck writes again at once. A smaller plan is refused only when the
-  website already uses all the disk space it gives.
-- **A website whose disk is full is now called full**, on its page, on Home and in
-  the alerts. Its use stops just short of the limit, because the server refuses
-  the write that would pass it, so the panel said "100%" but never "full".
 - **A move says which cron jobs came along.** It no longer says that they were
   copied when the old account had none or the backup file holds none.
 - **A cron job's times are shown in words**, and a date that never comes, such as

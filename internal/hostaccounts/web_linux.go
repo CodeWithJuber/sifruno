@@ -451,27 +451,43 @@ func (n *linuxSystem) GrantWebAccess(_ context.Context, r record) error {
 // seven days unless someone changed it, XFS refuses every write, as if the
 // limit itself were reached.
 func (n *linuxSystem) setQuota(ctx context.Context, uid, hardMiB int) error {
-	limit := fmt.Sprintf("limit -u bsoft=0 bhard=%dm %d", hardMiB, uid)
-	_, e := n.command(ctx, xfsQuota, "-x", "-c", limit, n.opts.HomesDir)
+	_, e := n.command(ctx, xfsQuota, setQuotaArgs(uid, hardMiB, n.opts.HomesDir)...)
 	return e
+}
+
+// setQuotaArgs is xfs_quota's argument list for setQuota.
+func setQuotaArgs(uid, hardMiB int, homes string) []string {
+	return []string{"-x", "-c", fmt.Sprintf("limit -u bsoft=0 bhard=%dm %d", hardMiB, uid), homes}
 }
 
 // softQuotaBatch is how many users one xfs_quota removes the soft limit of.
 const softQuotaBatch = 200
 
 // RemoveSoftQuotas takes the soft limit off each user and leaves the disk
-// limit as it is: xfs_quota changes only the limits a command names.
+// limit as it is: xfs_quota changes only the limits a command names. A
+// failure does not keep it from the users after it; the first one is told.
 func (n *linuxSystem) RemoveSoftQuotas(ctx context.Context, uids []int) error {
+	var first error
+	for _, args := range removeSoftQuotasArgs(uids, n.opts.HomesDir) {
+		if _, e := n.command(ctx, xfsQuota, args...); e != nil && first == nil {
+			first = e
+		}
+	}
+	return first
+}
+
+// removeSoftQuotasArgs is the argument list of each xfs_quota that
+// RemoveSoftQuotas runs.
+func removeSoftQuotasArgs(uids []int, homes string) [][]string {
+	var runs [][]string
 	for batch := range slices.Chunk(uids, softQuotaBatch) {
 		args := []string{"-x"}
 		for _, uid := range batch {
 			args = append(args, "-c", fmt.Sprintf("limit -u bsoft=0 %d", uid))
 		}
-		if _, e := n.command(ctx, xfsQuota, append(args, n.opts.HomesDir)...); e != nil {
-			return e
-		}
+		runs = append(runs, append(args, homes))
 	}
-	return nil
+	return runs
 }
 
 func (n *linuxSystem) quotaEnforced(ctx context.Context) bool {

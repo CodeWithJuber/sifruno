@@ -308,9 +308,9 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	// The soft disk limit of earlier releases goes before requests are
 	// served (soft_quota.go). A failure does not stop the broker: saving a
 	// website's disk limit takes it off that website.
-	lifting, cancelLifting := context.WithTimeout(ctx, 2*time.Minute)
+	lifting, cancelLifting := context.WithTimeout(ctx, 30*time.Second)
 	if s.removeSoftQuotasAtStart(lifting) != nil {
-		fmt.Fprintln(os.Stderr, "sifruno broker: the soft disk limit that an earlier release set could not be taken off every website at start, so one that stays above 90% of its disk limit for seven days may not be able to save anything; saving a website's disk limit takes it off, and so does the next start")
+		fmt.Fprintln(os.Stderr, "sifruno broker: the soft disk limit that an earlier release set could not be taken off every website at start, so one that stays above 90% of its disk limit for seven days may not be able to save a file; saving a website's disk limit takes it off, and each start tries again")
 	}
 	cancelLifting()
 	// Every website is readable for the user OpenLiteSpeed's workers run as

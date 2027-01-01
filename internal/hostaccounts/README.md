@@ -2563,23 +2563,36 @@ broker keeps no copy. What was read in Stalwart 1.4.0's source, with the file
 that says so:
 
 - The reply is its `VacationResponse` (RFC 8621, section 8). A sender gets it
-  once in 30 days, and again sooner only when the text was changed
-  (`default_expiry_vacation`, `crates/registry/src/schema/structs_impl.rs`).
-  None goes to a list, a bounce, another automatic reply, bulk mail, mail whose
-  To and Cc do not name the mailbox
-  (`crates/sieve/src/runtime/actions/action_vacation.rs`), or mail with a spam
-  score of 50 percent or more (`crates/email/src/sieve/rules/emit.rs`).
+  once in 30 days (`default_expiry_vacation`,
+  `crates/registry/src/schema/structs_impl.rs`), and again sooner once the
+  reply or the spam settings were changed: Stalwart remembers him under a hash
+  of the whole script (`SeenIdHash`, `crates/email/src/sieve/ingest.rs`), which
+  holds both, and it has no setting that keeps the memory.
+- None goes to a list, a bounce, another automatic reply, bulk mail, mail with a
+  spam score of 50 percent or more (`crates/email/src/sieve/rules/emit.rs`), or
+  mail whose To and Cc name neither the mailbox nor the address it was sent to
+  here (`crates/sieve/src/runtime/actions/action_vacation.rs`). So mail that
+  another server passed on gets none, and mail that a forwarder on this server
+  passed on gets one: To names the forwarder, and that is where it was sent.
+  That reply comes from the mailbox's own address, which the writer then knows.
+  One to mail that the catch-all took comes from the address he wrote to.
 - Days are whole days in the server's time zone, which the read names
   (`timezone`, `today`). The broker sends their first and last second.
 - Text is JSON on the way in. Stalwart writes the text as base64 and escapes
-  the subject (`emit.rs`); nothing here writes Sieve. A subject is one line of
-  at most 120 characters, a text at most 2,047 bytes with two for each line's
-  end.
+  the subject (`emit.rs`); nothing here writes Sieve. It puts the subject into
+  the message's head as it got it, so the broker gives one that is not plain
+  ASCII as encoded words (RFC 2047, `headSubject`) and reads it back as it was
+  typed. A subject is one line of at most 120 characters and 294 bytes, which
+  are the 511 that Stalwart takes once encoded; a text is at most 2,047 bytes
+  with two for each line's end.
 - `never` and `always` are its `SafeSender` and `BlockedSender` lists: whole
   addresses, and `@domain` for everyone there and at its subdomains, at most
-  100 each. Mail from an `always` sender goes to Junk, and gets no reply. A
+  100 each. A `*` is refused: Stalwart compares an address whole, so one would
+  match nobody. Mail from an `always` sender goes to Junk, and gets no reply. A
   `never` sender counts only when the message is proven to be from that domain
-  (DMARC), so a forged one is no way around the filter.
+  (DMARC), so a forged one is no way around the filter. The first that fits
+  counts, in this order: a `never` address, an `always` address, a `never`
+  domain, an `always` domain (`emit_sender_lists`, `emit.rs`).
 - `folder` is `junk`, as without any setting, or `inbox`: one mail rule,
   "Sifruno: spam goes to the inbox", marks mail with a spam score of 50 percent
   or more as no junk. There is no "refuse": Stalwart runs a mailbox's rules
@@ -2603,6 +2616,15 @@ again with the other. Without that key, or when Stalwart does not take it, the
 account's email has `settings_off`, the three operations answer 409
 `mail_settings_off`, and everything else works. When only the replies could not
 be read just now, it has `replies_unread`.
+
+With Exchange on in Stalwart this key could do everything in every mailbox
+([the two keys](../../docs/architecture.md#the-two-keys-for-the-mail-server)).
+So before each request with it the broker asks Stalwart for
+`/EWS/Exchange.asmx`, without the key, and uses the key only when the answer is
+404 (`exchangeOff`). When Exchange is on the three operations answer 409
+`mail_exchange_on` and change nothing, and the account's email has
+`replies_unread`; the next run of `install.sh` turns Exchange off. When Stalwart
+does not say either, they answer 503.
 
 Suspending an account stops its mailboxes' sending, and so the replies; mail
 still arrives and goes where the setting says, and both are as before when the

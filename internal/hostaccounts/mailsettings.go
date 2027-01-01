@@ -19,8 +19,10 @@ import (
 // mail that looks like spam. Stalwart keeps both, in the mailbox's own
 // account, and does both: its VacationResponse (RFC 8621, section 8) answers
 // each sender once in 30 days, and never a list, a bounce, another automatic
-// reply or a message that looks like spam. The panel keeps no copy, so every
-// read is Stalwart's own word.
+// reply or a message that looks like spam. It remembers a sender for the
+// script it answered him with, and both settings are parts of that one
+// script: after a change of either he gets the reply again. The panel keeps
+// no copy, so every read is Stalwart's own word.
 //
 // The broker's API key may not touch them: to Stalwart they are the
 // mailbox's own, and only a key that may act for other accounts
@@ -95,7 +97,8 @@ type AutomaticReply struct {
 // SpamHandling is where mail that looks like spam goes, and the senders
 // whose mail never does or always does: whole addresses, and @domain for
 // everyone at a domain and its subdomains. Never counts only for a sender
-// who is proven to be who he says he is (DMARC), and wins over Always.
+// who is proven to be who he says he is (DMARC). An address on either list
+// counts before a domain on either; of two domains that fit, Never's does.
 type SpamHandling struct {
 	Folder string   `json:"folder"`
 	Never  []string `json:"never"`

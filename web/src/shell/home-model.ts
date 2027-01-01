@@ -322,7 +322,7 @@ export function homeModel(input: HomeInput): HomeModel {
   const certificates: Figure = {
     id: "certificates", label: "Certificates", value: active.length ? `${valid.length} of ${active.length}` : "–",
     detail: !active.length ? "None yet" : expired.length ? `${plural(expired.length, "expired", "expired")}` : valid.length < active.length ? `${plural(active.length - valid.length, "website has none", "websites have none")}` : next ? `Next ends ${day(next.until!.toISOString())}` : "All valid",
-    tone: !active.length ? "neutral" : expired.length ? "danger" : ending.length || valid.length < active.length ? "warning" : "success", to: "/websites",
+    tone: !active.length ? "neutral" : expired.length ? "danger" : ending.length || valid.length < active.length ? "warning" : "success", to: input.restricted ? "/websites" : "/server/certificates",
   };
   const drill = storage?.last_drill;
   const backups: Figure = !storage
@@ -428,7 +428,7 @@ export function homeModel(input: HomeInput): HomeModel {
   if (none.length) add({ id: "no-certificate", tone: "warning", impact: "soon", title: none.length === 1 ? `${none[0].domain} has no certificate` : `${none.length} websites have no certificate`,
     detail: certificatesOff ? certificatesOffNone("this server", none.length) : "It comes once the domain points here.",
     ...(certificatesOff ? { install: certificatesSetUp } : {}),
-    action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : { label: "Open Websites", to: "/websites" } });
+    action: none.length === 1 ? { label: "Open Domains and SSL", to: sitePage(none[0], "domains") } : input.restricted ? { label: "Open Websites", to: "/websites" } : { label: "Open Certificates", to: "/server/certificates" } });
   // An API token about to end, or ended and still listed: one item each,
   // with its name and day. Only for a viewer that reads the tokens.
   const tokens = input.tokens && !input.restricted ? data(input.tokens)?.items ?? [] : [];

@@ -104,7 +104,7 @@ export const pages: readonly Page[] = [
   { id: "dns", path: "/server/dns", label: "DNS", title: "DNS", subtitle: "", icon: Signpost, testId: "nav-dns", menu: "main", group: "server", keywords: "dns zones zone records name servers nameservers ns1 dnssec registrar" },
   // Every website's certificate in one list (Certificates.tsx). The word
   // people look for is SSL, so the search finds it by that too.
-  { id: "certificates", path: "/server/certificates", label: "Certificates", title: "Certificates", subtitle: "", icon: LockKeyhole, testId: "nav-certificates", menu: "main", group: "server", keywords: "ssl https certificate tls lets encrypt autossl renew expired" },
+  { id: "certificates", path: "/server/certificates", label: "Certificates", title: "Certificates", subtitle: "", icon: LockKeyhole, testId: "nav-certificates", menu: "main", group: "server", keywords: "ssl https certificate tls lets let's encrypt autossl renew expired" },
   // The server's health: its readings, services, storage and network. Its
   // entry sits under the Server heading, so it names the job, not the
   // server again, and the page's heading is Server health, so the menu

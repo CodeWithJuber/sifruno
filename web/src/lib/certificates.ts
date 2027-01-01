@@ -8,7 +8,8 @@ import type { Website } from "./websites-api";
 // that is missing, ends or has ended. It reads that list and nothing else;
 // a change is made on the website's own pages, which each row opens. The
 // causes are those of the website's Domains and SSL page (renewalNotice in
-// dns-help.ts), so the two never disagree.
+// dns-help.ts). Home names the websites' own certificates only; this page
+// and the website's also look at each of its other domains.
 
 // valid: in force. ending: in force, but its renewal is overdue (at most
 // renewalOverdueDays are left). expired: past its end. none: there is none.
@@ -18,22 +19,24 @@ export interface CertificateLine {
   account_id: string;
   domain: string;
   // The website runs. The panel gets and renews no certificate for one that
-  // does not, so it never needs attention here, as on Home.
+  // does not, so it never needs attention here and is not counted, as on
+  // Home.
   runs: boolean;
-  // Why it does not run, in a word; empty for one that runs.
+  // Why it does not run, in a word, where no reason below says it too.
   stopped: string;
   state: CertificateState;
   until?: Date;
   daysLeft?: number;
   // The certificate came along from the old server.
   copied: boolean;
-  // The website's other domains: covered by the certificate, not reached by
-  // the last check, and without one for another reason.
-  covered: string[];
+  // The website's other domains, and which of them the certificate does not
+  // cover: not reached by the last check, or for another reason. Both are
+  // empty while there is no certificate at all.
+  others: string[];
   unreached: string[];
-  waiting: string[];
-  // Visitors on http:// are sent to https://. undefined while there is no
-  // certificate in force, as the switch then waits.
+  uncovered: string[];
+  // Visitors on http:// are sent to https://. undefined while the switch is
+  // on and waits for a certificate in force.
   forced?: boolean;
   needs: boolean;
   // Why, when something is wrong and the page's own notice does not say it
@@ -44,14 +47,20 @@ export interface CertificateLine {
 }
 
 const dayMs = 86_400_000;
-const stoppedWords: Record<string, string> = { suspended: "Suspended", recovery_required: "Needs a check" };
+// The panel renews from here on (renewBefore in internal/acme).
+const renewsFromDays = 30;
+// The words of the Websites list (stateFact in website-view.ts).
+const stoppedWords: Record<string, string> = { suspended: "Suspended", recovery_required: "Needs review" };
+const folderCause: Words = ["The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate."];
+
+const inForce = (line: Pick<CertificateLine, "state">) => line.state === "valid" || line.state === "ending";
 
 // A website without a certificate: what keeps it from one.
 function noneYet(site: Website): Words {
   if (site.state === "suspended") return ["The website is suspended, and the panel gets certificates only for websites that are running."];
   if (site.state !== "active") return ["The hosting account needs a check, and until then the panel gets no certificate for it."];
-  if (site.site_folder_changed) return ["The website's folder was changed from inside the hosting account, so the panel cannot install a certificate."];
-  return ["The panel gets one by itself once ", { name: site.domain }, " points at this server."];
+  if (site.site_folder_changed) return folderCause;
+  return ["Most often because ", { name: site.domain }, " does not point at this server yet. The panel keeps trying by itself."];
 }
 
 export function certificateLine(site: Website, now: Date, certificatesOff: boolean): CertificateLine {
@@ -61,8 +70,8 @@ export function certificateLine(site: Website, now: Date, certificatesOff: boole
   const left = known ? known.getTime() - now.getTime() : undefined;
   const state: CertificateState = https.kind === "off" ? "none" : https.kind === "expired" ? "expired" : left !== undefined && left <= renewalOverdueDays * dayMs ? "ending" : "valid";
   const runs = site.state === "active";
-  const names = (https: string) => site.aliases.filter((alias) => alias.https === https).map((alias) => alias.name);
-  const unreached = names("waiting_for_dns");
+  const names = (is: (https: string) => boolean) => state === "none" ? [] : site.aliases.filter((alias) => is(alias.https)).map((alias) => alias.name);
+  const unreached = names((https) => https === "waiting_for_dns"), uncovered = names((https) => https !== "on" && https !== "waiting_for_dns");
   const daysLeft = left === undefined ? undefined : Math.ceil(left / dayMs);
   const copied = https.kind !== "off" && site.https.source === "copied";
   const notice = state === "ending" || state === "expired"
@@ -70,13 +79,16 @@ export function certificateLine(site: Website, now: Date, certificatesOff: boole
   // In a list the likely cause is enough: the website's own page says that
   // the panel does not know it for sure, and has the check.
   const cause = notice?.why === "dns" && !copied ? ["Most often because ", { name: site.domain }, " no longer points at this server."] : notice?.cause;
-  const why = certificatesOff || state === "valid" ? undefined : cause ?? noneYet(site);
-  const settings = state !== "valid" && !certificatesOff && (!runs || site.site_folder_changed);
+  // While the folder is changed the panel neither renews nor adds a domain,
+  // also where the certificate itself is still in force.
+  const blocked = site.site_folder_changed && (unreached.length + uncovered.length > 0 || (left !== undefined && left <= renewsFromDays * dayMs));
+  const why = certificatesOff ? undefined : state !== "valid" ? cause ?? noneYet(site) : blocked && runs ? folderCause : undefined;
+  const settings = why !== undefined && (!runs || site.site_folder_changed);
   return {
-    account_id: site.account_id, domain: site.domain, runs, stopped: runs ? "" : stoppedWords[site.state] ?? "Not running", state, ...(known ? { until: known, daysLeft } : {}), copied,
-    covered: names("on"), unreached, waiting: state === "none" ? [] : names("pending"),
-    ...(state === "valid" || state === "ending" ? { forced: site.always_https !== false } : {}),
-    needs: runs && (state !== "valid" || unreached.length > 0), ...(why ? { why } : {}), fix: settings ? "settings" : "domains",
+    account_id: site.account_id, domain: site.domain, runs, stopped: runs || why ? "" : stoppedWords[site.state] ?? "Not running", state, ...(known ? { until: known, daysLeft } : {}), copied,
+    others: site.aliases.map((alias) => alias.name), unreached: blocked ? [] : unreached, uncovered: blocked ? [...unreached, ...uncovered] : uncovered,
+    ...(site.always_https === false ? { forced: false } : inForce({ state }) ? { forced: true } : {}),
+    needs: runs && (state !== "valid" || unreached.length > 0 || blocked), ...(why ? { why } : {}), fix: settings ? "settings" : "domains",
   };
 }
 
@@ -137,21 +149,21 @@ export function certificateFilterFrom(search: Readonly<Record<string, unknown>>)
 export const certificateFilterSearch = (filter: CertificateFilter): Record<string, string | undefined> => ({ q: filter.query.trim() || undefined, show: filter.show === "all" ? undefined : filter.show });
 export const certificateFilterActive = (filter: CertificateFilter): boolean => filter.query.trim() !== "" || filter.show !== "all";
 
-const inForce = (line: Pick<CertificateLine, "state">) => line.state === "valid" || line.state === "ending";
-
 export function filterCertificates(lines: readonly CertificateLine[], filter: CertificateFilter): CertificateLine[] {
-  const words = filter.query.trim().toLowerCase();
-  return lines.filter((line) => [line.domain, ...line.covered, ...line.unreached, ...line.waiting].some((name) => name.toLowerCase().includes(words))
+  const terms = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
+  return lines.filter((line) => terms.every((term) => [line.domain, ...line.others].some((name) => name.toLowerCase().includes(term)))
     && (filter.show === "all" || (filter.show === "attention" ? line.needs : filter.show === "none" ? !inForce(line) : line.forced === false)));
 }
 
-// One line over the list: how many have a certificate in force, and with a
-// search or a filter how many of them the list shows.
+// One line over the list: how many of the websites that run have a
+// certificate in force, as Home counts them, and with a search or a filter
+// how many the list shows.
 export function certificatesCount(lines: readonly CertificateLine[], shown: number, active: boolean): string {
-  const sites = lines.length === 1 ? "1 website" : `${lines.length} websites`;
-  if (active) return `${shown} of ${sites}`;
-  const valid = lines.filter(inForce).length;
-  if (lines.length === 1) return `The only website has ${valid ? "a" : "no"} valid certificate.`;
-  if (valid === 0) return `None of the ${sites} has a valid certificate.`;
-  return valid === lines.length ? `All ${sites} have a valid certificate.` : `${valid} of ${sites} ${valid === 1 ? "has" : "have"} a valid certificate.`;
+  if (active) return `${shown} of ${lines.length === 1 ? "1 website" : `${lines.length} websites`}`;
+  const running = lines.filter((line) => line.runs), valid = running.filter(inForce).length;
+  const kind = running.length === lines.length ? "" : "running ";
+  if (running.length === 0) return "No website is running.";
+  if (running.length === 1) return `The only ${kind}website has ${valid ? "a" : "no"} valid certificate.`;
+  if (valid === 0) return `None of the ${running.length} ${kind}websites has a valid certificate.`;
+  return valid === running.length ? `All ${valid} ${kind}websites have a valid certificate.` : `${valid} of ${running.length} ${kind}websites ${valid === 1 ? "has" : "have"} a valid certificate.`;
 }

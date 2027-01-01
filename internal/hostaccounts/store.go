@@ -435,6 +435,14 @@ type store struct {
 	// account ID (store_container.go). apps is changed only under mu.
 	containers containerSystem
 	apps       map[string]containerRecord
+	// firewall is what the web application firewall needs of the server
+	// (nil without --waf); fwServer and fwSites are its settings, and
+	// fwApplying says a change of them is not yet known to be in force
+	// (store_firewall.go). Changed only under mu.
+	firewall   firewallSystem
+	fwServer   firewallState
+	fwSites    map[string]SiteFirewall
+	fwApplying bool
 }
 
 // auditBatch is how many accounts each refresh verifies in full (identity
@@ -543,6 +551,10 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 		s.containers = host.containerSystem()
 	}
 	if err = s.loadContainers(); err != nil {
+		return nil, err
+	}
+	// And the firewall's settings.
+	if err = s.loadFirewall(); err != nil {
 		return nil, err
 	}
 	if err = s.refresh(ctx, true); err != nil {

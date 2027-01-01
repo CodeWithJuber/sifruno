@@ -1382,6 +1382,45 @@ server copy lists the folders, the users' names and the addresses, without
 the hashes. In a website whose app runs in a container the app answers every
 path: a folder cannot be protected there, blocked addresses hold.
 
+## Web application firewall
+
+With `--waf` (and `--web-user`), an admin may turn on OpenLiteSpeed's
+ModSecurity module with the OWASP Core Rule Set, which the installer's
+`--waf` put on the server (`scripts/install/waf`; lab record in
+`docs/proofs/security-waf-lab`). It is off until an admin turns it on. The
+broker keeps its settings in its own bucket and renders them through
+`olsweb` (`waf.go`); it never writes the rule set or its config.
+
+- `GET /v1/firewall` answers the server's setting: offered (`--waf`), ready
+  (the module and `/etc/sifruno/waf/sifruno-waf.conf` are root's regular
+  files, changed by root alone), on or off, `detect` or `block`, the rule
+  set and the revision.
+- `POST /v1/firewall` (`enabled`, `mode`, `wordpress_sites`,
+  `expected_revision`, `reason`, actor) turns it on or off or changes the
+  mode. `wordpress_sites` names websites that run WordPress: the rule set's
+  WordPress exclusion plugin is on for them. Turning it on without its files
+  answers 409 `firewall_missing`; without `--waf`, every change 409
+  `firewall_off`.
+- `GET|POST /v1/accounts/ID/firewall` (`off`, `rules_off`, `wordpress`,
+  `expected_revision`, `reason`, actor): one website's own setting. Rule IDs
+  are numbers of the rule set's attack and response ranges (911000-944999,
+  950000-956999), each once, at most 50; never text. A WordPress install the
+  broker runs marks its website.
+- `GET /v1/firewall/events` and `GET /v1/accounts/ID/firewall/events` read
+  at most the last 4 MiB of `/var/log/sifruno-waf/audit.log` (its folder and
+  every one above it root's and changed by root alone, the file root's own,
+  opened without following a link) and answer at most 100 matched requests,
+  newest first: time, host, address, method, address path, status, whether it
+  was only detected, and each rule's ID, message and matched text, cut short.
+  A website's are those whose host name is one of its domains, with or
+  without `www.`. The log has no request headers or bodies (parts A, H, Z).
+
+A change writes the new settings and what they replace in one transaction,
+renders and loads the web config, then drops the note. A config the web
+server's test refuses puts the old settings back (422 `web_rejected` at the
+API); a broker stopped in between renders the kept settings at its next
+start, or puts back the old ones if the test refuses them.
+
 ## Certificates
 
 `SetCertificate` (`POST /v1/accounts/{id}/certificate`) installs a finished

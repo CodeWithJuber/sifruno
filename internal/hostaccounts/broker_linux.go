@@ -352,6 +352,13 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 		fmt.Fprintln(os.Stderr, "sifruno broker: not every app in a container could be put in order at start; Start or Stop on its website's page tries again")
 	}
 	cancelSettling()
+	// A firewall change a stopped broker left is put in force, or undone
+	// (store_firewall.go), before the socket accepts requests.
+	finishing, cancelFinishing := context.WithTimeout(ctx, 2*time.Minute)
+	if e := s.finishFirewallAtStart(finishing); e != nil {
+		fmt.Fprintln(os.Stderr, "sifruno broker: a change of the web application firewall that a stopped broker left could not be put in force at start; the next website change renders it")
+	}
+	cancelFinishing()
 	var rendered time.Time // zero: the config was not rendered at start
 	if web != nil && (len(web.PanelHosts) > 0 || web.WebmailHost != "") {
 		started := time.Now()

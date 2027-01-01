@@ -77,6 +77,7 @@ func (n *linuxSystem) enableWeb(web *WebOptions) error {
 	}
 	n.panelHosts, n.webmailHost = slices.Clone(web.PanelHosts), web.WebmailHost
 	n.offersContainers = web.Containers
+	n.offersFirewall = web.Firewall
 	for _, p := range webUtilities {
 		info, e := trustedFile(p, false)
 		if e != nil || info.Mode().Perm()&0111 == 0 {
@@ -732,6 +733,7 @@ func (n *linuxSystem) configDirSafe(uid, gid int, mode os.FileMode) bool {
 func (n *linuxSystem) renderedServer(sites []olsweb.Site, main []byte, fragment bool) (server olsweb.Server, secure bool) {
 	server = webServer(sites)
 	server.ChallengeHosts, server.ChallengeUser, server.ChallengeGroup = n.panelHosts, n.webUser, n.webGroup
+	server.WAF = n.firewallSetting()
 	if fragment && includesLine(main, olsWebmailInclude) {
 		server.WebmailHost = n.webmailHost
 	}

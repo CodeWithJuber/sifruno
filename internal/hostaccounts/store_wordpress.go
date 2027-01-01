@@ -32,6 +32,8 @@ func (s *store) installWordPress(ctx context.Context, id string, in WordPressInp
 		// WordPress's plugins ship .htaccess files that close their
 		// folders: the new site has their rules before the install answers.
 		s.refreshAfterInstall(r, started, wordpressTimeout)
+		// The firewall's WordPress exclusions are on for it from now on.
+		s.markFirewallWordPress(ctx, id)
 	}
 	return result, err
 }

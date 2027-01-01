@@ -616,6 +616,7 @@ func run() error {
 	}
 	checks := []alerts.Check{
 		alerts.DiskCheck{Monitor: monitor}, alerts.WebsiteDiskCheck{Websites: alertWebsites, Usage: alertUsage, Seen: diskUseRead},
+		alerts.WebsiteTrafficCheck{Websites: alertWebsites, Usage: alertUsage, Plans: namedPlans},
 		alerts.CertificateCheck{Websites: alertWebsites, CertificatesOff: certificates == nil},
 		alerts.BackupCheck{Websites: alertWebsites, Backups: alertBackups, Copies: alertServerCopies},
 		alerts.RecoveryCheck{Accounts: alertAccounts, Jobs: alertJobs}, alerts.RestoreTestCheck{Tests: alertRestoreTests},

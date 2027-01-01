@@ -10,6 +10,10 @@
   for every website on the plan: the customer's Email, Databases and Domains pages
   say "3 of the 5 mailboxes", and when the plan is full, what to do. Admins can
   always add more, and a website that already has more keeps them.
+- **A plan can name the traffic of a website for a month.** Set **Traffic a month**
+  in the plan's form, and each website's page shows "42 GB of 50 GB in January".
+  Nothing is cut off when it is used up: the alerts tell the admins at 80% and at
+  100%, so you can offer a larger plan.
 - **Restart a service from the panel.** Server health has **Restart…** beside the
   web server, databases, email, DNS and cron jobs, and says first what stops for
   those seconds. A service that is stopped has **Start…**. While a backup, a copy or

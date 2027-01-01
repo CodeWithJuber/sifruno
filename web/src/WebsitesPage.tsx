@@ -28,6 +28,7 @@ import { adminSuspendedState, changeReasonHint, noReasonGiven, reasonBody, reaso
 import { SuspensionReason } from "@/websites/SuspensionReason";
 import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { certificatesOffOn } from "@/lib/dns-help";
+import { trafficUse } from "@/lib/site-tools-api";
 import { listWebsites, setWebsiteState } from "@/lib/websites-api";
 import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
@@ -61,7 +62,7 @@ import { useSiteActions } from "@/websites/use-site-actions";
 import type { SiteAction, SiteActionsProps } from "@/websites/use-site-actions";
 import { problemFrom, useAnnouncer, useChange, useHostName, useRead } from "@/websites/state";
 import type { Problem } from "@/websites/state";
-import { DiskMeter, trafficText } from "./SiteTools";
+import { DiskMeter } from "./SiteTools";
 // The busy ring a working button shows, as on the wizard's screens.
 import "./new-website.css";
 
@@ -627,7 +628,7 @@ function SiteTable({ sites, sort, query, column, actionsOf, busyId, moves, sever
               </TableCell>
               <TableCell data-label="PHP" className={cn("tabular-nums", sort === "php" ? `${stackedCell} ${stackedLabel} @max-[42rem]:order-1` : wide)} data-testid="website-php">{site.php_version || <span className="text-muted-foreground">Not reported</span>}</TableCell>
               <TableCell data-label="Disk" className={`${stackedCell} ${stackedLabel} whitespace-normal @max-[42rem]:order-2 @max-[42rem]:basis-full`} data-testid="website-usage">{site.usage
-                ? <span title={`Traffic: ${trafficText(site.usage)}`}><DiskMeter usage={site.usage} /></span>
+                ? <span title={`Traffic: ${trafficUse(site.usage, site.plan?.traffic_gib).words}`}><DiskMeter usage={site.usage} /></span>
                 : <span className="text-muted-foreground">Not reported</span>}</TableCell>
               <TableCell className="@max-[42rem]:order-3 @max-[42rem]:basis-full @max-[42rem]:p-0 @max-[42rem]:pt-2">
                 <span className="flex items-center justify-end gap-1">

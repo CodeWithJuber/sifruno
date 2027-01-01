@@ -15,7 +15,7 @@ const websites = await import(websitesURL);
 
 const id = "0123456789abcdef0123456789abcdef";
 const limits = { disk_mib: 5120, processes: 100, memory_mib: 1024, cpu_percent: 100, io_mib_per_second: 50, iops: 2000 };
-const counts = { max_mailboxes: 5, max_databases: 0, max_domains: 1 };
+const counts = { max_mailboxes: 5, max_databases: 0, max_domains: 1, traffic_gib: 50 };
 const website = (standing) => ({ account_id: id, domain: "one.example", state: "active", revision: 3, standing, limits });
 const list = (change = {}) => ({ revision: 2, websites_known: true, plans: [{ id, name: "Starter", limits, tools_off: ["git"], ...counts, websites: [website("earlier")], other_accounts: [] }], ...change });
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
@@ -36,7 +36,7 @@ test("a plan says what it leaves out, in the panel's own words for each tool", (
   assert.equal(api.planWords({ limits, tools_off: ["email"] }), `${api.planSummary(limits)} Not included: Email.`);
   assert.equal(api.planWords({ limits, tools_off: [] }), api.planSummary(limits));
   // A number of something the plan leaves out says nothing.
-  assert.equal(api.planWords({ limits, tools_off: ["email"], ...counts }), `${api.planSummary(limits)} Up to 1 extra domain on a website. Not included: Email.`);
+  assert.equal(api.planWords({ limits, tools_off: ["email"], ...counts }), `${api.planSummary(limits)} 50 GB of traffic a month. Up to 1 extra domain on a website. Not included: Email.`);
 });
 
 test("the form lists every tool the server can leave out, in its order", () => {
@@ -63,7 +63,9 @@ test("the form keeps what was not changed and names what is wrong", () => {
   // How many of a thing: empty is no number.
   const draft = api.planDraft("Starter", start, counts);
   assert.deepEqual([draft.max_mailboxes, draft.max_databases, draft.max_domains], ["5", "", "1"]);
-  assert.deepEqual(api.readPlanDraft({ ...draft, max_databases: " 12 ", max_domains: "" }, start).counts, { max_mailboxes: 5, max_databases: 12, max_domains: 0 });
+  assert.deepEqual(api.readPlanDraft({ ...draft, max_databases: " 12 ", max_domains: "" }, start).counts, { max_mailboxes: 5, max_databases: 12, max_domains: 0, traffic_gib: 50 });
+  assert.equal(api.readPlanDraft({ ...draft, traffic_gib: "1048576" }, start).counts.traffic_gib, 1048576);
+  for (const wrong of ["0", "1048577", "1.5", "-2"]) assert.deepEqual(Object.keys(api.readPlanDraft({ ...draft, traffic_gib: wrong }, start).errors), ["traffic_gib"], wrong);
   for (const wrong of ["0", "-1", "1.5", "1001", "many", "00000001"]) {
     const read = api.readPlanDraft({ ...draft, max_mailboxes: wrong }, start);
     assert.deepEqual([Object.keys(read.errors), read.counts], [["max_mailboxes"], undefined], wrong);
@@ -124,7 +126,7 @@ test("the list is read strictly", () => {
   assert.ok(api.parsePlanList(list()));
   assert.equal(api.parsePlanList(list({ websites_known: undefined })), undefined);
   assert.equal(api.parsePlanList(list({ plans: [{ ...list().plans[0], websites: [website("other")] }] })), undefined);
-  for (const max_mailboxes of [undefined, null, -1, "5"]) assert.equal(api.parsePlanList(list({ plans: [{ ...list().plans[0], max_mailboxes }] })), undefined);
+  for (const field of Object.keys(counts)) for (const wrong of [undefined, null, -1, "5"]) assert.equal(api.parsePlanList(list({ plans: [{ ...list().plans[0], [field]: wrong }] })), undefined, field);
   // Without the list of tools left out the form would save the plan with all.
   for (const tools_off of [undefined, null, "git", [1]]) assert.equal(api.parsePlanList(list({ plans: [{ ...list().plans[0], tools_off }] })), undefined);
 });
@@ -142,7 +144,7 @@ test("a form opened before another admin's change is sent with the revision it s
   const now = list({ revision: 3, plans: [{ ...opened.plans[0], limits: { ...limits, disk_mib: 9216 } }] });
   assert.notEqual(now.revision, form.revision);
   assert.deepEqual(form, { name: "Starter", limits, counts, toolsOff: ["git"], revision: 2 });
-  assert.deepEqual(api.planFormStart(now), { name: "", limits: api.newPlanLimits, counts: { max_mailboxes: 0, max_databases: 0, max_domains: 0 }, toolsOff: [], revision: 3 });
+  assert.deepEqual(api.planFormStart(now), { name: "", limits: api.newPlanLimits, counts: { max_mailboxes: 0, max_databases: 0, max_domains: 0, traffic_gib: 0 }, toolsOff: [], revision: 3 });
 });
 
 test("a refusal shows the server's words; a lost answer says it is not known", async () => {
@@ -182,7 +184,7 @@ test("a website's plan is read, and one the page cannot read is left out", () =>
   assert.deepEqual(websites.parseWebsite(site({ name: "Starter" })).plan, { name: "Starter" });
   assert.deepEqual(websites.parseWebsite(site({ name: "Starter", tools_off: ["git", "later"] })).plan, { name: "Starter", tools_off: ["git", "later"] });
   assert.deepEqual(websites.parseWebsite(site({ name: "Starter", tools_off: [] })).plan, { name: "Starter" });
-  assert.deepEqual(websites.parseWebsite(site({ name: "Starter", max_mailboxes: 5, max_databases: 0, max_domains: "3" })).plan, { name: "Starter", max_mailboxes: 5 });
+  assert.deepEqual(websites.parseWebsite(site({ name: "Starter", max_mailboxes: 5, max_databases: 0, max_domains: "3", traffic_gib: 50 })).plan, { name: "Starter", max_mailboxes: 5, traffic_gib: 50 });
   assert.equal(websites.parseWebsite(site({ name: "" })).plan, undefined);
   assert.equal(websites.parseWebsite({ ...site(undefined), plan_unknown: true }).plan_unknown, true);
   assert.equal("plan_unknown" in websites.parseWebsite(site(undefined)), false);

@@ -1,9 +1,10 @@
 // How many mailboxes, databases and domains a plan lets the customers of one
 // website have (internal/api/plan_counts.go). The server refuses one more;
-// the words here say so before it is asked. Pure pieces; no React.
+// the words here say so before it is asked. And how much traffic a month it
+// names for a website, in GiB, which stops nothing. Pure pieces; no React.
 
-export interface PlanCounts { max_mailboxes: number; max_databases: number; max_domains: number }
-export type PlanCount = keyof PlanCounts;
+export interface PlanCounts { max_mailboxes: number; max_databases: number; max_domains: number; traffic_gib: number }
+export type PlanCount = Exclude<keyof PlanCounts, "traffic_gib">;
 
 // In the order the form and the sentences name them. tool: what the plan
 // leaves out when its customers have none of it.
@@ -12,21 +13,23 @@ export const planCounts: readonly { id: PlanCount; label: string; one: string; m
   { id: "max_databases", label: "Databases", one: "database", many: "databases", tool: "databases" },
   { id: "max_domains", label: "Extra domains", one: "extra domain", many: "extra domains", hint: "Beside the website’s main one. With and without www is one domain.", tool: "domains" },
 ];
-export const noPlanCounts: PlanCounts = { max_mailboxes: 0, max_databases: 0, max_domains: 0 };
+export const noPlanCounts: PlanCounts = { max_mailboxes: 0, max_databases: 0, max_domains: 0, traffic_gib: 0 };
 export const maxPlanCount = 1000;
+export const maxPlanTraffic = 1024 ** 2;
 
 const counted = (id: PlanCount, n: number) => {
   const { one, many } = planCounts.find((c) => c.id === id)!;
   return `${n} ${n === 1 ? one : many}`;
 };
 
-// "Up to 5 mailboxes, 2 databases and 3 extra domains on a website." and ""
-// when the plan names no number. What it leaves out altogether is said there.
+// "50 GB of traffic a month. Up to 5 mailboxes, 2 databases and 3 extra
+// domains on a website." and "" when the plan names no number. What it leaves
+// out altogether is said there.
 export function planCountsSentence(plan: Partial<PlanCounts>, toolsOff: readonly string[] = []): string {
   const parts = planCounts.filter((c) => plan[c.id] && !toolsOff.includes(c.tool)).map((c) => counted(c.id, plan[c.id]!));
-  if (!parts.length) return "";
+  const traffic = plan.traffic_gib ? `${plan.traffic_gib.toLocaleString("en")} GB of traffic a month.` : "";
   const last = parts.pop();
-  return `Up to ${parts.length ? `${parts.join(", ")} and ${last}` : last} on a website.`;
+  return [traffic, last && `Up to ${parts.length ? `${parts.join(", ")} and ${last}` : last} on a website.`].filter(Boolean).join(" ");
 }
 
 // The domains a website has beside its main one: a name with and without www
@@ -39,11 +42,11 @@ export function extraDomains(main: string, aliases: readonly string[]): number {
 }
 
 // A number in the plan's form: empty is no number.
-export function readPlanCount(text: string): number | undefined {
+export function readPlanCount(text: string, most = maxPlanCount): number | undefined {
   const value = text.trim();
   if (!value) return 0;
-  const n = /^\d{1,4}$/.test(value) ? Number(value) : 0;
-  return n >= 1 && n <= maxPlanCount ? n : undefined;
+  const n = /^\d{1,7}$/.test(value) ? Number(value) : 0;
+  return n >= 1 && n <= most ? n : undefined;
 }
 export const planCountText = (n: number) => n ? String(n) : "";
 

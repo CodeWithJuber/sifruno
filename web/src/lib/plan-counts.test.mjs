@@ -10,6 +10,8 @@ test("a plan's numbers read as one sentence", () => {
   assert.equal(counts.planCountsSentence({ max_mailboxes: 1 }), "Up to 1 mailbox on a website.");
   assert.equal(counts.planCountsSentence(all, ["email", "databases", "domains"]), "");
   assert.equal(counts.planCountsSentence(counts.noPlanCounts), "");
+  assert.equal(counts.planCountsSentence({ traffic_gib: 1000 }), "1,000 GB of traffic a month.");
+  assert.equal(counts.planCountsSentence({ ...all, traffic_gib: 50 }, ["email"]), "50 GB of traffic a month. Up to 1 database and 3 extra domains on a website.");
 });
 
 test("only a customer's view is stopped, and each says where the website stands", () => {
@@ -27,6 +29,9 @@ test("only a customer's view is stopped, and each says where the website stands"
 test("the numbers' names, tools and most are the server's", () => {
   const go = readFileSync(new URL("../../../internal/plans/plans.go", import.meta.url), "utf8");
   assert.equal(Number(/MaxCount = (\d+)/.exec(go)[1]), counts.maxPlanCount);
+  assert.ok(go.includes("MaxTrafficGiB = 1 << 20"));
+  assert.equal(counts.maxPlanTraffic, 1 << 20);
+  assert.ok(go.includes('"traffic_gib"'));
   for (const { id, tool } of counts.planCounts) {
     assert.ok(go.includes(`"${id}"`), id);
     assert.ok(new RegExp(`= "${tool}"`).test(go), tool);

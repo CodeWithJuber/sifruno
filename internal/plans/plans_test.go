@@ -134,11 +134,11 @@ func TestCounts(t *testing.T) {
 		t.Fatalf("create = %+v %v", p, err)
 	}
 	n := func(v int) *int { return &v }
-	if p, _, err = s.Update(p.ID, "Starter", starter, nil, CountsChange{Databases: n(2), Domains: n(0)}, 1); err != nil || p.Most != (Counts{Mailboxes: 5, Databases: 2}) {
+	if p, _, err = s.Update(p.ID, "Starter", starter, nil, CountsChange{Databases: n(2), Domains: n(0), TrafficGiB: n(500)}, 1); err != nil || p.Most != (Counts{Mailboxes: 5, Databases: 2, TrafficGiB: 500}) {
 		t.Fatalf("update = %+v %v", p, err)
 	}
 	var field *FieldError
-	for name, bad := range map[string]Counts{"max_mailboxes": {Mailboxes: -1}, "max_databases": {Databases: MaxCount + 1}, "max_domains": {Domains: -5}} {
+	for name, bad := range map[string]Counts{"max_mailboxes": {Mailboxes: -1}, "max_databases": {Databases: MaxCount + 1}, "max_domains": {Domains: -5}, "traffic_gib": {TrafficGiB: MaxTrafficGiB + 1}} {
 		if _, _, err := s.Create("Other", starter, nil, bad, 2); !errors.As(err, &field) || field.Field != name {
 			t.Errorf("%+v: %v", bad, err)
 		}
@@ -147,7 +147,7 @@ func TestCounts(t *testing.T) {
 		t.Fatalf("read = %+v %v", saved, err)
 	}
 	// With no number, the file is as it was before a plan could name one.
-	if _, _, err = s.Update(p.ID, "Starter", starter, nil, CountsChange{n(0), n(0), n(0)}, 2); err != nil {
+	if _, _, err = s.Update(p.ID, "Starter", starter, nil, CountsChange{n(0), n(0), n(0), n(0)}, 2); err != nil {
 		t.Fatal(err)
 	}
 	if raw, err := os.ReadFile(s.Path()); err != nil || strings.Contains(string(raw), "most") {

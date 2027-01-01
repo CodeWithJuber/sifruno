@@ -62,6 +62,7 @@ type PlanEntry struct {
 	MaxMailboxes  int           `json:"max_mailboxes" doc:"How many mailboxes the customers of one of its websites can have before they can add no more. 0: the plan names no number. An admin and an API token are not held to it, and a website that has more keeps them."`
 	MaxDatabases  int           `json:"max_databases" doc:"The same for databases."`
 	MaxDomains    int           `json:"max_domains" doc:"The same for domains beside the website's main one."`
+	TrafficGiB    int           `json:"traffic_gib" doc:"How much traffic one of its websites is meant to serve in a calendar month, in GiB. 0: the plan names none. Nothing is cut off: the panel shows it beside what was served, and alerts the admins at 80% and when it is used up."`
 	Websites      []PlanWebsite `json:"websites" doc:"The websites on the plan, by domain."`
 	OtherAccounts []string      `json:"other_accounts" doc:"Domains of hosting accounts on the plan that are not websites of this panel."`
 }
@@ -88,11 +89,12 @@ type PlanBody struct {
 	MaxMailboxes     *int      `json:"max_mailboxes,omitempty" doc:"How many mailboxes its customers can have on a website, as in the list: 1 to 1000, or 0 for no number. Left out, a new plan names none and a saved one keeps what it has."`
 	MaxDatabases     *int      `json:"max_databases,omitempty" doc:"The same for databases."`
 	MaxDomains       *int      `json:"max_domains,omitempty" doc:"The same for domains beside the website's main one."`
+	TrafficGiB       *int      `json:"traffic_gib,omitempty" doc:"Traffic a month for each website, in GiB, as in the list: 1 to 1048576, or 0 for none. Left out, a new plan names none and a saved one keeps what it has."`
 	ExpectedRevision *uint64   `json:"expected_revision" doc:"The revision of the list that GET answered."`
 }
 
 func (b PlanBody) most() plans.CountsChange {
-	return plans.CountsChange{Mailboxes: b.MaxMailboxes, Databases: b.MaxDatabases, Domains: b.MaxDomains}
+	return plans.CountsChange{Mailboxes: b.MaxMailboxes, Databases: b.MaxDatabases, Domains: b.MaxDomains, TrafficGiB: b.TrafficGiB}
 }
 
 // PlanDeleteBody deletes a plan no website is on.
@@ -119,6 +121,7 @@ type WebsitePlan struct {
 	MaxMailboxes int      `json:"max_mailboxes,omitempty" doc:"How many mailboxes the website's customers can have, as in the plan list. Left out when the plan names no number."`
 	MaxDatabases int      `json:"max_databases,omitempty" doc:"The same for databases."`
 	MaxDomains   int      `json:"max_domains,omitempty" doc:"The same for domains beside the website's main one."`
+	TrafficGiB   int      `json:"traffic_gib,omitempty" doc:"The traffic a month the plan names for the website, in GiB. Left out when it names none."`
 	FormerNames  []string `json:"former_names,omitempty" doc:"Names the plan had before; it can still be chosen by each. Left out when it had none, and for a customer's session."`
 }
 
@@ -170,7 +173,7 @@ const (
 	planNoLimits     = "The Panel helper did not report this website's limits, so its plan cannot be changed. Nothing changed. Update and restart the Panel helper, then try again."
 )
 
-var planLabels = map[string]string{"name": "The plan's name", "disk_mib": "Disk", "processes": "Processes", "memory_mib": "Memory", "cpu_percent": "CPU", "io_mib_per_second": "Disk speed", "iops": "Disk operations", "tools_off": "The list of tools left out", "max_mailboxes": "The number of mailboxes", "max_databases": "The number of databases", "max_domains": "The number of extra domains"}
+var planLabels = map[string]string{"name": "The plan's name", "disk_mib": "Disk", "processes": "Processes", "memory_mib": "Memory", "cpu_percent": "CPU", "io_mib_per_second": "Disk speed", "iops": "Disk operations", "tools_off": "The list of tools left out", "max_mailboxes": "The number of mailboxes", "max_databases": "The number of databases", "max_domains": "The number of extra domains", "traffic_gib": "The traffic a month"}
 
 func readPlans(o Options) (plans.Saved, error) {
 	if o.Plans == nil {
@@ -219,9 +222,9 @@ func websitePlanOf(ctx context.Context, list []plans.Plan, a hostaccounts.Accoun
 		return nil
 	}
 	if !mayNameOthers(ctx) {
-		return &WebsitePlan{Name: p.Name, ToolsOff: p.ToolsOff, MaxMailboxes: p.Most.Mailboxes, MaxDatabases: p.Most.Databases, MaxDomains: p.Most.Domains}
+		return &WebsitePlan{Name: p.Name, ToolsOff: p.ToolsOff, MaxMailboxes: p.Most.Mailboxes, MaxDatabases: p.Most.Databases, MaxDomains: p.Most.Domains, TrafficGiB: p.Most.TrafficGiB}
 	}
-	return &WebsitePlan{ID: p.ID, Name: p.Name, Standing: string(p.Compare(accountPlanLimits(a))), ToolsOff: p.ToolsOff, MaxMailboxes: p.Most.Mailboxes, MaxDatabases: p.Most.Databases, MaxDomains: p.Most.Domains, FormerNames: p.FormerNames}
+	return &WebsitePlan{ID: p.ID, Name: p.Name, Standing: string(p.Compare(accountPlanLimits(a))), ToolsOff: p.ToolsOff, MaxMailboxes: p.Most.Mailboxes, MaxDatabases: p.Most.Databases, MaxDomains: p.Most.Domains, TrafficGiB: p.Most.TrafficGiB, FormerNames: p.FormerNames}
 }
 
 // savedPlans is the list for showing beside websites. A list that cannot be
@@ -262,7 +265,7 @@ func planAccounts(ctx context.Context, o Options, saved plans.Saved) (PlanList, 
 		}
 	}
 	for _, p := range saved.Plans {
-		entry := PlanEntry{ID: p.ID, Name: p.Name, Limits: planLimits(p.Limits), ToolsOff: append([]string{}, p.ToolsOff...), MaxMailboxes: p.Most.Mailboxes, MaxDatabases: p.Most.Databases, MaxDomains: p.Most.Domains, Websites: []PlanWebsite{}, OtherAccounts: []string{}}
+		entry := PlanEntry{ID: p.ID, Name: p.Name, Limits: planLimits(p.Limits), ToolsOff: append([]string{}, p.ToolsOff...), MaxMailboxes: p.Most.Mailboxes, MaxDatabases: p.Most.Databases, MaxDomains: p.Most.Domains, TrafficGiB: p.Most.TrafficGiB, Websites: []PlanWebsite{}, OtherAccounts: []string{}}
 		for _, a := range accounts {
 			switch {
 			case !p.Names(a.Plan):

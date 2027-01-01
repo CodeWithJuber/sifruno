@@ -267,10 +267,11 @@ try {
   await shoot("plan-counts-form");
   await count(1, String(has + 1));
   await count(2, "1");
+  await by("plan-traffic_gib").fill("1");
   await by("save-plan").click();
   await card(business).getByTestId("plan-counts").waitFor();
   const sentence = await card(business).getByTestId("plan-counts").innerText();
-  check("the plan says its numbers", sentence === `Up to ${has + 1} databases and 1 extra domain on a website.`, sentence);
+  check("the plan says its numbers", sentence === `1 GB of traffic a month. Up to ${has + 1} databases and 1 extra domain on a website.`, sentence);
   check("and the website's own limits are as they were", slice().includes(`MemoryMax=${3 * 1024 ** 3}\n`) && (await siteOf(id)).quota_mib === 4096);
   await view();
   const first = await call("POST", `${api}/databases`, { name_suffix: `one${run}` });
@@ -284,6 +285,9 @@ try {
   check("the same one with www is no second domain", www.status < 300, `HTTP ${www.status} ${www.text.slice(0, 200)}`);
   const more = await call("POST", `${api}/domain-add`, { domain: `extra2.${domain}`, expected_revision: (await siteOf(id)).revision });
   check("a second one is refused", more.status === 409 && /allows 1 extra domain, and it has 1/.test(more.json?.detail ?? ""), `HTTP ${more.status} ${more.text.slice(0, 200)}`);
+  await page.goto(`${origin}/websites/sites/${id}`);
+  await by("usage-traffic").waitFor();
+  check("the customer sees the traffic beside the plan's", /of 1\s?GB in /.test(await by("usage-traffic").innerText()), await by("usage-traffic").innerText());
   await page.goto(`${origin}/websites/sites/${id}/databases`);
   await by("plan-room").waitFor();
   check("the page says the plan is full, and its button is off", /and it has \d+\. To add another, remove one you do not need, or ask/.test(await by("plan-room").innerText()) && await by("open-new-database").isDisabled(), await by("plan-room").innerText());
@@ -295,6 +299,7 @@ try {
   const mine = await call("POST", `${api}/databases`, { name_suffix: `two${run}` });
   check("the admin adds one more all the same", mine.status < 300 && await databases() === has + 2, `HTTP ${mine.status} ${mine.text.slice(0, 200)}`);
   await numbers(["", "", ""]);
+  await by("plan-traffic_gib").fill("");
   await by("save-plan").click();
   await by("plan-form").waitFor({ state: "detached" });
   check("empty fields take the numbers away", await card(business).getByTestId("plan-counts").count() === 0);

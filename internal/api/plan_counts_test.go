@@ -239,6 +239,15 @@ func TestPlanCountsInTheAnswers(t *testing.T) {
 	if code := save("", nil); code != 200 || list().MaxMailboxes != 5 || list().MaxDomains != 3 {
 		t.Errorf("a save without numbers: %d %+v", code, list())
 	}
+	if code := save("traffic_gib", 50); code != 200 || list().TrafficGiB != 50 || list().MaxMailboxes != 5 {
+		t.Errorf("the traffic a month: %d %+v", code, list())
+	}
+	if w := websiteRequest(c.handler, "GET", "/api/v1/websites/sites/"+c.site.AccountID, nil, c.customer, ""); !strings.Contains(w.Body.String(), `"traffic_gib":50`) {
+		t.Errorf("the customer is not told the traffic: %s", w.Body)
+	}
+	if code := save("traffic_gib", 1<<20+1); code != 422 || list().TrafficGiB != 50 {
+		t.Errorf("too much traffic: %d %+v", code, list())
+	}
 	if code := save("max_domains", 0); code != 200 || list().MaxMailboxes != 5 || list().MaxDomains != 0 {
 		t.Errorf("a save of one number: %d %+v", code, list())
 	}

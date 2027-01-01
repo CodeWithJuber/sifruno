@@ -29,7 +29,10 @@ import (
 // a changed SecRuleEngine line takes effect at a graceful restart. A
 // SecAuditLog line in a vhost's rules stopped that website's requests from
 // being logged anywhere, so the audit log is the server's only and a
-// website's entries are told apart by their host name.
+// website's entries are told apart by their host name. The broker renders
+// the module block only while the firewall's files are there
+// (hostaccounts FirewallReady), and the installer's phpMyAdmin and webmail
+// vhosts carry their own "modsecurity off".
 
 const (
 	// WAFRoot holds the rule set and WAFConfigFile. The installer makes it

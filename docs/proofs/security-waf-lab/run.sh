@@ -12,7 +12,9 @@
 # 127.0.0.1:18080 in its own mount and PID namespaces: /usr/local,
 # /etc/sifruno, /var/log/sifruno-waf, /tmp/lshttpd and /dev/shm are empty
 # tmpfs there, so nothing outside the work folder changes. A small Python
-# program on 127.0.0.1:18081 stands in for the application.
+# program on 127.0.0.1:18081 stands in for the application. limits.sh then
+# measures the audit log's size per request and large bodies (about 100 MB
+# of bodies in a tmpfs).
 set -euo pipefail
 work=$(realpath -m "${1:?a work folder}")
 repo=$PWD
@@ -37,3 +39,5 @@ for mode in block detect; do
 done
 # The mode switch at a graceful restart.
 unshare -m -p -f --mount-proc bash "$repo/docs/proofs/security-waf-lab/lab.sh" "$work" switch </dev/null
+# What one request writes, large and broken bodies, and what a record keeps.
+unshare -m -p -f --mount-proc bash "$repo/docs/proofs/security-waf-lab/limits.sh" "$work" </dev/null

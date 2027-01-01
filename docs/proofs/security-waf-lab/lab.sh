@@ -3,6 +3,7 @@
 # switch (start in detect, change the engine line to On, graceful restart).
 set -u
 work=$1 mode=$2
+repo_lab=$(dirname "$(realpath "$0")")
 L=/usr/local/lsws W=/etc/sifruno/waf LOG=/var/log/sifruno-waf
 mount --make-rprivate /
 for d in /usr/local /etc/sifruno /tmp/lshttpd /dev/shm "$LOG"; do mkdir -p "$d"; mount -t tmpfs tmpfs "$d"; done
@@ -106,15 +107,8 @@ row wp-login-pwd-script   "$U/wp-login.php" --data 'log=test&pwd=%3Cscript%3E&wp
 sleep 1
 echo "--- OpenLiteSpeed's own 400s (not the module's)"
 grep -o 'Status 400: .*' $L/logs/error.log | sort | uniq -c
-echo "--- audit log: $(grep -c . $LOG/audit.log) lines; by website and rule IDs"
-python3 -I - $LOG/audit.log <<'PY'
-import json, sys
-for line in open(sys.argv[1]):
-    t = json.loads(line)['transaction']
-    r = t['request']
-    ids = ' '.join(m['details']['ruleId'] for m in t['messages'])
-    print('%-15s %-4s %-6s %-14s %s  %s' % (r['hostname'], t['response']['http_code'], r['method'], t['producer']['secrules_engine'], ids, r['uri'][:48]))
-PY
+echo "--- audit log: $(grep -c -- '---A--$' $LOG/audit.log) records; by website and rule IDs (native format, parts A H Z)"
+python3 -I "$repo_lab/native.py" $LOG/audit.log
 cp $LOG/audit.log "$work/out/audit-$mode.log"
 kill -TERM -1 2>/dev/null; sleep 1; kill -KILL -1 2>/dev/null
 exit 0

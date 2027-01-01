@@ -14,7 +14,15 @@
   for that website or switch off single rules, and sees that website's matched
   requests only. WordPress websites get the rule set's WordPress exclusions.
   `sifruno-uninstall` removes the rules and the log once the firewall is off, and
-  leaves the module.
+  leaves the module. An admin can stop customers from changing it with
+  **Customers may change the firewall on their websites**. The log holds only
+  requests a rule matched, at most about 80 KB each, and is moved aside at 16 MiB;
+  the panel keeps the last 100 matches (50 a website) and shows `[hidden]` for
+  passwords, cookies and credential headers. A large form or JSON body is not
+  refused for its size. The firewall is off in phpMyAdmin and webmail, and each
+  installer run checks the rule files against the pinned version. If its files go
+  missing while it is on, the Security page says so and website changes keep
+  working. Built and measured in a lab; not yet run on the dev VM.
 - **Mail health on a website's Email page.** One line says whether mail from the
   domain should reach inboxes, may land in spam or is refused by big providers.
   Under it, a line each for where mail comes (MX), whether this server may send

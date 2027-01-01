@@ -941,7 +941,7 @@ func (s *store) serverIPv4() []string {
 
 // panelPort is the panel's public port, 0 when it listens on loopback only.
 func (s *store) panelPort() int {
-	if s.web != nil && len(s.web.PanelHosts) > 0 {
+	if s.panelPublic {
 		return panelPublicPort
 	}
 	return 0

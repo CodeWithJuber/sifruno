@@ -220,12 +220,12 @@ test("the panel and the broker get the mail host, each name once", () => {
   const units = (...args) => sh('parse_args "$@"; panel_unit 990 | grep "^ExecStart="; broker_unit 991 lswrkr | grep "^ExecStart="', { args }).stdout.split("\n");
   const [panel, broker] = units("--panel-host", "panel.acme.io,203.0.113.10", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io");
   assert.match(panel, / --mail-host mail\.acme\.io --webmail$/);
-  assert.match(broker, / --web-user lswrkr --panel-host panel\.acme\.io,mail\.acme\.io --webmail-host mail\.acme\.io$/);
-  assert.match(units("--panel-host", "mail.acme.io", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io$/);
+  assert.match(broker, / --web-user lswrkr --panel-host panel\.acme\.io,mail\.acme\.io --webmail-host mail\.acme\.io --panel-public$/);
+  assert.match(units("--panel-host", "mail.acme.io", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io --panel-public$/);
   assert.match(units("--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io --webmail-host mail\.acme\.io$/, "without a --panel-host too");
   const without = units("--panel-host", "panel.acme.io");
   assert.doesNotMatch(without.join("\n"), /mail/);
-  assert.match(without[1], / --web-user lswrkr$/);
+  assert.match(without[1], / --web-user lswrkr --panel-public$/);
 });
 
 test("the mail server's unit has one capability, its two folders, a memory limit and no recovery variable", () => {

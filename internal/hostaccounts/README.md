@@ -1332,6 +1332,12 @@ the TCP ports root's running `/usr/sbin/sshd` listens on, from
 is not root's is not asked. A file, a socket table or a running sshd's open
 files that cannot be read refuses the whole read.
 
+The installer passes the broker `--panel-public` with every `--panel-host`, an
+IP address or a name without a certificate too: blocking then covers the
+panel's port 8443 (`sifruno-panel`), and turning the firewall on opens it.
+`--panel-host` on the broker cannot say this, since it holds only the names
+that get a certificate, the mail server's among them.
+
 With the broker's `--protect-signins` (the installer's), blocking is turned
 on at a start where nobody has chosen yet, if fail2ban is installed and
 firewalld runs. Once an admin has turned it on or off, the flag does nothing,

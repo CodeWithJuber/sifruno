@@ -50,6 +50,13 @@
   run before, as on a new server, Sifruno sent it a command seconds before it
   was ready. That failed, and sign-in blocking was turned off again. Sifruno now
   waits for fail2ban's first answer.
+- **Failed sign-ins to the panel are blocked however you open it.** Where the
+  panel is opened by the server's IP address, or by a name without a Let's
+  Encrypt certificate, only failed SSH sign-ins were blocked, and **Turn on**
+  for the firewall did not open the panel's port 8443, so the panel could no
+  longer be reached. If that happened to you, run
+  `firewall-cmd --permanent --add-port=8443/tcp` and `firewall-cmd --reload` on
+  the server.
 - **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
   pointed the wrong way and a switch that was on lost its knob, because the
   browser was told to lay out Roman Urdu from right to left like Urdu script.

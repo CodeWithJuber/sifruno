@@ -27,6 +27,16 @@
   open the website's Email page to give the mailbox a new password. Subjects and
   texts are never read. On a server that hosts email, the update gives Sifruno
   the right to manage the queue.
+- **Manage websites on your other servers.** The **Servers** page now says what
+  each server runs: websites, email and DNS, as that server reads it from its
+  own services. With a second token, **Websites only** access, an admin can also
+  suspend a website there with a reason, resume it, and make a new WordPress
+  website and follow it to its end. It is off for each server until an admin
+  saves that token, and the page says first what the token allows and what it
+  means if somebody breaks into this server. A change whose answer is lost is
+  never sent again by itself: the page says that the outcome is not known and
+  looks at the website there. Deleting a website stays with that server's own
+  panel. A server with an older Sifruno goes on being shown.
 
 ### Fixed
 

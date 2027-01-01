@@ -140,7 +140,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 - **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web, database, DNS or mail server, told by email through an SMTP account you give the panel, by webhook, or both.
 - **Activity:** who changed what, and who signed in, when and from where.
 - **AI help**, off until an admin turns it on, with the service and key the admin chooses: it explains a website's error log and suggests a PHP limit or version. Where an admin allows it, it raises one PHP limit of a website by itself, up to a ceiling.
-- **Your other Sifruno servers** on one page: whether each answers, its disk and memory, and its websites.
+- **Your other Sifruno servers** on one page: whether each answers, its disk and memory, what it runs, and its websites. With a second token, suspend, resume and make websites there.
 - **The command line:** `panelctl` lists, creates, backs up, restores, suspends and deletes websites, and manages customers.
 - **Updates from the panel**, with the release before kept to go back to.
 - **The panel over HTTPS** on its own name, with a Let's Encrypt certificate it renews by itself.

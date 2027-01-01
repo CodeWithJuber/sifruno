@@ -80,7 +80,8 @@ Server
   DNS
   Certificates
   Health
-  Servers     your other Sifruno servers; in the menu once there is one, before that from Settings
+  Servers     your other Sifruno servers: what each runs, and with a second token suspend, resume
+              and make websites there; in the menu once there is one, before that from Settings
 This panel
   Security    Admins, API tokens
   Settings    your business, the brand customers see, the notice to customers, the panel's address, alerts, what customers may change, terminals, AI help

@@ -27,7 +27,7 @@ Without `--panel-host` the panel answers on `127.0.0.1:8080` only. With it, it a
 
 Webmail has an address of its own too: the mail server's name, on ports 80 and 443 with the mail server's certificate, served by OpenLiteSpeed beside the websites. It signs in to Stalwart as the mailbox, with the password the person typed, and has no key of Sifruno's. When the mail server's name is also a name of the panel's, webmail stays off, because a browser would send it the panel's cookies.
 
-The panel makes connections of its own only to what an admin set up: Let's Encrypt, GitHub for the latest release, the alert webhook, the email server, and the other Sifruno servers of the **Servers** page. To those it sends one `GET /api/v1/look` each, over HTTPS with a checked certificate, while the page is open ([`internal/servers`](../internal/servers/)).
+The panel makes connections of its own only to what an admin set up: Let's Encrypt, GitHub for the latest release, the alert webhook, the email server, and the other Sifruno servers of the **Servers** page. To those it sends one `GET /api/v1/look` each, over HTTPS with a checked certificate, while the page is open ([`internal/servers`](../internal/servers/)). Where an admin saved a second token, it also sends that server a few fixed, typed requests on an admin's press: read, find, suspend or resume a website, make a WordPress website, and read how far that is. No path and no body goes through from the browser, and a change is sent once.
 
 ## The way of a change
 
@@ -92,7 +92,7 @@ The website's own user can read and change that file, and could catch the secret
 | API token "Websites only" | The calls a billing module makes: list, make, suspend, resume, resize and delete websites | An admin |
 | API token "Websites and client sign-in" | The same, and a sign-in link for a website's customer | An admin |
 | API token "Full admin access" | The hosting parts of the API. Not: sessions, logins, settings, backup storage, restores, moves, Git, or changing a website's files | An admin |
-| API token "Look only" | One reading for another Sifruno's Servers page: name, version, disk, memory, and each website's domain and state. Nothing else | An admin |
+| API token "Look only" | One reading for another Sifruno's Servers page: name, version, disk, memory, whether it runs websites, email and DNS, and each website's domain and state. Nothing else | An admin |
 
 The access key opens the panel on the server itself only: for the first admin, and to get back in. An admin can view the panel as a customer; it then has that customer's rights, and Activity names both.
 
@@ -148,7 +148,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `brand/` (the name, logo, support link and accent colour that customers see: the server's, and each reseller's own), `customer-notice/`, `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens: `servers.json` for looking, `manage.json` for managing websites there), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `brand/` (the name, logo, support link and accent colour that customers see: the server's, and each reseller's own), `customer-notice/`, `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), `apps/`: each app in a container, with its variables in a file of their own, and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
@@ -211,7 +211,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/cpsource`, `whmsource`, `cpmove`, `dabackup`, `cyberbackup`, `pleskbackup`, `sitesource`, `sitemodel`, `migrateverify`, `keyinstall` | Moves: reading a cPanel server, its WHM, a cPanel, DirectAdmin, CyberPanel or Plesk backup file, another Linux server; the model they share; the comparison before the switch; the move's key |
 | `internal/mailmove`, `mailcopy`, `rsynclist` | Moving old mail |
 | `internal/zonefile`, `dnssecond` | Reading a DNS zone file; asking the second name server whether it has the current zones |
-| `internal/servers` | Asking your other Sifruno servers for what the **Servers** page shows |
+| `internal/servers` | Your other Sifruno servers: the list, asking them for what the **Servers** page shows, and the fixed changes an admin makes to websites there |
 | `internal/alerts`, `outmail`, `spacemail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the emails to customers whose website is almost full; the rule for which addresses the panel may connect to; the activity record |
 | `internal/aihelp`, `aiauto`, `logclean` | AI help: its settings, the connection to the chosen service and the form of a suggested change; the record of where it raises PHP limits by itself, which log lines are new and how often it may; taking secrets, addresses and names out of log lines |
 | `internal/plans`, `phplimits`, `hostcontact`, `brand`, `customernotice`, `suspendnote`, `adminnote`, `securityadvice`, `siteuse`, `usagedays`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; the brand customers see; the notice to customers; suspend reasons; the admin's own notes of websites; the security checks and those set aside; CPU and memory; disk use and traffic by day and by month; the server's readings |

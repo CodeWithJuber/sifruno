@@ -364,7 +364,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 removed takes its people along. Screens in light and dark, left
                 to right and right to left, at 1280 and 390 px.
   servers       Two panels in the VM: one shows the other on its Servers page with a
-                Look only token, which is refused for everything else.
+                Look only token, which is refused for everything else. With a
+                second token it suspends and resumes a website there and makes a
+                WordPress website; revoking that token there ends it.
   customer-resellers
                 A customer with customers of its own, with the same panel and
                 broker: an admin makes a customer with two websites a reseller;
@@ -2445,12 +2447,12 @@ GUEST
     "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/servers.guest.sh; restorecon -R /opt/sifruno-proof'
     cat > "$stage/guest" <<GUEST
 #!/usr/bin/env bash
-# token TLSPORT OFFPORT | kept | gone: servers.guest.sh in the VM with this
+# token TLSPORT OFFPORT | kept | kept-manage | gone: servers.guest.sh in the VM with this
 # run's folders; the token comes on stdin.
 command="/opt/sifruno-proof/servers.guest.sh \$1 $work"
 case "\$1" in
   token) command+=" $guest \$2 \$3" ;;
-  kept) command+=" $guest $other" ;;
+  kept | kept-manage) command+=" $guest $other" ;;
   gone) command+=" $guest" ;;
 esac
 exec "$HERE/vm.sh" ssh "\$command"

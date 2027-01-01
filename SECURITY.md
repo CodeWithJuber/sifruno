@@ -56,6 +56,9 @@ Sifruno for paying customers' sites yet.
 - What arrives from outside and is read here: a Git repository, a DNS zone
   file, a cPanel, DirectAdmin, CyberPanel or Plesk backup file, and the answers of an
   old server during a move, or what another panel answers to the Servers page.
+- The second token of the Servers page: a way to use it without an admin's own
+  session, to send it anywhere but to the address it was saved for, or to have
+  this panel send the other one a request that is not on its fixed list.
 - AI help. A website's log is written by strangers and reaches a model, so its
   answer is treated as hostile. In scope: an answer that changes anything
   without an admin's press, or gets a change offered or made that is not a

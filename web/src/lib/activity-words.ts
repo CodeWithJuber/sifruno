@@ -276,6 +276,11 @@ export const sentences: Readonly<Record<string, string>> = {
   "remove-server": "Removed a server from the Servers page",
   "start-update": "Started updating Sifruno",
   "restart-hosting-service": "Restarted a service of the server",
+  "install-security": "Started installing fail2ban and firewalld",
+  "set-signin-blocking": "Turned sign-in blocking on or off",
+  "unblock-address": "Unblocked an address blocked from signing in",
+  "set-never-block": "Changed the addresses never blocked from signing in",
+  "start-firewall": "Turned the firewall on",
   // Static sites (old)
   "create-site": "Created a static site",
   "import-site-archive": "Imported a static site from a ZIP file",

@@ -1,0 +1,11 @@
+# Written by Sifruno's Panel helper; changes here are replaced.
+# The panel's failed sign-ins: "Sign-in failed at TIME from ADDRESS".
+
+[INCLUDES]
+before = common.conf
+
+[Definition]
+_daemon = \S+
+failregex = ^%(__prefix_line)sSign-in failed at \S+ from <ADDR>\s*$
+ignoreregex =
+journalmatch = _SYSTEMD_UNIT=sifruno.service

@@ -342,6 +342,13 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/hosting-services":                    adminOnly,
 	"GET /api/v1/hosting-services/{service}/log":      adminOnly,
 	"POST /api/v1/hosting-services/{service}/restart": adminOnly,
+	// The firewall and sign-in blocking (security.go): the whole server's.
+	"GET /api/v1/security":                  adminOnly,
+	"POST /api/v1/security/install":         adminOnly,
+	"POST /api/v1/security/signin-blocking": adminOnly,
+	"POST /api/v1/security/unblock":         adminOnly,
+	"POST /api/v1/security/never-block":     adminOnly,
+	"POST /api/v1/security/firewall/start":  adminOnly,
 
 	// The host's name and support contact (host_contact.go): every customer
 	// reads it, since it names who runs the server and how to reach them;

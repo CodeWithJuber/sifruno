@@ -346,6 +346,10 @@ type store struct {
 	// lets one restart run at a time, outside mu.
 	services    servicesSystem
 	servicesRun sync.Mutex
+	// security is firewalld and fail2ban (security.go; nil: off; the
+	// broker always sets it), with the locks of its changes and install.
+	security      securitySystem
+	securityLocks securityLocks
 	// dns is PowerDNS's API (dns.go; nil: off; the broker always sets it).
 	// dnsMu lets one zone change run at a time, outside mu, so its checks
 	// hold until PowerDNS has made it.

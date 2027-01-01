@@ -57,6 +57,7 @@ Read from its routes. Each takes typed values, never a command:
 - **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
 - **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
+- **Web application firewall**, on a server installed with `--waf`: on or off for the server, Detect only or Block, and for one website off, single rule numbers off from a checked range, and the WordPress exclusions. The broker writes the module block into `conf/sifruno.conf` and the website's lines into its virtual host through `internal/olsweb`, tests them and restarts OpenLiteSpeed gently; the rules and the base file in `/etc/sifruno/waf` come from the installer. The panel reads matched requests from the root-only audit log through the broker, a customer's for their own websites only.
 - **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
 - **The server:** install a PHP version, start an update, restart one service of a fixed list (web server, databases, email, DNS, cron), read the end of a service's log or the server's warnings and errors. Nothing stops a service, turns one on or off or changes its settings, and SSH, the panel and the broker itself have no restart.
 

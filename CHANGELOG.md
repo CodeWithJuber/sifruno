@@ -4,6 +4,17 @@
 
 ### Added
 
+- **A web application firewall, opt-in with `install.sh --waf`.** It is
+  OpenLiteSpeed's ModSecurity module with the OWASP Core Rule Set 4.32.0, pinned
+  by checksum, and stays off until an admin turns it on under **Security**. There
+  you choose **Detect only**, which logs what the rules match, or **Block**, which
+  refuses those requests, and see the last matched requests on every website: the
+  time, the website, the address, the rule and what it found in plain words. On a
+  website's **Protection** page its admin or customer can turn the firewall off
+  for that website or switch off single rules, and sees that website's matched
+  requests only. WordPress websites get the rule set's WordPress exclusions.
+  `sifruno-uninstall` removes the rules and the log once the firewall is off, and
+  leaves the module.
 - **Make several mailboxes at once.** On a website's Email page, **Make several**
   takes a list with a name on each line, typed, pasted or opened from a CSV file,
   as cPanel's Address Importer does. A line can also give a password and a size

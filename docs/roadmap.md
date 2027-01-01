@@ -81,6 +81,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Disk use and traffic of each website by day and by month | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An admin restarts a service of the server and reads its log in the panel | Done: [run](proofs/release-0.9.7-vm/services.txt) |
+| Security, Firewall: turn firewalld on with SSH kept open, and block an address after repeated failed sign-ins to SSH or the panel (fail2ban), with Unblock and a never-block list | Built, not yet run on the dev VM (`proof.sh security-ban`) |
 
 ## Phase 3: tools for developers
 

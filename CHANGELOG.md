@@ -4,6 +4,16 @@
 
 ### Added
 
+- **Firewall and sign-in blocking.** Under **Security**, **Firewall**, an admin
+  sees what the firewall lets in and turns it on, with the ports SSH uses always
+  opened first. Sign-in blocking, off until you turn it on, blocks an address
+  for an hour after 5 failed sign-ins to SSH or the panel within 10 minutes; the
+  page lists blocked addresses, unblocks one after a confirmation, and keeps a
+  list of addresses that are never blocked. The installer's `--protect-signins`
+  turns it on at install; an update never does. The firewall opens SSH in every
+  zone in use, on every port sshd_config names or sshd listens on, and says so
+  plainly if it cannot be stopped again. Email sign-ins are not covered yet, and
+  only IPv4 addresses are blocked.
 - **Mail health on a website's Email page.** One line says whether mail from the
   domain should reach inboxes, may land in spam or is refused by big providers.
   Under it, a line each for where mail comes (MX), whether this server may send

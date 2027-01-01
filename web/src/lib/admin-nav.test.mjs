@@ -47,22 +47,24 @@ const customerMenu = (query) => palette.menuView(pages.sidebarSections("customer
 const byIdOf = (commands) => Object.fromEntries(commands.map((c) => [c.id.replace(/^tool-/, ""), c]));
 const shape = (view) => view.sections.map((s) => [s.label, s.entries.map((e) => [e.page.label, ...e.actions.map((a) => `› ${a.label}`)])]);
 
-test("the admin's sidebar: Home, then three headings, New website and Move a website here under Websites, Admins and API tokens under Security", () => {
+test("the admin's sidebar: Home, then three headings, New website and Move a website here under Websites, Admins, API tokens and Firewall under Security", () => {
   // Under the Server heading the entry names its job, Health, not the
   // server again (ux-batch-q renamed it from "Server").
   assert.deepEqual(shape(adminMenu("")), [
     ["", [["Home"]]],
     ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Customers", "› Plans"]]],
     ["Server", [["Backups"], ["DNS"], ["Certificates"], ["Health"]]],
-    ["This panel", [["Security", "› Admins", "› API tokens"], ["Settings"], ["Updates"], ["Activity"]]],
+    ["This panel", [["Security", "› Admins", "› API tokens", "› Firewall"], ["Settings"], ["Updates"], ["Activity"]]],
   ]);
   // Admins and API tokens are reached from Security in the menu, light
   // themselves there, and are found by the filter under Security.
-  assert.deepEqual(pages.sidebarActions(pages.pageById("security"), "admin").map((p) => p.path), ["/security/admins", "/security/api-tokens"]);
+  assert.deepEqual(pages.sidebarActions(pages.pageById("security"), "admin").map((p) => p.path), ["/security/admins", "/security/api-tokens", "/security/firewall"]);
   assert.equal(pages.litEntry(pages.pageById("admins")), "admins");
   assert.equal(pages.litEntry(pages.pageById("api-tokens")), "api-tokens");
   assert.deepEqual(shape(adminMenu("token")), [["This panel", [["Security", "› API tokens"]]]]);
   assert.deepEqual(shape(adminMenu("api")), [["This panel", [["Security", "› API tokens"]]]]);
+  assert.equal(pages.litEntry(pages.pageById("firewall")), "firewall");
+  assert.deepEqual(shape(adminMenu("fail2ban")), [["This panel", [["Security", "› Firewall"]]]]);
   // "server" still finds the server's own page in the menu, Health, after
   // moving a website here from another server and DNS, where the name
   // servers are.

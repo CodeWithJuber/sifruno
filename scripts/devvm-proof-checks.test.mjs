@@ -66,7 +66,7 @@ test("the terminal proof's killed broker counts only when it left something", ()
   assert.equal(left("before: scopes 1 sleep 2\nwith the next: scopes 0 sleep 0\n"), false);
 });
 
-test("the terminal, services, folder-guard, security-waf, own-certificate, security-malware and security-advice proofs end in the guest what a failed run left there", () => {
+test("the terminal, services, folder-guard, security-waf, own-certificate, security-malware, security-advice and status-page proofs end in the guest what a failed run left there", () => {
   const script = readFileSync(fileURLToPath(new URL("devvm/proof.sh", import.meta.url)), "utf8");
   const branch = script.match(/^ {2}customer-login \| .*\| terminal \| container \| folder-guard \| security-malware\)\n[\s\S]*?^ {4};;$/m)?.[0] ?? "";
   // The lines that set the way out, as the script has them, in their order.
@@ -94,6 +94,7 @@ test("the terminal, services, folder-guard, security-waf, own-certificate, secur
     assert.equal(asked("own-certificate"), "ssh /opt/sifruno-proof/own-certificate.guest.sh finish\n");
     assert.equal(asked("security-malware"), "ssh /opt/sifruno-proof/security-malware.guest.sh finish\n");
     assert.equal(asked("security-advice"), "ssh /opt/sifruno-proof/security-advice.guest.sh finish\n");
+    assert.equal(asked("status-page"), "ssh /opt/sifruno-proof/status-page.guest.sh finish\n");
     assert.equal(asked("customer-login"), "");
   } finally {
     rmSync(dir, { recursive: true, force: true });

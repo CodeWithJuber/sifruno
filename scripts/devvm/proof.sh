@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | white-label | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | white-label | status-page | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -502,6 +502,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 and a colour too light to see are refused, and so is every
                 change by someone who may not make it. One press takes the
                 server's brand away again.
+  status-page   The status page, on customer-login's panel and broker with a
+                PHP website. While off, its address answers as one that does
+                not exist. Then a visitor without a sign-in reads it: MariaDB
+                and the web server are stopped and started, and their group
+                follows; the admin's messages show as text, updated and
+                closed. The page is searched for host names, addresses,
+                websites, customers, programs and versions. A customer, an API
+                token and a visitor may change nothing, and a flood is cut off
+                while the Panel helper hangs.
   own-certificate
                 A website uses its own certificate, on customer-login's panel
                 and broker with Pebble as the panel's certificate authority.
@@ -2481,7 +2490,7 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  customer-login | customer-people | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | security-waf | translations | white-label | own-certificate | security-advice | terminal | container | folder-guard | security-malware)
+  customer-login | customer-people | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | security-waf | translations | white-label | status-page | own-certificate | security-advice | terminal | container | folder-guard | security-malware)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
@@ -2538,13 +2547,15 @@ GUEST
       build "$stage/sifruno-files" ./cmd/sifruno-files
       "$HERE/vm.sh" put "$stage/sifruno-files" /opt/sifruno-proof/sifruno-files
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
-    elif [ "$proof" = terminal ] || [ "$proof" = services ] || [ "$proof" = folder-guard ] || [ "$proof" = translations ] || [ "$proof" = white-label ] || [ "$proof" = security-waf ] || [ "$proof" = own-certificate ] || [ "$proof" = security-malware ] || [ "$proof" = security-advice ]; then
+    elif [ "$proof" = terminal ] || [ "$proof" = services ] || [ "$proof" = folder-guard ] || [ "$proof" = translations ] || [ "$proof" = white-label ] || [ "$proof" = status-page ] || [ "$proof" = security-waf ] || [ "$proof" = own-certificate ] || [ "$proof" = security-malware ] || [ "$proof" = security-advice ]; then
       script="$proof.guest.sh"
       # Website certificates from Pebble, which provision.sh installs, as in
       # domain-certificates: its DNS answers 127.0.0.1 for every name.
       if [ "$proof" = own-certificate ]; then panel_options="--acme-email admin@proof.test --acme-directory https://127.0.0.1:14000/dir --acme-ca-file /etc/pebble/api-ca.pem --acme-test-probe-loopback"; fi
       # Its website's DNS zone: the names of this server and an address for documents.
       if [ "$proof" = services ]; then panel_options="--dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10"; fi
+      # The page lists Email and DNS when the panel is set up for them.
+      if [ "$proof" = status-page ]; then panel_options="--mail-host mail.proof.test --dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10"; fi
       # The firewall: the broker offers it, and the guest's part installs it
       # with install.sh's own step_waf, its pins and its base file.
       if [ "$proof" = security-waf ]; then
@@ -2556,7 +2567,7 @@ GUEST
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
     fi
     "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh /opt/sifruno-proof/$script; restorecon -R /opt/sifruno-proof"
-    if [ "$proof" = terminal ] || [ "$proof" = services ] || [ "$proof" = folder-guard ] || [ "$proof" = security-waf ] || [ "$proof" = own-certificate ] || [ "$proof" = security-malware ] || [ "$proof" = security-advice ]; then finish="/opt/sifruno-proof/$script finish"; fi
+    if [ "$proof" = terminal ] || [ "$proof" = services ] || [ "$proof" = folder-guard ] || [ "$proof" = security-waf ] || [ "$proof" = own-certificate ] || [ "$proof" = security-malware ] || [ "$proof" = security-advice ] || [ "$proof" = status-page ]; then finish="/opt/sifruno-proof/$script finish"; fi
     cat > "$stage/guest" <<GUEST
 #!/usr/bin/env bash
 # restart: the panel as customer-login.guest.sh started it.

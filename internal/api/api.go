@@ -439,6 +439,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	// recorder writes one entry to the record of changes for each change
 	// whose principal the gate learned (activity.go).
 	recorder := &activityRecorder{store: o.Activity, mux: mux, api: api}
+	visits := newStatusVisits()
 	signIns := &activityRecorder{store: o.SignIns, address: true, mux: mux, api: api}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
@@ -483,6 +484,11 @@ func build(o Options) (http.Handler, *routeMux) {
 			var done func()
 			w, r, done = recorder.watch(w, r)
 			defer done()
+		}
+		// The status page is for everyone while it is on, signed in or not
+		// (status_page_public.go).
+		if serveStatusPage(w, r, o, visits) {
+			return
 		}
 		if !customerScope(w, r, mux, o) {
 			return
@@ -892,6 +898,8 @@ func build(o Options) (http.Handler, *routeMux) {
 // jobs run on this server and can reach 127.0.0.1. The WHM transport checks
 // its own credentials on loopback and has its own listener, so over HTTPS it
 // is not found.
+// The status page, while an admin has it on, is answered before this gate
+// (serveStatusPage).
 func apiAdmitted(w http.ResponseWriter, r *http.Request, op *operator.Manager, mux *routeMux, remote bool) bool {
 	path := r.URL.Path
 	for _, prefix := range []string{"/json-api", "/execute", "/cpsess", "/scripts/", "/usr/local/cpanel/"} {

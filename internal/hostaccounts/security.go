@@ -1,0 +1,1138 @@
+package hostaccounts
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	bolt "go.etcd.io/bbolt"
+)
+
+// Firewall and sign-in blocking (README, Firewall and sign-in blocking).
+// The admin sees whether firewalld runs and what its default zone lets in,
+// turns on sign-in blocking (fail2ban with its firewalld action), lists
+// and unblocks the addresses it blocked, keeps a list of addresses it never
+// blocks, and turns firewalld on. Every change is one of the operations
+// below: a request names a service of the fixed list, never a jail, a path
+// or a program, and an address is IPv4 read through netip.
+//
+// The broker writes two files and no other: signinJailFile and
+// panelFilterFile. The distribution's own files are never changed. Whether
+// blocking is on, and the never-block list, live in the store; at each
+// start the files are made to match them again (securityAtStart), so a
+// change cut short half way is finished or undone there.
+
+const (
+	// signinJailFile holds Sifruno's jails, and panelFilterFile the filter
+	// for the panel's own log line (operator: "Sign-in failed at ... from").
+	signinJailFile  = "/etc/fail2ban/jail.d/sifruno-signins.local"
+	panelFilterFile = "/etc/fail2ban/filter.d/sifruno-panel.conf"
+
+	// The defaults: 5 failures within 10 minutes block an address for an
+	// hour, longer each time it comes back, at most a week.
+	signinMaxRetry  = 5
+	signinFindTime  = 10 * time.Minute
+	signinBanTime   = time.Hour
+	signinBanMax    = 7 * 24 * time.Hour
+	maxNeverBlock   = 64
+	maxBlockedShown = 500
+
+	// panelPublicPort is the panel's HTTPS port when the installer was given
+	// --panel-host (its PANEL_HTTPS_LISTEN); without it the panel listens on
+	// loopback only, where every sign-in comes from 127.0.0.1.
+	panelPublicPort = 8443
+
+	securityReadTimeout    = 30 * time.Second
+	securityChangeTimeout  = 2 * time.Minute
+	securityInstallTimeout = 20 * time.Minute
+)
+
+// signinJail is one jail of the fixed list: the service the panel names,
+// the jail's name in fail2ban, and its filter.
+type signinJail struct {
+	service string
+	jail    string
+	filter  string
+}
+
+// signinJails is every jail Sifruno writes, in the order the panel lists
+// them. Email (Stalwart) is not one: its journal rows keep the remote
+// address in a field of its own, which fail2ban's journal backend does not
+// read, so no filter could see who failed.
+var signinJails = []signinJail{
+	{service: "ssh", jail: "sifruno-sshd", filter: "sshd"},
+	{service: "panel", jail: "sifruno-panel", filter: "sifruno-panel"},
+}
+
+func findSigninJail(service string) (signinJail, bool) {
+	i := slices.IndexFunc(signinJails, func(j signinJail) bool { return j.service == service })
+	if i < 0 {
+		return signinJail{}, false
+	}
+	return signinJails[i], true
+}
+
+func jailOfName(jail string) (signinJail, bool) {
+	i := slices.IndexFunc(signinJails, func(j signinJail) bool { return j.jail == jail })
+	if i < 0 {
+		return signinJail{}, false
+	}
+	return signinJails[i], true
+}
+
+// mailPorts are the mail ports the installer opens for Stalwart
+// (install.sh MAIL_PORTS): SMTP, submission over TLS, submission, IMAPS.
+var mailPorts = []string{"25/tcp", "465/tcp", "587/tcp", "993/tcp"}
+
+// SecurityState is what the page shows.
+type SecurityState struct {
+	Firewall FirewallState  `json:"firewall"`
+	Blocking SigninBlocking `json:"blocking"`
+	// Blocked is every address Sifruno's jails block now, soonest end first.
+	Blocked []BlockedAddress `json:"blocked"`
+	// NeverBlock is the admin's list; ServerAddresses are this server's own
+	// IPv4 addresses, which are never blocked either.
+	NeverBlock      []string `json:"never_block"`
+	ServerAddresses []string `json:"server_addresses"`
+	// SSHPorts are the ports sshd listens on, from sshd_config; empty when
+	// it could not be read, and then the firewall is not turned on.
+	SSHPorts []int `json:"ssh_ports"`
+	// Opens is what turning the firewall on lets in, in firewalld's words
+	// ("http", "8443/tcp").
+	Opens   []string        `json:"opens"`
+	Install SecurityInstall `json:"install"`
+}
+
+// FirewallState is firewalld. Services and Ports are its default zone's
+// while it runs, else empty: nothing is filtered.
+type FirewallState struct {
+	Installed bool     `json:"installed"`
+	Running   bool     `json:"running"`
+	Zone      string   `json:"zone,omitempty"`
+	Services  []string `json:"services"`
+	Ports     []string `json:"ports"`
+}
+
+// SigninBlocking is fail2ban. On is the admin's choice; Jails are
+// Sifruno's jails that fail2ban runs now; Services are what they cover.
+type SigninBlocking struct {
+	Installed       bool     `json:"installed"`
+	Running         bool     `json:"running"`
+	On              bool     `json:"on"`
+	Jails           []string `json:"jails"`
+	Services        []string `json:"services"`
+	MaxRetry        int      `json:"max_retry"`
+	FindTimeMinutes int      `json:"find_time_minutes"`
+	BanTimeMinutes  int      `json:"ban_time_minutes"`
+}
+
+// BlockedAddress is one address a jail blocks, from Since until Until.
+type BlockedAddress struct {
+	Address string    `json:"address"`
+	Service string    `json:"service"`
+	Jail    string    `json:"jail"`
+	Since   time.Time `json:"since"`
+	Until   time.Time `json:"until"`
+}
+
+// SecurityInstall is the last install of fail2ban and firewalld: State is
+// "" (never), "running", "installed", "failed" or "interrupted" (the broker
+// stopped while dnf ran). Detail is the end of dnf's output on a failure.
+type SecurityInstall struct {
+	State       string    `json:"state"`
+	OperationID string    `json:"operation_id,omitempty"`
+	Actor       string    `json:"actor,omitempty"`
+	StartedAt   time.Time `json:"started_at,omitzero"`
+	EndedAt     time.Time `json:"ended_at,omitzero"`
+	Detail      string    `json:"detail,omitempty"`
+}
+
+// SigninBlockingInput turns blocking on or off. AdminAddress is the
+// address the admin asks from, which turning it on adds to the never-block
+// list; "" or a loopback address adds nothing.
+type SigninBlockingInput struct {
+	On           bool   `json:"on"`
+	AdminAddress string `json:"admin_address"`
+}
+
+// UnblockInput unblocks one address in one service's jail.
+type UnblockInput struct {
+	Address string `json:"address"`
+	Service string `json:"service"`
+}
+
+// NeverBlockInput is the whole never-block list: IPv4 addresses and
+// networks (CIDR), at most maxNeverBlock.
+type NeverBlockInput struct {
+	Addresses []string `json:"addresses"`
+}
+
+// SecurityRefusedError is a change not made because of how the server is.
+// Reason is "not_installed" (fail2ban or firewalld is not installed),
+// "firewall_off" (blocking needs firewalld to run), "firewall_on" (it runs
+// already), "ssh_port_unknown" (sshd_config could not be read, so turning
+// the firewall on could lock SSH out) or "busy" (an install runs).
+type SecurityRefusedError struct{ Reason string }
+
+func (e *SecurityRefusedError) Error() string { return "security change refused: " + e.Reason }
+
+var securityRefusals = []string{"not_installed", "firewall_off", "firewall_on", "ssh_port_unknown", "busy"}
+
+// SecurityFailedError is a change that failed at Step: "write" (the jail
+// files), "start" (systemctl), "reload" (fail2ban-client reload), "unblock",
+// "open" (firewall-offline-cmd), "verify" (firewalld ran without the SSH
+// port, so it was stopped again). Detail is printable ASCII.
+type SecurityFailedError struct{ Step, Detail string }
+
+func (e *SecurityFailedError) Error() string {
+	return "security change failed at " + e.Step + ": " + e.Detail
+}
+
+var securitySteps = []string{"write", "start", "reload", "unblock", "open", "verify"}
+
+// SecurityService is the broker's security surface.
+type SecurityService interface {
+	SecurityState(ctx context.Context) (SecurityState, error)
+	InstallSecurity(ctx context.Context, actor string) (SecurityState, error)
+	SetSigninBlocking(ctx context.Context, in SigninBlockingInput, actor string) (SecurityState, error)
+	Unblock(ctx context.Context, in UnblockInput, actor string) (SecurityState, error)
+	SetNeverBlock(ctx context.Context, in NeverBlockInput, actor string) (SecurityState, error)
+	StartFirewall(ctx context.Context, actor string) (SecurityState, error)
+}
+
+// securityHost is what the Linux side reads of the server.
+type securityHost struct {
+	firewallInstalled bool
+	firewallRunning   bool
+	zone              string
+	services          []string
+	ports             []string
+	fail2banInstalled bool
+	fail2banRunning   bool
+	jails             []string // Sifruno's, of those fail2ban runs
+	blocked           []BlockedAddress
+	dns               bool // PowerDNS is installed: port 53 opens
+	email             bool // Stalwart is installed: the mail ports open
+}
+
+// signinFiles are the two files with what they hold.
+type signinFiles struct {
+	jails  []byte
+	filter []byte
+}
+
+// firewallOpening is what turning firewalld on adds to its default zone
+// before it starts: services and ports, the SSH ports among them.
+type firewallOpening struct {
+	services []string
+	ports    []string
+	ssh      []int
+}
+
+// securitySystem is the Linux side (security_linux.go); tests use a fake.
+type securitySystem interface {
+	Read(ctx context.Context) (securityHost, error)
+	// SSHPorts reads the ports sshd listens on from sshd_config.
+	SSHPorts() ([]int, error)
+	// Install runs dnf for fail2ban and firewalld, answering dnf's output
+	// on a failure.
+	Install(ctx context.Context) (string, error)
+	// Apply writes the files, starts fail2ban and has it read them again;
+	// nil removes them and has it forget Sifruno's jails. What is already
+	// so is not written again. It fails with a *SecurityFailedError.
+	Apply(ctx context.Context, files *signinFiles) error
+	// Unban unblocks one address in one jail of the list: ErrNotFound when
+	// the jail does not block it.
+	Unban(ctx context.Context, jail, address string) error
+	// StartFirewall opens what is asked in the default zone's saved
+	// settings, starts firewalld, and checks that the SSH ports are let in;
+	// if not, it stops firewalld again. It fails with a *SecurityFailedError.
+	StartFirewall(ctx context.Context, open firewallOpening) error
+}
+
+var securityBucket = []byte("hostbroker-security-v1")
+
+var (
+	securitySettingsKey = []byte("settings")
+	securityInstallKey  = []byte("install")
+)
+
+// securitySettings is the admin's choice. Decided says that someone chose
+// (the admin on the page, or --protect-signins once): the broker flag only
+// acts while it is false, so an update never turns blocking on by itself.
+type securitySettings struct {
+	On         bool      `json:"on"`
+	Decided    bool      `json:"decided"`
+	NeverBlock []string  `json:"never_block"`
+	ChangedBy  string    `json:"changed_by,omitempty"`
+	ChangedAt  time.Time `json:"changed_at,omitzero"`
+}
+
+// securityLocks: change lets one change run at a time; install is held by
+// the install that runs in the background.
+type securityLocks struct {
+	change  sync.Mutex
+	install sync.Mutex
+}
+
+// parseBlockAddress reads an IPv4 address or network: "192.0.2.7" or
+// "198.51.100.0/24". An IPv6 address, an IPv4 address written as IPv6, a
+// network with host bits set, one wider than /8 and anything with a zone
+// are refused. Its written form is the canonical one, a single address
+// without /32.
+func parseBlockAddress(s string) (string, bool) {
+	if s == "" || len(s) > 18 || strings.TrimSpace(s) != s {
+		return "", false
+	}
+	if !strings.Contains(s, "/") {
+		a, err := netip.ParseAddr(s)
+		if err != nil || !a.Is4() || a.Zone() != "" || a.IsUnspecified() {
+			return "", false
+		}
+		return a.String(), true
+	}
+	p, err := netip.ParsePrefix(s)
+	if err != nil || !p.Addr().Is4() || p.Bits() < 8 || p.Masked() != p {
+		return "", false
+	}
+	if p.Bits() == 32 {
+		return p.Addr().String(), true
+	}
+	return p.String(), true
+}
+
+// parseSingleAddress reads one IPv4 address, as fail2ban blocks them.
+func parseSingleAddress(s string) (string, bool) {
+	v, ok := parseBlockAddress(s)
+	return v, ok && !strings.Contains(v, "/")
+}
+
+// canonicalNeverBlock reads a whole list: each entry once, in the order
+// given.
+func canonicalNeverBlock(list []string) ([]string, bool) {
+	if list == nil || len(list) > maxNeverBlock {
+		return nil, false
+	}
+	out := []string{}
+	for _, entry := range list {
+		v, ok := parseBlockAddress(entry)
+		if !ok {
+			return nil, false
+		}
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out, true
+}
+
+// coveredBy says whether the address is in one of the entries.
+func coveredBy(address string, list []string) bool {
+	a, err := netip.ParseAddr(address)
+	if err != nil {
+		return false
+	}
+	for _, entry := range list {
+		if p, err := netip.ParsePrefix(entry); err == nil && p.Contains(a) || entry == address {
+			return true
+		}
+	}
+	return false
+}
+
+func validSigninBlocking(in SigninBlockingInput, actor string) bool {
+	if in.AdminAddress != "" {
+		if _, err := netip.ParseAddr(in.AdminAddress); err != nil || len(in.AdminAddress) > 64 {
+			return false
+		}
+	}
+	return validText(actor, 120)
+}
+
+func validUnblock(in UnblockInput, actor string) bool {
+	_, ok := parseSingleAddress(in.Address)
+	_, known := findSigninJail(in.Service)
+	return ok && known && validText(actor, 120)
+}
+
+func validNeverBlock(in NeverBlockInput, actor string) bool {
+	_, ok := canonicalNeverBlock(in.Addresses)
+	return ok && validText(actor, 120)
+}
+
+// f2bDuration writes a duration as fail2ban reads one: "10m", "1h", "1w".
+func f2bDuration(d time.Duration) string {
+	switch {
+	case d%(7*24*time.Hour) == 0:
+		return strconv.Itoa(int(d/(7*24*time.Hour))) + "w"
+	case d%time.Hour == 0:
+		return strconv.Itoa(int(d/time.Hour)) + "h"
+	}
+	return strconv.Itoa(int(d/time.Minute)) + "m"
+}
+
+// renderSigninJails writes the jail file: the SSH jail on sshd's ports, and
+// the panel's on panelPort when it listens on one that is not loopback (0:
+// none). ignore is every address never blocked, loopback first. Each value
+// is a number, a word of the fixed list or an address parseBlockAddress
+// wrote, so nothing in it can start another setting.
+func renderSigninJails(sshPorts []int, panelPort int, ignore []string) []byte {
+	var b bytes.Buffer
+	b.WriteString("# Written by Sifruno's Panel helper; changes here are replaced. Use the\n")
+	b.WriteString("# panel instead: Security, Firewall and sign-in blocking.\n")
+	ports := make([]string, 0, len(sshPorts))
+	for _, p := range sshPorts {
+		ports = append(ports, strconv.Itoa(p))
+	}
+	jail := func(j signinJail, port string) {
+		fmt.Fprintf(&b, "\n[%s]\n", j.jail)
+		fmt.Fprintf(&b, "enabled = true\n")
+		fmt.Fprintf(&b, "filter = %s\n", j.filter)
+		fmt.Fprintf(&b, "backend = systemd\n")
+		fmt.Fprintf(&b, "banaction = firewallcmd-rich-rules\n")
+		fmt.Fprintf(&b, "port = %s\n", port)
+		fmt.Fprintf(&b, "protocol = tcp\n")
+		fmt.Fprintf(&b, "maxretry = %d\n", signinMaxRetry)
+		fmt.Fprintf(&b, "findtime = %s\n", f2bDuration(signinFindTime))
+		fmt.Fprintf(&b, "bantime = %s\n", f2bDuration(signinBanTime))
+		fmt.Fprintf(&b, "bantime.increment = true\n")
+		fmt.Fprintf(&b, "bantime.maxtime = %s\n", f2bDuration(signinBanMax))
+		fmt.Fprintf(&b, "ignoreself = true\n")
+		fmt.Fprintf(&b, "ignoreip = %s\n", strings.Join(ignore, " "))
+	}
+	ssh, _ := findSigninJail("ssh")
+	jail(ssh, strings.Join(ports, ","))
+	if panelPort != 0 {
+		panel, _ := findSigninJail("panel")
+		jail(panel, strconv.Itoa(panelPort))
+	}
+	return b.Bytes()
+}
+
+// panelFilter matches the panel's line (operator.SignInFailedLine) and
+// nothing else, and only in the panel unit's journal rows: _SYSTEMD_UNIT is
+// set by journald, so another program cannot write a row that counts.
+const panelFilter = `# Written by Sifruno's Panel helper; changes here are replaced.
+# The panel's failed sign-ins: "Sign-in failed at TIME from ADDRESS".
+
+[INCLUDES]
+before = common.conf
+
+[Definition]
+_daemon = \S+
+failregex = ^%(__prefix_line)sSign-in failed at \S+ from <ADDR>\s*$
+ignoreregex =
+journalmatch = _SYSTEMD_UNIT=sifruno.service
+`
+
+// f2bJailList reads `fail2ban-client status`: the names after "Jail list:".
+func f2bJailList(out []byte) ([]string, error) {
+	for _, line := range strings.Split(string(out), "\n") {
+		_, rest, ok := strings.Cut(line, "Jail list:")
+		if !ok {
+			continue
+		}
+		jails := []string{}
+		for _, name := range strings.Split(rest, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				jails = append(jails, name)
+			}
+		}
+		return jails, nil
+	}
+	return nil, ErrUnavailable
+}
+
+// banLine is one line of `fail2ban-client get JAIL banip --with-time`:
+// "192.0.2.2 \t2027-01-01 10:57:43 + 3600 = 2027-01-01 11:57:43".
+var banLine = regexp.MustCompile(`^(\S+)\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) \+ -?\d+ = (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$`)
+
+// f2bBanList reads that answer for one jail of the list; times are the
+// server's local time (zone). A blocked IPv6 address is left out: Sifruno
+// blocks IPv4 only, and the page cannot unblock it.
+func f2bBanList(out []byte, j signinJail, zone *time.Location) ([]BlockedAddress, error) {
+	list := []BlockedAddress{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		m := banLine.FindStringSubmatch(line)
+		if m == nil {
+			return nil, ErrUnavailable
+		}
+		since, e1 := time.ParseInLocation(time.DateTime, m[2], zone)
+		until, e2 := time.ParseInLocation(time.DateTime, m[3], zone)
+		if e1 != nil || e2 != nil {
+			return nil, ErrUnavailable
+		}
+		address, ok := parseSingleAddress(m[1])
+		if !ok {
+			if a, err := netip.ParseAddr(m[1]); err == nil && a.Is6() {
+				continue
+			}
+			return nil, ErrUnavailable
+		}
+		list = append(list, BlockedAddress{Address: address, Service: j.service, Jail: j.jail, Since: since.UTC(), Until: until.UTC()})
+	}
+	return list, nil
+}
+
+var (
+	firewallWord = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$`)
+	firewallPort = regexp.MustCompile(`^[0-9]{1,5}(-[0-9]{1,5})?/(tcp|udp|sctp|dccp)$`)
+	// firewallZoneLine is --list-all's first line: "public (default, active)".
+	firewallZoneLine = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9_.+-]{0,63})(?: \([a-z, ]{1,40}\))?$`)
+)
+
+// firewallList reads `firewall-cmd --list-all`: the zone from its first
+// line, and its services and ports.
+func firewallList(out []byte) (zone string, services, ports []string, err error) {
+	lines := strings.Split(string(out), "\n")
+	first := firewallZoneLine.FindStringSubmatch(strings.TrimSpace(lines[0]))
+	if first == nil {
+		return "", nil, nil, ErrUnavailable
+	}
+	zone, services, ports = first[1], nil, []string{}
+	for _, line := range lines[1:] {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			continue
+		}
+		words := strings.Fields(value)
+		switch key {
+		case "services":
+			services = append([]string{}, words...)
+		case "ports":
+			ports = words
+		default:
+			continue
+		}
+		for _, w := range words {
+			if key == "services" && !firewallWord.MatchString(w) || key == "ports" && !firewallPort.MatchString(w) {
+				return "", nil, nil, ErrUnavailable
+			}
+		}
+	}
+	if services == nil {
+		return "", nil, nil, ErrUnavailable
+	}
+	return zone, services, ports, nil
+}
+
+// sshConfigFiles reads the ports sshd listens on: every Port line, and the
+// port of a ListenAddress that names one, in the file and the files its
+// Include lines name (relative to /etc/ssh, globs allowed, as sshd reads
+// them). Lines inside a Match block are skipped: Port cannot be there. No
+// Port line means 22. A file that cannot be read is an error, so a port is
+// never guessed. read and glob are os.ReadFile and filepath.Glob, or a
+// test's.
+type sshConfigReader struct {
+	read func(string) ([]byte, error)
+	glob func(string) ([]string, error)
+}
+
+func (r sshConfigReader) ports(path string) ([]int, error) {
+	var ports, listen []int
+	if err := r.file(path, 0, &ports, &listen); err != nil {
+		return nil, err
+	}
+	if len(ports) == 0 {
+		ports = []int{22}
+	}
+	for _, p := range listen {
+		if !slices.Contains(ports, p) {
+			ports = append(ports, p)
+		}
+	}
+	return ports, nil
+}
+
+func (r sshConfigReader) file(path string, depth int, ports, listen *[]int) error {
+	if depth > 8 || !filepath.IsAbs(path) {
+		return ErrUnavailable
+	}
+	raw, err := r.read(path)
+	if err != nil {
+		return ErrUnavailable
+	}
+	scan := bufio.NewScanner(bytes.NewReader(raw))
+	for scan.Scan() {
+		line := strings.TrimSpace(scan.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		// "Port 22", "Port=22" and "Port = 22" are the same line.
+		key, rest := line, ""
+		if i := strings.IndexAny(line, " \t="); i >= 0 {
+			key, rest = line[:i], strings.TrimSpace(line[i:])
+			rest = strings.TrimSpace(strings.TrimPrefix(rest, "="))
+		}
+		args := strings.Fields(rest)
+		switch strings.ToLower(key) {
+		case "match":
+			return scan.Err()
+		case "port":
+			if len(args) != 1 {
+				return ErrUnavailable
+			}
+			p, err := strconv.Atoi(args[0])
+			if err != nil || p < 1 || p > 65535 {
+				return ErrUnavailable
+			}
+			if !slices.Contains(*ports, p) {
+				*ports = append(*ports, p)
+			}
+		case "listenaddress":
+			if len(args) == 0 {
+				return ErrUnavailable
+			}
+			if _, port, err := net.SplitHostPort(args[0]); err == nil {
+				p, err := strconv.Atoi(port)
+				if err != nil || p < 1 || p > 65535 {
+					return ErrUnavailable
+				}
+				*listen = append(*listen, p)
+			}
+		case "include":
+			for _, pattern := range args {
+				if !filepath.IsAbs(pattern) {
+					pattern = filepath.Join("/etc/ssh", pattern)
+				}
+				names, err := r.glob(pattern)
+				if err != nil {
+					return ErrUnavailable
+				}
+				slices.Sort(names)
+				for _, name := range names {
+					if err := r.file(name, depth+1, ports, listen); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	if scan.Err() != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+// validSecurityState checks what the broker says before the panel uses it.
+func validSecurityState(st SecurityState) bool {
+	f, b := st.Firewall, st.Blocking
+	if f.Services == nil || f.Ports == nil || b.Jails == nil || b.Services == nil || st.Blocked == nil || st.NeverBlock == nil ||
+		st.ServerAddresses == nil || st.SSHPorts == nil || st.Opens == nil || len(st.Blocked) > maxBlockedShown ||
+		len(st.NeverBlock) > maxNeverBlock || len(st.ServerAddresses) > 256 || len(st.SSHPorts) > 64 {
+		return false
+	}
+	if f.Zone != "" && !firewallWord.MatchString(f.Zone) {
+		return false
+	}
+	for _, w := range f.Services {
+		if !firewallWord.MatchString(w) {
+			return false
+		}
+	}
+	for _, w := range append(slices.Clone(f.Ports), st.Opens...) {
+		if !firewallPort.MatchString(w) && !firewallWord.MatchString(w) {
+			return false
+		}
+	}
+	for _, name := range b.Jails {
+		if _, ok := jailOfName(name); !ok {
+			return false
+		}
+	}
+	for _, name := range b.Services {
+		if _, ok := findSigninJail(name); !ok {
+			return false
+		}
+	}
+	for _, a := range st.Blocked {
+		j, ok := jailOfName(a.Jail)
+		if _, single := parseSingleAddress(a.Address); !ok || !single || j.service != a.Service || a.Since.IsZero() || a.Until.IsZero() {
+			return false
+		}
+	}
+	for _, a := range append(slices.Clone(st.NeverBlock), st.ServerAddresses...) {
+		if v, ok := parseBlockAddress(a); !ok || v != a {
+			return false
+		}
+	}
+	for _, p := range st.SSHPorts {
+		if p < 1 || p > 65535 {
+			return false
+		}
+	}
+	i := st.Install
+	switch i.State {
+	case "":
+		return i.OperationID == "" && i.Actor == "" && i.Detail == ""
+	case "running", "installed", "failed", "interrupted":
+		return idPattern.MatchString(i.OperationID) && validText(i.Actor, 120) && len(i.Detail) <= maxPHPDetail && !i.StartedAt.IsZero()
+	}
+	return false
+}
+
+func (s *store) securitySettings() (securitySettings, error) {
+	out := securitySettings{NeverBlock: []string{}}
+	err := s.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket(securityBucket)
+		if b == nil {
+			return nil
+		}
+		raw := b.Get(securitySettingsKey)
+		if raw == nil {
+			return nil
+		}
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		if d.Decode(&out) != nil {
+			return ErrUnavailable
+		}
+		if list, ok := canonicalNeverBlock(out.NeverBlock); !ok || !slices.Equal(list, out.NeverBlock) {
+			return ErrUnavailable
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (s *store) securityInstall() (SecurityInstall, error) {
+	var out SecurityInstall
+	err := s.db.View(func(tx *bolt.Tx) error {
+		b := tx.Bucket(securityBucket)
+		if b == nil {
+			return nil
+		}
+		raw := b.Get(securityInstallKey)
+		if raw == nil {
+			return nil
+		}
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		if d.Decode(&out) != nil || out.State == "" {
+			return ErrUnavailable
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (s *store) putSecurity(key []byte, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return ErrUnavailable
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists(securityBucket)
+		if err != nil {
+			return err
+		}
+		return b.Put(key, raw)
+	})
+}
+
+// serverIPv4 is this server's own IPv4 addresses, loopback left out.
+func (s *store) serverIPv4() []string {
+	read := s.interfaces
+	if read == nil {
+		read = net.InterfaceAddrs
+	}
+	out := []string{}
+	addresses, err := read()
+	if err != nil {
+		return out
+	}
+	for _, a := range addresses {
+		p, err := netip.ParsePrefix(a.String())
+		if err != nil {
+			continue
+		}
+		if ip := p.Addr().Unmap(); ip.Is4() && !ip.IsLoopback() && !slices.Contains(out, ip.String()) {
+			out = append(out, ip.String())
+		}
+	}
+	return out
+}
+
+// panelPort is the panel's public port, 0 when it listens on loopback only.
+func (s *store) panelPort() int {
+	if s.web != nil && len(s.web.PanelHosts) > 0 {
+		return panelPublicPort
+	}
+	return 0
+}
+
+// coveredServices is what blocking covers on this server.
+func (s *store) coveredServices() []string {
+	if s.panelPort() != 0 {
+		return []string{"ssh", "panel"}
+	}
+	return []string{"ssh"}
+}
+
+// signinFilesFor renders the files for a never-block list.
+func (s *store) signinFilesFor(sshPorts []int, neverBlock []string) *signinFiles {
+	ignore := append([]string{"127.0.0.1/8"}, s.serverIPv4()...)
+	for _, entry := range neverBlock {
+		if !slices.Contains(ignore, entry) {
+			ignore = append(ignore, entry)
+		}
+	}
+	return &signinFiles{jails: renderSigninJails(sshPorts, s.panelPort(), ignore), filter: []byte(panelFilter)}
+}
+
+// openingFor is what turning firewalld on opens on this server.
+func (s *store) openingFor(host securityHost, sshPorts []int) firewallOpening {
+	open := firewallOpening{services: []string{"http", "https"}, ports: []string{}, ssh: sshPorts}
+	if host.dns {
+		open.services = append(open.services, "dns")
+	}
+	if p := s.panelPort(); p != 0 {
+		open.ports = append(open.ports, strconv.Itoa(p)+"/tcp")
+	}
+	if host.email {
+		open.ports = append(open.ports, mailPorts...)
+	}
+	for _, p := range sshPorts {
+		if port := strconv.Itoa(p) + "/tcp"; !slices.Contains(open.ports, port) {
+			open.ports = append(open.ports, port)
+		}
+	}
+	return open
+}
+
+// securityState reads the state for the page.
+func (s *store) securityState(ctx context.Context) (SecurityState, error) {
+	if ctx == nil {
+		return SecurityState{}, ErrInvalid
+	}
+	if s.security == nil {
+		return SecurityState{}, ErrUnavailable
+	}
+	settings, err := s.securitySettings()
+	if err != nil {
+		return SecurityState{}, err
+	}
+	install, err := s.securityInstall()
+	if err != nil {
+		return SecurityState{}, err
+	}
+	reading, cancel := context.WithTimeout(ctx, securityReadTimeout)
+	defer cancel()
+	host, err := s.security.Read(reading)
+	if err != nil {
+		return SecurityState{}, ErrUnavailable
+	}
+	sshPorts, err := s.security.SSHPorts()
+	if err != nil {
+		sshPorts = []int{}
+	}
+	open := s.openingFor(host, sshPorts)
+	out := SecurityState{
+		Firewall: FirewallState{Installed: host.firewallInstalled, Running: host.firewallRunning, Services: []string{}, Ports: []string{}},
+		Blocking: SigninBlocking{
+			Installed: host.fail2banInstalled, Running: host.fail2banRunning, On: settings.On, Jails: []string{}, Services: s.coveredServices(),
+			MaxRetry: signinMaxRetry, FindTimeMinutes: int(signinFindTime / time.Minute), BanTimeMinutes: int(signinBanTime / time.Minute),
+		},
+		Blocked: []BlockedAddress{}, NeverBlock: settings.NeverBlock, ServerAddresses: s.serverIPv4(), SSHPorts: sshPorts,
+		Opens: append(slices.Clone(open.services), open.ports...), Install: install,
+	}
+	if host.firewallRunning {
+		out.Firewall.Zone = host.zone
+		out.Firewall.Services = append(out.Firewall.Services, host.services...)
+		out.Firewall.Ports = append(out.Firewall.Ports, host.ports...)
+	}
+	for _, j := range host.jails {
+		if _, ok := jailOfName(j); ok && !slices.Contains(out.Blocking.Jails, j) {
+			out.Blocking.Jails = append(out.Blocking.Jails, j)
+		}
+	}
+	out.Blocked = append(out.Blocked, host.blocked...)
+	slices.SortStableFunc(out.Blocked, func(a, b BlockedAddress) int { return a.Until.Compare(b.Until) })
+	if len(out.Blocked) > maxBlockedShown {
+		out.Blocked = out.Blocked[:maxBlockedShown]
+	}
+	return out, nil
+}
+
+// applySettings makes the files match settings: rendered when on, removed
+// when off.
+func (s *store) applySettings(ctx context.Context, settings securitySettings) error {
+	if !settings.On {
+		return s.security.Apply(ctx, nil)
+	}
+	sshPorts, err := s.security.SSHPorts()
+	if err != nil {
+		return &SecurityRefusedError{Reason: "ssh_port_unknown"}
+	}
+	return s.security.Apply(ctx, s.signinFilesFor(sshPorts, settings.NeverBlock))
+}
+
+// changeSettings applies next and then stores it. If applying fails, the
+// settings before are applied again and stay stored; if storing fails, the
+// same. So the files always match what the store says, or match it again at
+// the next start.
+func (s *store) changeSettings(ctx context.Context, before, next securitySettings) error {
+	if err := s.applySettings(ctx, next); err != nil {
+		_ = s.applySettings(ctx, before)
+		return err
+	}
+	if err := s.putSecurity(securitySettingsKey, next); err != nil {
+		_ = s.applySettings(ctx, before)
+		return ErrUnavailable
+	}
+	return nil
+}
+
+// unblockCovered unblocks every blocked address that the list covers.
+func (s *store) unblockCovered(ctx context.Context, host securityHost, list []string) {
+	for _, a := range host.blocked {
+		if coveredBy(a.Address, list) {
+			_ = s.security.Unban(ctx, a.Jail, a.Address)
+		}
+	}
+}
+
+// installSecurity starts dnf for fail2ban and firewalld in the background
+// and answers at once; the page reads the state until the install ends.
+// The start is journaled before dnf runs and its end after; an install the
+// broker stopped in the middle of reads "interrupted" at the next start.
+func (s *store) installSecurity(ctx context.Context, actor string) (SecurityState, error) {
+	if ctx == nil || !validText(actor, 120) {
+		return SecurityState{}, ErrInvalid
+	}
+	if s.security == nil {
+		return SecurityState{}, ErrUnavailable
+	}
+	if !s.securityLocks.install.TryLock() {
+		return SecurityState{}, &SecurityRefusedError{Reason: "busy"}
+	}
+	id, err := randomID()
+	if err != nil {
+		s.securityLocks.install.Unlock()
+		return SecurityState{}, ErrUnavailable
+	}
+	row := SecurityInstall{State: "running", OperationID: id, Actor: actor, StartedAt: time.Now().UTC()}
+	if s.putSecurity(securityInstallKey, row) != nil {
+		s.securityLocks.install.Unlock()
+		return SecurityState{}, ErrUnavailable
+	}
+	go func() {
+		defer s.securityLocks.install.Unlock()
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), securityInstallTimeout)
+		defer cancel()
+		out, err := s.security.Install(work)
+		row.State, row.EndedAt = "installed", time.Now().UTC()
+		if err != nil {
+			row.State, row.Detail = "failed", installDetail([]byte(out))
+			if row.Detail == "" {
+				row.Detail = "dnf could not run."
+			}
+		}
+		_ = s.putSecurity(securityInstallKey, row)
+	}()
+	return s.securityState(context.WithoutCancel(ctx))
+}
+
+// setSigninBlocking turns blocking on or off. On needs fail2ban and a
+// running firewalld, and adds the admin's own address to the never-block
+// list.
+func (s *store) setSigninBlocking(ctx context.Context, in SigninBlockingInput, actor string) (SecurityState, error) {
+	if ctx == nil || !validSigninBlocking(in, actor) {
+		return SecurityState{}, ErrInvalid
+	}
+	if s.security == nil {
+		return SecurityState{}, ErrUnavailable
+	}
+	s.securityLocks.change.Lock()
+	defer s.securityLocks.change.Unlock()
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), securityChangeTimeout)
+	defer cancel()
+	before, err := s.securitySettings()
+	if err != nil {
+		return SecurityState{}, err
+	}
+	next := before
+	next.On, next.Decided, next.ChangedBy, next.ChangedAt = in.On, true, actor, time.Now().UTC()
+	next.NeverBlock = slices.Clone(before.NeverBlock)
+	if in.On {
+		host, err := s.security.Read(work)
+		switch {
+		case err != nil:
+			return SecurityState{}, ErrUnavailable
+		case !host.fail2banInstalled || !host.firewallInstalled:
+			return SecurityState{}, &SecurityRefusedError{Reason: "not_installed"}
+		case !host.firewallRunning:
+			return SecurityState{}, &SecurityRefusedError{Reason: "firewall_off"}
+		}
+		if own, ok := adminNeverBlock(in.AdminAddress); ok && !coveredBy(own, next.NeverBlock) && len(next.NeverBlock) < maxNeverBlock {
+			next.NeverBlock = append(next.NeverBlock, own)
+		}
+	}
+	if err := s.changeSettings(work, before, next); err != nil {
+		return SecurityState{}, err
+	}
+	return s.securityState(context.WithoutCancel(ctx))
+}
+
+// adminNeverBlock is the admin's address as a never-block entry: IPv4 and
+// not loopback (which is never blocked).
+func adminNeverBlock(address string) (string, bool) {
+	a, err := netip.ParseAddr(address)
+	if err != nil {
+		return "", false
+	}
+	a = a.Unmap()
+	if !a.Is4() || a.IsLoopback() || a.IsUnspecified() {
+		return "", false
+	}
+	return a.String(), true
+}
+
+// unblock unblocks one address in one service's jail.
+func (s *store) unblock(ctx context.Context, in UnblockInput, actor string) (SecurityState, error) {
+	if ctx == nil || !validUnblock(in, actor) {
+		return SecurityState{}, ErrInvalid
+	}
+	if s.security == nil {
+		return SecurityState{}, ErrUnavailable
+	}
+	s.securityLocks.change.Lock()
+	defer s.securityLocks.change.Unlock()
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), securityChangeTimeout)
+	defer cancel()
+	j, _ := findSigninJail(in.Service)
+	address, _ := parseSingleAddress(in.Address)
+	if err := s.security.Unban(work, j.jail, address); err != nil {
+		return SecurityState{}, err
+	}
+	return s.securityState(context.WithoutCancel(ctx))
+}
+
+// setNeverBlock stores the whole never-block list; with blocking on, the
+// jails read it at once and every blocked address it covers is unblocked.
+func (s *store) setNeverBlock(ctx context.Context, in NeverBlockInput, actor string) (SecurityState, error) {
+	if ctx == nil || !validNeverBlock(in, actor) {
+		return SecurityState{}, ErrInvalid
+	}
+	if s.security == nil {
+		return SecurityState{}, ErrUnavailable
+	}
+	s.securityLocks.change.Lock()
+	defer s.securityLocks.change.Unlock()
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), securityChangeTimeout)
+	defer cancel()
+	before, err := s.securitySettings()
+	if err != nil {
+		return SecurityState{}, err
+	}
+	next := before
+	next.NeverBlock, _ = canonicalNeverBlock(in.Addresses)
+	next.ChangedBy, next.ChangedAt = actor, time.Now().UTC()
+	if !before.On {
+		if s.putSecurity(securitySettingsKey, next) != nil {
+			return SecurityState{}, ErrUnavailable
+		}
+		return s.securityState(context.WithoutCancel(ctx))
+	}
+	if err := s.changeSettings(work, before, next); err != nil {
+		return SecurityState{}, err
+	}
+	if host, err := s.security.Read(work); err == nil {
+		s.unblockCovered(work, host, next.NeverBlock)
+	}
+	return s.securityState(context.WithoutCancel(ctx))
+}
+
+// startFirewall turns firewalld on: the web ports, the panel's, DNS and
+// mail where this server has them, and always the SSH ports are opened in
+// its saved settings first, and only then does it start. It is refused when
+// sshd_config cannot be read.
+func (s *store) startFirewall(ctx context.Context, actor string) (SecurityState, error) {
+	if ctx == nil || !validText(actor, 120) {
+		return SecurityState{}, ErrInvalid
+	}
+	if s.security == nil {
+		return SecurityState{}, ErrUnavailable
+	}
+	s.securityLocks.change.Lock()
+	defer s.securityLocks.change.Unlock()
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), securityChangeTimeout)
+	defer cancel()
+	host, err := s.security.Read(work)
+	switch {
+	case err != nil:
+		return SecurityState{}, ErrUnavailable
+	case !host.firewallInstalled:
+		return SecurityState{}, &SecurityRefusedError{Reason: "not_installed"}
+	case host.firewallRunning:
+		return SecurityState{}, &SecurityRefusedError{Reason: "firewall_on"}
+	}
+	sshPorts, err := s.security.SSHPorts()
+	if err != nil || len(sshPorts) == 0 {
+		return SecurityState{}, &SecurityRefusedError{Reason: "ssh_port_unknown"}
+	}
+	if err := s.security.StartFirewall(work, s.openingFor(host, sshPorts)); err != nil {
+		return SecurityState{}, err
+	}
+	// fail2ban stops with firewalld (PartOf); with blocking on it starts
+	// again with its jails.
+	if settings, err := s.securitySettings(); err == nil && settings.On {
+		_ = s.applySettings(work, settings)
+	}
+	return s.securityState(context.WithoutCancel(ctx))
+}
+
+// securityAtStart finishes what a stopped broker left: an install that was
+// running is marked interrupted, and the files are made to match the
+// settings. With protect (the broker's --protect-signins) and nobody having
+// chosen yet, blocking is turned on once, if fail2ban is installed and
+// firewalld runs.
+func (s *store) securityAtStart(ctx context.Context, protect bool) error {
+	if s.security == nil {
+		return ErrUnavailable
+	}
+	s.securityLocks.change.Lock()
+	defer s.securityLocks.change.Unlock()
+	var problems []error
+	if install, err := s.securityInstall(); err != nil {
+		problems = append(problems, err)
+	} else if install.State == "running" {
+		install.State, install.EndedAt, install.Detail = "interrupted", time.Now().UTC(), "The Panel helper stopped while dnf ran."
+		problems = append(problems, s.putSecurity(securityInstallKey, install))
+	}
+	settings, err := s.securitySettings()
+	if err != nil {
+		return errors.Join(append(problems, err)...)
+	}
+	work, cancel := context.WithTimeout(ctx, securityChangeTimeout)
+	defer cancel()
+	switch {
+	case !settings.Decided && protect:
+		host, err := s.security.Read(work)
+		if err != nil || !host.fail2banInstalled || !host.firewallRunning {
+			problems = append(problems, ErrUnavailable)
+			break
+		}
+		next := settings
+		next.On, next.Decided, next.ChangedBy, next.ChangedAt = true, true, "installer", time.Now().UTC()
+		problems = append(problems, s.changeSettings(work, settings, next))
+	case settings.Decided:
+		problems = append(problems, s.applySettings(work, settings))
+	}
+	return errors.Join(problems...)
+}

@@ -1066,6 +1066,104 @@ its settings.
 A log can name mail addresses, visitors' addresses and websites' errors, so
 the panel gives it to an admin's own session only.
 
+## Firewall and sign-in blocking
+
+The panel's admin sees whether firewalld runs and what its default zone lets
+in, turns on sign-in blocking (fail2ban with its firewalld action), lists and
+unblocks the addresses it blocked, keeps a list of addresses it never blocks,
+and turns firewalld on (security.go, security_linux.go). A request names a
+service of a fixed list (`ssh`, `panel`), never a jail, a path or a program;
+an address is IPv4 or an IPv4 network of /8 or narrower, read with netip and
+written back in its canonical form. IPv6 is refused.
+
+| Service | Jail | Filter | Port |
+| --- | --- | --- | --- |
+| `ssh` | sifruno-sshd | sshd (the distribution's) | the ports in sshd_config |
+| `panel` | sifruno-panel | sifruno-panel (Sifruno's) | 8443, only with `--panel-host` |
+
+Email (Stalwart) is not covered: its journal rows keep the remote address in
+a field of its own, and fail2ban's journal backend reads only the message.
+Without `--panel-host` the panel listens on loopback only, where every
+sign-in comes from 127.0.0.1, which is never blocked, so there is no panel
+jail.
+
+Both jails: 5 failures within 10 minutes block an address for an hour, longer
+each time it comes back (`bantime.increment`), at most a week; `backend =
+systemd`; `banaction = firewallcmd-rich-rules`, one rich rule per port in the
+default zone. `ignoreip` is 127.0.0.1/8, this server's own IPv4 addresses and
+the never-block list, and `ignoreself` stays on. The panel's filter matches
+only its own line, `Sign-in failed at TIME from ADDRESS`, and only in rows
+journald marks as the panel unit's (`_SYSTEMD_UNIT=sifruno.service`), so
+another program cannot write a row that counts.
+
+The broker writes two files and no other, each only when what it holds
+differs, through a temporary file in the same folder renamed over it:
+`/etc/fail2ban/jail.d/sifruno-signins.local` and
+`/etc/fail2ban/filter.d/sifruno-panel.conf`. The distribution's files are
+never changed. Whether blocking is on and the never-block list are kept in
+the store (`hostbroker-security-v1`); at each start, in the background, the
+files are made to match it again.
+
+- `GET /v1/security` answers firewalld (installed, running, the default
+  zone's services and ports while it runs), fail2ban (installed, running,
+  on, Sifruno's jails it runs now, the services they cover and the
+  defaults), every blocked address with its service, jail and when its block
+  began and ends, the never-block list, the server's own addresses, the SSH
+  ports, what turning the firewall on would open, and the last install. It
+  runs `systemctl show` of firewalld, fail2ban, pdns and stalwart,
+  `firewall-cmd --list-all`, `fail2ban-client status` and `fail2ban-client
+  get JAIL banip --with-time` for each of Sifruno's jails.
+- `POST /v1/security/install` (actor) runs `dnf-3 --assumeyes --quiet
+  install fail2ban-server fail2ban-firewalld` in the background and answers
+  at once; the page reads the state until the install ends. The `fail2ban`
+  package is not asked for: it brings fail2ban-sendmail and with it a second
+  mail server beside Stalwart. The install is recorded as `running` before
+  dnf starts and `installed` or `failed` (with the end of dnf's output)
+  after; one the broker stopped in the middle of reads `interrupted` at the
+  next start. A second install while one runs answers 409
+  `security_refused` `busy`.
+- `POST /v1/security/signin-blocking` (`on`, `admin_address`, actor). On
+  needs fail2ban and firewalld installed (else `not_installed`) and firewalld
+  running (else `firewall_off`), and the SSH ports readable (else
+  `ssh_port_unknown`). The admin's address, when it is IPv4 and not
+  loopback, joins the never-block list. It writes the files, runs
+  `systemctl enable --now fail2ban.service` and `fail2ban-client reload`.
+  Off removes the files and reloads; fail2ban and its other jails go on.
+  The files are written before the choice is stored; if writing or loading
+  them fails, the files of the choice before are written again and the
+  answer is 422 `security_failed` with the step.
+- `POST /v1/security/unblock` (`address`, `service`, actor) runs
+  `fail2ban-client set JAIL unbanip ADDRESS`; an address the jail does not
+  block answers 404.
+- `POST /v1/security/never-block` (`addresses`: the whole list, at most 64)
+  stores it; with blocking on the jails read it at once and every blocked
+  address it covers is unblocked.
+- `POST /v1/security/firewall/start` (actor) is refused while firewalld runs
+  (`firewall_on`), when it is not installed, and when sshd_config or a file
+  it includes cannot be read (`ssh_port_unknown`). It adds to the default
+  zone's saved settings, with `firewall-offline-cmd --zone=ZONE
+  --add-service=` and `--add-port=`: http and https, dns when PowerDNS is
+  installed, 8443/tcp with `--panel-host`, 25, 465, 587 and 993/tcp when
+  Stalwart is installed, and every SSH port. Only then does it run
+  `systemctl enable --now firewalld.service`, and it reads `firewall-cmd
+  --list-all` after: if an SSH port is not let in, it runs `systemctl
+  disable --now firewalld.service`, the server is as it was, and the answer
+  is 422 `security_failed` `verify`.
+
+The SSH ports are every `Port` line of /etc/ssh/sshd_config and the files
+its `Include` lines name (relative to /etc/ssh, globs allowed), and the port
+of a `ListenAddress` that names one; 22 when there is no `Port` line. Lines
+in a `Match` block are skipped. Each file must be a plain file only root can
+change; one that cannot be read refuses the whole read.
+
+With the broker's `--protect-signins` (the installer's), blocking is turned
+on at a start where nobody has chosen yet, if fail2ban is installed and
+firewalld runs. Once an admin has turned it on or off, the flag does nothing,
+so an update never turns it on by itself.
+
+`sifruno-uninstall` removes the two files and reloads fail2ban; fail2ban and
+firewalld stay installed, with firewalld's openings as they are.
+
 ## Updates
 
 The panel's admin updates the server to one Sifruno release. The release's

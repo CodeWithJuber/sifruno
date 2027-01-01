@@ -1315,6 +1315,21 @@ Earlier runs failed. One showed a fault of the panel, corrected in `d83b1136`: o
 
 Not run: a browser other than Chromium, certificates from the real Let's Encrypt (the Certificates page was shown on a server where certificates are not set up), and a month of real days: the record by day was written by one day's use.
 
+## The newer mail server of 0.9.6, on the dev VM
+
+Run 2027-01-01 on AlmaLinux 9.9 with SELinux enforcing, with the code of the released 0.9.6. That release brings Stalwart 1.4.0, so everything that touches mail ran again, with OpenLiteSpeed 1.9.6, MariaDB 10.11.19 and Roundcube 1.7.7. A new WordPress website gets LiteSpeed Cache 7.9.6.
+
+| What ran | Proof | Checks |
+| --- | --- | --- |
+| Email on the server: the installer, mailboxes, forwarders, real mail in and out | `email` | 143 passed, 0 failed: [transcript](release-0.9.6-vm/email.txt) |
+| Webmail: sign-in, mail, contacts, the limit on wrong passwords, in English and Arabic | `webmail` | 186 passed, 0 failed: [transcript](release-0.9.6-vm/webmail.txt) |
+| Alerts, setup links and disk space emails to customers | `outgoing-email` | 70 passed, 0 failed: [transcript](release-0.9.6-vm/outgoing-email.txt) |
+| New website: WordPress, from the form to the finished site | `wordpress-wizard` | 102 passed, 0 failed: [transcript](release-0.9.6-vm/wordpress-wizard.txt) |
+
+What the update to it does on a server with email is [above](#a-release-in-use-is-updated-on-a-new-dev-vm).
+
+Not finished: `migrate-mail`, the mail of a moved website. It passed 93 checks with none failed and was then stopped by a time limit of the computer that runs the VM, before its last parts.
+
 ## Folders with notes of their own
 
 These were not on this page until 2026-12-28. Each has a README that says what ran, where, and what did not. Most are browser runs with a stand-in for the server, from before the same screens ran on the dev VM; none of them counts under [Pace](#pace).

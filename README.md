@@ -144,7 +144,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 - **The command line:** `panelctl` lists, creates, backs up, restores, suspends and deletes websites, and manages customers.
 - **Updates from the panel**, with the release before kept to go back to.
 - **The panel over HTTPS** on its own name, with a Let's Encrypt certificate it renews by itself.
-- **Your language**: the sign-in screen, menus, Home and the Websites list are also in Roman Urdu and Hindi ([translations](docs/translations.md)).
+- **Your language**: the sign-in screen, menus, Home and the Websites list are also in Roman Urdu, Hindi and Arabic, which is laid out from right to left ([translations](docs/translations.md)).
 
 ## Progress
 

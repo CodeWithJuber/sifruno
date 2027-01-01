@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The panel in Arabic, laid out from right to left.** Choose العربية as the
+  language on your account page. The menu moves to the right, and lists, forms,
+  menus and arrows follow. The same screens are translated as in Roman Urdu and
+  Hindi: the sign-in screen, the menus, the customer's Home, the Websites list
+  and the names of actions in search. The other screens are still in English and
+  read correctly in the right-to-left page; domains, paths, commands and log
+  lines stay from left to right. Counts take the right Arabic plural, and search
+  takes Arabic words with or without the hamza. No native speaker has checked the Arabic yet
+  ([docs/translations.md](docs/translations.md)).
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

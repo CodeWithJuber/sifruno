@@ -1034,6 +1034,8 @@ And the same day from the published 0.9.2 to the published 0.9.3 (sha256 `b732e9
 
 Run 2026-12-29 from the published 0.9.3 to a build of the code of 0.9.4, before its release, on another new VM. Meanwhile DNS, the mail server and the app answered all 42 times each, and the websites all 98 requests. Back on 0.9.3 and on 0.9.4 again, everything was as before. The setting of 0.9.4 that keeps a website on the server from naming another visitor's address was in the web server's configuration by itself. 125 checks passed, none failed: [transcript](update-release-vm/transcript-services-0.9.4.txt).
 
+Run 2026-12-30 from the published 0.9.4 to a build of 0.9.5 before its last change, on another new VM. DNS, the mail server and the app answered all 85 times each during the update. 124 checks passed and one failed: [transcript](update-release-vm/transcript-services-0.9.5.txt). On the slow VM the start of the app was given up half way, and the panel said that it could not tell whether the app had changed. `5aa23e36` mended that before 0.9.5 was released, and `container`, which stops and starts an app and then the whole server, passed with it; this update was not run again.
+
 These releases set the mail server up only on a server that has Sifruno already ([why](#the-installer-dns-email-and-containers-on-a-new-server)), so the runs install them without email and then again with it. A trial run on a VM that was not new had four failed checks, all faults of the script: it asked for a mailbox smaller than the panel allows, and it did not know a harmless SELinux line about PowerDNS.
 
 Not run: an update from a release older than 0.4.0, and one that brings a newer version of the mail server or webmail, because all releases from 0.6.0 to 0.9.4 carry the same ones.
@@ -1237,6 +1239,49 @@ The proofs of what the changed code also does ran again, and none had a failed c
 The update from 0.9.3 is [further up](#a-release-in-use-is-updated-on-a-new-dev-vm).
 
 Not run: a real restart after which Linux itself gives the disk another number (the device numbers were changed by hand), a request through Cloudflare, and a certificate from the real Let's Encrypt.
+
+## The calmer panel and 0.9.5, on the dev VM
+
+Run 2026-12-30 with `scripts/devvm/proof.sh` on AlmaLinux 9.9 with SELinux enforcing: a browser against the real panel and Panel helper, after every screen of the panel got a new layout ([#213](https://github.com/CodeWithJuber/sifruno/pull/213)) and until the code of 0.9.5 (`f16638f7`) was ready. Its screens then: Home on a new server [on a wide screen](panel-calm-vm/1440-light-home.webp) and [on a phone](panel-calm-vm/390-light-home.webp); Plans [on a wide screen](panel-calm-vm/1440-plans.webp) and [on a phone](panel-calm-vm/390-plans.webp); Admins [in the light theme](panel-calm-vm/1280-light-ltr-all-admins.webp) and [on a phone, dark and from right to left](panel-calm-vm/390-dark-rtl-all-admins.webp); a customer's [backups](panel-calm-vm/1440-customer-backups.webp) and [the question before a restore](panel-calm-vm/1440-customer-restore-copy.webp).
+
+The last run of each proof without a failed check; `migrate-mail` had no such run:
+
+| What | Proof | Commit | Checks passed |
+| --- | --- | --- | --- |
+| The menu, the search and Home, on a phone, in the dark theme and from right to left | `panel-shell` | `f16638f7` | 50: [transcript](panel-calm-vm/panel-shell.txt) |
+| The screens of an admin and of a customer | `panel-screens` | #213 | 132: [transcript](panel-calm-vm/panel-screens.txt) |
+| Plans | `plans` | `f16638f7` | 29: [transcript](panel-calm-vm/plans.txt) |
+| Admins: add, remove, reset, a lost answer | `admins` | `5aa23e36` | 89: [transcript](panel-calm-vm/admins.txt) |
+| A customer's setup, sign-in, websites, backups and PHP settings | `customer-login` | `5aa23e36` | 147: [transcript](panel-calm-vm/customer-login.txt) |
+| Several people for one customer | `customer-people` | #213 | 65: [transcript](panel-calm-vm/customer-people.txt) |
+| Resellers and their customers | `customer-resellers` | `c859870e` | 94: [transcript](panel-calm-vm/customer-resellers.txt) |
+| A reseller makes websites | `reseller-websites` | #213 | 80: [transcript](panel-calm-vm/reseller-websites.txt) |
+| Alerts and setup links by email | `outgoing-email` | #213 | 58: [transcript](panel-calm-vm/outgoing-email.txt) |
+| Several servers in one panel | `servers` | #213 | 66: [transcript](panel-calm-vm/servers.txt) |
+| A second name server | `dns-second` | `f16638f7` | 85: [transcript](panel-calm-vm/dns-second.txt) |
+| New website: WordPress, from the form to the finished site | `wordpress-wizard` | #213 | 101: [transcript](panel-calm-vm/wordpress-wizard.txt) |
+| Updates of WordPress, themes and plugins | `wordpress-updates` | `f16638f7` | 69: [transcript](panel-calm-vm/wordpress-updates.txt) |
+| Joomla and Nextcloud from New website | `apps` | `f16638f7` | 80: [transcript](panel-calm-vm/apps.txt) |
+| An app in a container, through a restart of the server | `container` | `f16638f7` | 92: [transcript](panel-calm-vm/container.txt) |
+| A website from a Git repository | `git-deploy` | `6a514ed9` | 65: [transcript](panel-calm-vm/git-deploy.txt) |
+| A customer's databases in phpMyAdmin | `phpmyadmin` | `f16638f7` | 100: [transcript](panel-calm-vm/phpmyadmin.txt) |
+| A website's own page, also while the Panel helper is paused | `website-use` | `c22bae84` | 56: [transcript](panel-calm-vm/website-use.txt) |
+| The browser terminal | `terminal` | `c22bae84` | 120: [transcript](panel-calm-vm/terminal.txt) |
+| AI help on an error log | `ai-help` | `c22bae84` | 92: [transcript](panel-calm-vm/ai-help.txt) |
+| AI help raises a PHP limit by itself | `aihelp-auto` | `5aa23e36` | 132: [transcript](panel-calm-vm/aihelp-auto.txt) |
+| A website from a cPanel backup file | `migrate-cpanel-archive` | `96055f2a` | 87: [transcript](panel-calm-vm/migrate-cpanel-archive.txt) |
+| A website from a DirectAdmin backup file | `migrate-directadmin` | `f16638f7` | 64: [transcript](panel-calm-vm/migrate-directadmin.txt) |
+| A website from a CyberPanel backup file | `migrate-cyberpanel` | `96055f2a` | 59: [transcript](panel-calm-vm/migrate-cyberpanel.txt) |
+| "Try again" on 43 screens | `try-again` | `c859870e` | 156: [transcript](panel-calm-vm/try-again.txt) |
+| A moved website's mailboxes, mail and forwarders | `migrate-mail` | `f16638f7` | 260, 2 failed: [transcript](panel-calm-vm/migrate-mail.txt) |
+
+"#213" is that pull request while it was being finished.
+
+**What the code of 0.9.5 did not pass.** On `f16638f7` three proofs had failed checks, all of them about time on the VM's emulated CPU, which was slower that day than in the records before. In `migrate-mail` a question for the state took more than the one second allowed while mail was copied, and the program that copies took more than ten seconds to end after Stop; everything else passed, and the run's time was over while it tidied up. Run again, it failed the same two and then waited a minute in vain for a button after the panel's restart. `panel-screens` passed 14 checks and stopped when a "Try again" could not be pressed within a minute. `servers` passed 64, and two websites were not deleted within the 30 seconds its script waits. These two passed in full on #213, and [again in January](#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm).
+
+**What earlier runs found.** One fault of the product: on a slow server the start of an app in a container gave up half way, and the app stayed stopped (`5aa23e36`). The other failed checks were the scripts': they looked for sentences the panel no longer has, or took the CPU the panel needed.
+
+Not run: `always-https.sh` and `public-ca-wizard.sh`, which need a public server and domain, and on the VM a browser other than Chromium.
 
 ## A panel for each website, and the server's own, on the dev VM
 

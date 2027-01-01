@@ -1,0 +1,109 @@
+PASS  the stand-in for Claude listens
+PASS  the stand-in for another service listens
+PASS  api.anthropic.com resolves to the stand-in and nothing else
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:50775 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. An admin, a website whose PHP writes errors, and a customer of it
+PASS  the access key signs in
+PASS  the admin is set up
+PASS  the website ai15033.proof.test is made
+PASS  the panel's error log holds the errors PHP wrote
+PASS  what is to be taken out is in the log to start with
+PASS  there are planted values to look for
+
+## 2. Off: nothing is offered and nothing connects
+PASS  the error log has no button
+PASS  preview answers only that AI help is off
+PASS  and so does send
+PASS  the stand-ins accepted no connection
+
+## 3. A customer and an API token are refused
+PASS  the customer is signed in
+PASS  an API token is made, and works elsewhere
+PASS  the customer is refused GET /api/v1/ai-help
+PASS  the API token is refused GET /api/v1/ai-help
+PASS  the customer is refused POST /api/v1/ai-help
+PASS  the API token is refused POST /api/v1/ai-help
+PASS  the customer is refused POST /api/v1/ai-help/models
+PASS  the API token is refused POST /api/v1/ai-help/models
+PASS  the customer is refused POST /api/v1/ai-help/websites/ID/preview
+PASS  the API token is refused POST /api/v1/ai-help/websites/ID/preview
+PASS  the customer is refused POST /api/v1/ai-help/websites/ID/send
+PASS  the API token is refused POST /api/v1/ai-help/websites/ID/send
+
+## 4. Another service, on this server
+PASS  there is a made-up key
+PASS  a port a website's program listens on is refused
+PASS  and so is one of the server's own
+PASS  settings-on: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the settings file is sifpanel's and private (0600)
+PASS  it holds the key
+PASS  and no other file of the panel does
+PASS  other: the preview holds the errors
+PASS  other: nothing planted is in the preview
+PASS  other: the dialog says where the text goes
+PASS  other: showing it connected to nothing
+PASS  other-preview: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  other: the answer is shown as text
+PASS  other: what arrived is exactly what was shown
+PASS  other: no suggestion, no card
+PASS  other-answer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  other: it got the key as a bearer token
+PASS  PHP says what one request may use, and it is under 256M
+
+## 4a. Answers that are to be refused, and a log line that instructs the model
+PASS  the text sent holds the limit PHP really has
+PASS  and the log line that tries to instruct the model
+PASS  the answer is there to read
+PASS  unknown, downward, too high, forged, marked up and hidden ones show no card
+PASS  hostile-answer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  and PHP runs as before
+
+## 4b. A suggested change, left and then made
+PASS  the suggestion line is not in the shown answer
+PASS  one card names the change
+PASS  and says AI suggested it and can be wrong
+PASS  suggestion-card: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the review names the website, from and to
+PASS  suggestion-review: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  Leave it as it is changes nothing
+PASS  the change says it was saved and what to do next
+PASS  PHP really runs with the new limit
+PASS  suggestion-changed: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  Activity has the one change, with the admin's name
+PASS  what is already so is not suggested again
+PASS  the panel's AI help folder is there
+PASS  no file of the panel holds the key after turning off
+
+## 5. Claude, at its fixed name, answered by the stand-in
+PASS  api.anthropic.com is the stand-in before any key is typed for it
+PASS  claude: the preview holds the errors
+PASS  claude: nothing planted is in the preview
+PASS  claude: the dialog says where the text goes
+PASS  claude: showing it connected to nothing
+PASS  claude-preview: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  claude: the answer is shown as text
+PASS  claude: what arrived is exactly what was shown
+PASS  claude: no suggestion, no card
+PASS  claude-answer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  claude: it got x-api-key and anthropic-version
+PASS  the panel's AI help folder is there
+PASS  no file of the panel holds the key after turning off
+PASS  off again: preview is refused and nothing connects
+PASS  Activity has the requests
+PASS  and neither the text nor the answer
+PASS  no page error
+
+RESULT: all checks passed
+PASS  claude: a request for an explanation arrived, to look through
+PASS  other: a request for an explanation arrived, to look through
+PASS  there is something planted to look for
+PASS  nothing planted arrived at either stand-in
+PASS  the key is not in the panel's log
+PASS  nor in the journal
+PASS  api.anthropic.com no longer points at the stand-in
+PASS  the network namespace is gone

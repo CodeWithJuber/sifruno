@@ -1,0 +1,81 @@
+PASS  the test CA is in the VM's trust store
+PASS  other.sifruno.test resolves to the second address
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:41861 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+PASS  the second panel answers on 127.0.0.1:41807
+PASS  and over HTTPS as other.sifruno.test, its certificate checked
+
+## 1. Two panels, each with an admin and a website of its own
+PASS  here: the access key signs in
+PASS  here: the admin is set up
+PASS  there: the access key signs in
+PASS  there: the admin is set up
+PASS  the website here09059.proof.test is made
+PASS  the website there09059.proof.test is made
+PASS  each panel lists only its own
+
+## 2. On the other server: a Look only token, which opens one reading
+PASS  the token is made
+PASS  it reads /api/v1/look, which names the website
+PASS  with no user name or path
+PASS  it is refused for 16 change routes and six readings
+PASS  the other server's website is as it was
+
+## 3. Before a server is added: not in the menu, reached from Settings
+PASS  the menu has no Servers
+PASS  none: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 4. Adding: a wrong name is not trusted, the right one answers, one is off
+PASS  a certificate for another name is refused, and says what to do
+PASS  a new address asks for the token again
+PASS  the one that is off says it could not be reached
+PASS  the other one is still shown, with disk, memory and one website
+PASS  the menu has Servers now
+PASS  one list holds both websites, each leading to its own server
+PASS  the list says it is not complete
+PASS  the search finds by domain
+PASS  Open leads to that server's panel
+PASS  list: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  there the person signs in as always
+PASS  there is a token to try
+PASS  nothing listens at the address that is off
+PASS  the token reads /api/v1/look over HTTPS
+PASS  and nothing else of 5 requests over HTTPS
+PASS  there is a token to look for
+PASS  the list of servers is sifpanel's and private (0600)
+PASS  in a private folder (0700)
+PASS  and is the only file of this panel that holds the token
+PASS  the other panel keeps no copy of it
+PASS  its look token is not in the file an older release reads
+PASS  the token is not in /var/lib/sifpanel/customers-20261230T053535Z/panel.log
+PASS  the token is not in /var/lib/sifpanel/servers-20261230T053535Z/panel.log
+PASS  there is a journal to look through
+PASS  nor in the journal
+
+## 5. A token with more access, and one the server does not know
+PASS  a Full admin access token is refused
+PASS  a token the server does not know says so
+
+## 6. Removing, and what is recorded
+PASS  Remove says the token still exists there
+PASS  remove: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  it is gone from the list
+PASS  there is a token to look for
+PASS  the folder of the list is there
+PASS  no file of this panel holds the removed server's token
+PASS  and the token still works there, until it is revoked there
+PASS  Activity has adding, changing and removing
+PASS  there are answers to look through
+PASS  the token is in no page or answer of this panel
+PASS  no page error
+PASS  the website here09059.proof.test is deleted again
+PASS  the website there09059.proof.test is deleted again
+
+RESULT: all checks passed
+PASS  the test CA is out of the trust store
+PASS  other.sifruno.test no longer resolves to the second address
+PASS  the second address is gone
+PASS  both panels' folders are removed

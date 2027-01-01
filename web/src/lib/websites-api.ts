@@ -13,11 +13,31 @@ export interface WebsiteHttps {
   // RFC 3339, or empty when there is no certificate.
   not_after: string;
   // "copied": the certificate in force was copied from the old server when
-  // the website moved here.
-  source?: "copied";
+  // the website moved here. "own": the website's own certificate, installed
+  // on its Domains and SSL page; the panel neither renews nor replaces it
+  // (own says more, lib/own-certificate.ts).
+  source?: "copied" | "own";
+  own?: WebsiteOwnCertificate;
   // No certificate: https answers with a temporary one browsers warn about.
   temporary?: true;
 }
+// A website's own certificate, while it is the one in force
+// (internal/api/own_certificate.go).
+export interface WebsiteOwnCertificate {
+  // The domains it names, sorted.
+  names: string[];
+  // The authority that issued it, as the certificate names it.
+  issuer: string;
+  // Browsers trust its authority. False for the owner's own authority.
+  trusted: boolean;
+  installed_at: string;
+  // The owner asked to go back to a free certificate; this one stays in
+  // force until the panel has installed it.
+  free_asked: boolean;
+  // The website's domains it does not name: served over http.
+  not_named: string[];
+}
+
 // What all of the hosting account's processes may use together. The plan
 // sets them; the site page only shows them.
 export interface WebsiteLimits {
@@ -234,6 +254,16 @@ function parseWebsiteApp(v: unknown): WebsiteApp | undefined {
   return { id: v.id, name: v.name, version: v.version };
 }
 
+const ownNames = (v: unknown, most: number): v is string[] => Array.isArray(v) && v.length <= most && v.every((name) => shortText(name, 253) && name !== "");
+
+// The server's https.own, or undefined when it is not in the form the
+// panel expects (the website is then read as without one).
+export function parseOwnCertificate(v: unknown): WebsiteOwnCertificate | undefined {
+  if (!object(v) || !ownNames(v.names, 100) || v.names.length === 0 || !shortText(v.issuer, 300) || typeof v.trusted !== "boolean") return undefined;
+  if (typeof v.installed_at !== "string" || !Number.isFinite(Date.parse(v.installed_at)) || typeof v.free_asked !== "boolean" || !ownNames(v.not_named, 16)) return undefined;
+  return { names: [...v.names], issuer: v.issuer, trusted: v.trusted, installed_at: v.installed_at, free_asked: v.free_asked, not_named: [...v.not_named] };
+}
+
 // What a website is, in one or two words.
 export const websiteKindName = (site: Pick<Website, "kind" | "app">) => site.app?.name ?? (site.kind === "php" ? "PHP" : "WordPress");
 
@@ -241,7 +271,9 @@ export function parseWebsite(v: unknown): Website | undefined {
   if (!object(v) || !validAccountId(v.account_id) || !text(v.username) || !/^[a-z][a-z0-9_]{2,31}$/.test(v.username)) return undefined;
   if (!shortText(v.domain, 253) || !v.domain || !text(v.state) || !/^[a-z_]{1,40}$/.test(v.state)) return undefined;
   const https = v.https;
-  if (!object(https) || typeof https.on !== "boolean" || !(https.not_after === "" || date(https.not_after)) || !(https.source === undefined || https.source === "copied") || !(https.temporary === undefined || typeof https.temporary === "boolean")) return undefined;
+  if (!object(https) || typeof https.on !== "boolean" || !(https.not_after === "" || date(https.not_after)) || !(https.source === undefined || https.source === "copied" || https.source === "own") || !(https.temporary === undefined || typeof https.temporary === "boolean")) return undefined;
+  // An own certificate the page cannot read is shown as any certificate.
+  const own = https.source === "own" ? parseOwnCertificate(https.own) : undefined;
   if (v.kind !== "wordpress" && v.kind !== "php" && v.kind !== "app") return undefined;
   const app = v.kind === "app" ? parseWebsiteApp(v.app) : undefined;
   if ((v.kind === "app") !== Boolean(app)) return undefined;
@@ -272,7 +304,7 @@ export function parseWebsite(v: unknown): Website | undefined {
   if (atLimit !== undefined && (typeof atLimit !== "object" || atLimit === null || typeof atLimit.cpu !== "boolean" || typeof atLimit.memory !== "boolean" || typeof atLimit.server_memory !== "boolean")) return undefined;
   return {
     account_id: v.account_id, username: v.username, domain: v.domain, kind: v.kind, ...(app ? { app } : {}), state: v.state,
-    https: { on: https.on, not_after: https.not_after as string, ...(https.source === "copied" ? { source: "copied" as const } : {}), ...(https.temporary === true ? { temporary: true as const } : {}) },
+    https: { on: https.on, not_after: https.not_after as string, ...(https.source === "copied" ? { source: "copied" as const } : {}), ...(own ? { source: "own" as const, own } : {}), ...(https.temporary === true ? { temporary: true as const } : {}) },
     ...(typeof v.always_https === "boolean" ? { always_https: v.always_https } : {}),
     php_version: v.php_version, wordpress_version: v.wordpress_version, url: v.url, admin_url: v.admin_url as string, created_at: v.created_at,
     revision: v.revision as number, site_folder_changed: v.site_folder_changed,

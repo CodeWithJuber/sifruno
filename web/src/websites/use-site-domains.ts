@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { addDomain, addRedirect, alwaysHttpsOutcome, getSiteDomains, removeDomain, removeRedirect, setAlwaysHttps } from "@/lib/site-domains-api";
+import { addDomain, addRedirect, alwaysHttpsOutcome, getSiteDomains, goBackToFreeCertificate, installOwnCertificate, removeDomain, removeRedirect, setAlwaysHttps } from "@/lib/site-domains-api";
+import { t } from "@/lib/i18n";
 import type { SiteDomains, WebsiteRedirect } from "@/lib/site-domains-api";
 import { addressFrom } from "@/lib/dns-help";
 import type { Address } from "@/lib/dns-help";
@@ -10,7 +11,7 @@ import { useAnnouncer, useChange, useRead } from "./state";
 // with the website's domains as they are now, which become the page's read.
 // A pending alias triggers a limited number of status reads.
 
-export type DomainChange = "add-domain" | "add-redirect" | `remove-domain:${string}` | `remove-redirect:${string}` | "always-https";
+export type DomainChange = "add-domain" | "add-redirect" | `remove-domain:${string}` | `remove-redirect:${string}` | "always-https" | "own-certificate" | "free-certificate";
 
 const pendingPollMs = 20000;
 // About ten minutes of asking; issuing usually takes one or two.
@@ -53,6 +54,12 @@ export function useSiteDomains(accountId: string) {
       if (!ok) read.retry();
       return ok;
     },
+    // The key is handed on and kept nowhere here; the form clears its box
+    // once this has answered.
+    installOwn: (certificate: string, privateKey: string) => apply("own-certificate", t("Your certificate was not installed."), (s) => installOwnCertificate(s, certificate, privateKey),
+      (next) => t("Your certificate is installed on {domain}.", { domain: next.domain })),
+    goFree: () => apply("free-certificate", t("The website did not go back to a free certificate."), (s) => goBackToFreeCertificate(s),
+      () => t("A free certificate was asked for. Your own certificate stays in force until the free one is installed.")),
   };
 }
 

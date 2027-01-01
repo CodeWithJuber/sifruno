@@ -162,6 +162,7 @@ export function aliasFact(https: AliasHttps, temporary = false): Pick<Fact, "ton
     case "on": return { tone: "ok", text: "HTTPS" };
     case "pending": return { tone: "neutral", text: "No certificate yet" };
     case "waiting_for_dns": return { tone: "attention", text: "Check DNS" };
+    case "not_in_certificate": return { tone: "attention", text: "Not in your certificate" };
     default: return { tone: "neutral", text: temporary ? "No certificate" : "http only" };
   }
 }

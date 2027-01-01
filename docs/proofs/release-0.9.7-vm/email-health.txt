@@ -68,7 +68,7 @@ PASS  in-place, dark, fits at 390 px
 PASS  in-place, rtl, fits at 390 px
     PASS  the access key signs in on the server
     PASS  the DMARC record of mha13744.proof.test is deleted, and dig finds none
-    
+
     RESULT (remove-dmarc): all checks passed
 PASS  after the DMARC record is deleted, Check again says it needs fixing
   Some mail may land in spam: 1 thing to fix. · checked 2:31 PM

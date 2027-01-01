@@ -332,7 +332,9 @@ raise SystemExit(not (IPAddr("2001:db8::5").isInNet(every) and IPAddr("fe80::1")
     check "SSH answers from 10.89.0.2 before" reaches sifban 22
     fail_ssh sifban
     check "fail2ban blocks 10.89.0.2 in sifruno-sshd" until_true 30 banned sifruno-sshd "$BAD_IP"
-    check "SSH no longer answers 10.89.0.2" blocked sifban 22
+    # fail2ban lists an address first and then runs firewall-cmd, which takes
+    # seconds in a VM without KVM.
+    check "SSH no longer answers 10.89.0.2" until_true 30 blocked sifban 22
     check "SSH still answers 10.89.0.3" reaches sifadm 22
     "$F2B" get sifruno-sshd banip --with-time 2>/dev/null | sed 's/^/fail2ban: /'
     panel ssh-listed
@@ -347,7 +349,7 @@ raise SystemExit(not (IPAddr("2001:db8::5").isInNet(every) and IPAddr("fe80::1")
     journalctl -u sifruno --since -3min --no-pager -o cat | grep 'Sign-in failed' | tail -n 6 | sed 's/^/panel log: /'
     check "the panel's log names the time and the address, and no login or password" bash -c "journalctl -u sifruno --since -3min --no-pager -o cat | grep 'Sign-in failed' | grep -q '^Sign-in failed at [0-9TZ:-]* from $BAD_IP\$' && ! journalctl -u sifruno --since -3min --no-pager -o cat | grep -q 'nobody[0-9]'"
     check "fail2ban blocks 10.89.0.2 in sifruno-panel" until_true 30 banned sifruno-panel "$BAD_IP"
-    check "the panel no longer answers 10.89.0.2" blocked sifban 8443
+    check "the panel no longer answers 10.89.0.2" until_true 30 blocked sifban 8443
     check "SSH still answers 10.89.0.2 (only the panel's port is closed to it)" reaches sifban 22
     panel panel-listed
     check "the panel answers 10.89.0.2 again" until_true 10 reaches sifban 8443

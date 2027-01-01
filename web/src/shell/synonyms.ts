@@ -29,7 +29,7 @@ const words: Readonly<Record<string, string>> = {
   "page-storage": "jagah disk bhar gayi जगह",
   "page-network": "traffic नेटवर्क",
   "page-server-logs": "server ki galti गलती",
-  "page-security": "hifazat kaun login hai सुरक्षा",
+  "page-security": "hifazat mehfooz kaun login hai सुरक्षा सुरक्षित",
   "page-admins": "admin banao एडमिन",
   "page-api-tokens": "token banao टोकन",
   "page-settings": "setting badlo सेटिंग बदलो",

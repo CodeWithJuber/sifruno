@@ -255,6 +255,10 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-revoke-api-token": "Revoked an API token",
   // This panel
   "save-host-contact": "Changed your business name and contact",
+  "save-server-brand": "Changed the brand customers see",
+  "reset-server-brand": "Removed the brand customers see",
+  "save-my-brand": "Changed their own brand, for their customers",
+  "reset-my-brand": "Removed their own brand",
   "save-customer-notice": "Changed the notice to customers",
   "save-alerts": "Changed the alert settings",
   "send-test-alert": "Sent a test alert",
@@ -296,6 +300,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "unblock-address": "Unblocked an address blocked from signing in",
   "set-never-block": "Changed the addresses never blocked from signing in",
   "start-firewall": "Turned the firewall on",
+  "dismiss-security-check": "Set a security check aside",
+  "bring-back-security-check": "Brought a security check back",
   // Static sites (old)
   "create-site": "Created a static site",
   "import-site-archive": "Imported a static site from a ZIP file",
@@ -420,6 +426,8 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
     for (const [id, domain] of domains ?? []) if (domain === recorded) made = id;
     out.push(made ? { kind: "website", accountId: made, domain: recorded } : { kind: "domain", domain: recorded });
   }
+  // A security check's id, such as signin_blocking, in words.
+  if (e.ids.check) out.push({ kind: "named", label: "Check", value: e.ids.check.replaceAll("_", " ") });
   for (const key of ["username", "name", "user", "wordpress_user", "lines", "service", "copy_domain", "messages"]) {
     const value = e.ids[key];
     if (!value) continue;

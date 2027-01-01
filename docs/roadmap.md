@@ -80,12 +80,14 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | An admin's own note of a website, which no customer or reseller is sent | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | A plan says which tools its websites' customers can use | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | A plan says how many mailboxes, databases and extra domains its customers can have on a website, and names its traffic for a month | Done: [run](proofs/release-0.9.7-vm/plans.txt) |
+| Your own brand in place of Sifruno: a name, logo, support link and accent colour that customers and the sign-in page show, and a reseller's own for its customers | Built, not yet run on the dev VM (`proof.sh white-label`) |
 | A notice from the admin that every customer reads in its panel, with an end | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Disk use and traffic of each website by day and by month | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Mail queue: the messages that wait to leave the server and why, who sends most of them, try now and remove | Built, not yet run on the dev VM (`proof.sh mail-queue`) |
 | An admin restarts a service of the server and reads its log in the panel | Done: [run](proofs/release-0.9.7-vm/services.txt) |
 | Security, Firewall: turn firewalld on with SSH kept open, and block an address after repeated failed sign-ins to SSH or the panel (fail2ban), with Unblock and a never-block list | Built, not yet run on the dev VM (`proof.sh security-ban`) |
+| Security, "How safe is this server": a score, the checks that need work first with the screen that puts each right, and a check set aside with a reason | Built, not yet run on the dev VM (`proof.sh security-advice`) |
 
 ## Phase 3: tools for developers
 

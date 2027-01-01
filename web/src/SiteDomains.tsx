@@ -24,6 +24,7 @@ import { aliasFact, certificateFact } from "@/lib/website-view";
 import { dayLabel } from "@/lib/websites-api";
 import { extraDomains } from "@/lib/plan-counts";
 import { hostLabel, nextStepFor, onlyYourHostCan } from "@/lib/your-host";
+import { usePageTitle } from "@/hooks/use-product-name";
 import { useShell } from "@/shell/context";
 import { usePlanRoom, usePlanToolsOff } from "@/websites/plan-tools";
 import { useHostName } from "@/websites/state";
@@ -311,10 +312,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const room = usePlanRoom("max_domains", site ? extraDomains(site.domain, site.aliases.map((alias) => alias.name)) : 0);
 
   const domain = site?.domain;
-  useEffect(() => {
-    if (!domain) return;
-    document.title = `Domains and SSL · ${domain} · Sifruno`;
-  }, [domain]);
+  usePageTitle("Domains and SSL", domain);
 
   const region = <div aria-live="polite" className="sr-only" data-testid="domains-announcer">{d.announcement}</div>;
 

@@ -20,9 +20,11 @@ import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
 import { CustomerNoticeSettings } from "@/shell/CustomerNotice";
+import { BrandSettings } from "@/shell/Brand";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
 import { SecondNameServer, useSecondNameServer } from "@/shell/SecondNameServer";
+import { useLateLanding } from "@/hooks/use-section-landing";
 import { pageById, serverTabs } from "@/shell/pages";
 import { SettingsNav, useSectionJump } from "@/shell/SettingsNav";
 import { sectionsFor } from "@/lib/settings-sections";
@@ -32,6 +34,7 @@ const ServerFirewall = lazy(() => import("@/firewall/ServerFirewall").then((m) =
 const HomeScreen = lazy(() => import("@/shell/Home").then((m) => ({ default: m.HomeScreen })));
 const Trail = lazy(() => import("@/Tools").then((m) => ({ default: m.Trail })));
 const Access = lazy(() => import("@/Access"));
+const SecurityAdvice = lazy(() => import("@/SecurityAdvice").then((m) => ({ default: m.SecurityAdvice })));
 const MalwareScanner = lazy(() => import("@/MalwareScanner").then((m) => ({ default: m.MalwareScanner })));
 const Admins = lazy(() => import("@/Admins").then((m) => ({ default: m.Admins })));
 const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.ApiTokens })));
@@ -196,7 +199,7 @@ function Spending({ report }: { report: BudgetReport }) {
   </>;
 }
 
-// Settings: Your business, Alerts, AI help, What customers may change,
+// Settings: Your business, Brand customers see, Alerts, AI help, What customers may change,
 // Terminals, Panel address, AI spending and Other settings, with the list of
 // them beside (SettingsNav). Each section has the id its address names
 // (/settings#alerts) and a heading that can take focus.
@@ -210,6 +213,7 @@ export function SettingsView() {
     <SettingsNav sections={sections} current={current} />
     <div className="flex w-full max-w-3xl min-w-0 flex-col gap-8">
       <YourBusiness />
+      {sections.some((section) => section.id === "brand") && <BrandSettings owner="server" />}
       <CustomerNoticeSettings />
       <AlertsSettings />
       <AIHelpSettings />
@@ -244,12 +248,17 @@ export function SettingsView() {
   </div>;
 }
 
+const noOwnLanding: readonly string[] = [];
+
 export function SecurityView() {
   const { revision, setPageResource } = useShell();
   const onStatus = useCallback((value: Resource<unknown>) => setPageResource("security", value), [setPageResource]);
-  // The sessions first, then the firewall and malware scanning on this
-  // server (an admin's).
+  // A check's button, and search, may name a part of this page.
+  useLateLanding(noOwnLanding);
+  // How safe the server is first, then the sessions, the firewall and
+  // malware scanning on this server (an admin's).
   return <div className="flex w-full min-w-0 flex-col gap-8">
+    <Suspense fallback={null}><SecurityAdvice /></Suspense>
     <Access revision={revision} onStatus={onStatus} />
     <Suspense fallback={null}><ServerFirewall /></Suspense>
     <MalwareScanner />

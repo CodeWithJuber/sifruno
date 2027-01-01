@@ -2,6 +2,110 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Each website has a panel of its own.** Its first page shows every tool under
+  a heading: files and backups, domains and SSL, email, databases, software and
+  scripts, statistics and logs. Each opens the very part of the page it names,
+  such as Redirects, Forwarders or the Error log. Beside them stand the disk,
+  memory, CPU and traffic it uses. The admin and the customer open the same
+  panel, and each sees only the tools they may use: PHP version, Terminal, plan,
+  limits and Suspend or delete are the admin's.
+- **Open panel** on every row of Websites goes straight there, and **Back to the
+  server panel** goes back. The website's name in the menu is the switch to
+  another website.
+- **Email is a page of the website's panel**, beside its files and databases. An
+  old link to the Email page still leads there.
+- **Websites shows each website's plan.**
+- **Several websites at once.** Tick them in the Websites list, then suspend or
+  resume them or change their plan or PHP version from the bar under it. Each
+  website is changed by itself, one after another, with its result beside its name, and you can stop
+  in between. Ticks stay while you search, so you can gather websites from several
+  searches.
+- **The Websites list can be put in order:** newest, name, most disk space used,
+  closest to its disk limit or oldest PHP version. **Download this list** gives it as a CSV file with the
+  customers, plan, disk use and traffic of each website.
+- **A DNS page for the whole server**, under Server in the menu. It shows the two
+  name servers a registrar has to name, and every website's domain with whether
+  its DNS is hosted here, how many records it has and whether it is signed. Search
+  it, or show only the domains that need attention: a zone that names other name
+  servers, or one that could not be read. Each row opens that website's records.
+- **A Certificates page for the whole server**, under Server in the menu. It lists
+  every website with its HTTPS certificate: whether it is valid, which of its
+  domains it covers, when it ends, and whether visitors are always sent to https.
+  What needs attention comes first and says why: no certificate yet, one that was
+  not renewed or has ended, or a domain whose DNS the panel could not confirm.
+  Search it by domain, or show only those. Each row opens the page where it is put
+  right.
+- **An admin's own note of a website**, such as "pays by bank transfer" or "ask
+  before an update". Write it from the website's row, its panel or its Settings.
+  The list shows it under the name, its search finds it, and the CSV file has it.
+  Every admin of the panel sees it; customers and resellers never do, not even
+  with **View as customer**.
+- **A notice to every customer**, such as planned maintenance or a holiday. Write
+  it on Settings, under **Notice to customers**, and choose how long it stays: a
+  day, three days, a week, 30 days or until you take it down. Customers and
+  resellers read it at the top of their Home and of each website's Overview. It
+  is shown in the panel only; no email is sent.
+- **Disk and traffic over time.** Each website's Overview shows, as bars, what the
+  website sent and how its disk use grew: each of the last 30 days, or each of the
+  last 12 months, with the numbers in a table. The customer sees it too. Recording
+  starts when this version runs; for the first month you get the traffic since the
+  month began, and for the days only from then on. What a website sends after the
+  server was last asked in a month is missing: minutes as a rule, more if the
+  panel was off then.
+- **An email to the customer whose website is almost full.** Turn it on in
+  Settings, under Alerts: **Emails to customers about disk space**. A website at
+  80% of its disk space brings its customer one email, and a full one brings one
+  more; a reseller gets those of its customers' websites. Nobody is written to
+  again until the website was below that, and then no sooner than a week later, or
+  a day for a full one. It is off until an admin turns it on, and it says first
+  how many websites it will write about. It goes through the email account that
+  sends the alerts. The page shows the last emails and any that failed.
+- **A plan says what its customers can use.** Untick Files and SFTP, Deploy from
+  Git, Backups, more domains and redirects, DNS records, Email, Databases, Cron
+  jobs or Logs in the plan's form, and its websites' customers no longer find them
+  in their panel, and the server refuses them. Without more domains and redirects
+  they still see the ones they have. It counts as soon as you save, for every
+  website on the plan; only a phpMyAdmin that is open already stays open for up to
+  an hour. What is set up already keeps working, the nightly backups go on, and an
+  admin keeps every tool. Plans you have now leave nothing out.
+
+### Changed
+
+- **The admin's menu is about the server only:** websites, customers, backups,
+  health and the panel itself. Files is gone from it, because files belong to one
+  website and are in its panel. The server's menu is dark and a website's is
+  light, so you see at once where you are.
+- **A customer with one website is taken to its panel** after signing in, with
+  that website's pages as the menu. One with several starts at Home, which lists
+  them.
+- **View as customer, started from a website, opens that website** as its
+  customer sees it, and **Back to admin view** returns to where you were.
+- **Search finds a website's tools by more names**, such as "phpMyAdmin",
+  "redirect", "error log" or "mailbox", and opens the part itself.
+- Messages that named a website's "tab" now say "page".
+- **Applying a plan to several websites stops** when your sign-in ends or the
+  server cannot say whether a change was made. The report then says how many were
+  not tried, and never calls an unknown result "not changed".
+- **Leaving the page while websites are being suspended or resumed asks first**,
+  because the websites after the one being sent would be left as they are.
+
+### Fixed
+
+- **A website above 90% of its disk limit keeps working.** Sifruno set a warning
+  limit a tenth under every website's disk limit. Linux refuses every new file of
+  a website that stays above such a warning limit for seven days, so uploads
+  failed while the panel showed space left. Now there is only the disk limit
+  itself. Updating the server puts every website right, also one that was stuck.
+  A smaller plan is refused only when the website already uses all the disk space
+  it gives. Needs human review: the root broker.
+- **A website whose disk is full is now called full**, on its page, on Home and in
+  the alerts. Its use stops just short of the limit, because the server refuses
+  the write that would pass it, so the panel said "100%" but never "full".
+- **On a slow server, typing in Switch website is no longer interrupted.** When the
+  website's own page had been read, it took the focus out of the open list.
+
 ## [0.9.5] - 2026-12-30
 
 A calmer panel in which each page has one next step, and moving a website here

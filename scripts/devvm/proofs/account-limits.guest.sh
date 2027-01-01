@@ -429,8 +429,16 @@ rm -f /home/io-proof-root
 echo "  the same 20 MiB written by root, outside the account: $seconds s"
 check "root's own writes are not held" bash -c "python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) < 8 else 1)' '$seconds'"
 
-# An update from a broker without disk limits: its drop-in has none.
+# An update from a broker without disk limits: its drop-in has none. Brokers
+# up to 0.9.5 also set a soft limit under each website's disk space, above
+# which XFS refuses every write after seven days.
+c_live="$(drive web --id "$c_id" --revision "$c_rev" --php 8.3 --quota-mib 200 --reason 'Go live')" || fail "C goes live"
+c_rev="$(printf '%s' "$c_live" | revision)"
+space_of() { xfs_quota -x -c "quota -v -u -N -b $C_USER" /home | awk '{print $3, $4}'; }
+check "the broker of now limits a website's disk space with no soft limit" test "$(space_of)" = "0 204800"
 systemctl stop sifruno-broker-proof
+xfs_quota -x -c "limit -u bsoft=180m $C_USER" /home
+check "disk space as an earlier broker limited it, with a soft limit" test "$(space_of)" = "184320 204800"
 sed -i '/^IO/d' "$c_dropin"
 systemctl daemon-reload
 # systemd 252 leaves the kernel's io.max as it was when the lines go, so it
@@ -439,6 +447,7 @@ echo "$(disk_of /home) rbps=max wbps=max riops=max wiops=max" > "$(slice_dir "$c
 check "a drop-in as an earlier broker wrote it, without a limit on the disk of /home" io_max_none "$c_uid" /home
 start_broker
 check "the broker started again" systemctl is-active --quiet sifruno-broker-proof
+check "its start took the soft limit off, and left the 200 MiB" test "$(space_of)" = "0 204800"
 check "its start put the disk limits back into the drop-in" grep -qx 'IOWriteBandwidthMax=/home 2097152' "$c_dropin"
 sed 's/^/  io.max: /' "$(slice_dir "$c_uid")/io.max"
 check "and into the active slice's io.max" io_max_is "$c_uid" /home 2097152 100

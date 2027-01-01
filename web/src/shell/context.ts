@@ -3,15 +3,15 @@ import type { PlatformReport, Resource, ServerReport, ServicesReport } from "@/l
 import type { AuthSession } from "@/lib/auth-api";
 import type { HostContact } from "@/lib/host-contact";
 import type { RestoreHandoff } from "@/lib/restoreHandoff";
+import type { Website } from "@/lib/websites-api";
 import type { PageId } from "@/shell/pages";
 
 export interface SiteHandoff { requestId: number; siteId: string; siteName: string; restore?: RestoreHandoff }
 
-// A page's own step in the breadcrumb, between its parent and its
-// name: a website's tabs read "Websites › example.com › Domains and SSL".
-// label is a name, such as a domain, so it is never translated; to is the
-// address it links to.
-export interface Crumb { label: string; to: string }
+// The website whose panel is open, as its layout has read it: the menu names
+// it, and its tools open it. gone: the address's website is not there (it was
+// deleted, or this login does not have it), so it has no menu.
+export type PanelWebsite = (Pick<Website, "account_id" | "domain" | "state" | "kind" | "url" | "admin_url" | "plan"> & { gone?: undefined }) | { account_id: string; gone: true };
 
 export interface Shell {
   revision: number;
@@ -25,18 +25,22 @@ export interface Shell {
   // Pages with their own data report it here for the refresh button and the
   // "checked" time beside it.
   setPageResource: (id: PageId, value: Resource<unknown>) => void;
-  // A page sets its breadcrumb step once it knows the name, and clears it
-  // (undefined) when it goes away.
-  setCrumb: (crumb: Crumb | undefined) => void;
+  // A website's panel says which website it shows once it knows, and clears
+  // it (undefined) when it goes away.
+  setWebsite: (website: PanelWebsite | undefined) => void;
   // Where a page's own buttons go: the end of its heading's row
-  // (components/page-actions.tsx). Null until the row is on the page.
+  // (components/page-actions.tsx). Null until the row is on the page. A
+  // website's panel draws its own heading, and hands its row over here.
   actionsSlot: HTMLElement | null;
+  setActionsSlot: (slot: HTMLElement | null) => void;
   // Who is signed in. restricted: a customer's session, or an admin's while
   // it views the panel as a customer (viewAs). can: whether the viewer may
   // use an API route, named as the server's customer table names it; the
   // panel shows a control only when its route is allowed.
   viewer: { session: AuthSession | null; restricted: boolean; can: (route: string) => boolean };
-  viewAs: (username: string) => Promise<void>;
+  // website: the one to open as that customer; its Home without one. Going
+  // back returns to the page it was started from.
+  viewAs: (username: string, website?: string) => Promise<void>;
   endViewAs: () => Promise<void>;
   signOut: () => void;
   // A sign-in made on a page (a customer's setup) hands its session here.

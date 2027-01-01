@@ -44,7 +44,7 @@ export const noBackupYet = "There is no backup of the website yet.";
 // Said on Home of a website the panel has no backup record of: Home reads
 // only the list's last_backup, the panel's own record of its backup jobs,
 // which "says nothing of the backups kept" (Website.LastBackup in
-// internal/api/websites.go). The website's Backups tab lists those.
+// internal/api/websites.go). The website's Backups page lists those.
 export const noBackupRecord = "The panel has no record of a backup of it.";
 
 // What is known of a website's backups. Its page reads them all
@@ -128,16 +128,22 @@ export function headerFacts(site: Pick<WebsiteDetail, "state" | "https" | "creat
   return [stateFact(site.state), certificateFact(site.https, now, certificatesOff({ aliases: site.aliases ?? [], certificates_set_up: site.certificates_set_up })), backupFact(backups, backupsFailed, now, site.created_at, site.state)];
 }
 
-// Every section is a tab of its own: no Simple and Advanced view. Settings
+// Whether the viewer may change the website's PHP, folder or state, or
+// delete it: the Settings page's own actions. A customer's login may not.
+export const siteActionsFor = (can: (route: string) => boolean): boolean => can("POST /api/v1/websites/sites/{account_id}/php") || can("POST /api/v1/websites/sites/{account_id}/folder")
+  || can("POST /api/v1/websites/sites/{account_id}/state") || can("POST /api/v1/websites/sites/{account_id}/delete");
+
+// The pages of a website's panel, in its menu's order. Settings
 // is there for a login that may change PHP, suspend or delete (an admin's,
 // siteActions), and for one that may read the website's PHP settings
 // (readsPhpSettings: a customer's, which reads them there and is told who
 // can change them). A partly deleted website has no PHP settings left to
-// read, so a customer's login has no Settings tab on it, unless it is the
+// read, so a customer's login has no Settings page on it, unless it is the
 // page being shown.
-// admin: an admin in its own view, who also has Terminal.
-export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId, readsPhpSettings = false, admin = false): SiteTab[] {
-  return tabsFor("advanced", state, current, siteActions || (readsPhpSettings && state !== "partly_deleted"), admin);
+// admin: an admin in its own view, who also has Terminal. toolsOff: what the
+// website's plan leaves out for this login (toolsOffFor in site-page.ts).
+export function websiteSections(state: string, siteActions: boolean, current?: SiteTabId, readsPhpSettings = false, admin = false, toolsOff: readonly string[] = []): SiteTab[] {
+  return tabsFor("advanced", state, current, siteActions || (readsPhpSettings && state !== "partly_deleted"), admin, toolsOff);
 }
 
 // Pending says the alias lacks coverage, not that an order is in progress.
@@ -161,17 +167,18 @@ export function needsAttention(lines: HealthLine[]): HealthLine[] {
 
 // ---- The websites list ----------------------------------------------------------
 
-// Search and filters for the list of websites. They are kept in the address
-// (?q=, ?status=, ?customer=), so a reload or a shared link shows the same
-// list. Only what the list already knows is offered: a website's name and
+// Search, filters and order of the list of websites. They are kept in the
+// address (?q=, ?status=, ?customer=, ?sort=), so a reload or a shared link
+// shows the same list. Only what the list already knows is offered: a website's name and
 // other domains, its state and, for an admin, the customer logins that can
 // open it.
 
 export type WebsiteStatusFilter = "all" | "live" | "suspended" | "attention";
 export type WebsiteCustomerFilter = "any" | "none";
-export interface WebsiteListFilter { query: string; status: WebsiteStatusFilter; customer: WebsiteCustomerFilter }
+export type WebsiteSort = "newest" | "name" | "disk" | "full" | "php";
+export interface WebsiteListFilter { query: string; status: WebsiteStatusFilter; customer: WebsiteCustomerFilter; sort: WebsiteSort }
 
-export const noWebsiteFilter: WebsiteListFilter = { query: "", status: "all", customer: "any" };
+export const noWebsiteFilter: WebsiteListFilter = { query: "", status: "all", customer: "any", sort: "newest" };
 
 // A list with fewer rows than this is read at a glance and gets no search
 // box, unless the address already carries a filter.
@@ -187,6 +194,33 @@ export const websiteStatusOptions: readonly { value: WebsiteStatusFilter; label:
   { value: "attention", label: "Needs attention" },
 ];
 
+// The order's choices; the server's own order is the first.
+export const websiteSortOptions: readonly { value: WebsiteSort; label: string }[] = [
+  { value: "newest", label: "Newest first" },
+  { value: "name", label: "Name, A to Z" },
+  { value: "disk", label: "Most disk space used" },
+  { value: "full", label: "Closest to its disk limit" },
+  { value: "php", label: "Oldest PHP version" },
+];
+
+// The websites in the order asked for. One whose use or PHP version the
+// server did not report, or that has no disk limit to be close to, comes
+// last; equal ones keep the order they came in.
+export function sortWebsites<T extends { domain: string; php_version?: string; usage?: { disk_used_bytes: number; disk_limit_bytes: number } }>(sites: readonly T[], sort: WebsiteSort): T[] {
+  if (sort === "newest") return [...sites];
+  if (sort === "name") return [...sites].sort((a, b) => a.domain.localeCompare(b.domain));
+  if (sort === "php") {
+    // "8.10" is newer than "8.9".
+    const age = ({ php_version }: T) => { const [major, minor] = (php_version ?? "").split(".").map(Number); return major ? major * 1000 + (minor || 0) : Infinity; };
+    return [...sites].sort((a, b) => { const x = age(a), y = age(b); return x === y ? 0 : x < y ? -1 : 1; });
+  }
+  const measure = ({ usage }: T) => !usage ? -1 : sort === "disk" ? usage.disk_used_bytes : usage.disk_limit_bytes ? usage.disk_used_bytes / usage.disk_limit_bytes : -1;
+  return [...sites].sort((a, b) => measure(b) - measure(a));
+}
+
+// The table's own name, for a screen reader.
+export const websitesCaption = (sort: WebsiteSort): string => `Your websites, ${{ newest: "newest first", name: "by name, A to Z", disk: "most disk space used first", full: "closest to the disk limit first", php: "oldest PHP version first" }[sort]}`;
+
 export function websiteStatusGroup(state: string): Exclude<WebsiteStatusFilter, "all"> {
   return state === "active" ? "live" : state === "suspended" ? "suspended" : "attention";
 }
@@ -201,21 +235,23 @@ const words = (query: string): string[] => query.toLowerCase().split(/\s+/).filt
 // What the address asks for. A value it does not know reads as no filter,
 // so an old or mistyped link still shows the list.
 export function websiteListFilter(search: Readonly<Record<string, unknown>>): WebsiteListFilter {
-  const status = searchText(search.status);
+  const status = searchText(search.status), sort = searchText(search.sort);
   return {
     query: searchText(search.q).slice(0, maxQuery),
     status: status === "live" || status === "suspended" || status === "attention" ? status : "all",
     customer: searchText(search.customer) === "none" ? "none" : "any",
+    sort: sort === "name" || sort === "disk" || sort === "full" || sort === "php" ? sort : "newest",
   };
 }
 
 // The filter as the address keeps it: only what differs from the whole
-// list. undefined takes the key out of the address.
-export function websiteListSearch(filter: WebsiteListFilter): { q: string | undefined; status: string | undefined; customer: string | undefined } {
+// list, newest first. undefined takes the key out of the address.
+export function websiteListSearch(filter: WebsiteListFilter): { q: string | undefined; status: string | undefined; customer: string | undefined; sort: string | undefined } {
   return {
     q: filter.query.trim() ? filter.query.slice(0, maxQuery) : undefined,
     status: filter.status === "all" ? undefined : filter.status,
     customer: filter.customer === "any" ? undefined : filter.customer,
+    sort: filter.sort === "newest" ? undefined : filter.sort,
   };
 }
 
@@ -223,7 +259,7 @@ export function websiteFilterActive(filter: WebsiteListFilter): boolean {
   return filter.query.trim() !== "" || filter.status !== "all" || filter.customer !== "any";
 }
 
-interface ListedWebsite { account_id: string; domain: string; state: string; aliases: readonly { name: string }[] }
+interface ListedWebsite { account_id: string; domain: string; state: string; aliases: readonly { name: string }[]; note?: { text: string } }
 
 // The websites the search and filters leave, in the order given. customers
 // is each website's ID to the usernames of the customer logins that can open
@@ -237,7 +273,7 @@ export function filterWebsites<T extends ListedWebsite>(sites: readonly T[], fil
     const names = customers?.get(site.account_id) ?? [];
     if (customers && filter.customer === "none" && names.length > 0) return false;
     if (terms.length === 0) return true;
-    const fields = [site.domain, ...site.aliases.map((alias) => alias.name), ...names].map((value) => value.toLowerCase());
+    const fields = [site.domain, ...site.aliases.map((alias) => alias.name), ...names, ...(site.note ? [site.note.text] : [])].map((value) => value.toLowerCase());
     return terms.every((term) => fields.some((field) => field.includes(term)));
   });
 }

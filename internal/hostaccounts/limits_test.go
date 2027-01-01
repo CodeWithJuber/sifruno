@@ -135,6 +135,11 @@ func (f *fakeNative) RemoveSiteRealms(_ context.Context, site string) error {
 	f.realmsRemoved = append(f.realmsRemoved, site)
 	return nil
 }
+func (f *fakeNative) RemoveSoftQuotas(_ context.Context, uids []int) error {
+	f.softQuotasRemoved = append(f.softQuotasRemoved, uids)
+	return f.softQuotaErr
+}
+
 func (f *fakeNative) SyncLimits(_ context.Context, want map[int]AccountLimits) error {
 	f.limitsLog = append(f.limitsLog, fmt.Sprintf("sync %d", len(want)))
 	f.dropIns = map[int]AccountLimits{}

@@ -68,7 +68,7 @@ func (j *run) serverSource(ctx context.Context, plan hostaccounts.MigrationPlan)
 	for _, line := range plan.Cron {
 		job := hostaccounts.CronJob{Schedule: line.Schedule, Command: line.Command}
 		if hostaccounts.CronJobProblem(job) != "" {
-			j.note("A scheduled job was not copied because this server's job rules refuse it (for example a % in the command). Add it again on the website's Cron jobs tab.")
+			j.note("A scheduled job was not copied because this server's job rules refuse it (for example a % in the command). Add it again on the website's Cron jobs page.")
 			continue
 		}
 		mr.cronJobs = append(mr.cronJobs, job)

@@ -11,7 +11,7 @@ import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@/components/ui/input";
 import { maxResellerCustomers, maxWebsites, resellerFieldFor } from "@/lib/customers-api";
 import type { CustomerLogin, ResellerGrant } from "@/lib/customers-api";
-import { getPlans, planFailed, planSummary } from "@/lib/plans-api";
+import { getPlans, planFailed, planWords } from "@/lib/plans-api";
 import type { Plan, PlanList } from "@/lib/plans-api";
 import { aboutResellers, atItsNumber, checkCustomers, checkWebsitesNumber, choosePlan, endWords, limitHint, resellerStays, websitesHint, websitesTyped } from "@/lib/resellers";
 import { useRead } from "@/websites/state";
@@ -130,7 +130,7 @@ function PlansPicker({ ref, plans, problem, retry, picked, error, onChange }: {
           onCheckedChange={(checked) => onChange(checked ? [...picked, plan.id] : picked.filter((id) => id !== plan.id))} />
         <span className="flex min-w-0 flex-col">
           <bdi className="wrap-anywhere" translate="no">{plan.name}</bdi>
-          <span className="text-xs text-muted-foreground tabular-nums">{planSummary(plan.limits)}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{planWords(plan)}</span>
         </span>
       </label>)}
     </div>}

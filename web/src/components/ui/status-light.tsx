@@ -24,7 +24,7 @@ const dotTone: Record<StatusTone, string> = {
   neutral: "border-2 border-muted-foreground forced-colors:border-[CanvasText]",
 }
 
-function StatusLight({ tone, label, at, lead = "checked", className }: { tone: StatusTone; label: string; at?: string | Date; lead?: string; className?: string }) {
+function StatusLight({ tone, label, at, lead = "checked", className }: { tone: StatusTone; label: React.ReactNode; at?: string | Date; lead?: string; className?: string }) {
   const when = at === undefined ? undefined : at instanceof Date ? at : new Date(at)
   const known = when !== undefined && !Number.isNaN(when.getTime())
   return (

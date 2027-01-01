@@ -660,9 +660,9 @@ func (l LeftOut) Text(user string) string {
 		why = "its name does not start with the account's name and _ (" + user + "_), as every " + kind + " here does"
 	}
 	if l.User {
-		return what + " is not copied, nor its grants: " + why + ". If a website signs in with it, make a database user on the website's Databases tab, grant it the database, and put the new name and password in the website's settings (wp-config.php for WordPress)."
+		return what + " is not copied, nor its grants: " + why + ". If a website signs in with it, make a database user on the website's Databases page, grant it the database, and put the new name and password in the website's settings (wp-config.php for WordPress)."
 	}
-	next := "export it there (phpMyAdmin, Export) and import it into a new database on the website's Databases tab"
+	next := "export it there (phpMyAdmin, Export) and import it into a new database on the website's Databases page"
 	if l.Unprefixed {
 		next = "rename it on the old server to start with " + user + "_ and move the website again, or " + next
 	}

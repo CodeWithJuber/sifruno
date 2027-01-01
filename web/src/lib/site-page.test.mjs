@@ -56,15 +56,14 @@ const job = (kind, status, finished, change = {}) => ({ kind, status, started_at
 const line = (lines, id) => lines.find((l) => l.id === id);
 const ok = { failed: false };
 
-test("Simple view shows the six tabs; Advanced adds Cron jobs and Logs before Settings", () => {
-  assert.deepEqual(page.tabsFor("simple", "active").map((t) => t.id), ["overview", "domains", "files", "databases", "backups", "settings"]);
-  assert.deepEqual(page.tabsFor("advanced", "active").map((t) => t.id), ["overview", "domains", "files", "databases", "backups", "cron", "logs", "settings"]);
-  assert.equal(page.tabsFor("advanced", "active").some((t) => /mail/i.test(t.label)), false, "no Email tab: this server has no mail");
+test("Simple view shows the seven everyday pages; Advanced adds Cron jobs and Logs before Settings", () => {
+  assert.deepEqual(page.tabsFor("simple", "active").map((t) => t.id), ["overview", "files", "databases", "domains", "email", "backups", "settings"]);
+  assert.deepEqual(page.tabsFor("advanced", "active").map((t) => t.id), ["overview", "files", "databases", "domains", "email", "backups", "cron", "logs", "settings"]);
 });
 
 test("an Advanced tab opened by its address in Simple view stays while it is current", () => {
-  assert.deepEqual(page.tabsFor("simple", "active", "logs").map((t) => t.id), ["overview", "domains", "files", "databases", "backups", "logs", "settings"]);
-  assert.deepEqual(page.tabsFor("simple", "active", "cron").map((t) => t.id), ["overview", "domains", "files", "databases", "backups", "cron", "settings"]);
+  assert.deepEqual(page.tabsFor("simple", "active", "logs").map((t) => t.id), ["overview", "files", "databases", "domains", "email", "backups", "logs", "settings"]);
+  assert.deepEqual(page.tabsFor("simple", "active", "cron").map((t) => t.id), ["overview", "files", "databases", "domains", "email", "backups", "cron", "settings"]);
 });
 
 test("a partly deleted site has only Overview and Settings", () => {
@@ -104,6 +103,14 @@ test("the view is read and saved safely, and starts Simple when storage fails", 
   const throwing = () => ({ getItem: () => { throw new Error("quota"); }, setItem: () => { throw new Error("quota"); } });
   assert.equal(page.readViewMode(throwing), "simple");
   assert.equal(page.saveViewMode("simple", throwing), false);
+});
+
+test("a failed backup leads to Backups only where the reader has that page", () => {
+  const failed = { data: backups({ snapshots: [], last_backup: { kind: "backup", status: "failed", started_at: "2026-11-24T02:30:00Z", finished_at: "2026-11-24T02:31:00Z", message: "It stopped." } }), failed: false };
+  const backup = (...who) => line(page.healthChecklist(site(), ok, failed, now, ...who), "backups");
+  assert.equal(backup(false).fix, "backups");
+  assert.deepEqual([backup(true).fix, backup(true).host], ["backups", "run a backup now"]);
+  assert.deepEqual([backup(true, true, false).fix, backup(true, true, false).host], [undefined, "run a backup now"]);
 });
 
 test("a healthy site passes every line, in a fixed order", () => {
@@ -208,7 +215,7 @@ test("HTTPS: a renewal missed says why in Domains and SSL's words, for an admin 
       assert.deepEqual(filesNotice.go, { label: "Go to Files", to: "files" });
     }
   }
-  assert.equal(httpsOf({ https: ending, site_folder_changed: true }).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab. Then the panel tries again by itself, within a week.`);
+  assert.equal(httpsOf({ https: ending, site_folder_changed: true }).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate. Fix the folder on the website's Settings page. Then the panel tries again by itself, within a week.`);
   assert.equal(httpsOf({ https: ending, site_folder_changed: true }, true).detail, `${valid} The panel tries to renew from 30 days before the end, so every try since then has failed. The website's folder, public_html, was renamed, replaced or removed, or its permissions changed, so the panel cannot install a new certificate. If it was only renamed or moved, put it back in Files: move it to the home folder if it is inside another folder, then rename it to public_html. Then the panel tries again by itself, within a week.`);
   // A customer is never sent to Settings for it, and nothing names the server's insides.
   assert.doesNotMatch(httpsOf({ https: ending, site_folder_changed: true }, true).detail, /Settings|journalctl|on the server/);
@@ -350,7 +357,7 @@ test("HTTPS: a suspended website, or one that needs a check, is renewed once it 
     // The folder changed as well: the website is not renewed while it does not run, whatever its folder.
     assert.equal(httpsOf({ https: ending, state, site_folder_changed: true }).detail, admin.detail);
   }
-  assert.equal(httpsOf({ https: ending, state: "suspended" }).detail, `${validFor} The website is suspended, and the panel renews certificates only for websites that are running. Resume the website on its Settings tab before then. Once it runs again, the panel tries to renew it by itself.`);
+  assert.equal(httpsOf({ https: ending, state: "suspended" }).detail, `${validFor} The website is suspended, and the panel renews certificates only for websites that are running. Resume the website on its Settings page before then. Once it runs again, the panel tries to renew it by itself.`);
   assert.equal(httpsOf({ https: ending, state: "recovery_required" }, true).detail, `${validFor} The hosting account needs a check, and until then the panel does not renew the website's certificate. Once it is checked, the panel tries to renew it by itself.`);
   // A certificate that is not near its end is fine whatever the state.
   assert.equal(httpsOf({ state: "suspended" }).state, "ok");
@@ -404,7 +411,7 @@ test("a website with no backup waits for its first nightly backup, by one rule",
 
 // The Overview's checklist: a website waiting for its first nightly backup
 // needs no look, and the line says when that backup comes; one never backed
-// up needs a look, with its Backups tab (an admin) or its host (a customer).
+// up needs a look, with its Backups page (an admin) or its host (a customer).
 test("the backup line: waiting for the first nightly backup is fine; never backed up needs a look", () => {
   for (const [name, flag, made, waits] of firstNightlyCases) {
     const read = { data: backups(flag === undefined ? {} : { waits_first_nightly: flag }), failed: false };
@@ -429,7 +436,7 @@ test("the backup line: waiting for the first nightly backup is fine; never backe
 // nightly backup skips it and Back up now refuses it (backupReadySite in
 // internal/api/backups.go). With no backup its line promises no nightly
 // backup and sends no one to back it up: it says why there is none, and
-// what to do, the check, on its Settings tab (an admin) or by its host (a
+// what to do, the check, on its Settings page (an admin) or by its host (a
 // customer). From an older server, without the flag, the same: its state
 // says the nightly backup skips it, however new it is.
 test("the backup line of a website that needs a check says the nightly backup skips it until it is checked", () => {
@@ -440,7 +447,7 @@ test("the backup line of a website that needs a check says the nightly backup sk
       const got = line(page.healthChecklist(site({ state: "recovery_required", created_at: "2026-11-24T08:00:00Z" }), ok, read, now, restricted), "backups");
       const name = `flag ${flag} (${restricted ? "customer" : "admin"})`;
       assert.equal(got.state, "attention", name);
-      assert.equal(got.detail, restricted ? skipped : `${skipped} Its Settings tab says what to do.`, name);
+      assert.equal(got.detail, restricted ? skipped : `${skipped} Its Settings page says what to do.`, name);
       assert.deepEqual([got.fix, got.host], restricted ? [undefined, "run that check"] : ["settings", undefined], name);
       assert.doesNotMatch(got.detail, /next nightly backup|every night|Back (it )?up/, name);
     }
@@ -451,8 +458,8 @@ test("the backup line of a website that needs a check says the nightly backup sk
   for (const restricted of [false, true]) {
     const got = line(page.healthChecklist(site({ state: "recovery_required" }), ok, old, now, restricted), "backups");
     assert.equal(got.state, "attention");
-    assert.match(got.detail, /^The last backup is \d+ days old, .*\. The nightly backup skips this website until its hosting account is checked\.( Its Settings tab says what to do\.)?$/);
-    assert.equal(got.detail.endsWith("Its Settings tab says what to do."), !restricted);
+    assert.match(got.detail, /^The last backup is \d+ days old, .*\. The nightly backup skips this website until its hosting account is checked\.( Its Settings page says what to do\.)?$/);
+    assert.equal(got.detail.endsWith("Its Settings page says what to do."), !restricted);
     assert.deepEqual([got.fix, got.host], restricted ? [undefined, "run that check"] : ["settings", undefined]);
   }
   // Its serving line says the same check is needed, with the same step.
@@ -495,6 +502,28 @@ test("disk: no limit is fine, it warns from 80%, and full is a problem with a wa
 // may do (PHP, the folder, suspend, delete), so no line sends a customer there.
 const customerLines = (change, usageRead = ok, backupsRead = ok) => page.healthChecklist(site(change), usageRead, backupsRead, now, true);
 const adminWords = /Settings|Hosting accounts|installer|install\.sh|journalctl|whoever|restic|broker|account service|panel helper/i;
+
+test("a plan counts for a customer's view only", () => {
+  const site = { plan: { name: "Starter", tools_off: ["git"] } };
+  assert.deepEqual(page.toolsOffFor(site, true), ["git"]);
+  assert.deepEqual(page.toolsOffFor(site, false), []);
+  assert.deepEqual(page.toolsOffFor({ plan: { name: "Starter" } }, true), []);
+  assert.deepEqual(page.toolsOffFor(undefined, true), []);
+  assert.equal(page.tabLeftOut("overview", ["files", "git", "email"]), false);
+  assert.equal(page.tabLeftOut("files", ["files"]), false);
+  assert.equal(page.tabLeftOut("files", ["git", "files"]), true);
+});
+
+test("disk: a customer without Files is not sent there; its host can still raise the limit", () => {
+  const usage = { data: { disk_used_bytes: 8 * 1024 ** 3, disk_limit_bytes: 10 * 1024 ** 3 }, failed: false };
+  const line = (...rest) => page.healthChecklist(site(), usage, { failed: false }, now, ...rest).find((l) => l.id === "disk");
+  assert.equal(line(true, true).fix, "files");
+  const without = line(true, false);
+  assert.equal(without.fix, undefined);
+  assert.equal(without.host, "raise the disk limit");
+  assert.ok(!without.detail.includes("Files"), without.detail);
+  assert.ok(line(false, false).detail.includes("in Files"), "an admin always has Files");
+});
 
 test("the admin's checklist is the default: leaving the role out is the same as false", () => {
   for (const change of [{}, { state: "suspended" }, { state: "recovery_required" }, { site_folder_changed: true }, { php_version: "8.1" }]) {
@@ -616,7 +645,7 @@ test("backups for a customer: only its host sets up storage, repairs or runs a b
     assert.deepEqual([notReady.fix, notReady.host], restricted ? [undefined, "repair backups on this server"] : ["backups", undefined]);
   }
   const failed = backups({ snapshots: [{ id: "d".repeat(64), time: "2026-11-23T02:31:00Z", bytes: 1, files: 1, databases: [] }], last_backup: job("backup", "failed", "2026-11-24T02:31:00Z") });
-  // The Backups tab shows what the failed backup said, so it stays open to both.
+  // The Backups page shows what the failed backup said, so it stays open to both.
   assert.deepEqual([backup(failed, true).fix, backup(failed, true).host], ["backups", "run a backup now"]);
   assert.deepEqual([backup(failed, false).fix, backup(failed, false).host], ["backups", undefined]);
   const none = backup(backups(), true);

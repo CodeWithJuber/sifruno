@@ -1,4 +1,4 @@
-// The SFTP guide on a website's Files tab: how to find or make an SSH key,
+// The SFTP guide on a website's Files page: how to find or make an SSH key,
 // which half to paste into the panel and which value goes in which field of
 // the person's SFTP app. Pure data and helpers, so node tests check them
 // without a browser; this module imports nothing.

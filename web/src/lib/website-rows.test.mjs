@@ -11,21 +11,27 @@ const rows = await import(`data:text/javascript;base64,${Buffer.from(stripTypeSc
 
 const id = (letter) => letter.repeat(32);
 const site = (letter, extra = {}) => ({ account_id: id(letter), domain: `${letter}site.example.com`, kind: "wordpress", state: "active", url: `https://${letter}site.example.com/`, admin_url: `https://${letter}site.example.com/wp-admin/`, ...extra });
-const admin = { restricted: false, viewAs: true, giveLogin: true, changeState: true };
-const customer = { restricted: true, viewAs: false, giveLogin: false, changeState: false };
+const admin = { restricted: false, viewAs: true, giveLogin: true, changeState: true, note: false };
+const customer = { restricted: true, viewAs: false, giveLogin: false, changeState: false, note: false };
 const whose = new Map([[id("a"), ["alice"]], [id("b"), ["alice", "bob"]]]);
 const ids = (entries) => entries.map((e) => e.id);
 
 test("a customer's menu only opens pages, as before", () => {
-  assert.deepEqual(ids(rows.rowEntries(site("a"), customer, undefined)), ["manage", "open-site", "open-admin", "files", "backups"]);
+  assert.deepEqual(ids(rows.rowEntries(site("a"), customer, undefined)), ["open-site", "open-admin", "files", "backups"]);
   // Even with every route allowed, a restricted session gets none of the admin's entries.
-  assert.deepEqual(ids(rows.rowEntries(site("a"), { ...admin, restricted: true }, whose)), ["manage", "open-site", "open-admin", "files", "backups"]);
+  assert.deepEqual(ids(rows.rowEntries(site("a"), { ...admin, note: true, restricted: true }, whose)), ["open-site", "open-admin", "files", "backups"]);
   assert.equal(rows.rowGroups(rows.rowEntries(site("a"), customer, undefined)).length, 1);
+});
+
+test("a customer's menu leaves out what the website's plan leaves out; an admin's does not", () => {
+  const plan = { name: "Starter", tools_off: ["files", "cron"] };
+  assert.deepEqual(ids(rows.rowEntries(site("a", { plan }), customer, undefined)), ["open-site", "open-admin", "backups"]);
+  assert.ok(ids(rows.rowEntries(site("a", { plan }), admin, whose)).includes("files"));
+  assert.deepEqual(ids(rows.rowEntries(site("a", { plan: { name: "Starter" } }), customer, undefined)), ["open-site", "open-admin", "files", "backups"]);
 });
 
 test("the existing test ids stay on their entries", () => {
   const byId = Object.fromEntries(rows.rowEntries(site("a"), admin, whose).map((e) => [e.id, e]));
-  assert.equal(byId.manage.testId, "website-details-link");
   assert.equal(byId["open-site"].testId, "open-site");
   assert.equal(byId["open-admin"].testId, "open-admin");
   assert.equal(byId["open-site"].href, "https://asite.example.com/");
@@ -57,16 +63,30 @@ test("Suspend for a live website, Resume for a suspended one, neither while it n
   assert.deepEqual(change("suspended"), [["Resume", "active"]]);
   assert.deepEqual(change("recovery_required"), []);
   assert.deepEqual(change("partly_deleted"), []);
-  // A partly deleted website keeps Manage website and View as customer.
-  assert.deepEqual(ids(rows.rowEntries(site("a", { state: "partly_deleted" }), admin, whose)), ["manage", "view-as"]);
+  // A partly deleted website keeps View as customer.
+  assert.deepEqual(ids(rows.rowEntries(site("a", { state: "partly_deleted" }), admin, whose)), ["view-as"]);
   // With no customer, it is not offered a new login: nothing is left to open.
-  assert.deepEqual(ids(rows.rowEntries(site("c", { state: "partly_deleted" }), admin, whose)), ["manage"]);
+  assert.deepEqual(ids(rows.rowEntries(site("c", { state: "partly_deleted" }), admin, whose)), []);
   assert.equal(rows.rowStateChange("active"), "suspend");
   assert.equal(rows.rowStateChange("unknown_word"), undefined);
 });
 
+test("an admin writes a note from the row, whatever the website's state", () => {
+  const noting = { ...admin, note: true };
+  const entry = (change) => rows.rowEntries(site("a", change), noting, whose).find((e) => e.id === "note");
+  assert.deepEqual(entry({}), { id: "note", label: "Add a note…", group: "Change", note: true, testId: "row-note" });
+  assert.equal(entry({ note: { text: "Ask first" } }).label, "Change the note…");
+  for (const state of ["suspended", "recovery_required", "partly_deleted"]) assert.ok(entry({ state }), state);
+  // Beside Suspend, and before it.
+  assert.deepEqual(ids(rows.rowEntries(site("a"), noting, whose)).slice(-2), ["note", "suspend"]);
+  // The answer of another change says whether there still is one.
+  const note = { text: "Ask first" };
+  assert.equal("note" in rows.replaceRow([{ ...site("a"), note }], site("a"))[0], false);
+  assert.equal(rows.replaceRow([site("a")], { ...site("a"), note })[0].note, note);
+});
+
 test("the menu groups its entries: Open, Customer, Change", () => {
-  assert.deepEqual(rows.rowGroups(rows.rowEntries(site("a"), admin, whose)).map((g) => [g.label, g.entries.length]), [["Open", 5], ["Customer", 1], ["Change", 1]]);
+  assert.deepEqual(rows.rowGroups(rows.rowEntries(site("a"), admin, whose)).map((g) => [g.label, g.entries.length]), [["Open", 4], ["Customer", 1], ["Change", 1]]);
   assert.deepEqual(rows.rowGroups(rows.rowEntries(site("p", { kind: "php", admin_url: "" }), admin, whose)).map((g) => g.label), ["Open", "Customer", "Change"]);
   assert.deepEqual(rows.rowGroups([]), []);
 });
@@ -168,5 +188,8 @@ test("a change's answer brings the reason into the row, and a resume takes it ou
   const resumed = rows.replaceRow(suspended, { ...site("a"), state: "active", revision: 5 });
   assert.equal(resumed[0].state, "active");
   assert.equal("suspension" in resumed[0], false, "an old reason never stays on a live row");
+  const onPlan = [{ ...site("a"), plan: { id: "p", name: "Large", standing: "same" }, plan_unknown: true }];
+  const custom = rows.replaceRow(onPlan, { ...site("a"), revision: 5 })[0];
+  assert.deepEqual(["plan" in custom, "plan_unknown" in custom], [false, false], "a website taken off its plan shows none");
   assert.equal(resumed[1], list[1]);
 });

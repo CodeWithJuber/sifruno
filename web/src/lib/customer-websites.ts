@@ -1,11 +1,12 @@
 import { reasonBody, reasonProblem, trimReason } from "./suspend-reason";
 import { customerLabel } from "./website-customers";
 
-// Suspending or resuming all of one customer's websites at once, from the
-// Customers page: which websites are offered and which are ticked first,
-// what is sent for each, the run with Stop, and every sentence the dialog
-// and its report say. Pure pieces, so node tests check them without a
-// browser; customers/CustomerWebsites.tsx draws them.
+// Suspending or resuming several websites at once: all of one customer's,
+// from the Customers page, or the ones ticked in the Websites list. Which
+// websites are offered and which are ticked first, what is sent for each,
+// the run with Stop, and every sentence the dialog and its report say. Pure
+// pieces, so node tests check them without a browser;
+// customers/CustomerWebsites.tsx draws them.
 //
 // There is no route that changes several websites. The work is one request
 // per website, one after another, with the website's own state route
@@ -26,6 +27,10 @@ export function canChangeCustomerWebsites(viewer: { restricted: boolean; can: (r
 // ---- What is offered ------------------------------------------------------------
 
 export type Job = "suspend" | "resume";
+
+// Whose websites they are: a customer login's name, or undefined for those
+// ticked in the Websites list, which may be anyone's.
+export type Whose = string | undefined;
 
 interface ListedSite { account_id: string; domain: string; state: string; revision: number; suspension?: { reason: string; suspended_at: string } }
 interface ListedLogin { username: string; websites: readonly string[] }
@@ -54,11 +59,17 @@ const source = (job: Job) => job === "suspend" ? "active" : "suspended";
 // was given that the websites list does not have (deleted since).
 export function offersFor(job: Job, username: string, logins: readonly ListedLogin[], siteOf: (id: string) => ListedSite | undefined): { offers: Offer[]; missing: number } {
   const ids = [...new Set(logins.find((login) => login.username === username)?.websites ?? [])];
+  return offersOf(job, ids, siteOf, (id) => logins.filter((login) => login.username !== username && login.websites.includes(id)).map((login) => login.username).sort((a, b) => a.localeCompare(b)));
+}
+
+// The same for any websites. othersOf: the other customer logins that open
+// one; none for those the admin ticked one by one in the Websites list.
+export function offersOf(job: Job, ids: readonly string[], siteOf: (id: string) => ListedSite | undefined, othersOf: (id: string) => string[] = () => []): { offers: Offer[]; missing: number } {
   const offers: Offer[] = [];
   for (const id of ids) {
     const site = siteOf(id);
     if (!site) continue;
-    const others = logins.filter((login) => login.username !== username && login.websites.includes(id)).map((login) => login.username).sort((a, b) => a.localeCompare(b));
+    const others = othersOf(id);
     const group = site.state === source(job) ? "change" : site.state === target(job) ? "already" : "other";
     offers.push({
       id, domain: site.domain, state: site.state, group, others,
@@ -161,7 +172,8 @@ export function menuLabel(job: Job, changeable: number): string {
 }
 
 // "Suspend alice's websites?"; "website" when the customer has one.
-export function dialogTitle(job: Job, username: string, listed: number): string {
+export function dialogTitle(job: Job, username: Whose, listed: number): string {
+  if (username === undefined) return `${verb(job)} ${listed === 1 ? "this website" : "these websites"}?`;
   return `${verb(job)} ${username}'s ${listed === 1 ? "website" : "websites"}?`;
 }
 
@@ -172,7 +184,8 @@ export function dialogDescription(job: Job): string {
 }
 
 // The one line that tells this job from turning sign-in off.
-export function signInLine(job: Job, username: string, signInOff: boolean): string {
+export function signInLine(job: Job, username: Whose, signInOff: boolean): string {
+  if (username === undefined) return job === "suspend" ? "This suspends websites, not sign-ins: their customers can still sign in and read your reason." : "";
   if (job === "resume") return signInOff
     ? `Sign-in stays off: ${username} still cannot sign in. Turn on sign-in, in this row's menu, is a separate step.`
     : "This does not change sign-in.";
@@ -483,24 +496,30 @@ export function runTone(t: Tally): "done" | "partial" | "none" {
   return t.done === t.total && t.warnings === 0 ? "done" : "partial";
 }
 
-// The report's first line, also the page's notice after the dialog closes.
+// The report's first line; the page's notice after the dialog closes
+// (closed) has no list below it to point to.
 // A website whose outcome is unknown is counted by what a read found, and
 // never said to be "not suspended" while its state is not known.
-export function runSummary(job: Job, username: string, t: Tally): string {
+export function runSummary(job: Job, username: Whose, t: Tally, closed = false): string {
   const past = job === "suspend" ? "Suspended" : "Resumed";
   const low = past.toLowerCase();
   const state = stateWords(target(job));
   const read = t.reached !== t.done;
+  // Ticked in the Websites list, they are nobody's in particular.
+  const [one, all, none, some] = username === undefined
+    ? ["the website", t.total === 2 ? "both websites" : `all ${t.total} websites`, "No website", `the ${t.total} websites`]
+    : [`${username}'s website`, `all ${t.total} of ${username}'s websites`, `No website of ${username}`, `${username}'s ${t.total} websites`];
+  const start = (words: string) => username !== undefined && words === one ? words : words[0].toUpperCase() + words.slice(1);
   let head: string;
   if (t.reached === t.total) head = !read
-    ? t.total === 1 ? `${past} ${username}'s website.` : `${past} all ${t.total} of ${username}'s websites.`
-    : t.total === 1 ? `${username}'s website is ${state} now.` : `All ${t.total} of ${username}'s websites are ${state} now.`;
-  else if (t.reached === 0) head = t.unchecked ? `No website of ${username} is known to be ${state} now.` : `No website of ${username} was ${low}.`;
-  else head = read ? `${t.reached} of ${username}'s ${t.total} websites are ${state} now.` : `${past} ${t.done} of ${username}'s ${t.total} websites.`;
-  const notDone = t.notDone ? ` ${t.notDone === 1 ? "1 was" : `${t.notDone} were`} not ${low}; ${t.notDone === 1 ? "it is" : "each is"} listed below with why.` : "";
-  const unchecked = t.unchecked ? ` ${t.unchecked === 1 ? "1 could not be checked: open it to see its state; it is" : `${t.unchecked} could not be checked: open each to see its state; they are`} listed below.` : "";
+    ? t.total === 1 ? `${past} ${one}.` : `${past} ${all}.`
+    : t.total === 1 ? `${start(one)} is ${state} now.` : `${start(all)} are ${state} now.`;
+  else if (t.reached === 0) head = t.unchecked ? `${none} is known to be ${state} now.` : `${none} was ${low}.`;
+  else head = read ? `${t.reached} of ${some} are ${state} now.` : `${past} ${t.done} of ${some}.`;
+  const notDone = t.notDone ? ` ${t.notDone === 1 ? "1 was" : `${t.notDone} were`} not ${low}${closed ? "" : `; ${t.notDone === 1 ? "it is" : "each is"} listed below with why`}.` : "";
+  const unchecked = t.unchecked ? ` ${t.unchecked === 1 ? "1 could not be checked: open it to see its state" : `${t.unchecked} could not be checked: open each to see its state`}${closed ? "" : `; ${t.unchecked === 1 ? "it is" : "they are"} listed below`}.` : "";
   const untried = t.untried ? ` ${t.untried === 1 ? "1 was" : `${t.untried} were`} not tried because ${t.halted ?? "you pressed Stop"}.` : "";
-  const warned = t.warnings ? ` ${t.warnings === 1 ? "1 needs" : `${t.warnings} need`} a look: what is left to do is listed below.` : "";
+  const warned = t.warnings ? ` ${t.warnings === 1 ? "1 needs" : `${t.warnings} need`} a look${closed ? "" : ": what is left to do is listed below"}.` : "";
   return `${head}${notDone}${unchecked}${untried}${warned}`;
 }
 
@@ -515,9 +534,9 @@ export function reportTitle(job: Job, t: Tally): string {
 }
 
 // The report's first line and mark, for the page's notice.
-export function outcomeOf(job: Job, username: string, end: RunEnd, total: number): { summary: string; tone: "done" | "partial" | "none" } {
+export function outcomeOf(job: Job, username: Whose, end: RunEnd, total: number): { summary: string; tone: "done" | "partial" | "none" } {
   const t = tallyOf(end, total);
-  return { summary: runSummary(job, username, t), tone: runTone(t) };
+  return { summary: runSummary(job, username, t, true), tone: runTone(t) };
 }
 
 // The websites as the page shows them after a run: each changed one

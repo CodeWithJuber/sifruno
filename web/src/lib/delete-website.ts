@@ -133,7 +133,7 @@ export function offerNote(offer: Offer): string {
   switch (offer.kind) {
     case "not-set-up": return "Backups are not set up on this server, so no backup can be made first. Set up backup storage under Backups to keep a copy of the next website. You can still delete this one.";
     case "not-ready": return "Backups cannot run on this server: the backup program is missing or is not the expected version. Run the installer again on the server to repair it. You can still delete the website.";
-    case "unread": return "The panel could not read this website's backups, so it cannot offer a backup first. Close this dialog and check the website's Backups tab, or delete without one.";
+    case "unread": return "The panel could not read this website's backups, so it cannot offer a backup first. Close this dialog and check the website's Backups page, or delete without one.";
     default: return "";
   }
 }
@@ -176,12 +176,12 @@ export function progressText(progress: Progress, now: Date = new Date()): string
       return progress.ours ? `Backing up… started ${since}. The panel checks every 5 seconds.` : `${jobName[progress.job.kind] ?? "A job"} of this website is running, started ${since}.`;
     }
     case "done": return `Backup done, ${formatRelative(progress.result.finished_at, now)}. You can delete the website now.`;
-    case "unknown": return "The backup has ended, but the panel cannot tell its result. Check the website's Backups tab before you delete.";
+    case "unknown": return "The backup has ended, but the panel cannot tell its result. Check the website's Backups page before you delete.";
     default: return "";
   }
 }
 
-export const waitText = "Delete waits until it has ended: the server would delete the files while they are being read. You can close this dialog; the job keeps running and its result shows on the Backups tab.";
+export const waitText = "Delete waits until it has ended: the server would delete the files while they are being read. You can close this dialog; the job keeps running and its result shows on the Backups page.";
 
 // The failed backup as a problem: what, why (the server's own message),
 // next, and the step and the server's words under Technical details.
@@ -189,7 +189,7 @@ export function backupFailedProblem(result: ResultSeen): { what: string; why: st
   return {
     what: "The backup failed.",
     why: result.message || "The server reported a failed backup without a reason.",
-    next: "Try Back up first again, or delete without a backup. The website's Backups tab shows this result.",
+    next: "Try Back up first again, or delete without a backup. The website's Backups page shows this result.",
     technical: [result.step ? `step: ${result.step}` : "", result.detail ?? ""].filter(Boolean).join("\n"),
     status: 0,
   };

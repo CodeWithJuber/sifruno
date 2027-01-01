@@ -240,6 +240,28 @@ func checkWebsiteShape(t *testing.T, item map[string]json.RawMessage, more ...st
 		}
 		delete(item, "suspension")
 	}
+	// note is there for an admin's own session while the site has one: the
+	// text, when and its revision, and who unless it was the access key.
+	if raw, ok := item["note"]; ok {
+		var note map[string]any
+		if json.Unmarshal(raw, &note) != nil || (len(note) != 3 && !(len(note) == 4 && note["changed_by"] != nil)) || note["changed_at"] == "" {
+			t.Fatalf("note %s", raw)
+		}
+		if text, ok := note["text"].(string); !ok || text == "" {
+			t.Fatalf("note.text %s", raw)
+		}
+		if revision, ok := note["revision"].(float64); !ok || revision < 1 {
+			t.Fatalf("note.revision %s", raw)
+		}
+		delete(item, "note")
+	}
+	// note_unknown is there, and true, only when the notes were not readable.
+	if raw, ok := item["note_unknown"]; ok {
+		if string(raw) != "true" {
+			t.Fatalf("note_unknown %s", raw)
+		}
+		delete(item, "note_unknown")
+	}
 	// point_to is there in a site's read when the panel has a public
 	// address, with exactly its two keys.
 	if raw, ok := item["point_to"]; ok {
@@ -635,8 +657,9 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 		"websiteNotFound": websiteNotFound, "websiteStale": websiteStale, "websitePartly": websitePartly, "websiteRecovery": websiteRecovery,
 		"sftpKeysMissing": sftpKeysMissing, "sftpKeysDamaged": sftpKeysDamaged, "sftpKeysNotWritten": sftpKeysNotWritten, "sftpKeysLimit": sftpKeysLimit,
 		"siteToolsMissing": siteToolsMissing, "siteToolsNoAnswer": siteToolsNoAnswer, "cronDamaged": cronDamaged, "cronNotWritten": cronNotWritten,
-		"cronTooMany": cronTooMany, "siteLogKinds": siteLogKinds,
-		"filesNotSetUp": filesNotSetUp, "filesSuspended": filesSuspended, "filesBadPath": filesBadPath, "filesSiteFolder": filesSiteFolder, "filesLsns": filesLsns,
+		"cronTooMany": cronTooMany, "siteLogKinds": siteLogKinds, "usageHistoryMissing": usageHistoryMissing, "usageHistoryUnread": usageHistoryUnread,
+		"resourceUseMissing": resourceUseMissing,
+		"filesNotSetUp":      filesNotSetUp, "filesSuspended": filesSuspended, "filesBadPath": filesBadPath, "filesSiteFolder": filesSiteFolder, "filesLsns": filesLsns,
 		"filesTooLargeText": filesTooLargeText, "filesTooLargeUp": filesTooLargeUp, "filesUploadNeeds": filesUploadNeeds, "filesChanged": filesChanged,
 		"filesBusy": filesBusy, "filesNotAnswered": filesNotAnswered, "filesReadFailed": filesReadFailed, "filesNeedsCheck": filesNeedsCheck, "filesRefusedByAcct": filesRefusedByAcct,
 		"databasesNotSetUp": databasesNotSetUp, "databasesNoBroker": databasesNoBroker, "databaseSiteNotFound": databaseSiteNotFound, "databaseOwnerUnknown": databaseOwnerUnknown,
@@ -665,7 +688,7 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 		sentences["exportStartError "+err.Error()] = detail(exportStartError(err))
 	}
 	// Why a website's backups could not be listed: the reason both readers
-	// see on its Backups tab, for each answer the broker can give.
+	// see on its Backups page, for each answer the broker can give.
 	listErrors := []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable, errors.New("context deadline exceeded")}
 	for _, step := range []string{"target", "connect", "password", "repository", "space", "snapshot", "database", "backup", "check", ""} {
 		listErrors = append(listErrors, &hostaccounts.BackupError{Step: step, Detail: "restic: Fatal: unable to open repository at sftp:backup@backup.example.com:/srv/backups"})
@@ -782,7 +805,7 @@ func TestResumingAWebsiteAsksForItsCertificate(t *testing.T) {
 
 // TestWebsitesListCarriesTheLastBackup: each entry of the list carries the
 // website's last backup from the panel's own record, the same words its
-// Backups tab gives, so a customer's Home names a failed one without a read
+// Backups page gives, so a customer's Home names a failed one without a read
 // of each website's backups. The list asks the account service for neither
 // the backup status nor the backups in the storage: that is a restic run
 // over SSH for each website. Here the backup tools cannot run (restic

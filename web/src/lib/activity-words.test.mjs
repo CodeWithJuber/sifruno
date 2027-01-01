@@ -42,7 +42,10 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 221);
+  assert.equal(Object.keys(aw.sentences).length, 226);
+  const note = entry({ operation: "set-website-note", route: "/api/v1/websites/sites/{account_id}/note" });
+  assert.equal(aw.what(note), "Changed the admin's note of a website");
+  assert.deepEqual(aw.targets(note, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
   const disk = entry({ operation: "set-website-disk", route: "/api/v1/websites/sites/{account_id}/disk" });
   assert.equal(aw.what(disk), "Increased a website's disk quota");
   assert.deepEqual(aw.targets(disk, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
@@ -53,7 +56,7 @@ test("what was done comes from the table, else the method and path", () => {
   const copied = entry({ operation: "copy-website-files", route: "/api/v1/websites/sites/{account_id}/files/copy" });
   assert.equal(aw.what(copied), "Copied files in a website");
   assert.deepEqual(aw.targets(copied, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
-  // A website's PHP settings (Settings tab): named by the change, about the website by its domain.
+  // A website's PHP settings (Settings page): named by the change, about the website by its domain.
   const php = entry({ operation: "set-website-php-settings", route: "/api/v1/websites/sites/{account_id}/php-settings" });
   assert.equal(aw.what(php), "Changed the PHP settings of a website");
   assert.equal(aw.known(php), true);

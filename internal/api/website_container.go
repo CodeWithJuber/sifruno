@@ -19,7 +19,7 @@ import (
 	"sifruno/internal/operator"
 )
 
-// An app in a container, on a PHP website's Settings tab: the website's
+// An app in a container, on a PHP website's Settings page: the website's
 // domain shows a program from a container image in place of public_html. The
 // account service (the root broker) downloads the image, runs it as the
 // website's own user and changes the web server; the panel checks the form

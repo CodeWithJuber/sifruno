@@ -754,11 +754,11 @@ func (j *run) migrateSource(ctx context.Context) (string, *stepError) {
 	for _, line := range plan.Cron {
 		job := hostaccounts.CronJob{Schedule: line.Schedule, Command: line.Command}
 		if hostaccounts.CronJobProblem(job) != "" {
-			j.note("A scheduled job was not copied because this server's job rules refuse it (for example a % in the command). Add it again on the website's Cron jobs tab.")
+			j.note("A scheduled job was not copied because this server's job rules refuse it (for example a % in the command). Add it again on the website's Cron jobs page.")
 			continue
 		}
 		if strings.Contains(line.Command, "/opt/cpanel/") || strings.Contains(line.Command, "/usr/local/cpanel/") || strings.Contains(line.Command, "/usr/local/bin/php") || strings.Contains(line.Command, "/opt/plesk/") || oldPHPPath.MatchString(line.Command) {
-			j.note("A scheduled job calls a program path of the old server (such as /usr/local/bin/php, /usr/local/php82, /opt/plesk or /opt/cpanel). It was copied as it is; change the path on the website's Cron jobs tab.")
+			j.note("A scheduled job calls a program path of the old server (such as /usr/local/bin/php, /usr/local/php82, /opt/plesk or /opt/cpanel). It was copied as it is; change the path on the website's Cron jobs page.")
 		}
 		mr.cronJobs = append(mr.cronJobs, job)
 	}
@@ -863,12 +863,11 @@ func migrationQuota(used, limit int64) int {
 }
 
 // planQuota is the moved website's disk limit: the plan's when what the
-// old website uses fits it with room to spare, below the soft limit the
-// server keeps under it; else a larger one from migrationQuota, with the
+// old website uses leaves a tenth of it free, and 256 MiB at least; else a larger one from migrationQuota, with the
 // words that say why it is not the plan's. No plan: migrationQuota.
 func planQuota(named *Plan, used, limit int64) (int, string) {
 	quota := migrationQuota(used, limit)
-	fits := func(disk int) bool { return used < int64(hostaccounts.SoftQuotaMiB(disk)) }
+	fits := func(disk int) bool { return used < int64(disk-disk/10) }
 	switch {
 	case named == nil:
 		return quota, ""
@@ -988,7 +987,7 @@ func (j *run) keepWWW(ctx context.Context) string {
 		// waiting, which moves its revision.
 		j.refreshRevision(ctx)
 		j.activity(j.actor, clip(www+" was not added to the website's Domains ("+j.technical(err)+")."))
-		j.note(www + " was not added to the website's Domains, so the certificate this server gets for the website will not name it and https://" + www + " would show a warning. Add it on the website's Domains and SSL tab before cutover.")
+		j.note(www + " was not added to the website's Domains, so the certificate this server gets for the website will not name it and https://" + www + " would show a warning. Add it on the website's Domains and SSL page before cutover.")
 		return ""
 	}
 	j.revision = res.Account.Revision

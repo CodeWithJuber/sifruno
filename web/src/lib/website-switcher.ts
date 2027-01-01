@@ -13,6 +13,7 @@ export interface SwitchWebsite {
   domain: string;
   state: string;
   aliases?: readonly { name: string }[];
+  plan?: { tools_off?: readonly string[] };
 }
 
 // One row: the domain, and its state in the Websites list's words when it
@@ -68,8 +69,9 @@ export function switchChoices(sites: readonly SwitchWebsite[], currentId: string
 // before it shows a tab (websiteSections with the current tab), so the page
 // that opens never shows "This part of the website is gone".
 // Whoever is on Terminal has that tab on every website that still runs.
-export function switchTab(tab: SiteTabId, state: string, siteActions: boolean): SiteTabId {
-  return websiteSections(state, siteActions, tab, false, tab === "terminal").some((t) => t.id === tab) ? tab : "overview";
+// toolsOff: what the chosen website's plan leaves out for this login.
+export function switchTab(tab: SiteTabId, state: string, siteActions: boolean, toolsOff: readonly string[] = []): SiteTabId {
+  return websiteSections(state, siteActions, tab, false, tab === "terminal", toolsOff).some((t) => t.id === tab) ? tab : "overview";
 }
 
 // The list read as the switcher knows it.

@@ -31,11 +31,22 @@ export interface WebsiteLimits {
   io_mib_per_second?: number;
   iops?: number;
 }
-// A customer's answer has the name alone.
 // The app of an "app" website; version is the one installed, and the app
 // updates itself since.
 export interface WebsiteApp { id: string; name: string; version: string }
-export interface WebsitePlan { id?: string; name: string; standing?: "same" | "earlier" | "own" }
+// A customer's answer has the name and what the plan leaves out. tools_off:
+// the tools the website's customers cannot use (planTools in plans-api.ts);
+// left out when they can use all.
+export interface WebsitePlan { id?: string; name: string; standing?: "same" | "earlier" | "own"; tools_off?: readonly string[] }
+// The admin's own note of a website; website-note.ts has its rules and words.
+export interface WebsiteNote {
+  text: string;
+  changed_at: string;
+  // Left out when it was written with the server's access key.
+  changed_by?: string;
+  // A change names the revision the admin saw.
+  revision: number;
+}
 export interface Website {
   account_id: string;
   username: string;
@@ -88,8 +99,13 @@ export interface Website {
   // Why and since when the website is suspended, while it is and the panel
   // kept it. Left out otherwise, and by a server from before reasons.
   suspension?: WebsiteSuspension;
+  // The admin's own note of the website (website-note.ts). Only an admin's
+  // own session gets one; a customer, and an admin viewing as one, never does.
+  note?: WebsiteNote;
+  // The server could not read its notes, and the website may have one.
+  note_unknown?: true;
   // The website's last backup as the panel recorded it, in the words its
-  // Backups tab gives. In the list only; left out when no backup of it has
+  // Backups page gives. In the list only; left out when no backup of it has
   // ended, for a partly deleted website, and by a server from before it.
   // It says nothing of the backups kept in the backup storage.
   last_backup?: WebsiteBackupResult;
@@ -236,6 +252,8 @@ export function parseWebsite(v: unknown): Website | undefined {
   if (v.always_https !== undefined && typeof v.always_https !== "boolean") return undefined;
   const suspension = v.suspension === undefined ? undefined : parseSuspension(v.suspension);
   if (v.suspension !== undefined && !suspension) return undefined;
+  // A note the panel cannot read is said to be unknown, and hides no website.
+  const note = parseNote(v.note);
   const lastBackup = v.last_backup === undefined || v.last_backup === null ? undefined : parseBackupResult(v.last_backup);
   if (v.last_backup !== undefined && v.last_backup !== null && !lastBackup) return undefined;
   if (v.waits_first_nightly !== undefined && typeof v.waits_first_nightly !== "boolean") return undefined;
@@ -257,6 +275,8 @@ export function parseWebsite(v: unknown): Website | undefined {
     ...(atLimit ? { at_limit: { cpu: atLimit.cpu as boolean, memory: atLimit.memory as boolean, server_memory: atLimit.server_memory as boolean } } : {}),
     aliases, redirect_count: redirectCount as number,
     ...(suspension ? { suspension } : {}),
+    ...(note ? { note } : {}),
+    ...(v.note_unknown === true || (v.note !== undefined && !note) ? { note_unknown: true as const } : {}),
     ...(lastBackup ? { last_backup: lastBackup } : {}),
     ...(typeof v.waits_first_nightly === "boolean" ? { waits_first_nightly: v.waits_first_nightly } : {}),
     ...(move ? { move } : {}),
@@ -298,6 +318,14 @@ function parseSuspension(v: unknown): WebsiteSuspension | undefined {
   return { reason: v.reason, suspended_at: v.suspended_at, ...(text(v.suspended_by) && v.suspended_by ? { suspended_by: v.suspended_by } : {}) };
 }
 
+// The note's lines and tabs stay; no other control character is in one. At
+// most 1000 letters, each of at most two units.
+function parseNote(v: unknown): WebsiteNote | undefined {
+  if (!object(v) || !text(v.text) || !v.text || v.text.length > 2000 || /\p{Cc}/u.test(v.text.replace(/[\n\t]/g, " ")) || !date(v.changed_at)) return undefined;
+  if (!Number.isSafeInteger(v.revision) || (v.revision as number) < 1 || (v.changed_by !== undefined && !shortText(v.changed_by, 200))) return undefined;
+  return { text: v.text, changed_at: v.changed_at, ...(v.changed_by ? { changed_by: v.changed_by as string } : {}), revision: v.revision as number };
+}
+
 // The site's other domains as the list shows them. A server before domains
 // sends neither key.
 function parseAliasSummaries(v: unknown): WebsiteAliasSummary[] | undefined {
@@ -315,7 +343,8 @@ function parseAliasSummaries(v: unknown): WebsiteAliasSummary[] | undefined {
 function parseWebsitePlan(v: unknown): WebsitePlan | undefined {
   if (!object(v) || !shortText(v.name, 64) || !v.name) return undefined;
   const standing = v.standing === "same" || v.standing === "earlier" || v.standing === "own" ? v.standing : undefined;
-  return { ...(text(v.id) && /^[0-9a-f]{32}$/.test(v.id) ? { id: v.id } : {}), name: v.name, ...(standing ? { standing } : {}) };
+  const off = Array.isArray(v.tools_off) ? v.tools_off.filter((tool): tool is string => shortText(tool, 32) && tool !== "") : [];
+  return { ...(text(v.id) && /^[0-9a-f]{32}$/.test(v.id) ? { id: v.id } : {}), name: v.name, ...(standing ? { standing } : {}), ...(off.length ? { tools_off: off } : {}) };
 }
 
 const positive = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
@@ -488,8 +517,8 @@ export function deletedSummary(done: WebsiteDeleted): string {
 
 // ---- Errors -----------------------------------------------------------------
 
-type Operation = "list" | "read" | "disk" | "php" | "install" | "suspend" | "resuspend" | "reason" | "resume" | "folder" | "delete";
-const changes: readonly Operation[] = ["disk", "php", "install", "suspend", "resuspend", "reason", "resume", "folder", "delete"];
+type Operation = "list" | "read" | "disk" | "php" | "install" | "suspend" | "resuspend" | "reason" | "resume" | "folder" | "delete" | "note";
+const changes: readonly Operation[] = ["disk", "php", "install", "suspend", "resuspend", "reason", "resume", "folder", "delete", "note"];
 const isChange = (operation: Operation) => changes.includes(operation);
 
 const whatFailed: Record<Operation, string> = {
@@ -504,9 +533,14 @@ const whatFailed: Record<Operation, string> = {
   resume: "The website was not resumed.",
   folder: "The current public_html was not used.",
   delete: "The website was not deleted.",
+  note: "The note was not saved.",
 };
 const notConfirmed = "The panel could not confirm the change.";
 const seeItNow = "Reload the page to see the website as it is now before you try again.";
+// A reload would throw away a note's words, and a second save is safe: it
+// names the note the admin saw, so it changes nothing twice.
+const saveAgain = "Save again here: if the first save went through, nothing changes twice. What you wrote stays here until you close it.";
+const afterUnknown = (operation: Operation): string => operation === "note" ? saveAgain : seeItNow;
 
 // message is what happened; why and next are shown under it; technical goes
 // under "Technical details".
@@ -536,6 +570,7 @@ const rejectedNext: Partial<Record<Operation, string>> = {
   reason: "Put right what the message says, then save the reason again.",
   resume: "Try again after the web server has been checked.",
   delete: "Type the website's domain exactly as it is shown, then try again.",
+  note: "Put right what the message says, then save the note again.",
 };
 
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; internal?: string } {
@@ -548,18 +583,20 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 404: return operation === "list"
       ? { why: detail || "The server does not know this request.", next: versions }
       : { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
-    case 409: return { why: detail || "The website changed or was busy.", next: seeItNow };
+    case 409: return { why: detail || "The website changed or was busy.", next: afterUnknown(operation) };
     case 422: return { why: detail || "The server did not accept the request.", next: rejectedNext[operation] ?? versions };
     case 429: return { why: detail || "Too many requests in a short time.", next: "Wait a minute, then try again." };
-    case 503: return { why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service or the website setup service is not running" }), next: change ? `${seeItNow} If it keeps failing, check the Sifruno services on this server.` : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
-    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? seeItNow : "Try again. If it keeps failing, check the Sifruno service log." };
+    // The server's sentence says what to put right; the dialog keeps the words.
+    case 503: if (operation === "note" && detail) return { why: detail, next: "When that is put right, save the note again. What you wrote stays here until you close it." };
+      return { why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service or the website setup service is not running" }), next: change ? `${seeItNow} If it keeps failing, check the Sifruno services on this server.` : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: change ? afterUnknown(operation) : "Try again. If it keeps failing, check the Sifruno service log." };
   }
 }
 
 // After a change was sent, an answer the panel cannot read does not mean
 // nothing happened.
 const unexpected = (operation: Operation, where: string) => isChange(operation)
-  ? new WebsitesApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", seeItNow, `${where}: response did not match the websites contract`)
+  ? new WebsitesApiError(0, notConfirmed, "The server's answer was not in the form the panel expects, so the panel cannot tell whether the change was made.", afterUnknown(operation), `${where}: response did not match the websites contract`)
   : new WebsitesApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the websites contract`);
 
 // ---- Requests ---------------------------------------------------------------
@@ -596,10 +633,10 @@ async function request(operation: Operation, url: string, options: RequestOption
       });
     } catch {
       const what = sent ? notConfirmed : whatFailed[operation];
-      if (timedOut) throw new WebsitesApiError(0, what, `The server did not answer within ${waited(options.timeoutMs)}.`, sent ? seeItNow : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${Math.round(options.timeoutMs / 1000)} s${note}`);
+      if (timedOut) throw new WebsitesApiError(0, what, `The server did not answer within ${waited(options.timeoutMs)}.`, sent ? afterUnknown(operation) : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${Math.round(options.timeoutMs / 1000)} s${note}`);
       const cancelled = Boolean(options.signal?.aborted);
       const why = cancelled ? "The request was cancelled." : sent ? "The panel lost its connection to the server before it answered. The change may still finish." : "The panel could not reach its server.";
-      throw new WebsitesApiError(0, what, why, sent ? seeItNow : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}${note}`);
+      throw new WebsitesApiError(0, what, why, sent ? afterUnknown(operation) : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}${note}`);
     }
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
@@ -742,4 +779,19 @@ export async function deleteWebsite(site: Website, confirmDomain: string, option
   const done = parseWebsiteDeleted(await change("delete", site, "delete", { confirm_domain: confirmDomain }, options.signal));
   if (!done || done.domain !== site.domain) throw unexpected("delete", `POST /api/v1/websites/sites/${site.account_id}/delete`);
   return done;
+}
+
+// Writes the admin's note of a website, or removes it with an empty text,
+// from the note the admin saw. words are what website-note.ts has cleaned
+// and found no problem with. The answer is the note the website has now,
+// undefined when it has none.
+export async function setWebsiteNote(site: Pick<Website, "account_id" | "note">, words: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteNote | undefined> {
+  if (!validAccountId(site.account_id)) throw new WebsitesApiError(404, whatFailed.note, "This page does not point to a website.", "Go back to Websites and choose the website there.", "account id is not 32 lowercase hex characters; nothing was sent");
+  const seen = site.note?.revision ?? 0;
+  const csrf = await csrfToken("note", options.signal);
+  const url = `/api/v1/websites/sites/${site.account_id}/note`;
+  const value = await request("note", url, { method: "POST", body: { note: words, expected_note_revision: seen }, csrf, timeoutMs: readTimeoutMs, signal: options.signal, note: `expected note revision ${seen}` });
+  const note = object(value) && value.note !== undefined ? parseNote(value.note) : undefined;
+  if (!object(value) || value.account_id !== site.account_id || (value.note !== undefined && !note)) throw unexpected("note", `POST ${url}`);
+  return note;
 }

@@ -19,6 +19,7 @@ import { AIHelpSettings } from "@/shell/AIHelp";
 import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
+import { CustomerNoticeSettings } from "@/shell/CustomerNotice";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
 import { SecondNameServer, useSecondNameServer } from "@/shell/SecondNameServer";
@@ -36,6 +37,8 @@ const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.S
 const NetworkResources = lazy(() => import("@/HostResources").then((m) => ({ default: m.NetworkResources })));
 const TerminalsSwitch = lazy(() => import("@/shell/Terminals").then((m) => ({ default: m.TerminalsSwitch })));
 const Servers = lazy(() => import("@/Servers").then((m) => ({ default: m.Servers })));
+const DnsZonesPage = lazy(() => import("@/DnsZones").then((m) => ({ default: m.DnsZonesPage })));
+const CertificatesPage = lazy(() => import("@/Certificates").then((m) => ({ default: m.CertificatesPage })));
 const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
 const NewWebsite = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.NewWebsite })));
 const WebsiteJob = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.WebsiteJob })));
@@ -194,6 +197,7 @@ export function SettingsView() {
     <SettingsNav sections={sections} current={current} />
     <div className="flex w-full max-w-3xl min-w-0 flex-col gap-8">
       <YourBusiness />
+      <CustomerNoticeSettings />
       <AlertsSettings />
       <AIHelpSettings />
       <CustomersPhp />
@@ -247,8 +251,8 @@ export function PlansView() {
 
 // Email: a customer's view or an admin's, by who is signed in.
 export function EmailView() {
-  const [site, setSite] = useSearchParam("site");
-  return <Email site={site} onSite={setSite} />;
+  const [site] = useSearchParam("site");
+  return <Email site={site} />;
 }
 
 export function AccountView() {
@@ -267,6 +271,14 @@ export function CustomerSignInView() {
 
 export function AdminsView() {
   return <Admins />;
+}
+
+export function DnsView() {
+  return <DnsZonesPage />;
+}
+
+export function CertificatesView() {
+  return <CertificatesPage />;
 }
 
 export function ServersView() {
@@ -299,10 +311,12 @@ export function WebsitesView() {
   return <WebsitesList />;
 }
 
-// One website's page with its tabs. Keyed by the id, so moving from one
-// website to another starts fresh.
+// One website's panel. Keyed by the website and by who looks at it, so
+// another website, and the same one viewed as its customer, start fresh:
+// what the admin had read is not shown in the customer's view.
 export function WebsiteView({ accountId }: { accountId: string }) {
-  return <WebsiteLayout key={accountId} accountId={accountId} />;
+  const { viewer } = useShell();
+  return <WebsiteLayout key={`${accountId} ${viewer.session?.view_as ?? ""}`} accountId={accountId} />;
 }
 
 // Websites → Files: choose a website, then its Files page opens.

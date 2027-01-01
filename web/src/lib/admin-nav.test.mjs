@@ -52,8 +52,8 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   // server again (ux-batch-q renamed it from "Server").
   assert.deepEqual(shape(adminMenu("")), [
     ["", [["Home"]]],
-    ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Files"], ["Customers", "› Plans"]]],
-    ["Server", [["Backups"], ["Health"]]],
+    ["Websites and customers", [["Websites", "› New website", "› Move a website here"], ["Customers", "› Plans"]]],
+    ["Server", [["Backups"], ["DNS"], ["Certificates"], ["Health"]]],
     ["This panel", [["Security", "› Admins", "› API tokens"], ["Settings"], ["Updates"], ["Activity"]]],
   ]);
   // Admins and API tokens are reached from Security in the menu, light
@@ -64,15 +64,16 @@ test("the admin's sidebar: Home, then three headings, New website and Move a web
   assert.deepEqual(shape(adminMenu("token")), [["This panel", [["Security", "› API tokens"]]]]);
   assert.deepEqual(shape(adminMenu("api")), [["This panel", [["Security", "› API tokens"]]]]);
   // "server" still finds the server's own page in the menu, Health, after
-  // moving a website here from another server.
-  assert.deepEqual(shape(adminMenu("server")), [["Websites and customers", [["Websites", "› Move a website here"]]], ["Server", [["Health"]]]]);
+  // moving a website here from another server and DNS, where the name
+  // servers are.
+  assert.deepEqual(shape(adminMenu("server")), [["Websites and customers", [["Websites", "› Move a website here"]]], ["Server", [["DNS"], ["Health"]]]]);
   // No label in the admin's menu repeats the heading it sits under.
   for (const section of adminMenu("").sections) for (const entry of section.entries) assert.notEqual(entry.page.label, section.label, entry.page.id);
   // A customer's menu has neither job.
   assert.deepEqual(pages.sidebarActions(pages.pageById("security"), "customer"), []);
   assert.deepEqual(adminMenu("").more.map((p) => p.label), ["Hosting accounts", "Static sites (old)", "Static site backups (old)"]);
   // A customer's menu stays short, with no heading and no jobs under Websites.
-  assert.deepEqual(shape(customerMenu("")), [["", [["Home"], ["Websites"], ["Files"], ["Email"]]]]);
+  assert.deepEqual(shape(customerMenu("")), [["", [["Home"], ["Websites"]]]]);
 });
 
 test("typing in the sidebar's field leaves only what matches, under its heading", () => {
@@ -119,7 +120,8 @@ test("a customer with one website: each tool opens its place for it", () => {
   const commands = palette.toolCommands([bakery], customerAccess);
   // A customer's login may open every tool the panel has (customer-routes.json),
   // and search also finds its website's PHP settings (ux-batch-q).
-  assert.deepEqual(commands.map((c) => c.label), [...tools.customerTools.map((t) => t.label), "Deploy from Git", "PHP settings"]);
+  assert.deepEqual(commands.map((c) => c.label), tools.customerSearchTools.map((t) => t.label));
+  assert.ok(!commands.some((c) => ["PHP version", "Limits", "Terminal", "Suspend or delete"].includes(c.label)), "an admin's own tools are not offered");
   assert.deepEqual([byIdOf(commands)["php-settings"].to, byIdOf(commands)["php-settings"].toHash], [`/websites/sites/${id("a")}/settings`, "php-settings"]);
   const byId = byIdOf(commands);
   assert.equal(byId.files.to, `/websites/sites/${id("a")}/files`);
@@ -138,8 +140,8 @@ test("a customer with one website: each tool opens its place for it", () => {
   assert.deepEqual(groups.map((g) => g.value), ["Tools", "Actions", "Pages"]);
   const first = (query) => groups.flatMap((g) => g.items).find((c) => palette.paletteMatch(c.search, query));
   assert.equal(first("ftp")?.label, "File manager");
-  assert.equal(first("ssl")?.label, "Domains and SSL");
-  assert.equal(first("phpmyadmin")?.label, "Databases");
+  assert.equal(first("ssl")?.label, "HTTPS certificate");
+  assert.equal(first("phpmyadmin")?.label, "phpMyAdmin");
   assert.equal(first("wp admin")?.label, "WordPress admin");
   // An admin's search has no Tools group until something is typed (its
   // websites' tools are palette.test.mjs).

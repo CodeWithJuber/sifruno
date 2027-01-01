@@ -38,7 +38,9 @@ import (
 // One exception: a reseller an admin lets make websites runs the wizard, on
 // its own plans and up to its number, and reads its own jobs
 // (reseller_websites.go); the routes for that are resellerMakes.
-// It changes PHP settings only as far as the admin allows on Settings.
+// It changes PHP settings only as far as the admin allows on Settings, and
+// uses a website's tools only as far as the website's plan has them
+// (plan_tools.go).
 // (PHP version and the folder repair stay admin-only: Jev, 0.82.)
 
 type customerAccess int
@@ -175,6 +177,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/php":             adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/disk":            adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/plan":            adminOnly,
+	"GET /api/v1/websites/dns-zones":                           adminOnly,     // every website's
 	"GET /api/v1/websites/plans":                               resellerMakes, // its own plans
 	"POST /api/v1/websites/plans":                              adminOnly,
 	"POST /api/v1/websites/plans/{id}":                         adminOnly,
@@ -186,6 +189,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/state":                           adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/folder":                          adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/delete":                          adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/note":                            adminOnly, // and never in a customer's answer
 	"POST /api/v1/websites/sites/{account_id}/sign-in-link":                    adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/customer-login":                  adminOnly,
 	"GET /api/v1/websites/sites/{account_id}/wordpress-updates":                adminOnly,
@@ -264,6 +268,7 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/sites/{account_id}/logs/{kind}":       ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/usage":             ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/resource-use":      ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/usage-history":     ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/backups":           ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/backups":          adminOnly,
 	// A customer's restore backs the website up as it is first, and waits
@@ -322,6 +327,12 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/host-contact":  customerOpen,
 	"POST /api/v1/host-contact": adminOnly,
 
+	// The admin's notice to every customer (customer_notice.go): it is
+	// written for them, and says nothing about one of them. The route gives a
+	// customer only a notice that is shown now. Only an admin writes it.
+	"GET /api/v1/customer-notice":  customerOpen,
+	"POST /api/v1/customer-notice": adminOnly,
+
 	// Alerts (alerts.go): what needs attention names every website on the
 	// server, and the settings hold the webhook address, a secret. Admin
 	// only, reading included.
@@ -347,6 +358,10 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/ai-help/websites/{account_id}/automatic": adminOnly,
 	"GET /api/v1/alerts/email":                             adminOnly,
 	"POST /api/v1/alerts/email":                            adminOnly,
+	// Emails to customers about disk space (space_mail.go): the answer names
+	// customers' addresses.
+	"GET /api/v1/alerts/customers":  adminOnly,
+	"POST /api/v1/alerts/customers": adminOnly,
 
 	// The record of changes (activity.go): it names every customer and
 	// website on the server. Admin only.
@@ -529,11 +544,11 @@ func patternValue(pattern, urlPath, name string) (string, bool) {
 // restricted session is held to the table even on routes loopback serves
 // without a session. Authorize checks the table again (admit), because an
 // admin's session can start or stop viewing as a customer between the two.
-func customerScope(w http.ResponseWriter, r *http.Request, mux *routeMux, op *operator.Manager) bool {
-	if op == nil {
+func customerScope(w http.ResponseWriter, r *http.Request, mux *routeMux, o Options) bool {
+	if o.Operator == nil {
 		return true
 	}
-	p, restricted, ok := op.Scope(r)
+	p, restricted, ok := o.Operator.Scope(r)
 	switch {
 	case !restricted:
 		return true
@@ -543,5 +558,5 @@ func customerScope(w http.ResponseWriter, r *http.Request, mux *routeMux, op *op
 	}
 	// A change this table refuses is still recorded, by this principal.
 	noteActivity(r, p)
-	return customerAdmitted(w, r, mux, p)
+	return customerAdmitted(w, r, mux, p) && planAdmits(w, r, mux, o)
 }

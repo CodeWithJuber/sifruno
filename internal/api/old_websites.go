@@ -105,7 +105,7 @@ func missingDatabases(domain string, names []string) string {
 	if len(names) > 1 {
 		what, it = "databases", "them"
 	}
-	return "The backup holds " + what + " that " + domain + " does not have yet, so nothing was restored. Make " + it + " on that website's Databases tab, with a database user that has every right on " + it + ", then restore again: " + strings.Join(names, ", ") + "."
+	return "The backup holds " + what + " that " + domain + " does not have yet, so nothing was restored. Make " + it + " on that website's Databases page, with a database user that has every right on " + it + ", then restore again: " + strings.Join(names, ", ") + "."
 }
 
 // oldWebsiteTargets are the websites here an old backup can go into, by

@@ -13,7 +13,8 @@ export interface PlanLimits { disk_mib: number; processes: number; memory_mib: n
 // the plan was before. own: a limit was changed on the website itself.
 export type Standing = "same" | "earlier" | "own";
 export interface PlanWebsite { account_id: string; domain: string; state: string; revision: number; standing: Standing; limits: PlanLimits }
-export interface Plan { id: string; name: string; limits: PlanLimits; websites: PlanWebsite[]; other_accounts: string[] }
+// tools_off: what the customers of its websites cannot use, by planTools' ids.
+export interface Plan { id: string; name: string; limits: PlanLimits; tools_off: string[]; websites: PlanWebsite[]; other_accounts: string[] }
 export interface PlanList { revision: number; plans: Plan[]; websites_known: boolean }
 
 export const plansURL = "/api/v1/websites/plans";
@@ -42,6 +43,33 @@ export const standingWords: Record<Standing, string> = {
   own: "Limits changed on the website itself",
 };
 
+// What a plan can leave out for the customers of its websites, in the order
+// the form lists them (Tools in internal/plans). What is set up already keeps
+// working: a tool taken off closes its page, for a customer and a reseller.
+export const planTools: readonly { id: string; label: string; detail?: string }[] = [
+  { id: "files", label: "Files and SFTP", detail: "The file manager and the SFTP keys." },
+  { id: "git", label: "Deploy from Git" },
+  { id: "backups", label: "Backups", detail: "Restoring and downloading them. Backups are made either way." },
+  { id: "domains", label: "More domains and redirects", detail: "Adding and removing them." },
+  { id: "dns", label: "DNS records" },
+  { id: "email", label: "Email" },
+  { id: "databases", label: "Databases", detail: "An open phpMyAdmin stays open for up to an hour." },
+  { id: "cron", label: "Cron jobs" },
+  { id: "logs", label: "Logs" },
+];
+
+// "Not included: Deploy from Git, Cron jobs." and "" when nothing is left
+// out. A tool this panel does not know keeps the server's word for it. lead:
+// where the reader, an admin, has the tools all the same.
+export function leftOutSentence(toolsOff: readonly string[] | undefined, lead = "Not included"): string {
+  if (!toolsOff?.length) return "";
+  const known = planTools.filter((tool) => toolsOff.includes(tool.id)).map((tool) => tool.label);
+  return `${lead}: ${[...known, ...toolsOff.filter((id) => !planTools.some((tool) => tool.id === id))].join(", ")}.`;
+}
+
+// A plan where it is chosen: its limits, then what it leaves out.
+export const planWords = (plan: Pick<Plan, "limits" | "tools_off">): string => [planSummary(plan.limits), leftOutSentence(plan.tools_off)].filter(Boolean).join(" ");
+
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const websitesCount = (n: number) => count(n, "website");
 
@@ -67,24 +95,56 @@ export function keptPlan(value: string, plans: readonly Plan[] | undefined, fail
   return (plans ? plans.some((p) => p.id === value) : !failed) ? value : "";
 }
 
+// What a failed request says about the websites after it. unsure: nobody
+// knows whether this website was changed, since the answer was lost or the
+// server could not tell. halt: why the rest would meet the same wall, or "".
+// Every 503 that does not say that nothing changed is unsure: looking again
+// is harmless, a wrong "was not changed" is not.
+const beforeChange = /nothing changed|cannot show the websites|refuses to list the websites|are not set up on this server/i;
+export function planFailure(error: unknown): { unsure: boolean; halt: string } {
+  const e = error instanceof PlanError ? error : undefined;
+  if (!e) return { unsure: false, halt: "" };
+  if (e.status === 401) return { unsure: false, halt: "your sign-in ended" };
+  if ((e.status === 0 && e.message === notKnown.put) || e.status === 502 || e.status === 504 || (e.status === 503 && !beforeChange.test(e.why))) return { unsure: true, halt: "the panel could not tell whether the change before it was made" };
+  return { unsure: false, halt: e.status === 503 ? "the server cannot change websites right now" : "" };
+}
+
 // Puts the websites on a plan one after another; closed in the middle, each
 // is either changed or not. stopped is asked before each: from then on none
-// is sent. It resolves to how many were changed.
+// is sent. A failure the next website would meet too ends the run as well.
+// It resolves to how many were changed, how many nobody knows about, how
+// many were not tried, and why, when it was not the person who stopped it.
 export type Applied = { state: "working" | "done" | "skipped" } | { state: "failed"; error: unknown };
-export async function applyPlan(websites: readonly PlanWebsite[], put: (website: PlanWebsite) => Promise<unknown>, stopped: () => boolean, set: (accountId: string, outcome: Applied) => void): Promise<number> {
-  let done = 0;
+export interface PlanRun { done: number; unsure: number; untried: number; halted: string }
+export async function applyPlan<T extends { account_id: string }>(websites: readonly T[], put: (website: T) => Promise<unknown>, stopped: () => boolean, set: (accountId: string, outcome: Applied) => void, failureOf = planFailure): Promise<PlanRun> {
+  const run: PlanRun = { done: 0, unsure: 0, untried: 0, halted: "" };
   for (const website of websites) {
-    if (stopped()) { set(website.account_id, { state: "skipped" }); continue; }
+    if (run.halted || stopped()) {
+      run.untried += 1;
+      set(website.account_id, { state: "skipped" });
+      continue;
+    }
     set(website.account_id, { state: "working" });
     try {
       await put(website);
-      done += 1;
+      run.done += 1;
       set(website.account_id, { state: "done" });
     } catch (error) {
+      const { unsure, halt } = failureOf(error);
+      if (unsure) run.unsure += 1;
+      run.halted = halt;
       set(website.account_id, { state: "failed", error });
     }
   }
-  return done;
+  return run;
+}
+
+// What a run leaves open, after the sentence that says how many changed.
+export function planRunRest(run: PlanRun): string {
+  return [
+    run.unsure ? `It is not known whether ${run.unsure === 1 ? "1 was" : `${run.unsure} were`} changed.` : "",
+    run.untried ? `${run.untried === 1 ? "1 was" : `${run.untried} were`} not tried because ${run.halted || "you stopped"}.` : "",
+  ].filter(Boolean).join(" ");
 }
 
 // ---- The form ---------------------------------------------------------------
@@ -97,8 +157,8 @@ export const planDraft = (name: string, limits: PlanLimits): PlanDraft => ({ nam
 // What a plan's form starts from, read once when it opens. The revision goes
 // with the values: sent together, a save made from an older list is refused
 // instead of undoing another admin's change.
-export interface PlanFormStart { name: string; limits: PlanLimits; revision: number }
-export const planFormStart = (list: PlanList, plan?: Plan): PlanFormStart => ({ name: plan?.name ?? "", limits: plan?.limits ?? newPlanLimits, revision: list.revision });
+export interface PlanFormStart { name: string; limits: PlanLimits; toolsOff: readonly string[]; revision: number }
+export const planFormStart = (list: PlanList, plan?: Plan): PlanFormStart => ({ name: plan?.name ?? "", limits: plan?.limits ?? newPlanLimits, toolsOff: plan?.tools_off ?? [], revision: list.revision });
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
@@ -156,10 +216,11 @@ export function parsePlanList(v: unknown): PlanList | undefined {
   const plans: Plan[] = [];
   for (const p of v.plans) {
     if (!object(p) || !text(p.id) || !/^[0-9a-f]{32}$/.test(p.id) || !text(p.name) || !p.name || !Array.isArray(p.websites) || !Array.isArray(p.other_accounts) || !p.other_accounts.every(text)) return undefined;
+    if (!Array.isArray(p.tools_off) || !p.tools_off.every(text)) return undefined;
     const limits = parseLimits(p.limits);
     const websites = p.websites.map(parsePlanWebsite);
     if (!limits || websites.some((w) => !w)) return undefined;
-    plans.push({ id: p.id, name: p.name, limits, websites: websites as PlanWebsite[], other_accounts: p.other_accounts as string[] });
+    plans.push({ id: p.id, name: p.name, limits, tools_off: p.tools_off, websites: websites as PlanWebsite[], other_accounts: p.other_accounts as string[] });
   }
   return { revision: v.revision, plans, websites_known: v.websites_known };
 }
@@ -263,9 +324,9 @@ function needCSRF(operation: PlanOperation, csrf: string) {
 export const getPlans = (options: { signal?: AbortSignal } = {}) => list("read", plansURL, options);
 
 // Creates a plan, or with an id changes it. revision is the list's.
-export async function savePlan(id: string | undefined, name: string, limits: PlanLimits, revision: number, csrf: string): Promise<PlanList> {
+export async function savePlan(id: string | undefined, name: string, limits: PlanLimits, toolsOff: readonly string[], revision: number, csrf: string): Promise<PlanList> {
   needCSRF("save", csrf);
-  return list("save", id ? `${plansURL}/${id}` : plansURL, { body: { name, ...limits, expected_revision: revision }, csrf });
+  return list("save", id ? `${plansURL}/${id}` : plansURL, { body: { name, ...limits, tools_off: toolsOff, expected_revision: revision }, csrf });
 }
 
 export async function deletePlan(id: string, revision: number, csrf: string): Promise<PlanList> {

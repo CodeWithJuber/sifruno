@@ -297,7 +297,7 @@ function ProfileFields({ id, mine, profile, errors, onChange, onErrors, nameRef,
     </Field>
     <Field data-invalid={errors.email ? true : undefined}>
       <FieldLabel htmlFor={`${id}-email`}>Contact email (optional)</FieldLabel>
-      <FieldDescription id={`${id}-email-hint`} className="text-start">{mine ? "For your records. Your host can see it; your customer cannot." : "For your records. The panel writes to it only when you email a setup link."}</FieldDescription>
+      <FieldDescription id={`${id}-email-hint`} className="text-start">{mine ? "For your records. Your host can see it; your customer cannot." : "For your records. The panel writes to it when you email a setup link, and about disk space if you turn that on in Settings, Alerts."}</FieldDescription>
       {/* type="text": an email field would change an address with a non-Latin domain before it is saved. */}
       <Input id={`${id}-email`} name="email" type="text" inputMode="email" ref={emailRef} value={profile.email} autoComplete="off" autoCapitalize="none" spellCheck={false} translate="no"
         aria-invalid={errors.email ? true : undefined} aria-describedby={errors.email ? `${id}-email-hint ${id}-email-error` : `${id}-email-hint`}
@@ -579,7 +579,7 @@ const inlineLink = "wrap-anywhere text-primary underline underline-offset-4 hove
 
 // What turning sign-in off, or removing the login, does not do: it does not
 // suspend or delete a website. The websites are named with their state, each
-// a link to its Settings tab, where Suspend website is.
+// a link to its Settings page, where Suspend website is.
 function WebsitesStay({ kind, info, read, unowned }: { kind: "off" | "remove"; info: LoginWebsites; read: boolean; unowned: readonly string[] }) {
   // Not read: every website the login was given counts as missing.
   const mine = useMine();
@@ -600,7 +600,7 @@ function WebsitesStay({ kind, info, read, unowned }: { kind: "off" | "remove"; i
       </ul>}
       {!read && <div className="text-muted-foreground">{websitesCount(count)}; {many ? "their names" : "its name"} could not be read.</div>}
       {kind === "off"
-        ? <div className="text-muted-foreground">{mine ? "To take a website offline, ask your host." : read ? "To take a website offline, open it above and use Suspend website." : "To take a website offline, open it from Websites and use Suspend website on its Settings tab."}</div>
+        ? <div className="text-muted-foreground">{mine ? "To take a website offline, ask your host." : read ? "To take a website offline, open it above and use Suspend website." : "To take a website offline, open it from Websites and use Suspend website on its Settings page."}</div>
         : !mine && read && info.sites.length > 0 && <div className="text-foreground" data-testid="remove-unowned">{unownedWords(unowned.length, info.sites.length)}</div>}
     </>}
   </div>;
@@ -895,7 +895,7 @@ export function Customers({ mine }: { mine: boolean }) {
   const openClose = (login: CustomerLogin) => { if (underOf(login).length > 0) { open({ view: "reseller-stays", login }); return; } setCloseNotice(undefined); setJobOutcome(undefined); setClosing(login); setCloseOpen(true); };
   const closeButton = useCallback(() => closing ? document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(closing.username)}"] [data-testid="login-actions"]`) ?? listHeading.current : null, [closing]);
   // Focus goes back to the row's menu button the job was opened from.
-  const rowButton = () => websitesJob ? document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(websitesJob.login.username)}"] [data-testid="login-actions"]`) : null;
+  const rowButton = () => websitesJob?.login ? document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(websitesJob.login.username)}"] [data-testid="login-actions"]`) : null;
   const navigate = useNavigate();
   // /customers?new=1&website=<id>&username=<name> opens the job, from New
   // website or its ready page. The values leave the address once the job is

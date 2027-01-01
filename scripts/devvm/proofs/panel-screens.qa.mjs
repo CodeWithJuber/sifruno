@@ -2,12 +2,13 @@
 // against a real panel, broker, MariaDB, OpenLiteSpeed, PowerDNS and SFTP
 // storage in the dev VM: a website's limits, a folder of it packed, unpacked
 // and copied on its Files page, its DNS zone, its email when
-// proof.sh email has set the mail server up, its customers, the
-// backup storage, the copy of the server's settings, and a deleted website
-// brought back from its backup. It takes screenshots at 1440 and 390 px and
-// checks that no page scrolls sideways. The admin's password, authenticator
-// key and the backup password exist only in this process, and so does the
-// mailbox's, which the VM reads from stdin.
+// proof.sh email has set the mail server up, its customers, the admin's own
+// note of it, which no customer is sent, the backup storage, the copy of the
+// server's settings, and a deleted website brought back from its backup. It
+// takes screenshots at 1440 and 390 px and checks that no page scrolls
+// sideways. The admin's password, authenticator key and the backup password
+// exist only in this process, and so does the mailbox's, which the VM reads
+// from stdin.
 //   node panel-screens.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 // guest-command runs panel-screens.guest.sh in the VM with the words after it.
 import { execFileSync } from "node:child_process";
@@ -131,7 +132,7 @@ try {
   const wrote = await saveHome(id, `<h1>${words}</h1>\n`);
   check("it holds a page of its own", wrote.status === 200, `HTTP ${wrote.status} ${wrote.text.slice(0, 200)}`);
 
-  console.log("## Limits on its Settings tab");
+  console.log("## Limits on its Settings page");
   await open(`/websites/sites/${id}/settings`, "change-limits");
   await by("change-limits").click();
   await by("limits-processes").waitFor();
@@ -140,6 +141,15 @@ try {
   await by("limits-operations").fill("500");
   await by("limits-note").fill("Proof of the limits form");
   await shoot("limits-form");
+  // The form reads the website's plan before it can save; on a busy server
+  // that read can fail, and the form then offers "Try again".
+  for (let tries = 0; tries < 5 && await by("save-limits").isDisabled(); tries++) {
+    await by("limits-plan-problem").waitFor({ timeout: 12_000 }).catch(() => {});
+    if (!await by("limits-plan-problem").isVisible()) continue;
+    console.log("  The website's plan could not be read in time. Pressing Try again.");
+    await by("limits-plan-problem").getByRole("button", { name: "Try again", exact: true }).click();
+    await by("limits-plan-problem").waitFor({ state: "hidden", timeout: 12_000 }).catch(() => {});
+  }
   await by("save-limits").click();
   await by("site-limits-outcome").waitFor();
   const limits = (await siteOf(id)).limits;
@@ -230,6 +240,39 @@ try {
   await shoot("dns-zone");
 
   const other = await make(`other-${domain}`);
+  console.log("## The server's DNS page: every website's zone in one list");
+  const dnsRow = (name) => page.locator(`[data-testid="dns-page-row"][data-domain="${name}"]`);
+  await open("/server/dns", "dns-page-table");
+  const sets = (await call("GET", `/api/v1/websites/sites/${id}/dns`)).json.record_sets.length;
+  check("the website's zone is listed as hosted here", (await dnsRow(domain).getAttribute("data-state")) === "hosted");
+  check("with as many records as its own page has", (await dnsRow(domain).getByTestId("dns-page-records").innerText()).trim() === String(sets), `${await dnsRow(domain).getByTestId("dns-page-records").innerText()} against ${sets}`);
+  check("nothing in it needs a look", (await dnsRow(domain).getAttribute("data-needs")) === null);
+  check("the website without a zone is listed as not hosted here", (await dnsRow(`other-${domain}`).getAttribute("data-state")) === "none");
+  const named = await by("dns-page-nameserver").allInnerTexts(), served = guest("dig", domain, "NS").split(/\s+/).map((name) => name.replace(/\.$/, ""));
+  check("the page names the two name servers that dig reads from the zone", named.length === 2 && [...named].sort().join() === [...served].sort().join(), `${named.join()} against ${served.join()}`);
+  await shoot("dns-page");
+  await by("dns-page-show").selectOption("none");
+  await dnsRow(domain).waitFor({ state: "detached" });
+  check("the filter leaves the websites whose DNS is elsewhere, and the address keeps it", await dnsRow(`other-${domain}`).isVisible() && page.url().endsWith("/server/dns?show=none"), page.url());
+  await by("dns-page-show").selectOption("all");
+  await by("dns-page-search").fill(domain);
+  await dnsRow(domain).getByTestId("dns-page-open").click();
+  await by("dns-hosted").waitFor();
+  check("its button opens the DNS records on the website's own page", new URL(page.url()).pathname === `/websites/sites/${id}/domains` && page.url().endsWith("#dns"), page.url());
+
+  console.log("## The server's Certificates page: every website with its certificate");
+  const certificateRow = (name) => page.locator(`[data-testid="certificate-row"][data-domain="${name}"]`);
+  await open("/server/certificates", "certificates-table");
+  const sites = (await call("GET", "/api/v1/websites/sites")).json.sites.filter((site) => site.state !== "partly_deleted");
+  const certified = await by("certificate-row").evaluateAll((rows) => rows.map((row) => `${row.dataset.domain} ${row.dataset.state === "none" ? "none" : "has one"}`).sort().join());
+  check("every website is listed, with a certificate where the server has one", certified === sites.map((site) => `${site.domain} ${site.https.on ? "has one" : "none"}`).sort().join(), certified);
+  const setUp = sites.every((site) => site.certificates_set_up !== false);
+  check("it says once whether the server gets certificates at all", (await by("certificates-off").count()) === (setUp ? 0 : 1), `${await by("certificates-off").count()} with set up ${setUp}`);
+  await shoot("certificates-page");
+  await by("certificates-search").fill(domain);
+  await certificateRow(domain).getByTestId("certificate-open").click();
+  await by("always-https-section").waitFor();
+  check("a row opens the domains and certificate on the website's own page", new URL(page.url()).pathname === `/websites/sites/${id}/domains`, page.url());
   const mailHost = guest("mail-host");
   if (mailHost) {
     console.log(`## Its email, on the real mail server ${mailHost}`);
@@ -378,6 +421,63 @@ try {
   const websites = (await call("GET", "/api/v1/session/customers")).text;
   check("the login now has both websites", websites.includes(id) && websites.includes(other.account_id));
 
+  console.log("## The admin's own note of a website");
+  const private1 = `Pays by bank transfer ${run}`, private2 = `Ask before an update ${run}`;
+  await open("/websites", "websites-table");
+  const listed = page.locator(`[data-testid="website-row"][data-domain="${domain}"]`);
+  await listed.getByTestId("website-actions").click();
+  await by("row-note").click();
+  await by("note-field").fill(`${private1}\n<b>${private2}</b>`);
+  await by("note-save").click();
+  await by("note-dialog").waitFor({ state: "detached" });
+  check("its row shows the note, as plain text", (await listed.getByTestId("website-note-text").innerText()) === `${private1} <b>${private2}</b>`, await listed.getByTestId("website-note-text").innerText());
+  await by("websites-search").fill(private2);
+  check("the search finds the website by its note", await until("the search", 30, async () => (await by("website-row").count()) === 1) && (await listed.count()) === 1);
+  await shoot("website-note");
+  const noted = (await siteOf(id)).note;
+  check("the note says who wrote it", noted?.changed_by === "admin" && noted.revision > 0, JSON.stringify(noted));
+  const late = await call("POST", `/api/v1/websites/sites/${id}/note`, { note: "late", expected_note_revision: 0 });
+  check("a save from a page that had not seen it is refused", late.status === 409 && (await siteOf(id)).note.revision === noted.revision, `HTTP ${late.status}`);
+  // What a customer's own browser is sent, and an admin who views as them.
+  const reads = ["/api/v1/websites/sites", `/api/v1/websites/sites/${id}`];
+  const sent = async (on) => {
+    const answers = [];
+    for (const path of reads) answers.push(await on.evaluate(async (path) => { const r = await fetch(path); return { status: r.status, text: await r.text() }; }, path));
+    return { ok: answers.every((a) => a.status === 200 && a.text.includes(domain)), noted: answers.some((a) => a.text.includes(private1) || /"note/.test(a.text)), statuses: answers.map((a) => a.status).join(", ") };
+  };
+  const own = await sent(page);
+  check("the admin's pages are sent it", own.ok && own.noted, own.statuses);
+  const theirs = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const customerPage = await theirs.newPage();
+  customerPage.setDefaultTimeout(180_000);
+  await customerPage.goto(`${origin}/setup#${login.json.setup_link.split("#")[1]}`);
+  const customerSecret = (await customerPage.getByTestId("customer-setup-secret").textContent()).replace(/\s+/g, "");
+  await customerPage.getByLabel("Password", { exact: true }).fill(`qa customer ${randomBytes(12).toString("hex")}`);
+  await customerPage.getByTestId("customer-setup-code").fill(totp(customerSecret, Math.floor(Date.now() / 30000)));
+  await customerPage.getByTestId("customer-setup-submit").click();
+  await customerPage.getByTestId("customer-setup-welcome").waitFor();
+  const customers = await sent(customerPage);
+  check("the customer's own browser is sent both websites and no note", customers.ok && !customers.noted, customers.statuses);
+  const tried = await customerPage.evaluate(async (path) => {
+    const csrf = (await (await fetch("/api/v1/session")).json()).csrf_token;
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf }, body: JSON.stringify({ note: "mine", expected_note_revision: 0 }) });
+    return { status: r.status, text: await r.text() };
+  }, `/api/v1/websites/sites/${id}/note`);
+  check("the customer cannot write one, and is not told of it", [403, 404].includes(tried.status) && !tried.text.includes(private1), `HTTP ${tried.status}`);
+  await theirs.close();
+  const viewing = await call("POST", "/api/v1/session/view-as", { username: customer });
+  const viewed = await sent(page);
+  check("viewing as the customer, the admin is not sent it either", viewing.status === 200 && viewed.ok && !viewed.noted, `${viewing.status}; ${viewed.statuses}`);
+  const back = await call("POST", "/api/v1/session/view-as/end", {});
+  await open(`/websites/sites/${id}`, "overview-open-note");
+  check("back as the admin, the website's panel shows it", back.status === 200 && (await by("overview-note").innerText()) === `${private1}\n<b>${private2}</b>`, `HTTP ${back.status}`);
+  await shoot("overview-note");
+  await by("overview-open-note").click();
+  await by("note-field").fill("");
+  await by("note-save").click();
+  await by("note-dialog").waitFor({ state: "detached" });
+  check("emptied, the note is gone", (await siteOf(id)).note === undefined);
+
   console.log("## Backup storage, and the copy of the server's settings");
   await page.goto(`${origin}/server/backups`);
   // The page has the attribute once the storage's state has loaded.
@@ -445,7 +545,7 @@ try {
   await open(`/websites/sites/${again.account_id}/backups`, "last-restore");
   await by("last-restore").waitFor();
   const left = await by("last-restore-message").innerText();
-  check("the Backups tab says what came back", left.includes("restored from its old backup"), left);
+  check("the Backups page says what came back", left.includes("restored from its old backup"), left);
   await shoot("restored-backups-tab");
   await page.goto(`${origin}/server/backups`);
   await by("server-copy").waitFor();

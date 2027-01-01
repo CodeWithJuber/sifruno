@@ -116,9 +116,12 @@ const send = (page, method, path, body) => page.evaluate(async ([method, path, b
 }, [method, path, body]);
 const said = (answer) => `${answer.status} ${answer.value.error ?? ""}`.trim();
 const row = (page, name) => page.locator(`[data-testid="login-row"][data-username="${name}"]`);
+// The menu is there: the list-level one, or for a customer with one website
+// that website's own.
+const menuReady = (page) => page.getByTestId("nav-websites").or(page.getByTestId("menu-panel")).first().waitFor();
 // Whether the menu has Customers, asked once the menu is there.
 async function menuHasCustomers(page) {
-  await page.getByTestId("nav-websites").first().waitFor();
+  await menuReady(page);
   return await page.getByTestId("nav-customers").count() > 0;
 }
 async function choose(page, name, item) {
@@ -260,7 +263,7 @@ try {
   const b = await open("the reseller's customer's browser");
   let customer = await setUp(b, link, bakery);
   await b.page.goto(base + "/");
-  await b.page.getByTestId("nav-websites").first().waitFor();
+  await menuReady(b.page);
   {
     const sites = (await send(b.page, "GET", "/api/v1/websites/sites")).value.sites ?? [];
     check("it sees its website and no other", sites.map((s) => s.account_id).join() === given.account_id, sites.map((s) => s.domain).join());

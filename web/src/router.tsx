@@ -2,7 +2,7 @@ import { lazy } from "react";
 import type { ReactNode } from "react";
 import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { AppShell } from "@/shell/AppShell";
-import { AccountView, ActivityView, AdminsView, ApiTokensView, CustomerSetupView, CustomerSignInView, CustomersView, BackupStorageView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, UpdatesView, PlansView, WebsiteJobView, WebsitesView, WebsiteView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
+import { AccountView, ActivityView, AdminsView, ApiTokensView, CustomerSetupView, CustomerSignInView, CustomersView, BackupStorageView, CertificatesView, DnsView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, UpdatesView, PlansView, WebsiteJobView, WebsitesView, WebsiteView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
 
 // Every page has its own URL, so back, reload and shared links work. The Go
 // server already answers unknown extension-less paths with index.html.
@@ -26,9 +26,9 @@ function MoveJobRoute() {
   return <MoveJobView jobId={jobId} />;
 }
 
-// One website's page, by its hosting account's id: a header and a tab bar,
-// with each tab a child route at its own address. The layout route's own
-// address is the Overview tab.
+// One website's panel, by its hosting account's id: each of its pages is a
+// child route at its own address, and the layout route's own address is its
+// Overview.
 const websiteRoute = createRoute({ getParentRoute: () => rootRoute, path: "/websites/sites/$accountId", component: WebsiteRoute });
 function WebsiteRoute() {
   const { accountId } = websiteRoute.useParams();
@@ -46,7 +46,7 @@ const siteCronRoute = siteTab("cron", () => <SiteCronTab />);
 const siteLogsRoute = siteTab("logs", () => <SiteLogsTab />);
 const siteTerminalRoute = siteTab("terminal", () => <SiteTerminalTab />);
 
-// The Databases tab. Keyed by the id, so moving from one website to another
+// The Databases page. Keyed by the id, so moving from one website to another
 // starts fresh.
 const SiteDatabases = lazy(() => import("@/SiteDatabases").then((m) => ({ default: m.SiteDatabases })));
 const siteDatabasesRoute = createRoute({ getParentRoute: () => websiteRoute, path: "databases", component: SiteDatabasesRoute });
@@ -55,7 +55,7 @@ function SiteDatabasesRoute() {
   return <SiteDatabases key={accountId} accountId={accountId} />;
 }
 
-// The Backups tab, keyed by the id like Databases.
+// The Backups page, keyed by the id like Databases.
 const SiteBackups = lazy(() => import("@/SiteBackups").then((m) => ({ default: m.SiteBackups })));
 const siteBackupsRoute = createRoute({ getParentRoute: () => websiteRoute, path: "backups", component: SiteBackupsRoute });
 function SiteBackupsRoute() {
@@ -63,14 +63,14 @@ function SiteBackupsRoute() {
   return <SiteBackups key={accountId} accountId={accountId} />;
 }
 
-// The Domains and SSL tab: the site's other domains and its redirects.
+// The Domains and SSL page: the site's other domains and its redirects.
 const SiteDomains = lazy(() => import("@/SiteDomains").then((m) => ({ default: m.SiteDomains })));
 const siteDomainsRoute = createRoute({ getParentRoute: () => websiteRoute, path: "domains", component: SiteDomainsRoute });
 function SiteDomainsRoute() {
   const { accountId } = siteDomainsRoute.useParams();
   return <SiteDomains key={accountId} accountId={accountId} />;
 }
-// The Files tab. The folder is in the address (?path=), so back, reload and
+// The Files page. The folder is in the address (?path=), so back, reload and
 // shared links open the same folder.
 const SiteFiles = lazy(() => import("@/SiteFiles").then((m) => ({ default: m.SiteFiles })));
 const siteFilesRoute = createRoute({
@@ -83,6 +83,15 @@ function SiteFilesRoute() {
   return <SiteFiles key={accountId} accountId={accountId} path={path ?? ""} />;
 }
 
+// The Email page. An open connection to the old server is in the address
+// (?source=), which email/mail-move-state.ts keeps.
+const SiteEmail = lazy(() => import("@/Email").then((m) => ({ default: m.SiteEmail })));
+const siteEmailRoute = createRoute({ getParentRoute: () => websiteRoute, path: "email", component: SiteEmailRoute });
+function SiteEmailRoute() {
+  const { accountId } = siteEmailRoute.useParams();
+  return <SiteEmail key={accountId} accountId={accountId} />;
+}
+
 const routeTree = rootRoute.addChildren([
   route("/", HomeView),
   route("/websites", WebsitesView),
@@ -90,7 +99,7 @@ const routeTree = rootRoute.addChildren([
   websiteJobRoute,
   route("/websites/move", MoveWebsiteView),
   moveJobRoute,
-  websiteRoute.addChildren([siteOverviewRoute, siteDomainsRoute, siteFilesRoute, siteDatabasesRoute, siteBackupsRoute, siteCronRoute, siteLogsRoute, siteTerminalRoute, siteSettingsRoute]),
+  websiteRoute.addChildren([siteOverviewRoute, siteDomainsRoute, siteEmailRoute, siteFilesRoute, siteDatabasesRoute, siteBackupsRoute, siteCronRoute, siteLogsRoute, siteTerminalRoute, siteSettingsRoute]),
   route("/websites/static", ShellRendered),
   route("/websites/static/files", ShellRendered),
   route("/websites/files", FilesView),
@@ -107,6 +116,8 @@ const routeTree = rootRoute.addChildren([
   route("/server/storage", StorageView),
   route("/server/network", NetworkView),
   route("/server/backups", BackupStorageView),
+  route("/server/dns", DnsView),
+  route("/server/certificates", CertificatesView),
   route("/security", SecurityView),
   route("/security/admins", AdminsView),
   route("/security/api-tokens", ApiTokensView),

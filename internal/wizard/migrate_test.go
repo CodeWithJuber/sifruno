@@ -1137,7 +1137,7 @@ func TestMovedWebsiteKeepsItsWWWForm(t *testing.T) {
 	job := f.migrate(t)
 	if job.State != StateSucceeded || job.Migration.Gate != GateClosed ||
 		!slices.ContainsFunc(job.Migration.Notes, func(n string) bool {
-			return strings.Contains(n, "www.shop.example.test was not added to the website's Domains") && strings.Contains(n, "Domains and SSL tab")
+			return strings.Contains(n, "www.shop.example.test was not added to the website's Domains") && strings.Contains(n, "Domains and SSL page")
 		}) {
 		t.Fatalf("refused: %s gate %s notes %q", job.State, job.Migration.Gate, job.Migration.Notes)
 	}

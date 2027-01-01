@@ -115,7 +115,7 @@ export function CustomersPhp() {
           </Fragment>)}
         </dl>}
         {open && <form ref={focus.form} className="flex min-w-0 flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate data-testid="customers-php-form">
-          <div className="max-w-prose text-sm text-muted-foreground">Leave one empty to be the only one who changes it. You can always set more for one website, on its Settings tab. A higher value a website has already stays until its customer changes that setting.</div>
+          <div className="max-w-prose text-sm text-muted-foreground">Leave one empty to be the only one who changes it. You can always set more for one website, on its Settings page. A higher value a website has already stays until its customer changes that setting.</div>
         <FieldGroup className="grid items-start gap-4 sm:grid-cols-2">
           {phpSettingRules.map((rule) => {
             const message = why(rule.name);

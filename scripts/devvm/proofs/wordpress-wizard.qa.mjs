@@ -172,9 +172,11 @@ try {
     await page.getByTestId("manage-new-website").click();
     await page.getByTestId("website-overview").waitFor({ timeout: 30000 });
     check("Manage this website on the last screen opens /websites/sites/<account id>", new URL(page.url()).pathname === `/websites/sites/${job.result.account_id}`, new URL(page.url()).pathname);
-    await page.getByTestId("nav-websites").click();
+    check("the page has the website's tools", (await page.locator('[data-testid="website-tools"] a').count()) > 15);
+    // A website's panel has its own menu; the way back leads to the list.
+    await page.getByTestId("menu-back").click();
     await page.getByTestId("websites-table").waitFor({ timeout: 30000 });
-    check("Websites in the menu opens /websites", new URL(page.url()).pathname === "/websites");
+    check("Back to the server panel opens /websites", new URL(page.url()).pathname === "/websites");
     const row = page.locator(`[data-testid="website-row"][data-domain="${domain}"]`);
     check("Websites lists the new domain", (await row.count()) === 1);
     check("its status light says Live", (await row.getByTestId("website-status").innerText()).trim() === "Live");
@@ -197,10 +199,9 @@ try {
     await page.screenshot({ path: join(outDir, "390-light-websites.png"), fullPage: true });
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    await row.getByTestId("website-actions").click();
-    await page.getByRole("menu").getByTestId("website-details-link").click();
+    await row.getByTestId("open-panel").click();
     await page.getByTestId("website-overview").waitFor({ timeout: 30000 });
-    check("Manage website in the row's menu opens /websites/sites/<account id>", new URL(page.url()).pathname === `/websites/sites/${job.result.account_id}`, new URL(page.url()).pathname);
+    check("Open panel in the row opens /websites/sites/<account id>", new URL(page.url()).pathname === `/websites/sites/${job.result.account_id}`, new URL(page.url()).pathname);
     check("the site page shows the WordPress version", (await page.getByTestId("website-wordpress").innerText()).trim() === version);
     check("the site page shows the hosting account", (await page.getByTestId("website-username").innerText()).trim() === user);
     check("the site page's Open site is https", (await page.getByTestId("open-site").getAttribute("href")) === `https://${domain}/`);
@@ -210,26 +211,25 @@ try {
     await page.screenshot({ path: join(outDir, "390-light-website-overview.png"), fullPage: true });
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    console.log("## Browser: the site's tabs");
-    // The same nav also holds the phone's section list (site-section-*).
+    console.log("## Browser: the site's pages");
     const tabs = () => page.locator('nav[aria-label="Website sections"] a[data-testid^="site-tab-"]').evaluateAll((links) => links.map((a) => a.dataset.testid.replace("site-tab-", "")).join(","));
     const states = await page.locator('[data-testid="health-line"]').evaluateAll((lines) => lines.map((l) => `${l.dataset.check}=${l.dataset.state}`).join(" "));
     console.log(`  health: ${states}`);
     check("the Overview lists only health checks that need a look", /^((serving|https|php|backups|disk)=\S+( |$))*$/.test(states), states);
-    check("every section is a tab, Cron jobs, Logs and the admin's Terminal included, and no Email", (await tabs()) === "overview,domains,files,databases,backups,cron,logs,terminal,settings", await tabs());
+    check("the website's menu has every page, the admin's Terminal included", (await tabs()) === "overview,files,databases,domains,email,backups,cron,logs,terminal,settings", await tabs());
     for (const [tab, screen] of [["domains", "site-domains"], ["files", "site-files"], ["databases", "site-databases"], ["backups", "site-backups"], ["settings", "site-settings"]]) {
       await page.getByTestId(`site-tab-${tab}`).click();
       await page.getByTestId(screen).waitFor({ timeout: 150000 });
-      check(`the ${tab} tab opens at its own address`, new URL(page.url()).pathname === `/websites/sites/${job.result.account_id}/${tab}` && (await page.getByTestId(`site-tab-${tab}`).getAttribute("aria-current")) === "page");
+      check(`the ${tab} page opens at its own address`, new URL(page.url()).pathname === `/websites/sites/${job.result.account_id}/${tab}` && (await page.getByTestId(`site-tab-${tab}`).getAttribute("aria-current")) === "page");
     }
     await page.reload();
     await page.getByTestId("site-settings").waitFor({ timeout: 30000 });
-    check("a reload keeps the Settings tab", (await page.getByTestId("site-tab-settings").getAttribute("aria-current")) === "page");
+    check("a reload keeps the Settings page", (await page.getByTestId("site-tab-settings").getAttribute("aria-current")) === "page");
     await page.screenshot({ path: join(outDir, "1440-light-website-settings.png"), fullPage: true });
     await page.getByTestId("site-tab-logs").click();
     await page.getByTestId("site-logs").waitFor({ timeout: 30000 });
     await page.setViewportSize({ width: 390, height: 844 });
-    check("the Logs tab fits a phone screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    check("the Logs page fits a phone screen", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await page.screenshot({ path: join(outDir, "390-light-website-logs.png"), fullPage: true });
     await page.setViewportSize({ width: 1440, height: 900 });
   }

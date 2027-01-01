@@ -238,11 +238,11 @@ func (c CertificateCheck) Run(ctx context.Context, now time.Time) ([]Finding, er
 			}
 		}
 		if c.CertificatesOff {
-			f.Detail += " Certificates are not set up on this server, so the panel cannot renew this certificate. Open the website's Domains and SSL tab for setup instructions."
+			f.Detail += " Certificates are not set up on this server, so the panel cannot renew this certificate. Open the website's Domains and SSL page for setup instructions."
 		} else if w.SiteFolderChanged {
-			f.Detail += " The website's folder, public_html, changed, so the panel cannot install a new certificate. Fix the folder on the website's Settings tab."
+			f.Detail += " The website's folder, public_html, changed, so the panel cannot install a new certificate. Fix the folder on the website's Settings page."
 		} else {
-			f.Detail += " Open the website's Domains and SSL tab and check that its domains still point at this server."
+			f.Detail += " Open the website's Domains and SSL page and check that its domains still point at this server."
 		}
 		out = append(out, f)
 	}
@@ -303,7 +303,7 @@ func (c BackupCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
 		out = append(out, Finding{
 			Key: KindBackup + ":" + w.ID, Kind: KindBackup, Website: w.ID,
 			Title:  fmt.Sprintf("The last backup of %s failed", w.Domain),
-			Detail: detail + " Open the website's Backups tab to see why, then back it up again.",
+			Detail: detail + " Open the website's Backups page to see why, then back it up again.",
 		})
 	}
 	if c.Copies == nil {
@@ -350,12 +350,35 @@ type Usage interface {
 type WebsiteDiskCheck struct {
 	Websites Websites
 	Usage    Usage
+	// Seen, when set, is given every website whose use was read each time the
+	// check ran, one below the limit too: the email to its customer goes by
+	// it (internal/spacemail). A website that is not among them (suspended,
+	// not reported) is unknown, not below. It must not block. A run that
+	// failed says nothing.
+	Seen func([]WebsiteSpace)
 }
+
+// WebsiteSpace is a website's disk use as the check found it. The words are
+// set only when it is near its limit, or full.
+type WebsiteSpace struct {
+	ID, Domain string
+	// Used and Limit are in words, such as 4.2 GB. Percent is 100 only when
+	// it is full.
+	Used, Limit string
+	Percent     int
+	Near, Full  bool
+}
+
+// websiteFullKiB: a website is full when less than this is left. The file
+// system refuses the write that would pass the limit, so what is used stops
+// just short of it. diskFullBytes in web/src/lib/site-tools-api.ts is the
+// same.
+const websiteFullKiB = 1024
 
 func (WebsiteDiskCheck) Kind() string { return KindWebsiteDisk }
 
 // Files remains an option even at the maximum disk limit.
-const websiteDiskNext = " In the website's Settings tab, increase the limit under Disk space if available, or delete unneeded files in the Files tab."
+const websiteDiskNext = " On the website's Settings page, increase the limit under Disk space if available, or delete unneeded files on the Files page."
 
 func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, error) {
 	if c.Websites == nil || c.Usage == nil {
@@ -371,7 +394,11 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 			live = append(live, w)
 		}
 	}
+	var read []WebsiteSpace
 	if len(live) == 0 {
+		if c.Seen != nil {
+			c.Seen(read)
+		}
 		return nil, nil
 	}
 	items, err := c.Usage.UsageAll(ctx)
@@ -390,26 +417,34 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 		if !ok || u.DiskLimitKiB <= 0 || u.DiskLimitKiB > math.MaxInt64/100 || u.DiskUsedKiB < 0 {
 			continue
 		}
-		full := u.DiskUsedKiB >= u.DiskLimitKiB
-		if !full && u.DiskUsedKiB*100 < u.DiskLimitKiB*WebsiteDiskNearPercent {
+		if u.DiskUsedKiB < u.DiskLimitKiB && u.DiskUsedKiB*100 < u.DiskLimitKiB*WebsiteDiskNearPercent {
+			read = append(read, WebsiteSpace{ID: w.ID, Domain: w.Domain})
 			continue
 		}
+		full := u.DiskLimitKiB-u.DiskUsedKiB < websiteFullKiB
 		used, limit := size(uint64(u.DiskUsedKiB)<<10), size(uint64(u.DiskLimitKiB)<<10)
+		// The percent the website's own page and Home show for it
+		// (diskUse in web/src/lib/site-tools-api.ts: rounded, and 100 only
+		// when it is full), so the two never disagree about one website.
+		percent := 100
+		if !full {
+			percent = min(99, int(math.Round(float64(u.DiskUsedKiB)/float64(u.DiskLimitKiB)*100)))
+		}
+		read = append(read, WebsiteSpace{ID: w.ID, Domain: w.Domain, Used: used, Limit: limit, Percent: percent, Near: true, Full: full})
 		f := Finding{Kind: KindWebsiteDisk, Website: w.ID}
 		if full {
 			f.Key = KindWebsiteDisk + ":" + w.ID + ":full"
 			f.Title = w.Domain + " has used all of its disk space"
 			f.Detail = fmt.Sprintf("It uses %s of its %s disk limit, so it cannot take uploads, and new files fail to save.", used, limit) + websiteDiskNext
 		} else {
-			// The percent the website's own page and Home show for it
-			// (diskUse in web/src/lib/site-tools-api.ts: rounded, at most
-			// 100), so the two never disagree about one website.
-			percent := min(100, int(math.Round(float64(u.DiskUsedKiB)/float64(u.DiskLimitKiB)*100)))
 			f.Key = KindWebsiteDisk + ":" + w.ID + ":near"
 			f.Title = fmt.Sprintf("%s has used %d%% of its disk space", w.Domain, percent)
 			f.Detail = fmt.Sprintf("It uses %s of its %s disk limit. When it is full, it cannot take uploads, and new files fail to save.", used, limit) + websiteDiskNext
 		}
 		out = append(out, f)
+	}
+	if c.Seen != nil {
+		c.Seen(read)
 	}
 	return out, nil
 }
@@ -450,7 +485,7 @@ const recoveryHolds = "Until it is checked, the server refuses every change to e
 const (
 	recoveryWebsiteNext = " Backups and Files of the other websites go on; this website's own Files and backups wait too. " +
 		"Check the hosting account on the server: journalctl -u sifruno-broker names the operation and the step that stopped. " +
-		"If an older version flagged only a changed folder, check that public_html holds the website before choosing Use current public_html on its Settings tab."
+		"If an older version flagged only a changed folder, check that public_html holds the website before choosing Use current public_html on its Settings page."
 	recoveryAccountNext = " Backups and Files of the websites go on. " +
 		"Check the hosting account on the server: journalctl -u sifruno-broker names the operation and the step that stopped."
 )

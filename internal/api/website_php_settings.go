@@ -21,7 +21,7 @@ import (
 	"sifruno/internal/operator"
 )
 
-// A website's PHP settings, on its Settings tab: memory, upload and post
+// A website's PHP settings, on its Settings page: memory, upload and post
 // sizes, run and input times, and input variables. The hosting account
 // service (the root broker) checks, records and installs them; the panel
 // checks them first, to say what is wrong with each, and joins them with the
@@ -278,7 +278,7 @@ func setPHPSettings(ctx context.Context, service hostaccounts.PHPSettingsService
 	return service.SetPHPSettings(ctx, account.ID, hostaccounts.PHPSettingsInput{Settings: settings, ExpectedRevision: account.Revision, Reason: reason}, actor)
 }
 
-// registerWebsitePHPSettings adds the Settings tab's PHP settings, under
+// registerWebsitePHPSettings adds the Settings page's PHP settings, under
 // /api/v1/websites/ with the same admission as the page's other changes.
 func registerWebsitePHPSettings(a huma.API, o Options) {
 	target := func(ctx context.Context, id string) (hostaccounts.PHPSettingsService, hostaccounts.Account, error) {

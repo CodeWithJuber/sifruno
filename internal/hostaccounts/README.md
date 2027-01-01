@@ -2506,7 +2506,8 @@ Each operation is fixed and typed; nothing goes through a shell.
 | Route | Operation |
 | --- | --- |
 | `GET /v1/backup` | The broker's public key, whether restic is ready, the target, whether the admin confirmed saving the password (`password_saved`). The first call makes the key pair and the repository password. |
-| `POST /v1/backup/target` | `host`, `port`, `user`, `path`, `known_hosts`, `reason`. Opens the repository there with the broker's password, or makes one. |
+| `POST /v1/backup/target` | `host`, `port`, `user`, `path`, `known_hosts`, `append_only`, `reason`. Opens the repository there with the broker's password, or makes one. |
+| `POST /v1/backup/lock-check` | `reason`. Asks an append-only target again for what it must refuse, and answers the status with the `lock` it found. |
 | `POST /v1/backup/open` | The target's fields, `password`, `replace`, `reason`. Opens a repository made with another password: this server's before it was rebuilt. |
 | `POST /v1/backup/password` | `reason`. The repository password, only while a target is set and the password is not confirmed saved (409 after). |
 | `POST /v1/backup/password-saved` | `reason`. Records that the admin saved the password. |
@@ -2516,7 +2517,7 @@ Each operation is fixed and typed; nothing goes through a shell.
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
 | `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
 | `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
-| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies. |
+| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies. Refused (`locked`) on an append-only target. |
 | `POST /v1/backup/server` | `reason`. A copy of the panel's and the broker's own state. |
 
 One backup operation runs at a time, outside the broker lock, so a long
@@ -2528,7 +2529,7 @@ refused (409) rather than queued.
 A failed step answers 422 `backup_failed` with the step (`target`,
 `in_use`, `connect`, `password`, `repository`, `database`, `space`, `dump`,
 `state`, `backup`, `snapshot`, `restore`, `copy`, `import`, `objects`, `config`, `compare`,
-`check`, `prune`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
+`check`, `prune`, and for an append-only target `locked`, `not_locked`, `plain`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
 
 Secrets stay with the broker, in `<state>/backup/` (root, 0700):
 
@@ -2564,6 +2565,30 @@ and starts `/usr/bin/ssh` directly with `-F /dev/null`, `BatchMode`,
 `StrictHostKeyChecking=yes`, only the broker's key and known_hosts, no agent,
 no password prompt and no forwarding. Every word is checked to hold no space,
 quote or backslash, so the split gives back exactly that argument list.
+
+An append-only target (`append_only`, `backup_lock.go`) is one where this
+server can add backups and not delete them. The same ssh command goes to
+restic as `-o rclone.program=`, without the SFTP service; the key's own line
+on the storage server (`restrict,command="/usr/bin/rclone serve restic
+--stdio --append-only <path>"`) starts rclone, which answers restic's REST
+protocol over the ssh connection. The broker never asks rclone for
+`--append-only` itself: the limit must come from the other side, and the
+check must be able to see that it is missing.
+
+The check, at set-up and on `POST /v1/backup/lock-check`, asks with the same
+key for SFTP and for a command of its own, and both must be answered by
+rclone. Then, over the same protocol restic speaks, it writes a file of its
+own (`sifruno-lock-check/file`), and tries to delete it, to write over it,
+and to delete made-up names under `snapshots`, `data`, `index` and `keys`.
+It never names a real file of the repository. All refused is `locked`; one
+that was not is `not_locked`; a failure, a timeout or any other answer is
+`unknown`, and so is an answer older than 72 hours. A target that is
+`not_locked` is refused at set-up; one that is `unknown` after its
+repository opened is saved. The check does not wait for a running backup.
+It also runs `restic unlock` (append-only storage lets locks go) and reads
+the number, age and size of the backups, which nothing on this server makes
+smaller. A backup that meets a dead lock (restic's exit status 11) unlocks
+and tries once more, on such a target only.
 
 Backup: the databases must carry the account's `<username>_` prefix, pass
 dbhost's identifier rule and not fall inside another account's prefix. Each

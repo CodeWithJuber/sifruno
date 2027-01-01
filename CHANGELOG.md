@@ -27,6 +27,18 @@
   open the website's Email page to give the mailbox a new password. Subjects and
   texts are never read. On a server that hosts email, the update gives Sifruno
   the right to manage the queue.
+- **Backups this server cannot delete.** When you set up backup storage you can
+  now choose storage this server can only add to. Whoever breaks into this
+  server then cannot delete the backups there. The storage server needs rclone
+  and one line for this server's key, which the page shows. The panel does not
+  take that on trust: at set-up, every night and with **Check now** it tries to
+  delete a small file of its own there, and says **Locked**, **Not locked** or
+  **Not known**. Old backups are then removed by the storage server, with the
+  lines the page gives for it, and the page shows how much is stored. SFTP
+  storages stay as they are. Before you go back to 0.9.7 with such a storage,
+  read [Backups this server cannot
+  delete](docs/installation.md#backups-this-server-cannot-delete) and the part
+  on going back.
 
 ### Fixed
 

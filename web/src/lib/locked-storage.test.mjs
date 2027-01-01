@@ -42,3 +42,9 @@ test("the three answers have three looks and three words", () => {
   assert.equal(new Set(words.map((w) => w.tone)).size, 3);
   assert.deepEqual(words.map((w) => w.label), ["Locked", "Not locked", "Not known"]);
 });
+
+test("the installation guide has the same lines", () => {
+  const guide = read("../../../docs/installation.md");
+  const folder = "/srv/backups/this-server", { cron, cronFile, passwordCommand } = locked.lockedCleanup("sifbackup", folder);
+  for (const text of [locked.lockedKeyLine("ssh-ed25519 THE-KEY-THE-PAGE-SHOWS", folder), locked.lockedFolderCommand("sifbackup", folder), passwordCommand, cronFile, cron]) assert.ok(guide.includes(text), text);
+});

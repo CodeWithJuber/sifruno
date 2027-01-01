@@ -36,6 +36,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
 | Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |
 | Backups off the server, restore, restore test | Done: [run](proofs/README.md#website-backups-and-restore-on-the-dev-vm) |
+| Backups this server cannot delete: storage it can only add to, checked at set-up and every night by trying, and the clean-up for the storage server | Built, not yet run on the dev VM (`proof.sh locked-backups`) |
 | A lost server's websites and settings on a new one | Done: [websites](proofs/README.md#a-lost-servers-website-on-a-new-one-on-the-dev-vm), [settings](proofs/README.md#the-panels-newer-screens-against-the-real-broker-on-the-dev-vm) |
 | Updates from the panel, and going back | Done: [going back](proofs/README.md#going-back-after-an-update-on-the-dev-vm), [from 0.4.0 to 0.5.0, from 0.8.0 to 0.9.0 and from 0.9.0 to 0.9.1](proofs/README.md#a-release-in-use-is-updated-on-a-new-dev-vm), and with DNS, email and an app in a container on the server from 0.8.0 and 0.9.0 to 0.9.1, from 0.9.1 to 0.9.2, from 0.9.2 to 0.9.3, from 0.9.3 to 0.9.4, from 0.9.4 to 0.9.5 and from 0.9.5 to 0.9.6 |
 | An admin who lost the sign-in | Done: [run](proofs/README.md#an-admin-who-lost-the-sign-in-on-the-dev-vm) |
@@ -115,7 +116,7 @@ Nothing is listed now.
 
 ## Not planned
 
-- **S3 as backup storage.** Backups go to an SFTP storage.
+- **S3 as backup storage.** Backups go to a server of yours over SSH.
 - **Replacing cPanel without changing a line** of what talks to it. The WHM-compatible API stays as it is and gets fixes only.
 
 ## How this page stays true

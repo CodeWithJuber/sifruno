@@ -56,7 +56,7 @@ Read from its routes. Each takes typed values, never a command:
 - **Files:** the file manager, deploy from Git, both as the website's own user.
 - **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room; a mailbox's automatic reply and where its spam goes.
-- **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
+- **Backups:** storage, whether it refuses to delete, back up, restore, restore test, remove old ones, a copy of the server's own settings.
 - **Web application firewall**, on a server installed with `--waf`: on or off for the server, Detect only or Block, and for one website off, single rule numbers off from a checked range, and the WordPress exclusions. The broker writes the module block into `conf/sifruno.conf` and the website's lines into its virtual host through `internal/olsweb`, tests them and restarts OpenLiteSpeed gently; the rules and the base file in `/etc/sifruno/waf` come from the installer. The broker reads the root-only audit log as it grows, keeps each website's recent matches with credentials and cookies hidden, and rotates the log at 16 MiB; the panel reads them through the broker, a customer's for their own websites only. An admin can keep customers from changing the firewall on their websites.
 - **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
 - **The server:** install a PHP version, start an update, restart one service of a fixed list (web server, databases, email, DNS, cron), read the end of a service's log or the server's warnings and errors. Nothing stops a service, turns one on or off or changes its settings, and SSH, the panel and the broker itself have no restart.
@@ -157,7 +157,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 | `/var/lib/pdns`, `/var/lib/stalwart` | DNS zones; mail | PowerDNS; Stalwart |
 | `/var/lib/sifruno-webmail` | What webmail keeps of a mailbox: contacts, settings, open sign-ins. No mail | `sifwebmail`, webmail's user |
 | `/var/lib/sifruno-rollback` | The releases kept to go back to, with the panel's and the broker's state | root |
-| The backup storage, on another server | Websites and their databases, and a nightly copy of the panel's and the broker's state, encrypted | whoever has the backup password |
+| The backup storage, on another server | Websites and their databases, and a nightly copy of the panel's and the broker's state, encrypted. With an ordinary SFTP storage root here can delete them; with [storage this server can only add to](installation.md#backups-this-server-cannot-delete) it cannot | whoever has the backup password |
 
 There is no database server for Sifruno's own records: the panel keeps small files, each replaced whole, and the broker one [bbolt](https://github.com/etcd-io/bbolt) file. Website IDs and revisions come from the broker; who owns a website, what each plan holds, and Activity are the panel's.
 
@@ -170,7 +170,8 @@ All of these are part of the panel, so they stop with it. The ones that need roo
 | Job | How often |
 | --- | --- |
 | Backups: the server's own settings, then every live website | 02:30 server time, every night |
-| Remove old backups, and restore one website as a test | Once a week, after a complete night |
+| Check that storage this server should only add to refuses its deletes | Every night, before the backups |
+| Remove old backups (on such storage the storage server does it, and this server cannot), and restore one website as a test | Once a week, after a complete night |
 | Certificates of websites, the panel and the mail server | Looked at twice a day, renewed 30 days before they end |
 | Deploy new Git commits, where a website has that on | Every 5 minutes, less often after a failure |
 | CPU and memory of each website | Every minute |

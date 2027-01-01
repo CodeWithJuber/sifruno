@@ -113,7 +113,7 @@ func stalwartVacation(answer json.RawMessage, accountID string) (stalwartReply, 
 		return stalwartReply{}, ErrUnavailable
 	}
 	v := list[0]
-	out := stalwartReply{On: *v.On, Subject: v.Subject, Text: v.Text}
+	out := stalwartReply{On: *v.On, Subject: typedSubject(v.Subject), Text: v.Text}
 	if v.From != nil {
 		out.From = v.From.UTC()
 	}
@@ -211,7 +211,7 @@ func (p *stalwartJMAP) SetReply(ctx context.Context, accountID string, reply sta
 			}
 			return t.UTC().Format(time.RFC3339)
 		}
-		patch = map[string]any{"isEnabled": true, "subject": reply.Subject, "textBody": reply.Text, "htmlBody": nil,
+		patch = map[string]any{"isEnabled": true, "subject": headSubject(reply.Subject), "textBody": reply.Text, "htmlBody": nil,
 			"fromDate": moment(reply.From), "toDate": moment(reply.To)}
 	}
 	return p.changeSettings(ctx, accountID, vacationObject, map[string]any{"update": map[string]any{"singleton": patch}}, func(out jmapSet) bool {

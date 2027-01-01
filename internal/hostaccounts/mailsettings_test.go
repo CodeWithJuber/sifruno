@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -304,6 +305,46 @@ func TestMailSettingsThroughTheRoutes(t *testing.T) {
 	}
 }
 
+// A subject leaves in ASCII, in words of at most 75 bytes that each hold
+// whole letters, and never in more bytes than Stalwart takes.
+func TestReplySubjectInTheHead(t *testing.T) {
+	for subject, want := range map[string]string{
+		"Away: \"back\" on Monday \\ <b>": "Away: \"back\" on Monday \\ <b>",
+		"Absent à midi":                   "=?utf-8?B?QWJzZW50IMOgIG1pZGk=?=",
+		"a =?utf-8?q?x?= b":               "=?utf-8?B?YSA9P3V0Zi04P3E/eD89IGI=?=",
+	} {
+		if got := headSubject(subject); got != want || typedSubject(got) != subject {
+			t.Error(subject, got)
+		}
+	}
+	// Letters of one to four bytes, from every place in a word.
+	for _, letter := range []string{"é", "日", "👋"} {
+		for lead := range 46 {
+			subject := strings.Repeat("x", lead) + strings.Repeat(letter, maxReplySubject)
+			for !validReplySubject(subject) {
+				_, size := utf8.DecodeLastRuneInString(subject)
+				subject = subject[:len(subject)-size]
+			}
+			head := headSubject(subject)
+			if len(head) >= 512 || typedSubject(head) != subject || strings.ContainsFunc(head, func(c rune) bool { return c < ' ' || c > '~' }) {
+				t.Fatal(subject, len(head))
+			}
+			for _, word := range strings.Split(head, " ") {
+				one := typedSubject(word)
+				if len(word) > 75 || one == word || !utf8.ValidString(one) || strings.ContainsRune(one, utf8.RuneError) {
+					t.Fatal(subject, word)
+				}
+			}
+		}
+	}
+	// What another program wrote is shown as a mail program shows it.
+	for head, want := range map[string]string{"=?iso-8859-1?Q?caf=E9?=": "café", "Parti à midi": "Parti à midi", "=?koi8-r?B?8NLJ18XU?=": "=?koi8-r?B?8NLJ18XU?=", "a =? b": "a =? b"} {
+		if got := typedSubject(head); got != want {
+			t.Error(head, got)
+		}
+	}
+}
+
 // Whatever is typed is Stalwart's to send as it is: one JSON string for the
 // subject and one for the text, and nothing beside them.
 func TestReplyTextStaysText(t *testing.T) {
@@ -319,6 +360,8 @@ func TestReplyTextStaysText(t *testing.T) {
 		"Arabic":                  {"خارج المكتب حتى ١٢ يناير", long},
 		"emoji and tabs":          {"Привет 👋", "\tHej å ä ö\n\t日本語\n"},
 		"the longest":             {strings.Repeat("é", maxReplySubject), strings.Repeat("x\n", 682) + "x"},
+		"the longest in bytes":    {strings.Repeat("営業中", 32) + "です", "また後で。"},
+		"an encoded word":         {"=?utf-8?q?x?= as it is", "=?utf-8?q?x?="},
 		"markup":                  {"<script>alert(1)</script>", "<b>bold</b> & </textarea>"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -338,7 +381,7 @@ func TestReplyTextStaysText(t *testing.T) {
 			}
 			patch := sent["update"].(map[string]any)["singleton"].(map[string]any)
 			if len(sent) != 2 || sent["accountId"] != box || !slices.Equal(slices.Sorted(maps.Keys(patch)), []string{"fromDate", "htmlBody", "isEnabled", "subject", "textBody", "toDate"}) ||
-				patch["isEnabled"] != true || patch["subject"] != c.subject || patch["textBody"] != strings.ReplaceAll(c.text, "\n", "\r\n") {
+				patch["isEnabled"] != true || typedSubject(patch["subject"].(string)) != c.subject || patch["textBody"] != strings.ReplaceAll(c.text, "\n", "\r\n") {
 				t.Fatal(sent)
 			}
 		})
@@ -356,6 +399,7 @@ func TestMailSettingsRefuseBadInput(t *testing.T) {
 		"a subject of spaces":       func(in *ReplyInput) { in.Subject = "  " },
 		"a second header line":      func(in *ReplyInput) { in.Subject = "Away\r\nBcc: x@else.test" },
 		"a long subject":            func(in *ReplyInput) { in.Subject = strings.Repeat("x", maxReplySubject+1) },
+		"a subject of many bytes":   func(in *ReplyInput) { in.Subject = strings.Repeat("日", maxReplySubjectBytes/3+1) },
 		"no text":                   func(in *ReplyInput) { in.Text = " \n " },
 		"a long text":               func(in *ReplyInput) { in.Text = strings.Repeat("x", maxReplyText+1) },
 		"lines that make it long":   func(in *ReplyInput) { in.Text = "x" + strings.Repeat("\n", maxReplyText/2+1) },

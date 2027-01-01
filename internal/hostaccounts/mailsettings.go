@@ -2,9 +2,11 @@ package hostaccounts
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"os"
 	"slices"
 	"strings"
@@ -27,8 +29,8 @@ import (
 // which no other key is ever tried (stalwartJMAP.settings).
 //
 // What a customer types is data on the whole way: JSON to Stalwart, which
-// writes the reply's text as base64 and escapes its subject. Nothing here
-// writes Sieve, the language Stalwart runs them in.
+// writes the reply's text as base64 and escapes its subject (headSubject).
+// Nothing here writes Sieve, the language Stalwart runs them in.
 //
 // A mailbox has one active Sieve script. Stalwart puts these settings in a
 // script of its own, and makes that the active one as soon as there is
@@ -36,10 +38,15 @@ import (
 // there stopped. This installation opens no port to make one.
 
 const (
-	// Stalwart takes a subject under 512 bytes, which 120 characters always
-	// are, and a text under 2048, its line ends two bytes each.
-	maxReplySubject = 120
-	maxReplyText    = 2047
+	// Stalwart takes a subject under 512 bytes, and gets one that is not
+	// plain ASCII as encoded words (headSubject). Each of these is 72 bytes
+	// for at least 42 of the subject's, so 294 bytes are at most seven of
+	// them, 510 with the spaces between. 120 characters are more than that
+	// only in a script such as Chinese, which has 98.
+	maxReplySubject      = 120
+	maxReplySubjectBytes = 294
+	// It takes a text under 2048, its line ends two bytes each.
+	maxReplyText = 2047
 	// maxSenders bounds each of the two lists; Stalwart takes 1024.
 	maxSenders = 100
 	// maxMailSettingsRequest holds two full lists of the longest addresses,
@@ -159,7 +166,40 @@ func validReplyText(text string) bool {
 }
 
 func validReplySubject(subject string) bool {
-	return validText(subject, 4*maxReplySubject) && utf8.RuneCountInString(subject) <= maxReplySubject
+	return validText(subject, maxReplySubjectBytes) && utf8.RuneCountInString(subject) <= maxReplySubject
+}
+
+// headSubject is a subject as the head of a message may have it. Stalwart
+// puts there what it gets, and a mail server that knows only ASCII would get
+// the letters of any other script raw. So these go as encoded words (RFC
+// 2047), which every mail program reads, and so does a subject that has the
+// beginning of such a word in it: a mail program would read a part of it as
+// one.
+func headSubject(subject string) string {
+	if !strings.Contains(subject, "=?") && !strings.ContainsFunc(subject, func(c rune) bool { return c > '~' }) {
+		return subject
+	}
+	var words []string
+	for rest := subject; rest != ""; {
+		// 45 bytes are 60 in base64, and a word may be 75 long. A letter is
+		// never parted.
+		end := min(len(rest), 45)
+		for end < len(rest) && !utf8.RuneStart(rest[end]) {
+			end--
+		}
+		words = append(words, "=?utf-8?B?"+base64.StdEncoding.EncodeToString([]byte(rest[:end]))+"?=")
+		rest = rest[end:]
+	}
+	return strings.Join(words, " ")
+}
+
+// typedSubject is the subject that headSubject was given: what a mail
+// program shows for it. One whose encoding is not known stays as it is.
+func typedSubject(subject string) string {
+	if typed, err := new(mime.WordDecoder).DecodeHeader(subject); err == nil {
+		return typed
+	}
+	return subject
 }
 
 func (in ReplyInput) valid() bool {

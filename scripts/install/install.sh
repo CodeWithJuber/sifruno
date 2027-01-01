@@ -4394,7 +4394,8 @@ step_start() {
 # AlmaLinux 9 puts its network interface in: each one missing from the
 # saved (--permanent) rules is added there, then firewalld reloads so the
 # saved rules apply. It reloads only when something is missing, because a
-# reload drops rules added without --permanent. A firewalld that does not
+# reload drops rules added without --permanent, fail2ban's blocks among
+# them, so fail2ban, if it runs, restarts after it. A firewalld that does not
 # run is left as it is: the installer never installs, enables or starts it.
 step_firewall() {
   local kind name zone services ports reload=no
@@ -4435,6 +4436,18 @@ step_firewall() {
         "Check firewall-cmd --zone=$zone --list-all and firewall-cmd --get-active-zones, then run this again."
     done < <(firewall_wanted)
     FIREWALL_CHANGE=opened
+    # The reload also dropped fail2ban's blocks, which are runtime rules
+    # (firewallcmd-rich-rules); fail2ban still thinks them in place. A
+    # restart blocks again every address its database still holds.
+    if systemctl is-active --quiet fail2ban; then
+      if systemctl try-restart fail2ban.service; then
+        changed "fail2ban restarted, so the addresses it blocked are blocked again after firewalld's reload"
+      else
+        warn "fail2ban did not restart after firewalld reloaded." \
+          "firewalld's reload dropped the addresses fail2ban blocked, and only a restart of fail2ban blocks them again." \
+          "Run systemctl restart fail2ban.service and check journalctl -u fail2ban."
+      fi
+    fi
     if [ "${#added[@]}" -gt 0 ]; then
       changed "firewalld: $(printf '%s\n' "${added[@]}" | join_words) opened in zone $zone (--permanent), then reloaded"
     else

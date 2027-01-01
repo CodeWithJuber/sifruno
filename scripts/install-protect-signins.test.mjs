@@ -31,8 +31,8 @@ rpm() { return 1; }
 dnf() { log_call dnf "$@"; }
 /usr/sbin/sshd() { [ -n "$SSHD_PORTS\${SSHD_LISTEN:-}" ] || return 1; for p in $SSHD_PORTS; do echo "port $p"; done; for l in \${SSHD_LISTEN:-}; do echo "listenaddress $l"; done; echo "permitrootlogin no"; }
 /usr/bin/firewall-offline-cmd() { case "$1" in --list-all-zones) printf '%b\n' "\${ZONES_SAVED:-public (default)\\n  interfaces: eth0\\n  services: ssh}" ;; *) log_call offline "$@" ;; esac; }
-/usr/bin/firewall-cmd() { local last="\${*: -1}" zone; zone="\${*#*--zone=}"; zone="\${zone%% *}"; case "$*" in --list-all-zones) printf '%b\n' "\${ZONES_RUNNING:-public (default, active)\\n  interfaces: eth0\\n  services: ssh}" ;; *--query-*) case " \${SHUT:-} " in *" $zone "*) return 1 ;; esac; case " $OPEN " in *" \${last##*=} "*) return 0 ;; *) return 1 ;; esac ;; *) log_call firewall-cmd "$@" ;; esac; }
-systemctl() { case "$*" in "is-active --quiet firewalld") [ "$RUNNING" = yes ] ;; "enable --now firewalld.service") log_call systemctl "$@"; [ -z "\${START_FAILS:-}" ] || return 1; [ -n "\${STUCK:-}" ] && RUNNING=yes; return 0 ;; *) log_call systemctl "$@" ;; esac; }
+/usr/bin/firewall-cmd() { local last="\${*: -1}" zone; zone="\${*#*--zone=}"; zone="\${zone%% *}"; case "$*" in --get-default-zone) echo public ;; --reload) log_call firewall-cmd --reload; RELOADED=yes ;; *--query-*) [ -z "\${RELOADED:-}" ] || return 0 ;;& --list-all-zones) printf '%b\n' "\${ZONES_RUNNING:-public (default, active)\\n  interfaces: eth0\\n  services: ssh}" ;; *--query-*) case " \${SHUT:-} " in *" $zone "*) return 1 ;; esac; case " $OPEN " in *" \${last##*=} "*) return 0 ;; *) return 1 ;; esac ;; *) log_call firewall-cmd "$@" ;; esac; }
+systemctl() { case "$*" in "is-active --quiet firewalld") [ "$RUNNING" = yes ] ;; "is-active --quiet fail2ban") [ -n "\${F2B:-}" ] ;; "try-restart fail2ban.service") log_call systemctl "$@"; [ "\${F2B:-}" != fails ] ;; "enable --now firewalld.service") log_call systemctl "$@"; [ -z "\${START_FAILS:-}" ] || return 1; [ -n "\${STUCK:-}" ] && RUNNING=yes; return 0 ;; *) log_call systemctl "$@" ;; esac; }
 /usr/sbin/ss() { :; }
 `;
 
@@ -131,6 +131,24 @@ test("a firewalld that will not stop again is not reported as stopped", () => {
   const start = sh(`${stubs}\nSSHD_PORTS=2222 RUNNING=no START_FAILS=yes OPEN="2222/tcp"; step_protect_signins`);
   assert.equal(start.status, 1);
   assert.match(start.stderr, /firewalld did not start, so the installer stopped it again\./);
+});
+
+// firewall-cmd --reload drops fail2ban's blocks (runtime rich rules): when
+// step_firewall reloads, a running fail2ban restarts, which blocks again
+// what its database holds.
+test("a firewalld reload is followed by a restart of a running fail2ban", () => {
+  const out = sh(`${stubs}\nRUNNING=yes OPEN="" F2B=yes; step_firewall`);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stderr, /CALL firewall-cmd --reload\n(.*\n)*CALL systemctl try-restart fail2ban.service/);
+  const off = sh(`${stubs}\nRUNNING=yes OPEN=""; step_firewall`);
+  assert.equal(off.status, 0, off.stderr);
+  assert.doesNotMatch(off.stderr, /try-restart/);
+  const fails = sh(`${stubs}\nRUNNING=yes OPEN="" F2B=fails; step_firewall`);
+  assert.equal(fails.status, 0, fails.stderr);
+  assert.match(fails.stderr + fails.stdout, /fail2ban did not restart after firewalld reloaded/);
+  // Nothing missing: no reload, no restart.
+  const none = sh(`${stubs}\nRUNNING=yes RELOADED=yes F2B=yes; step_firewall`);
+  assert.doesNotMatch(none.stderr, /--reload|try-restart/);
 });
 
 test("with firewalld on, only SSH's missing ports are added, saved and running", () => {

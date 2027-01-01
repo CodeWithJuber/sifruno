@@ -106,7 +106,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 - **A page per website.** Tabs for Overview, Domains and SSL, Protection, Files, Databases, Backups, Cron jobs, Logs, Terminal and Settings.
 - **Domains and PHP:** other domains and redirects, "Always use HTTPS", and the PHP version and settings of each website.
 - **WordPress admin in one press:** wp-admin opens in a new tab, signed in, for the admin and the website's customer, with no WordPress password.
-- **A test copy of a WordPress website:** a second website with the same pages, plugins and users, to try a change on, closed to search engines and with its mail held.
+- **A test copy of a WordPress website:** a second website with the same pages, plugins and users, to try a change on, closed to search engines and with its mail held. Put it live when you like the change: the website is backed up, then filled from the copy, with everything or the files only.
 - **Protection:** a user name and a password for a folder of a website, and addresses whose visitors are refused.
 - **WordPress updates:** which core, plugin and theme updates there are, and "Update all" after a backup.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.

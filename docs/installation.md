@@ -661,7 +661,25 @@ On a WordPress website's **Overview**, **Make a test copy** makes a second websi
 - A copy has three hours at most. Changing its addresses runs the website's must-use plugins and `wp-config.php`, so each step of that has 15 minutes, and reading one table of its database has 10 minutes, a table the website keeps locked included. A copy that goes past one of these stops, says which, and takes away what it had made. After a copy of a website fails, the next copy of that website can start after 5 minutes.
 - Deleting a copy is deleting a website. Delete the website and its copy stays, and the other way round.
 
-Putting a copy live in place of the website is not in this version. When you like a change, make it on the website too.
+#### Put a test copy live
+
+When you like a change, press **Put this copy live** on the copy's **Overview**, or beside the copy on the website's. The website is filled from the copy; the copy stays as it is. Everybody who has both websites and may restore them has it, customers too; an API token does not.
+
+Choose what goes live, then type the live website's domain:
+
+| | Comes from the copy | Stays on the live website | Is lost on the live website |
+| --- | --- | --- | --- |
+| **Everything** | Files and database: pages, posts, settings, users, plugins, themes, uploads | What the list below names | Every order, comment, post, user, upload and setting that came or changed since the copy was made |
+| **Files only** | WordPress itself, plugins, themes and the other files | The database and the uploads | Plugins, themes and files changed since the copy was made |
+
+- **Backup storage must be set up**, because the backup made just before is the way back. A website whose backup fails is not touched.
+- The live website keeps its domains, certificates, `wp-config.php` with the database's name and password and the keys, protected folders, blocked addresses, PHP version, mail and DNS, and whether search engines are welcome. Folders that are protected on the copy are protected too.
+- Visitors read that the website is being updated (503) while it is filled, and only then. A large website takes longer.
+- The copy's addresses become the website's in the whole database. The plugin that holds the copy's mail, its search engine setting and its switched-off timed jobs stay behind. So does what you added to the copy's `wp-config.php`.
+- With **Everything**, a job that a plugin had waiting on the copy, such as an order email, can run on the live website. With **Files only**, a page or a setting you changed on the copy does not go live, because it is in the database; the copy's WordPress must not be older than the live one's database.
+- **If a step fails**, or the panel or the Panel helper restarts meanwhile, the website is put back from that backup by itself, and the page says what happened. If that fails too, the page says that the website is closed to visitors and names the backup: restore it with its files on the website's **Backups** page, which opens the website again.
+- **To go back** afterwards, press **Open that backup** and restore it. What came to the website after that backup is then lost, and files that only the copy had stay until you delete them.
+- Refused, with the reason: a suspended or partly deleted website, one with another job running, a network of websites (multisite), two WordPress with a different table prefix, and too little disk space for both.
 
 ### Which visitor's address a website sees
 

@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Put a test copy live.** A test copy's page and its website's page have
+  **Put this copy live**: the website is filled from the copy. Choose
+  **Everything**, files and database, or **Files only**, which leaves the
+  website's database and uploads alone. The dialog says what is lost on the live
+  website with each: with Everything, every order, comment and post that came
+  since the copy was made. The website is backed up first, so backup storage must
+  be set up; it reads "being updated" (503) only while it is filled, and keeps its
+  domains, certificates, database password, protected folders, PHP version, email
+  and DNS. When a step fails, or the panel restarts, the website is put back from
+  that backup by itself. Afterwards the page leads to that backup, which is the
+  way back. Whoever has both websites can do it, customers too.
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

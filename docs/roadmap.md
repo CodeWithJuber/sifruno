@@ -57,7 +57,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
 | WordPress admin opens signed in, in one press | Done: [run](proofs/release-0.9.7-vm/wordpress-login.txt) |
 | The panel in Roman Urdu and Hindi: sign-in, menus, the customer's Home, the Websites list ([translations](translations.md)) | Done: [run](proofs/release-0.9.7-vm/translations.txt) |
-| A test copy of a WordPress website | Done: [run](proofs/release-0.9.7-vm/staging.txt). Putting a copy live in place of the website is not built |
+| A test copy of a WordPress website | Done: [run](proofs/release-0.9.7-vm/staging.txt). Putting the copy live, over its website: Built, not yet run on the dev VM (`proof.sh copy-live`) |
 | WordPress "Check for updates" and "Update all" | Done: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm) |
 | Webmail, at the mail server's own name | Done: [run](proofs/README.md#webmail-on-the-dev-vm). Not shown: mail to and from the internet |
 | Mail health on a website's Email page: MX, SPF, DKIM, DMARC and the reverse name, with the way to fix each | Done: [run](proofs/release-0.9.7-vm/email-health.txt) |

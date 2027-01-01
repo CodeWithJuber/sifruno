@@ -4,6 +4,19 @@
 
 ### Added
 
+- **Scan a website for malware, with a quarantine.** An admin installs ClamAV on
+  the **Security** page; its signatures then download once a day. On a website's
+  **Protection** page, the admin or the website's customer presses **Scan for
+  malware**: the scan reads only that website's files, as the website's own user,
+  and lists each file that matches a signature, with the signature's name and the
+  file's path in the website. Each file can be moved to quarantine, or kept once
+  it is checked. The quarantine lies outside the website, counts toward its disk
+  space, can put a file back where it was, and deletes a file after 30 days. One
+  scan runs at a time on the server; one asked for while the server has too
+  little free memory is refused with a plain message. A weekly scan of every
+  website, off until an admin turns it on, emails the admin and the customer when
+  it finds something. Nothing is cleaned or deleted on its own. Built, not yet
+  run on the dev VM.
 - **Mail health on a website's Email page.** One line says whether mail from the
   domain should reach inboxes, may land in spam or is refused by big providers.
   Under it, a line each for where mail comes (MX), whether this server may send

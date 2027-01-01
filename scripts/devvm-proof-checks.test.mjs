@@ -66,11 +66,11 @@ test("the terminal proof's killed broker counts only when it left something", ()
   assert.equal(left("before: scopes 1 sleep 2\nwith the next: scopes 0 sleep 0\n"), false);
 });
 
-test("the terminal, services and folder-guard proofs end in the guest what a failed run left there", () => {
+test("the terminal, services, folder-guard and security-malware proofs end in the guest what a failed run left there", () => {
   const script = readFileSync(fileURLToPath(new URL("devvm/proof.sh", import.meta.url)), "utf8");
-  const branch = script.match(/^ {2}customer-login \| .*\| terminal \| container \| folder-guard\)\n[\s\S]*?^ {4};;$/m)?.[0] ?? "";
+  const branch = script.match(/^ {2}customer-login \| .*\| terminal \| container \| folder-guard \| security-malware\)\n[\s\S]*?^ {4};;$/m)?.[0] ?? "";
   // The lines that set the way out, as the script has them, in their order.
-  const lines = branch.split("\n").filter((line) => /^ *(finish=|script=|tunnel_\w+=""|trap |if \[ "\$proof" = terminal \] \|\| \[ "\$proof" = services \] \|\| \[ "\$proof" = folder-guard \]; then finish=)/.test(line) && !/git-deploy/.test(line));
+  const lines = branch.split("\n").filter((line) => /^ *(finish=|script=|tunnel_\w+=""|trap |if \[ "\$proof" = terminal \] \|\| \[ "\$proof" = services \] \|\| \[ "\$proof" = folder-guard \] \|\| \[ "\$proof" = security-malware \]; then finish=)/.test(line) && !/git-deploy/.test(line));
   assert.ok(lines.some((line) => /^ *trap .* EXIT$/.test(line)), "the EXIT trap");
   const dir = mkdtempSync(join(tmpdir(), "sifruno-proof-"));
   // Ends as a failed command does, with a vm.sh that writes down its call.
@@ -90,6 +90,7 @@ test("the terminal, services and folder-guard proofs end in the guest what a fai
     assert.equal(asked("terminal"), "ssh /opt/sifruno-proof/terminal.guest.sh finish\n");
     assert.equal(asked("services"), "ssh /opt/sifruno-proof/services.guest.sh finish\n");
     assert.equal(asked("folder-guard"), "ssh /opt/sifruno-proof/folder-guard.guest.sh finish\n");
+    assert.equal(asked("security-malware"), "ssh /opt/sifruno-proof/security-malware.guest.sh finish\n");
     assert.equal(asked("customer-login"), "");
   } finally {
     rmSync(dir, { recursive: true, force: true });

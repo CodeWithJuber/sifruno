@@ -583,6 +583,19 @@ On a website's **Protection** page, **Protect a folder** asks every visitor for 
 - A website has at most 32 folders with such rules, those from its `.htaccess` files included, with 64 users in all, and 64 blocked addresses or networks.
 - Both stay through a suspension, a restore of the website's files and a new PHP version. They go with the website when it is deleted. A website's backup and the cPanel backup file do not hold them. While an app in a container answers for the website, its folders are not reached, so none can be protected; blocked addresses hold.
 
+### Scan websites for malware
+
+On the **Security** page, **Install ClamAV** installs `clamav` and `clamav-freshclam` from EPEL and turns on `clamav-freshclam-once.timer`, which downloads the signatures once a day into `/var/lib/clamav`. Nothing else of ClamAV runs: there is no `clamd` and no scan of files as they are written. A scan can start once the first download is in, a few minutes after the install.
+
+On a website's **Protection** page, **Scan for malware** scans that website's home with `clamscan`, as the website's own user, so it reads what the website can read and nothing else. Links are not followed and files larger than 64 MB are skipped. The page lists each file that matches a signature, with its path in the website.
+
+- One scan runs at a time on the server, the others wait their turn. A scan runs in its own memory limit (2 GB), at a low CPU and disk priority, and stops after an hour. It does not start while the server has less than about 1.3 GB of memory free; the page says so, and the admin sees how much is free.
+- **Move to quarantine** moves a file out of the website, to a folder of the panel helper's under the homes folder (`.sifruno-quarantine`) that no website can reach. The file keeps its owner, so it counts toward the website's disk space. **Put back** returns it to where it was, as long as nothing has that name by then; it is deleted after 30 days. A website holds at most 200 files there.
+- **Keep it** marks a file as checked: later scans show it as checked instead of found. Nothing is cleaned or deleted on its own; restore a clean copy from a backup, or install the plugin or theme again.
+- A suspended website can be scanned, but its files are moved only once it is resumed.
+- The **Weekly scan of every website**, on the **Security** page, is off at first. When it is on, every active or suspended website is put in the queue once a week, and when a scan finds a file nobody has checked, the panel's outgoing email goes to the website's customers and, while alerts by email are on, to the alert addresses. The email names the website and how many files, never the files themselves.
+- `dnf remove clamav clamav-freshclam` takes ClamAV off again; the page then offers the install once more. Files in quarantine stay until their 30 days are over.
+
 ### Which visitor's address a website sees
 
 A website's PHP (`REMOTE_ADDR`), its `.htaccess` rules, its access log and an app in a container get the address the request came from. For a request that comes through Cloudflare that is the visitor's address: OpenLiteSpeed knows Cloudflare's own addresses and takes the visitor's from them. A program on this server, another website's PHP for example, is seen as this server, whatever address its request names.

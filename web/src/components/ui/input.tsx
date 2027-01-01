@@ -14,10 +14,21 @@ const inputClass =
 const fileClass =
   "w-full min-w-0 cursor-pointer rounded-lg text-sm text-muted-foreground file:me-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-solid file:border-border file:bg-card file:px-3 file:text-sm file:font-medium file:text-foreground file:transition-colors hover:file:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:file:cursor-not-allowed aria-invalid:file:border-2 aria-invalid:file:border-destructive pointer-coarse:file:min-h-11"
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+// Sifruno: what is typed in Latin letters whatever the panel's language (an
+// address, a domain, a password, a number; marked translate="no" or by its
+// type or keyboard) reads from left to right. In a right-to-left page it
+// still starts at the page's start side (index.css, "Right to left"). Words,
+// and a search, which may be in either, take the direction of what is typed.
+const latinTypes = ["email", "url", "tel", "number", "password"]
+const latinKeyboards = ["email", "url", "tel", "numeric", "decimal"]
+const latin = ({ type = "text", inputMode, translate }: React.ComponentProps<"input">) =>
+  type !== "search" && type !== "file" && (latinTypes.includes(type) || latinKeyboards.includes(inputMode ?? "") || translate === "no")
+
+function Input({ className, ...props }: React.ComponentProps<"input">) {
+  const { type } = props
   return (
     <InputPrimitive
-      type={type}
+      dir={latin(props) ? "ltr" : undefined}
       data-slot="input"
       data-variant={type === "file" ? "file" : undefined}
       className={cn(type === "file" ? fileClass : inputClass, className)}

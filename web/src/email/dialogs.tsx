@@ -243,7 +243,7 @@ export function DisableDialog({ email, busy, problem, onClose, onDisable }: Comm
     description={`Every mailbox, message and forwarder is deleted${holds ? ` (${holds})` : ""}, and this cannot be undone. If the domain's MX record still points here, move it first: new mail is refused.`}
     busy={busy} problem={problem} onClose={onClose} onSubmit={() => onDisable(typed)} confirm="Delete all mail and turn off" busyLabel="Turning off…" cancel="Keep email on" danger disabled={typed !== email.domain} testId="disable-email-dialog">
     <Field>
-      <FieldLabel htmlFor="disable-domain">Type <bdi translate="no" className="wrap-anywhere">{email.domain}</bdi> to confirm</FieldLabel>
+      <FieldLabel htmlFor="disable-domain"><span>Type <bdi translate="no" className="wrap-anywhere">{email.domain}</bdi> to confirm</span></FieldLabel>
       <Input id="disable-domain" dir="ltr" value={typed} autoComplete="off" spellCheck={false} autoCapitalize="none" onChange={(e) => setTyped(e.target.value)} data-testid="disable-domain" />
     </Field>
   </Shell>;

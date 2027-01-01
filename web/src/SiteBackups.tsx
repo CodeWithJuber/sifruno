@@ -89,7 +89,7 @@ function RestoreDialog({ data, snapshot, only, first, onClose, busy, problem, on
           </AlertDescription>
         </Alert>
         <Field data-invalid={error ? true : undefined}>
-          <FieldLabel htmlFor="restore-confirm">Type <span className="font-mono wrap-anywhere" translate="no">{data.domain}</span> to confirm</FieldLabel>
+          <FieldLabel htmlFor="restore-confirm"><span>Type <span className="font-mono wrap-anywhere" translate="no">{data.domain}</span> to confirm</span></FieldLabel>
           <Input ref={inputRef} id="restore-confirm" name="confirm_domain" className="font-mono" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" required
             aria-invalid={error ? true : undefined} aria-describedby={error ? "restore-confirm-error" : undefined}
             value={typed} onChange={(e) => { setTyped(e.target.value); if (error) setError(checkConfirmDomain(data.domain, e.target.value)); }}

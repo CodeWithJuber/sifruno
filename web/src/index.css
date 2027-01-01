@@ -183,6 +183,51 @@
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 }
 
+/* Right to left (Arabic). The layout follows <html dir="rtl"> by logical
+   properties; these rules are for the words in it. Much of the panel is still
+   in English there, and names, sizes and addresses always are.
+   - Each text takes its direction from its own first letter, so an English
+     sentence keeps its full stop and brackets at its end and "1.2 GB" is not
+     turned round. dir="ltr" stays where the direction is known: code, log
+     lines, domains.
+   - It still lines up with the page. "start" would follow each text's own
+     direction and put an English cell on the other side of its Arabic
+     heading, so start and end are the page's sides here.
+   Inside a dir="ltr" part, such as a code block, nothing of this changes the
+   sides. */
+@layer base {
+  [dir="rtl"] body { text-align: right; }
+  [dir="rtl"] body :where(:not([dir], svg, svg *)) { unicode-bidi: plaintext; }
+  [dir="rtl"] body :where(:not([dir]))::placeholder { unicode-bidi: plaintext; }
+  [dir="rtl"] body :where([dir="ltr"], [dir="ltr"] :is(input, textarea)) { text-align: left; }
+  [dir="rtl"] body :where(input, select, textarea:not([dir="ltr"])):where(:not([dir="ltr"] *)) { text-align: right; }
+}
+/* An icon that points along the line points the other way. Most say so where
+   they are drawn (rtl:-scale-x-100, rtl:rotate-180); these also come from a
+   list of tools, which draws every icon alike. */
+@layer base {
+  [dir="rtl"] :is(.lucide-external-link, .lucide-folder-input, .lucide-forward, .lucide-undo-2) { scale: -1 1; }
+}
+@utility text-start {
+  [dir="rtl"] &:where(:not([dir="ltr"], [dir="ltr"] *)) { text-align: right; }
+}
+@utility text-end {
+  [dir="rtl"] &:where(:not([dir="ltr"], [dir="ltr"] *)) { text-align: left; }
+}
+/* A translated line put together from parts (the app · the account, one name
+   and another) that may begin with a Latin name: it reads in the page's
+   direction all the same. */
+@utility bidi-page { unicode-bidi: isolate; }
+
+/* Inter has no Arabic letters, so they come from the system's own Arabic
+   font, named before the generic ones, which can be a poor choice for it.
+   Arabic letters join, and space between them breaks the word. Their tails
+   reach lower than Latin ones, so small text has more room between lines. */
+:root:lang(ar) {
+  --sifruno-font: Inter, "SF Arabic", "Segoe UI", "Noto Sans Arabic", system-ui, -apple-system, BlinkMacSystemFont, "Geeza Pro", Tahoma, sans-serif;
+}
+:root:lang(ar) body :not(code, code *) { letter-spacing: normal; }
+
 .skip-link { position: fixed; inset-inline-start: 16px; top: -80px; background: var(--card); color: var(--foreground); border: 1px solid var(--input); border-radius: 8px; padding: 12px; z-index: 30; }
 .skip-link:focus { top: 12px; }
 /* The skip link sits above the sticky top bar (z-index 20), below dialogs (50). */

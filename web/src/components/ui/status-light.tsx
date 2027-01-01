@@ -34,7 +34,7 @@ function StatusLight({ tone, label, at, lead = t("checked"), className }: { tone
       <span aria-hidden="true" className={cn("mt-[calc((1lh-0.5rem)/2)] size-2 shrink-0 rounded-full", dotTone[tone])} />
       <span className="min-w-0">
         {label}
-        {known && <span className="text-xs text-muted-foreground tabular-nums"> · {lead} <time dateTime={when.toISOString()}>{formatDateTime(when, "auto")}</time></span>}
+        {known && <span className="bidi-page text-xs text-muted-foreground tabular-nums"> · <bdi>{lead} <time dateTime={when.toISOString()}>{formatDateTime(when, "auto")}</time></bdi></span>}
       </span>
     </span>
   )

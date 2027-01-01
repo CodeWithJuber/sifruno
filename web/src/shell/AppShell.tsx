@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Eye, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun } from "lucide-react";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -44,6 +44,7 @@ import { splitServices } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 import { formatDateTime } from "@/lib/format";
 import { LoadingState } from "@/shell/views";
+import { useDirection } from "@/hooks/use-direction";
 import { useLanguage } from "@/hooks/use-language";
 import { t, tx } from "@/lib/i18n";
 import { synonymsOf } from "@/shell/synonyms";
@@ -69,16 +70,6 @@ function pageForPath(pathname: string): Page | undefined {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   return pages.find((p) => p.path === path || p.pattern?.test(path));
 }
-
-// The reading direction of the page: a right-to-left language sets dir="rtl"
-// on <html>. shadcn's Sidebar places its fixed panel by a physical side, so the
-// shell follows the direction and puts the menu on its start side.
-function subscribeDirection(onChange: () => void) {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["dir"] });
-  return () => observer.disconnect();
-}
-const documentDirection = (): "ltr" | "rtl" => document.documentElement.dir.toLowerCase() === "rtl" ? "rtl" : "ltr";
 
 // The address "View as customer" was started from, with its search, so that
 // going back returns to the same list; kept for this tab, since a reload
@@ -125,7 +116,9 @@ export function AppShell() {
   const href = useRouterState({ select: (s) => s.location.href });
   const rangeParam = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>).range ?? "") });
   const page = pageForPath(pathname);
-  const direction = useSyncExternalStore(subscribeDirection, documentDirection);
+  // shadcn's Sidebar places its fixed panel by a physical side, so the shell
+  // follows the direction and puts the menu on its start side.
+  const direction = useDirection();
   const [theme, setTheme] = useState(initialTheme);
   const [revision, setRevision] = useState(0);
   const range = ranges.includes(rangeParam) ? rangeParam : "60";

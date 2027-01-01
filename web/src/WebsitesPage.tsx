@@ -428,7 +428,7 @@ function CustomerCell({ site, column }: { site: Website; column: CustomerColumn 
   const names = column.whose.get(site.account_id) ?? [];
   if (names.length === 0) return <span className={plain}>{t("No customer")}</span>;
   const { shown, more } = customerNames(names);
-  return <span>
+  return <span className="bidi-page">
     {shown.map((name, index) => <span key={name}>{index > 0 && ` ${t("and")} `}<Link to="/customers" search={{ q: name }} className={link} translate="no" data-testid="website-customer-link"><bdi>{name}</bdi><span className="sr-only">, {t("customer of {domain}", { domain: site.domain })}</span></Link></span>)}
     {more > 0 && <> {t("and")} <Link to="/customers" search={{ q: site.domain }} className={`${link} whitespace-nowrap`} data-testid="website-customer-more">{t("{n} more", { n: more })}<span className="sr-only">: {site.domain}</span></Link></>}
   </span>;
@@ -469,7 +469,7 @@ function OtherDomains({ site }: { site: Website }) {
     ...(site.aliases.length ? [t("Also {domains}", { domains: site.aliases.map((alias) => alias.name).join(", ") })] : []),
     ...(site.redirect_count ? [tn(site.redirect_count, "1 redirect", "{n} redirects")] : []),
   ];
-  return <span className="mt-1 block text-xs font-normal wrap-anywhere text-muted-foreground" data-testid="website-other-domains">{parts.join(" · ")}</span>;
+  return <span className="bidi-page mt-1 block text-xs font-normal wrap-anywhere text-muted-foreground" data-testid="website-other-domains">{parts.join(" · ")}</span>;
 }
 
 // The admin's own note of the website, under its name: as much of it as a
@@ -586,8 +586,8 @@ function HttpsLine({ fact, on }: { fact: Fact; on: boolean }) {
 // With account: the hosting account's name too, as a host looks it up.
 function TypeLine({ site, account }: { site: Website; account?: boolean }) {
   useLanguage();
-  return <span className="mt-0.5 block text-xs font-normal text-muted-foreground" data-testid="website-type">{site.kind === "php" ? t("PHP website") : site.app ? site.app.name
-    : <>WordPress <span className="tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></>}
+  return <span className="bidi-page mt-0.5 block text-xs font-normal text-muted-foreground" data-testid="website-type">{site.kind === "php" ? t("PHP website") : site.app ? site.app.name
+    : <bdi>WordPress <span className="tabular-nums" data-testid="website-wordpress">{site.wordpress_version}</span></bdi>}
     {account && site.state !== "partly_deleted" && <> · {t("account")} <bdi translate="no" data-testid="website-account">{site.username}</bdi></>}</span>;
 }
 

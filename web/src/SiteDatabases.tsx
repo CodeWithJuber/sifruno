@@ -292,7 +292,7 @@ function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: {
           <AlertDescription className="text-start text-foreground">{copy[target.made]}</AlertDescription>
         </Alert>}
         <Field data-invalid={errors.confirm ? true : undefined}>
-          <FieldLabel htmlFor={fieldId("confirm")}>Type <code className="wrap-anywhere" translate="no">{target?.name}</code> to confirm</FieldLabel>
+          <FieldLabel htmlFor={fieldId("confirm")}><span>Type <code className="wrap-anywhere" translate="no">{target?.name}</code> to confirm</span></FieldLabel>
           <Input {...bind("confirm")} aria-describedby={errors.confirm ? `${fieldId("confirm")}-error` : undefined} className="font-mono user-invalid:border-destructive" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" required
             value={values.confirm} onChange={(e) => { markEdited("confirm"); setValues({ confirm: e.target.value }); }} />
           <FieldProblem id={fieldId("confirm")} message={errors.confirm} />

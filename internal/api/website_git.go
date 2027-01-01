@@ -354,8 +354,9 @@ func RecordAutomaticDeploy(store *activitylog.Store) func(id, domain string, pla
 	}
 }
 
-func webGit(o Options, id string, s hostaccounts.GitStatus) WebsiteGit {
+func webGit(ctx context.Context, o Options, id string, s hostaccounts.GitStatus) WebsiteGit {
 	out := WebsiteGit{Connected: s.Connected, Source: webGitSource(s.Source), PublicKey: s.PublicKey, HostKey: s.HostKey, Automatic: webGitAuto(o, id, s.Connected), Previews: webGitPreviews(o, id, s.Connected)}
+	out.Previews.Unknown = unknownPreviews(ctx, o)
 	if d := s.Last; d != nil {
 		out.Last = &WebsiteGitDeploy{
 			Commit: d.Commit, Subject: d.Subject, Author: d.Author, Committed: d.Committed, Deployed: d.Deployed, Files: d.Files,
@@ -408,7 +409,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if err != nil {
 			return nil, gitSettingsError(err, false)
 		}
-		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
+		return &websiteGitOutput{Body: webGit(ctx, o, account.ID, s)}, nil
 	})
 	huma.Register(a, change("connect-website-git", "connect"), func(ctx context.Context, in *websiteGitConnectInput) (*websiteGitOutput, error) {
 		source, err := checkGitSource(in.Body)
@@ -429,7 +430,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 			o.GitAuto.Changed(account.ID, deployedCommit(s))
 		}
 		lookAtPreviews(o, account.ID)
-		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
+		return &websiteGitOutput{Body: webGit(ctx, o, account.ID, s)}, nil
 	})
 	huma.Register(a, change("deploy-website-git", "deploy"), func(ctx context.Context, in *websiteGitDeployInput) (*websiteGitDeployedOutput, error) {
 		files, account, err := find(ctx, in.AccountID)
@@ -452,7 +453,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if o.GitAuto != nil {
 			o.GitAuto.Deployed(account.ID, *r)
 		}
-		return &websiteGitDeployedOutput{Body: WebsiteGitDeployed{Git: webGit(o, account.ID, s), Run: WebsiteGitRun{
+		return &websiteGitDeployedOutput{Body: WebsiteGitDeployed{Git: webGit(ctx, o, account.ID, s), Run: WebsiteGitRun{
 			Placed: r.Placed, Added: r.Added, Changed: r.Changed, Removed: r.Removed, Restored: r.Restored, Question: r.Question,
 			Taken: r.Taken, TakenNames: namesOrNone(r.TakenNames), Edited: r.Edited, EditedNames: namesOrNone(r.EditedNames),
 			Submodules: r.Submodules, LFS: r.LFS,
@@ -485,7 +486,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError(gitAutoSave, err)
 		}
-		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
+		return &websiteGitOutput{Body: webGit(ctx, o, account.ID, s)}, nil
 	})
 	huma.Register(a, change("set-website-git-previews", "previews"), func(ctx context.Context, in *websiteGitPreviewsInput) (*websiteGitOutput, error) {
 		files, account, err := find(ctx, in.AccountID)
@@ -511,7 +512,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 			_ = o.GitAuto.TurnOff(account.ID)
 		}
 		lookAtPreviews(o, account.ID)
-		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
+		return &websiteGitOutput{Body: webGit(ctx, o, account.ID, s)}, nil
 	})
 }
 

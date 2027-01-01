@@ -110,6 +110,28 @@ func TestWebsiteGitPreviewsList(t *testing.T) {
 	}
 }
 
+// What the page is told when there is no preview to show, or not a new one.
+func TestWebsiteGitPreviewsThatAreNotThere(t *testing.T) {
+	_, broker, site := filesFixture(t)
+	c := strings.Repeat("a", 40)
+	o := broker.options
+	saved := `"` + site.AccountID + `":{"domain":"example.com","since":"2026-12-26T10:00:00Z","user":"preview","password":"abcdefghjkmnpqrstuvw","ended":{` +
+		`"old":{"number":4,"commit":"` + c + `","why":"age"},"gone":{"number":9,"commit":"` + c + `","why":"hand"}}}`
+	o.GitPreviews = previewsFixture(t, "192.168.1.9", saved)
+	p := webGitPreviews(o, site.AccountID, true)
+	want := []WebsiteGitEnded{{WebsiteGitPull{9, "gone"}, "hand"}, {WebsiteGitPull{4, "old"}, "age"}}
+	if !slices.Equal(p.Ended, want) || !p.Private || p.Daily != 10 || p.Until != "" {
+		t.Fatalf("%+v", p)
+	}
+	o.GitPreviews = previewsFixture(t, "203.0.113.9", saved)
+	if p := webGitPreviews(o, site.AccountID, true); p.Private {
+		t.Fatal("a public address is called private")
+	}
+	if p := webGitPreviews(o, site.AccountID, false); len(p.Ended) != 0 {
+		t.Fatalf("disconnected: %+v", p.Ended)
+	}
+}
+
 // A deploy's own words are not said of a preview.
 func TestWebsiteGitPreviewProblemWords(t *testing.T) {
 	codes := []string{"busy", "server", "old_helper", "rejected", "not_saved", "unheard_of"}
@@ -122,13 +144,19 @@ func TestWebsiteGitPreviewProblemWords(t *testing.T) {
 			t.Errorf("%s: %q, %q", code, p.Detail, p.Technical)
 		}
 	}
+	for code, want := range map[string]string{"git_own_branch": "removed no preview", "git_too_many_refs": "branches and pull requests"} {
+		if p := webGitPreviewProblem(&gitpreviews.Problem{Code: code}); !strings.Contains(p.Detail, want) {
+			t.Errorf("%s: %q", code, p.Detail)
+		}
+	}
 }
 
 // A customer sees the previews of its website and the password that opens
 // them. Only an admin turns them on or off.
 func TestWebsiteGitPreviewsAdmission(t *testing.T) {
 	f, broker, site := filesFixture(t)
-	broker.options.GitPreviews = previewsFixture(t, "203.0.113.9", "")
+	runner := previewsFixture(t, "203.0.113.9", "")
+	broker.options.GitPreviews, broker.options.ServerAddress = runner, "203.0.113.9"
 	f.handler = New(broker.options)
 	adminCookie, adminCSRF := websiteSignIn(t, f)
 	if w := websiteRequest(f.handler, "POST", sitePath(site, "git/connect"), gitForm(), adminCookie, adminCSRF); w.Code != 200 {
@@ -147,12 +175,32 @@ func TestWebsiteGitPreviewsAdmission(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &seen) != nil || !seen.Previews.On || seen.Previews.Password == "" {
 		t.Fatalf("a customer's look: %d %s", w.Code, w.Body.String())
 	}
+	// An account the lost list knew is named to an admin, and only there.
+	broker.mu.Lock()
+	lost := broker.accounts[0]
+	lost.ID, lost.Username, lost.Domain = strings.Repeat("d", 32), "pv01234567", "pr3-abcdef.203-0-113-9.sslip.io"
+	broker.accounts = append(broker.accounts, lost)
+	broker.mu.Unlock()
+	for _, off := range []bool{false, true} {
+		if off { // also when the list cannot be read at all
+			broker.options.GitPreviews = nil
+			f.handler = New(broker.options)
+		}
+		w = websiteRequest(f.handler, "GET", sitePath(site, "git"), nil, adminCookie, "")
+		if json.Unmarshal(w.Body.Bytes(), &seen) != nil || !slices.Equal(seen.Previews.Unknown, []string{lost.Domain}) {
+			t.Fatalf("an admin's look: %d %s", w.Code, w.Body.String())
+		}
+	}
+	w = request("GET", sitePath(site, "git"), nil, cookie, "")
+	if w.Code != 200 || strings.Contains(w.Body.String(), lost.Domain) {
+		t.Fatalf("a customer's look: %d %s", w.Code, w.Body.String())
+	}
 	for _, on := range []bool{true, false} {
 		if w := request("POST", sitePath(site, "git/previews"), map[string]any{"on": on}, cookie, csrf); w.Code != 403 {
 			t.Errorf("a customer turns previews %v: %d", on, w.Code)
 		}
 	}
-	if !broker.options.GitPreviews.Get(site.AccountID).On {
+	if !runner.Get(site.AccountID).On {
 		t.Error("a customer turned previews off")
 	}
 }

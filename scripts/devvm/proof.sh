@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | terminal | container | folder-guard | translations | white-label | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | git-previews | terminal | container | folder-guard | translations | white-label | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -420,6 +420,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 that is turned on, stops when the Git server shows another
                 host key, and takes a public repository from GitHub over
                 HTTPS, so the VM needs the internet.
+  git-previews  Previews of pull requests, on customer-login's panel and
+                broker with the file helper and git-deploy's Git server. An
+                admin turns them on for a website: the pull request of a
+                branch gets a website of its own behind a password, at an
+                address that needs no DNS record, and a fork's gets none. It
+                follows the branch, cannot read the website's files, is
+                suspended and resumed with it, and goes with its branch, the
+                switch and the Git settings. About an hour: the panel looks
+                every 5 minutes.
   terminal      A terminal on a website, on customer-login's panel and broker
                 with two PHP websites. An admin turns terminals on and opens
                 one: id, php, colours, resizing, top, less, Ctrl+C, 5 MB of
@@ -2481,7 +2490,7 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  customer-login | customer-people | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | security-waf | translations | white-label | own-certificate | security-advice | terminal | container | folder-guard | security-malware)
+  customer-login | customer-people | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | git-previews | security-waf | translations | white-label | own-certificate | security-advice | terminal | container | folder-guard | security-malware)
     proof="$1"
     stage="$(mktemp -d)"
     tunnel_web=""
@@ -2537,6 +2546,16 @@ GUEST
       script="git-deploy.guest.sh"
       build "$stage/sifruno-files" ./cmd/sifruno-files
       "$HERE/vm.sh" put "$stage/sifruno-files" /opt/sifruno-proof/sifruno-files
+      "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
+    elif [ "$proof" = git-previews ]; then
+      # The address previews are named after, one for documents: nothing asks
+      # a name server, since the guest's part sends the Host itself.
+      script="git-previews.guest.sh"
+      panel_options="--dns-ip 203.0.113.10"
+      build "$stage/sifruno-files" ./cmd/sifruno-files
+      "$HERE/vm.sh" put "$stage/sifruno-files" /opt/sifruno-proof/sifruno-files
+      "$HERE/vm.sh" put "$HERE/proofs/git-deploy.guest.sh" /opt/sifruno-proof/git-deploy.guest.sh
+      "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/git-deploy.guest.sh"
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
     elif [ "$proof" = terminal ] || [ "$proof" = services ] || [ "$proof" = folder-guard ] || [ "$proof" = translations ] || [ "$proof" = white-label ] || [ "$proof" = security-waf ] || [ "$proof" = own-certificate ] || [ "$proof" = security-malware ] || [ "$proof" = security-advice ]; then
       script="$proof.guest.sh"

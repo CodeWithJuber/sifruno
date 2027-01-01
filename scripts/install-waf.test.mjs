@@ -154,7 +154,7 @@ test("the release carries the base file, and install.sh wants it", () => {
   const build = readFileSync(fileURLToPath(new URL("./install/build-release.sh", import.meta.url)), "utf8");
   assert.match(build, /cp -- "\$HERE\/waf\/sifruno-waf\.conf" "\$root\/waf\/"/);
   assert.match(build, /find bin ui phpmyadmin email webmail waf install\.sh /);
-  assert.match(source, /for name in [^;]* waf\/sifruno-waf\.conf; do/);
+  assert.match(source, /for name in [^;]* waf\/sifruno-waf\.conf [^;]*; do/);
 });
 
 test("the plan and the way back say what --waf does", () => {

@@ -1284,7 +1284,7 @@ verify_release() {
     "Every file the installer copies must be a verified one." \
     "Unpack the release tarball into an empty folder and run its install.sh."
   for name in "${PROGRAMS[@]/#/bin/}" ui/index.html phpmyadmin/config.inc.php phpmyadmin/sifruno-signon.php \
-    email/stalwart-setup.py email/stalwart-backups "${WEBMAIL_OWN_FILES[@]/#/webmail/}" waf/sifruno-waf.conf; do
+    email/stalwart-setup.py email/stalwart-backups waf/sifruno-waf.conf "${WEBMAIL_OWN_FILES[@]/#/webmail/}"; do
     [ -f "$HERE/$name" ] || die "The release has no $name." \
       "The release is incomplete." \
       "Build it again with scripts/install/build-release.sh."

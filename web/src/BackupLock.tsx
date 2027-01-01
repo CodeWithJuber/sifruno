@@ -98,7 +98,7 @@ export function LockedKeepRow({ lock, target, timezone }: { lock: StorageLock | 
   const cleanup = lockedCleanup(target.user, target.path);
   return <SettingRow level={2} title="How long they are kept" testId="locked-keep"
     state={<div className="flex flex-col gap-1">
-      <div className="text-foreground">Until the storage server removes them. This server cannot, so the storage grows until a clean-up runs there.</div>
+      <div className="text-foreground">Until the storage server removes them. This server removes none there, so the storage grows until a clean-up runs on it.</div>
       <div data-testid="locked-stored">{stored ? storedLine(stored, timezone) : "How much is there has not been read yet. Each check reads it."}</div>
     </div>}
     below={<div className="flex flex-col gap-3">

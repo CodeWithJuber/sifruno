@@ -694,7 +694,7 @@ function explain(operation: Operation, status: number, detail: string): { why: s
       if (operation === "showPassword") return { why: detail || "The backup password was already marked as saved.", next: "Use the copy you saved, and reload the page." };
       return { why: detail || "Something else is running for this website.", next: "Wait for it to finish, reload the page, then try again." };
     case 422:
-      if (operation === "restoreOld" || operation === "openStorage" || operation === "oldWebsites") return { why: detail || "The server did not accept one of the values.", next: "Put right what the message names, then try again." };
+      if (operation === "restoreOld" || operation === "saveStorage" || operation === "openStorage" || operation === "oldWebsites") return { why: detail || "The server did not accept one of the values.", next: "Put right what the message names, then try again." };
       return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
     case 429:
       // Other listings had the server's places: they last seconds.

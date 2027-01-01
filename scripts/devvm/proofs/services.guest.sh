@@ -44,7 +44,10 @@ case "${1:-}" in
       web)
         [ -e "$KEPT" ] || cp -p -- "$OLS" "$KEPT"
         printf '\nvirtualhost sifproof {\n  vhRoot                  /tmp\n  configFile              /nowhere/sifproof.conf\n}\n' >> "$OLS"
-        /usr/local/lsws/bin/openlitespeed -t 2>&1 | grep sifproof | head -3
+        # Its test exits 2 for these settings: the lines that name the
+        # vhost are what shows the break took.
+        out="$(/usr/local/lsws/bin/openlitespeed -t 2>&1)"
+        grep -m 3 sifproof <<<"$out" || { echo "openlitespeed -t did not name the broken vhost" >&2; exit 1; }
         ;;
       dns)
         mkdir -p -- "$DROPIN"

@@ -40,7 +40,8 @@ import (
 // move a website here from another server, or use the older static sites.
 // One exception: a reseller an admin lets make websites runs the wizard, on
 // its own plans and up to its number, and reads its own jobs
-// (reseller_websites.go); the routes for that are resellerMakes.
+// (reseller_websites.go), and makes test copies of its own websites
+// (website_copy.go); the routes for that are resellerMakes and resellerOwn.
 // It changes PHP settings only as far as the admin allows on Settings, and
 // uses a website's tools only as far as the website's plan has them
 // (plan_tools.go).
@@ -64,6 +65,8 @@ const (
 	// admin viewing as it. The handler holds it to its own plans, number and
 	// jobs, and lets the viewing admin start nothing.
 	resellerMakes
+	// resellerOwn: both resellerMakes and ownWebsite.
+	resellerOwn
 )
 
 const websiteID = "account_id"
@@ -306,6 +309,8 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/php":       resellerMakes,
 	"GET /api/v1/websites/apps":       resellerMakes,
 	"POST /api/v1/websites/apps":      resellerMakes,
+	// A test copy is a new website, of one the login has.
+	"POST /api/v1/websites/sites/{account_id}/copy": resellerOwn,
 	// Installing a PHP version changes the server, not one website; the
 	// list of versions is read by New website.
 	"GET /api/v1/websites/php-versions":  resellerMakes,
@@ -477,7 +482,7 @@ var customerRoutes = map[string]customerAccess{
 func customerAllowedRoutes() []string {
 	var allowed []string
 	for pattern, access := range customerRoutes {
-		if access != adminOnly && access != resellerMakes {
+		if access != adminOnly && access != resellerMakes && access != resellerOwn {
 			allowed = append(allowed, pattern)
 		}
 	}
@@ -490,7 +495,7 @@ func customerAllowedRoutes() []string {
 func resellerRoutes() []string {
 	var routes []string
 	for pattern, access := range customerRoutes {
-		if access == resellerMakes {
+		if access == resellerMakes || access == resellerOwn {
 			routes = append(routes, pattern)
 		}
 	}
@@ -508,22 +513,21 @@ func customerAdmitted(w http.ResponseWriter, r *http.Request, mux *routeMux, p o
 		return false
 	}
 	_, pattern := mux.Handler(r)
-	switch customerRoutes[pattern] {
-	case customerOpen, ownWebsites:
+	access := customerRoutes[pattern]
+	if (access == resellerMakes || access == resellerOwn) && !p.MakesWebsites() {
+		refuseCustomerRoute(w)
+		return false
+	}
+	switch access {
+	case customerOpen, ownWebsites, resellerMakes:
 		return true
-	case ownWebsite:
+	case ownWebsite, resellerOwn:
 		id, ok := patternValue(pattern, r.URL.Path, websiteID)
 		if ok && p.Owns(id) {
 			return true
 		}
 		// Not this customer's, or no such website: one answer for both.
 		operator.WriteError(w, 404, "website_not_found", websiteNotFound)
-		return false
-	case resellerMakes:
-		if p.MakesWebsites() {
-			return true
-		}
-		refuseCustomerRoute(w)
 		return false
 	default:
 		refuseCustomerRoute(w)

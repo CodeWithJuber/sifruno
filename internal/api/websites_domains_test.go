@@ -372,10 +372,10 @@ func TestWebsiteRedirects(t *testing.T) {
 
 	// A suspended site keeps its domains and redirects as they are. The
 	// reason hands resuming to the admin's side; the admin's own step, the
-	// Settings tab, is under Technical details.
+	// Settings page, is under Technical details.
 	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "suspended" })
 	w = websiteRequest(f.handler, "POST", sitePath(site, "redirect-add"), map[string]any{"from": "/b", "to": "https://example.org/", "status": 301, "expected_revision": site.Revision}, cookie, csrf)
-	if w.Code != 409 || problemDetail(t, w) != domainsNotActive || !strings.Contains(problemTechnical(t, w), "Settings tab") {
+	if w.Code != 409 || problemDetail(t, w) != domainsNotActive || !strings.Contains(problemTechnical(t, w), "Settings page") {
 		t.Fatalf("suspended: %d %s", w.Code, w.Body.String())
 	}
 	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "recovery_required" })
@@ -524,7 +524,7 @@ func TestWebsiteAlwaysHTTPS(t *testing.T) {
 
 	// A suspended site keeps its setting; one waiting for a check says so.
 	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "suspended" })
-	if w := set(map[string]any{"always_https": false, "expected_revision": site.Revision}); w.Code != 409 || problemDetail(t, w) != alwaysHTTPSNotActive || !strings.Contains(problemTechnical(t, w), "Settings tab") {
+	if w := set(map[string]any{"always_https": false, "expected_revision": site.Revision}); w.Code != 409 || problemDetail(t, w) != alwaysHTTPSNotActive || !strings.Contains(problemTechnical(t, w), "Settings page") {
 		t.Fatalf("suspended: %d %s", w.Code, w.Body.String())
 	}
 	broker.change(site.AccountID, func(a *hostaccounts.Account) { a.State = "recovery_required" })

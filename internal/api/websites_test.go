@@ -665,7 +665,7 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 		sentences["exportStartError "+err.Error()] = detail(exportStartError(err))
 	}
 	// Why a website's backups could not be listed: the reason both readers
-	// see on its Backups tab, for each answer the broker can give.
+	// see on its Backups page, for each answer the broker can give.
 	listErrors := []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable, errors.New("context deadline exceeded")}
 	for _, step := range []string{"target", "connect", "password", "repository", "space", "snapshot", "database", "backup", "check", ""} {
 		listErrors = append(listErrors, &hostaccounts.BackupError{Step: step, Detail: "restic: Fatal: unable to open repository at sftp:backup@backup.example.com:/srv/backups"})
@@ -782,7 +782,7 @@ func TestResumingAWebsiteAsksForItsCertificate(t *testing.T) {
 
 // TestWebsitesListCarriesTheLastBackup: each entry of the list carries the
 // website's last backup from the panel's own record, the same words its
-// Backups tab gives, so a customer's Home names a failed one without a read
+// Backups page gives, so a customer's Home names a failed one without a read
 // of each website's backups. The list asks the account service for neither
 // the backup status nor the backups in the storage: that is a restic run
 // over SSH for each website. Here the backup tools cannot run (restic

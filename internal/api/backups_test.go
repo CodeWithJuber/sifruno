@@ -600,7 +600,7 @@ func TestSiteBackupsListFailureKeepsItsTechnicalPart(t *testing.T) {
 	}
 }
 
-// A failed backup or restore on a website's Backups tab: its customer reads
+// A failed backup or restore on a website's Backups page: its customer reads
 // the message as well as an admin, so it says what happened and why in
 // plain words; the step, the admin's step and the account service's own
 // words are under detail, which the panel shows as Technical details.
@@ -689,7 +689,7 @@ func TestServerCopyIsStartedByAnAdmin(t *testing.T) {
 	}
 }
 
-// The Backups tab takes a list only, so a website with none answers [].
+// The Backups page takes a list only, so a website with none answers [].
 func TestWebsiteWithoutBackupsAnswersAnEmptyList(t *testing.T) {
 	f, b, _, site := backupsFixture(t)
 	b.configured, b.snapshots = true, nil // storage set up, never backed up

@@ -400,7 +400,7 @@ func TestWebsiteDiskCheck(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 	n, f, e, b := got[0], got[1], got[2], got[3]
-	const next = " In the website's Settings tab, increase the limit under Disk space if available, or delete unneeded files in the Files tab."
+	const next = " In the website's Settings page, increase the limit under Disk space if available, or delete unneeded files in the Files page."
 	if n.Key != "website-disk:"+near+":near" || n.Kind != KindWebsiteDisk || n.Website != near || n.Title != "shop.example.com has used 85% of its disk space" ||
 		n.Detail != "It uses 870 MB of its 1.0 GB disk limit. When it is full, it cannot take uploads, and new files fail to save."+next {
 		t.Fatalf("near: %+v", n)

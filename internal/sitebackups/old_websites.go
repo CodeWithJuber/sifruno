@@ -106,7 +106,7 @@ func (m *Manager) RestoreOld(ctx context.Context, a hostaccounts.Account, from h
 }
 
 // restoredOldMessage says what came back and what is still to do. The
-// website's customer reads it on the Backups tab too.
+// website's customer reads it on the Backups page too.
 func restoredOldMessage(what, config string) string {
 	const kept = " Files that were already here and are not in the backup were kept."
 	if what == "files" {

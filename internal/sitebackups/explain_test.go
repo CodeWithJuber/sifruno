@@ -29,7 +29,7 @@ func jobErrors() []error {
 	return errs
 }
 
-// What a person must not read first on a website's Backups tab: the
+// What a person must not read first on a website's Backups page: the
 // internal names, the admin's steps and the words the glossary retired.
 var notForBoth = regexp.MustCompile(`(?i)account service|\bbroker\b|journalctl|\binstaller\b|\brestic\b|\bmariadb\b|\bregistry\b|under backups|set it up|free up disk space|check the storage server|whoever runs this server|\bsites?('s)?\b|\bsnapshots?\b|\brepositor(y|ies)\b|\bdrills?\b|\bexports?\b`)
 

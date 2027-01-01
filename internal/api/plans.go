@@ -363,7 +363,7 @@ func registerPlans(a huma.API, o Options) {
 func planInUse(name string, websites, others []string) string {
 	out := "The plan " + name + " is in use, so it was not deleted."
 	if len(websites) > 0 {
-		out += " On it: " + nameSome(websites) + ". Put each website on another plan, or choose Custom (no plan), on its Settings tab under Plan"
+		out += " On it: " + nameSome(websites) + ". Put each website on another plan, or choose Custom (no plan), on its Settings page under Plan"
 		if len(others) == 0 {
 			return out + ", then delete the plan."
 		}

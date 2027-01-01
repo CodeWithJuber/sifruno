@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
+  pointed the wrong way and a switch that was on lost its knob, because the
+  browser was told to lay out Roman Urdu from right to left like Urdu script.
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

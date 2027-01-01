@@ -121,7 +121,13 @@ const states = new Set(["ok", "missing", "different", "unknown"]);
 const actions = new Set(["enabled", "disabled", "allowance", "mailbox_created", "mailbox_password", "mailbox_quota", "mailbox_deleted", "forwarder_created", "forwarder_changed", "forwarder_deleted", "catch_all_set", "catch_all_off", "reply_on", "reply_off", "spam_set", "refused", "failed"]);
 
 // A whole day of the calendar, as the server writes one.
-export const validDay = (v: unknown): v is string => text(v) && /^20\d\d-\d\d-\d\d$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
+export const validDay = (v: unknown): v is string => {
+  if (!text(v) || !/^20\d\d-\d\d-\d\d$/.test(v)) return false;
+  // Of a day that is not in the calendar a browser makes another day, or no
+  // date at all.
+  const day = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(v);
+};
 
 function lostOf(f: ObjectValue): string[] | undefined {
   const lost = f.lost ?? [], to = f.to;

@@ -99,7 +99,7 @@ export function ReplyDialog({ email, mailbox, busy, problem, onClose, onSave }: 
     </Field>;
   };
   return <SettingsDialog title={<>Automatic reply of <bdi translate="no">{full}</bdi></>}
-    description="Whoever writes to this mailbox gets it once in 30 days. Mailing lists, other automatic replies and spam get none."
+    description="Whoever writes to this mailbox gets it once in 30 days, and again after you change it or the spam settings. Mail that a forwarder on this server passes here is answered too, from this mailbox's address. Mailing lists, other automatic replies and spam get none."
     read={read} ready={Boolean(form)} busy={busy} problem={problem} onClose={onClose} onSubmit={submit} testId="reply-dialog">
     {draft && settings && <>
       <Field orientation="horizontal">
@@ -173,7 +173,7 @@ export function SpamDialog({ email, mailbox, busy, problem, onClose, onSave }: C
         </RadioGroup>
       </FieldSet>
       {list("never", "Never spam", `Whole addresses, or @example.com for everyone there, one on each line, at most ${maxSenders}. It works for mail that is proven to come from that domain.`)}
-      {list("always", "Always spam", "Written the same way. Their mail goes to the Junk folder, whatever is chosen above.")}
+      {list("always", "Always spam", "Written the same way. Their mail goes to the Junk folder, even when other spam stays in the inbox. An address counts before a domain: name@example.com here wins over @example.com above.")}
       {others > 0 && <p className="text-sm text-muted-foreground" data-testid="spam-others">{others === 1 ? "One more rule or sender of this mailbox was" : `${others} more rules or senders of this mailbox were`} not made in this panel. {others === 1 ? "It stays as it is." : "They stay as they are."}</p>}
     </>}
   </SettingsDialog>;

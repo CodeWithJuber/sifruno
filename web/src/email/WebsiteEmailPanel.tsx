@@ -134,7 +134,7 @@ export function WebsiteEmailPanel({ email, replace, reload }: { email: WebsiteEm
           })}
         </ul>}
       {email.mailboxes.length > 0 && email.settings_off && allows("mailboxes/reply") && <SettingsOff host={view === "customer" ? hostName ?? "your host" : undefined} />}
-      {email.mailboxes.length > 0 && email.live && email.replies_unread && <p className="text-sm text-muted-foreground" data-testid="replies-unread">Which mailboxes reply automatically could not be read just now. Reload the page to see it.</p>}
+      {email.mailboxes.length > 0 && email.live && email.replies_unread && <p className="text-sm text-muted-foreground" data-testid="replies-unread">Which mailboxes reply automatically could not be read just now. Reload the page to try again, or open a mailbox's automatic reply to see why.</p>}
     </section>}
 
     {!off && <section id="email-forwarders" aria-labelledby="email-forwarders-heading" className={panel} data-testid="email-forwarders">

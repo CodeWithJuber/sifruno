@@ -67,6 +67,10 @@ test("a reply is checked as the helper checks it", () => {
   assert.match(check({ subject: " \n" }).subject, /^Enter a subject/);
   assert.deepEqual(check({ subject: "م".repeat(120) }), {});
   assert.match(check({ subject: "x".repeat(121) }).subject, /at most 120 characters\. There are 121/);
+  // A subject in a script such as Chinese is over the mail server's bytes first.
+  assert.deepEqual(check({ subject: "日".repeat(98) }), {});
+  assert.match(check({ subject: "日".repeat(100) }).subject, /too long by 2 characters\. Shorten it/);
+  assert.match(check({ subject: "👋".repeat(74) }).subject, /too long by 1 character\./);
   assert.match(check({ text: " \n\t" }).text, /^Enter what/);
   // The bounds are the mail server's, in bytes, a line's end as two of them.
   assert.deepEqual(check({ text: "x".repeat(2047) }), {});
@@ -79,7 +83,8 @@ test("a reply is checked as the helper checks it", () => {
   assert.match(check({ first_day: "2027-01-05", last_day: "2027-01-04" }).last, /first day or a later one/);
   assert.match(check({ first_day: "12027-01-05" }).first, /year/);
   assert.match(check({ last_day: "2127-01-05" }).last, /year/);
-  assert.match(go, new RegExp(`maxReplySubject = ${api.maxReplySubject}\\n\\tmaxReplyText    = ${api.maxReplyBytes}\\n[^]*maxSenders = ${api.maxSenders}\\n`));
+  assert.match(check({ last_day: "2027-13-01" }).last, /^Enter a/);
+  for (const [name, bound] of Object.entries({ maxReplySubject: api.maxReplySubject, maxReplySubjectBytes: api.maxReplySubjectBytes, maxReplyText: api.maxReplyBytes, maxSenders: api.maxSenders })) assert.match(go, new RegExp(`\\t${name} += ${bound}\\n`), name);
   // Signs that nobody sees are left out; what a person typed stays.
   assert.equal(api.cleanText("\u0007Hello,\r\n\r\n.\rtext:\t\"x\"; \u0000\u200bمرحبا 🌴 \n"), "Hello,\n\n.\ntext:\t\"x\"; \u200bمرحبا 🌴");
   assert.equal(api.cleanSubject(" Away\r\nBcc: x@evil.test "), "Away Bcc: x@evil.test");
@@ -89,12 +94,15 @@ test("senders are read as people write them, and checked as the helper checks th
   assert.deepEqual(api.senderList(" Anna@Example.net, *@shop.test\nshop.test;@SHOP.test\n\nspam.test "), ["anna@example.net", "@shop.test", "@spam.test"]);
   assert.deepEqual(api.senderList(" \n"), []);
   assert.deepEqual(api.checkSpam(["a@b.test", "@c.test"], ["d@e.test"]), { never: undefined, always: undefined });
-  for (const bad of ["anna", "@", "@localhost", "a@b", "a@@b.test", "*", "a b@c_d.test".replace(" ", ""), "@-b.test", "<a@b.test>"]) assert.match(api.checkSpam([bad], []).never, /is not a sender/, bad);
+  for (const bad of ["anna", "@", "@localhost", "a@b", "a@@b.test", "*", "a b@c_d.test".replace(" ", ""), "@-b.test", "<a@b.test>", "news*@b.test"]) assert.ok(api.checkSpam([bad], []).never?.startsWith(`“${bad}” is not a sender. `), bad);
+  // Typed with spaces, each word is an entry, and the sentence names the first
+  // that is none.
+  assert.equal(api.checkSpam(api.senderList("not a sender!"), []).never, "“not” is not a sender. Enter a whole address, such as name@example.com, or @example.com for everyone there.");
   assert.match(api.checkSpam([], ["@münchen.test"]).always, /plain letters/);
   const many = Array.from({ length: 101 }, (_, i) => `a${i}@b.test`);
   assert.deepEqual(api.checkSpam(many.slice(1), many.slice(0, 1)), { never: undefined, always: undefined });
   assert.match(api.checkSpam(many, []).never, /at most 100 senders\. There are 101/);
-  assert.match(api.checkSpam(["a@b.test", "@c.test"], ["@c.test"]).always, /^@c\.test is on both lists/);
+  assert.match(api.checkSpam(["a@b.test", "@c.test"], ["@c.test"]).always, /^“@c\.test” is on both lists/);
 });
 
 test("the list and the outcome say when a mailbox replies", () => {

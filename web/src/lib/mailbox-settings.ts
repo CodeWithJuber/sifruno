@@ -29,8 +29,10 @@ export interface MailboxSettings {
   version: string;
 }
 
-// The helper's bounds.
+// The helper's bounds. A subject in a script such as Chinese comes to its
+// bytes first.
 export const maxReplySubject = 120;
+export const maxReplySubjectBytes = 294;
 export const maxReplyBytes = 2047;
 export const maxSenders = 100;
 
@@ -75,21 +77,26 @@ const utf8Length = (s: string) => new TextEncoder().encode(s).length;
 // The text as the mail server counts it, with two bytes for a line's end.
 const sentLength = (body: string) => utf8Length(body) + (body.match(/\n/g)?.length ?? 0);
 
+// What to say of a text that is over the mail server's bound. How much must
+// go is counted from the end, since letters differ in size.
+function tooLong(body: string, max: number, length: (part: string) => number): string | undefined {
+  const letters = [...body];
+  let size = length(body), over = 0;
+  while (size > max) { size -= length(letters[letters.length - 1 - over]); over += 1; }
+  return over === 0 ? undefined : `This is too long by ${over === 1 ? "1 character" : `${over} characters`}. Shorten it.`;
+}
+
 export interface ReplyProblems { subject?: string; text?: string; first?: string; last?: string }
 
 // What is wrong with a reply that is to go on, {} for nothing.
 export function checkReply(draft: AutomaticReply, today: string): ReplyProblems {
   const out: ReplyProblems = {}, subject = cleanSubject(draft.subject), body = cleanText(draft.text);
+  const longSubject = tooLong(subject, maxReplySubjectBytes, utf8Length), longText = tooLong(body, maxReplyBytes, sentLength);
   if (!subject) out.subject = "Enter a subject, such as Out of office.";
   else if ([...subject].length > maxReplySubject) out.subject = `Use at most ${maxReplySubject} characters. There are ${[...subject].length} here.`;
+  else if (longSubject) out.subject = longSubject;
   if (!body) out.text = "Enter what the reply says.";
-  else if (sentLength(body) > maxReplyBytes) {
-    // How much must go is counted from the end, since letters differ in size.
-    const letters = [...body];
-    let size = sentLength(body), over = 0;
-    while (size > maxReplyBytes) { size -= sentLength(letters[letters.length - 1 - over]); over += 1; }
-    out.text = `This is too long by ${over === 1 ? "1 character" : `${over} characters`}. Shorten it.`;
-  }
+  else if (longText) out.text = longText;
   if (draft.first_day && !validDay(draft.first_day)) out.first = "Enter a year from 2000 to 2099.";
   if (draft.last_day && !validDay(draft.last_day)) out.last = "Enter a year from 2000 to 2099.";
   else if (draft.last_day && draft.last_day < today) out.last = "This day is over. Choose today or a later day.";
@@ -119,22 +126,23 @@ export function replyOutcome({ name, domain, reply, today }: MailboxSettings, no
 
 // The senders typed into a list: one on each line, or with commas or spaces
 // between them, each once and in lowercase. A domain alone, or with a star
-// before the @, means everyone there.
+// before the @, means everyone there. Any other star is refused: the mail
+// server would look for that very letter.
 export const senderList = (input: string): string[] => [...new Set(input.toLowerCase().split(/[\s,;]+/).filter(Boolean)
   .map((s) => s.startsWith("*@") ? s.slice(1) : !s.includes("@") && domainPattern.test(s) ? `@${s}` : s))];
 
-const validSender = (s: string) => s.startsWith("@") ? s.length <= 254 && domainPattern.test(s.slice(1)) : validAddress(s);
+const validSender = (s: string) => s.startsWith("@") ? s.length <= 254 && domainPattern.test(s.slice(1)) : !s.includes("*") && validAddress(s);
 
 function checkSenders(list: readonly string[]): string | undefined {
   const wrong = list.find((s) => !validSender(s));
-  if (wrong) return /[^\x20-\x7e]/.test(wrong) ? `${wrong} has a letter that mail servers may not know. Use plain letters a to z.` : `${wrong} is not a sender. Enter a whole address, such as name@example.com, or @example.com for everyone there.`;
+  if (wrong) return /[^\x20-\x7e]/.test(wrong) ? `“${wrong}” has a letter that mail servers may not know. Use plain letters a to z.` : `“${wrong}” is not a sender. Enter a whole address, such as name@example.com, or @example.com for everyone there.`;
   if (list.length > maxSenders) return `Enter at most ${maxSenders} senders. There are ${list.length} here.`;
   return undefined;
 }
 
 export function checkSpam(never: readonly string[], always: readonly string[]): { never?: string; always?: string } {
   const both = always.find((s) => never.includes(s));
-  return { never: checkSenders(never), always: checkSenders(always) ?? (both && `${both} is on both lists. Keep it on one of them.`) };
+  return { never: checkSenders(never), always: checkSenders(always) ?? (both && `“${both}” is on both lists. Keep it on one of them.`) };
 }
 
 // ---- Requests --------------------------------------------------------------------

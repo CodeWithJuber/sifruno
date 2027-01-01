@@ -89,6 +89,11 @@ test("the answer is read strictly", () => {
   ]) assert.equal(api.parseWebsiteEmail(wrong), undefined, JSON.stringify(wrong).slice(0, 80));
 });
 
+test("a day is one of the calendar's, and anything else is an answer of no", () => {
+  for (const day of ["2026-12-31", "2028-02-29", "2000-01-01", "2099-12-31"]) assert.equal(api.validDay(day), true, day);
+  for (const day of ["2026-13-01", "2026-00-10", "2026-12-32", "2026-12-00", "2027-02-29", "2026-02-30", "2126-01-01", "2026-1-1", "2026-12-31T00:00:00Z", "", 20261231, null, undefined]) assert.equal(api.validDay(day), false, String(day));
+});
+
 test("names, passwords and sizes are checked as the broker checks them", () => {
   assert.equal(api.mailboxName(" Info@Example.com ", "example.com"), "info");
   for (const good of ["info", "a", "first.last", "a_b-c"]) assert.equal(api.checkMailboxName(good, "example.com"), undefined, good);

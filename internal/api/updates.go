@@ -117,7 +117,8 @@ func registerUpdates(a huma.API, o Options) {
 			case errors.As(err, &failed):
 				return nil, huma.Error422UnprocessableEntity("The update to Sifruno "+tag+" did not start: systemd did not start the updater, or the updater the installer put in place failed its check. Nothing was changed. Update from the command line as docs/installation.md describes (Update Sifruno); Technical details has what systemd said.", errors.New("account service: "+failed.Detail))
 			case errors.Is(err, hostaccounts.ErrConflict):
-				return nil, huma.Error409Conflict("An update is already running on this server, and one runs at a time, so nothing else was started. Wait for it to finish; this page shows how it went.", errors.New("account service: "+err.Error()))
+				busy := huma.Error409Conflict("An update is already running on this server, and one runs at a time, so nothing else was started. Wait for it to finish; this page shows how it went.", errors.New("account service: "+err.Error())).(*huma.ErrorModel)
+				return nil, &siteProblem{ErrorModel: *busy, Code: updateRunning}
 			case errors.Is(err, hostaccounts.ErrUpdateNotNewer):
 				return nil, huma.Error409Conflict("The Panel helper runs a release that is not older than "+tag+", so nothing was started. Reload the page: the panel may be about to restart on it.", errors.New("account service: "+err.Error()))
 			case errors.Is(err, hostaccounts.ErrInvalid):
@@ -162,6 +163,11 @@ func brokerNotConfigured(ctx context.Context, service hostaccounts.Service) bool
 	c, err := service.Capability(ctx)
 	return err == nil && c.Reason == "linux_broker_not_configured"
 }
+
+// updateRunning is the code of an Update now refused because an update
+// already runs, so the page can follow that one; the other refusals with 409
+// are about the release and keep the page where it is.
+const updateRunning = "update_running"
 
 func updatesReport(ctx context.Context, o Options, refresh bool) UpdatesReport {
 	out := UpdatesReport{Installed: version.Current()}

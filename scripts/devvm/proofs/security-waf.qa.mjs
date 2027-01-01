@@ -4,8 +4,9 @@
 // Security, a visitor sends SQL injection in the query, a form, a JSON body and
 // a multipart body to a real WordPress website and a PHP one, in Detect only
 // and in Block, a real WordPress sign-in and a post through its editor's REST
-// API go through, a rule switched off for one website stops firing there
-// only, and a customer sees and changes only their own website's part.
+// API go through, a page the page cache kept while the firewall was off is
+// checked once it is on, a rule switched off for one website stops firing
+// there only, and a customer sees and changes only their own website's part.
 // It prints no key, link, password or code.
 //   node security-waf.qa.mjs <origin> <key-file> <out-dir> <make:DOMAIN> [chrome-executable] [https-origin] <guest>
 import { execFileSync } from "node:child_process";
@@ -155,8 +156,11 @@ async function becomes(h, wanted) {
 // p, s and others) from a POST's body too, and name=Anna asks it for the
 // post called "anna", which is not there (404).
 const normal = (h) => [withInput("", "ask", h, "GET", `${at(h)}?${fresh()}`), withInput("", "ask", h, "GET", `${at(h)}?s=sourdough+bread&${fresh()}`), withInput("your-name=Anna&your-message=Two+loaves+please%2C+thanks%21", "ask", h, "POST", `${at(h)}?q=contact&${fresh()}`, "application/x-www-form-urlencoded")].map((s) => Number(s.trim()));
-// The query attack at one address, asked twice with the firewall off and
-// again in Block: the answer and OpenLiteSpeed's X-LiteSpeed-Cache header.
+// The query attack at one address, asked twice with the firewall off, so the
+// page cache keeps it, twice in Detect only and again in Block: the answer
+// and OpenLiteSpeed's X-LiteSpeed-Cache header. Turning the firewall on
+// empties the website's page cache, and so does the switch to Block, since
+// Detect only lets the attack through and the cache keeps that page again.
 const kept = `/?id=${encodeURIComponent(inject)}`;
 const cached = (h) => withInput("", "cached", h, kept).trim();
 
@@ -195,7 +199,9 @@ try {
   const made = await admin.call("POST", "/api/v1/session/customers", { username: customer, websites: [wp.account_id] });
   check("the admin makes a login for the WordPress website's customer", made.status === 200 && /\/setup#/.test(made.value.setup_link ?? ""), String(made.status));
   check("off: the attacks reach both websites", (await becomes(domain, 200)).ok && (await becomes(neighbour, 200)).ok);
-  console.log(`  the query attack at one address on the WordPress website, asked twice: ${cached(domain)}, ${cached(domain)}`);
+  const twice = [cached(domain), cached(domain)];
+  console.log(`  the query attack at one address on the WordPress website, asked twice: ${twice.join(", ")}`);
+  check("off: the page cache keeps that address, the second answer is a cache hit", /^200 /.test(twice[0]) && twice[1] === "200 cache=hit", twice.join(", "));
 
   step("3. Security: the admin turns the firewall on, in Detect only");
   const a = await open("the admin's browser");
@@ -212,6 +218,9 @@ try {
   check("Detect only refuses nothing", (await becomes(domain, 200)).ok && (await becomes(neighbour, 200)).ok);
   const detected = inGuest("log-since", String(mark), domain).trim().split("\n").filter(Boolean);
   console.log(detected.map((l) => `  ${l}`).join("\n"));
+  const inDetect = [cached(domain), cached(domain)];
+  console.log(`  that address asked twice in Detect only: ${inDetect.join(", ")}`);
+  check("turning the firewall on emptied the page cache: that address is made again, then kept", inDetect[0] === "200 cache=miss" && inDetect[1] === "200 cache=hit", inDetect.join(", "));
   check("and the log has the four requests, let through by rule 942100", detected.filter((l) => /^200 let-through (GET|POST) .*\b942100\b/.test(l)).length >= 4, detected.join(" | "));
   await page.reload();
   await by("firewall-event").first().waitFor();
@@ -227,9 +236,11 @@ try {
     const got = await becomes(h, 403);
     check(`${h === domain ? "WordPress" : "PHP"}: SQL injection ${attacks.map(([where]) => where).join(", ")} gets 403`, got.ok, got.got);
   }
-  // A page the web server's cache kept while the firewall was off is
-  // answered from the cache, without the rules: printed, not checked.
-  console.log(`  that address asked again: ${cached(domain)}`);
+  // The page the cache kept in Detect only went with the switch to Block,
+  // so the rules see that address again.
+  const again = cached(domain);
+  console.log(`  that address asked again: ${again}`);
+  check("the address the page cache kept in Detect only now gets 403", /^403 /.test(again), again);
   const ordinary = [...normal(domain), ...normal(neighbour)];
   check("a visitor's ordinary pages, search and form still get 200 on both", ordinary.every((s) => s === 200), ordinary.join(" "));
   const wpRun = withInput(`${wpPassword}\n`, "wp", domain, "proofadmin");

@@ -32,7 +32,9 @@
   refused for its size. The firewall is off in phpMyAdmin and webmail, and each
   installer run checks the rule files against the pinned version. If its files go
   missing while it is on, the Security page says so and website changes keep
-  working. Built and measured in a lab; not yet run on the dev VM.
+  working. Turning it on, for the server or one website, or switching it to
+  Block, empties the page cache of each website it now checks, so pages kept
+  before are checked again. Built and measured in a lab; not yet run on the dev VM.
 - **Scan a website for malware, with a quarantine.** An admin installs ClamAV on
   the **Security** page; its signatures then download once a day. On a website's
   **Protection** page, the admin or the website's customer presses **Scan for

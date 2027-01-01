@@ -407,6 +407,54 @@ linux("records are restored only when they fit the accounts, and made ready befo
   assert.ok(!existsSync(kept + "/rebound"), "the kept copy is unchanged");
 });
 
+linux("going back with the current records is refused before anything changes when that release cannot read them", t => {
+  const { root, store, install, keep, rollback, names, write } = fixture(t);
+  const previews = "/var/lib/sifpanel/state/git-previews/previews.json";
+  const list = list => JSON.stringify({ version: 1, websites: { s: { previews: list } } }, null, 2);
+  install("v1.0.0");
+  keep();
+  const [name] = names();
+  install("v2.0.0");
+  const unchanged = () => {
+    for (const file of [ui, panel, broker, options, ...units]) assert.equal(read(root + file), "v2.0.0");
+    assert.deepEqual(names(), [name], "a refusal leaves no extra copy");
+    assert.match(read(root + "/calls"), /stop [^]*start sifruno-broker\.service sifruno\.service\n$/);
+    assert.ok(!existsSync(root + "/off-sifruno.service") && !existsSync(root + "/off-sifruno-broker.service"));
+  };
+
+  // The kept release's own checker reads the copy that was just made.
+  write("/state-answer", "1 The saved broker state could not be read or changed");
+  write("/calls", "");
+  const refused = rollback([name], false);
+  assert.match(refused, /cannot read this server's records, so nothing changed/);
+  assert.match(refused, /What to do: Turn previews of pull requests off on every website, wait until they are gone, and retry/);
+  assert.match(read(root + "/calls"), new RegExp(`hostbroker --check-state ${store}/[0-9-]+/sifruno-broker --homes /home\n`));
+  unchanged();
+
+  // A release from before the check: refused only while previews are listed.
+  write("/state-answer", "2 Invalid native broker configuration");
+  write(previews, list([{ number: 7, username: "pv01234567" }]));
+  write("/calls", "");
+  assert.match(rollback([name], false), /Turn previews of pull requests off/);
+  unchanged();
+
+  write(previews, list([]));
+  rollback([name]);
+  assert.equal(read(root + ui), "v1.0.0");
+  assert.equal(read(root + broker), "v2.0.0");
+});
+
+linux("an unfinished account change does not stop going back", t => {
+  const { root, install, keep, rollback, names, write } = fixture(t);
+  install("v1.0.0");
+  keep();
+  install("v2.0.0");
+  write("/state-answer", "3 shop: a change was not finished");
+  rollback([names()[0]]);
+  assert.equal(read(root + ui), "v1.0.0");
+  assert.equal(read(root + broker), "v2.0.0");
+});
+
 linux("records that stop fitting after the check leave everything as it was", t => {
   const { root, install, keep, rollback, names, write } = fixture(t);
   install("v1.0.0");

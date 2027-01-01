@@ -151,7 +151,7 @@ async function shoot(page, name, { masks = [], part } = {}) {
 // What the admin of the server sees of its services.
 const api = "/api/v1/hosting-services";
 const services = [["web", "lsws", "Web server"], ["database", "mariadb", "Databases"], ["email", "stalwart", "Email"], ["dns", "pdns", "DNS"], ["cron", "crond", "Cron jobs"]];
-const unit = (name) => { const [state, pid, since] = inGuest("unit", name).split(" "); return { state, pid, since: Number(String(since).replace("@", "")) }; };
+const unit = (name) => { const said = Object.fromEntries(inGuest("unit", name).split("\n").map((line) => line.split("="))); return { state: said.ActiveState, pid: said.MainPID, since: Number(String(said.ActiveEnterTimestamp).replace("@", "")) }; };
 async function until(seconds, read) {
   for (const since = Date.now(); Date.now() - since < seconds * 1000; await sleep(2000)) if (await read()) return true;
   return false;
@@ -172,7 +172,7 @@ try {
   if (!check("the WordPress website is made", job?.state === "succeeded" && site, JSON.stringify(started.value).slice(0, 200))) throw new Error("no website to go on with");
   const answers = () => inGuest("page", domain).includes(title);
   check("it shows its title, which is in the database", answers());
-  const zone = await admin.call("POST", `/api/v1/websites/sites/${site.account_id}/dns/enable`, { expected_revision: 0 });
+  const zone = await admin.call("POST", `/api/v1/websites/sites/${site.account_id}/dns/enable`, { expected_revision: site.revision });
   const resolves = () => inGuest("dig", domain, "A") !== "";
   check("this server answers for its DNS zone", resolves(), `${zone.status} ${JSON.stringify(zone.value).slice(0, 200)}`);
   check("the mail server greets", inGuest("greets") === "220");
@@ -273,7 +273,7 @@ try {
   await by("service-cancel").click();
   await page.waitForFunction(() => document.querySelector('[data-testid="service-restart-dns"]')?.textContent?.startsWith("Start"), null, { timeout: 60_000 }).catch(() => {});
   check("its line offers Start now", /^Start…/.test(await by("service-restart-dns").innerText()), await by("service-restart-dns").innerText());
-  check("and the panel calls it down", ["failed", "stopped", "starting"].includes(row("dns", (await admin.call("GET", api)).value)?.state));
+  check("and the panel calls it down", ["failed", "stopped"].includes(row("dns", (await admin.call("GET", api)).value)?.state));
   await shoot(page, "dns-down");
   inGuest("mend", "dns");
   await by("service-restart-dns").click();

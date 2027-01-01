@@ -33,6 +33,10 @@ type hostService struct {
 	// file is the log the program writes itself; its journal has only what
 	// it says as it starts. "" reads the journal.
 	file string
+	// journal is the name its rows in the journal have, where unit is
+	// another name of it: journalctl, unlike systemctl, looks for the name
+	// it was given.
+	journal string
 	// fields says that the journal's rows carry what they are about (who a
 	// message was from, why it was refused) in fields of their own, as
 	// Stalwart's do.
@@ -45,7 +49,7 @@ const serverLog = "server"
 
 // hostServices is every service, in the order the panel lists them.
 var hostServices = []hostService{
-	{id: "web", unit: "lsws.service", restart: true, file: "/usr/local/lsws/logs/error.log"},
+	{id: "web", unit: "lsws.service", restart: true, file: "/usr/local/lsws/logs/error.log", journal: "lshttpd.service"},
 	{id: "database", unit: "mariadb.service", restart: true, file: "/var/log/mariadb/mariadb.log"},
 	{id: "email", unit: "stalwart.service", restart: true, fields: true},
 	{id: "dns", unit: "pdns.service", restart: true},
@@ -72,8 +76,8 @@ const (
 )
 
 // HostService is one service as it is now. State is "running", "starting",
-// "stopping", "stopped" or "failed" (it ended by itself and systemd does
-// not start it again). Since is when it last became running.
+// "stopping", "stopped" or "failed" (it ended by itself; systemd may start
+// it again and again). Since is when it last became running.
 type HostService struct {
 	ID      string    `json:"id"`
 	Unit    string    `json:"unit"`
@@ -145,8 +149,9 @@ func validServiceBusy(by string) bool {
 
 // ServiceRestartError is a restart that failed. Step is "config" (the web
 // server's settings have an error, so it was left running as it is),
-// "restart" (systemd could not start it again) or "after" (it started, and
-// stopped within seconds). Detail is printable ASCII.
+// "restart" (systemd could not start it again), "after" (it started, and
+// stopped within seconds) or "kept" (the web server goes on with the process
+// it had). Detail is printable ASCII.
 type ServiceRestartError struct{ Step, Detail string }
 
 func (e *ServiceRestartError) Error() string {
@@ -154,7 +159,7 @@ func (e *ServiceRestartError) Error() string {
 }
 
 func validServiceStep(step string) bool {
-	return step == "config" || step == "restart" || step == "after"
+	return step == "config" || step == "restart" || step == "after" || step == "kept"
 }
 
 // HostServicesService is the broker's services surface.
@@ -170,6 +175,7 @@ type unitState struct {
 	present bool
 	state   string
 	since   time.Time
+	pid     int // its main process, while it runs
 }
 
 // servicesSystem is the Linux side of services; tests use a fake. Each
@@ -210,12 +216,17 @@ func validServiceLog(service string, problems bool) bool {
 	return ok
 }
 
-// serviceState puts systemd's ActiveState into the words of HostService.
-func serviceState(active string) (string, bool) {
+// serviceState puts systemd's ActiveState and SubState into the words of
+// HostService. A service that ended by itself and waits for systemd to start
+// it once more is down, not starting: one that cannot start stays so.
+func serviceState(active, sub string) (string, bool) {
 	switch active {
 	case "active", "reloading", "refreshing":
 		return "running", true
 	case "activating":
+		if sub == "auto-restart" || sub == "auto-restart-queued" {
+			return "failed", true
+		}
 		return "starting", true
 	case "deactivating":
 		return "stopping", true

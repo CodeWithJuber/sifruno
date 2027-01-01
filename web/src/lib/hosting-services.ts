@@ -22,7 +22,7 @@ export const restartRoute = "POST /api/v1/hosting-services/{service}/restart";
 export const wholeServer = "server";
 interface Words { title: string; the: string; stops: string }
 const words: Record<string, Words> = {
-  web: { title: "Web server", the: "the web server", stops: "Websites do not answer for a few seconds. Uploads and downloads that are running stop." },
+  web: { title: "Web server", the: "the web server", stops: "Websites may not answer for a few seconds. A long upload or download that is running may be cut off." },
   database: { title: "Databases", the: "the database server", stops: "Websites that use a database, such as every WordPress site, show an error for a few seconds." },
   email: { title: "Email", the: "the mail server", stops: "Email programs and webmail lose their connection for a few seconds. Mail sent to this server meanwhile is not lost: the sender's server tries again." },
   dns: { title: "DNS", the: "the name server", stops: "This server does not answer for the domains it hosts for a few seconds. Most visitors notice nothing, because their provider remembers the last answer." },

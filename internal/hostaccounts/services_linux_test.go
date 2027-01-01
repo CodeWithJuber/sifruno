@@ -16,18 +16,21 @@ import (
 func TestServiceCommandsAreExact(t *testing.T) {
 	ctx := context.Background()
 	dns, _ := findHostService("dns")
+	web, _ := findHostService("web")
 	email, _ := findHostService("email")
 	env := []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C"}
 	for want, cmd := range map[string]interface {
 		String() string
 	}{
-		"/usr/bin/systemctl show --timestamp=unix --property=Id,LoadState,ActiveState,UnitFileState,ActiveEnterTimestamp -- pdns.service stalwart.service": serviceStatesCommand(ctx, []hostService{dns, email}),
+		"/usr/bin/systemctl show --timestamp=unix --property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,MainPID -- pdns.service stalwart.service": serviceStatesCommand(ctx, []hostService{dns, email}),
 		"/usr/bin/systemctl reset-failed -- pdns.service": serviceResetCommand(ctx, dns),
 		"/usr/bin/systemctl restart -- pdns.service":      serviceRestartCommand(ctx, dns),
 		"/usr/local/lsws/bin/openlitespeed -t":            serviceTestCommand(ctx),
 		"/usr/bin/journalctl --no-pager --quiet --output=json --lines=301 --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_COMM --unit=pdns.service": serviceJournalCommand(ctx, dns, false),
-		"/usr/bin/journalctl --no-pager --quiet --output=json --lines=301 --priority=warning --unit=stalwart.service":                                   serviceJournalCommand(ctx, email, true),
-		"/usr/bin/journalctl --no-pager --quiet --output=json --lines=301 --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_COMM --priority=warning":  serviceJournalCommand(ctx, hostService{}, true),
+		// The name in the journal, which is not the one the list has.
+		"/usr/bin/journalctl --no-pager --quiet --output=json --lines=301 --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_COMM --unit=lshttpd.service": serviceJournalCommand(ctx, web, false),
+		"/usr/bin/journalctl --no-pager --quiet --output=json --lines=301 --priority=warning --unit=stalwart.service":                                      serviceJournalCommand(ctx, email, true),
+		"/usr/bin/journalctl --no-pager --quiet --output=json --lines=301 --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_COMM --priority=warning":     serviceJournalCommand(ctx, hostService{}, true),
 	} {
 		if got := cmd.String(); got != want {
 			t.Errorf("got  %s\nwant %s", got, want)
@@ -47,8 +50,10 @@ func TestServiceCommandsAreExact(t *testing.T) {
 const shownUnits = `Id=lshttpd.service
 LoadState=loaded
 ActiveState=active
+SubState=running
 UnitFileState=enabled
 ActiveEnterTimestamp=@1798781139
+MainPID=10547
 
 Id=httpd.service
 LoadState=loaded
@@ -81,7 +86,7 @@ func TestUnitStatesAreReadInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []unitState{
-		{id: "lshttpd.service", present: true, state: "running", since: time.Unix(1798781139, 0).UTC()},
+		{id: "lshttpd.service", present: true, state: "running", since: time.Unix(1798781139, 0).UTC(), pid: 10547},
 		{id: "httpd.service", state: "stopped"},
 		{id: "stalwart.service"},
 		{id: "crond.service", present: true, state: "stopped"},
@@ -94,6 +99,40 @@ func TestUnitStatesAreReadInOrder(t *testing.T) {
 		if _, err = readUnitStates([]byte(bad), 5); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%.60q: %v", bad, err)
 		}
+	}
+}
+
+// A service that ends by itself, and that systemd starts once more a moment
+// later and again, is down all that time; one that starts is not.
+func TestUnitThatCannotStartIsDown(t *testing.T) {
+	for sub, want := range map[string]string{"auto-restart": "failed", "auto-restart-queued": "failed", "start": "starting", "start-pre": "starting"} {
+		got, err := readUnitStates([]byte("Id=pdns.service\nLoadState=loaded\nActiveState=activating\nSubState="+sub+"\nUnitFileState=enabled\nActiveEnterTimestamp=\nMainPID=0\n"), 1)
+		if err != nil || got[0].state != want || !got[0].present || got[0].pid != 0 {
+			t.Errorf("%s: %+v %v", sub, got, err)
+		}
+	}
+}
+
+// The web server hands over to a new process. One that runs on with the
+// process it had was not restarted, whatever its script answered.
+func TestRestartThatKeptTheProcess(t *testing.T) {
+	ran := func(pid int) unitState { return unitState{state: "running", pid: pid} }
+	for _, c := range []struct {
+		before, after unitState
+		want          bool
+	}{
+		{ran(7), ran(7), true},
+		{ran(7), ran(8), false},
+		{unitState{state: "stopped"}, ran(8), false},
+		{unitState{}, ran(7), false}, // what ran before could not be read
+		{ran(7), unitState{state: "failed"}, false},
+	} {
+		if got := sameProcess(c.before, c.after); got != c.want {
+			t.Errorf("%+v then %+v: %v", c.before, c.after, got)
+		}
+	}
+	if !validServiceStep("kept") || validServiceStep("other") {
+		t.Error("steps")
 	}
 }
 

@@ -153,6 +153,7 @@ func TestHostingServiceProblemsInWords(t *testing.T) {
 		{&hostaccounts.ServiceRestartError{Step: "config", Detail: "line 3"}, 422, "Websites go on working as they were", "line 3", ""},
 		{&hostaccounts.ServiceRestartError{Step: "restart", Detail: "Job failed"}, 422, "The web server did not start again", "Job failed", ""},
 		{&hostaccounts.ServiceRestartError{Step: "after", Detail: "It ended"}, 422, "stopped again within seconds", "It ended", ""},
+		{&hostaccounts.ServiceRestartError{Step: "kept", Detail: "process 7"}, 422, "still runs with the process it had", "process 7", ""},
 		{hostaccounts.ErrNotFound, 404, "no such service", "", ""},
 		{hostaccounts.ErrUnavailable, 503, "cannot tell whether the service was restarted", "account service:", ""},
 	} {
@@ -163,8 +164,8 @@ func TestHostingServiceProblemsInWords(t *testing.T) {
 		}
 	}
 	hostingServicesErr = errors.New("gone")
-	for _, path := range []string{"", "/web/log"} {
-		if w := websiteRequest(f.handler, "GET", hostingServicesPath+path, nil, cookie, ""); w.Code != 503 || !strings.Contains(problemDetail(t, w), "sifruno-broker service") {
+	for path, words := range map[string]string{"": "sifruno-broker service", "/web/log": "the log is not where this service writes it"} {
+		if w := websiteRequest(f.handler, "GET", hostingServicesPath+path, nil, cookie, ""); w.Code != 503 || !strings.Contains(problemDetail(t, w), words) {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}

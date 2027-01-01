@@ -37,18 +37,18 @@ mend() {
 }
 
 case "${1:-}" in
-  unit) systemctl show --timestamp=unix -P ActiveState -P MainPID -P ActiveEnterTimestamp "$2" | paste -sd ' ' ;;
+  unit) systemctl show --timestamp=unix -p ActiveState -p MainPID -p ActiveEnterTimestamp "$2" ;;
   stop) systemctl stop "$2" ;;
   break)
     case "$2" in
       web)
         [ -e "$KEPT" ] || cp -p -- "$OLS" "$KEPT"
-        printf '\nvirtualhost sifproof {\n  vhRoot                  /nowhere/sifproof\n  configFile              /nowhere/sifproof.conf\n}\n' >> "$OLS"
+        printf '\nvirtualhost sifproof {\n  vhRoot                  /tmp\n  configFile              /nowhere/sifproof.conf\n}\n' >> "$OLS"
         /usr/local/lsws/bin/openlitespeed -t 2>&1 | grep sifproof | head -3
         ;;
       dns)
         mkdir -p -- "$DROPIN"
-        printf '[Service]\nExecStart=\nExecStart=/bin/false\n' > "$DROPIN/sifproof.conf"
+        printf '[Service]\nExecStart=\nExecStart=/bin/false\nRestart=no\n' > "$DROPIN/sifproof.conf"
         systemctl daemon-reload
         ;;
     esac

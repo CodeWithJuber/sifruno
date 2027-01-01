@@ -188,7 +188,7 @@ func registerHostingServices(a huma.API, o Options) {
 			case errors.Is(err, hostaccounts.ErrInvalid), errors.Is(err, hostaccounts.ErrNotFound):
 				return nil, huma.Error404NotFound(hostingServiceUnknown)
 			case err != nil:
-				return nil, huma.Error503ServiceUnavailable("The log could not be read. "+hostingServicesSilent, technicalError(err))
+				return nil, huma.Error503ServiceUnavailable("The log could not be read: the Panel helper did not answer, or the log is not where this service writes it. Wait a minute, then try again. If it keeps failing, read the log on the server.", technicalError(err))
 			}
 			out := HostingServiceLog{Service: log.Service, Problems: log.Problems, More: log.More, Lines: make([]HostingServiceLogLine, len(log.Lines))}
 			for i, line := range log.Lines {
@@ -218,6 +218,8 @@ func hostingServiceProblem(service string, err error) error {
 		return huma.Error422UnprocessableEntity("The web server's settings have an error, so it was not restarted: it would have stopped and not started. Websites go on working as they were. Put the settings right on the server, then try again; Technical details has the error.", errors.New(failed.Detail))
 	case errors.As(err, &failed) && failed.Step == "after":
 		return huma.Error422UnprocessableEntity(name+" started, and stopped again within seconds. Its log says why: open it, put the cause right on the server, then try again.", errors.New(failed.Detail))
+	case errors.As(err, &failed) && failed.Step == "kept":
+		return huma.Error422UnprocessableEntity(name+" still runs with the process it had, so it was not restarted. It may hang. On the server, run the command under Technical details as root: it ends that process, and websites do not answer until it runs again. Then start it here.", errors.New(failed.Detail))
 	case errors.As(err, &failed):
 		return huma.Error422UnprocessableEntity(name+" did not start again, so what needs it does not work now. Its log says why: open it, put the cause right on the server, then try again.", errors.New(failed.Detail))
 	case errors.Is(err, hostaccounts.ErrInvalid), errors.Is(err, hostaccounts.ErrNotFound):

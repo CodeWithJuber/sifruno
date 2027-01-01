@@ -2116,6 +2116,8 @@ GUEST
     script="panel-screens.guest.sh"
     # An option of the broker's own, for the proof that needs one.
     broker_option=""
+    # Options of the panel's own, for the proof that needs some.
+    panel_options=""
     if [ "$proof" = container ]; then
       script="container.guest.sh"
       broker_option="--containers"
@@ -2131,6 +2133,8 @@ GUEST
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
     elif [ "$proof" = terminal ] || [ "$proof" = services ] || [ "$proof" = folder-guard ]; then
       script="$proof.guest.sh"
+      # Its website's DNS zone: the names of this server and an address for documents.
+      if [ "$proof" = services ]; then panel_options="--dns-ns1 ns1.proof.test --dns-ns2 ns2.proof.test --dns-ip 203.0.113.10"; fi
       "$HERE/vm.sh" put "$HERE/proofs/$script" "/opt/sifruno-proof/$script"
     fi
     "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh /opt/sifruno-proof/$script; restorecon -R /opt/sifruno-proof"
@@ -2161,7 +2165,7 @@ case "\$1" in
     done
     echo "the VM did not come back"; exit 1 ;;
   broker-runs) exec "$HERE/vm.sh" ssh 'if pgrep -x hostbroker >/dev/null || pgrep -x sifruno >/dev/null; then echo yes; else echo no; fi' ;;
-  panel) exec "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh again $guest $port $tls_port $broker_option" ;;
+  panel) exec "$HERE/vm.sh" ssh "PANEL_OPTIONS='$panel_options' /opt/sifruno-proof/customer-login.guest.sh again $guest $port $tls_port $broker_option" ;;
   secret) set -- secret "\$2" "$guest" ;;
   passwords) set -- passwords "$guest" ;;
 esac
@@ -2180,7 +2184,7 @@ GUEST
     tunnel_tls=$!
     printf '%s\n' "$tunnel_web" "$tunnel_tls" > "$stage/tunnels"
     {
-      "$HERE/vm.sh" ssh "/opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port $broker_option" || touch "$stage/failed"
+      "$HERE/vm.sh" ssh "PANEL_OPTIONS='$panel_options' /opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port $broker_option" || touch "$stage/failed"
       for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
       (cd "$REPO" && node "scripts/devvm/proofs/$proof.qa.mjs" "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "make:$domain" \
         "${SIFRUNO_PROOF_CHROME:-}" "https://panel.sifruno.test:$tls_port" "$stage/guest") || touch "$stage/failed"
